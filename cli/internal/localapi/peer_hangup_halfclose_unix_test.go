@@ -10,12 +10,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // unixPair is a connected pair of Unix stream sockets, the kind the local daemon hijacks for a peer stream.
 func unixPair(t *testing.T) (client, server *net.UnixConn) {
 	t.Helper()
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(t.TempDir(), "s"), Net: "unix"})
+	// shorttemp: t.TempDir() with these test names passes the macOS socket path limit (bind: invalid argument).
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(shorttemp.Dir(t), "s"), Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
 	}
