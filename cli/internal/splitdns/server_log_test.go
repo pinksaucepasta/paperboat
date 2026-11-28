@@ -18,7 +18,7 @@ func TestGatewayServerLogReportsPanicsAndAcceptErrors(t *testing.T) {
 	} {
 		_, _ = gatewayServerLog{}.Write([]byte(line))
 	}
-	if len(seen) != 2 || seen[0].Code != "gateway_handler_panic" || seen[0].Stage != "gateway_serve" || seen[0].Cause != "process_panic" ||
+	if len(seen) != 2 || seen[0].Code != "gateway_handler_panic" || seen[0].Stage != "gateway_serve" || seen[0].Cause != "internal" ||
 		seen[1].Code != "gateway_accept_failed" || seen[1].Cause != "system_error" {
 		t.Fatalf("faults=%#v", seen)
 	}

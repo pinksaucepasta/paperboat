@@ -677,7 +677,7 @@ func (gatewayServerLog) Write(line []byte) (int, error) {
 	switch {
 	// A handler panic and a failed accept come first: their lines can also name a reset.
 	case strings.Contains(text, "http: panic serving"):
-		errorreport.CaptureGateway(context.Background(), errorreport.GatewayPanic, "process_panic", nil)
+		errorreport.CaptureGateway(context.Background(), errorreport.GatewayPanic, "internal", nil)
 	case strings.Contains(text, "http: Accept error"):
 		errorreport.CaptureGateway(context.Background(), errorreport.GatewayAccept, "system_error", nil)
 	case strings.Contains(text, "connection reset"), strings.Contains(text, "forcibly closed"), strings.Contains(text, "broken pipe"):
