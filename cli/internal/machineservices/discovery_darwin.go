@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 // maximumNetstatBytes bounds what is read from netstat, which prints every TCP socket; only LISTEN lines are kept,
@@ -25,8 +26,72 @@ const maximumNetstatBytes = 4 * maximumSnapshotBytes
 
 // snapshot reads every user's listeners from `netstat -anv -p tcp`, which names each socket's process without
 // privileges (lsof shows only the caller's own sockets), and their users from ps.
+// The root machine guard answers first: macOS 27 can hide other users' sockets from this process. Without a guard
+// that lists them, the daemon reads the socket table itself.
 func snapshot(ctx context.Context) ([]Service, error) {
 	runCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if services, err := guardSnapshot(runCtx); err == nil {
+		return services, nil
+	}
+	return tableSnapshot(runCtx, uint64(os.Geteuid()))
+}
+
+func guardSnapshot(ctx context.Context) ([]Service, error) {
+	client, err := machineguard.Connect(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	listeners, err := client.TCPListeners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// An empty answer is not "no ports": the table read below decides.
+	if len(listeners) == 0 {
+		return nil, errSocketTableHidden
+	}
+	services := make([]Service, 0, len(listeners))
+	for _, listener := range listeners {
+		loopback := "127.0.0.1"
+		if listener.IPv6 {
+			loopback = "::1"
+		}
+		services = append(services, Service{Port: listener.Port, Loopback: loopback, OtherUser: listener.Other})
+	}
+	return services, nil
+}
+
+// GuardLister is what the machine guard runs for "tcp_listeners": the socket table read as root, marked and
+// filtered for the asking user.
+func GuardLister() func(context.Context, uint32) ([]machineguard.TCPListener, error) {
+	return func(ctx context.Context, uid uint32) ([]machineguard.TCPListener, error) {
+		runCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		// The guard is root: its own-user fallback would answer with root's listeners, so an empty table is an error.
+		services, err := readTable(runCtx, uint64(uid))
+		if err != nil {
+			return nil, err
+		}
+		listeners := make([]machineguard.TCPListener, 0, len(services))
+		for _, service := range services {
+			listeners = append(listeners, machineguard.TCPListener{Port: service.Port, IPv6: service.Loopback == "::1", Other: service.OtherUser})
+		}
+		return listeners, nil
+	}
+}
+
+func tableSnapshot(ctx context.Context, uid uint64) ([]Service, error) {
+	services, err := readTable(ctx, uid)
+	if errors.Is(err, errSocketTableHidden) {
+		return ownListeners(ctx, uid)
+	}
+	return services, err
+}
+
+// readTable lists the socket table as ownerUID sees it.
+func readTable(runCtx context.Context, ownerUID uint64) ([]Service, error) {
+	runCtx, cancel := context.WithCancel(runCtx)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "/usr/sbin/netstat", "-anv", "-p", "tcp")
 	stdout, err := cmd.StdoutPipe()
@@ -44,14 +109,14 @@ func snapshot(ctx context.Context) ([]Service, error) {
 	if errors.Is(readErr, ErrSnapshotTooLarge) {
 		return nil, readErr
 	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if readErr == nil && runCtx.Err() != nil {
+		return nil, runCtx.Err()
 	}
 	if err = errors.Join(readErr, err); err != nil {
 		return nil, errors.Join(ErrDiscoveryUnavailable, err)
 	}
 	if len(listening) == 0 {
-		return ownListeners(runCtx, uint64(os.Geteuid()))
+		return nil, errSocketTableHidden
 	}
 	table := boundedBuffer{limit: maximumSnapshotBytes}
 	ps := exec.CommandContext(runCtx, "/bin/ps", psArguments...)
@@ -64,7 +129,7 @@ func snapshot(ctx context.Context) ([]Service, error) {
 		// Without the process list another user's Paperboat listeners cannot be told apart: list nothing.
 		return nil, errors.Join(ErrDiscoveryUnavailable, err)
 	}
-	return parseNetstat(listening, parseProcesses(table.Bytes()), uint64(os.Geteuid())), nil
+	return parseNetstat(listening, parseProcesses(table.Bytes()), ownerUID), nil
 }
 
 // -ww: without a terminal ps cuts the path at about 79 columns, which loses the "pb" of an installed runtime.

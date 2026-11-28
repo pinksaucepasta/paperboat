@@ -282,6 +282,21 @@ func (c *Client) Status(ctx context.Context) (RuntimeStatus, error) {
 	c.gatewayRouting.Store(slices.Contains(out.Status.Features, FeatureGatewayRouting))
 	return *out.Status, nil
 }
+
+// TCPListeners asks the guard for the loopback and wildcard listeners as this user sees them.
+func (c *Client) TCPListeners(ctx context.Context) ([]TCPListener, error) {
+	out, file, err := c.exchange(ctx, request{Operation: "tcp_listeners"})
+	if file != nil {
+		file.Close()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(out.TCPListeners) > maxTCPListeners {
+		return nil, errors.New("machine guard listed too many TCP listeners")
+	}
+	return out.TCPListeners, nil
+}
 func (c *Client) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

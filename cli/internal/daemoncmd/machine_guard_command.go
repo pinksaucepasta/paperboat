@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/spf13/cobra"
 	"os"
 	"strings"
@@ -18,7 +19,7 @@ var machineGuardBrowserDomain = hostinstall.MachineGuardBrowserDomain
 func AddMachineGuardCommand(root *cobra.Command) {
 	command := &cobra.Command{Use: "machine-guard", Short: "Manage protected local machine access"}
 	run := &cobra.Command{Use: "run", Short: "Run the machine guard under service supervision", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		err := machineguard.Serve(cmd.Context(), machineguard.Config{})
+		err := machineguard.Serve(cmd.Context(), machineguard.Config{TCPListeners: machineservices.GuardLister()})
 		if err != nil {
 			// The service log is the only place a stopped guard can say why; pb's error printer hides untyped errors.
 			fmt.Fprintln(cmd.ErrOrStderr(), "machine guard stopped:", err)

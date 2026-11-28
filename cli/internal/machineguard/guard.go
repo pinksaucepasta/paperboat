@@ -93,6 +93,8 @@ type Config struct {
 	// promptTrust lets the trust step ask at the screen (macOS keychain prompt). Only an explicit install does:
 	// a guard start on a headless Mac would raise an unanswerable prompt at every start.
 	promptTrust bool
+	// TCPListeners lists the loopback and wildcard listeners as uid sees them, for "tcp_listeners" (macOS only).
+	TCPListeners func(ctx context.Context, uid uint32) ([]TCPListener, error)
 }
 type request struct {
 	Operation string            `json:"operation"`
@@ -115,12 +117,13 @@ type request struct {
 	PAC string `json:"pac,omitempty"`
 }
 type response struct {
-	Certificate *CertificateBundle `json:"certificate,omitempty"`
-	Status      *RuntimeStatus     `json:"status,omitempty"`
-	Socket      []byte             `json:"socket,omitempty"`
-	IP          string             `json:"ip,omitempty"`
-	ErrorCode   string             `json:"error_code,omitempty"`
-	Error       string             `json:"error,omitempty"`
+	TCPListeners []TCPListener      `json:"tcp_listeners,omitempty"`
+	Certificate  *CertificateBundle `json:"certificate,omitempty"`
+	Status       *RuntimeStatus     `json:"status,omitempty"`
+	Socket       []byte             `json:"socket,omitempty"`
+	IP           string             `json:"ip,omitempty"`
+	ErrorCode    string             `json:"error_code,omitempty"`
+	Error        string             `json:"error,omitempty"`
 }
 
 // RuntimeStatus is reported by the privileged guard itself, so callers can

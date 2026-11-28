@@ -48,6 +48,7 @@ type guardedLease struct {
 }
 type guardServer struct {
 	mu              sync.Mutex
+	listenersMu     sync.Mutex // one "tcp_listeners" scan at a time, never under mu
 	cfg             Config
 	reserved        reservations
 	storedNames     int    // sum of the leases' storedName
@@ -300,7 +301,10 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 		var file net.Listener
 		var status *RuntimeStatus
 		var certificate *CertificateBundle
-		if in.Operation == "status" {
+		var listeners []TCPListener
+		if in.Operation == "tcp_listeners" {
+			listeners, err = g.listTCP(opCtx, uid)
+		} else if in.Operation == "status" {
 			status = g.runtimeStatus(uid)
 		} else if in.Operation == "certificate" {
 			certificate, err = g.certificate(opCtx, conn, uid, in.Hostname)
@@ -316,7 +320,7 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 			g.mu.Unlock()
 		}
 		cancel()
-		out := response{Status: status, Certificate: certificate}
+		out := response{Status: status, Certificate: certificate, TCPListeners: listeners}
 		if in.Operation == "acquire" && err == nil {
 			out.IP = in.IP
 		}
