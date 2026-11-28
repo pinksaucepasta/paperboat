@@ -1,0 +1,34 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+)
+
+// R7 b: a Free public TCP tunnel is refused in the preview/tunnel error schema with the plan and limit as details
+// (server httpapi writePreviewTunnelLimitReached, TestPublicTCPOnFreeNeedsPro). pb must print "Public TCP tunnels
+// need Pro", not the generic plan-limit text it printed while the server sent no details.
+func TestCreateTunnelOnFreePublicTCPSaysNeedsPro(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"error":{"schema":"paperboat.preview-tunnel/v1","kind":"error","code":"public_tcp_limit_reached","component":"control","message":"Public TCP tunnels need Pro; use private access through pb (a tcp_private route opened with `+"`pb access tunnel`"+`), upgrade your plan, or run your own tunnel edge (self-hosted tunnels are not limited). No resource was created.","outcome":"unchanged","retryable":false,"repair_action":"upgrade_plan","details":{"kind":"public_tcp","plan":"free","limit":0,"used":0}}}`)
+	}))
+	defer server.Close()
+	client := New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	_, err := client.CreateTunnelV1(context.Background(), TunnelCreateInput{}, "key-1")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != "public_tcp_limit_reached" {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.HasPrefix(apiErr.Message, "Public TCP tunnels need Pro; use private access through pb") {
+		t.Fatalf("message = %q", apiErr.Message)
+	}
+}

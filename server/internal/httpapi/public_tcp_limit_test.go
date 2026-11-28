@@ -39,10 +39,18 @@ func TestPublicTCPOnFreeNeedsPro(t *testing.T) {
 		t.Fatal("the limit was not handled")
 	}
 	var body struct {
-		Error struct{ Code, Message string }
+		Error struct {
+			Code, Message string
+			Details       map[string]any
+		}
 	}
 	if recorder.Code != http.StatusConflict || json.Unmarshal(recorder.Body.Bytes(), &body) != nil {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	// R7 b: pb words the refusal from these details (cli/internal/api planLimitMessage); without them it printed the
+	// generic plan-limit text.
+	if limit, ok := body.Error.Details["limit"].(float64); !ok || limit != 0 || body.Error.Details["plan"] != "free" || body.Error.Details["kind"] != string(planlimits.PublicTCP) {
+		t.Fatalf("details=%#v (want plan free, limit 0)", body.Error.Details)
 	}
 	if body.Error.Code != "public_tcp_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP tunnels need Pro; use private access through pb") || strings.Contains(body.Error.Message, "limit of 0") {
 		t.Fatalf("error=%+v", body.Error)

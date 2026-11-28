@@ -17,12 +17,17 @@ func writePlanLimitReached(w http.ResponseWriter, r *http.Request, err error) bo
 	if !errors.As(err, &limit) {
 		return false
 	}
+	writeErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit), planLimitDetails(limit))
+	return true
+}
+
+// planLimitDetails are the limit, the plan and the Billing page pb reads to word the refusal itself (cli api errors).
+func planLimitDetails(limit *planlimits.LimitError) map[string]any {
 	details := map[string]any{"kind": string(limit.Kind), "plan": string(limit.Plan), "limit": limit.Limit, "used": limit.Used}
 	if limit.BillingURL != "" {
 		details["billing_url"] = limit.BillingURL
 	}
-	writeErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit), details)
-	return true
+	return details
 }
 
 // PublicTCPNeedsPro answers a public TCP tunnel on a plan that includes none (Free).
@@ -56,6 +61,7 @@ func writePreviewTunnelLimitReached(w http.ResponseWriter, r *http.Request, err 
 	if !errors.As(err, &limit) {
 		return false
 	}
-	writePreviewTunnelError(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" No resource was created.", "unchanged", false, "upgrade_plan")
+	// The details let pb word the refusal (R7 b: without them a Free public TCP tunnel read as the generic limit text).
+	writePreviewTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" No resource was created.", "unchanged", false, "upgrade_plan", planLimitDetails(limit))
 	return true
 }

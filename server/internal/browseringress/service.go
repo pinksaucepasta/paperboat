@@ -202,6 +202,8 @@ func (s *Service) preview(ctx context.Context, a browseraccess.Authorization, no
 	return d, nil
 }
 
+// A public preview with a saved list of viewers (P3b) is restricted: its listed viewers and owner hold a private
+// grant, so the restricted branch admits it while the list is saved; the stored access_mode stays 'public'.
 // Readiness and renewals advance the immutable lease revision. An active
 // attachment may retain its admitted revision, but may never claim a future one.
 const previewSQL = `
@@ -217,7 +219,7 @@ JOIN control_tunnel_nodes n ON n.id=a.edge_node_id AND n.process_epoch=a.edge_pr
 WHERE p.id=$1 AND p.account_id=$2 AND a.route_id=$3 AND a.edge_node_id=$4 AND a.edge_process_epoch=$5
  AND p.terminal_state='active' AND p.lease_deadline>$6 AND (p.user_deadline IS NULL OR p.user_deadline>$6)
  AND a.lease_generation>0 AND a.lease_generation<=p.generation AND a.state='ready' AND a.edge_ready AND a.origin_ready AND a.expires_at>$6
- AND (CASE WHEN $7::boolean THEN p.access_mode='public' AND paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id) ELSE p.access_mode IN ('private','team') END)
+ AND (CASE WHEN $7::boolean THEN p.access_mode='public' AND paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id) ELSE p.access_mode IN ('private','team') OR p.access_mode='public' AND EXISTS (SELECT 1 FROM browser_viewer_policies v WHERE v.resource_kind='preview' AND v.resource_id=p.id AND v.route_id=a.route_id AND v.owner_account_id=p.account_id AND v.audience<>'public') END)
  AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.seat_state='occupied'
  AND m.state NOT IN ('pending','revoked','deleted') AND m.public_identity_key=a.machine_identity_public_key
  AND identity.issued_at<=$6 AND identity.expires_at>$6

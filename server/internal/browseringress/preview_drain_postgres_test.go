@@ -16,8 +16,18 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// F1 follow-up: a draining edge keeps its private/team browser preview until the drain deadline.
-func TestPreviewDrainingEdgeKeepsServingUntilDeadlinePostgres(t *testing.T) {
+type previewFixture struct {
+	ctx         context.Context
+	store       *db.DB
+	owner       string
+	lease       string
+	node, epoch string
+	now         time.Time
+	exec        func(q string, args ...any)
+}
+
+// newPreviewFixture serves one active preview of mode on a ready edge, with no browser viewer policy.
+func newPreviewFixture(t *testing.T, mode string) previewFixture {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
@@ -60,16 +70,25 @@ func TestPreviewDrainingEdgeKeepsServingUntilDeadlinePostgres(t *testing.T) {
 	publicKey := base64.RawURLEncoding.EncodeToString(key[:])
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,public_identity_key,installation_generation,worker_generation,worker_service_scope,connector_state) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,$4,1,1,'system','ready')`, machine, owner, "env_bi_"+suffix, publicKey)
 	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at) VALUES($1,'test','1.0',$2,'edge.example.test',24001,24002,'edge.example.test',25001,25002,'sha256:'||repeat('b',64),'test-public-certificate-chain','ready',true,'{}',$3)`, node, epoch, now)
-	exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline,allocation_state,edge_state,origin_state,terminal_state,created_at,last_renewed_at) VALUES('foreground',$1,$2,$3,$3,$4,$5,'http','127.0.0.1:3000','team',$6,'ready','ready','ready','active',$7,$7)`, lease, "https://bi-"+suffix+".preview.example.test", owner, machine, "owner-session-bi-"+suffix, now.Add(time.Hour), now)
+	exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline,allocation_state,edge_state,origin_state,terminal_state,created_at,last_renewed_at) VALUES('foreground',$1,$2,$3,$3,$4,$5,'http','127.0.0.1:3000',$8,$6,'ready','ready','ready','active',$7,$7)`, lease, "https://bi-"+suffix+".preview.example.test", owner, machine, "owner-session-bi-"+suffix, now.Add(time.Hour), now, mode)
 	opHash := sha256.Sum256([]byte("bi-operation:" + operation))
 	exec(`INSERT INTO paperboat.operations(id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,retrying,outcome,correlation_id,created_at,updated_at) VALUES($1,$2,$1,$3,'preview.create','preview_lease',$4,'connecting','running',60,false,'changed',$5,$6,$6)`, operation, owner, opHash[:], lease, "cor_"+operation, now)
 	exec(`INSERT INTO paperboat.preview_lease_create_operations(account_id,preview_id,operation_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, owner, lease, operation)
 	testutil.EnginePreview{Suffix: suffix, Lease: lease, Account: owner, Machine: machine, Node: node, Epoch: epoch, PublicKey: publicKey, RouteRevision: 7, Now: now}.Serve(t, exec)
 	exec(`INSERT INTO paperboat.machine_control_renewals(operation_id,machine_id,installation_generation,credential_jti,issued_at,expires_at,session_generation) VALUES($1,$2,1,$3,$4,$5,1)`, "mc_bi_"+suffix, machine, "mcc_bi_"+suffix, now, now.Add(time.Hour))
 	exec(`INSERT INTO paperboat.machine_control_sessions(machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at) VALUES($1,1,1,$2,$3,$4,$5)`, machine, "mc_bi_"+suffix, "mcc_bi_"+suffix, now, now.Add(time.Hour))
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.browser_viewer_policies WHERE resource_kind='preview' AND resource_id=$1`, lease)
+	})
+	return previewFixture{ctx: ctx, store: store, owner: owner, lease: lease, node: node, epoch: epoch, now: now, exec: exec}
+}
 
-	svc := &Service{DB: store}
-	auth := browseraccess.Authorization{OwnerAccountID: owner, ResourceKind: "preview", ResourceID: lease, RouteID: lease, IssuedAt: now}
+// F1 follow-up: a draining edge keeps its private/team browser preview until the drain deadline.
+func TestPreviewDrainingEdgeKeepsServingUntilDeadlinePostgres(t *testing.T) {
+	f := newPreviewFixture(t, "team")
+	ctx, exec, node, epoch, now := f.ctx, f.exec, f.node, f.epoch, f.now
+	svc := &Service{DB: f.store}
+	auth := browseraccess.Authorization{OwnerAccountID: f.owner, ResourceKind: "preview", ResourceID: f.lease, RouteID: f.lease, IssuedAt: now}
 	serves := func() bool {
 		t.Helper()
 		_, e := svc.preview(ctx, auth, node, epoch)
@@ -91,5 +110,31 @@ func TestPreviewDrainingEdgeKeepsServingUntilDeadlinePostgres(t *testing.T) {
 	exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,drain_deadline=NULL WHERE id=$1`, node)
 	if !serves() {
 		t.Fatal("preview not restored after the edge returned to ready")
+	}
+}
+
+// R7 c2: a Pro public preview with a saved list of viewers (P3b) issues its listed viewers and owner a restricted
+// ("private") grant while preview_leases.access_mode stays 'public'. The restricted edge decision must follow the
+// saved list, or every admitted viewer got 404 after a successful sign-in. With no list, or the list cleared back to
+// everyone, the restricted branch refuses (the public decision serves it); a private grant never reaches the gated one.
+func TestListedPublicPreviewServesRestrictedDecisionPostgres(t *testing.T) {
+	f := newPreviewFixture(t, "public")
+	svc := &Service{DB: f.store}
+	restricted := browseraccess.Authorization{OwnerAccountID: f.owner, ResourceKind: "preview", ResourceID: f.lease, RouteID: f.lease, IssuedAt: f.now}
+	serves := func() bool {
+		t.Helper()
+		_, e := svc.preview(f.ctx, restricted, f.node, f.epoch)
+		return e == nil
+	}
+	if serves() {
+		t.Fatal("a public preview with no list got a restricted decision")
+	}
+	f.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('preview',$1,$1,$2,'specific_emails','{guest@partner.test}',1,$2,$3,$3)`, f.lease, f.owner, f.now)
+	if !serves() {
+		t.Fatal("a listed public preview refused its restricted decision: listed viewers and the owner get 404")
+	}
+	f.exec(`UPDATE paperboat.browser_viewer_policies SET audience='public',allowed_emails='{}',generation=2 WHERE resource_kind='preview' AND resource_id=$1`, f.lease)
+	if serves() {
+		t.Fatal("a public preview cleared back to everyone kept a restricted decision")
 	}
 }

@@ -226,11 +226,20 @@ func writePreviewTunnelError(w http.ResponseWriter, r *http.Request, status int,
 }
 
 func writePreviewTunnelErrorWithDiagnosticCode(w http.ResponseWriter, r *http.Request, status int, code, diagnosticCode, message, outcome string, retryable bool, repairAction string, causes ...error) {
+	writePreviewTunnelErrorFull(w, r, status, code, diagnosticCode, message, outcome, retryable, repairAction, nil, causes...)
+}
+
+// writePreviewTunnelErrorDetails is writePreviewTunnelError with the error's details (a plan limit's limit and plan).
+func writePreviewTunnelErrorDetails(w http.ResponseWriter, r *http.Request, status int, code, message, outcome string, retryable bool, repairAction string, details map[string]any) {
+	writePreviewTunnelErrorFull(w, r, status, code, code, message, outcome, retryable, repairAction, details)
+}
+
+func writePreviewTunnelErrorFull(w http.ResponseWriter, r *http.Request, status int, code, diagnosticCode, message, outcome string, retryable bool, repairAction string, details map[string]any, causes ...error) {
 	captureSupportFailure(r, status, diagnosticCode, sentry.NewStacktrace(), causes...)
 	writeJSON(w, status, ErrorResponse{Error: APIError{
 		SupportReference: supportReference(r.Context()),
 		Schema:           "paperboat.preview-tunnel/v1", Kind: "error", Code: code, Component: "control",
-		Message: message, Outcome: outcome, Retryable: &retryable, RepairAction: repairAction,
+		Message: message, Outcome: outcome, Retryable: &retryable, RepairAction: repairAction, Details: details,
 		RequestID: requestIDFromContext(r.Context()), CorrelationID: serverdiagnostics.CorrelationID(r.Context()),
 	}})
 }
