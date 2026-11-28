@@ -2,6 +2,7 @@ package edgehttp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -111,4 +112,105 @@ func TestPublicTCPPublicationIsNotCapped(t *testing.T) {
 		queue(fmt.Sprintf("10.%d.%d.1", i/250, i%250))
 	}
 	waitForwarded(t, forwarded, visitors)
+}
+
+// visitAfterReconcile starts one public TCP listener holding held, lets change alter the authority after the listener
+// took its copy, then delivers one visitor and returns what forward got.
+func visitAfterReconcile(t *testing.T, held connectorprotocol.IngressDecision, change func(*publicTCPAuthorityFixture), forward func(*PublicTCPListeners, net.Conn, connectorprotocol.IngressDecision) error) error {
+	t.Helper()
+	authority := &publicTCPAuthorityFixture{}
+	authority.set(held)
+	routes, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { routes.Close() })
+	listener := &queuedListener{conns: make(chan net.Conn, 1), closed: make(chan struct{})}
+	manager, err := NewPublicTCPListeners(PublicTCPListenerConfig{ListenHost: "127.0.0.1", Authority: authority, Routes: routes, Interval: time.Hour,
+		Listen: func(string, string) (net.Listener, error) { return listener, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	real := manager.forward
+	manager.forward = func(ctx context.Context, c net.Conn, d connectorprotocol.IngressDecision, current func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error)) error {
+		if forward != nil {
+			result <- forward(manager, c, d)
+			return c.Close()
+		}
+		// The real path, on an authority that answers what it holds now; ForwardPublicTCP compares it with d.
+		err := real(ctx, &forwardedTCPConn{Conn: c, local: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(d.Binding.PublicPort)}}, d, func(ctx context.Context, _ connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
+			decisions, _ := authority.Snapshot(ctx)
+			if len(decisions) == 0 {
+				return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
+			}
+			return decisions[0], nil
+		})
+		result <- err
+		return err
+	}
+	if err = manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { manager.Shutdown(context.Background()) })
+	if err = manager.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	change(authority)
+	client, server := net.Pipe()
+	t.Cleanup(func() { _ = client.Close() })
+	listener.conns <- remoteConn{Conn: server, remote: &net.TCPAddr{IP: net.ParseIP("203.0.113.7"), Port: 40000}}
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("visitor was not forwarded")
+		return nil
+	}
+}
+
+// A visitor arriving after the listener's copy of the decision expired, and before the next reconcile, is admitted
+// on the current one (it was refused: one public TCP connection in a few dozen on a live edge).
+func TestPublicTCPVisitorAfterListenerCopyExpiredIsAdmittedOnCurrentAuthority(t *testing.T) {
+	held := publicTCPListenerDecision(int(edgeports.PublicTCPMin), "listener_1")
+	held.IssuedAt = time.Now().UTC().Add(-9 * time.Second)
+	held.ExpiresAt = time.Now().UTC().Add(500 * time.Millisecond)
+	err := visitAfterReconcile(t, held, func(a *publicTCPAuthorityFixture) {
+		a.set(publicTCPListenerDecision(int(edgeports.PublicTCPMin), "listener_1"))
+		time.Sleep(time.Until(held.ExpiresAt) + 10*time.Millisecond)
+	}, func(_ *PublicTCPListeners, _ net.Conn, d connectorprotocol.IngressDecision) error {
+		return d.Validate(time.Now().UTC())
+	})
+	if err != nil {
+		t.Fatalf("visitor forwarded on a stale decision: %v", err)
+	}
+}
+
+// The accept-time lookup never widens authority: a decision revoked or changed since the listener's reconcile is refused
+// although the listener's copy has not expired. The unchanged case passes authority and stops only at the absent carrier.
+func TestPublicTCPVisitorAfterRevokedOrChangedDecisionIsRefused(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(*connectorprotocol.IngressDecision) bool
+		want   error
+	}{
+		"unchanged":      {func(*connectorprotocol.IngressDecision) bool { return true }, ErrDataCarrierRouteUnavailable},
+		"revoked":        {func(*connectorprotocol.IngressDecision) bool { return false }, connectorprotocol.ErrIngressDenied},
+		"policy changed": {func(d *connectorprotocol.IngressDecision) bool { d.PolicyGeneration++; return true }, connectorprotocol.ErrIngressDenied},
+		"target changed": {func(d *connectorprotocol.IngressDecision) bool { d.Binding.TargetGeneration++; return true }, connectorprotocol.ErrIngressDenied},
+	} {
+		t.Run(name, func(t *testing.T) {
+			held := publicTCPListenerDecision(int(edgeports.PublicTCPMin), "listener_1")
+			err := visitAfterReconcile(t, held, func(a *publicTCPAuthorityFixture) {
+				next := held
+				if test.change(&next) {
+					a.set(next)
+				} else {
+					a.set()
+				}
+			}, nil)
+			if !errors.Is(err, test.want) {
+				t.Fatalf("err=%v, want %v", err, test.want)
+			}
+		})
+	}
 }

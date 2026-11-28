@@ -411,9 +411,28 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 				p.forwardTCP(ctx, connection, forwardPort, hooks)
 				return
 			}
-			p.observe(ctx, "public_tcp_stream", p.forward(ctx, connection, decision, p.cfg.Authority.ResolveDecision))
+			p.observe(ctx, "public_tcp_stream", p.forward(ctx, connection, p.currentDecision(ctx, decision), p.cfg.Authority.ResolveDecision))
 		}()
 	}
+}
+
+// currentDecision is the authority's present copy of held, a listener's decision. The listener takes its copy at each
+// reconcile (every control interval) and a decision lives IngressAuthorityLifetime from its issue, so held can have
+// expired by the time a visitor arrives. Only held's hostname is looked up: this runs for every connection, also one the
+// owner's IP lists then refuse. With no exact match (revoked or changed) held is returned, for ForwardPublicTCP to refuse.
+func (p *PublicTCPListeners) currentDecision(ctx context.Context, held connectorprotocol.IngressDecision) connectorprotocol.IngressDecision {
+	decisions, err := p.cfg.Authority.SnapshotForHost(ctx, held.Binding.Hostname)
+	if err != nil {
+		return held
+	}
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: held.Binding.AccountID, TunnelID: held.Binding.TunnelID, ConnectorID: held.ConnectorID, SessionID: held.SessionID, ProcessGeneration: held.ProcessGeneration, Generation: held.ConfigGeneration, RouteID: held.Binding.RouteID, RequestID: "tcp-accept", Kind: "tcp_public"}
+	now := time.Now().UTC()
+	for _, current := range decisions {
+		if held.Revalidate(current, open, held.EdgeNodeID, held.EdgeProcessEpoch, now) == nil {
+			return current
+		}
+	}
+	return held
 }
 
 var errPublicTCPOverShare = errors.New("public TCP connection refused: its visitor address holds its full share of connections")
