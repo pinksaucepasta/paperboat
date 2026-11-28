@@ -15,6 +15,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 )
 
+// A connection accepted and closed before any forward started resets its client: each is reported.
+var (
+	errForwardLimit = errors.New("the forwarded connection limit is reached")
+	errRouteClosing = errors.New("the machine listener is closing")
+)
+
 func (c *Coordinator) serveRoute(route *guardedRoute) {
 	defer c.wg.Done()
 	for {
@@ -33,10 +39,12 @@ func (c *Coordinator) serveRoute(route *guardedRoute) {
 		select {
 		case c.connections <- struct{}{}:
 		default:
+			errorreport.Current().CaptureFailure(route.ctx, "paperboat-daemon", "local_gateway", "listener_accept", "private_access_dial_failed", errForwardLimit)
 			c.observe(route.ctx, "delivery", lifecycleCleanup(local.Close()))
 			continue
 		}
 		if !route.startForward() {
+			errorreport.Current().CaptureFailure(route.ctx, "paperboat-daemon", "local_gateway", "listener_accept", "private_access_dial_failed", errRouteClosing)
 			c.observe(route.ctx, "delivery", lifecycleCleanup(local.Close()))
 			<-c.connections
 			return
