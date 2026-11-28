@@ -203,6 +203,10 @@ func writeErrorPageLink(w http.ResponseWriter, status int, message, linkText, li
 // noteErrorPage mints the page's support reference and logs it like every edge error page.
 func noteErrorPage(status int) string {
 	ref := newReference()
+	if status == http.StatusNotFound {
+		// Which check answered "not found": the visitor's own page shows the same reference.
+		logUnserved("page_404", "", "reference", ref, "at", callSites())
+	}
 	switch {
 	case status >= http.StatusInternalServerError:
 		// Every 5xx the edge itself answers is a user-visible failure; the deploy gate counts these.

@@ -683,6 +683,9 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				p.config.BrowserAccess.navigationNotFound(w, r, candidateHost)
 				return
 			}
+			if base := p.config.PreviewBaseDomain; base != "" && strings.HasSuffix(candidateHost, "."+base) {
+				logUnserved("http_no_route", candidateHost, "no_match", errors.Is(acquireErr, route.ErrNoMatch))
+			}
 			writeErrorPage(w, http.StatusNotFound, "")
 			return
 		}
@@ -884,6 +887,9 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if matched.Rule.ID != "" {
 			kind, state, found = string(matched.Rule.Kind), "ready", true
+		}
+		if !found || kind != expectedKind || state != "ready" {
+			logUnserved("route_state", host, "found", found, "kind", kind, "state", state, "reason", reason, "observed", matched.Rule.ObservedState != "")
 		}
 		if !found || kind != expectedKind {
 			writeErrorPage(w, http.StatusNotFound, "")

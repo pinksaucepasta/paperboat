@@ -111,6 +111,9 @@ func (l *SharedTLSListener) forwardFailed(replay net.Conn, host string, err erro
 		stage = failure.Stage
 	}
 	l.observe(stage, err)
+	if l.holdableName != nil && l.holdableName(host) {
+		logUnserved("forward_failed", host, "no_holder", errors.Is(err, forward.ErrNoHolder), "at", stage, "sync_age_ms", syncAge(l.authority))
+	}
 	if l.unknown == nil {
 		return
 	}
@@ -261,6 +264,9 @@ func (l *SharedTLSListener) Admit(host string) error {
 	}
 	adm, ok := l.resolveHost(host)
 	if !ok || !(adm.selected != nil || adm.authorizedHTTPS || adm.infrastructureHTTPS) {
+		if l.holdableName != nil && l.holdableName(host) {
+			logUnserved("forward_refused", host, "resolved", ok, "carrier_route", adm.https, "decisions", len(adm.decisions), "sync_age_ms", syncAge(l.authority))
+		}
 		return errNotServed
 	}
 	// A cached decision without a carrier here: refuse, so the forwarder tries the peer that holds the carrier now

@@ -1,0 +1,67 @@
+package edgehttp
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"log/slog"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// unservedPerSecond bounds the preview_unserved lines: visitors choose the names, so the log must not grow with them.
+const unservedPerSecond = 20
+
+var unserved struct {
+	sync.Mutex
+	second int64
+	lines  int
+}
+
+// logUnserved records why a visitor of a name under our domains was not served (or how its holder lookup went). The
+// name is logged as a short digest, enough to match a probe's own names.
+func logUnserved(stage, host string, attrs ...any) {
+	now := time.Now().Unix()
+	unserved.Lock()
+	if unserved.second != now {
+		unserved.second, unserved.lines = now, 0
+	}
+	unserved.lines++
+	over := unserved.lines > unservedPerSecond
+	unserved.Unlock()
+	if over {
+		return
+	}
+	digest := sha256.Sum256([]byte(host))
+	slog.Info("preview_unserved", append([]any{"stage", stage, "name", hex.EncodeToString(digest[:6])}, attrs...)...)
+}
+
+// syncAge is how old the authority's ingress snapshot is, in milliseconds; -1 when it cannot say.
+func syncAge(authority any) int64 {
+	if aged, ok := authority.(interface{ SnapshotAge() time.Duration }); ok {
+		if age := aged.SnapshotAge(); age >= 0 {
+			return age.Milliseconds()
+		}
+	}
+	return -1
+}
+
+// callSites names the few nearest callers of the error page, past the page writers themselves, as file:line.
+func callSites() string {
+	var pcs [12]uintptr
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs[:])])
+	var sites []string
+	for len(sites) < 3 {
+		frame, more := frames.Next()
+		if file := filepath.Base(frame.File); file != "errorpage.go" && file != "unserved_log.go" {
+			sites = append(sites, file+":"+strconv.Itoa(frame.Line))
+		}
+		if !more {
+			break
+		}
+	}
+	return strings.Join(sites, " ")
+}

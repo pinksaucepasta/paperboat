@@ -848,3 +848,13 @@ func (a *IngressAuthority) AddressAllowed(hostname, address string) bool {
 	}
 	return false
 }
+
+// SnapshotAge is how long ago the held ingress snapshot was last confirmed; negative when none was fetched.
+func (a *IngressAuthority) SnapshotAge() time.Duration {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.fetched.IsZero() {
+		return -1
+	}
+	return time.Since(a.fetched)
+}
