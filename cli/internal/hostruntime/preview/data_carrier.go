@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -545,7 +546,9 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 		}
 		if store != nil && strings.TrimSpace(lease.ID) != "" && (ctx.Err() != nil || !serverclock.Now().UTC().Before(lease.LeaseDeadline) || c.isClosed()) {
 			// The in-memory revoke is immediate; a failed policy-file rewrite only leaves a stale entry for restart.
-			_ = store.Revoke(lease.ID)
+			if err := store.Revoke(lease.ID); err != nil {
+				slog.Warn("inspector policy file was not rewritten after revoke", "preview", lease.ID, "error", err)
+			}
 		}
 	}()
 
