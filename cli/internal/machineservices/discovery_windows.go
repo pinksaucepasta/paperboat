@@ -50,21 +50,25 @@ func snapshot(ctx context.Context) ([]Service, error) {
 	if currentUser == nil || currentUser.User.Sid == nil {
 		return nil, ErrDiscoveryUnavailable
 	}
+	families := []uint32{windows.AF_INET, windows.AF_INET6}
+	tables := make([][]byte, len(families))
+	for index, family := range families {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if tables[index], err = readTCPTable(family); err != nil {
+			return nil, err
+		}
+	}
+	// Listed after the tables, so a listener that has just started already has its process.
 	processes, err := listProcesses(currentUser.User.Sid)
 	if err != nil {
 		// Without the process list another user's Paperboat listeners cannot be told apart: list nothing.
 		return nil, &windowsTokenDiscoveryFailure{cause: err}
 	}
 	var services []Service
-	for _, family := range []uint32{windows.AF_INET, windows.AF_INET6} {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		data, err := readTCPTable(family)
-		if err != nil {
-			return nil, err
-		}
-		parsed, err := parseTCPTable(data, family, processes)
+	for index, family := range families {
+		parsed, err := parseTCPTable(tables[index], family, processes)
 		if err != nil {
 			return nil, err
 		}
