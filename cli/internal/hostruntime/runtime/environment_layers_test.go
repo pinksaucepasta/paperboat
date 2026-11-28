@@ -127,9 +127,15 @@ func TestLayerEnvironmentLaunchRequiresFreshProofBoundWorkspaceActor(t *testing.
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	before := calls
-	if _, err := service.EnvironmentForLaunch(cancelled); err == nil || calls != before {
-		t.Fatal("cancelled launch requested ENV")
+	// A lookup runs detached from its launch: hold the registration slot so that one started here cannot finish
+	// and is still listed when the launch returns.
+	service.refresh <- struct{}{}
+	defer func() { <-service.refresh }()
+	_, err = service.EnvironmentForLaunch(cancelled)
+	service.lookupMu.Lock()
+	defer service.lookupMu.Unlock()
+	if !errors.Is(err, context.Canceled) || len(service.lookups) != 0 {
+		t.Fatal("cancelled launch requested ENV", err)
 	}
 }
 

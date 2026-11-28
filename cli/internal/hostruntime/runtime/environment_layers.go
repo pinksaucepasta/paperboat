@@ -151,6 +151,10 @@ type layerLookup struct {
 // (ipn/ipnlocal/netmapcache/netmapcache.go). Only a network failure falls back to the last answer.
 // shortcut: kept in memory only, so a restarted host process waits its unproven budget; persist it if that case matters.
 func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, binding envinject.LaunchContext) (api.VaultLayerContext, bool, error) {
+	// The lookup outlives the launch that starts it, so a launch already cancelled must not start one.
+	if err := ctx.Err(); err != nil {
+		return api.VaultLayerContext{}, false, err
+	}
 	s.lookupMu.Lock()
 	last, cached := s.lastLayers[binding]
 	if controlKnownDown(s.transport) { // no ENV lookup waits out a control plane the host's own requests just failed to reach
