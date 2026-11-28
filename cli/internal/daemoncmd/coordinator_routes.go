@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"io"
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -252,6 +254,11 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 				frontDesk = 80
 			}
 			lower := strings.ToLower(alias)
+			for _, named := range listed.PortNames { // a name whose port the machine does not publish gets no route
+				if !slices.Contains(ports, int32(named.Port)) {
+					errorreport.CaptureGateway(ctx, errorreport.GatewayRoute, "not_found", nil)
+				}
+			}
 			for _, raw := range ports {
 				port := int(raw)
 				name, err := splitdns.BrowserHostname(alias, port, c.localDomain())
@@ -285,6 +292,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 					}
 					namedHost := named.Name + "." + lower + "." + c.localDomain()
 					if _, label, err := splitdns.ParseBrowserHostname(namedHost, c.localDomain()); err != nil || label == "" || splitdns.NumericBrowserLabel(label) {
+						errorreport.CaptureGateway(ctx, errorreport.GatewayRoute, "invalid_argument", nil)
 						continue // the server validates names; a name this computer cannot use is left out alone
 					}
 					if _, exists := browserRoutes[namedHost]; !exists && aliasSet.add(namedHost, name) {

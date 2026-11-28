@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
@@ -369,7 +370,12 @@ func browserRouteForHostDomain(routes map[string]splitdns.BrowserRoute, host, do
 const browserTrustBudget = 20 * time.Second
 
 func (c *Coordinator) issueBrowserCertificate(ctx context.Context, client guardedNameClient, hostname, machineID string, port int) (returned tls.Certificate, resultErr error) {
-	defer func() { resultErr = coordinatorOperationFailure("browser_certificate", resultErr) }()
+	defer func() {
+		if resultErr != nil {
+			errorreport.CaptureGateway(ctx, errorreport.GatewayCertificate, "", resultErr)
+		}
+		resultErr = coordinatorOperationFailure("browser_certificate", resultErr)
+	}()
 	if c.cfg.IssueCertificate != nil {
 		return c.cfg.IssueCertificate(ctx, hostname, machineID, port)
 	}

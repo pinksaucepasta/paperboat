@@ -18,7 +18,7 @@ func TestParseTCPTableFiltersProcessOwner(t *testing.T) {
 	rows[0] = tcpRow4{State: tcpStateListen, LocalAddress: 0, LocalPort: 0x00003815, PID: 10}
 	rows[1] = tcpRow4{State: tcpStateListen, LocalAddress: 0x0100007f, LocalPort: 0x00003915, PID: 11}
 	rows[2] = tcpRow4{State: tcpStateListen, LocalAddress: 0x0200007f, LocalPort: 0x00003a15, PID: 10}
-	got, err := parseTCPTable(data, windows.AF_INET, func(pid uint32) bool { return pid == 10 })
+	got, err := parseTCPTable(data, windows.AF_INET, func(pid uint32) bool { return pid == 10 }, func(uint16) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestParseTCPTableListsWebPortsOfAnyProcess(t *testing.T) {
 	rows[0] = tcpRow4{State: tcpStateListen, LocalAddress: 0, LocalPort: 0x00005000, PID: 4}
 	rows[1] = tcpRow4{State: tcpStateListen, LocalAddress: 0, LocalPort: 0x0000bb01, PID: 4}
 	rows[2] = tcpRow4{State: tcpStateListen, LocalAddress: 0, LocalPort: 0x00001600, PID: 4}
-	got, err := parseTCPTable(data, windows.AF_INET, func(uint32) bool { return false })
+	got, err := parseTCPTable(data, windows.AF_INET, func(uint32) bool { return false }, func(uint16) {})
 	if err != nil {
 		t.Fatal(err)
 	}
