@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"golang.org/x/sys/windows"
 )
 
@@ -60,7 +62,11 @@ func snapshot(ctx context.Context) ([]Service, error) {
 		if err != nil {
 			return nil, err
 		}
-		parsed, err := parseTCPTable(data, family, owned)
+		parsed, err := parseTCPTable(data, family, owned, func(port uint16) {
+			if wire.AutomaticPort(int(port)) { // it would be published were its process the daemon user's
+				errorreport.CaptureGateway(ctx, errorreport.ServiceDiscovery, "permission_denied", nil)
+			}
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -95,7 +101,7 @@ func readTCPTable(family uint32) ([]byte, error) {
 	return nil, ErrDiscoveryUnavailable
 }
 
-func parseTCPTable(data []byte, family uint32, owned func(uint32) bool) ([]Service, error) {
+func parseTCPTable(data []byte, family uint32, owned func(uint32) bool, dropped func(uint16)) ([]Service, error) {
 	if len(data) < 4 {
 		return nil, ErrDiscoveryUnavailable
 	}
@@ -112,20 +118,32 @@ func parseTCPTable(data []byte, family uint32, owned func(uint32) bool) ([]Servi
 		row := unsafe.Pointer(&data[4+int(index)*rowSize])
 		if family == windows.AF_INET {
 			value := (*tcpRow4)(row)
-			if value.State != tcpStateListen || !(isWebPort(windowsPort(value.LocalPort)) || owned(value.PID)) {
+			if value.State != tcpStateListen {
 				continue
 			}
 			address := bits.ReverseBytes32(value.LocalAddress)
+			if !(isWebPort(windowsPort(value.LocalPort)) || owned(value.PID)) {
+				if address == 0 || address == 0x7f000001 {
+					dropped(windowsPort(value.LocalPort))
+				}
+				continue
+			}
 			if address == 0 || address == 0x7f000001 {
 				services = append(services, Service{Port: windowsPort(value.LocalPort), Loopback: "127.0.0.1"})
 			}
 			continue
 		}
 		value := (*tcpRow6)(row)
-		if value.State != tcpStateListen || !(isWebPort(windowsPort(value.LocalPort)) || owned(value.PID)) {
+		if value.State != tcpStateListen {
 			continue
 		}
 		address := netip.AddrFrom16(value.LocalAddress).Unmap()
+		if !(isWebPort(windowsPort(value.LocalPort)) || owned(value.PID)) {
+			if address.IsUnspecified() || address == netip.IPv6Loopback() {
+				dropped(windowsPort(value.LocalPort))
+			}
+			continue
+		}
 		if address.IsUnspecified() || address == netip.IPv6Loopback() {
 			services = append(services, Service{Port: windowsPort(value.LocalPort), Loopback: "::1"})
 		}

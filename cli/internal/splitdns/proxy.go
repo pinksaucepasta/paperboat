@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -223,7 +224,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p.certCacheMu.RUnlock()
 	if routeHost != host && !found {
-		http.Error(w, "No service is published on this port of the machine", http.StatusNotFound)
+		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayRoute, "not_found", nil)
+		w.Header().Set(supportref.Header, fault.SupportReference)
+		http.Error(w, "No service is published on this port of the machine. Support reference: "+fault.SupportReference, http.StatusNotFound)
 		return
 	}
 	if (!found && !machine) || (r.TLS != nil && !strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), host)) {
@@ -293,11 +296,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, originRedirectLoopMessage, http.StatusBadGateway)
 			return
 		}
-		fault := errorreport.Current().ObserveFailure(r.Context(), "paperboat-daemon", "local_gateway", "local_gateway", "local_gateway_failed", err)
+		// The error's own stage (grant, peer connect, target connect) wins over the gateway one, for the message too.
+		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayUpstream, "", err)
 		w.Header().Set(supportref.Header, fault.SupportReference)
 		http.Error(w, gatewayFailureMessage(fault.Stage)+" Support reference: "+fault.SupportReference, http.StatusBadGateway)
 	}
 
+	proxy.ErrorLog = log.New(gatewayServerLog{}, "", 0) // a response cut off after its headers
 	proxy.ServeHTTP(w, r)
 }
 
@@ -363,16 +368,20 @@ func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 		cancel()
 	}
 	if !permitted && !machine {
+		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayHandshake, "not_found", nil)
 		return nil, errors.New("TLS name has no active browser route")
 	}
 	if p.issueCertificate == nil {
+		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayCertificate, "service_unavailable", nil)
 		return nil, errors.New("trusted browser certificate provider is unavailable")
 	}
 	cert, err := p.issueCertificate(hello.Context(), serverName)
 	if err != nil {
+		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayCertificate, "", err)
 		return nil, err
 	}
 	if !certificateUsable(&cert, serverName, time.Now()) {
+		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayCertificate, "invalid_argument", nil)
 		return nil, errors.New("browser certificate is expired or does not cover this route")
 	}
 	return &cert, nil
@@ -432,7 +441,7 @@ func (p *Proxy) AddPortListener(port int, listener net.Listener) error {
 	// address: on Windows the machine guard hands over a named pipe, whose address has no port (that refused
 	// every per-port listener there), and a request can never select a port other than its listener's.
 	served := context.WithValue(context.Background(), servedPortKey{}, port)
-	server := &http.Server{Handler: p, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10,
+	server := &http.Server{Handler: p, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0),
 		BaseContext: func(net.Listener) context.Context { return served }}
 	p.portServers = append(p.portServers, server)
 	p.portListeners = append(p.portListeners, bound)
@@ -495,7 +504,7 @@ func (p *Proxy) AddHTTPListener(listener net.Listener) error {
 		return errors.New("splitdns proxy: no HTTP listener can be added")
 	}
 	p.httpListener = listener
-	p.httpServer = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+	p.httpServer = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
 	server := p.httpServer
 	go func() { _ = server.Serve(listener) }()
 	return nil
@@ -505,12 +514,12 @@ func (p *Proxy) startListenersLocked(httpListener, httpsListener net.Listener) e
 	p.stopErr = nil
 	p.httpListener = httpListener
 	if httpListener != nil {
-		p.httpServer = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+		p.httpServer = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
 	}
 	if httpsListener != nil {
 		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: p.GetCertificate}
 		p.httpsListener = tls.NewListener(httpsListener, tlsConfig)
-		p.httpsServer = &http.Server{Handler: p, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+		p.httpsServer = &http.Server{Handler: p, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
 	}
 	p.started = true
 	if p.httpServer != nil {
@@ -657,4 +666,19 @@ func (p *Proxy) serveCRL(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(der)
 	}
+}
+
+// gatewayServerLog takes a gateway server's error lines. Only their kind is reported, never their text (addresses).
+// A refusal this gateway made itself is already reported where it was made.
+type gatewayServerLog struct{}
+
+func (gatewayServerLog) Write(line []byte) (int, error) {
+	text := string(line)
+	switch {
+	case strings.Contains(text, "connection reset"), strings.Contains(text, "forcibly closed"), strings.Contains(text, "broken pipe"):
+		errorreport.CaptureGateway(context.Background(), errorreport.GatewayReset, "connection_reset", nil)
+	case strings.Contains(text, "TLS handshake error") && !strings.Contains(text, "no active browser route") && !strings.HasSuffix(strings.TrimSpace(text), "EOF"):
+		errorreport.CaptureGateway(context.Background(), errorreport.GatewayHandshake, "invalid_request", nil)
+	}
+	return len(line), nil
 }
