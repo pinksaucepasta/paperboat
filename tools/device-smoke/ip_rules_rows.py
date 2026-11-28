@@ -290,9 +290,14 @@ def main():
             good(*arguments, '--confirm', preview['confirmation_token'])
 
         def raw_answer(observer, host, port, mode, ip):
+            asked = time.time()
             code, out, err = run(remote(observer, ['python3', '-c', RAW, host, str(port), mode, ip]), 60)
             # a probe that did not run (ssh, python) is never a refusal
-            return out.strip() if code == 0 and out.strip() in ('answered', 'refused') else 'probe error %s %s' % (code, err.strip()[-120:])
+            answer = out.strip() if code == 0 and out.strip() in ('answered', 'refused') else 'probe error %s %s' % (code, err.strip()[-120:])
+            probes.append({'at': time.strftime('%H:%M:%S', time.gmtime(asked)) + ('%.3f' % (asked % 1))[1:], 'seconds': round(time.time() - asked, 3),
+                           'from': 'b' if observer else 'a', 'mode': mode, 'port': port, 'edge': ip, 'answer': answer,
+                           'why': '' if answer == 'answered' else err.strip()[-200:]})
+            return answer
 
         def raw_protocol(mode):
             suffix = name + '-' + mode
