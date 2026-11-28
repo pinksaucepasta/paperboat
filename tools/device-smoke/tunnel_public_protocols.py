@@ -3,8 +3,8 @@
 
 Runs on an enrolled Linux machine. The public TCP success path runs on the paid team workspace (paperboat-smoke-paid)
 from a host given by SMOKE_PAID_TCP_HOST (an ssh command prefix such as `ssh alias`, already signed into that workspace).
-Its origin is the host's own loopback port (SMOKE_PAID_TCP_ORIGIN_PORT, default 22); the probe checks the SSH banner that
-comes back through the public port. The Free refusal runs first on the local (Free) workspace and must give the upgrade
+Its origin is a throwaway echo listener this run starts on a free loopback port of that host, never a real service such
+as sshd, and the echo is checked through the public port. The Free refusal runs first on the local (Free) workspace and must give the upgrade
 wording. An HTTP tunnel's default route is replaced by a TLS passthrough route to a TLS origin with its own self-signed
 certificate, and the certificate that comes back through the edge is that origin's. Every tunnel this run created is
 deleted on every exit path, the paid ones by their IDs only.
@@ -32,7 +32,21 @@ import winhost
 # A public TCP tunnel is a paid feature: the success path runs on the paid team workspace; the Free workspace must refuse it.
 PAID_WORKSPACE = os.environ.get('SMOKE_PAID_WORKSPACE', 'paperboat-smoke-paid')
 PAID_PB = os.environ.get('SMOKE_PAID_TCP_PB', 'pb')  # the pb on that host
-PAID_ORIGIN_PORT = int(os.environ.get('SMOKE_PAID_TCP_ORIGIN_PORT', '22'))  # the host's own loopback service
+
+# A throwaway echo listener on the host's loopback: it binds a free port, writes that port to a file, and echoes "echo:<data>".
+LISTENER = '''import socket, sys, threading
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', 0))
+s.listen(16)
+open(sys.argv[1], 'w').write(str(s.getsockname()[1]))
+def handle(c):
+    with c:
+        c.sendall(b'echo:' + c.recv(100))
+while True:
+    c, _ = s.accept()
+    threading.Thread(target=handle, args=(c,), daemon=True).start()
+'''
 
 
 class Echo(socketserver.BaseRequestHandler):
@@ -57,6 +71,24 @@ def paid_host_prefix():
         raise RuntimeError('set SMOKE_PAID_TCP_HOST to an ssh command prefix (e.g. "ssh alias") signed into the %s workspace; '
                            'the public TCP success step cannot run without it' % PAID_WORKSPACE)
     return shlex.split(value)
+
+
+def start_paid_echo(prefix):
+    """Start LISTENER on the host in the background; returns (pid, port, directory) once it has written its port."""
+    script = ('d=$(mktemp -d); nohup python3 -u -c "$1" "$d/port" >/dev/null 2>&1 & p=$!; i=0; '
+              'while [ ! -s "$d/port" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done; '
+              'echo "$p $(cat "$d/port") $d"')
+    code, out, err = run(remote(prefix, ['sh', '-c', script, 'sh', LISTENER]), 60)
+    parts = out.split()
+    if code != 0 or len(parts) != 3 or not parts[1].isdigit():
+        raise RuntimeError('could not start the echo listener on the paid host: %s' % (out + err)[-200:])
+    return parts[0], int(parts[1]), parts[2]
+
+
+def stop_paid_echo(prefix, pid, directory):
+    code, out, err = run(remote(prefix, ['sh', '-c', 'kill %s 2>/dev/null; rm -rf "%s"' % (pid, directory)]), 60)
+    if code != 0:
+        raise RuntimeError('could not stop the echo listener on the paid host: %s' % (out + err)[-200:])
 
 
 def paid_pb(prefix, *args, timeout=200):
@@ -113,6 +145,7 @@ def main():
     echo_port = stack.enter_context(exposed(echo.server_address[1]))
     primary_error = None
     prefix = None
+    paid_echo = None  # (pid, port, directory) of the listener this run started on the paid host
     with tempfile.TemporaryDirectory(prefix='paperboat-public-protocols-') as directory:
         origin = tls_origin(directory)
         origin_port = stack.enter_context(exposed(origin.getsockname()[1]))
@@ -129,7 +162,8 @@ def main():
 
             # The paid success path: on the host given by SMOKE_PAID_TCP_HOST, in the paid workspace (fails clearly when unset).
             prefix = paid_host_prefix()
-            code, made = paid_pb(prefix, 'create', 'smoke-tcp-' + suffix, '--from', 'tcp://127.0.0.1:%d' % PAID_ORIGIN_PORT,
+            paid_echo = start_paid_echo(prefix)
+            code, made = paid_pb(prefix, 'create', 'smoke-tcp-' + suffix, '--from', 'tcp://127.0.0.1:%d' % paid_echo[1],
                                  '--wait', '--timeout', '90s')
             assert code == 0 and isinstance(made, dict), ('paid tunnel create failed: %s' % str(made)[-400:])
             paid_created.append(made['tunnel']['id'])
@@ -141,9 +175,9 @@ def main():
 
             def through_tcp():
                 with socket.create_connection((host, route['public_tcp_port']), timeout=15) as connection:
+                    connection.sendall(b'smoke')
                     return connection.recv(100)
-            banner = retry(through_tcp)
-            assert banner.startswith(b'SSH-'), ('the public TCP port did not return the origin banner: %r' % banner[:40])
+            assert retry(through_tcp) == b'echo:smoke'
 
             tls = call('create', 'smoke-tls-' + suffix, '--port', str(origin_port), '--wait', '--timeout', '90s')
             created.append(tls['tunnel']['id'])
@@ -189,6 +223,13 @@ def main():
                     if primary_error is None:
                         raise
                     print(json.dumps({'check': 'tunnel-public-protocols', 'cleanup': 'failed', 'tunnel': identifier}), flush=True)
+            if paid_echo is not None:  # the throwaway listener, stopped by its PID and removed on every exit path
+                try:
+                    stop_paid_echo(prefix, paid_echo[0], paid_echo[2])
+                except BaseException:
+                    if primary_error is None:
+                        raise
+                    print(json.dumps({'check': 'tunnel-public-protocols', 'cleanup': 'failed', 'echo_pid': paid_echo[0]}), flush=True)
             for identifier in created:
                 try:
                     confirmed_command(binary, 'tunnel', 'delete', identifier)
