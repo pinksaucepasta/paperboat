@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -136,7 +137,8 @@ func TestWindowsActivatorControlCancellationReleasesPipe(t *testing.T) {
 			t.Fatal(err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("canceled control did not stop")
+		stacks := make([]byte, 1<<20)
+		t.Fatalf("canceled control did not stop:\n%s", stacks[:runtime.Stack(stacks, true)])
 	}
 	replacement, err := winio.ListenPipe(config.ControlSocket, &winio.PipeConfig{})
 	if err != nil {
