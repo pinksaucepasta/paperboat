@@ -39,6 +39,7 @@ from grpc_health.v1 import health, health_pb2, health_pb2_grpc
 server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
 servicer = health.HealthServicer()
 servicer.set("", health_pb2.HealthCheckResponse.SERVING)
+servicer.set("up", health_pb2.HealthCheckResponse.SERVING)  # never flips: the unary call's service
 health_pb2_grpc.add_HealthServicer_to_server(servicer, server)
 server.add_insecure_port("0.0.0.0:50051")
 server.start()
@@ -50,14 +51,21 @@ while True:
     servicer.set("", health_pb2.HealthCheckResponse.SERVING)
 '''
 GRPC_CLIENT = r'''
-import json, sys, grpc
+import json, sys, time, grpc
 from grpc_health.v1 import health_pb2, health_pb2_grpc
 host = sys.argv[1]
 channel = grpc.secure_channel(host + ":443", grpc.ssl_channel_credentials())
 stub = health_pb2_grpc.HealthStub(channel)
 out = {}
 try:
-    reply = stub.Check(health_pb2.HealthCheckRequest(service=""), timeout=20)
+    for attempt in range(5):  # a route that just moved may refuse for a few seconds
+        try:
+            reply = stub.Check(health_pb2.HealthCheckRequest(service="up"), timeout=20)  # always SERVING
+            break
+        except grpc.RpcError:
+            if attempt == 4:
+                raise
+            time.sleep(2)
     out["unary"] = health_pb2.HealthCheckResponse.ServingStatus.Name(reply.status)
     seen = []
     for update in stub.Watch(health_pb2.HealthCheckRequest(service=""), timeout=20):
