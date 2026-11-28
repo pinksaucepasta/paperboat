@@ -812,8 +812,21 @@ func (c *DataCarrierPreviewCarrier) startOriginHealth(ctx context.Context, lease
 		network = "unix"
 	}
 	go tracker.Probe(ctx, "origin", c.originProbeInterval, func(probeCtx context.Context) error {
-		return originhealth.ProbeTCP(probeCtx, network, target.Address, 3*time.Second)
+		return probePreviewOrigin(probeCtx, network, target.Address, 3*time.Second)
 	})
+}
+
+// probePreviewOrigin is the idle-time origin probe. It dials with the same
+// LocalhostDialer as visitor traffic: through the system resolver, "localhost"
+// is 127.0.0.1 only on hosts whose /etc/hosts lists no ::1 for it, and an app
+// listening on ::1 alone was reported origin_unavailable while visitors reached it.
+func probePreviewOrigin(ctx context.Context, network, address string, timeout time.Duration) error {
+	dialer := &tunnelmanager.LocalhostDialer{Dialer: net.Dialer{Timeout: timeout}}
+	connection, err := dialer.DialContext(ctx, network, address)
+	if err != nil {
+		return err
+	}
+	return connection.Close()
 }
 
 func dialPreviewOrigin(ctx context.Context, target LeaseTarget) (io.ReadWriteCloser, error) {
