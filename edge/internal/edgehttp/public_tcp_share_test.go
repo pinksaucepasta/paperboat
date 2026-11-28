@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -233,6 +234,42 @@ func TestPublicTCPCurrentDecisionPrefersNewestAssignmentThenHeldSession(t *testi
 	authority.set(held, newer, replica)
 	if got := manager.currentDecision(t.Context(), held); got.SessionID != newer.SessionID {
 		t.Fatalf("session=%s, want the newest assignment", got.SessionID)
+	}
+}
+
+// A decision whose carrier is attached on this edge beats one that is not, whatever its assignment or session: the
+// newer assignment's carrier may not have arrived yet, and an equal assignment may be a replica held elsewhere.
+func TestPublicTCPCurrentDecisionPrefersAttachedCarrier(t *testing.T) {
+	held := publicTCPListenerDecision(int(edgeports.PublicTCPMin), "listener_1")
+	newer, replica := held, held
+	newer.ConnectorID, newer.SessionID, newer.AssignmentGeneration = "connector_3", "session_3", held.AssignmentGeneration+1
+	replica.ConnectorID, replica.SessionID = "connector_2", "session_2"
+	for name, test := range map[string]struct {
+		attached  connectorprotocol.IngressDecision
+		decisions []connectorprotocol.IngressDecision
+	}{
+		"newer assignment not attached": {held, []connectorprotocol.IngressDecision{held, newer}},
+		"held session not attached":     {replica, []connectorprotocol.IngressDecision{held, replica}},
+		"newer assignment attached":     {newer, []connectorprotocol.IngressDecision{newer, held}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := test.attached
+			carrier, _ := testEdgePreviewCarrierPair(t, datacarrier.Identity{AccountID: d.Binding.AccountID, HostID: d.Binding.HostID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration})
+			routes, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer routes.Close()
+			if err := routes.Attach(carrier); err != nil {
+				t.Fatal(err)
+			}
+			authority := &publicTCPAuthorityFixture{}
+			authority.set(test.decisions...)
+			manager := &PublicTCPListeners{cfg: PublicTCPListenerConfig{Authority: authority, Routes: routes}}
+			if got := manager.currentDecision(t.Context(), held); got.SessionID != d.SessionID {
+				t.Fatalf("session=%s, want the attached %s", got.SessionID, d.SessionID)
+			}
+		})
 	}
 }
 

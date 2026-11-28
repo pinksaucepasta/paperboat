@@ -419,16 +419,17 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 // currentDecision is what the authority holds now for the listener whose reconciled copy is held. The listener takes its
 // copy at each reconcile (every control interval), so by the time a visitor arrives it can have expired
 // (IngressAuthorityLifetime from issue) or name a connector session, policy or configuration that has since changed.
-// Only a valid decision of the present snapshot for the same account, tunnel, listener and port is taken, the newest
-// assignment first, as reconcile picks it; between equals, the one on held's session. With none (revoked, lapsed or
-// moved) held is returned, and ForwardPublicTCP refuses it against the same authority. Only held's hostname is looked
+// Only a valid decision of the present snapshot for the same account, tunnel, listener and port is taken: one whose
+// carrier is attached here first (a newer assignment whose carrier has not arrived would refuse a visitor the attached
+// one serves), then the newest assignment, as reconcile picks it; between equals, the one on held's session. With none
+// (revoked, lapsed or moved) held is returned, and ForwardPublicTCP refuses it against the same authority. Only held's hostname is looked
 // up, in memory: this runs for every connection, also one the owner's IP lists then refuse.
 func (p *PublicTCPListeners) currentDecision(ctx context.Context, held connectorprotocol.IngressDecision) connectorprotocol.IngressDecision {
 	decisions, err := p.cfg.Authority.SnapshotForHost(ctx, held.Binding.Hostname)
 	if err != nil {
 		return held
 	}
-	best, found := held, false
+	best, found, attached := held, false, false
 	now := time.Now().UTC()
 	sameSession := func(d connectorprotocol.IngressDecision) bool {
 		return d.ConnectorID == held.ConnectorID && d.SessionID == held.SessionID
@@ -438,8 +439,10 @@ func (p *PublicTCPListeners) currentDecision(ctx context.Context, held connector
 		if b.Protocol != h.Protocol || b.Audience != h.Audience || b.ListenerID != h.ListenerID || b.PublicPort != h.PublicPort || b.AccountID != h.AccountID || b.TunnelID != h.TunnelID || d.Validate(now) != nil {
 			continue
 		}
-		if !found || d.AssignmentGeneration > best.AssignmentGeneration || d.AssignmentGeneration == best.AssignmentGeneration && sameSession(d) && !sameSession(best) {
-			best, found = d, true
+		here := p.cfg.Routes.carrierFor(d)
+		better := d.AssignmentGeneration > best.AssignmentGeneration || d.AssignmentGeneration == best.AssignmentGeneration && sameSession(d) && !sameSession(best)
+		if !found || here && !attached || here == attached && better {
+			best, found, attached = d, true, here
 		}
 	}
 	return best
