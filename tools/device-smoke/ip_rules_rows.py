@@ -34,24 +34,33 @@ PAID_WORKSPACE = os.environ.get('SMOKE_PAID_WORKSPACE', 'paperboat-smoke-paid') 
 RAW = r'''
 import socket, ssl, sys
 host, port, mode, ip = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+def why(error):
+    sys.stderr.write("%s: %s\n" % (type(error).__name__, error))
+stage = "connect"
 try:
     s = socket.create_connection((ip, port), timeout=10)
+    stage = "after connect"
     if mode == "tls":
         ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
         try:
             ctx.wrap_socket(s, server_hostname=host); print("answered")
-        except (ssl.SSLEOFError, ssl.SSLZeroReturnError):
-            print("refused")  # the edge closed before any byte came back
+        except (ssl.SSLEOFError, ssl.SSLZeroReturnError) as error:
+            why(error); print("refused")  # the edge closed before any byte came back
         except ssl.SSLError:
             # bytes came back that are not TLS: the plain-HTTP origin answered the hello. The text differs by
             # OpenSSL (3.0 WRONG_VERSION_NUMBER, 3.5 RECORD_LAYER_FAILURE), so the class decides, not the text (P7)
             print("answered")
-        except OSError:
-            print("refused")
+        except OSError as error:
+            why(error); print("refused")
     else:
-        s.sendall(b"GET / HTTP/1.0\r\n\r\n"); print("answered" if s.recv(100).startswith(b"HTTP") else "refused")
-except OSError:
-    print("refused")
+        s.sendall(b"GET / HTTP/1.0\r\n\r\n")
+        reply = s.recv(100)
+        if reply.startswith(b"HTTP"):
+            print("answered")
+        else:
+            sys.stderr.write("closed with %d bytes\n" % len(reply)); print("refused")
+except OSError as error:
+    sys.stderr.write(stage + ": "); why(error); print("refused")
 '''
 
 
@@ -113,6 +122,7 @@ def main():
     row = 'C280' if args.kind == 'tunnel' else 'C281'
     name = 'tor-ip-%d-%s' % (int(time.time()), os.urandom(2).hex())  # tunnel names are account-wide
     steps, cleanup, latencies, per_edge = [], [], [], []
+    probes = []  # every raw TCP/TLS connection: when (UTC), to which edge, the answer and why it counted as refused
 
     pb = machine.pb
 
@@ -351,7 +361,7 @@ def main():
             except Exception as error:  # noqa: BLE001
                 print('cleanup failed:', str(error)[:200], file=sys.stderr)
     ok = bool(steps) and all(s['status'] == 'PASS' for s in steps)
-    report = {'check': 'ip-rules-rows', 'row': row, 'kind': args.kind, 'status': 'PASS' if ok else 'FAIL', 'bound_seconds': args.wait, 'seconds_until_each_answer_changed': latencies, 'per_edge_seconds_to_stable': per_edge, 'steps': steps}
+    report = {'check': 'ip-rules-rows', 'row': row, 'kind': args.kind, 'status': 'PASS' if ok else 'FAIL', 'bound_seconds': args.wait, 'seconds_until_each_answer_changed': latencies, 'per_edge_seconds_to_stable': per_edge, 'steps': steps, 'raw_probes': probes}
     print(json.dumps(report, indent=1))
     if args.output:
         Path(args.output).write_text(json.dumps(report, indent=1))
