@@ -66,6 +66,7 @@ INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, arch
 		t.Fatal(err)
 	}
 	defer func() { _, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, accountID) }()
+	defer grantProPlan(t, database, accountID)()
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	expiresAt := now.Add(time.Minute)
@@ -427,6 +428,19 @@ var trk07FixtureCounter atomic.Uint64
 // uses PostgreSQL transaction, lock, FK, and generated-column behavior that is
 // not reproducible with the service fake. The test never starts an application
 // process or a local database.
+// grantProPlan puts the account on Pro: public TCP tunnels on Paperboat-managed edges need a paid plan. The
+// returned func removes the subscription; its row has no cascade, so run it before deleting the user.
+func grantProPlan(t *testing.T, database *db.DB, accountID string) func() {
+	t.Helper()
+	if _, err := database.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.billing_workspaces(id,user_id,provider_customer_id,provider_subscription_id,product_code,state,quantity,period_start,period_end)
+VALUES('personal:'||$1::text,$1::text,'cus_'||$1::text,'sub_'||$1::text,'pro-month','active',1,now()-interval '1 hour',now()+interval '1 day')`, accountID); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspaces WHERE user_id=$1`, accountID)
+	}
+}
+
 func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
@@ -849,6 +863,7 @@ func TestTLSSharedListenerAllocationOnPostgres(t *testing.T) {
 	fixture := newTRK07PostgresFixture(t)
 	ctx := context.Background()
 	accountID, hostID := fixture.accounts[0], "mch_trk07_primary_"+fixture.suffix
+	t.Cleanup(grantProPlan(t, fixture.database, accountID))
 	tunnelIDs := []string{"tun_tls_a_" + fixture.suffix, "tun_tls_b_" + fixture.suffix}
 	for i, tunnelID := range tunnelIDs {
 		fixture.createTunnel(t, accountID, hostID, tunnelID, fmt.Sprintf("tls-%d-%s", i, fixture.suffix))
