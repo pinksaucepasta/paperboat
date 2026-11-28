@@ -655,7 +655,10 @@ def observer():
 def ip_rules(m, kind):
     second = observer()
     _, _, [(_, _, prefix)] = solo(m, ['ip' + kind[:3]])
-    code, out, text = script(['ip_rules_rows.py', '--kind', kind, '--machine-cmd', prefix, '--observer-b-cmd', second, '--pb', PB], 1800)
+    env = None
+    if kind == 'tunnel':  # its public TCP step needs a paid workspace and the throwaway account is in none: it pays for a team of its own
+        env = dict(os.environ, SMOKE_PAID_WORKSPACE=fx.paid_team(m, prefix))
+    code, out, text = script(['ip_rules_rows.py', '--kind', kind, '--machine-cmd', prefix, '--observer-b-cmd', second, '--pb', PB], 1800, env)
     return report_verdict('%s-ip-rules' % kind, code, out, text, 'owner allow and deny lists hold at every edge from two real addresses')
 
 
