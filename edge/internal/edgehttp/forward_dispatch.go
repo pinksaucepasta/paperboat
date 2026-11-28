@@ -273,7 +273,8 @@ const http3AttachWait = 3 * time.Second
 // serves. A preview turns ready when its first edge holds it and the others attach within a second or so; until then a
 // TCP visitor of one of them is forwarded to a holder, while HTTP/3 was refused at once (CRYPTO_ERROR 0x150, roll #9
 // preview-protocols:apple). So when a peer holds a name of ours, the handshake waits, bounded in time and in number
-// (the takeover hold set), for this node to hold it too.
+// (HTTP/3's own hold set: a UDP client cannot use up the TCP takeover holds), for this node to hold it too. The wait
+// reads memory only (the local carrier), so a slow control plane cannot stretch it.
 func (l *SharedTLSListener) AdmitHTTP3(host string) bool {
 	if l.ServesHTTPS(host) {
 		return true
@@ -282,7 +283,7 @@ func (l *SharedTLSListener) AdmitHTTP3(host string) bool {
 	if hooks == nil || hooks.Forwarder == nil || len(hooks.Forwarder.Holders(host)) == 0 || l.holdableName == nil || !l.holdableName(host) {
 		return false
 	}
-	release, ok := l.held.acquire(host, false)
+	release, ok := l.http3Held.acquire(host, false)
 	if !ok {
 		return false
 	}
@@ -296,8 +297,8 @@ func (l *SharedTLSListener) AdmitHTTP3(host string) bool {
 			return false
 		case <-time.After(routeHoldPoll):
 		}
-		if l.ServesHTTPS(host) {
-			return true
+		if l.httpsHostname(host) || l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host) {
+			return l.ServesHTTPS(host)
 		}
 	}
 }
