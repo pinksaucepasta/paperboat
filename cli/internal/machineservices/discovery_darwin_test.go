@@ -41,6 +41,12 @@ tcp4       0      0  192.0.2.5.51000  192.0.2.9.443    ESTABLISHED     0        
 	}
 }
 
+func TestPSArgumentsNeverTruncateThePath(t *testing.T) {
+	if !strings.Contains(psArguments[0], "ww") {
+		t.Fatalf("ps %v cuts long executable paths", psArguments)
+	}
+}
+
 func TestListenLinesKeepsOnlyListenersAndBoundsInput(t *testing.T) {
 	got, err := listenLines(strings.NewReader("a ESTABLISHED b\nc LISTEN d\n"))
 	if err != nil || string(got) != "c LISTEN d\n" {

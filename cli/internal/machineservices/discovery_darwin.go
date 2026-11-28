@@ -49,7 +49,7 @@ func snapshot(ctx context.Context) ([]Service, error) {
 		return nil, errors.Join(ErrDiscoveryUnavailable, err)
 	}
 	table := boundedBuffer{limit: maximumSnapshotBytes}
-	ps := exec.CommandContext(runCtx, "/bin/ps", "-axo", "pid=,uid=,comm=")
+	ps := exec.CommandContext(runCtx, "/bin/ps", psArguments...)
 	ps.Stdout = &table
 	if err := ps.Run(); errors.Is(table.err, ErrSnapshotTooLarge) {
 		return nil, table.err
@@ -61,6 +61,9 @@ func snapshot(ctx context.Context) ([]Service, error) {
 	}
 	return parseNetstat(listening, parseProcesses(table.Bytes()), uint64(os.Geteuid())), nil
 }
+
+// -ww: without a terminal ps cuts the path at about 79 columns, which loses the "pb" of an installed runtime.
+var psArguments = []string{"-axwwo", "pid=,uid=,comm="}
 
 func listenLines(r io.Reader) ([]byte, error) {
 	limited := &io.LimitedReader{R: r, N: maximumNetstatBytes + 1}
