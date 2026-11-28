@@ -19,7 +19,7 @@ import { usePageParam } from "@/lib/use-page-param"
 import { ListPager } from "@/components/list-pager"
 import { formatRelative } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
-import { NewPreviewButton } from "@/components/tunnels/new-preview"
+import { NewPreviewButton, NewPreviewDialog } from "@/components/tunnels/new-preview"
 import { ConfirmAction, SearchField, useListScope, ViewToggle } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
@@ -93,6 +93,19 @@ export function MachinePreviews() {
  * generated, it lives as long as its command or time limit, and stopping it is the only edit.
  */
 export function PreviewList({ machine: tabMachine }: { machine?: Machine }) {
+  const { machine } = useListScope(tabMachine)
+  const [creating, setCreating] = useShellState("tunnels/preview-list.tsx:creating", false)
+  // The dialog sits beside the page, not inside it: the first preview turns the empty state into the list,
+  // which would otherwise unmount the dialog that is following that preview (P9: never showed it live).
+  return (
+    <>
+      <PreviewListBody machine={tabMachine} onNew={() => setCreating(true)} />
+      {creating && <NewPreviewDialog machine={machine} onClose={() => setCreating(false)} />}
+    </>
+  )
+}
+
+function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; onNew: () => void }) {
   const workspace = useWorkspace()
   const { scope, machine, aliasOf } = useListScope(tabMachine)
   const now = useNow(30_000)
@@ -128,7 +141,7 @@ export function PreviewList({ machine: tabMachine }: { machine?: Machine }) {
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent className="flex-row justify-center">
-        <NewPreviewButton machine={machine} />
+        <NewPreviewButton machine={machine} onOpen={onNew} />
       </EmptyContent>
     </Empty>
   )
@@ -151,7 +164,7 @@ export function PreviewList({ machine: tabMachine }: { machine?: Machine }) {
           ]}
         />
         <div className="ml-auto flex gap-2">
-          <NewPreviewButton machine={machine} />
+          <NewPreviewButton machine={machine} onOpen={onNew} />
         </div>
       </div>
 

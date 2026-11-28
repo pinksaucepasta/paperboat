@@ -31,16 +31,21 @@ const lifetimes = [
   { hours: 24, label: "24 hours" },
 ]
 
-export function NewPreviewButton({ machine }: { machine?: Machine }) {
+/**
+ * The New preview button. With `onOpen` it only asks to open the dialog, which the caller mounts where a
+ * change of the page around the button cannot unmount it (the Previews page swaps its empty state for the
+ * list as the first preview appears, P9); without it the button keeps its own dialog.
+ */
+export function NewPreviewButton({ machine, onOpen }: { machine?: Machine; onOpen?: () => void }) {
   const [open, setOpen] = useShellState("tunnels/new-preview.tsx:open", false)
   return (
     <>
-      <Button size="lg" onClick={() => setOpen(true)}>
+      <Button size="lg" onClick={() => (onOpen ? onOpen() : setOpen(true))}>
         <PlusIcon data-icon="inline-start" />
         New preview
       </Button>
       {/* Mounted only while open, so each opening starts from a clean form. */}
-      {open && <NewPreviewDialog machine={machine} onClose={() => setOpen(false)} />}
+      {!onOpen && open && <NewPreviewDialog machine={machine} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -49,7 +54,7 @@ export function NewPreviewButton({ machine }: { machine?: Machine }) {
  * Pick a machine and a port; the preview starts on that machine and the dialog stays open until
  * its address answers, then hands you the address.
  */
-function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
+export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const machines = useMachines()
