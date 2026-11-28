@@ -375,6 +375,7 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 		_ = session.Close()
 		return nil, err
 	}
+	go o.watchConfirmation(session) // the caller does not wait: no round trip is added
 	if !o.authority.PeerIsLocal(peerID) {
 		o.authority.BindRegionalPeer(peerID) // relay status describes the pair last in use
 	}
