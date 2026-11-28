@@ -3,9 +3,7 @@
 github.com/pinksaucepasta/paperboat/cli/cmd/environmentvault-wasm TestBuiltWasmInteroperatesWithNativeCode
 github.com/pinksaucepasta/paperboat/cli/cmd/pb TestCommandAPIReporterChild
 github.com/pinksaucepasta/paperboat/cli/cmd/pb TestEnvHookUninstallRemovesThePbFunctionInEveryShell/fish
-github.com/pinksaucepasta/paperboat/cli/cmd/pb TestEnvHookUninstallRemovesThePbFunctionInEveryShell/zsh
 github.com/pinksaucepasta/paperboat/cli/cmd/pb TestEnvLoadFunctionLoadsIntoTheCurrentShellInEveryShell/fish
-github.com/pinksaucepasta/paperboat/cli/cmd/pb TestEnvLoadFunctionLoadsIntoTheCurrentShellInEveryShell/zsh
 github.com/pinksaucepasta/paperboat/cli/cmd/pb TestInstalledConfigQueryWithoutDesktopEnvironment
 github.com/pinksaucepasta/paperboat/cli/cmd/pb TestInstalledHomeDiagnostics
 github.com/pinksaucepasta/paperboat/cli/cmd/pb TestNativeF1PairingTokenRejections
