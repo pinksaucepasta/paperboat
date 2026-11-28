@@ -233,10 +233,12 @@ func (s *Store) SetPolicy(resourceID string, policy ResourcePolicy) error {
 }
 
 // Revoke immediately denies retrieval and purges every record, raw entry and
-// in-flight reservation for the resource.
-func (s *Store) Revoke(resourceID string) {
+// in-flight reservation for the resource, and drops its stored policy from the
+// policy file. The returned error is the policy file rewrite; the in-memory
+// revoke has already happened when it is non-nil.
+func (s *Store) Revoke(resourceID string) error {
 	if !validResourceID(resourceID) {
-		return
+		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -270,6 +272,7 @@ func (s *Store) Revoke(resourceID string) {
 	delete(s.policyEpochs, resourceID)
 	s.compactOrderLocked()
 	s.signalCleanupLocked()
+	return s.savePoliciesLocked()
 }
 
 func (s *Store) recomputeDaemonBytesLocked() {
