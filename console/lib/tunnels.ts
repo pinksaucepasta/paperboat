@@ -230,24 +230,7 @@ export async function createPreview(input: {
       },
     },
   )
-  if (result.kind !== "operation") return result.id
-  return operationResource(result)
-}
-
-type Operation = { kind: string; id: string; resource_id?: string; state?: string }
-
-/**
- * What an accepted create (202 operation) made, a preview or a route. The operation may not name it yet
- * (resource_id ""), as on a machine's first preview: read the operation until it does, or fails.
- */
-export async function operationResource(operation: Operation, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
-  for (let attempt = 0; ; attempt++) {
-    if (operation.resource_id) return operation.resource_id
-    if (["failed", "canceled", "cancelled"].includes(operation.state ?? "") || attempt >= 120)
-      throw new Error("It didn’t start. Try again.")
-    await wait(500)
-    operation = await api<Operation>(`operations/${encodeURIComponent(operation.id)}`)
-  }
+  return result.kind === "operation" ? result.resource_id! : result.id
 }
 
 /** Files that open in the browser from a shared-file preview; anything else downloads. */
@@ -317,10 +300,8 @@ export async function createRoute(tunnelId: string, input: RouteInput) {
       body: { ...input, protocol: input.origin.scheme === "tcp" ? "tcp" : "http" },
     },
   )
-  if (result.kind !== "operation") return result.id
-  return operationResource(result)
+  return result.kind === "operation" ? result.resource_id! : result.id
 }
-
 /** A route's header, path-prefix and redirect rules (http routes), applied by the edge before your app. */
 export type RouteRules = NonNullable<TunnelRoute["rewrite_rules"]>
 export type RouteHeaderRule = NonNullable<RouteRules["request_headers"]>[number]
