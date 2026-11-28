@@ -4,6 +4,9 @@ Everything here is after launch unless its group says otherwise (user decision 2
 
 ## Soon: right after the smoke
 
+### macOS peer-relay failover is one-sided (28 Nov)
+After direct-path loss, server→client stays on DERP for 35 s while client→server moves to the peer relay (no drop; transfers succeed). Seen once in TestPeerRelayOnlyDialUnderCPUStarvation under CPU starvation on macOS -race (1 of 4); 20 of 20 passed on a fresh run. Evidence: paperboat-private/test-logs/trackb-0dd1470ef/mac-native-x4.log (failed run), paperboat-private/test-logs/trackb-flake20/mac5-x20.log.
+
 ### Unverified first sign-up can claim an address (L36)
 A new WorkOS subject with email_verified=false still creates an account (WorkOS SSO and test fixtures report unverified, so refusing it locked out real users and was reverted). Such an account then blocks the verified owner's x+tag/exact sign-up with 409. Fix after launch: let a verified sign-up take over an address held only by an unverified account that never verified, or require verification per auth method.
 
