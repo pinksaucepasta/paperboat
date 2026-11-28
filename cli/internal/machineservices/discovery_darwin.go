@@ -142,7 +142,8 @@ func parseNetstat(data []byte, processes map[int]processInfo, ownerUID uint64) [
 		}
 		process, known := processes[pid]
 		other := !known || process.uid != ownerUID
-		if other && process.name == "pb" {
+		// The machine guard is installed under its launchd label (machineguard/install_darwin.go), not as "pb".
+		if other && (process.name == "pb" || process.name == "io.paperboat.machineguard") {
 			continue
 		}
 		if fields[0] != "tcp6" && (host == "*" || host == "127.0.0.1") {

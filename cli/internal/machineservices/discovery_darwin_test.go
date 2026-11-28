@@ -16,6 +16,7 @@ tcp4       0      0  127.0.0.1.47811  *.*              LISTEN          0        
 tcp46      0      0  *.8080           *.*              LISTEN          0        0  131072  131072  Google Chrome:101 00180 00000006 02
 tcp4       0      0  *.22             *.*              LISTEN          0        0  131072  131072  launchd:1    00180 00000006 03
 tcp4       0      0  127.0.0.1.17391  *.*              LISTEN          0        0  131072  131072  pb:102       00180 00000006 04
+tcp4       0      0  127.0.0.1.17392  *.*              LISTEN          0        0  131072  131072  io.paperboat.mac:105 00180 00000006 08
 tcp4       0      0  127.0.0.1.38080  *.*              LISTEN          0        0  131072  131072  pb:103       00180 00000006 05
 tcp4       0      0  127.100.0.1.80   *.*              LISTEN          0        0  131072  131072  pb:102       00180 00000006 06
 tcp6       0      0  ::1.5000         *.*              LISTEN     131072   131072     104       0 00180 00000006
@@ -25,6 +26,7 @@ tcp4       0      0  192.0.2.5.51000  192.0.2.9.443    ESTABLISHED     0        
   101   501 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
     1     0 /sbin/launchd
   102     0 /usr/local/libexec/paperboat-machineguard/pb
+  105     0 /Library/PrivilegedHelperTools/io.paperboat.machineguard
   103   501 /usr/local/libexec/paperboat/pb
   104     0 /usr/sbin/thing
 `))
