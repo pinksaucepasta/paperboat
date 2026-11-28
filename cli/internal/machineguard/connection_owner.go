@@ -2,7 +2,11 @@
 
 package machineguard
 
-import "net"
+import (
+	"errors"
+	"net"
+	"os"
+)
 
 // ConnectionOwnerUID is the OS user that owns the client end of an accepted loopback TCP connection, found from
 // the kernel by the exact tuple (the guard's gateway attribution: INET_DIAG on Linux, pcblist_n on macOS). It
@@ -12,5 +16,9 @@ func ConnectionOwnerUID(accepted net.Conn) (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	return attributeLiveOwner(tuple, platformLookupOwners)
+	uid, err := attributeLiveOwner(tuple, platformLookupOwners)
+	if errors.Is(err, errAttributionNotFound) && ownProcessHasSocket(tuple) {
+		return uint32(os.Geteuid()), nil
+	}
+	return uid, err
 }
