@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -56,7 +57,11 @@ func TestPrivateTCPAccessListenerClosesWhenItsOwnerProcessIsKilled(t *testing.T)
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	manager, err := NewPrivateTCPAccessManager(PrivateTCPAccessManagerConfig{ControlToken: "local-token", RunContext: ctx, HeartbeatTTL: 600 * time.Millisecond,
+	// The TTL runs on a clock only the test moves: a helper process stalled by a loaded host cannot expire its session.
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	now := func() time.Time { return time.Unix(0, clock.Load()) }
+	manager, err := NewPrivateTCPAccessManager(PrivateTCPAccessManagerConfig{ControlToken: "local-token", RunContext: ctx, HeartbeatTTL: 600 * time.Millisecond, Now: now,
 		resolve: func(context.Context, string) (string, string, error) { return "route_tcp_1", "tun_1", nil },
 		start: func(context.Context, PrivateTCPAccessRequest) (privateTCPAccessProxy, error) {
 			return privateTCPAccessListenerProxy{listener}, nil
@@ -121,7 +126,22 @@ func TestPrivateTCPAccessListenerClosesWhenItsOwnerProcessIsKilled(t *testing.T)
 		t.Fatalf("start=%d %v", response.StatusCode, err)
 	}
 	address := listener.Addr().String()
-	time.Sleep(1500 * time.Millisecond) // well past one TTL: only the live owner's beats keep the listener open
+	beaten := func(at time.Time) bool {
+		manager.mu.Lock()
+		defer manager.mu.Unlock()
+		current := manager.active["access_kill"]
+		return current != nil && current.lastHeartbeat.Equal(at)
+	}
+	// Two TTLs in steps shorter than one: only the live owner's beats keep the session, and so the listener, open.
+	for step := 0; step < 3; step++ {
+		at := now().Add(400 * time.Millisecond)
+		clock.Store(at.UnixNano())
+		for deadline := time.Now().Add(30 * time.Second); !beaten(at); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("no beat of the owner process renewed its session at step %d", step)
+			}
+		}
+	}
 	if !dialsPrivateTCPAccess(address) {
 		t.Fatal("a beating owner process lost its listener")
 	}
@@ -130,6 +150,7 @@ func TestPrivateTCPAccessListenerClosesWhenItsOwnerProcessIsKilled(t *testing.T)
 	}
 	killed = true
 	_ = owner.Wait()
+	clock.Add(int64(600 * time.Millisecond)) // one TTL after the last beat
 	deadline := time.Now().Add(10 * time.Second)
 	for dialsPrivateTCPAccess(address) {
 		if time.Now().After(deadline) {
