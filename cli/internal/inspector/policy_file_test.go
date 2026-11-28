@@ -1,6 +1,7 @@
 package inspector
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,5 +62,44 @@ func TestCapturePolicySurvivesARestart(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("policy file with no enabled capture: %v", err)
+	}
+}
+
+// Revoking a preview removes its policy from the file on disk, so a restart does not bring it back; revoking an
+// id the file never held leaves the remaining policies intact.
+func TestRevokeRemovesPolicyFromDisk(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "preview", "inspector-policies.json")
+	keepAll := func(string) bool { return true }
+	store := reloaded(t, path, keepAll)
+	if err := store.SetPolicy("preview_a", ResourcePolicy{Enabled: true, CaptureRequestBody: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetPolicy("preview_b", ResourcePolicy{Enabled: true, CaptureResponseBody: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Revoke("preview_a"); err != nil {
+		t.Fatalf("revoke preview_a: %v", err)
+	}
+	if err := store.Revoke("preview_unknown"); err != nil {
+		t.Fatalf("revoke unknown id: %v", err)
+	}
+
+	restarted := reloaded(t, path, keepAll)
+	if restarted.Enabled("preview_a") {
+		t.Fatal("revoked preview came back after a restart")
+	}
+	if !restarted.Enabled("preview_b") {
+		t.Fatal("untouched preview lost its policy after a revoke")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file policyFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("policy file is corrupt: %v", err)
+	}
+	if file.Schema != policyFileSchema || len(file.Policies) != 1 || file.Policies["preview_b"].ResponseBody != true {
+		t.Fatalf("policy file = %+v, want only preview_b", file)
 	}
 }

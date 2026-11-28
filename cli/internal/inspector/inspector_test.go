@@ -302,7 +302,7 @@ func TestRetentionExpiryAndRevokePurge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.Revoke("tunnel_01")
+	_ = store.Revoke("tunnel_01")
 	credential = testCredential("tunnel_01", "user_01", ActionInspect, current)
 	if _, err := store.Get(ctx, credential, record.ID); err == nil {
 		t.Fatal("revoked resource must deny retrieval")
@@ -460,7 +460,7 @@ func TestInflightExpiryAndLateFinishAreFenced(t *testing.T) {
 	if len(tap.Bytes()) != 0 {
 		t.Fatal("expired active buffer retained")
 	}
-	store.Revoke("tunnel_01")
+	_ = store.Revoke("tunnel_01")
 	policy.Revoked = false
 	if err := store.SetPolicy("tunnel_01", policy); err != nil {
 		t.Fatal(err)
@@ -541,7 +541,7 @@ func TestPolicyAndUsageChurnRemainBounded(t *testing.T) {
 	if err := store.SetPolicy("tunnel_overflow", policy); err != ErrDropped {
 		t.Fatalf("policy overflow = %v", err)
 	}
-	store.Revoke("tunnel_0000")
+	_ = store.Revoke("tunnel_0000")
 	if err := store.SetPolicy("tunnel_replacement", policy); err != nil {
 		t.Fatal(err)
 	}
@@ -562,7 +562,7 @@ func TestRetrievalWithoutAPolicyReportsCaptureNotEnabled(t *testing.T) {
 	if err := store.SetPolicy("tunnel_01", testPolicy()); err != nil {
 		t.Fatal(err)
 	}
-	store.Revoke("tunnel_01")
+	_ = store.Revoke("tunnel_01")
 	if _, err := store.List(context.Background(), credential, "", 10); err != ErrDisabled {
 		t.Fatalf("after purge: %v", err)
 	}

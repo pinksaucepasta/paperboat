@@ -55,10 +55,7 @@ func (s *Store) RestorePolicies(path string, keep func(resourceID string) bool) 
 
 // Forget is Revoke for a resource whose capture setting the owner ended: its stored policy goes too.
 func (s *Store) Forget(resourceID string) error {
-	s.Revoke(resourceID)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.savePoliciesLocked()
+	return s.Revoke(resourceID)
 }
 
 // savePoliciesLocked writes the enabled policies; no file is kept when none is enabled.

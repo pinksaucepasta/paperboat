@@ -544,7 +544,8 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 			registry.Unregister(lease.ID)
 		}
 		if store != nil && strings.TrimSpace(lease.ID) != "" && (ctx.Err() != nil || !serverclock.Now().UTC().Before(lease.LeaseDeadline) || c.isClosed()) {
-			store.Revoke(lease.ID)
+			// The in-memory revoke is immediate; a failed policy-file rewrite only leaves a stale entry for restart.
+			_ = store.Revoke(lease.ID)
 		}
 	}()
 
