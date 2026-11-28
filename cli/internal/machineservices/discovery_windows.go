@@ -185,17 +185,17 @@ func listProcesses(expected *windows.SID) (map[uint32]processInfo, error) {
 		return nil, err
 	}
 	level := uint32(1)
-	var list uintptr
+	var list *wtsProcessInfoEx // allocated by WTS, freed below
 	var count uint32
 	result, _, callErr := wtsEnumerateProcessesExW.Call(0, uintptr(unsafe.Pointer(&level)), wtsAnySession, uintptr(unsafe.Pointer(&list)), uintptr(unsafe.Pointer(&count)))
 	if result == 0 {
 		return nil, callErr
 	}
-	defer wtsFreeMemoryExW.Call(wtsTypeProcessInfoLevel1, list, uintptr(count))
-	if list == 0 || count > maximumListedProcessCount {
+	defer wtsFreeMemoryExW.Call(wtsTypeProcessInfoLevel1, uintptr(unsafe.Pointer(list)), uintptr(count))
+	if list == nil || count > maximumListedProcessCount {
 		return nil, ErrDiscoveryUnavailable
 	}
-	rows := unsafe.Slice((*wtsProcessInfoEx)(unsafe.Pointer(list)), count)
+	rows := unsafe.Slice(list, count)
 	processes := make(map[uint32]processInfo, len(rows))
 	for _, row := range rows {
 		info := processInfo{own: row.UserSID != nil && row.UserSID.IsValid() && row.UserSID.Equals(expected)}
