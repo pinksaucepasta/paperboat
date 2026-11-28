@@ -543,3 +543,11 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	p.sharedTLS = shared
 	return shared, nil
 }
+
+// AdmitHTTP3 is the HTTP/3 server's name gate (SharedTLSListener.AdmitHTTP3); false until the listener exists.
+func (p *PublicTCPListeners) AdmitHTTP3(host string) bool {
+	p.mu.Lock()
+	shared := p.sharedTLS
+	p.mu.Unlock()
+	return shared != nil && shared.AdmitHTTP3(host)
+}
