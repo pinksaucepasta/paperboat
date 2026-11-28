@@ -271,6 +271,10 @@ func (o *Owner) dialFailure(ctx context.Context, peerID, stage, code string, err
 	return failure
 }
 
+// handshakeConfirmBound is how long a completed client handshake waits for the server's confirmation, one round trip
+// on a working path; the server itself gives up on an unfinished handshake after 10 s (Listen).
+const handshakeConfirmBound = 5 * time.Second
+
 func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class) (*Session, error) {
 	peerEnd := diagnostics.ReconnectStep(ctx, "peer_authority_lookup")
 	peer, err := o.authority.Peer(peerID)
@@ -332,12 +336,19 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 	sessionConfig := peerquic.DevelopmentSessionConfig(class)
 	sessionConfig.HandshakeTimeout = o.handshakeWait(peerID)
 	quicSession, err := peerquic.DialPacket(ctx, socket, tlsConfig, sessionConfig)
+	took := time.Since(started)
+	if err == nil {
+		// Count the association only once the server has it: see AwaitConfirmation.
+		if err = quicSession.AwaitConfirmation(ctx, handshakeConfirmBound); err != nil {
+			_ = quicSession.Close()
+		}
+	}
 	handshakeEnd(err)
 	pathAfter, _ := o.authority.PeerPath(peerID)
 	diagnosticlog.TryInfo("native handshake path", "stage", "end", "path_category", pathAfter, "failed", err != nil)
 	o.mu.Lock()
 	if err == nil {
-		o.restart.succeeded(peerID, time.Since(started), time.Now())
+		o.restart.succeeded(peerID, took, time.Now())
 	} else {
 		o.restart.failed(peerID, sessionConfig.HandshakeTimeout, time.Now())
 	}

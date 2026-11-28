@@ -387,14 +387,43 @@ func (s *Session) PTOChanged() <-chan struct{} {
 	return s.pto.changed
 }
 
-type ptoTrace struct {
-	id      string
-	current atomic.Uint32
-	total   atomic.Uint32
-	changed chan struct{}
+// AwaitConfirmation returns once the server has confirmed a dialed handshake (HANDSHAKE_DONE, RFC 9001 section 4.1.2),
+// which every server sends. A client's own handshake completes before the server has its Finished: a server that never
+// gets it drops the connection at its accept bound without the client hearing, and the first stream then waited out the
+// two-minute idle timeout. Nothing confirmed within bound is an idle timeout, so the caller dials again; no
+// application data has been sent yet. A connection that ends any other way first is not judged here: its own error
+// reaches the caller on first use.
+func (s *Session) AwaitConfirmation(ctx context.Context, bound time.Duration) error {
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
+	select {
+	case <-s.pto.confirmed:
+		return nil
+	case <-s.Connection.Context().Done():
+		var idle *quic.IdleTimeoutError
+		if cause := context.Cause(s.Connection.Context()); errors.As(cause, &idle) {
+			return fmt.Errorf("peer QUIC handshake unconfirmed: %w", cause)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return fmt.Errorf("peer QUIC handshake unconfirmed: %w", &quic.IdleTimeoutError{})
+	}
 }
 
-func newPTOTrace() *ptoTrace { return &ptoTrace{id: rand.Text(), changed: make(chan struct{}, 1)} }
+type ptoTrace struct {
+	id          string
+	current     atomic.Uint32
+	total       atomic.Uint32
+	changed     chan struct{}
+	confirmed   chan struct{} // closed when HANDSHAKE_DONE arrives; only a client receives it
+	confirmOnce sync.Once
+}
+
+func newPTOTrace() *ptoTrace {
+	return &ptoTrace{id: rand.Text(), changed: make(chan struct{}, 1), confirmed: make(chan struct{})}
+}
 
 func (*ptoTrace) SupportsSchemas(schema string) bool { return schema == qlog.EventSchema }
 func (t *ptoTrace) AddProducer() qlogwriter.Recorder { return &ptoRecorder{ptoTrace: t} }

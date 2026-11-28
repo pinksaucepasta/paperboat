@@ -39,7 +39,56 @@ func TestConcurrentNativeDialsRecoverRestartedPeer(t *testing.T) {
 	testNativeLostHandshake(t, false, true)
 }
 
-func testNativeLostHandshake(t *testing.T, live, restart bool) {
+// The server never gets the client's Finished, so it never accepts the association the client already completed. Dial
+// must not hand that association out: its first stream waited out the two-minute idle timeout.
+func TestNativeDialReplacesAnAssociationTheServerNeverConfirmed(t *testing.T) {
+	testNativeLostHandshake(t, false, false, true)
+}
+
+// onlyInitialPackets delivers the client's first flight and loses every datagram that carries a later packet.
+type onlyInitialPackets struct{ peerquic.PacketSocket }
+
+func (c onlyInitialPackets) ReadFrom(buffer []byte) (int, net.Addr, error) {
+	for {
+		count, from, err := c.PacketSocket.ReadFrom(buffer)
+		if err != nil || initialOnly(buffer[:count]) {
+			return count, from, err
+		}
+	}
+}
+
+// initialOnly reports a QUIC v1 datagram holding one Initial packet and at most padding (RFC 9000 section 17.2.2).
+func initialOnly(packet []byte) bool {
+	if len(packet) < 7 || packet[0]&0xb0 != 0x80 {
+		return false
+	}
+	at := 5
+	for range 2 { // destination and source connection IDs
+		if at >= len(packet) {
+			return false
+		}
+		at += 1 + int(packet[at])
+	}
+	varint := func() int {
+		if at >= len(packet) || at+1<<(packet[at]>>6) > len(packet) {
+			at = len(packet) + 1
+			return 0
+		}
+		size, value := 1<<(packet[at]>>6), int(packet[at]&0x3f)
+		for _, next := range packet[at+1 : at+size] {
+			value = value<<8 | int(next)
+		}
+		at += size
+		return value
+	}
+	token := varint()
+	at += token
+	length := varint()
+	at += length
+	return at == len(packet) || at < len(packet) && packet[at] == 0
+}
+
+func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bool) {
 	t.Setenv("IN_TS_TEST", "true")
 	regions := integration.RunDERPAndSTUN(t, func(string, ...any) {}, "127.0.0.1")
 	public, signer, err := ed25519.GenerateKey(rand.Reader)
@@ -77,7 +126,12 @@ func testNativeLostHandshake(t *testing.T, live, restart bool) {
 	if restart {
 		lost = 0
 	}
-	address, flows, failures, stop := listenWithLostHandshake(t, ctx, receiver, regions.Regions[1], serverTLS, lost)
+	unfinished := len(unconfirmed) > 0 && unconfirmed[0]
+	var halfLost int32
+	if unfinished {
+		lost, halfLost = 0, 1
+	}
+	address, flows, failures, stop := listenWithHalfLostHandshake(t, ctx, receiver, regions.Regions[1], serverTLS, halfLost, lost)
 	defer stop()
 	owner, err := native.NewOwner(native.Config{Authority: sender, TLS: clientTLS})
 	if err != nil {
@@ -133,6 +187,18 @@ func testNativeLostHandshake(t *testing.T, live, restart bool) {
 		t.Fatalf("a lost new handshake was not recovered while the admitted peer survived: %v", dialErr)
 	}
 	defer second.Close()
+	if unfinished {
+		stream, err = second.Open(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		exchange("after-unconfirmed")
+		if flows.Load() != 2 {
+			t.Fatalf("wanted the unconfirmed flow and its replacement; got %d", flows.Load())
+		}
+		return
+	}
 	again, err := sender.Client(address, "machine_test")
 	if err != nil || (again == cached) != live {
 		t.Fatal("lost handshake violated idle retirement/live reuse rule", err)
@@ -148,6 +214,12 @@ func testNativeLostHandshake(t *testing.T, live, restart bool) {
 }
 
 func listenWithLostHandshake(t *testing.T, parent context.Context, receiver *tailnet.Authority, region *tailcfg.DERPRegion, serverTLS *tls.Config, lost ...int32) (mesh.Addr, *atomic.Int32, <-chan error, func()) {
+	t.Helper()
+	return listenWithHalfLostHandshake(t, parent, receiver, region, serverTLS, 0, lost...)
+}
+
+// listenWithHalfLostHandshake also lets the halfLost flow deliver only its first flight.
+func listenWithHalfLostHandshake(t *testing.T, parent context.Context, receiver *tailnet.Authority, region *tailcfg.DERPRegion, serverTLS *tls.Config, halfLost int32, lost ...int32) (mesh.Addr, *atomic.Int32, <-chan error, func()) {
 	t.Helper()
 	server, err := receiver.Listen(region)
 	if err != nil {
@@ -191,7 +263,11 @@ func listenWithLostHandshake(t *testing.T, parent context.Context, receiver *tai
 						}
 					}
 				}
-				listener, err := peerquic.ListenPacket(socket, serverTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive))
+				var packets peerquic.PacketSocket = socket
+				if ordinal == halfLost {
+					packets = onlyInitialPackets{socket}
+				}
+				listener, err := peerquic.ListenPacket(packets, serverTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive))
 				if err != nil {
 					report(err)
 					return
@@ -199,7 +275,9 @@ func listenWithLostHandshake(t *testing.T, parent context.Context, receiver *tai
 				defer listener.Close()
 				session, err := listener.Accept(ctx)
 				if err != nil {
-					report(err)
+					if ordinal != halfLost {
+						report(err)
+					}
 					return
 				}
 				defer session.Close()

@@ -116,8 +116,13 @@ func (r *ptoRecorder) recordPacket(direction string, header qlog.PacketHeader, f
 	}
 	closeFrame := false
 	for _, frame := range frames {
-		if _, ok := frame.Frame.(*qlog.ConnectionCloseFrame); ok {
+		switch frame.Frame.(type) {
+		case *qlog.ConnectionCloseFrame:
 			closeFrame = true
+		case *qlog.HandshakeDoneFrame:
+			if direction == "received" && r.confirmed != nil {
+				r.confirmOnce.Do(func() { close(r.confirmed) })
+			}
 		}
 	}
 	// Application packet contents and per-keystroke traffic are never recorded.
