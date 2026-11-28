@@ -51,7 +51,7 @@ func snapshot(ctx context.Context) ([]Service, error) {
 	}
 	var services []Service
 	// A process listens on several sockets (43 listeners from 16 processes on an idle runner): ask each pid once.
-	owned := memoizeByPID(func(pid uint32) bool { return processOwnedBy(pid, currentUser.User.Sid) })
+	owned := memoizeByPID(ownerCheck(currentUser.User.Sid, processTokenOwnedBy, processSIDTable))
 	for _, family := range []uint32{windows.AF_INET, windows.AF_INET6} {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -133,19 +133,93 @@ func parseTCPTable(data []byte, family uint32, owned func(uint32) bool) ([]Servi
 	return services, nil
 }
 
-func processOwnedBy(pid uint32, expected *windows.SID) bool {
+// ownerCheck reports whether a process runs as expected. It reads the process token; a token this daemon may not open
+// (an elevated process of the same user, seen from the medium-integrity daemon: P4, a high-integrity origin in session 0)
+// is answered from the system's process list, read at most once per scan. Only an exact SID match is accepted: another
+// user's process, or one the list does not know, is refused.
+func ownerCheck(expected *windows.SID, byToken func(uint32, *windows.SID) (bool, error), table func(*windows.SID) (map[uint32]bool, error)) func(uint32) bool {
+	var fallback map[uint32]bool
+	loaded := false
+	return func(pid uint32) bool {
+		owned, err := byToken(pid, expected)
+		if err == nil {
+			return owned
+		}
+		if !loaded {
+			loaded = true
+			fallback, _ = table(expected) // a list that cannot be read refuses every unknown process, as before
+		}
+		return fallback[pid]
+	}
+}
+
+// processTokenOwnedBy reads the process's user from its token; an error means the token could not be read.
+func processTokenOwnedBy(pid uint32, expected *windows.SID) (bool, error) {
 	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer windows.CloseHandle(process)
 	var token windows.Token
 	if err := windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token); err != nil {
-		return false
+		return false, err
 	}
 	defer token.Close()
 	user, err := token.GetTokenUser()
-	return err == nil && user != nil && user.User.Sid != nil && user.User.Sid.Equals(expected)
+	if err != nil || user == nil || user.User.Sid == nil {
+		return false, ErrDiscoveryUnavailable
+	}
+	return user.User.Sid.Equals(expected), nil
+}
+
+var (
+	wtsapi32                 = windows.NewLazySystemDLL("wtsapi32.dll")
+	wtsEnumerateProcessesExW = wtsapi32.NewProc("WTSEnumerateProcessesExW")
+	wtsFreeMemoryExW         = wtsapi32.NewProc("WTSFreeMemoryExW")
+)
+
+const (
+	wtsAnySession             = 0xFFFFFFFE
+	wtsTypeProcessInfoLevel1  = 1
+	maximumListedProcessCount = 1 << 16
+)
+
+// wtsProcessInfoEx is WTS_PROCESS_INFO_EXW.
+type wtsProcessInfoEx struct {
+	SessionID, ProcessID               uint32
+	ProcessName                        *uint16
+	UserSID                            *windows.SID
+	NumberOfThreads, HandleCount       uint32
+	PagefileUsage, PeakPagefileUsage   uint32
+	WorkingSetSize, PeakWorkingSetSize uint32
+	UserTime, KernelTime               int64
+}
+
+// processSIDTable lists the processes of every session whose user is expected (WTSEnumerateProcessesEx level 1,
+// which names each process's user without opening its token).
+func processSIDTable(expected *windows.SID) (map[uint32]bool, error) {
+	if err := wtsEnumerateProcessesExW.Find(); err != nil {
+		return nil, err
+	}
+	level := uint32(1)
+	var list uintptr
+	var count uint32
+	result, _, callErr := wtsEnumerateProcessesExW.Call(0, uintptr(unsafe.Pointer(&level)), wtsAnySession, uintptr(unsafe.Pointer(&list)), uintptr(unsafe.Pointer(&count)))
+	if result == 0 {
+		return nil, callErr
+	}
+	defer wtsFreeMemoryExW.Call(wtsTypeProcessInfoLevel1, list, uintptr(count))
+	if list == 0 || count > maximumListedProcessCount {
+		return nil, ErrDiscoveryUnavailable
+	}
+	rows := unsafe.Slice((*wtsProcessInfoEx)(unsafe.Pointer(list)), count)
+	owned := make(map[uint32]bool)
+	for _, row := range rows {
+		if row.UserSID != nil && row.UserSID.IsValid() && row.UserSID.Equals(expected) {
+			owned[row.ProcessID] = true
+		}
+	}
+	return owned, nil
 }
 
 func windowsPort(value uint32) uint16 { return uint16(bits.ReverseBytes32(value) >> 16) }
