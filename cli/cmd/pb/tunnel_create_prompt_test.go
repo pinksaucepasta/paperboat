@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -77,5 +78,40 @@ func TestTunnelCreateMissingNameCancelAndAutomation(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatal("automation unexpectedly prompted")
+	}
+}
+
+// C279: a bad name or a malformed --from is the user's typo: it must print the short reason as a
+// usage error, never the generic "could not finish" text with a support reference.
+func TestTunnelCreateLocalMistakesAreShortUsageErrors(t *testing.T) {
+	for name, args := range map[string][]string{
+		"bad name":      {".bad", "--port", "3000"},
+		"no origin":     {"my-app"},
+		"both origins":  {"my-app", "--port", "3000", "--from", "http://127.0.0.1:3000"},
+		"bad scheme":    {"my-app", "--from", "ftp://127.0.0.1:21"},
+		"no scheme":     {"my-app", "--from", "127.0.0.1:3000"},
+		"bad port":      {"my-app", "--port", "70000"},
+		"zero duration": {"my-app", "--port", "3000", "--duration", "0s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := withTunnelDependencies(t.Context(), func(tunnel *tunnelDependencies) {
+				tunnel.client = func(*cobra.Command) (*api.Client, error) {
+					t.Fatal("local mistake reached the network")
+					return nil, nil
+				}
+			})
+			command := tunnelCreateCommand()
+			command.SetOut(io.Discard)
+			command.SetErr(io.Discard)
+			command.SetArgs(args)
+			err := command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, defaultPreviewDependencies()))
+			if err == nil || classifyCommandFailure(err).kind != commandUsage {
+				t.Fatalf("error %v is not a usage error", err)
+			}
+			public := classifyCLIJSONError(err)
+			if public.Code != "invalid_invocation" || public.Message != userFacingError(err) || strings.Contains(public.Message, "could not finish") || strings.Contains(public.Message, "upport") {
+				t.Fatalf("presentation = %#v", public)
+			}
+		})
 	}
 }

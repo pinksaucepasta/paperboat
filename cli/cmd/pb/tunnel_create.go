@@ -117,16 +117,16 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		name := args[0]
 		if err := validateTunnelCreateName(name); err != nil {
-			return err
+			return localArgumentError(err.Error())
 		}
 		origin, _ := command.Flags().GetString("from")
 		port, _ := command.Flags().GetInt("port")
 		if (origin == "") == (port == 0) {
-			return errors.New("exactly one of --port or --from is required")
+			return localArgumentError("exactly one of --port or --from is required")
 		}
 		if port != 0 {
 			if port < 1 || port > 65535 {
-				return errors.New("port must be between 1 and 65535")
+				return localArgumentError("port must be between 1 and 65535")
 			}
 			origin = fmt.Sprintf("http://127.0.0.1:%d", port)
 		}
@@ -139,14 +139,15 @@ func tunnelCreateCommand() *cobra.Command {
 		private = private || len(allowed) > 0
 		expiry, _ := command.Flags().GetDuration("duration")
 		if command.Flags().Changed("duration") && expiry <= 0 {
-			return errors.New("duration must be greater than zero")
+			return localArgumentError("duration must be greater than zero")
 		}
 		scheme, address, err := splitTunnelOrigin(origin)
 		if err != nil {
-			return err
+			// splitTunnelOrigin returns only command-owned constraint text, never the value.
+			return localArgumentError(err.Error())
 		}
 		if len(allowed) > 0 && scheme == "tcp" {
-			return errors.New("--allow is for HTTP tunnels; a private TCP tunnel is opened with pb access by its owner")
+			return localArgumentError("--allow is for HTTP tunnels; a private TCP tunnel is opened with pb access by its owner")
 		}
 		mode := "public"
 		if private {
@@ -156,7 +157,7 @@ func tunnelCreateCommand() *cobra.Command {
 			mode = "team"
 		}
 		if mode == "team" && scheme == "tcp" {
-			return errors.New("a team tunnel serves HTTP; create a TCP tunnel with --private")
+			return localArgumentError("a team tunnel serves HTTP; create a TCP tunnel with --private")
 		}
 		var expires *time.Time
 		if expiry > 0 {
@@ -168,10 +169,10 @@ func tunnelCreateCommand() *cobra.Command {
 		for i, hostname := range domains {
 			hostname = strings.ToLower(strings.TrimSpace(hostname))
 			if !validTunnelCLIHostname(hostname) {
-				return fmt.Errorf("custom domain %q is invalid", hostname)
+				return invocationError(fmt.Errorf("custom domain %q is invalid", hostname))
 			}
 			if _, exists := seenDomains[hostname]; exists {
-				return fmt.Errorf("custom domain %q was repeated", hostname)
+				return invocationError(fmt.Errorf("custom domain %q was repeated", hostname))
 			}
 			seenDomains[hostname] = struct{}{}
 			domains[i] = hostname

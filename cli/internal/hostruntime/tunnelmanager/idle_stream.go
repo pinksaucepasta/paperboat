@@ -15,8 +15,9 @@ type idleOriginStream struct {
 }
 
 // upgradedStreamIdle is the inactivity bound of a WebSocket once upgraded: servers without pings go
-// quiet for minutes, and active traffic resets it (Cloudflare cuts at ~100 s; we do not).
-const upgradedStreamIdle = 10 * time.Minute
+// quiet for minutes, and active traffic resets it (Cloudflare cuts at ~100 s; we do not). It is above
+// the promised 10 min of quiet (F8-09) with margin, so a socket quiet for exactly 10 min survives.
+const upgradedStreamIdle = 15 * time.Minute
 
 // extendIdle raises the bound for an upgraded stream; it runs before the bridge starts copying.
 func (s *idleOriginStream) extendIdle(idle time.Duration) {

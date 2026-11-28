@@ -37,6 +37,10 @@ func TestUpgradedStreamGetsTheLongIdleBound(t *testing.T) {
 	if stream.idle != upgradedStreamIdle {
 		t.Fatalf("upgraded stream idle = %s, want %s", stream.idle, upgradedStreamIdle)
 	}
+	// F8-09 promises a WebSocket survives 10 min of quiet; a bound equal to that closes it at 600 s.
+	if promised := 10 * time.Minute; upgradedStreamIdle < promised+time.Minute {
+		t.Fatalf("upgraded stream idle %s leaves no margin over the promised %s of quiet", upgradedStreamIdle, promised)
+	}
 }
 
 // A quiet TCP stream is not cut at the route's HTTP idle bound (F21-37: the deployed edge closed a
