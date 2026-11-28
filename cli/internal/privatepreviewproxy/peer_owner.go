@@ -2,16 +2,21 @@ package privatepreviewproxy
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"os"
 	"sync"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
 // The proxies are one OS user's: a loopback port is open to every local user, and each connection opens a
 // stream under hostd's machine session. So every connection must come from the user that runs this hostd. The
 // owner is found from the kernel by the connection's tuple, with the guard's attribution
 // (machineguard.ConnectionOwnerUID); anything else is refused and counted by reason.
+
+var errPeerOtherUser = errors.New("the connecting process belongs to another user")
 
 const (
 	refusalOtherUser    = "other_user"
@@ -70,6 +75,11 @@ func (g *peerGate) allow(conn net.Conn) bool {
 	}
 	g.refused[reason]++
 	g.mu.Unlock()
+	// A refused connection is closed before any stream: the client sees only a reset, so the refusal is reported.
+	if err == nil {
+		err = errPeerOtherUser
+	}
+	errorreport.Current().CaptureFailure(context.Background(), "pb", "connect", "listener_accept", "private_access_peer_"+reason, err)
 	return false
 }
 
