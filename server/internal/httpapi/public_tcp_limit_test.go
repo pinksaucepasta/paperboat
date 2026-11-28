@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
 // A new public raw-TCP tunnel past the plan's limit is a typed 409 that names the limit and both ways out.
@@ -76,10 +79,16 @@ func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 // R7: `pb tunnel route add --protocol tcp` on Free reached writeTunnelResourceError, which had no plan-limit case, and
 // answered 500 (pb retried and said "temporarily unavailable"). It is the same typed 409, details and text as create.
 func TestPublicTCPRouteAddOnFreeIsATyped409(t *testing.T) {
+	// Through the real route-create handler (P2, F13-03T): the service refuses as tunnelv1 does on Free.
+	service := &resourceAPIStub{createRouteFn: func(context.Context, previewtunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
+		return tunnelv1.RouteMutationResult{}, fmt.Errorf("create route: %w", &planlimits.LimitError{Kind: planlimits.PublicTCP, Plan: planlimits.Free, Limit: 0, Used: 0})
+	}}
+	reqBody := []byte(`{"name":"db","protocol":"tcp","host_match":{"type":"managed_exact"},"origin":{"scheme":"tcp","address":"127.0.0.1:5432","preserve_host":false}}`)
+	request := tunnelHandlerRequest(http.MethodPost, "/v1/tunnels/tun_1/routes", reqBody)
+	request.SetPathValue("tunnel_id", "tun_1")
+	request.Header.Set("Idempotency-Key", "route_tcp_free_1")
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/v1/tunnels/tun_1/routes", nil)
-	err := fmt.Errorf("create route: %w", &planlimits.LimitError{Kind: planlimits.PublicTCP, Plan: planlimits.Free, Limit: 0, Used: 0})
-	writeTunnelResourceError(recorder, request, err)
+	tunnelResourceRouteCreate(service).ServeHTTP(recorder, request)
 	var body struct {
 		Error struct {
 			Code, Message string
