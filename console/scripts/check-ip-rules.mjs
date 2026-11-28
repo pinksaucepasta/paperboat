@@ -29,6 +29,9 @@ const add = async (name, value) => {
   await page.locator(`#ip-rules-${name}`).press("Enter")
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+// The IP rules section's own Save: the viewer-access panel has a Save too, so the button is found inside its section by heading.
+const ipRulesSave = () =>
+  page.locator("section").filter({ has: page.getByRole("heading", { name: "IP rules", exact: true }) }).getByRole("button", { name: "Save", exact: true })
 
 async function rules(kind, id) {
   const base = `${kind}s/${encodeURIComponent(id)}/ip-rules`
@@ -39,7 +42,7 @@ async function rules(kind, id) {
   log(same(await chips("allow"), original.allow) && same(await chips("deny"), original.deny), `${kind}: chips match the server`)
 
   await add("deny", "not-an-address")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await ipRulesSave().click()
   const error = await page.getByText(/not-an-address.*not an IP address/).waitFor({ timeout: 15000 }).then(() => true, () => false)
   log(error, `${kind}: invalid entry is refused naming it`)
   log(same((await api(base)).data, original), `${kind}: the refused save changed nothing`)
@@ -47,7 +50,7 @@ async function rules(kind, id) {
   await page.getByRole("button", { name: "Remove not-an-address" }).click()
   await add("allow", "203.0.113.0/24")
   await add("deny", "198.51.100.7")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await ipRulesSave().click()
   await page.getByText("IP rules saved").waitFor({ timeout: 15000 }).catch(() => {})
   const stored = (await api(base)).data
   log(stored.allow.includes("203.0.113.0/24") && stored.deny.includes("198.51.100.7/32"), `${kind}: both lists saved in one request`)

@@ -27,6 +27,7 @@ from machine_ctl import Failure, Machine, remote, run
 RULE_BOUND = 15
 STABLE = 8  # consecutive matching answers before a rule counts as applied (both edges)
 ORIGIN_PORT = '9317'  # the machine's daemon owns 127.100.0.x ports for local access, so the origin binds loopback on this port
+PAID_WORKSPACE = os.environ.get('SMOKE_PAID_WORKSPACE', 'paperboat-smoke-paid')  # public TCP tunnels need a paid workspace
 
 
 # runs on an observer: python3 -c RAW HOST PORT tcp|tls EDGE_IP -> "answered" when the origin behind the edge spoke, "refused" when the edge closed first
@@ -281,25 +282,27 @@ def main():
 
         def raw_protocol(mode):
             suffix = name + '-' + mode
+            # a public TCP tunnel is a paid feature (a Free workspace is refused): it runs on the paid workspace; TLS stays on the default one
+            ws = ['--workspace', PAID_WORKSPACE] if mode == 'tcp' else []
             if mode == 'tcp':
-                made = good('tunnel', 'create', suffix, '--from', 'tcp://127.0.0.1:' + ORIGIN_PORT, '--duration', '30m', '--wait', '--timeout', '90s', timeout=200)
+                made = good(*ws, 'tunnel', 'create', suffix, '--from', 'tcp://127.0.0.1:' + ORIGIN_PORT, '--duration', '30m', '--wait', '--timeout', '90s', timeout=200)
             else:
                 made = good('tunnel', 'create', suffix, '--port', ORIGIN_PORT, '--duration', '30m', '--wait', '--timeout', '90s', timeout=200)
             tid = made['tunnel']['id']
 
             def remove():
-                code, value = pb('tunnel', 'delete', tid, '--json')
+                code, value = pb(*ws, 'tunnel', 'delete', tid, '--json')
                 token = (value.get('confirmation_token') if isinstance(value, dict) else None)
                 if token:
-                    pb('tunnel', 'delete', tid, '--confirm', token, '--json')
+                    pb(*ws, 'tunnel', 'delete', tid, '--confirm', token, '--json')
             cleanup.append(remove)
             if mode == 'tls':
                 default = good('tunnel', 'route', 'list', tid)['items'][0]
                 confirmed('tunnel', 'route', 'remove', tid, default['id'])
                 good('tunnel', 'route', 'add', tid, '--name', 'tls1', '--protocol', 'tls', '--to', 'tcp://127.0.0.1:' + ORIGIN_PORT, '--wait', '--timeout', '90s', timeout=200)
-            route = good('tunnel', 'route', 'list', tid)['items'][0]
+            route = good(*ws, 'tunnel', 'route', 'list', tid)['items'][0]
             host, port = route['host_match']['hostname'], route['public_tcp_port']
-            ip_group = ['tunnel', 'ip-rules', tid]
+            ip_group = [*ws, 'tunnel', 'ip-rules', tid]
 
             def wait_for(observer, want, label, seconds=None):
                 # every edge address must give `want` STABLE times in a row within the bound (each edge applies a rule on its own refresh)

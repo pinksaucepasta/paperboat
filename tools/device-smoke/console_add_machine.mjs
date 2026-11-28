@@ -9,6 +9,7 @@ const origin = process.env.ORIGIN
 const sink = `${origin}/__paperboat_row_sink`
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 let failed = 0
+let steps = []
 try {
   const context = await browser.newContext({ storageState: process.env.STATE, viewport: { width: 1280, height: 900 } })
   await context.route(sink, async (route) => {
@@ -21,7 +22,6 @@ try {
   await page.waitForLoadState("networkidle").catch(() => {})
   await page.waitForTimeout(4000)
   await page.evaluate((g) => Object.assign(window, g), { __connect: sink, __connectWait: 600000 })
-  let steps = []
   try {
     steps = (await page.evaluate(readFileSync(process.argv[2], "utf8"))) ?? []
   } catch (error) {

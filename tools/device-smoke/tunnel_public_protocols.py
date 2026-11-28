@@ -8,6 +8,7 @@ deleted on every exit path.
 """
 import contextlib
 import json
+import os
 from pathlib import Path
 import socket
 import socketserver
@@ -19,9 +20,12 @@ import time
 import uuid
 
 from install_lifecycle import registration
-from pairing_lifecycle import confirmed_command, invoke
+from pairing_lifecycle import command_result, confirmed_command, invoke
 from preview_lifecycle import exposed
 import winhost
+
+# A public TCP tunnel is a paid feature: the success path runs on the paid team workspace; the Free workspace must refuse it.
+PAID_WORKSPACE = os.environ.get('SMOKE_PAID_WORKSPACE', 'paperboat-smoke-paid')
 
 
 class Echo(socketserver.BaseRequestHandler):
@@ -73,9 +77,13 @@ def main():
     before = registration()
     suffix = uuid.uuid4().hex[:12]
     created = []
+    scope = {}  # tunnel id -> the workspace flags its commands need (none: the default workspace)
 
     def call(*args):
         return invoke(binary, 'tunnel', *args, '--json', timeout=120)
+
+    def paid_call(*args):
+        return invoke(binary, '--workspace', PAID_WORKSPACE, 'tunnel', *args, '--json', timeout=120)
 
     echo = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo)
     echo.daemon_threads = True
@@ -87,10 +95,20 @@ def main():
         origin = tls_origin(directory)
         origin_port = stack.enter_context(exposed(origin.getsockname()[1]))
         try:
-            tcp = call('create', 'smoke-tcp-' + suffix, '--from', 'tcp://127.0.0.1:%d' % echo_port,
-                       '--wait', '--timeout', '90s')
+            # The Free workspace refuses a public TCP tunnel with the upgrade wording (the edge's own answer, not a plan-limit code).
+            refused = command_result(binary, 'tunnel', 'create', 'smoke-tcp-free-' + suffix, '--from',
+                                     'tcp://127.0.0.1:%d' % echo_port, '--wait', '--timeout', '90s', '--json', timeout=120)
+            if refused.returncode == 0:  # a Free workspace must not get one: remove what it made, then fail
+                created.append(json.loads(refused.stdout)['tunnel']['id'])
+                raise AssertionError('the Free workspace created a public TCP tunnel')
+            text = refused.stdout + refused.stderr
+            for phrase in ('Public TCP tunnels need Pro', 'own edge', 'private address'):
+                assert phrase in text, ('the Free refusal does not say %r: %s' % (phrase, text[-400:]))
+            tcp = paid_call('create', 'smoke-tcp-' + suffix, '--from', 'tcp://127.0.0.1:%d' % echo_port,
+                            '--wait', '--timeout', '90s')
             created.append(tcp['tunnel']['id'])
-            route = call('route', 'list', created[-1])['items'][0]
+            scope[created[-1]] = ['--workspace', PAID_WORKSPACE]
+            route = paid_call('route', 'list', created[-1])['items'][0]
             assert route['protocol'] == 'tcp' and route['public_tcp_port'] >= 1024, route
             host = route['host_match']['hostname']
 
@@ -134,7 +152,7 @@ def main():
             echo.server_close()
             for identifier in created:
                 try:
-                    confirmed_command(binary, 'tunnel', 'delete', identifier)
+                    confirmed_command(binary, *scope.get(identifier, []), 'tunnel', 'delete', identifier)
                 except BaseException:
                     if primary_error is None:
                         raise
