@@ -648,11 +648,13 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 	var drainEnd <-chan time.Time
 	defer func() {
 		// Why the carrier went, so a stream cut can be tied to it (the host logs its own side).
-		if cause, cut, age := server.End(); cause != "" && len(attached) != 0 {
-			for key := range attached {
-				slog.Info("runtime_carrier_ended", "route_id", attached[key].RouteID, "routes", len(attached), "cause", cause, "open_streams", cut, "age", age.String())
-				break
-			}
+		cause, cut, age := server.End()
+		if cause == "" { // the handler stops while the carrier is still open (a sibling worker ended)
+			cause, cut = "handler_stopped", server.ActiveStreams()
+		}
+		for _, a := range attached {
+			slog.Info("runtime_carrier_ended", "route_id", a.RouteID, "routes", len(attached), "cause", cause, "open_streams", cut, "age", age.String())
+			break
 		}
 		detached := removalLog{msg: "runtime_route_detached"}
 		for _, a := range attached {

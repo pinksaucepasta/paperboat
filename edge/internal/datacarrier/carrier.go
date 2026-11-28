@@ -238,7 +238,7 @@ type Server struct {
 	closeOnce      sync.Once
 	closeErr       error
 	started        time.Time
-	cutStreams     int64 // streams still open when the carrier ended
+	cutStreams     int64 // streams still open when the carrier was marked ended (a lower bound: some fail first)
 	active         atomic.Int64
 	dataAcceptOnce sync.Once
 	// drainMu guards draining and drainUntil: a host goaway drains the carrier until drainUntil,
