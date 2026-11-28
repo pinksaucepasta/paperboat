@@ -23,12 +23,12 @@ func TestCreateTunnelOnFreePublicTCPSaysNeedsPro(t *testing.T) {
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
-	_, err := client.CreateTunnelV1(context.Background(), TunnelCreateInput{}, "key-1")
+	_, err := client.CreateTunnelV1(context.Background(), TunnelCreateInput{Name: "demo", AccessMode: "public", Origin: TunnelOriginInput{Scheme: "tcp", Address: "127.0.0.1:5432"}}, "create_1")
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != "public_tcp_limit_reached" {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.HasPrefix(apiErr.Message, PublicTCPNeedsPro) {
+	if !strings.HasPrefix(apiErr.Message, strings.TrimSuffix(PublicTCPNeedsPro, ".")) {
 		t.Fatalf("message = %q", apiErr.Message)
 	}
 }
