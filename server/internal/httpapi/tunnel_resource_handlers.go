@@ -538,6 +538,10 @@ func writeResourceJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error) {
+	// A route add (public tcp) past the plan's limit is the same typed 409 as tunnel create, not a 500 (R7).
+	if writePreviewTunnelLimitReached(w, r, err) {
+		return
+	}
 	status, code, message, outcome, retryable, action := http.StatusInternalServerError, "internal_error", "Internal server error.", "uncertain", true, "retry"
 	switch {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrMachinePublicationDenied):

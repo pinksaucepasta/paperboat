@@ -72,3 +72,28 @@ func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }
+
+// R7: `pb tunnel route add --protocol tcp` on Free reached writeTunnelResourceError, which had no plan-limit case, and
+// answered 500 (pb retried and said "temporarily unavailable"). It is the same typed 409, details and text as create.
+func TestPublicTCPRouteAddOnFreeIsATyped409(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/v1/tunnels/tun_1/routes", nil)
+	err := fmt.Errorf("create route: %w", &planlimits.LimitError{Kind: planlimits.PublicTCP, Plan: planlimits.Free, Limit: 0, Used: 0})
+	writeTunnelResourceError(recorder, request, err)
+	var body struct {
+		Error struct {
+			Code, Message string
+			Retryable     *bool
+			Details       map[string]any
+		}
+	}
+	if recorder.Code != http.StatusConflict || json.Unmarshal(recorder.Body.Bytes(), &body) != nil {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if body.Error.Code != "public_tcp_limit_reached" || body.Error.Retryable == nil || *body.Error.Retryable || body.Error.Details["plan"] != "free" || body.Error.Details["limit"] != float64(0) {
+		t.Fatalf("error=%+v", body.Error)
+	}
+	if !strings.HasPrefix(body.Error.Message, PublicTCPNeedsPro) || !strings.Contains(body.Error.Message, "self-hosted edges have no plan limits") || !strings.Contains(body.Error.Message, "pb resolve <machine>") {
+		t.Fatalf("message=%q", body.Error.Message)
+	}
+}
