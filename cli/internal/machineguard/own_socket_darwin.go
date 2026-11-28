@@ -26,11 +26,15 @@ const (
 	procPIDFDSocket    = 3
 	proxFDTypeSocket   = 2
 	sockInfoTCP        = 2
+	tcpStateOffset     = 344 // tcpsi_state, after the 80 byte in_sockinfo at 264
 	socketFDInfoLen    = 792
 	procFDLen          = 8
 	maximumOwnPIDs     = 16384
 	maximumOwnFDsPerID = 65536
 )
+
+// ownSocketEUID is a variable so a test can act as root.
+var ownSocketEUID = os.Geteuid
 
 func procInfo(call, pid, flavor int, arg uint64, buf []byte) (int, error) {
 	var pointer unsafe.Pointer
@@ -45,10 +49,13 @@ func procInfo(call, pid, flavor int, arg uint64, buf []byte) (int, error) {
 }
 
 // ownProcessHasSocket reports whether a process of this effective user holds the TCP socket of tuple. Any failure
-// to read is no match.
+// to read is no match. Root reads every user's processes, so for root holding a socket proves nothing.
 func ownProcessHasSocket(tuple socketTuple) bool {
+	if ownSocketEUID() == 0 {
+		return false
+	}
 	pids := make([]byte, 4*maximumOwnPIDs)
-	n, err := procInfo(procCallListPIDs, procUIDOnly, os.Geteuid(), 0, pids)
+	n, err := procInfo(procCallListPIDs, procUIDOnly, ownSocketEUID(), 0, pids)
 	if err != nil {
 		return false
 	}
@@ -86,7 +93,8 @@ func ownProcessHasSocket(tuple socketTuple) bool {
 
 func socketInfoMatches(info []byte, tuple socketTuple) bool {
 	le, be := binary.LittleEndian, binary.BigEndian
-	if le.Uint32(info[256:]) != sockInfoTCP {
+	// A closed or time-wait socket a process still holds no longer owns its port: another user may reuse it.
+	if le.Uint32(info[256:]) != sockInfoTCP || !livePCBState(le.Uint32(info[tcpStateOffset:])) {
 		return false
 	}
 	// in_sockinfo at 264: foreign port, local port (network order), vflag at 288, foreign and local address unions

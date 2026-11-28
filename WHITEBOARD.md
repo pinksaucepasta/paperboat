@@ -4,6 +4,10 @@ Everything here is after launch unless its group says otherwise (user decision 2
 
 ## Soon: right after the smoke
 
+### Private proxy refusal path can be spammed by a local user (P3 review, 29 Nov)
+Each refused loopback client costs an inline socket scan (macOS: every process of the user) and one CaptureFailure in
+`privatepreviewproxy/peer_owner.go`. Another local user can repeat it. Bound it: rate-limit both per minute.
+
 ### macOS peer-relay failover is one-sided (28 Nov)
 After direct-path loss, server→client stays on DERP for 35 s while client→server moves to the peer relay (no drop; transfers succeed). Seen once in TestPeerRelayOnlyDialUnderCPUStarvation under CPU starvation on macOS -race (1 of 4); 20 of 20 passed on a fresh run. Evidence: paperboat-private/test-logs/trackb-0dd1470ef/mac-native-x4.log (failed run), paperboat-private/test-logs/trackb-flake20/mac5-x20.log.
 

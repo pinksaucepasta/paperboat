@@ -88,3 +88,72 @@ func TestConnectionOwnerUIDOfAnotherProcess(t *testing.T) {
 		t.Fatalf("owner = %d, %v; want %d", uid, err, os.Geteuid())
 	}
 }
+
+// A socket this process still holds after its connection ended no longer names an owner of the port.
+func TestOwnProcessHasSocketRefusesADeadSocketHeldOpen(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		client, err := net.Dial("tcp4", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		accepted, err := listener.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tuple, err := clientTuple(accepted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reset {
+			_ = accepted.(*net.TCPConn).SetLinger(0)
+			_ = accepted.Close()
+			_, _ = client.Read(make([]byte, 1))
+		} else {
+			// The server closes first and the client second: the client ends in LAST_ACK then CLOSED.
+			_ = accepted.Close()
+			_, _ = client.Read(make([]byte, 1))
+			_ = client.(*net.TCPConn).CloseWrite()
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for ownProcessHasSocket(tuple) {
+			if time.Now().After(deadline) {
+				t.Fatalf("reset=%v %v: a dead socket still matched", reset, tuple)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+}
+
+func TestOwnProcessHasSocketRefusesForRoot(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := net.Dial("tcp4", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	accepted, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer accepted.Close()
+	tuple, err := clientTuple(accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := ownSocketEUID
+	ownSocketEUID = func() int { return 0 }
+	defer func() { ownSocketEUID = before }()
+	if ownProcessHasSocket(tuple) {
+		t.Fatal("root matched a socket by holding it")
+	}
+}

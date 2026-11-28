@@ -17,6 +17,8 @@ var (
 	GatewayRoute       = GatewayFailure{"gateway_route", "gateway_route_skipped"}
 	GatewayUpstream    = GatewayFailure{"gateway_upstream", "gateway_upstream_failed"}
 	GatewayReset       = GatewayFailure{"gateway_reset", "gateway_connection_reset"}
+	GatewayPanic       = GatewayFailure{"gateway_serve", "gateway_handler_panic"}
+	GatewayAccept      = GatewayFailure{"gateway_serve", "gateway_accept_failed"}
 )
 
 // gatewayInterval is how often one kind (stage and cause) is recorded again: route builds repeat
