@@ -77,6 +77,10 @@ func testUnconfirmedAssociation(t *testing.T, ctx context.Context, owner *native
 	if !errors.Is(err, quic.ErrTransportClosed) || !strings.Contains(err.Error(), "try again") {
 		t.Fatalf("stream on the unconfirmed association: %v after %s", err, time.Since(started))
 	}
+	var lostConnection *native.ReconnectRequiredError
+	if !errors.As(err, &lostConnection) {
+		t.Fatalf("an unconfirmed association must ask to reconnect: %v", err)
+	}
 	second, replacement := open()
 	defer second.Close()
 	if _, err := io.ReadFull(replacement, make([]byte, 1)); err != nil {
