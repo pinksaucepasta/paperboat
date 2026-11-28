@@ -135,6 +135,10 @@ jobs:
         run: |
           (cd ../helper && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/pbh" ./cmd/pbh)
           echo "PBH_TEST_BINARY=$RUNNER_TEMP/pbh" >> "$GITHUB_ENV"
+      # TestPasteAndDropIntoShells/zsh needs /bin/zsh, which ubuntu-latest lacks (no silent skips).
+      - name: install zsh for the cli shell tests
+        if: matrix.module == 'cli'
+        run: sudo apt-get install -y --no-install-recommends zsh >/dev/null
       - name: go test -race
         run: |
           set -o pipefail
@@ -231,6 +235,18 @@ jobs:
           docker pull "$PAPERBOAT_TEST_DOCKER_BASE_IMAGE"
           go test -json -race -count=1 -timeout 10m -run '^(TestDockerEdgeInstallHandsOverWithoutStoppingTheServingContainer|TestDockerEdgeOnlyUpgradeAdoptsRelayAndHandsOverEdge)$' ./internal/containers |
             python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/docker-handover.jsonl" --verbose
+      # The predicate-lock pool is a restart-only setting, so these two tests get their own PostgreSQL started with the
+      # tiny pool their skip message names (tinyPoolFlags in pred_lock_pool_helpers_postgres_test.go).
+      - name: usermachines on a tiny predicate-lock pool
+        if: matrix.module == 'server' && !cancelled() && (inputs.run == '' || contains(inputs.run, 'PredicateLockPool'))
+        run: |
+          set -o pipefail
+          docker run -d --name predpool -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=lane_predpool_test -p 5433:5432 postgres:17 \
+            -c max_pred_locks_per_transaction=10 -c max_connections=60 -c max_wal_senders=0 -c wal_level=minimal -c max_worker_processes=2 -c autovacuum_max_workers=2
+          for i in $(seq 60); do docker exec predpool pg_isready -U postgres -d lane_predpool_test >/dev/null 2>&1 && break; sleep 1; done
+          PAPERBOAT_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5433/lane_predpool_test?sslmode=disable&statement_timeout=600000" \
+            go test -json -race -count=1 -timeout 15m -run 'PredicateLockPoolIsSmallOnPostgres$' ./internal/usermachines |
+            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/predpool.jsonl" --verbose
       - name: migration tests (each on its own empty database)
         if: matrix.module == 'server' && !cancelled()
         run: |
