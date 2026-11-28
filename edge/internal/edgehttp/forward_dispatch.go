@@ -265,6 +265,44 @@ func (l *SharedTLSListener) Admit(host string) error {
 	return nil
 }
 
+// http3AttachWait bounds how long an HTTP/3 handshake waits for this node to come to hold a name a peer already
+// serves: under the visitor's own QUIC handshake timeout (quic-go's default is 5 s).
+const http3AttachWait = 3 * time.Second
+
+// AdmitHTTP3 reports whether HTTP/3 may answer host here. HTTP/3 is never forwarded, so it takes only names this node
+// serves. A preview turns ready when its first edge holds it and the others attach within a second or so; until then a
+// TCP visitor of one of them is forwarded to a holder, while HTTP/3 was refused at once (CRYPTO_ERROR 0x150, roll #9
+// preview-protocols:apple). So when a peer holds a name of ours, the handshake waits, bounded in time and in number
+// (HTTP/3's own hold set: a UDP client cannot use up the TCP takeover holds), for this node to hold it too. The wait
+// reads memory only (the local carrier), so a slow control plane cannot stretch it.
+func (l *SharedTLSListener) AdmitHTTP3(host string) bool {
+	if l.ServesHTTPS(host) {
+		return true
+	}
+	hooks := l.hooks.Load()
+	if hooks == nil || hooks.Forwarder == nil || len(hooks.Forwarder.Holders(host)) == 0 || l.holdableName == nil || !l.holdableName(host) {
+		return false
+	}
+	release, ok := l.http3Held.acquire(host, false)
+	if !ok {
+		return false
+	}
+	defer release()
+	deadline := time.After(http3AttachWait)
+	for {
+		select {
+		case <-l.ctx.Done():
+			return false
+		case <-deadline:
+			return false
+		case <-time.After(routeHoldPoll):
+		}
+		if l.httpsHostname(host) || l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host) {
+			return l.ServesHTTPS(host)
+		}
+	}
+}
+
 // ServesHTTPS reports whether dispatch would terminate TLS for host here: the name is admitted by an attached carrier
 // or a current ingress decision, or it is the infrastructure name (a TLS-passthrough name is not: it never terminates).
 func (l *SharedTLSListener) ServesHTTPS(host string) bool {
