@@ -709,10 +709,10 @@ def tunnel_create(m):
         else:
             step('C279 the public endpoint serves the app', status == '200', status)
         delete(made['id'])
-    for label, arguments, words in (('no origin', '%s-n' % name, 'port|from|origin'), ('a bad name', "'bad name!' --port 8765", 'name'),
+    for label, arguments, words in (('no origin', '%s-n' % name, r'--port|--from|origin'), ('a bad name', "'bad name!' --port 8765", 'name'),
                                     ('a malformed --from', '%s-b --from ftp://127.0.0.1:1' % name, 'from|ftp|scheme|protocol')):
         code, _, both = pb('tunnel create %s' % arguments)
-        step('C279 %s is refused with a short reason' % label, code != 0 and re.search(words, both, re.I) and not re.search(r'panic|goroutine|Traceback', both), both)
+        step('C279 %s is refused with a short reason' % label, code != 0 and re.search(words, both, re.I) and not re.search(r'panic|goroutine|Traceback|could not finish|Support reference', both), both)
     code, out, both = pb('tunnel create --help')
     step('C279 --help lists --port, --from, --private, --duration', code == 0 and all(f in out for f in ('--port', '--from', '--private', '--duration')), both)
     return line_verdict('tunnel-create', 0, '\n'.join(steps), 'pb tunnel create: receipts, public and private, refusals in plain words', 7)
