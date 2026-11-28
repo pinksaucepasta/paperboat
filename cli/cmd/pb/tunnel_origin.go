@@ -18,28 +18,34 @@ func splitTunnelOrigin(value string) (string, string, error) {
 	value = strings.TrimSpace(value)
 	at := strings.Index(value, "://")
 	if at < 1 || at == len(value)-3 {
-		return "", "", errors.New("origin must include a scheme and address")
+		return "", "", originUsage("the origin needs a scheme and an address, such as http://127.0.0.1:8080 or, for a TCP route, tcp://127.0.0.1:5432")
 	}
 	scheme := value[:at]
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" {
-		return "", "", errors.New("origin scheme must be http, https, h2c, unix, or tcp")
+		return "", "", originUsage("origin scheme must be http, https, h2c, unix, or tcp")
 	}
 	address := value[at+3:]
 	if address != strings.TrimSpace(address) || len(address) > 512 || strings.ContainsAny(address, "\x00\r\n\t@?#") {
-		return "", "", errors.New("origin address is invalid")
+		return "", "", originUsage("origin address is invalid")
 	}
 	if scheme == "unix" {
 		if !strings.HasPrefix(address, "/") || path.Clean(address) != address {
-			return "", "", errors.New("Unix origin must be a clean absolute path")
+			return "", "", originUsage("Unix origin must be a clean absolute path")
 		}
 	} else {
 		host, portText, splitErr := net.SplitHostPort(address)
 		port, portErr := strconv.Atoi(portText)
 		if splitErr != nil || !validTunnelCLIOriginHost(host) || portErr != nil || port < 1 || port > 65535 || strconv.Itoa(port) != portText {
-			return "", "", errors.New("origin must contain a canonical host and port")
+			return "", "", originUsage("origin must contain a canonical host and port")
 		}
 	}
 	return scheme, address, nil
+}
+
+// originUsage says what is wrong with an origin: a plain error is shown only as "could not finish the command".
+// The value itself is never repeated: it may hold credentials.
+func originUsage(message string) error {
+	return usageError{err: errors.New(message), publicMessage: message}
 }
 
 func validTunnelCLIName(value string, maximum int) bool {
