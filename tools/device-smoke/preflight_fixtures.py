@@ -101,7 +101,7 @@ def session(state_key, who, fix):
 
 def operator_session():
     return session('SMOKE_OPERATOR_STATE', 'operator (smoke team owner)',
-                   'node console_session.mjs password pprbtdev@gmail.com ~/.config/paperboat/console-workos.password $SMOKE_OPERATOR_STATE '
+                   'node console_session.mjs password $SMOKE_OPERATOR_EMAIL ~/.config/paperboat/console-workos.password $SMOKE_OPERATOR_STATE '
                    '(env ORIGIN=$SMOKE_CONSOLE_ORIGIN PW_CHROMIUM PW_MODULE)')
 
 
