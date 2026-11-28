@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Public raw TCP and TLS passthrough tunnels end to end on the shared engine path (F20-03).
 
-Runs on an enrolled Linux machine. A tcp:// origin is published as a public TCP tunnel and echoed through its
-public port. An HTTP tunnel's default route is replaced by a TLS passthrough route to a TLS origin with its own
-self-signed certificate, and the certificate that comes back through the edge is that origin's. Both tunnels are
-deleted on every exit path.
+Runs on an enrolled Linux machine. The public TCP success path runs on the paid team workspace (paperboat-smoke-paid)
+from a host given by SMOKE_PAID_TCP_HOST (an ssh command prefix such as `ssh alias`, already signed into that workspace).
+Its origin is the host's own loopback port (SMOKE_PAID_TCP_ORIGIN_PORT, default 22); the probe checks the SSH banner that
+comes back through the public port. The Free refusal runs first on the local (Free) workspace and must give the upgrade
+wording. An HTTP tunnel's default route is replaced by a TLS passthrough route to a TLS origin with its own self-signed
+certificate, and the certificate that comes back through the edge is that origin's. Every tunnel this run created is
+deleted on every exit path, the paid ones by their IDs only.
 """
 import contextlib
 import json
 import os
 from pathlib import Path
+import shlex
 import socket
 import socketserver
 import ssl
@@ -20,12 +24,15 @@ import time
 import uuid
 
 from install_lifecycle import registration
+from machine_ctl import remote, run
 from pairing_lifecycle import command_result, confirmed_command, invoke
 from preview_lifecycle import exposed
 import winhost
 
 # A public TCP tunnel is a paid feature: the success path runs on the paid team workspace; the Free workspace must refuse it.
 PAID_WORKSPACE = os.environ.get('SMOKE_PAID_WORKSPACE', 'paperboat-smoke-paid')
+PAID_PB = os.environ.get('SMOKE_PAID_TCP_PB', 'pb')  # the pb on that host
+PAID_ORIGIN_PORT = int(os.environ.get('SMOKE_PAID_TCP_ORIGIN_PORT', '22'))  # the host's own loopback service
 
 
 class Echo(socketserver.BaseRequestHandler):
@@ -42,6 +49,23 @@ def retry(action, seconds=60):
             if time.time() > deadline:
                 raise
             time.sleep(2)
+
+
+def paid_host_prefix():
+    value = os.environ.get('SMOKE_PAID_TCP_HOST', '').strip()
+    if not value:
+        raise RuntimeError('set SMOKE_PAID_TCP_HOST to an ssh command prefix (e.g. "ssh alias") signed into the %s workspace; '
+                           'the public TCP success step cannot run without it' % PAID_WORKSPACE)
+    return shlex.split(value)
+
+
+def paid_pb(prefix, *args, timeout=200):
+    """Run pb on the paid host in the paid workspace; returns (exit code, parsed JSON or raw text)."""
+    code, out, err = run(remote(prefix, [PAID_PB, '--workspace', PAID_WORKSPACE, 'tunnel', *args, '--json']), timeout)
+    try:
+        return code, json.loads(out)
+    except ValueError:
+        return code, (out + err)
 
 
 def tls_origin(directory):
@@ -76,14 +100,11 @@ def main():
     binary = winhost.pb_path()
     before = registration()
     suffix = uuid.uuid4().hex[:12]
-    created = []
-    scope = {}  # tunnel id -> the workspace flags its commands need (none: the default workspace)
+    created = []  # tunnels on the local (default) workspace
+    paid_created = []  # tunnel IDs this run created on the paid workspace (cleanup deletes only these)
 
     def call(*args):
         return invoke(binary, 'tunnel', *args, '--json', timeout=120)
-
-    def paid_call(*args):
-        return invoke(binary, '--workspace', PAID_WORKSPACE, 'tunnel', *args, '--json', timeout=120)
 
     echo = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo)
     echo.daemon_threads = True
@@ -91,6 +112,7 @@ def main():
     stack = contextlib.ExitStack()  # holds the ssh -R forwards on Windows
     echo_port = stack.enter_context(exposed(echo.server_address[1]))
     primary_error = None
+    prefix = None
     with tempfile.TemporaryDirectory(prefix='paperboat-public-protocols-') as directory:
         origin = tls_origin(directory)
         origin_port = stack.enter_context(exposed(origin.getsockname()[1]))
@@ -104,19 +126,24 @@ def main():
             text = refused.stdout + refused.stderr
             for phrase in ('Public TCP tunnels need Pro', 'own edge', 'private address'):
                 assert phrase in text, ('the Free refusal does not say %r: %s' % (phrase, text[-400:]))
-            tcp = paid_call('create', 'smoke-tcp-' + suffix, '--from', 'tcp://127.0.0.1:%d' % echo_port,
-                            '--wait', '--timeout', '90s')
-            created.append(tcp['tunnel']['id'])
-            scope[created[-1]] = ['--workspace', PAID_WORKSPACE]
-            route = paid_call('route', 'list', created[-1])['items'][0]
+
+            # The paid success path: on the host given by SMOKE_PAID_TCP_HOST, in the paid workspace (fails clearly when unset).
+            prefix = paid_host_prefix()
+            code, made = paid_pb(prefix, 'create', 'smoke-tcp-' + suffix, '--from', 'tcp://127.0.0.1:%d' % PAID_ORIGIN_PORT,
+                                 '--wait', '--timeout', '90s')
+            assert code == 0 and isinstance(made, dict), ('paid tunnel create failed: %s' % str(made)[-400:])
+            paid_created.append(made['tunnel']['id'])
+            code, listed = paid_pb(prefix, 'route', 'list', paid_created[-1])
+            assert code == 0 and isinstance(listed, dict), ('paid route list failed: %s' % str(listed)[-400:])
+            route = listed['items'][0]
             assert route['protocol'] == 'tcp' and route['public_tcp_port'] >= 1024, route
             host = route['host_match']['hostname']
 
             def through_tcp():
                 with socket.create_connection((host, route['public_tcp_port']), timeout=15) as connection:
-                    connection.sendall(b'smoke')
                     return connection.recv(100)
-            assert retry(through_tcp) == b'echo:smoke'
+            banner = retry(through_tcp)
+            assert banner.startswith(b'SSH-'), ('the public TCP port did not return the origin banner: %r' % banner[:40])
 
             tls = call('create', 'smoke-tls-' + suffix, '--port', str(origin_port), '--wait', '--timeout', '90s')
             created.append(tls['tunnel']['id'])
@@ -150,15 +177,27 @@ def main():
             origin.close()
             echo.shutdown()
             echo.server_close()
+            for identifier in paid_created:  # only the tunnel this run created, by its ID, on the paid workspace
+                try:
+                    code, value = paid_pb(prefix, 'delete', identifier)
+                    token = value.get('confirmation_token') if isinstance(value, dict) else None
+                    if token:
+                        code, value = paid_pb(prefix, 'delete', identifier, '--confirm', token)
+                    if code != 0:
+                        raise RuntimeError('paid tunnel %s was not deleted: %s' % (identifier, str(value)[-200:]))
+                except BaseException:
+                    if primary_error is None:
+                        raise
+                    print(json.dumps({'check': 'tunnel-public-protocols', 'cleanup': 'failed', 'tunnel': identifier}), flush=True)
             for identifier in created:
                 try:
-                    confirmed_command(binary, *scope.get(identifier, []), 'tunnel', 'delete', identifier)
+                    confirmed_command(binary, 'tunnel', 'delete', identifier)
                 except BaseException:
                     if primary_error is None:
                         raise
                     print(json.dumps({'check': 'tunnel-public-protocols', 'cleanup': 'failed', 'tunnel': identifier}), flush=True)
     assert registration() == before
-    print(json.dumps({'check': 'tunnel-public-protocols', 'status': 'PASS', 'public_tcp_echo': True,
+    print(json.dumps({'check': 'tunnel-public-protocols', 'status': 'PASS', 'public_tcp_banner': True,
                       'tls_passthrough_origin_certificate': True, 'enrollment_preserved': True}))
 
 
