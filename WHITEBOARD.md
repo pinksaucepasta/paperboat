@@ -401,3 +401,6 @@ ac1095ce while both go.mod files pin 2d32e5f0.
   expired when it arrives, `edge/internal/control/ingress.go` accepts it as an empty set and drops every hostname until
   the next good fetch (an "unchanged" answer that late keeps the current set). Needs a fetch close to the 10 s limit
   with synced clocks. Fix: treat an all-expired full answer like a failed fetch.
+- **localapi peer stream half-close (2026-11-28):** when the server closes its send side first while the client is
+  still uploading, the client's later half-close counts as a hangup (`cli/internal/localapi/peer_hangup_unix.go:98`)
+  and the last unread upload bytes can be lost. Pre-existing, Linux and macOS; found in review of 7303fd6df.
