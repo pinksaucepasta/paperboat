@@ -368,8 +368,8 @@ def console_account_delete(m):
     email, 204, signed out); then the machine reads signed out, the preview and tunnel stop serving, the old token is
     refused, the confirmation mail arrives, and the address can sign up again as a new, empty account."""
     f = fx()
-    started = time.monotonic()
     directory, state = signup(m, 'delete')
+    signed_in = time.monotonic()  # the server counts from the sign-in, which is inside signup: never from before it
     m.callback(remove_account_if_alive, m, directory)  # runs after the machine's own cleanup, which needs the session
     with open(directory + '/account.json') as handle:
         email = json.load(handle)['email']
@@ -386,10 +386,12 @@ def console_account_delete(m):
     before = [public_url_status(u) for u in urls]
     results = [step('delete-fixture', len(urls) == 2 and before == ['200', '200'], 'the preview and the tunnel serve before the deletion (%s)' % before)]
     old = old_session(m, state, directory)
-    time.sleep(max(0, 320 - (time.monotonic() - started)))  # the server asks for a sign-in from the last five minutes
+    time.sleep(max(0, 320 - (time.monotonic() - signed_in)))  # the server asks for a sign-in from the last five minutes
     refused, body = api(m, state, 'DELETE', '/v1/account', {'confirm_email': email})
     results.append(step('delete-stale-sign-in', refused in (401, 403), 'a sign-in older than five minutes cannot delete the account (HTTP %s %s)'
                         % (refused, ((body or {}).get('error') or {}).get('code', '') if isinstance(body, dict) else '')))
+    if 200 <= refused < 300:  # the account is gone: no sign-in can follow, so the row ends on the real failure
+        return console_rows.verdict('console-account-delete', results)
     m.node('fresh_account.mjs', 'reauth', directory, state=state, timeout=900)
     results.append(console_rows.script(m, 'account-deletion', '../../console/scripts/check-account-deletion.mjs', state=state,
                                        env=dict(browser_env(), EMAIL=email), timeout=600))
