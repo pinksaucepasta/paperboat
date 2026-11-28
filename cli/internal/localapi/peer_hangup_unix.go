@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"syscall"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"golang.org/x/sys/unix"
@@ -69,10 +70,69 @@ func watchPeerHangup(ctx context.Context, connection net.Conn, peer Peer, cancel
 			return
 		}
 		if count > 0 && events&(unix.POLLHUP|unix.POLLERR) != 0 {
-			cancel()
+			// macOS reports POLLHUP as soon as the client half-closes (shutdown(SHUT_WR) after its request): its
+			// poll maps the read side's EOF to POLLHUP. The reply still has to flow back, so only a closed send side
+			// (the client closed the whole socket) ends the stream. Linux reports POLLHUP only for that full close.
+			hungUp, probeErr := sendSideClosed(raw)
+			if probeErr != nil {
+				cancel()
+				if !normalPeerStreamTermination(probeErr) {
+					errorreport.Current().ObserveFailure(ctx, "paperboatd", "peer_stream", "local_gateway", "local_gateway_failed", probeErr)
+				}
+				return
+			}
+			if hungUp {
+				cancel()
+				return
+			}
+			// Half-closed: the read-side poll now returns at once, so wait and probe the send side instead.
+			for ctx.Err() == nil {
+				select {
+				case <-processExit:
+					cancel()
+					return
+				case <-ctx.Done():
+					return
+				case <-time.After(250 * time.Millisecond):
+				}
+				if hungUp, probeErr = sendSideClosed(raw); probeErr != nil || hungUp {
+					cancel()
+					if probeErr != nil && !normalPeerStreamTermination(probeErr) {
+						errorreport.Current().ObserveFailure(ctx, "paperboatd", "peer_stream", "local_gateway", "local_gateway_failed", probeErr)
+					}
+					return
+				}
+			}
 			return
 		}
 	}
+}
+
+// sendSideClosed reports, without waiting, whether the socket can no longer be written: the peer closed the whole
+// connection, not just its send side. Polling for POLLOUT alone registers only the send side on macOS.
+func sendSideClosed(raw syscall.RawConn) (bool, error) {
+	var events int16
+	var pollErr error
+	controlErr := raw.Control(func(value uintptr) {
+		for {
+			poll := []unix.PollFd{{Fd: int32(value), Events: unix.POLLOUT}}
+			_, pollErr = unix.Poll(poll, 0)
+			if !errors.Is(pollErr, unix.EINTR) {
+				events = poll[0].Revents
+				return
+			}
+		}
+	})
+	if controlErr != nil {
+		return false, controlErr
+	}
+	if pollErr != nil {
+		return false, pollErr
+	}
+	if events&unix.POLLNVAL != 0 {
+		return false, unix.EBADF
+	}
+	return events&(unix.POLLHUP|unix.POLLERR) != 0, nil
 }
 
 func watchControlHangup(ctx context.Context, connection net.Conn, peer Peer, cancel context.CancelFunc) {
