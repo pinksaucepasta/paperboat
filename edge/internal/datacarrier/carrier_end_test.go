@@ -19,7 +19,7 @@ func TestServerSaysHowItEnded(t *testing.T) {
 	} {
 		local, peer := net.Pipe()
 		ctx, cancel := context.WithCancel(context.Background())
-		server, err := NewServer(ctx, local, Config{})
+		server, err := NewServer(ctx, local, testCarrierConfig(4))
 		if err != nil {
 			t.Fatal(err)
 		}
