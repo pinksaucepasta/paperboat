@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 )
 
@@ -105,6 +106,8 @@ func (c *Coordinator) forward(ctx context.Context, local net.Conn, machineID str
 	stage := "target_connect"
 	var localOnce, remoteOnce sync.Once
 	var localErr, remoteErr error
+	// The first failed step owns the report; a reset is a failure here even though cleanup then closes both ends.
+	reported := false
 	closeLocal := func() { localOnce.Do(func() { localErr = lifecycleCleanup(local.Close()) }) }
 	closeRemote := func() {
 		if remote != nil {
@@ -121,12 +124,18 @@ func (c *Coordinator) forward(ctx context.Context, local net.Conn, machineID str
 				return
 			}
 		}
-		c.observe(ctx, stage, err)
+		if !reported {
+			c.observe(ctx, stage, err)
+		}
 	}()
 	var err error
 	remote, err = c.cfg.DialMachine(ctx, machineID, port)
 	if err != nil {
 		causes = append(causes, err)
+		if ctx.Err() == nil {
+			reported = true
+			errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "local_gateway", "peer_connect", errorreport.PrivateAccessCode("dial", err), err)
+		}
 		return
 	}
 	defer liveconnections.TrackForward()()
@@ -152,6 +161,10 @@ func (c *Coordinator) forward(ctx context.Context, local net.Conn, machineID str
 		case copyErr := <-done:
 			remaining--
 			if copyErr != nil {
+				if !reported && canceled != nil && !errors.Is(copyErr, net.ErrClosed) {
+					reported = true
+					errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "local_gateway", "delivery", errorreport.PrivateAccessCode("copy", copyErr), copyErr)
+				}
 				causes = append(causes, copyErr)
 				closeLocal()
 				closeRemote()

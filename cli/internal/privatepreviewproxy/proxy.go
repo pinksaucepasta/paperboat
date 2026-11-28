@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
 var ErrInvalid = errors.New("invalid private preview proxy configuration")
@@ -20,6 +22,8 @@ type Config struct {
 	Dial               Dial
 	MaximumConnections int
 	gate               *peerGate // tests inject a fake owner lookup
+	// Failed, when set, receives the support reference of each forwarded connection that failed.
+	Failed func(reference string)
 }
 
 type Proxy struct {
@@ -30,6 +34,7 @@ type Proxy struct {
 	cancel   context.CancelFunc
 	done     chan error
 	gate     *peerGate
+	failed   func(string)
 	mu       sync.Mutex
 	active   map[io.Closer]struct{}
 	once     sync.Once
@@ -73,7 +78,7 @@ func Start(ctx context.Context, config Config) (*Proxy, error) {
 		return nil, err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	proxy := &Proxy{URL: "http://" + listener.Addr().String(), listener: listener, dial: config.Dial, permits: make(chan struct{}, config.MaximumConnections), cancel: cancel, done: make(chan error, 1), active: make(map[io.Closer]struct{}), gate: gate}
+	proxy := &Proxy{URL: "http://" + listener.Addr().String(), listener: listener, dial: config.Dial, permits: make(chan struct{}, config.MaximumConnections), cancel: cancel, done: make(chan error, 1), active: make(map[io.Closer]struct{}), gate: gate, failed: config.Failed}
 	go proxy.run(runCtx)
 	go func() {
 		<-runCtx.Done()
@@ -143,6 +148,9 @@ func (p *Proxy) run(ctx context.Context) {
 		}
 		remote, err := p.dial(ctx)
 		if err != nil {
+			if ctx.Err() == nil {
+				p.report(errorreport.Current().CaptureFailure(ctx, "pb", "connect", "peer_connect", errorreport.PrivateAccessCode("dial", err), err))
+			}
 			_ = local.Close()
 			<-p.permits
 			continue
@@ -153,12 +161,20 @@ func (p *Proxy) run(ctx context.Context) {
 		go func() {
 			defer workers.Done()
 			defer func() { <-p.permits }()
-			_ = copyBoth(local, remote)
+			if err := copyBoth(local, remote); err != nil && ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
+				p.report(errorreport.Current().CaptureFailure(ctx, "pb", "connect", "delivery", errorreport.PrivateAccessCode("copy", err), err))
+			}
 			p.track(local, false)
 			p.track(remote, false)
 			_ = local.Close()
 			_ = remote.Close()
 		}()
+	}
+}
+
+func (p *Proxy) report(fault errorreport.Fault) {
+	if p.failed != nil && fault.SupportReference != "" {
+		p.failed(fault.SupportReference)
 	}
 }
 

@@ -178,6 +178,9 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	}
 	proxy, err := privatepreviewproxy.Start(command.Context(), privatepreviewproxy.Config{
 		ListenAddress: listen, MaximumConnections: accessMachineMaximumConnections,
+		Failed: func(reference string) {
+			fmt.Fprintf(command.ErrOrStderr(), "pb: A forwarded connection failed. Support reference: %s.\n", reference)
+		},
 		Dial: func(ctx context.Context) (io.ReadWriteCloser, error) {
 			return runtime.DialMachine(ctx, machineID, port)
 		},
