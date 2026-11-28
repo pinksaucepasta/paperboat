@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/quic-go/quic-go"
 )
 
@@ -108,6 +109,48 @@ func (o *Owner) watchPeerClose(s *Session) {
 		o.restart.markClosed(s.peerID, time.Now())
 		o.mu.Unlock()
 	}
+}
+
+// handshakeConfirmBound is how long a dialed association may stay unconfirmed. Confirmation takes one round trip on a
+// working path. A server gives up on an unfinished handshake 10 s after the first packet (Listen), so one that has
+// proved nothing this long after the client finished no longer holds it: a slow path is never cut.
+const handshakeConfirmBound = 11 * time.Second
+
+// unconfirmedError is what streams of a dropped, never confirmed association fail with.
+type unconfirmedError struct{ err error }
+
+func (*unconfirmedError) Error() string {
+	return "the connection to the machine did not finish setting up; try again"
+}
+func (e *unconfirmedError) Unwrap() error      { return e.err }
+func (*unconfirmedError) LocalAPICode() string { return "peer_setup_unconfirmed" }
+
+func (s *Session) streamError(err error) error {
+	result := reconnectRequired(s.peerID, err, s.closing.Load())
+	root := s
+	if s.base != nil {
+		root = s.base
+	}
+	if result != nil && root.unconfirmed.Load() {
+		return &unconfirmedError{result}
+	}
+	return result
+}
+
+// watchConfirmation drops an association the server never confirmed, so it fails its streams now rather than after
+// the idle timeout and no later caller shares it. Nothing is replayed: the server may have received what was sent.
+func (o *Owner) watchConfirmation(s *Session) {
+	if s.quic.AwaitConfirmation(handshakeConfirmBound) == nil {
+		return
+	}
+	diagnosticlog.TryInfo("native handshake path", "stage", "unconfirmed")
+	s.unconfirmed.Store(true)
+	s.handlesMu.Lock()
+	s.dead = true // share refuses it from here
+	s.handlesMu.Unlock()
+	o.markHandshakeWarm(s.peerID, false)
+	s.quic.Abandon()
+	_ = s.Close()
 }
 
 // peerRestartHandshake is the floor of the handshake timeout of dials to a peer that just closed cleanly: the restarted

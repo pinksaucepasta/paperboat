@@ -646,11 +646,13 @@ func redial[T any](ctx context.Context, t *testing.T, dial func() (T, error)) T 
 		if err == nil {
 			return value
 		}
+		// A refusal that was lost leaves an association the server never confirmed, dropped by the client.
 		var refused *quic.TransportError
-		if ctx.Err() != nil || !errors.As(err, &refused) || refused.ErrorCode != quic.ConnectionRefused {
+		lost := errors.Is(err, quic.ErrTransportClosed)
+		if ctx.Err() != nil || !lost && (!errors.As(err, &refused) || refused.ErrorCode != quic.ConnectionRefused) {
 			t.Fatal(err)
 		}
-		t.Log("redialing a refused connection:", err)
+		t.Log("redialing a connection the server does not have:", err)
 	}
 }
 

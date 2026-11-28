@@ -664,6 +664,8 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		var coded interface{ LocalAPICode() string }
 		if errors.As(err, &coded) {
 			switch coded.LocalAPICode() {
+			case "peer_setup_unconfirmed":
+				message = "the connection to the machine did not finish setting up; try again"
 			case "terminal_service_unavailable":
 				if value.Consumer == "terminal" {
 					code = "terminal_service_unavailable"

@@ -37,6 +37,7 @@ type Session struct {
 	routerMu     sync.Mutex
 	once         sync.Once
 	closing      atomic.Bool
+	unconfirmed  atomic.Bool // dropped because the server never confirmed it (watchConfirmation)
 	err          error
 	scopeMu      sync.Mutex
 	http3Scope   *scopeKey
@@ -174,7 +175,7 @@ func (s *Session) Open(ctx context.Context) (net.Conn, error) {
 		return nil, err
 	}
 	if err := s.quic.Connection.Context().Err(); err != nil {
-		return nil, reconnectRequired(s.peerID, context.Cause(s.quic.Connection.Context()), s.closing.Load())
+		return nil, s.streamError(context.Cause(s.quic.Connection.Context()))
 	}
 	peer, err := s.owner.authority.Peer(s.peerID)
 	if err != nil {
@@ -187,7 +188,7 @@ func (s *Session) Open(ctx context.Context) (net.Conn, error) {
 	}
 	stream, err := s.quic.Connection.OpenStreamSync(ctx)
 	if err != nil {
-		return nil, reconnectRequired(s.peerID, err, s.closing.Load())
+		return nil, s.streamError(err)
 	}
 	return &streamConn{Stream: stream, session: s, local: directAddr("local"), remote: directAddr(s.peerID)}, nil
 }
@@ -492,7 +493,7 @@ func (c *streamConn) Read(value []byte) (int, error) {
 		end := c.readBytes.Add(uint64(n))
 		diagnostics.TerminalHop("quic_stream_read_end", c.session.traceLabel+"_"+strconv.FormatInt(int64(c.Stream.StreamID()), 10), end-uint64(n), end, time.Now())
 	}
-	return n, reconnectRequired(c.session.peerID, err, c.session.closing.Load())
+	return n, c.session.streamError(err)
 }
 func (c *streamConn) Write(value []byte) (int, error) {
 	diagnostics.TerminalHop("quic_stream_write_start", c.session.traceLabel+"_"+strconv.FormatInt(int64(c.Stream.StreamID()), 10), c.writeBytes.Load(), c.writeBytes.Load()+uint64(len(value)), time.Now())
@@ -501,7 +502,7 @@ func (c *streamConn) Write(value []byte) (int, error) {
 		end := c.writeBytes.Add(uint64(n))
 		diagnostics.TerminalHop("quic_stream_write_end", c.session.traceLabel+"_"+strconv.FormatInt(int64(c.Stream.StreamID()), 10), end-uint64(n), end, time.Now())
 	}
-	return n, reconnectRequired(c.session.peerID, err, c.session.closing.Load())
+	return n, c.session.streamError(err)
 }
 func (c *streamConn) LocalAddr() net.Addr  { return c.local }
 func (c *streamConn) RemoteAddr() net.Addr { return c.remote }
@@ -566,7 +567,7 @@ func (c *routedConn) Read(value []byte) (int, error) {
 		end := c.readBytes.Add(uint64(n))
 		diagnostics.TerminalHop("quic_stream_read_end", c.session.traceLabel+"_"+strconv.FormatInt(int64(c.RoutedStream.StreamID()), 10), end-uint64(n), end, time.Now())
 	}
-	return n, reconnectRequired(c.session.peerID, err, c.session.closing.Load())
+	return n, c.session.streamError(err)
 }
 func (c *routedConn) Write(value []byte) (int, error) {
 	diagnostics.TerminalHop("quic_stream_write_start", c.session.traceLabel+"_"+strconv.FormatInt(int64(c.RoutedStream.StreamID()), 10), c.writeBytes.Load(), c.writeBytes.Load()+uint64(len(value)), time.Now())
@@ -575,7 +576,7 @@ func (c *routedConn) Write(value []byte) (int, error) {
 		end := c.writeBytes.Add(uint64(n))
 		diagnostics.TerminalHop("quic_stream_write_end", c.session.traceLabel+"_"+strconv.FormatInt(int64(c.RoutedStream.StreamID()), 10), end-uint64(n), end, time.Now())
 	}
-	return n, reconnectRequired(c.session.peerID, err, c.session.closing.Load())
+	return n, c.session.streamError(err)
 }
 
 type limitedConn struct {

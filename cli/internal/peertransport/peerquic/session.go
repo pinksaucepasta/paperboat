@@ -387,14 +387,46 @@ func (s *Session) PTOChanged() <-chan struct{} {
 	return s.pto.changed
 }
 
-type ptoTrace struct {
-	id      string
-	current atomic.Uint32
-	total   atomic.Uint32
-	changed chan struct{}
+// AwaitConfirmation returns once the server has confirmed a dialed handshake (HANDSHAKE_DONE, RFC 9001 section 4.1.2),
+// which every server sends (or other proof, see recordPacket), or the connection has ended some other way. A client's own handshake completes before the
+// server has its Finished: a server that never gets it drops the connection at its accept bound without the client
+// hearing, and streams then waited out the two-minute idle timeout. It errs when nothing confirmed within bound.
+func (s *Session) AwaitConfirmation(bound time.Duration) error {
+	if s.pto == nil {
+		return nil
+	}
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
+	select {
+	case <-s.pto.confirmed:
+	case <-s.Connection.Context().Done():
+	case <-timer.C:
+		return errors.New("peer QUIC handshake unconfirmed")
+	}
+	return nil
 }
 
-func newPTOTrace() *ptoTrace { return &ptoTrace{id: rand.Text(), changed: make(chan struct{}, 1)} }
+// Abandon destroys a dialed connection the peer does not have: streams fail with quic.ErrTransportClosed, which
+// callers already treat as a lost connection. Close would report them as closed by this side instead.
+func (s *Session) Abandon() {
+	if s.transport != nil {
+		_ = s.transport.Close()
+		_ = s.transport.Conn.Close()
+	}
+}
+
+type ptoTrace struct {
+	id          string
+	current     atomic.Uint32
+	total       atomic.Uint32
+	changed     chan struct{}
+	confirmed   chan struct{} // closed once the server has proved it finished the handshake
+	confirmOnce sync.Once
+}
+
+func newPTOTrace() *ptoTrace {
+	return &ptoTrace{id: rand.Text(), changed: make(chan struct{}, 1), confirmed: make(chan struct{})}
+}
 
 func (*ptoTrace) SupportsSchemas(schema string) bool { return schema == qlog.EventSchema }
 func (t *ptoTrace) AddProducer() qlogwriter.Recorder { return &ptoRecorder{ptoTrace: t} }

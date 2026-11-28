@@ -110,14 +110,29 @@ func (r *ptoRecorder) recordWireEvent(event qlogwriter.Event) {
 	diagnosticlog.TryInfo("peer QUIC wire", fields...)
 }
 
+func (r *ptoRecorder) confirm(direction string) {
+	if direction == "received" && r.confirmed != nil {
+		r.confirmOnce.Do(func() { close(r.confirmed) })
+	}
+}
+
 func (r *ptoRecorder) recordPacket(direction string, header qlog.PacketHeader, frames []qlog.Frame, checksum uint64) {
 	if diagnostics.TerminalHopsEnabled() {
 		r.recordStreamFrames(direction, header, frames, checksum)
 	}
 	closeFrame := false
 	for _, frame := range frames {
-		if _, ok := frame.Frame.(*qlog.ConnectionCloseFrame); ok {
+		// Either frame proves the server finished the handshake (RFC 9001 section 4.1.2): HANDSHAKE_DONE, or an
+		// ACK of a 1-RTT packet, which a server cannot process before then. Only a dialer waits on it.
+		switch frame.Frame.(type) {
+		case *qlog.ConnectionCloseFrame:
 			closeFrame = true
+		case *qlog.HandshakeDoneFrame:
+			r.confirm(direction)
+		case *qlog.AckFrame:
+			if header.PacketType == qlog.PacketType1RTT {
+				r.confirm(direction)
+			}
 		}
 	}
 	// Application packet contents and per-keystroke traffic are never recorded.
