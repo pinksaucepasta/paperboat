@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -29,18 +30,37 @@ const maximumNetstatBytes = 4 * maximumSnapshotBytes
 // The root machine guard answers first: macOS 27 can hide other users' sockets from this process. Without a guard
 // that lists them, the daemon reads the socket table itself.
 func snapshot(ctx context.Context) ([]Service, error) {
-	runCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if services, err := guardSnapshot(runCtx); err == nil {
+	guardCtx, cancelGuard := context.WithTimeout(ctx, 1200*time.Millisecond)
+	defer cancelGuard()
+	services, guardErr := guardSnapshot(guardCtx)
+	if guardErr == nil {
+		guardFailing.Store(false)
 		return services, nil
 	}
+	// The table read has its own deadline: a slow guard must not withdraw every port.
+	runCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	reportGuardFailure(ctx, guardErr)
 	return tableSnapshot(runCtx, uint64(os.Geteuid()))
 }
+
+var guardFailing atomic.Bool
+
+// reportGuardFailure reports, once until the guard answers again, that a running guard failed to list: the table
+// read that follows may silently hold only this user's sockets. No guard, or one too old to list, is not reported.
+func reportGuardFailure(ctx context.Context, err error) {
+	if ctx.Err() != nil || errors.Is(err, errNoGuard) || strings.Contains(err.Error(), "unknown machine guard operation") || !guardFailing.CompareAndSwap(false, true) {
+		return
+	}
+	errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "runtime_observation", "reconciliation", "service_failed", errors.Join(ErrDiscoveryUnavailable, err))
+}
+
+var errNoGuard = errors.New("no machine guard")
 
 func guardSnapshot(ctx context.Context) ([]Service, error) {
 	client, err := machineguard.Connect(ctx, "")
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errNoGuard, err)
 	}
 	defer client.Close()
 	listeners, err := client.TCPListeners(ctx)
@@ -66,7 +86,7 @@ func guardSnapshot(ctx context.Context) ([]Service, error) {
 // filtered for the asking user.
 func GuardLister() func(context.Context, uint32) ([]machineguard.TCPListener, error) {
 	return func(ctx context.Context, uid uint32) ([]machineguard.TCPListener, error) {
-		runCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		runCtx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		// The guard is root: its own-user fallback would answer with root's listeners, so an empty table is an error.
 		services, err := readTable(runCtx, uint64(uid))

@@ -48,7 +48,9 @@ type guardedLease struct {
 }
 type guardServer struct {
 	mu              sync.Mutex
-	listenersMu     sync.Mutex // one "tcp_listeners" scan at a time, never under mu
+	listenersMu     sync.Mutex // guards listing; "tcp_listeners" never runs under mu
+	listing         map[uint32]bool
+	listingSlot     chan struct{}
 	cfg             Config
 	reserved        reservations
 	storedNames     int    // sum of the leases' storedName
