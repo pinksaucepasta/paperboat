@@ -42,6 +42,8 @@ type cliJSONError struct {
 	Recovery         string `json:"recovery,omitempty"`
 	// FailedStep is the step that stopped a rolled-back update, as it appears in Message.
 	FailedStep string `json:"failed_step,omitempty"`
+	// Details are a plan-limit refusal's limit, plan, usage and Billing page (planLimitJSONDetails).
+	Details map[string]any `json:"details,omitempty"`
 }
 
 type cliJSONEnvelope struct {
@@ -233,6 +235,10 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 			if typed.Status >= 400 && typed.Status < 500 {
 				result.Category = "usage"
 			}
+		}
+		// A plan limit's refusal is worded whole (no cut at 240) and carries its limit and plan, as pb prints it.
+		if details := planLimitJSONDetails(typed); details != nil {
+			result.StateChanged, result.Details = false, details
 		}
 		if typed.Code == "machine_offline" || typed.Code == "machine_capability_unavailable" || typed.Code == "team_suspended" || strings.HasPrefix(typed.Code, "config_compare_") {
 			// The target was refused before anything was sent or started.
@@ -605,13 +611,45 @@ func updaterControlRecovery(stage string) string {
 	}
 }
 
+// cliJSONMessageMax bounds error.message (cli output contract): long enough for every authored refusal, the
+// plan-limit texts with their links among them (R7: 240 cut "shows its 1...").
+const cliJSONMessageMax = 1000
+
 func boundedCLIJSONMessage(value string) string {
 	value = strings.Join(strings.Fields(value), " ")
 	characters := []rune(value)
-	if len(characters) > 240 {
-		value = string(characters[:237]) + "..."
+	if len(characters) > cliJSONMessageMax {
+		value = string(characters[:cliJSONMessageMax-3]) + "..."
 	}
 	return value
+}
+
+// planLimitJSONDetails copies a plan-limit refusal's known detail fields, typed as the server sends them; any other
+// refusal, or another field, is not echoed.
+func planLimitJSONDetails(e *api.APIError) map[string]any {
+	switch e.Code {
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached":
+	default:
+		return nil
+	}
+	out := map[string]any{}
+	for _, key := range []string{"kind", "plan"} {
+		if v, ok := e.Details[key].(string); ok && len(v) <= 64 {
+			out[key] = v
+		}
+	}
+	for _, key := range []string{"limit", "used"} {
+		if v, ok := e.Details[key].(float64); ok && v >= 0 && v == float64(int64(v)) {
+			out[key] = int64(v)
+		}
+	}
+	if v, ok := e.Details["billing_url"].(string); ok && len(v) <= 512 && strings.HasPrefix(v, "https://") && !strings.ContainsAny(v, " \t\r\n") {
+		out["billing_url"] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func jsonArgumentRequested(args []string) bool {
