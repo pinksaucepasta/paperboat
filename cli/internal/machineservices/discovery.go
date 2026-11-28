@@ -1,6 +1,7 @@
 // Package machineservices discovers local TCP services eligible for private
-// machine-service announcement. Automatic discovery observes socket tables
-// without probing ports or reporting process metadata. Explicit publications
+// machine-service announcement. Automatic discovery lists the loopback and
+// wildcard listeners of every OS user from the socket tables, without probing
+// ports or reporting process metadata. Explicit publications
 // may check only their exact authorized loopback targets.
 package machineservices
 
@@ -23,16 +24,10 @@ var (
 type Service struct {
 	Port     uint16
 	Loopback string
+	// OtherUser marks a listener another OS user (or the system) owns. It is listed like any other; the
+	// announcement only uses it to keep the daemon user's own ports when the list is truncated.
+	OtherUser bool
 }
-
-// listedListener says whether discovery lists a listener: the daemon user's own, and any listener on port 80 or
-// 443 whoever owns it (root, a Docker proxy, another user's Traefik or Caddy), because default private access covers
-// those web ports. Other ports below 1024 of other owners are never listed; they need an explicit allow.
-func listedListener(ownedByDaemonUser bool, port uint16) bool {
-	return ownedByDaemonUser || isWebPort(port)
-}
-
-func isWebPort(port uint16) bool { return port == 80 || port == 443 }
 
 func Snapshot(ctx context.Context) ([]Service, error) {
 	if ctx == nil {
@@ -46,16 +41,19 @@ func Snapshot(ctx context.Context) ([]Service, error) {
 }
 
 func normalize(in []Service) []Service {
-	seen := make(map[Service]struct{}, len(in))
+	seen := make(map[Service]int, len(in))
 	out := make([]Service, 0, len(in))
 	for _, service := range in {
 		if service.Port == 0 || service.Loopback != "127.0.0.1" && service.Loopback != "::1" {
 			continue
 		}
-		if _, ok := seen[service]; ok {
+		key := Service{Port: service.Port, Loopback: service.Loopback}
+		if index, ok := seen[key]; ok {
+			// SO_REUSEPORT or a second table: the daemon user's own listener wins.
+			out[index].OtherUser = out[index].OtherUser && service.OtherUser
 			continue
 		}
-		seen[service] = struct{}{}
+		seen[key] = len(out)
 		out = append(out, service)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -73,17 +71,4 @@ func readBounded(r io.Reader, remaining int64) ([]byte, error) {
 		return nil, ErrSnapshotTooLarge
 	}
 	return data, err
-}
-
-// memoizeByPID answers each process id once for the life of the returned function (one discovery pass).
-func memoizeByPID(check func(uint32) bool) func(uint32) bool {
-	answers := make(map[uint32]bool)
-	return func(pid uint32) bool {
-		if answer, known := answers[pid]; known {
-			return answer
-		}
-		answer := check(pid)
-		answers[pid] = answer
-		return answer
-	}
 }

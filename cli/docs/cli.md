@@ -125,8 +125,10 @@ original hostname privately to Coolify, which selects the application. Numeric U
 such as `8080.homelab.ppr.boats` always select port 8080, and named ports take
 precedence over the front desk. Only one nonnumeric app label is supported; nested
 app names are rejected. Neither setting grants machine or port access. An explicitly
-authorized loopback service can be a root-owned or Docker-published port; automatic
-discovery does not expose other users' services.
+authorized loopback service can be any port. Automatic discovery covers every port
+listening on loopback or all addresses from 1024 up, plus 80 and 443, whichever OS user
+(or Docker, or a system service) started it. On a shared host, people you give access to
+can reach other users' ports.
 
 ## Scripting and output
 
