@@ -40,8 +40,12 @@ try:
         ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
         try:
             ctx.wrap_socket(s, server_hostname=host); print("answered")
-        except ssl.SSLError as e:
-            print("answered" if "WRONG_VERSION" in str(e) or "HTTP" in str(e).upper() else "refused")
+        except (ssl.SSLEOFError, ssl.SSLZeroReturnError):
+            print("refused")  # the edge closed before any byte came back
+        except ssl.SSLError:
+            # bytes came back that are not TLS: the plain-HTTP origin answered the hello. The text differs by
+            # OpenSSL (3.0 WRONG_VERSION_NUMBER, 3.5 RECORD_LAYER_FAILURE), so the class decides, not the text (P7)
+            print("answered")
         except OSError:
             print("refused")
     else:
