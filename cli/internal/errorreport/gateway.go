@@ -8,7 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
-// GatewayFailure is a step of the local web gateway, or of the port discovery that feeds it, with its own code.
+// GatewayFailure is a step of the local web gateway, with its own code.
 type GatewayFailure struct{ stage, code string }
 
 var (
@@ -17,10 +17,9 @@ var (
 	GatewayRoute       = GatewayFailure{"gateway_route", "gateway_route_skipped"}
 	GatewayUpstream    = GatewayFailure{"gateway_upstream", "gateway_upstream_failed"}
 	GatewayReset       = GatewayFailure{"gateway_reset", "gateway_connection_reset"}
-	ServiceDiscovery   = GatewayFailure{"service_discovery", "discovery_owner_refused"}
 )
 
-// gatewayInterval is how often one kind (stage and cause) is recorded again: route builds and port scans repeat
+// gatewayInterval is how often one kind (stage and cause) is recorded again: route builds repeat
 // every few seconds. The kinds are finite, so the table is too.
 const gatewayInterval = 10 * time.Minute
 
