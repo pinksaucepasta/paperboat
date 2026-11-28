@@ -50,19 +50,29 @@ func TestForwardExecInputSwitchesConnectionsAndReplaysTheJournal(t *testing.T) {
 		forwardExecInput(context.Background(), &execChunkReader{chunks: [][]byte{[]byte("uncertain"), []byte("next")}}, connections)
 		close(done)
 	}()
-	deadline := time.Now().Add(time.Second)
-	for connections.Current() != nil {
+	// Reconnect only once both chunks are journaled (the second implies the failed connection was cleared): a
+	// replacement set between them gets them as two correct writes, not the one replay asserted below.
+	journaled := func() string {
+		connections.inputMu.Lock()
+		defer connections.inputMu.Unlock()
+		return string(connections.journal)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for journaled() != "uncertainnext" {
 		if time.Now().After(deadline) {
-			t.Fatal("failed connection was not cleared")
+			t.Fatalf("journal = %q", journaled())
 		}
 		time.Sleep(time.Millisecond)
+	}
+	if connections.Current() != nil {
+		t.Fatal("failed connection was not cleared")
 	}
 	if err := connections.Set(second); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-done:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("input forwarding did not finish")
 	}
 	if len(first.writes) != 1 || string(first.writes[0]) != "uncertain" {
