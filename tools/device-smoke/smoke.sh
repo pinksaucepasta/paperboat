@@ -208,7 +208,12 @@ device_py() {
   # On a Unix target the script runs on the device itself, so that home is the one under test.
   local own_home=""
   [ "$device" = "$WINDOWS_TARGET" ] || own_home="PB_SMOKE_ALLOW_REAL_HOME=1 "
-  ctl "$device" "${target_pb}${own_home}PAPERBOAT_SMOKE_TEAM=$(printf %q "$SMOKE_TEAM") python3 /tmp/$RUN_ID/$script $*"
+  # The paid-host settings of the public TCP step reach the device only when the operator set them (SMOKE_PAID_TCP_HOST=env
+  # means the device itself is the paid host).
+  local paid=""
+  [ -z "${SMOKE_PAID_TCP_HOST:-}" ] || paid+="SMOKE_PAID_TCP_HOST=$(printf %q "$SMOKE_PAID_TCP_HOST") "
+  [ -z "${SMOKE_PAID_TCP_PB:-}" ] || paid+="SMOKE_PAID_TCP_PB=$(printf %q "$SMOKE_PAID_TCP_PB") "
+  ctl "$device" "${paid}${target_pb}${own_home}PAPERBOAT_SMOKE_TEAM=$(printf %q "$SMOKE_TEAM") python3 /tmp/$RUN_ID/$script $*"
 }
 
 # ---------------------------------------------------------------- results

@@ -68,8 +68,11 @@ def retry(action, seconds=60):
 def paid_host_prefix():
     value = os.environ.get('SMOKE_PAID_TCP_HOST', '').strip()
     if not value:
-        raise RuntimeError('set SMOKE_PAID_TCP_HOST to an ssh command prefix (e.g. "ssh alias") signed into the %s workspace; '
-                           'the public TCP success step cannot run without it' % PAID_WORKSPACE)
+        raise RuntimeError('set SMOKE_PAID_TCP_HOST to an ssh command prefix (e.g. "ssh alias") signed into the %s workspace, '
+                           'or to "env" when this device is the paid host; the public TCP success step cannot run without it'
+                           % PAID_WORKSPACE)
+    if value == 'env':  # this device is the paid host: its commands run locally (an empty prefix)
+        return []
     return shlex.split(value)
 
 
