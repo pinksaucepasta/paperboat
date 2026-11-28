@@ -31,7 +31,10 @@ func planLimitDetails(limit *planlimits.LimitError) map[string]any {
 }
 
 // PublicTCPNeedsPro answers a public TCP tunnel on a plan that includes none (Free).
-const PublicTCPNeedsPro = "Public TCP tunnels need Pro; use private access through pb (a tcp_private route opened with `pb access tunnel`), upgrade your plan, or run your own tunnel edge (self-hosted tunnels are not limited)."
+const PublicTCPNeedsPro = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+
+// BrowserPublicNeedsPro answers a fully public viewer policy on the Free plan (P4); a self-hosted edge is not gated.
+const BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 
 func planLimitMessage(l *planlimits.LimitError) string {
 	switch l.Kind {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
@@ -52,7 +53,22 @@ func TestPublicTCPOnFreeNeedsPro(t *testing.T) {
 	if limit, ok := body.Error.Details["limit"].(float64); !ok || limit != 0 || body.Error.Details["plan"] != "free" || body.Error.Details["kind"] != string(planlimits.PublicTCP) {
 		t.Fatalf("details=%#v (want plan free, limit 0)", body.Error.Details)
 	}
-	if body.Error.Code != "public_tcp_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP tunnels need Pro; use private access through pb") || strings.Contains(body.Error.Message, "limit of 0") {
+	if body.Error.Code != "public_tcp_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address).") || strings.Contains(body.Error.Message, "limit of 0") {
+		t.Fatalf("error=%+v", body.Error)
+	}
+}
+
+// P4 on Free: a fully public viewer policy is refused, naming Pro and the self-hosted edge that is not gated.
+func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	browserViewerPolicyError(recorder, httptest.NewRequest(http.MethodPut, "/v1/previews/p/viewer-policy", nil), browseraccess.ErrPlanBrowserPublic)
+	var body struct {
+		Error struct{ Code, Message string }
+	}
+	if recorder.Code != http.StatusConflict || json.Unmarshal(recorder.Body.Bytes(), &body) != nil {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if body.Error.Code != "browser_public_needs_pro" || body.Error.Message != "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)." {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }

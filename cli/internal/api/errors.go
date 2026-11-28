@@ -81,6 +81,8 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 		if minimum, _ := details["minimum_version"].(string); updateFloorVersion.MatchString(minimum) {
 			return "Update required: Paperboat " + minimum + " or newer. " + apiErrorMessage(code, status)
 		}
+	case "browser_public_needs_pro":
+		return BrowserPublicNeedsPro
 	case "account_deletion_console_only":
 		if console := consoleURL(details); console != "" {
 			return "Deleting an account is done in the Paperboat console: " + console
@@ -112,6 +114,13 @@ func transferBytes(bytes int64) string {
 	return strings.TrimSuffix(value, ".0") + " GB"
 }
 
+// PublicTCPNeedsPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
+// names Pro, the self-hosted edge that lifts the limit, and the private way.
+const (
+	PublicTCPNeedsPro     = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+	BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
+)
+
 // PlanLimitRefusal is the plan-limit refusal (machine_limit_reached, preview_limit_reached,
 // browser_terminal_limit_reached) as an APIError with its authored message, for clients outside this
 // package that decode the server's error envelope themselves (machine bootstrap). Other codes: nil.
@@ -129,7 +138,7 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 	message := apiErrorMessage(code, http.StatusConflict)
 	if plan, _ := details["plan"].(string); code == "public_tcp_limit_reached" && plan == "free" && limit == 0 {
 		if _, ok := details["limit"]; ok {
-			message = "Public TCP tunnels need Pro; use private access through pb (a tcp_private route opened with `pb access tunnel`), upgrade, or run your own tunnel edge (self-hosted tunnels are not limited)."
+			message = PublicTCPNeedsPro
 		}
 	}
 	if limit >= 1 && limit == float64(int64(limit)) {

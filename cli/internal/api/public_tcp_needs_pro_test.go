@@ -19,7 +19,7 @@ func TestCreateTunnelOnFreePublicTCPSaysNeedsPro(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		_, _ = io.WriteString(w, `{"error":{"schema":"paperboat.preview-tunnel/v1","kind":"error","code":"public_tcp_limit_reached","component":"control","message":"Public TCP tunnels need Pro; use private access through pb (a tcp_private route opened with `+"`pb access tunnel`"+`), upgrade your plan, or run your own tunnel edge (self-hosted tunnels are not limited). No resource was created.","outcome":"unchanged","retryable":false,"repair_action":"upgrade_plan","details":{"kind":"public_tcp","plan":"free","limit":0,"used":0}}}`)
+		_, _ = io.WriteString(w, `{"error":{"schema":"paperboat.preview-tunnel/v1","kind":"error","code":"public_tcp_limit_reached","component":"control","message":"Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`+"`pb edge --help`"+`). To reach the port privately from your own devices, use the machine's private address (`+"`pb resolve <machine>`"+` shows its 127.100.x.y address). No resource was created.","outcome":"unchanged","retryable":false,"repair_action":"upgrade_plan","details":{"kind":"public_tcp","plan":"free","limit":0,"used":0}}}`)
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
@@ -28,7 +28,7 @@ func TestCreateTunnelOnFreePublicTCPSaysNeedsPro(t *testing.T) {
 	if !errors.As(err, &apiErr) || apiErr.Code != "public_tcp_limit_reached" {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.HasPrefix(apiErr.Message, "Public TCP tunnels need Pro; use private access through pb") {
+	if !strings.HasPrefix(apiErr.Message, PublicTCPNeedsPro) {
 		t.Fatalf("message = %q", apiErr.Message)
 	}
 }

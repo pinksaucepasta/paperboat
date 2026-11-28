@@ -30,7 +30,7 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 		t.Fatalf("public TCP: %q", tcp)
 	}
 	free := apiErrorMessageFor("public_tcp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(0), "plan": "free", "billing_url": "https://console.example.test/billing"})
-	if !strings.HasPrefix(free, "Public TCP tunnels need Pro; use private access through pb") || !strings.Contains(free, "pb access tunnel") || !strings.HasSuffix(free, "https://console.example.test/billing") {
+	if !strings.HasPrefix(free, PublicTCPNeedsPro) || !strings.Contains(free, "self-hosted edges have no plan limits") || !strings.Contains(free, "pb resolve <machine>") || !strings.HasSuffix(free, "https://console.example.test/billing") {
 		t.Fatalf("public TCP on Free: %q", free)
 	}
 	for _, code := range []string{"machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached"} {
