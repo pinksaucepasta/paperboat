@@ -96,15 +96,9 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-func TestMemoizeByPIDAsksEachProcessOnce(t *testing.T) {
-	asked := map[uint32]int{}
-	owned := memoizeByPID(func(pid uint32) bool { asked[pid]++; return pid%2 == 0 })
-	for _, pid := range []uint32{4, 7, 4, 7, 4, 8} {
-		if owned(pid) != (pid%2 == 0) {
-			t.Fatalf("pid %d answered wrongly", pid)
-		}
-	}
-	if asked[4] != 1 || asked[7] != 1 || asked[8] != 1 {
-		t.Fatalf("asked %v, want one question per pid", asked)
+func TestNormalizePrefersTheDaemonUsersListener(t *testing.T) {
+	got := normalize([]Service{{Port: 3000, Loopback: "127.0.0.1", OtherUser: true}, {Port: 3000, Loopback: "127.0.0.1"}, {Port: 5432, Loopback: "127.0.0.1", OtherUser: true}})
+	if len(got) != 2 || got[0].OtherUser || !got[1].OtherUser {
+		t.Fatalf("services=%#v", got)
 	}
 }

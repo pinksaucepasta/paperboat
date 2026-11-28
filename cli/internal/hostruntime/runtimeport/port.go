@@ -19,13 +19,25 @@ const (
 // Primary is the address an installation that is not enrolled yet carries until its real one is chosen.
 const Primary = "127.0.0.1:38080"
 
+// IsCandidate says whether port is one of Candidates(seed).
+func IsCandidate(seed string, port uint16) bool {
+	if int(port) < First || int(port) >= First+Span {
+		return false
+	}
+	return (int(port)-First-start(seed)+Span)%Span < Attempts
+}
+
+func start(seed string) int {
+	digest := sha256.Sum256([]byte(seed))
+	return int(binary.BigEndian.Uint32(digest[:4]) % Span)
+}
+
 // Candidates are the loopback addresses to try for one account, in order.
 func Candidates(seed string) []string {
-	digest := sha256.Sum256([]byte(seed))
-	start := int(binary.BigEndian.Uint32(digest[:4]) % Span)
+	first := start(seed)
 	addresses := make([]string, Attempts)
 	for i := range addresses {
-		addresses[i] = net.JoinHostPort("127.0.0.1", strconv.Itoa(First+(start+i)%Span))
+		addresses[i] = net.JoinHostPort("127.0.0.1", strconv.Itoa(First+(first+i)%Span))
 	}
 	return addresses
 }

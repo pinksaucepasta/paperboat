@@ -10,13 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 )
 
-func TestSnapshotExcludesForeignUIDListener(t *testing.T) {
+func TestSnapshotListsForeignUIDListener(t *testing.T) {
 	if os.Getenv("PAPERBOAT_FOREIGN_UID_LISTENER") == "1" {
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -56,7 +57,7 @@ func TestSnapshotExcludesForeignUIDListener(t *testing.T) {
 	if err = os.WriteFile(executable, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(executable, "-test.run=^TestSnapshotExcludesForeignUIDListener$")
+	cmd := exec.Command(executable, "-test.run=^TestSnapshotListsForeignUIDListener$")
 	cmd.Env = append(os.Environ(), "PAPERBOAT_FOREIGN_UID_LISTENER=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
 	stdout, err := cmd.StdoutPipe()
@@ -94,24 +95,13 @@ func TestSnapshotExcludesForeignUIDListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, service := range services {
-		if service.Port == uint16(port) || service.Port == uint16(neighborPort) {
-			t.Fatalf("foreign UID listener was advertised: %#v", service)
+	for _, wanted := range []uint16{uint16(port), uint16(neighborPort)} {
+		if !slices.Contains(services, Service{Port: wanted, Loopback: "127.0.0.1", OtherUser: true}) {
+			t.Fatalf("another user's listener %d is absent: %#v", wanted, services)
 		}
 	}
 	explicit, err := ProbeExplicit(context.Background(), []Service{{Port: uint16(port), Loopback: "127.0.0.1"}})
 	if err != nil || len(explicit) != 1 || explicit[0].Port != uint16(port) {
 		t.Fatalf("explicit foreign listener denied: %#v %v", explicit, err)
 	}
-	// Default discovery remains unchanged after an explicit probe.
-	services, err = Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, service := range services {
-		if service.Port == uint16(port) || service.Port == uint16(neighborPort) {
-			t.Fatal("explicit probe broadened automatic discovery")
-		}
-	}
-
 }

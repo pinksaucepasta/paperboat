@@ -85,8 +85,8 @@ func listenPIDsOwnerPIDTable(data []byte, v6 bool, port uint16) []uint32 {
 // listenInodesProcTCP returns the socket inodes of LISTEN rows for port in
 // /proc/net/tcp (ipv6 == false) or /proc/net/tcp6 data, accepting only
 // wildcard and canonical-loopback local addresses: the same sets parseProcTCP
-// in discovery_linux.go accepts, but without its owner-UID filter, because
-// the blocker is usually another OS user's program. Fields mirror
+// in discovery_linux.go accepts, whoever owns them: the blocker is usually
+// another OS user's program. Fields mirror
 // parseProcTCP: fields[1] is local_address:port (port hex), fields[3] is st,
 // fields[9] is the inode.
 func listenInodesProcTCP(data []byte, ipv6 bool, port uint16) []uint64 {

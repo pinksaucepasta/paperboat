@@ -36,6 +36,7 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 	}()
 	policy := s.machineServicesPolicy
 	ports := make([]api.MachineServicePort, 0)
+	spare := map[int]bool{} // other users' ports, dropped first when the announcement is full
 	discover := s.machineServicesDiscover
 	if discover == nil {
 		discover = machineservices.Snapshot
@@ -52,16 +53,20 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 	// Discovery failure withdraws automatic availability rather than retaining stale ports.
 	if discoveryErr == nil {
 		seen := map[int]bool{}
-		for _, service := range observed {
+		// The daemon user's own listeners come first, so they win a port another user also listens on.
+		ordered := append([]machineservices.Service(nil), observed...)
+		sort.SliceStable(ordered, func(i, j int) bool { return !ordered[i].OtherUser && ordered[j].OtherUser })
+		for _, service := range ordered {
 			family := "ipv4"
 			if service.Loopback == "::1" {
 				family = "ipv6"
 			}
 			port := api.MachineServicePort{Port: int(service.Port), AddressFamily: family}
 			allowed := policy.AutomaticDiscoveryEnabled && wire.AutomaticPort(port.Port)
+			explicitly := false
 			for _, explicit := range policy.ExplicitPorts {
 				if explicit.Port == port.Port && explicit.AddressFamily == family {
-					allowed = true
+					allowed, explicitly = true, true
 				}
 			}
 			if !allowed || seen[port.Port] {
@@ -69,6 +74,9 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 			}
 			seen[port.Port] = true
 			ports = append(ports, port)
+			if service.OtherUser && !explicitly && port.Port != 80 && port.Port != 443 {
+				spare[port.Port] = true
+			}
 		}
 	}
 
@@ -77,6 +85,7 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 	observedSet := make(map[machineservices.Service]bool, len(observed))
 	if discoveryErr == nil {
 		for _, service := range observed {
+			service.OtherUser = false
 			observedSet[service] = true
 		}
 	}
@@ -116,12 +125,19 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 	if ctx.Err() != nil {
 		ports = ports[:0]
 	}
-	sort.Slice(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
 	// The authoritative protocol bounds a snapshot to 64 ports. Deterministic
-	// truncation keeps the announcement bounded; explicit probes have their own bound.
-	if len(ports) > 64 {
-		ports = ports[:64]
+	// truncation keeps the daemon user's own ports, 80, 443 and explicit ones before
+	// other users' ports; explicit probes have their own bound.
+	sort.Slice(ports, func(i, j int) bool {
+		if spare[ports[i].Port] != spare[ports[j].Port] {
+			return spare[ports[j].Port]
+		}
+		return ports[i].Port < ports[j].Port
+	})
+	if len(ports) > wire.MaxServices {
+		ports = ports[:wire.MaxServices]
 	}
+	sort.Slice(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
 	if s.machineServicesGeneration == 0 || !reflect.DeepEqual(ports, s.machineServicesPorts) {
 		s.machineServicesGeneration++
 		s.machineServicesPorts = ports

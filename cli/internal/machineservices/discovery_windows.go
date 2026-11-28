@@ -6,6 +6,7 @@ import (
 	"context"
 	"math/bits"
 	"net/netip"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -49,9 +50,12 @@ func snapshot(ctx context.Context) ([]Service, error) {
 	if currentUser == nil || currentUser.User.Sid == nil {
 		return nil, ErrDiscoveryUnavailable
 	}
+	processes, err := listProcesses(currentUser.User.Sid)
+	if err != nil {
+		// Without the process list another user's Paperboat listeners cannot be told apart: list nothing.
+		return nil, &windowsTokenDiscoveryFailure{cause: err}
+	}
 	var services []Service
-	// A process listens on several sockets (43 listeners from 16 processes on an idle runner): ask each pid once.
-	owned := memoizeByPID(ownerCheck(currentUser.User.Sid, processTokenOwnedBy, processSIDTable))
 	for _, family := range []uint32{windows.AF_INET, windows.AF_INET6} {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -60,7 +64,7 @@ func snapshot(ctx context.Context) ([]Service, error) {
 		if err != nil {
 			return nil, err
 		}
-		parsed, err := parseTCPTable(data, family, owned)
+		parsed, err := parseTCPTable(data, family, processes)
 		if err != nil {
 			return nil, err
 		}
@@ -95,7 +99,7 @@ func readTCPTable(family uint32) ([]byte, error) {
 	return nil, ErrDiscoveryUnavailable
 }
 
-func parseTCPTable(data []byte, family uint32, owned func(uint32) bool) ([]Service, error) {
+func parseTCPTable(data []byte, family uint32, processes map[uint32]processInfo) ([]Service, error) {
 	if len(data) < 4 {
 		return nil, ErrDiscoveryUnavailable
 	}
@@ -112,64 +116,39 @@ func parseTCPTable(data []byte, family uint32, owned func(uint32) bool) ([]Servi
 		row := unsafe.Pointer(&data[4+int(index)*rowSize])
 		if family == windows.AF_INET {
 			value := (*tcpRow4)(row)
-			if value.State != tcpStateListen || !(isWebPort(windowsPort(value.LocalPort)) || owned(value.PID)) {
+			if value.State != tcpStateListen || paperboatListener(processes[value.PID], windowsPort(value.LocalPort)) {
 				continue
 			}
 			address := bits.ReverseBytes32(value.LocalAddress)
 			if address == 0 || address == 0x7f000001 {
-				services = append(services, Service{Port: windowsPort(value.LocalPort), Loopback: "127.0.0.1"})
+				services = append(services, Service{Port: windowsPort(value.LocalPort), Loopback: "127.0.0.1", OtherUser: !processes[value.PID].own})
 			}
 			continue
 		}
 		value := (*tcpRow6)(row)
-		if value.State != tcpStateListen || !(isWebPort(windowsPort(value.LocalPort)) || owned(value.PID)) {
+		if value.State != tcpStateListen || paperboatListener(processes[value.PID], windowsPort(value.LocalPort)) {
 			continue
 		}
 		address := netip.AddrFrom16(value.LocalAddress).Unmap()
 		if address.IsUnspecified() || address == netip.IPv6Loopback() {
-			services = append(services, Service{Port: windowsPort(value.LocalPort), Loopback: "::1"})
+			services = append(services, Service{Port: windowsPort(value.LocalPort), Loopback: "::1", OtherUser: !processes[value.PID].own})
 		}
 	}
 	return services, nil
 }
 
-// ownerCheck reports whether a process runs as expected. It reads the process token; a token this daemon may not open
-// (an elevated process of the same user, seen from the medium-integrity daemon: P4, a high-integrity origin in session 0)
-// is answered from the system's process list, read at most once per scan. Only an exact SID match is accepted: another
-// user's process, or one the list does not know, is refused.
-func ownerCheck(expected *windows.SID, byToken func(uint32, *windows.SID) (bool, error), table func(*windows.SID) (map[uint32]bool, error)) func(uint32) bool {
-	var fallback map[uint32]bool
-	loaded := false
-	return func(pid uint32) bool {
-		owned, err := byToken(pid, expected)
-		if err == nil {
-			return owned
-		}
-		if !loaded {
-			loaded = true
-			fallback, _ = table(expected) // a list that cannot be read refuses every unknown process, as before
-		}
-		return fallback[pid]
-	}
+type processInfo struct {
+	name string
+	own  bool
 }
 
-// processTokenOwnedBy reads the process's user from its token; an error means the token could not be read.
-func processTokenOwnedBy(pid uint32, expected *windows.SID) (bool, error) {
-	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return false, err
+// paperboatListener says whether a listener belongs to another account's Paperboat: its pb.exe, or a managed
+// OpenSSH server on the ports allocateGenerationPort takes. The daemon user's own listeners are never left out.
+func paperboatListener(process processInfo, port uint16) bool {
+	if process.own {
+		return false
 	}
-	defer windows.CloseHandle(process)
-	var token windows.Token
-	if err := windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token); err != nil {
-		return false, err
-	}
-	defer token.Close()
-	user, err := token.GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil {
-		return false, ErrDiscoveryUnavailable
-	}
-	return user.User.Sid.Equals(expected), nil
+	return strings.EqualFold(process.name, "pb.exe") || strings.EqualFold(process.name, "sshd.exe") && port >= 40000 && port < 60000
 }
 
 var (
@@ -195,9 +174,9 @@ type wtsProcessInfoEx struct {
 	UserTime, KernelTime               int64
 }
 
-// processSIDTable lists the processes of every session whose user is expected (WTSEnumerateProcessesEx level 1,
-// which names each process's user without opening its token).
-func processSIDTable(expected *windows.SID) (map[uint32]bool, error) {
+// listProcesses names every process of every session and says which run as expected
+// (WTSEnumerateProcessesEx level 1, which needs no process token).
+func listProcesses(expected *windows.SID) (map[uint32]processInfo, error) {
 	if err := wtsEnumerateProcessesExW.Find(); err != nil {
 		return nil, err
 	}
@@ -213,13 +192,15 @@ func processSIDTable(expected *windows.SID) (map[uint32]bool, error) {
 		return nil, ErrDiscoveryUnavailable
 	}
 	rows := unsafe.Slice((*wtsProcessInfoEx)(unsafe.Pointer(list)), count)
-	owned := make(map[uint32]bool)
+	processes := make(map[uint32]processInfo, len(rows))
 	for _, row := range rows {
-		if row.UserSID != nil && row.UserSID.IsValid() && row.UserSID.Equals(expected) {
-			owned[row.ProcessID] = true
+		info := processInfo{own: row.UserSID != nil && row.UserSID.IsValid() && row.UserSID.Equals(expected)}
+		if row.ProcessName != nil {
+			info.name = windows.UTF16PtrToString(row.ProcessName)
 		}
+		processes[row.ProcessID] = info
 	}
-	return owned, nil
+	return processes, nil
 }
 
 func windowsPort(value uint32) uint16 { return uint16(bits.ReverseBytes32(value) >> 16) }

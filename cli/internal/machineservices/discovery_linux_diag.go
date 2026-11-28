@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// listenersByDiag lists this user's TCP listeners through NETLINK_SOCK_DIAG, the interface `ss -l` uses. The kernel
+// listenersByDiag lists every user's TCP listeners through NETLINK_SOCK_DIAG, the interface `ss -l` uses. The kernel
 // walks only its listening-socket table, so the cost follows the number of listeners; reading /proc/net/tcp renders
 // every socket of the machine (about 15 us each, so a machine with 5,000 connections spent 70 ms of CPU every two
 // seconds in the worker's port watch, which was most of an idle worker's CPU in the 2026-11-11 pprof).
@@ -110,25 +110,31 @@ func readDiagDump(ctx context.Context, fd int, buffer []byte, family uint8, owne
 	}
 }
 
-// diagService is the one rule parseProcTCP applies to a /proc line: a listener of ownerUID (or on port 80/443 of any owner) on the wildcard or the
-// loopback address, with a port.
+// diagService is the one rule parseProcTCP applies to a /proc line: a listener of any user on the wildcard or the
+// loopback address, with a port, except another user's Paperboat runtime.
 func diagService(message []byte, family uint8, ownerUID uint64) (Service, bool) {
 	if len(message) < diagMessageBytes || message[0] != family || message[1] != diagListenState {
 		return Service{}, false
 	}
 	port := binary.BigEndian.Uint16(message[4:])
-	if port == 0 || !listedListener(uint64(binary.NativeEndian.Uint32(message[64:])) == ownerUID, port) {
+	if port == 0 {
 		return Service{}, false
 	}
+	uid := uint64(binary.NativeEndian.Uint32(message[64:]))
+	other := uid != ownerUID
 	address := message[8:24]
 	if family == unix.AF_INET {
-		if v4 := [4]byte(address[:4]); v4 == [4]byte{} || v4 == [4]byte{127, 0, 0, 1} {
-			return Service{Port: port, Loopback: "127.0.0.1"}, true
+		v4 := [4]byte(address[:4])
+		if v4 == [4]byte{127, 0, 0, 1} && other && paperboatRuntimeListener(uid, port) {
+			return Service{}, false
+		}
+		if v4 == [4]byte{} || v4 == [4]byte{127, 0, 0, 1} {
+			return Service{Port: port, Loopback: "127.0.0.1", OtherUser: other}, true
 		}
 		return Service{}, false
 	}
 	if v6 := [16]byte(address); v6 == [16]byte{} || v6 == [16]byte{15: 1} {
-		return Service{Port: port, Loopback: "::1"}, true
+		return Service{Port: port, Loopback: "::1", OtherUser: other}, true
 	}
 	return Service{}, false
 }

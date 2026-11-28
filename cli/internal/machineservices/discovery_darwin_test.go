@@ -2,41 +2,51 @@
 
 package machineservices
 
-import "testing"
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+)
 
-func TestParseLsofFiltersOwnerAndExactLoopback(t *testing.T) {
-	data := []byte("p10\nu501\nn127.0.0.1:5432\nn127.0.0.2:5433\np11\nu502\nn*:5434\np12\nu501\nn*:5435\n")
-	got := parseLsof(data, 501, "127.0.0.1")
-	if len(got) != 2 || got[0] != (Service{Port: 5432, Loopback: "127.0.0.1"}) || got[1] != (Service{Port: 5435, Loopback: "127.0.0.1"}) {
-		t.Fatalf("services=%#v", got)
-	}
-}
-
-func TestParseLsofIPv6(t *testing.T) {
-	got := parseLsof([]byte("p10\nu501\nn[::1]:8080\nn[::2]:8081\n"), 501, "::1")
-	if len(got) != 1 || got[0] != (Service{Port: 8080, Loopback: "::1"}) {
-		t.Fatalf("services=%#v", got)
-	}
-}
-
-func TestParseNetstatWebPorts(t *testing.T) {
+func TestParseNetstatListsEveryUserAndLeavesOutOtherUsersPaperboat(t *testing.T) {
 	data := []byte(`Active Internet connections (including servers)
-Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)
-tcp4       0      0  *.443                  *.*                    LISTEN
-tcp46      0      0  *.80                   *.*                    LISTEN
-tcp4       0      0  127.100.0.1.80         *.*                    LISTEN
-tcp6       0      0  ::1.443                *.*                    LISTEN
-tcp4       0      0  *.22                   *.*                    LISTEN
-tcp4       0      0  192.0.2.5.51000        192.0.2.9.443          ESTABLISHED
+Proto Recv-Q Send-Q  Local Address    Foreign Address  (state)   rxbytes  txbytes  rhiwat  shiwat  process:pid  state options gencnt
+tcp4       0      0  127.0.0.1.47811  *.*              LISTEN          0        0  131072  131072  Python:100   00080 00000002 01
+tcp46      0      0  *.8080           *.*              LISTEN          0        0  131072  131072  Google Chrome:101 00180 00000006 02
+tcp4       0      0  *.22             *.*              LISTEN          0        0  131072  131072  launchd:1    00180 00000006 03
+tcp4       0      0  127.0.0.1.17391  *.*              LISTEN          0        0  131072  131072  pb:102       00180 00000006 04
+tcp4       0      0  127.0.0.1.38080  *.*              LISTEN          0        0  131072  131072  pb:103       00180 00000006 05
+tcp4       0      0  127.100.0.1.80   *.*              LISTEN          0        0  131072  131072  pb:102       00180 00000006 06
+tcp6       0      0  ::1.5000         *.*              LISTEN     131072   131072     104       0 00180 00000006
+tcp4       0      0  192.0.2.5.51000  192.0.2.9.443    ESTABLISHED     0        0  131072  131072  curl:100     00080 00000002 07
 `)
-	got := parseNetstatWebPorts(data)
-	want := []Service{{Port: 443, Loopback: "127.0.0.1"}, {Port: 80, Loopback: "127.0.0.1"}, {Port: 80, Loopback: "::1"}, {Port: 443, Loopback: "::1"}}
-	if len(got) != len(want) {
+	processes := parseProcesses([]byte(`  100   502 /usr/local/bin/python3
+  101   501 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+    1     0 /sbin/launchd
+  102     0 /usr/local/libexec/paperboat-machineguard/pb
+  103   501 /usr/local/libexec/paperboat/pb
+  104     0 /usr/sbin/thing
+`))
+	got := parseNetstat(data, processes, 501)
+	want := []Service{
+		{Port: 47811, Loopback: "127.0.0.1", OtherUser: true},
+		{Port: 8080, Loopback: "127.0.0.1"}, {Port: 8080, Loopback: "::1"},
+		{Port: 22, Loopback: "127.0.0.1", OtherUser: true},
+		{Port: 38080, Loopback: "127.0.0.1"},
+		{Port: 5000, Loopback: "::1", OtherUser: true},
+	}
+	if !slices.Equal(got, want) {
 		t.Fatalf("services=%#v", got)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("services=%#v", got)
-		}
+}
+
+func TestListenLinesKeepsOnlyListenersAndBoundsInput(t *testing.T) {
+	got, err := listenLines(strings.NewReader("a ESTABLISHED b\nc LISTEN d\n"))
+	if err != nil || string(got) != "c LISTEN d\n" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := listenLines(strings.NewReader(strings.Repeat("x ESTABLISHED y\n", maximumNetstatBytes/16+1))); !errors.Is(err, ErrSnapshotTooLarge) {
+		t.Fatalf("err=%v", err)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
 )
 
 func snapshot(ctx context.Context) ([]Service, error) {
@@ -54,6 +56,13 @@ func snapshotProc(ctx context.Context) ([]Service, error) {
 	return services, nil
 }
 
+// paperboatRuntimeListener says whether a 127.0.0.1 listener of uid is that account's Paperboat runtime: it
+// takes the first free port of its own window (runtimeport.Candidates of the uid). Linux does not show which
+// process holds another user's socket, so the window is the identification; an explicit allow still publishes it.
+func paperboatRuntimeListener(uid uint64, port uint16) bool {
+	return runtimeport.IsCandidate(strconv.FormatUint(uid, 10), port)
+}
+
 func parseProcTCP(data []byte, ipv6 bool, ownerUID uint64) []Service {
 	var services []Service
 	scanner := bufio.NewScanner(bytes.NewReader(data))
@@ -72,7 +81,7 @@ func parseProcTCP(data []byte, ipv6 bool, ownerUID uint64) []Service {
 			continue
 		}
 		portValue, err := strconv.ParseUint(portText, 16, 16)
-		if err != nil || portValue == 0 || !listedListener(uid == ownerUID, uint16(portValue)) {
+		if err != nil || portValue == 0 {
 			continue
 		}
 		loopback := ""
@@ -95,8 +104,9 @@ func parseProcTCP(data []byte, ipv6 bool, ownerUID uint64) []Service {
 				loopback = "127.0.0.1"
 			}
 		}
-		if loopback != "" {
-			services = append(services, Service{Port: uint16(portValue), Loopback: loopback})
+		other := uid != ownerUID
+		if loopback != "" && !(other && !ipv6 && address == "0100007F" && paperboatRuntimeListener(uid, uint16(portValue))) {
+			services = append(services, Service{Port: uint16(portValue), Loopback: loopback, OtherUser: other})
 		}
 	}
 	return services

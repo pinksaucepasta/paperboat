@@ -2,9 +2,16 @@
 
 package machineservices
 
-import "testing"
+import (
+	"fmt"
+	"net"
+	"strconv"
+	"testing"
 
-func TestParseProcTCPFiltersOwnerAndExactLoopback(t *testing.T) {
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
+)
+
+func TestParseProcTCPListsEveryUserOnExactLoopback(t *testing.T) {
 	data := []byte(`  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 00000000:1538 00000000:0000 0A 0:0 00:0 0 1000 0 1
    1: 0100007F:1539 00000000:0000 0A 0:0 00:0 0 1000 0 2
@@ -14,30 +21,42 @@ func TestParseProcTCPFiltersOwnerAndExactLoopback(t *testing.T) {
    5: 0100007F:153D 00000000:0000 0A 0:0 00:0 0 invalid 0 6
 `)
 	got := parseProcTCP(data, false, 1000)
-	if len(got) != 2 || got[0] != (Service{Port: 5432, Loopback: "127.0.0.1"}) || got[1] != (Service{Port: 5433, Loopback: "127.0.0.1"}) {
+	if len(got) != 3 || got[0] != (Service{Port: 5432, Loopback: "127.0.0.1"}) || got[1] != (Service{Port: 5433, Loopback: "127.0.0.1"}) || got[2] != (Service{Port: 5435, Loopback: "127.0.0.1", OtherUser: true}) {
 		t.Fatalf("services=%#v", got)
 	}
 }
 
-func TestParseProcTCP6FiltersOwner(t *testing.T) {
+func TestParseProcTCP6MarksOtherUsers(t *testing.T) {
 	data := []byte("0: 00000000000000000000000000000000:1538 00:0000 0A 0:0 00:0 0 42 0 1\n" +
 		"1: 00000000000000000000000001000000:1539 00:0000 0A 0:0 00:0 0 42 0 2\n" +
 		"2: 00000000000000000000000001000000:153A 00:0000 0A 0:0 00:0 0 43 0 3\n")
 	got := parseProcTCP(data, true, 42)
-	if len(got) != 2 || got[0].Loopback != "::1" || got[1].Loopback != "::1" {
+	if len(got) != 3 || got[0].OtherUser || got[1].Loopback != "::1" || !got[2].OtherUser {
 		t.Fatalf("services=%#v", got)
 	}
 }
 
-func TestParseProcTCPListsWebPortsOfAnyOwnerOnly(t *testing.T) {
-	data := []byte(`  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-   0: 00000000:0050 00000000:0000 0A 0:0 00:0 0 0 0 1
-   1: 00000000:01BB 00000000:0000 0A 0:0 00:0 0 0 0 2
-   2: 00000000:0016 00000000:0000 0A 0:0 00:0 0 0 0 3
-   3: 0100007F:1F90 00000000:0000 0A 0:0 00:0 0 0 0 4
-`)
-	got := parseProcTCP(data, false, 1000)
-	if len(got) != 2 || got[0] != (Service{Port: 80, Loopback: "127.0.0.1"}) || got[1] != (Service{Port: 443, Loopback: "127.0.0.1"}) {
-		t.Fatalf("root's 80 and 443 are listed, its 22 and 8080 are not: %#v", got)
+// Another user's Paperboat runtime (127.0.0.1, first ports of that uid's window) is not published; the same port
+// of the daemon user, or the same user's wildcard listener, is.
+func TestParseProcTCPLeavesOutOtherUsersPaperboatRuntime(t *testing.T) {
+	_, portText, err := net.SplitHostPort(runtimeport.Candidates("1001")[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := func(address string) []byte {
+		return fmt.Appendf(nil, "0: %s:%04X 00000000:0000 0A 0:0 00:0 0 1001 0 1\n", address, port)
+	}
+	if got := parseProcTCP(line("0100007F"), false, 1000); len(got) != 0 {
+		t.Fatalf("another user's runtime was listed: %#v", got)
+	}
+	if got := parseProcTCP(line("0100007F"), false, 1001); len(got) != 1 {
+		t.Fatalf("own runtime port: %#v", got)
+	}
+	if got := parseProcTCP(line("00000000"), false, 1000); len(got) != 1 {
+		t.Fatalf("wildcard listener: %#v", got)
 	}
 }

@@ -21,9 +21,9 @@ func diagMessage(family, state uint8, port uint16, address []byte, uid uint32) [
 	return message
 }
 
-// diagService applies the rule parseProcTCP applies to a /proc line: a listener of the owner on the wildcard or the
+// diagService applies the rule parseProcTCP applies to a /proc line: a listener of any user on the wildcard or the
 // loopback address, with a port.
-func TestDiagServiceKeepsTheOwnersWildcardAndLoopbackListeners(t *testing.T) {
+func TestDiagServiceKeepsEveryUsersWildcardAndLoopbackListeners(t *testing.T) {
 	loopback6 := make([]byte, 16)
 	loopback6[15] = 1
 	routable := []byte{192, 0, 2, 7}
@@ -37,11 +37,11 @@ func TestDiagServiceKeepsTheOwnersWildcardAndLoopbackListeners(t *testing.T) {
 		"ipv4 wildcard":      {diagMessage(unix.AF_INET, diagListenState, 3000, nil, 1000), unix.AF_INET, Service{Port: 3000, Loopback: "127.0.0.1"}, true},
 		"ipv6 loopback":      {diagMessage(unix.AF_INET6, diagListenState, 8081, loopback6, 1000), unix.AF_INET6, Service{Port: 8081, Loopback: "::1"}, true},
 		"ipv6 wildcard":      {diagMessage(unix.AF_INET6, diagListenState, 3001, nil, 1000), unix.AF_INET6, Service{Port: 3001, Loopback: "::1"}, true},
-		"another user":       {diagMessage(unix.AF_INET, diagListenState, 8080, []byte{127, 0, 0, 1}, 1001), unix.AF_INET, Service{}, false},
-		"root on 443":        {diagMessage(unix.AF_INET, diagListenState, 443, nil, 0), unix.AF_INET, Service{Port: 443, Loopback: "127.0.0.1"}, true},
-		"another user on 80": {diagMessage(unix.AF_INET6, diagListenState, 80, nil, 1001), unix.AF_INET6, Service{Port: 80, Loopback: "::1"}, true},
-		"root on 22":         {diagMessage(unix.AF_INET, diagListenState, 22, nil, 0), unix.AF_INET, Service{}, false},
-		"root on 8080":       {diagMessage(unix.AF_INET, diagListenState, 8080, nil, 0), unix.AF_INET, Service{}, false},
+		"another user":       {diagMessage(unix.AF_INET, diagListenState, 8080, []byte{127, 0, 0, 1}, 1001), unix.AF_INET, Service{Port: 8080, Loopback: "127.0.0.1", OtherUser: true}, true},
+		"root on 443":        {diagMessage(unix.AF_INET, diagListenState, 443, nil, 0), unix.AF_INET, Service{Port: 443, Loopback: "127.0.0.1", OtherUser: true}, true},
+		"another user on 80": {diagMessage(unix.AF_INET6, diagListenState, 80, nil, 1001), unix.AF_INET6, Service{Port: 80, Loopback: "::1", OtherUser: true}, true},
+		"root on 22":         {diagMessage(unix.AF_INET, diagListenState, 22, nil, 0), unix.AF_INET, Service{Port: 22, Loopback: "127.0.0.1", OtherUser: true}, true},
+		"root on 8080":       {diagMessage(unix.AF_INET, diagListenState, 8080, nil, 0), unix.AF_INET, Service{Port: 8080, Loopback: "127.0.0.1", OtherUser: true}, true},
 		"a routable address": {diagMessage(unix.AF_INET, diagListenState, 8080, routable, 1000), unix.AF_INET, Service{}, false},
 		"not listening":      {diagMessage(unix.AF_INET, 1, 8080, []byte{127, 0, 0, 1}, 1000), unix.AF_INET, Service{}, false},
 		"port zero":          {diagMessage(unix.AF_INET, diagListenState, 0, []byte{127, 0, 0, 1}, 1000), unix.AF_INET, Service{}, false},
