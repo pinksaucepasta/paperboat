@@ -143,6 +143,20 @@ mode 0600, the project DSN); `pbh` passes its path to the containers it starts, 
 release (`paperboat-edge:<version>`). Write the file before the `pbh install` of the new images: a container
 whose image did not change is adopted as it is and would keep running without it.
 
+**Launch check (every production edge and relay host; do not open to users until it passes).** The DSN is
+never printed:
+
+```sh
+sudo stat -c '%U %a %s' /var/lib/paperboat-selfhost/sentry-dsn   # root 600, size not 0
+for c in $(sudo docker ps --format '{{.Names}}' | grep -E '^paperboat-pbh-.*-(edge|relay)$'); do
+  echo "$c $(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -c '^PAPERBOAT_SENTRY_DSN_FILE=')"   # 1 for each
+done
+```
+
+A count of 0 means the container started before the file existed: `pbh restart relay` (or `edge`), one host
+at a time. Neither component sends an event at startup, so a quiet Sentry project does not show that
+reporting works; this check does.
+
 ## Deploy procedure for any worktree (server and edges)
 
 Any worktree may deploy its own server or edge change with this procedure. The order is fixed; skip
