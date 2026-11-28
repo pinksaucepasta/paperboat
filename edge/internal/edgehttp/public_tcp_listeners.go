@@ -416,23 +416,33 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 	}
 }
 
-// currentDecision is the authority's present copy of held, a listener's decision. The listener takes its copy at each
-// reconcile (every control interval) and a decision lives IngressAuthorityLifetime from its issue, so held can have
-// expired by the time a visitor arrives. Only held's hostname is looked up: this runs for every connection, also one the
-// owner's IP lists then refuse. With no exact match (revoked or changed) held is returned, for ForwardPublicTCP to refuse.
+// currentDecision is what the authority holds now for the listener whose reconciled copy is held. The listener takes its
+// copy at each reconcile (every control interval), so by the time a visitor arrives it can have expired
+// (IngressAuthorityLifetime from issue) or name a connector session, policy or configuration that has since changed.
+// Only a valid decision of the present snapshot for the same account, tunnel, listener and port is taken, the newest
+// assignment first, as reconcile picks it; between equals, the one on held's session. With none (revoked, lapsed or
+// moved) held is returned, and ForwardPublicTCP refuses it against the same authority. Only held's hostname is looked
+// up, in memory: this runs for every connection, also one the owner's IP lists then refuse.
 func (p *PublicTCPListeners) currentDecision(ctx context.Context, held connectorprotocol.IngressDecision) connectorprotocol.IngressDecision {
 	decisions, err := p.cfg.Authority.SnapshotForHost(ctx, held.Binding.Hostname)
 	if err != nil {
 		return held
 	}
-	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: held.Binding.AccountID, TunnelID: held.Binding.TunnelID, ConnectorID: held.ConnectorID, SessionID: held.SessionID, ProcessGeneration: held.ProcessGeneration, Generation: held.ConfigGeneration, RouteID: held.Binding.RouteID, RequestID: "tcp-accept", Kind: "tcp_public"}
+	best, found := held, false
 	now := time.Now().UTC()
-	for _, current := range decisions {
-		if held.Revalidate(current, open, held.EdgeNodeID, held.EdgeProcessEpoch, now) == nil {
-			return current
+	sameSession := func(d connectorprotocol.IngressDecision) bool {
+		return d.ConnectorID == held.ConnectorID && d.SessionID == held.SessionID
+	}
+	for _, d := range decisions {
+		b, h := d.Binding, held.Binding
+		if b.Protocol != h.Protocol || b.Audience != h.Audience || b.ListenerID != h.ListenerID || b.PublicPort != h.PublicPort || b.AccountID != h.AccountID || b.TunnelID != h.TunnelID || d.Validate(now) != nil {
+			continue
+		}
+		if !found || d.AssignmentGeneration > best.AssignmentGeneration || d.AssignmentGeneration == best.AssignmentGeneration && sameSession(d) && !sameSession(best) {
+			best, found = d, true
 		}
 	}
-	return held
+	return best
 }
 
 var errPublicTCPOverShare = errors.New("public TCP connection refused: its visitor address holds its full share of connections")

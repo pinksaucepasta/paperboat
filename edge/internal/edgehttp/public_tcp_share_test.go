@@ -186,17 +186,74 @@ func TestPublicTCPVisitorAfterListenerCopyExpiredIsAdmittedOnCurrentAuthority(t 
 	}
 }
 
-// The accept-time lookup never widens authority: a decision revoked or changed since the listener's reconcile is refused
-// although the listener's copy has not expired. The unchanged case passes authority and stops only at the absent carrier.
-func TestPublicTCPVisitorAfterRevokedOrChangedDecisionIsRefused(t *testing.T) {
+// A route's generation changes between two reconciles (new connector session, policy, configuration): the visitor is
+// admitted on the decision the authority holds now, not refused until the listener reconciles.
+func TestPublicTCPVisitorAfterGenerationChangeIsAdmittedOnCurrentDecision(t *testing.T) {
+	for name, change := range map[string]func(*connectorprotocol.IngressDecision){
+		"connector session": func(d *connectorprotocol.IngressDecision) { d.SessionID = "session_2"; d.ProcessGeneration++ },
+		"policy":            func(d *connectorprotocol.IngressDecision) { d.PolicyGeneration++ },
+		"configuration": func(d *connectorprotocol.IngressDecision) {
+			d.ConfigGeneration++
+			d.Binding.RouteGeneration++
+		},
+		"assignment": func(d *connectorprotocol.IngressDecision) { d.AssignmentGeneration++; d.ConnectorID = "connector_2" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			held := publicTCPListenerDecision(int(edgeports.PublicTCPMin), "listener_1")
+			next := held
+			change(&next)
+			var forwarded connectorprotocol.IngressDecision
+			err := visitAfterReconcile(t, held, func(a *publicTCPAuthorityFixture) { a.set(next) }, func(_ *PublicTCPListeners, _ net.Conn, d connectorprotocol.IngressDecision) error {
+				forwarded = d
+				return nil
+			})
+			if err != nil || forwarded.Authorize(next, publicTCPOpen(next), next.EdgeNodeID, next.EdgeProcessEpoch, time.Now().UTC()) != nil {
+				t.Fatalf("visitor forwarded on %+v, want the current %+v", forwarded, next)
+			}
+		})
+	}
+}
+
+func publicTCPOpen(d connectorprotocol.IngressDecision) connectorprotocol.StreamOpen {
+	return connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "request_test", Kind: "tcp_public"}
+}
+
+// Of several current decisions for the listener the newest assignment wins, and between equals the held session.
+func TestPublicTCPCurrentDecisionPrefersNewestAssignmentThenHeldSession(t *testing.T) {
+	held := publicTCPListenerDecision(int(edgeports.PublicTCPMin), "listener_1")
+	replica, newer := held, held
+	replica.SessionID, replica.ConnectorID = "session_2", "connector_2"
+	newer.SessionID, newer.AssignmentGeneration = "session_3", held.AssignmentGeneration+1
+	authority := &publicTCPAuthorityFixture{}
+	manager := &PublicTCPListeners{cfg: PublicTCPListenerConfig{Authority: authority}}
+	authority.set(replica, held)
+	if got := manager.currentDecision(t.Context(), held); got.SessionID != held.SessionID {
+		t.Fatalf("session=%s, want the held one", got.SessionID)
+	}
+	authority.set(held, newer, replica)
+	if got := manager.currentDecision(t.Context(), held); got.SessionID != newer.SessionID {
+		t.Fatalf("session=%s, want the newest assignment", got.SessionID)
+	}
+}
+
+// The accept-time lookup never widens authority: with the decision revoked, lapsed, or replaced by one of another
+// account, tunnel, listener or port, the visitor is refused although the listener's copy has not expired. The
+// unchanged case passes authority and stops only at the absent carrier.
+func TestPublicTCPVisitorAfterRevokedOrMovedDecisionIsRefused(t *testing.T) {
 	for name, test := range map[string]struct {
 		change func(*connectorprotocol.IngressDecision) bool
 		want   error
 	}{
-		"unchanged":      {func(*connectorprotocol.IngressDecision) bool { return true }, ErrDataCarrierRouteUnavailable},
-		"revoked":        {func(*connectorprotocol.IngressDecision) bool { return false }, connectorprotocol.ErrIngressDenied},
-		"policy changed": {func(d *connectorprotocol.IngressDecision) bool { d.PolicyGeneration++; return true }, connectorprotocol.ErrIngressDenied},
-		"target changed": {func(d *connectorprotocol.IngressDecision) bool { d.Binding.TargetGeneration++; return true }, connectorprotocol.ErrIngressDenied},
+		"unchanged": {func(*connectorprotocol.IngressDecision) bool { return true }, ErrDataCarrierRouteUnavailable},
+		"revoked":   {func(*connectorprotocol.IngressDecision) bool { return false }, connectorprotocol.ErrIngressDenied},
+		"lapsed": {func(d *connectorprotocol.IngressDecision) bool {
+			d.IssuedAt, d.ExpiresAt = d.IssuedAt.Add(-time.Minute), d.IssuedAt.Add(-50*time.Second)
+			return true
+		}, connectorprotocol.ErrIngressDenied},
+		"other account":  {func(d *connectorprotocol.IngressDecision) bool { d.Binding.AccountID = "account_2"; return true }, connectorprotocol.ErrIngressDenied},
+		"other tunnel":   {func(d *connectorprotocol.IngressDecision) bool { d.Binding.TunnelID = "tunnel_2"; return true }, connectorprotocol.ErrIngressDenied},
+		"other listener": {func(d *connectorprotocol.IngressDecision) bool { d.Binding.ListenerID = "listener_2"; return true }, connectorprotocol.ErrIngressDenied},
+		"other port":     {func(d *connectorprotocol.IngressDecision) bool { d.Binding.PublicPort++; return true }, connectorprotocol.ErrIngressDenied},
 	} {
 		t.Run(name, func(t *testing.T) {
 			held := publicTCPListenerDecision(int(edgeports.PublicTCPMin), "listener_1")
