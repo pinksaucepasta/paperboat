@@ -217,7 +217,9 @@ def main():
             for identifier in paid_created:  # only the tunnel this run created, by its ID, on the paid workspace
                 try:
                     code, value = paid_pb(prefix, 'delete', identifier)
-                    token = value.get('confirmation_token') if isinstance(value, dict) else None
+                    # pb answers the unconfirmed delete with its envelope: the token is under data (error.code confirmation_required)
+                    data = value.get('data') if isinstance(value, dict) else None
+                    token = data.get('confirmation_token') if isinstance(data, dict) else None
                     if token:
                         code, value = paid_pb(prefix, 'delete', identifier, '--confirm', token)
                     if code != 0:
