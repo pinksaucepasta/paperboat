@@ -398,6 +398,13 @@ def keepalive_scenario():
     origin.stop()
 
 
+def carrier_log(since):
+    """The device daemon's carrier closes since `since` (Linux): reason, cause, streams cut. The machine is removed after the row."""
+    done = subprocess.run(['journalctl', '--user', '-u', 'paperboatd', '--since', '@%d' % since, '--no-pager', '-o', 'short-iso'],
+                          capture_output=True, text=True, timeout=60, check=False)
+    return ' | '.join([line[:240] for line in done.stdout.splitlines() if 'data carrier' in line][-8:]) or 'no carrier line'
+
+
 def ws_scenario():
     s = 'ws'
     origin = serve(Origin)
@@ -425,19 +432,20 @@ def ws_scenario():
     tls.sendall(frame_bytes(1, b'first', mask=True))
     first = read_frame(stream)
     # Quiet means no frame from this side: wait in 20 s steps and notice at once if the connection ends, and when.
-    started, closed_at, buffer = time.time(), None, b''
+    started, closed_at, buffer, how = time.time(), None, b'', ''
     stream.close()
+    edge, local_port = tls.getpeername()[0], tls.getsockname()[1]  # names the edge and connection to look for in its logs
     while time.time() - started < ARGS.ws_quiet and closed_at is None:
         tls.settimeout(20)
         try:
             data = tls.recv(4096)
             if not data:
-                closed_at = time.time() - started
+                closed_at, how = time.time() - started, 'eof'
             buffer += data  # a ping would need a pong; none is expected from a quiet origin
         except socket.timeout:
             pass
-        except OSError:
-            closed_at = time.time() - started
+        except OSError as exc:
+            closed_at, how = time.time() - started, repr(exc)
     late = None
     if closed_at is None:
         tls.settimeout(60)
@@ -449,7 +457,9 @@ def ws_scenario():
             late = ('error', str(exc))
     cell(s, 'F8-09 a WebSocket stays open through %d s of quiet' % ARGS.ws_quiet,
          reply.startswith(b'HTTP/1.1 101') and first == (1, b'first') and late == (1, b'late'),
-         '%s first=%s late=%s closed_after=%s s' % (reply[:20], first, late, closed_at and round(closed_at)))
+         '%s first=%s late=%s closed_after=%s s' % (reply[:20], first, late, closed_at and round(closed_at))
+         + ('' if closed_at is None else ' how=%s at=%s edge=%s port=%d route=%s bytes=%r device=%s' % (
+             how, time.strftime('%H:%M:%SZ', time.gmtime(started + closed_at)), edge, local_port, route, buffer[:80], carrier_log(started))))
     tls.close()
     origin.stop()
 

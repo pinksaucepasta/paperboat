@@ -442,7 +442,11 @@ func (c *DataCarrier) shutdownFor(reason DataCarrierCloseReason, err error) {
 		if !c.started.IsZero() {
 			age = time.Since(c.started).Round(time.Second)
 		}
-		diagnosticlog.TryWarn("data carrier closed", "reason", string(reason), "open_streams", openStreams, "age", age.String())
+		cause := "" // set by a QUIC carrier: idle_timeout, closed_by_peer, stateless_reset, ...
+		if session, ok := c.session.(interface{ endCause() string }); ok {
+			cause = session.endCause()
+		}
+		diagnosticlog.TryWarn("data carrier closed", "reason", string(reason), "cause", cause, "open_streams", openStreams, "age", age.String())
 	})
 }
 

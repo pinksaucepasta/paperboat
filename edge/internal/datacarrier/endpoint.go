@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	quic "github.com/quic-go/quic-go"
 )
 
@@ -505,6 +506,13 @@ func (s *quicSession) Close() error {
 		}
 	})
 	return s.closeErr
+}
+
+func (s *quicSession) endCause() string {
+	if s.connection == nil {
+		return ""
+	}
+	return quicend.Cause(context.Cause(s.connection.Context()))
 }
 
 func (s *quicSession) CloseChan() <-chan struct{} {

@@ -237,6 +237,8 @@ type Server struct {
 	done           chan struct{}
 	closeOnce      sync.Once
 	closeErr       error
+	started        time.Time
+	cutStreams     int64 // streams still open when the carrier ended
 	active         atomic.Int64
 	dataAcceptOnce sync.Once
 	// drainMu guards draining and drainUntil: a host goaway drains the carrier until drainUntil,
@@ -265,7 +267,7 @@ func NewServer(ctx context.Context, link io.ReadWriteCloser, config Config) (*Se
 		return nil, err
 	}
 	serverContext, cancel := context.WithCancel(ctx)
-	server := &Server{ctx: serverContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), done: make(chan struct{}), dataAccess: make(chan acceptResult, config.QueueDepth), dataTerminal: make(chan acceptResult, config.QueueDepth), draining: make(chan struct{})}
+	server := &Server{started: time.Now(), ctx: serverContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), done: make(chan struct{}), dataAccess: make(chan acceptResult, config.QueueDepth), dataTerminal: make(chan acceptResult, config.QueueDepth), draining: make(chan struct{})}
 	go server.watch()
 	return server, nil
 }
@@ -281,7 +283,7 @@ func NewServerWithSession(ctx context.Context, session Session, config Config) (
 		return nil, err
 	}
 	serverContext, cancel := context.WithCancel(ctx)
-	server := &Server{ctx: serverContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), done: make(chan struct{}), dataAccess: make(chan acceptResult, config.QueueDepth), dataTerminal: make(chan acceptResult, config.QueueDepth), draining: make(chan struct{})}
+	server := &Server{started: time.Now(), ctx: serverContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), done: make(chan struct{}), dataAccess: make(chan acceptResult, config.QueueDepth), dataTerminal: make(chan acceptResult, config.QueueDepth), draining: make(chan struct{})}
 	go server.watch()
 	return server, nil
 }
@@ -707,10 +709,33 @@ func (s *Server) releasePermit() {
 func (s *Server) shutdown(err error) {
 	s.closeOnce.Do(func() {
 		s.closeErr = err
+		s.cutStreams = s.active.Load()
 		close(s.done)
 		s.cancel()
 		_ = s.session.Close()
 	})
+}
+
+// End says how an ended carrier ended, for the log: a finite cause, the streams it cut and its age.
+// Only meaningful after Done.
+func (s *Server) End() (cause string, cutStreams int, age time.Duration) {
+	if s == nil || !s.closed() {
+		return "", 0, 0
+	}
+	switch {
+	case errors.Is(s.closeErr, context.Canceled), errors.Is(s.closeErr, context.DeadlineExceeded):
+		cause = "context_done"
+	case s.closeErr == nil:
+		cause = "closed_locally"
+	default:
+		cause = "session_closed"
+		if session, ok := s.session.(interface{ endCause() string }); ok {
+			if detail := session.endCause(); detail != "" {
+				cause = detail
+			}
+		}
+	}
+	return cause, int(max(s.cutStreams, 0)), time.Since(s.started).Round(time.Second)
 }
 
 func (s *Server) Close() error {

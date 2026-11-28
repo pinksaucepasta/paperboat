@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/quicdial"
+	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	"io"
 	"net"
 	"strings"
@@ -376,6 +377,13 @@ func (s *quicDataCarrierSession) Close() error {
 		}
 	})
 	return s.err
+}
+
+func (s *quicDataCarrierSession) endCause() string {
+	if s.connection == nil {
+		return ""
+	}
+	return quicend.Cause(context.Cause(s.connection.Context()))
 }
 
 func (s *quicDataCarrierSession) CloseChan() <-chan struct{} {
