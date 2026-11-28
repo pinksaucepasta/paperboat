@@ -216,7 +216,7 @@ func (s *Session) Accept(ctx context.Context) (net.Conn, error) {
 	}
 	stream, err := router.Accept(ctx)
 	if err != nil {
-		return nil, reconnectRequired(s.peerID, err, s.closing.Load())
+		return nil, s.streamError(err)
 	}
 	return &routedConn{RoutedStream: stream, session: s, local: directAddr("local"), remote: directAddr(s.peerID)}, nil
 }

@@ -401,7 +401,13 @@ func (s *Session) AwaitConfirmation(bound time.Duration) error {
 	case <-s.pto.confirmed:
 	case <-s.Connection.Context().Done():
 	case <-timer.C:
-		return errors.New("peer QUIC handshake unconfirmed")
+		// select picks at random among ready cases: a starved process may wake with the proof already here.
+		select {
+		case <-s.pto.confirmed:
+		case <-s.Connection.Context().Done():
+		default:
+			return errors.New("peer QUIC handshake unconfirmed")
+		}
 	}
 	return nil
 }

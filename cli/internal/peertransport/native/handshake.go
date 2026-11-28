@@ -126,12 +126,14 @@ func (e *unconfirmedError) Unwrap() error      { return e.err }
 func (*unconfirmedError) LocalAPICode() string { return "peer_setup_unconfirmed" }
 
 func (s *Session) streamError(err error) error {
-	result := reconnectRequired(s.peerID, err, s.closing.Load())
 	root := s
 	if s.base != nil {
 		root = s.base
 	}
-	if result != nil && root.unconfirmed.Load() {
+	// watchConfirmation closes the session too; that close is not the caller's, so the loss still asks to reconnect.
+	unconfirmed := root.unconfirmed.Load()
+	result := reconnectRequired(s.peerID, err, s.closing.Load() && !unconfirmed)
+	if result != nil && unconfirmed {
 		return &unconfirmedError{result}
 	}
 	return result
