@@ -243,7 +243,7 @@ def main():
                         raise
                     print(json.dumps({'check': 'tunnel-public-protocols', 'cleanup': 'failed', 'tunnel': identifier}), flush=True)
     assert registration() == before
-    print(json.dumps({'check': 'tunnel-public-protocols', 'status': 'PASS', 'public_tcp_banner': True,
+    print(json.dumps({'check': 'tunnel-public-protocols', 'status': 'PASS', 'public_tcp_echo': True,
                       'tls_passthrough_origin_certificate': True, 'enrollment_preserved': True}))
 
 
