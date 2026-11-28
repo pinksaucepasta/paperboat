@@ -209,6 +209,12 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 			if err != nil {
 				return hostAdmission{}, false
 			}
+			// A listed public preview (P3b) has no public decision by design: the authority passed on its live public
+			// carrier route alone, and every request then signs in. Its name is served here (R7 c2: without this the
+			// edge answered every signed-in viewer from the not-found handler, 404).
+			if l.previewSignIn(host) {
+				authorizedHTTPS = true
+			}
 			for _, decision := range decisions {
 				if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
 					if decision.Validate(time.Now().UTC()) != nil {

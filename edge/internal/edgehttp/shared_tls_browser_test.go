@@ -859,3 +859,82 @@ func TestSharedTLSPublicPreviewDecisionAfterTakeoverIsServed(t *testing.T) {
 		t.Fatalf("status %d after %d snapshots, want 204 once the decision appeared (after %d)", response.StatusCode, authority.snapshots.Load(), authority.after)
 	}
 }
+
+// R7 c2: a Pro public preview with a saved list of viewers has no public decision (the server drops it while the list
+// is saved) and the snapshot marks its name sign-in. The node holding its live public carrier must still terminate TLS
+// for it, so each signed-in viewer reaches the browser check; before this fix dispatch waited for a public http
+// decision that never comes and answered every viewer from the not-found handler (404 after a good sign-in).
+// Unmarked, or marked with no live carrier here, the name is still refused.
+func TestSharedTLSListedPublicPreviewIsServedOnItsCarrier(t *testing.T) {
+	for _, mode := range []string{"listed", "unmarked", "no carrier"} {
+		t.Run(mode, func(t *testing.T) {
+			const host = "listed.preview.example.test"
+			identity := testEdgePreviewIdentity(1, 1)
+			carrier, peer := testEdgePreviewCarrierPair(t, identity)
+			defer carrier.Close()
+			defer peer.Close()
+			previews, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "epoch_0001"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer previews.Close()
+			if mode != "no carrier" {
+				if err := previews.Attach(DataCarrierPreviewRoute{RouteID: "route_listed", Hostname: host, Kind: dataCarrierPreviewRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, PreviewID: "preview_listed", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			matcher := NewPreviewCarrierRouteMatcher(previews)
+			d := publicTCPDecision(time.Now().UTC(), 443)
+			controlServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				rules := []connectorprotocol.IngressIPRule{}
+				if mode != "unmarked" {
+					rules = append(rules, connectorprotocol.IngressIPRule{Hostname: host, SignIn: true})
+				}
+				json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{}, "ip_rules": rules})
+			}))
+			defer controlServer.Close()
+			controlClient, err := control.NewHTTPClient(control.HTTPConfig{BaseURL: controlServer.URL, Client: controlServer.Client(), Credential: strings.Repeat("x", 32), Timeout: exchangeBudget})
+			if err != nil {
+				t.Fatal(err)
+			}
+			authority := &control.IngressAuthority{Client: controlClient, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch}
+			if _, err = authority.Snapshot(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+			defer routes.Close()
+			// As paperboat-edge wires it (cmd/paperboat-edge buildServiceAssembly).
+			previewHTTPSAuthority := func(ctx context.Context, hostname string) error {
+				if authority.PreviewSignIn(hostname) {
+					return matcher.AuthorizeSignInHTTPS(hostname)
+				}
+				return matcher.AuthorizePublicHTTPS(ctx, hostname, func(ctx context.Context, admission DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error) {
+					return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
+				})
+			}
+			shared := newSharedTLSListener(raw, authority, routes, matcher.HasHTTPSHostname, "", nil, previewHTTPSAuthority, nil)
+			clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+			clientTLS.ServerName = host
+			server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })}
+			defer server.Close()
+			go server.ServeTLS(shared, "", "")
+			conn, err := dialTLS(raw.Addr().String(), clientTLS)
+			if err == nil {
+				conn.Close()
+			}
+			if mode == "listed" && err != nil {
+				t.Fatalf("listed public preview on its carrier: TLS refused: %v", err)
+			}
+			if mode != "listed" && err == nil {
+				t.Fatal("an unmarked or carrier-less name was served")
+			}
+			if admit := shared.Admit(host); (admit == nil) != (mode == "listed") {
+				t.Fatalf("Admit = %v (a peer's forwarded visitor is refused exactly when this node does not serve it)", admit)
+			}
+		})
+	}
+}
