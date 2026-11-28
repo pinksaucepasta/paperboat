@@ -4,7 +4,6 @@ package hostinstall
 
 import (
 	"testing"
-
 )
 
 // A fresh machine guard learns the local access domain from the server the install

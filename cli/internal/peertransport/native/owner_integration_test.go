@@ -51,8 +51,7 @@ import (
 	"tailscale.com/types/nettype"
 )
 
-// A full terminal, exec and file-transfer sequence under the starved tests needs this long; it is the file
-// client's own timeout and the per-attempt budget of the recovery loops in peerrelay_integration_test.go.
+// The per-attempt budget of one repeat file transfer in the recovery loops of peerrelay_integration_test.go.
 const transferAttemptTimeout = 5 * time.Second
 
 type testKeys map[string]ed25519.PublicKey
@@ -388,7 +387,10 @@ func TestRealTerminalAndFileProtocolsOverNativeTailnet(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer serverOwner.Close()
-	_ = runRealTerminalAndFileProtocols(t.Context(), t, clientOwner, serverOwner, serverAuthority, dm.Regions[1], nil)
+	// A bound for a hang: the file client has no timeout of its own, so ctx bounds every transfer.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	_ = runRealTerminalAndFileProtocols(ctx, t, clientOwner, serverOwner, serverAuthority, dm.Regions[1], nil)
 }
 
 // ctx is the caller's own deadline and bounds every dial: with none, Owner.Dial gives a setup 20 s, which a starved
@@ -602,7 +604,11 @@ func runRealTerminalAndFileProtocols(ctx context.Context, t *testing.T, clientOw
 	if err != nil {
 		t.Fatal(err)
 	}
-	fileClient := clienttransfer.NewClient("http://machine.slice/v1/file-transfers", clienttransfer.Auth{Token: "file-token", ExpiresAt: expires}, clienttransfer.Binding{SourceMachineID: "machine_slice", DestinationMachineID: "cli_slice", InitiatingUserID: "account_slice"}, &http.Client{Transport: transport, Timeout: transferAttemptTimeout})
+	fileClient := clienttransfer.NewClient("http://machine.slice/v1/file-transfers", clienttransfer.Auth{Token: "file-token", ExpiresAt: expires}, clienttransfer.Binding{SourceMachineID: "machine_slice", DestinationMachineID: "cli_slice", InitiatingUserID: "account_slice"}, &http.Client{Transport: transport})
+	// No client-wide Timeout: it capped every transfer at transferAttemptTimeout whatever ctx allowed, so the first
+	// transfer on a fresh session under CPU starvation failed with "Client.Timeout exceeded while awaiting headers"
+	// (CI 46123374865, 46094362421). Each transfer is bounded by its ctx: the caller's deadline for the first, and
+	// callers bound each repeat with transferAttemptTimeout.
 	manifest := clienttransfer.Manifest{TransferID: "transfer_slice", Size: int64(len(payload)), SHA256: hex.EncodeToString(digest[:])}
 	assertTransfer := func(ctx context.Context) error {
 		response, contentErr := fileClient.Content(ctx, manifest, 0)

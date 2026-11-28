@@ -168,7 +168,7 @@ func testAutomaticPeerRelay(t *testing.T) {
 		t.Skip("real UDP peer relay integration")
 	}
 	t.Setenv("IN_TS_TEST", "true")
-	// A bound for a hang: each fault phase has its own (20+35+8+8+35s) and a starved setup alone takes over a minute.
+	// A bound for a hang: each fault phase has its own (20+60+8+8+35s) and a starved setup alone takes over a minute.
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 
@@ -381,8 +381,12 @@ func testAutomaticPeerRelay(t *testing.T) {
 	udp = restartedUDP
 	udpMu.Unlock()
 	// Upstream retains a bound relay endpoint for up to 30 seconds before
-	// allocating against a restarted service with a new server disco key.
-	restartDeadline := time.Now().Add(35 * time.Second)
+	// allocating against a restarted service with a new server disco key. 35s
+	// fit an idle runner only: on a starved one the restarted relay was admitted
+	// (AuthorizedPackets 3) but not yet selected at 35s (macOS -race, 27380b76f),
+	// because upstream's timers and discovery run late. 60s keeps the whole test
+	// inside its 4 min bound (setup ~75s + 20 + 60 + 8 + 8 + 35).
+	restartDeadline := time.Now().Add(60 * time.Second)
 	var restartErr error
 	var recovered bool
 	for time.Now().Before(restartDeadline) {

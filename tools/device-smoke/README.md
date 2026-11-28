@@ -278,6 +278,7 @@ tools/device-smoke/linuxpool.sh stop 1        # hands it back; it stays up for t
   the jump host's loopback port `22400+N` (1-12), written to `~/.ssh/linuxpool.conf`. Start and stop only from the controller.
 - The jump host's `winpool` tunnel account must allow ports 22401-22412 in both `70-winpool.conf` and the key's `permitlisten=`.
 - `remote-test.sh` runs one job per host at a time (host lock); start several hosts to run suites in parallel.
+- Run tests on any pool host (linuxpool, macpool, winpool) only through `tools/remote-test.sh` or `tools/win-remote-test.sh`, never `go test` over SSH; macOS and Windows hosts run cli and shared only.
 - With `~/.config/paperboat-dev/linuxpool-gh.{repo,token}` (0600) on the controller, `start` (macpool.sh too) dispatches the same workflow in that
   repository, whose account has its own job limit and its own tunnel key (`permitlisten=` 22301-22308 and 22401-22412 only).
   After changing `linuxpool.yml` or `macpool.yml`, copy it there.

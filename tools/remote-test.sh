@@ -18,6 +18,14 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 alias=$host
 host=$(python3 tools/device-smoke/dev_targets.py ssh "$host")
+# server, edge, relay and helper ship and test on Linux only; a macOS host runs cli and shared (as win-remote-test.sh does).
+case $module in cli | shared) ;; *)
+  os=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" uname -s) || { echo "remote-test: cannot reach $host" >&2; exit 2; }
+  if [ "$os" = Darwin ]; then
+    echo "remote-test: $module is Linux-only; macOS runs cli and shared only" >&2
+    exit 2
+  fi ;;
+esac
 [ -d "$module" ] || { echo "remote-test: no $module/ in $root" >&2; exit 2; }
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "remote-test: note: uncommitted changes are NOT tested (only HEAD $(git rev-parse --short HEAD))" >&2

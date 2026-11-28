@@ -38,6 +38,11 @@ const sitemap = readFileSync(join(dist, "sitemap.xml"), "utf8")
 for (const [path, html] of pages) {
   const body = text(html)
   const noindex = /<meta name="robots" content="noindex"/.test(html)
+  // A redirect (astro.config.mjs: /status/ to the status page) is not a page: it only must stay out of the sitemap.
+  if (/<meta http-equiv="refresh"/.test(html)) {
+    if (sitemap.includes(new URL(path, env.PAPERBOAT_SITE_URL).href + "<")) fail(path, "redirect is in sitemap.xml")
+    continue
+  }
 
   // One title, one description, one h1; unique across the site.
   const title = first(html, /<title>([^<]*)<\/title>/)
@@ -74,8 +79,10 @@ for (const [path, html] of pages) {
     const [target, anchor] = href.split("#")
     const page = target === "" ? path : target.split("?")[0]
     const found = pages.get(page)
-    if (!found) fail(path, `broken link ${href}`)
-    else if (anchor && !new RegExp(`id="${anchor}"`).test(found)) fail(path, `broken anchor ${href}`)
+    // A link to a file the build serves as it is (the JSON Schemas under /schemas/) has no page.
+    const file = !found && !page.endsWith("/") && existsSync(join(dist, page)) && statSync(join(dist, page)).isFile()
+    if (!found && !file) fail(path, `broken link ${href}`)
+    else if (anchor && found && !new RegExp(`id="${anchor}"`).test(found)) fail(path, `broken anchor ${href}`)
   }
   for (const [, tag] of html.matchAll(/(<img [^>]*>)/g)) if (!/ alt="/.test(tag)) fail(path, `image without alt: ${tag.slice(0, 80)}`)
 
@@ -103,7 +110,7 @@ if (!home.includes(`data-copy="irm ${config.installer_base_url} | iex"`)) fail("
 if (!home.includes(`href="${config.console_url}"`)) fail("/", "sign-in link is not the configured console")
 if (!text(home).includes(`.${config.preview_base_domain}`)) fail("/", "the example preview address is not on the configured domain")
 if (!text(pages.get("/features/private-access/")).includes(`.${config.local_access_base_domain}`)) fail("/features/private-access/", "example addresses are not on the configured local domain")
-for (const claim of ["$0", "$8", "$80 a year", "$15", "$150 a seat a year", "5 GB", "100 GB", "1,000", "Unlimited", "14-day", "$5 per 100 GB", "30 days", "90 days", "365 days"])
+for (const claim of ["$0", "$8", "$80 a year", "$15", "$150 a seat a year", "5 GB", "100 GB", "1,000", "Unlimited", "$5 per 100 GB", "30 days", "90 days", "365 days"])
   if (!pricing.includes(claim)) fail("/pricing/", `missing pricing claim ${claim}`)
 if (!existsSync(join(dist, "robots.txt"))) fail("/robots.txt", "missing")
 
@@ -117,8 +124,8 @@ if (existsSync(join(repo, "cli/cmd/pb"))) {
 
 // Numbers that have a source in the code are compared with it, when this build runs inside the repository.
 //   Checked here: machine, preview/tunnel, browser-terminal and public-TCP limits, the free bandwidth
-//   allowance, the trial length, shared-terminal viewers (server/internal/config/config.go); audit log
-//   retention and the SSO seat minimum (config/business.go); the top-up size (billing/workspace_topups.go);
+//   allowance, shared-terminal viewers (server/internal/config/config.go); audit log
+//   retention and the SSO and SCIM add-on prices (config/business.go); the top-up size (billing/workspace_topups.go);
 //   the file-send limits (config.go).
 //   NOT checked, because no code holds them (they live in Stripe or the database): the prices ($8, $80,
 //   $15, $150), the 100 GB of Pro and Team, the top-up price ($5), the 7-day grace after a failed payment.
@@ -139,13 +146,16 @@ if (serverConfig) {
     expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
   }
   const [tcpFree, tcpPro] = limit("PublicTCP")
-  expect("/pricing/", `Public raw-TCP tunnel addresses ${tcpFree} ${tcpPro} ${number(serverConfig, /TeamPerSeat: (\d+)/)} per seat`, "public TCP limits")
-  expect("/pricing/", `${number(serverConfig, /TeamTrialDays: (\d+)/)}-day`, "Team trial length")
+  // The plan table writes the Team cell as "10/seat" (pricing-data.ts).
+  expect("/pricing/", `Public raw-TCP tunnel addresses ${tcpFree} ${tcpPro} ${number(serverConfig, /TeamPerSeat: (\d+)/)}/seat`, "public TCP limits")
   expect("/pricing/", `${number(serverConfig, /PersonalAllowanceBytes: new\(int64\(([\d_]+)/) / 1e9} GB`, "free bandwidth")
   expect("/pricing/", `${number(serverConfig, /ViewersPerSharedTerminal: (\d+)/)} possible viewers`, "shared terminal viewers")
   const days = (plan) => number(business, new RegExp(`AuditRetention${plan}: +(\\d+) \\* day`))
   expect("/pricing/", `Audit log kept for ${days("Free")} days ${days("Pro")} days ${days("Team")} days`, "audit log retention")
-  expect("/pricing/", `From ${number(business, /SSOMinSeats: (\d+)/)} seats`, "SSO seat minimum")
+  // SSO and SCIM are add-ons at any team size (no seat minimum); their monthly prices are in business.go.
+  const dollars = (name) => number(business, new RegExp(`${name}: (\\d+)`)) / 100
+  expect("/pricing/", `SSO $${dollars("SSOAddonCents")}/mo, SCIM $${dollars("SCIMAddonCents")}/mo, both $${dollars("SSOSCIMAddonCents")}/mo`, "add-on prices")
+  expect("/pricing/", `costs ${number(business, /AddonYearlyMonths: (\d+)/)} months`, "add-on yearly price")
   expect("/pricing/", `per ${number(source("server/internal/billing/workspace_topups.go"), /TopupUnitBytes int64 = ([\d_]+)/) / 1e9} GB`, "top-up size")
   expect("/features/files/", `Up to ${number(serverConfig, /AutomaticMaxBatchBytes: ([\d_]+)/) / 1e9} GB per send`, "file size limit")
   expect("/features/files/", `Up to ${number(serverConfig, /MaxBatchFiles: (\d+)/)} per send`, "files per send")

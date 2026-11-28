@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
 )
 
 // F14-08: when the final commit of an update is refused, the helper says which check failed instead of
