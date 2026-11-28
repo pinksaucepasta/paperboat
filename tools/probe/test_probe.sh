@@ -4,8 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); d=$(mktemp -d)
 mkdir -p "$d/bin" "$d/home/canary-www" "$d/home/inbox"
-port=$((20000 + RANDOM % 20000))
-python3 -m http.server "$port" --bind 127.0.0.1 --directory "$d/home/canary-www" >/dev/null 2>&1 &
+python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$d/home/canary-www" >"$d/server.log" 2>&1 & # port 0: never a taken one
 server=$!; trap 'kill $server; rm -rf "$d"' EXIT
 cat >"$d/bin/pb" <<FAKE
 #!/usr/bin/env bash
@@ -20,7 +19,8 @@ case \$1 in
 esac
 FAKE
 chmod +x "$d/bin/pb"
-for _ in $(seq 50); do curl -fs "http://127.0.0.1:$port/" >/dev/null 2>&1 && break; sleep 0.1; done
+for _ in $(seq 50); do port=$(sed -n 's/^Serving HTTP on .* port \([0-9]*\) .*/\1/p' "$d/server.log"); [ -n "$port" ] && break; sleep 0.1; done
+[ -n "$port" ] || { echo "test origin did not start: $(cat "$d/server.log")"; exit 1; }
 export RUN_A="env PATH=$d/bin:$PATH HOME=$d/home CANARY_T=fixture" RUN_B="env PATH=$d/bin:$PATH HOME=$d/home CANARY_T=fixture" PB=pb
 export CANARY_A=a CANARY_B=b CANARY_PORT=$port CANARY_TUNNEL_URL=http://127.0.0.1:$port PROBE_STEP_TIMEOUT=10 CANARY_ENV_NAME=CANARY_T CANARY_ENV_VALUE=fixture
 out=$("$here/probe.sh") || { echo "healthy run failed: $out"; exit 1; }

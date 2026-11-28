@@ -88,8 +88,12 @@ api_auth() { # X peer: an authenticated read of the account's machines from mach
 }
 declare -A edge_err # edge address -> why it did not serve this run's preview ("" once it did); unset when no preview was made
 preview() { # a new preview of its own origin, fetched from here without credentials (and through each edge address), then stopped
-  local side=${PREVIEW_ON:-A} p=$((30000 + RANDOM % 20000)) # its own short-lived origin in a private directory: concurrent probes never share a marker file
-  on "$side" "d=\$(mktemp -d) && echo $marker >\$d/index.html && (setsid sh -c \"timeout 90 python3 -m http.server $p --bind 127.0.0.1 --directory \$d; rm -rf \$d\" >/dev/null 2>&1 &)" || return 1
+  local side=${PREVIEW_ON:-A} p # its own short-lived origin in a private directory: concurrent probes never share a marker file
+  # The kernel picks the port (a guessed one can be taken, leaving no origin); the preview is made only once it listens.
+  p=$(on "$side" "d=\$(mktemp -d) && mkdir \$d/www && echo $marker >\$d/www/index.html || exit 1
+(setsid sh -c \"timeout 90 python3 -u -m http.server 0 --bind 127.0.0.1 --directory \$d/www >\$d/log 2>&1; rm -rf \$d\" >/dev/null 2>&1 &)
+for _ in \$(seq 50); do p=\$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/\\1/p' \$d/log 2>/dev/null); [ -n \"\$p\" ] && break; sleep 0.1; done
+[ -n \"\$p\" ] && echo \$p || { echo \"preview origin did not start: \$(tail -c 200 \$d/log)\" >&2; exit 1; }") || return 1
   on "$side" "$pb preview $p --background --ttl 2m --json" >"$tmp/preview.json" || return 1
   local id url
   id=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d["id"])' "$tmp/preview.json") &&
