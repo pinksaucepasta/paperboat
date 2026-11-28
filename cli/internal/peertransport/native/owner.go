@@ -336,19 +336,12 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 	sessionConfig := peerquic.DevelopmentSessionConfig(class)
 	sessionConfig.HandshakeTimeout = o.handshakeWait(peerID)
 	quicSession, err := peerquic.DialPacket(ctx, socket, tlsConfig, sessionConfig)
-	took := time.Since(started)
-	if err == nil {
-		// Count the association only once the server has it: see AwaitConfirmation.
-		if err = quicSession.AwaitConfirmation(ctx, handshakeConfirmBound); err != nil {
-			_ = quicSession.Close()
-		}
-	}
 	handshakeEnd(err)
 	pathAfter, _ := o.authority.PeerPath(peerID)
 	diagnosticlog.TryInfo("native handshake path", "stage", "end", "path_category", pathAfter, "failed", err != nil)
 	o.mu.Lock()
 	if err == nil {
-		o.restart.succeeded(peerID, took, time.Now())
+		o.restart.succeeded(peerID, time.Since(started), time.Now())
 	} else {
 		o.restart.failed(peerID, sessionConfig.HandshakeTimeout, time.Now())
 	}
@@ -380,6 +373,12 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 	if routerErr != nil {
 		_ = session.Close()
 		return nil, routerErr
+	}
+	// Count the association only once the server has it (see AwaitConfirmation). The session is set up first, while
+	// the connection is surely live: a server that closes right after accepting is reported on first use, not here.
+	if err := quicSession.AwaitConfirmation(ctx, handshakeConfirmBound); err != nil {
+		_ = session.Close()
+		return nil, o.failedPeerDial(ctx, peerID, client, err)
 	}
 	go o.watchPeerClose(session)
 	if err := o.add(session); err != nil {
