@@ -3,7 +3,10 @@
 package machineservices
 
 import (
+	"context"
 	"errors"
+	"net"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -40,6 +43,20 @@ tcp4       0      0  192.0.2.5.51000  192.0.2.9.443    ESTABLISHED     0        
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("services=%#v", got)
+	}
+}
+
+// The fallback for a hidden socket table finds this process's own listener.
+func TestOwnListenersAnswerWhenNetstatIsHidden(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	got, err := ownListeners(context.Background(), uint64(os.Geteuid()))
+	want := Service{Port: uint16(listener.Addr().(*net.TCPAddr).Port), Loopback: "127.0.0.1"}
+	if err != nil || !slices.Contains(got, want) {
+		t.Fatalf("services=%#v err=%v", got, err)
 	}
 }
 

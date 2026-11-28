@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
 // maximumNetstatBytes bounds what is read from netstat, which prints every TCP socket; only LISTEN lines are kept,
@@ -48,6 +50,9 @@ func snapshot(ctx context.Context) ([]Service, error) {
 	if err = errors.Join(readErr, err); err != nil {
 		return nil, errors.Join(ErrDiscoveryUnavailable, err)
 	}
+	if len(listening) == 0 {
+		return ownListeners(runCtx, uint64(os.Geteuid()))
+	}
 	table := boundedBuffer{limit: maximumSnapshotBytes}
 	ps := exec.CommandContext(runCtx, "/bin/ps", psArguments...)
 	ps.Stdout = &table
@@ -64,6 +69,60 @@ func snapshot(ctx context.Context) ([]Service, error) {
 
 // -ww: without a terminal ps cuts the path at about 79 columns, which loses the "pb" of an installed runtime.
 var psArguments = []string{"-axwwo", "pid=,uid=,comm="}
+
+var errSocketTableHidden = errors.New("netstat listed no listening socket")
+
+// ownListeners answers when netstat lists nothing: macOS 27 hides other processes' sockets from netstat under some
+// parents, so an empty table never means "no ports". lsof still reads this user's processes (libproc); the failure
+// is reported, since other users' listeners are missing from this answer.
+func ownListeners(ctx context.Context, uid uint64) ([]Service, error) {
+	errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "runtime_observation", "reconciliation", "service_failed", errors.Join(ErrDiscoveryUnavailable, errSocketTableHidden))
+	var services []Service
+	remaining := maximumSnapshotBytes
+	for _, family := range []struct{ flag, loopback string }{{"-i4TCP", "127.0.0.1"}, {"-i6TCP", "::1"}} {
+		output := boundedBuffer{limit: remaining}
+		cmd := exec.CommandContext(ctx, "/usr/sbin/lsof", "-nP", "-a", "-u", strconv.FormatUint(uid, 10), family.flag, "-sTCP:LISTEN", "-Fn")
+		cmd.Stdout = &output
+		err := cmd.Run()
+		if errors.Is(output.err, ErrSnapshotTooLarge) {
+			return nil, output.err
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		// lsof exits 1 when it has nothing to list.
+		var exit *exec.ExitError
+		if err != nil && !(errors.As(err, &exit) && output.Len() == 0) {
+			return nil, errors.Join(ErrDiscoveryUnavailable, err)
+		}
+		remaining -= output.Len()
+		services = append(services, parseLsof(output.Bytes(), family.loopback)...)
+	}
+	if len(services) == 0 {
+		return nil, errors.Join(ErrDiscoveryUnavailable, errSocketTableHidden)
+	}
+	return services, nil
+}
+
+// parseLsof reads the "n<host>:<port>" fields of `lsof -Fn`.
+func parseLsof(data []byte, loopback string) []Service {
+	var services []Service
+	for _, line := range strings.Split(string(data), "\n") {
+		separator := strings.LastIndex(line, ":")
+		if separator < 1 || line[0] != 'n' {
+			continue
+		}
+		host := line[1:separator]
+		port, err := strconv.ParseUint(line[separator+1:], 10, 16)
+		if err != nil || port == 0 {
+			continue
+		}
+		if host == "*" || loopback == "127.0.0.1" && host == "127.0.0.1" || loopback == "::1" && host == "[::1]" {
+			services = append(services, Service{Port: uint16(port), Loopback: loopback})
+		}
+	}
+	return services
+}
 
 func listenLines(r io.Reader) ([]byte, error) {
 	limited := &io.LimitedReader{R: r, N: maximumNetstatBytes + 1}
