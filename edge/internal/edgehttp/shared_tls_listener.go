@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"golang.org/x/time/rate"
 )
 
 // SharedTLSListener dispatches the original ClientHello before any TLS writes.
@@ -62,6 +64,8 @@ type SharedTLSListener struct {
 	// handshakes is the per-address TLS handshake rate. A name has no connection limit: floods are bounded per
 	// client address (edge abuse plan, L2; Tailscale's derper limits each client, not the server).
 	handshakes *addrlimit.Limiter
+	// closedLog bounds the edge_tls_visitor_closed lines: anyone can open connections that end there.
+	closedLog *rate.Limiter
 }
 
 // holdSet bounds the connections held during a takeover grace: overall, per name, and with a reserve of slots only
@@ -130,7 +134,8 @@ func NewSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, r
 func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, previewHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, previewHTTPSAuthority: previewHTTPSAuthority, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
-		handshakes: addrlimit.New(addressHandshakeRate, addrlimit.Rate{}, 0)}
+		handshakes: addrlimit.New(addressHandshakeRate, addrlimit.Rate{}, 0),
+		closedLog:  rate.NewLimiter(1, 10)}
 	l.hello, l.cancelHello = context.WithCancel(ctx)
 	go l.run()
 	return l
@@ -153,6 +158,7 @@ func (l *SharedTLSListener) run() {
 		if host, _, err := net.SplitHostPort(conn.RemoteAddr().String()); err == nil {
 			if _, ok := l.handshakes.Admit(host, false); !ok {
 				_ = conn.Close()
+				l.logClosed("handshake_rate", "")
 				l.observe("tls_handshake_rate", errHandshakeRate)
 				continue
 			}
@@ -207,6 +213,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 	host := info.host
 	adm, ok := l.resolveHost(host)
 	if !ok {
+		l.logClosed(adm.refused, adm.routeID)
 		return
 	}
 	decisions, https, infrastructureHTTPS, authorizedHTTPS, selected := adm.decisions, adm.https, adm.infrastructureHTTPS, adm.authorizedHTTPS, adm.selected
@@ -369,6 +376,15 @@ func (l *SharedTLSListener) Close() error {
 	l.closeOnce.Do(func() { l.cancelHello(); l.closeErr = l.Listener.Close() })
 	<-l.done
 	return l.closeErr
+}
+
+// logClosed records a visitor closed before any byte where no failure report says why. No address or name: only the
+// reason and, when a decision named one, the route.
+func (l *SharedTLSListener) logClosed(reason, routeID string) {
+	if l.closedLog == nil || !l.closedLog.Allow() {
+		return
+	}
+	slog.Warn("edge_tls_visitor_closed", "reason", reason, "route_id", routeID)
 }
 
 func (l *SharedTLSListener) observe(phase string, err error) {

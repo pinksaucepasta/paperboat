@@ -58,6 +58,7 @@ func (l *SharedTLSListener) SetForwarding(hooks ForwardHooks) { l.hooks.Store(&h
 func (l *SharedTLSListener) Inject(conn net.Conn, visitor net.Addr) error {
 	if host, _, err := net.SplitHostPort(visitor.String()); err == nil {
 		if _, ok := l.handshakes.Admit(host, false); !ok {
+			l.logClosed("handshake_rate", "")
 			l.observe("tls_handshake_rate", errHandshakeRate)
 			return forward.ErrBusy
 		}
@@ -143,6 +144,8 @@ type hostAdmission struct {
 	// next snapshot (and is renewed locally while out of sync), so dispatch forwards such a name to a peer that holds it.
 	decisionOnly bool
 	selected     *connectorprotocol.IngressDecision // the TLS passthrough decision, when that is the path
+	// refused and routeID say why the name was not resolved, for the edge_tls_visitor_closed line.
+	refused, routeID string
 }
 
 // resolveHost decides how host is served from the current authority; false means it is denied (the connection is
@@ -159,7 +162,7 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 		// Keep health/installation verification usable during control outages;
 		// dynamic route names must never fall back when authority is unavailable.
 		if !infrastructureHTTPS {
-			return hostAdmission{}, false
+			return hostAdmission{refused: "authority_unavailable"}, false
 		}
 		decisions = nil
 	}
@@ -171,7 +174,7 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 	for _, decision := range decisions {
 		if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
 			if decision.Validate(time.Now().UTC()) != nil {
-				return hostAdmission{}, false
+				return hostAdmission{refused: "http_decision_invalid", routeID: decision.Binding.RouteID}, false
 			}
 			authorizedHTTPS = true
 		}
@@ -207,7 +210,7 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 		if err := l.previewHTTPSAuthority(refresh, host); err == nil {
 			decisions, err = l.authority.SnapshotForHost(refresh, host)
 			if err != nil {
-				return hostAdmission{}, false
+				return hostAdmission{refused: "authority_unavailable"}, false
 			}
 			// A listed public preview (P3b) has no public decision by design: the authority passed on its live public
 			// carrier route alone, and every request then signs in. Its name is served here (R7 c2: without this the
@@ -218,7 +221,7 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 			for _, decision := range decisions {
 				if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
 					if decision.Validate(time.Now().UTC()) != nil {
-						return hostAdmission{}, false
+						return hostAdmission{refused: "http_decision_invalid", routeID: decision.Binding.RouteID}, false
 					}
 					authorizedHTTPS = true
 				}
@@ -231,8 +234,11 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 			continue
 		}
 		// Invalid/expired TLS authority is a denial, never an HTTPS fallback.
-		if https || authorizedHTTPS || selected != nil || d.Binding.PublicPort != 443 || d.Binding.ListenerID != "listener_tls_443" || d.Validate(time.Now().UTC()) != nil {
-			return hostAdmission{}, false
+		if https || authorizedHTTPS || selected != nil || d.Binding.PublicPort != 443 || d.Binding.ListenerID != "listener_tls_443" {
+			return hostAdmission{refused: "tls_name_conflict", routeID: d.Binding.RouteID}, false
+		}
+		if d.Validate(time.Now().UTC()) != nil {
+			return hostAdmission{refused: "tls_decision_invalid", routeID: d.Binding.RouteID}, false
 		}
 		current := d
 		selected = &current
