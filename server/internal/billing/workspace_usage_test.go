@@ -126,7 +126,7 @@ func TestPaidPeriodReplacesOnlyOverlappingFreeWindow(t *testing.T) {
 			if err := store.SQL().QueryRowContext(ctx, `SELECT period_end FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1 AND period_start=$2`, workspace, paidStart).Scan(&paidWindowEnd); err != nil {
 				t.Fatal(err)
 			}
-			if !paidWindowEnd.Equal(paidStart.AddDate(0, 1, 0)) {
+			if !paidWindowEnd.Equal(anchorMonths(paidStart, 1)) {
 				t.Fatal("paid bandwidth allowance spans more than one month")
 			}
 			// Delayed Free reports still belong to its closed window, while new traffic
@@ -173,7 +173,7 @@ func TestPaidPeriodReplacesOnlyOverlappingFreeWindow(t *testing.T) {
 func assertAnnualWindows(t *testing.T, store *db.DB, service *billing.WorkspaceService, workspace string, paidStart time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	next := paidStart.AddDate(0, 2, 0)
+	next := anchorMonths(paidStart, 2)
 	if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		granted, exhausted, err := service.DebitWorkspaceBandwidthTx(ctx, tx, workspace, 100, next.Add(time.Minute))
 		if err == nil && (granted != 100 || !exhausted) {
@@ -187,7 +187,7 @@ func assertAnnualWindows(t *testing.T, store *db.DB, service *billing.WorkspaceS
 	if err := store.SQL().QueryRowContext(ctx, `SELECT period_start,period_end FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1 AND period_start<=$2 AND period_end>$2`, workspace, next.Add(time.Minute)).Scan(&start, &end); err != nil {
 		t.Fatal(err)
 	}
-	if !start.Equal(next) || !end.Equal(paidStart.AddDate(0, 3, 0)) {
+	if !start.Equal(next) || !end.Equal(anchorMonths(paidStart, 3)) {
 		t.Fatal("annual allowance lost its monthly anchor")
 	}
 	// Exercise the real ledger owner at a leap-year, end-of-month anchor.
@@ -336,4 +336,14 @@ func TestBandwidthCheckDoesNotRewriteThePeriodRow(t *testing.T) {
 	if after := version(); after != before {
 		t.Fatalf("a bandwidth check rewrote the period row (xmin %s -> %s)", before, after)
 	}
+}
+
+// anchorMonths is the bandwidth month n months after anchor the way billing counts it: on the anchor's day, or on the
+// last day of a shorter month (Jan 31 + 1 is Feb 28/29). time.AddDate rolls over instead (Nov 30 + 3 is Mar 2), so a
+// test built on it failed on every month-end day.
+func anchorMonths(anchor time.Time, n int) time.Time {
+	anchor = anchor.UTC()
+	month := time.Date(anchor.Year(), anchor.Month()+time.Month(n), 1, 0, 0, 0, 0, time.UTC)
+	last := time.Date(month.Year(), month.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	return time.Date(month.Year(), month.Month(), min(anchor.Day(), last), anchor.Hour(), anchor.Minute(), anchor.Second(), anchor.Nanosecond(), time.UTC)
 }
