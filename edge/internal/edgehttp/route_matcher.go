@@ -240,6 +240,7 @@ func (m *PreviewCarrierRouteMatcher) AuthorizeSignInHTTPS(host string) error {
 func (m *PreviewCarrierRouteMatcher) AuthorizePublicHTTPS(ctx context.Context, host string, authorize func(context.Context, DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error)) error {
 	admission, entryDone, ok := m.lookup(host, "/")
 	if !ok || admission.Kind != dataCarrierPreviewRouteKind || admission.AccessMode != "public" || authorize == nil {
+		logUnserved("preview_authority", host, "carrier", ok, "kind", admission.Kind, "access", admission.AccessMode)
 		return connectorprotocol.ErrIngressDenied
 	}
 	if _, err := authorize(ctx, admission); err != nil {

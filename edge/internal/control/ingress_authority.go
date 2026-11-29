@@ -712,6 +712,9 @@ func (a *IngressAuthority) Resolve(ctx context.Context, r route.RouteRule) (conn
 // publication. A hostname alone cannot supply accounting or forwarding authority.
 func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, hostname string, revision uint64, open connectorprotocol.StreamOpen) (connectorprotocol.IngressDecision, error) {
 	if a == nil || a.Client == nil || ctx == nil || connectorprotocol.ValidateIdentifier(publication) != nil || len(hostname) == 0 || len(hostname) > 253 || revision == 0 || open.Validate() != nil {
+		if a != nil && hostname != "" {
+			logPreviewResolve(hostname, "invalid", "publication", connectorprotocol.ValidateIdentifier(publication) == nil, "revision", revision, "open", open.Validate() == nil)
+		}
 		return connectorprotocol.IngressDecision{}, ErrControlInvalid
 	}
 	decisions, err := a.snapshotFor(ctx, false, hostname)
@@ -767,6 +770,7 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 				return d, nil
 			}
 		}
+		logPreviewResolve(hostname, "shared_miss", "held", len(decisions))
 		return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
 	}
 	if len(a.previewMisses) >= maximumPreviewMisses {
@@ -797,11 +801,14 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 		return d, nil
 	}
 	if decisions, err = a.snapshotFor(ctx, force, hostname); err != nil {
+		logPreviewResolve(hostname, "fetch_failed", "forced", force)
 		return connectorprotocol.IngressDecision{}, err
 	}
 	if d, ok := selectDecision(decisions); ok {
 		return found(d)
 	}
+	// Present but not this carrier's (another process, route generation or identity) versus not listed at all.
+	logPreviewResolve(hostname, "miss", "listed", len(decisions), "forced", force)
 	if err := a.withheldError(hostname); err != nil {
 		return connectorprotocol.IngressDecision{}, err
 	}
@@ -818,6 +825,7 @@ func (a *IngressAuthority) awaitPreviewDecision(ctx context.Context, hostname st
 	// During a takeover grace the held visitors already ask again every previewRecheckInGrace (awaitAdmission).
 	if a.waiting >= previewDecisionWaitMax || a.Grace != nil && a.Grace() > 0 {
 		a.mu.Unlock()
+		logPreviewResolve(hostname, "wait_skipped", "grace", a.Grace != nil && a.Grace() > 0)
 		return connectorprotocol.IngressDecision{}, false
 	}
 	a.waiting++
@@ -859,6 +867,30 @@ func (a *IngressAuthority) awaitPreviewDecision(ctx context.Context, hostname st
 			return connectorprotocol.IngressDecision{}, false
 		}
 	}
+}
+
+var previewResolveLines struct {
+	sync.Mutex
+	second int64
+	lines  int
+}
+
+// logPreviewResolve says why an exact preview authority lookup did not find its decision; at most 20 lines a second,
+// the name only as a digest.
+func logPreviewResolve(hostname, outcome string, attrs ...any) {
+	now := time.Now().Unix()
+	previewResolveLines.Lock()
+	if previewResolveLines.second != now {
+		previewResolveLines.second, previewResolveLines.lines = now, 0
+	}
+	previewResolveLines.lines++
+	over := previewResolveLines.lines > 20
+	previewResolveLines.Unlock()
+	if over {
+		return
+	}
+	digest := sha256.Sum256([]byte(hostname))
+	slog.Info("preview_resolve", append([]any{"name", hex.EncodeToString(digest[:6]), "outcome", outcome}, attrs...)...)
 }
 
 func logPreviewDecisionWait(hostname string, found bool, waited time.Duration, fetches int) {

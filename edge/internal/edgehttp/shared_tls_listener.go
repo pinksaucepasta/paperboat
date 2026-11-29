@@ -244,7 +244,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 				if hooks != nil && hooks.Forwarder != nil {
 					holders = len(hooks.Forwarder.Holders(host))
 				}
-				logUnserved("tls_not_found", host, "forwarded", forwarded, "carrier_route", https, "decisions", len(decisions), "holders", holders, "sync_age_ms", syncAge(l.authority), "ms", time.Since(began).Milliseconds())
+				logUnserved("tls_not_found", host, "forwarded", forwarded, "carrier_route", https, "decisions", len(decisions), "authority", adm.authority, "holders", holders, "sync_age_ms", syncAge(l.authority), "ms", time.Since(began).Milliseconds())
 			}
 			if l.unknown != nil {
 				if !forwarded && forwarderStarting(hooks) {

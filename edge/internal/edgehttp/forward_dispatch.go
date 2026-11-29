@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -149,6 +150,9 @@ type hostAdmission struct {
 	selected     *connectorprotocol.IngressDecision // the TLS passthrough decision, when that is the path
 	// refused and routeID say why the name was not resolved, for the edge_tls_visitor_closed line.
 	refused, routeID string
+	// authority says how the exact preview authority answered a carrier-attached name ("" when it was not asked),
+	// for the preview_unserved line only.
+	authority string
 }
 
 // resolveHost decides how host is served from the current authority; false means it is denied (the connection is
@@ -172,6 +176,7 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 	// Customer aliases need ingress authority even when the route matcher names
 	// a different host. Configuration membership cannot grant TLS ownership;
 	// only live server-admitted runtime/private carriers supply that exception.
+	authority := ""
 	admitted := l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)
 	authorizedHTTPS := admitted
 	for _, decision := range decisions {
@@ -212,7 +217,9 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 		// carrier attached here (control.previewDecisionWait).
 		refresh, stop := context.WithTimeout(l.ctx, 5*time.Second)
 		defer stop()
-		if err := l.previewHTTPSAuthority(refresh, host); err == nil {
+		authErr := l.previewHTTPSAuthority(refresh, host)
+		authority = authorityOutcome(authErr)
+		if err := authErr; err == nil {
 			decisions, err = l.authority.SnapshotForHost(refresh, host)
 			if err != nil {
 				return hostAdmission{refused: "authority_unavailable"}, false
@@ -248,7 +255,24 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 		current := d
 		selected = &current
 	}
-	return hostAdmission{decisions: decisions, https: https, infrastructureHTTPS: infrastructureHTTPS, authorizedHTTPS: authorizedHTTPS, decisionOnly: decisionOnly, selected: selected}, true
+	return hostAdmission{decisions: decisions, https: https, infrastructureHTTPS: infrastructureHTTPS, authorizedHTTPS: authorizedHTTPS, decisionOnly: decisionOnly, selected: selected, authority: authority}, true
+}
+
+// authorityOutcome names an exact preview authority answer for the preview_unserved line, never its text.
+func authorityOutcome(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, connectorprotocol.ErrIngressDenied):
+		return "denied"
+	case errors.Is(err, control.ErrControlInvalid):
+		return "invalid"
+	case errors.Is(err, control.ErrControlUnavailable):
+		return "unavailable"
+	}
+	return "other"
 }
 
 // ServerName is the SNI of a visitor's ClientHello, by the listener's own inspection. It reads memory only, so it
