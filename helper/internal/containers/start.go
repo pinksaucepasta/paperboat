@@ -79,6 +79,7 @@ func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, n
 		args = append(args, "--ulimit", "nofile=1048576:1048576")
 	}
 	args = append(args, sentry...)
+	args = append(args, logDriverArgs(journaldAvailable(ctx), capability)...)
 	seen := map[string]bool{}
 	for _, path := range l.ReadOnlyFiles {
 		if path == "" || seen[path] {

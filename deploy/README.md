@@ -399,6 +399,18 @@ the open alerts. A report older than five minutes is itself an open alert. Trans
 is reported once as UNKNOWN (and RECOVERED when sampling works), so a broken ssh key cannot silence it. Resource status is kept in `host-resources.json` in
 the canary state directory.
 
+## Edge and relay logs survive restarts
+
+pbh starts the edge and relay containers with Docker's `journald` log driver when the daemon has it and the host runs
+journald (else `json-file`, `max-size=50m`, `max-file=5`; a start never fails over logging). Read history from before the
+last restart or recreate with `journalctl -t paperboat-edge` (or `-t paperboat-relay`, or `CONTAINER_NAME=<name>`;
+`IMAGE_NAME` and `CONTAINER_ID` are fields too) and `--since/--until`; `docker logs` still shows the current container
+(Docker 20.10+ dual logging). `~/bin/pb-rehearsal-ro edge-logs` picks the journal automatically. Install/runbook check
+on every edge/relay host: the journal must be persistent — `/var/log/journal` exists (with the default `Storage=auto`)
+or `Storage=persistent` is set in `/etc/systemd/journald.conf` — else the journal is lost on reboot. Checked 2026-11-30:
+eu-1 and anvit have `/var/log/journal` (Docker 29.10.1 and 26.0.2). Containers pick up the driver on their next
+pbh start (install/update), not before.
+
 ## Edge failover
 
 Every workspace is served by an edge set of two edges in distinct failure domains (managed pool, or

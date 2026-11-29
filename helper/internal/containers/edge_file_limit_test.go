@@ -27,7 +27,12 @@ func TestEdgeContainerRaisesFileLimitRelayDoesNot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(runs)), "\n")
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSpace(string(runs)), "\n") {
+		if strings.HasPrefix(line, "run ") {
+			lines = append(lines, line)
+		}
+	}
 	if len(lines) != 2 {
 		t.Fatalf("docker run calls: %q", lines)
 	}
