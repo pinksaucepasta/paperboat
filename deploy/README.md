@@ -151,7 +151,15 @@ sudo stat -c '%U %a %s' /var/lib/paperboat-selfhost/sentry-dsn   # root 600, siz
 for c in $(sudo docker ps --format '{{.Names}}' | grep -E '^paperboat-pbh-.*-(edge|relay)$'); do
   echo "$c $(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -c '^PAPERBOAT_SENTRY_DSN_FILE=')"   # 1 for each
 done
+# Send one test error through the real reporter; exit 0 = delivered. Run it for the edge image and the relay image.
+sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <edge image> -report-test; echo "exit $?"
+sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <relay image> -report-test; echo "exit $?"
 ```
+
+`-report-test` sends exactly one error event and exits without reading any deployment config, opening a listener or
+contacting the control plane. Exit 0 means the event was delivered; non-zero means reporting is off (no DSN) or the
+send failed or timed out. It prints the support reference to stderr: find the event in Sentry/GlitchTip by that
+support reference and by the `node` tag (the node id; pbh sets it for its containers). Never print the DSN.
 
 A count of 0 means the container started before the file existed: `pbh restart relay` (or `edge`), one host
 at a time. Neither component sends an event at startup, so a quiet Sentry project does not show that

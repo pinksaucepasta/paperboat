@@ -56,6 +56,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "error reporting is off:", err)
 	}
 	ctx := reporting.WithSupportReference(context.Background(), reporting.Reference())
+	if reporting.IsReportTest(os.Args[1:]) { // delivery self check: one event, no configuration, no listeners
+		os.Exit(reporter.ReportTest(ctx, os.Stderr))
+	}
 	code := executeContext(ctx, reporter, os.Args[1:])
 	reporter.Close()
 	if len(os.Args) < 2 || os.Args[1] != "version" && os.Args[1] != "--version" {

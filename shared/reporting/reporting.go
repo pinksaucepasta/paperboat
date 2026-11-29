@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -55,6 +56,7 @@ type Reporter struct {
 	logs, traces, metrics bool
 	component             string
 	region, instance      string
+	node                  string
 	localFault            func(Fault)
 	flood                 *FloodGuard
 	quotaMu               sync.Mutex
@@ -138,28 +140,29 @@ func New(component string) (*Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
+	node := nodeFromEnvironment()
 	transport := sentry.NewHTTPTransport()
 	transport.BufferSize = maxEvents
 	transport.Timeout = flushTimeout
 	config := options(component, release, dsn, transport)
 	config.BeforeSend = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
-		return sanitizeEnvironment(event, component, release, environment, region, instance)
+		return sanitizeEnvironment(event, component, release, environment, region, instance, node)
 	}
 	config.BeforeSendLog = func(log *sentry.Log) *sentry.Log {
-		return sanitizeLog(log, component, release, environment, region, instance)
+		return sanitizeLog(log, component, release, environment, region, instance, node)
 	}
 	config.BeforeSendMetric = func(metric *sentry.Metric) *sentry.Metric {
-		return sanitizeMetric(metric, component, release, environment, region, instance)
+		return sanitizeMetric(metric, component, release, environment, region, instance, node)
 	}
 	config.BeforeSendTransaction = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
-		return sanitizeTransaction(event, component, release, environment, region, instance)
+		return sanitizeTransaction(event, component, release, environment, region, instance, node)
 	}
 	config.EnableTracing = traceRate > 0
 	config.TracesSampleRate = traceRate
 	config.Environment = environment
 	config.PropagateTraceparent = false
 	config.TracePropagationTargets = []string{}
-	r := &Reporter{enabled: true, logs: logs, traces: traceRate > 0, metrics: metrics, component: component, region: region, instance: instance, localFault: writeLocalFault, flood: NewFloodGuard("")}
+	r := &Reporter{enabled: true, logs: logs, traces: traceRate > 0, metrics: metrics, component: component, region: region, instance: instance, node: node, localFault: writeLocalFault, flood: NewFloodGuard("")}
 	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: http.ProxyFromEnvironment}, failures: &r.httpFailures}
 	client, err := sentry.NewClient(config)
 	if err != nil {
@@ -241,15 +244,39 @@ func optionalBool(name string, fallback bool) (bool, error) {
 	}
 	return value, nil
 }
+// nodePattern is the registered node id: nothing personal, only the fleet's own identifier.
+var nodePattern = regexp.MustCompile(`^node_[0-9a-f-]{36}$`)
+
+// nodeFromEnvironment reads the optional PAPERBOAT_SENTRY_NODE. A value that is not a node id is ignored with a
+// warning: it must never keep a service from starting.
+func nodeFromEnvironment() string {
+	node := strings.TrimSpace(os.Getenv("PAPERBOAT_SENTRY_NODE"))
+	if node == "" {
+		return ""
+	}
+	if !nodePattern.MatchString(node) {
+		fmt.Fprintln(os.Stderr, "warning: PAPERBOAT_SENTRY_NODE is not a node id; the node tag is off")
+		return ""
+	}
+	return node
+}
+
+// fleet is region, instance and optionally node; the node is its own optional tag.
 func addFleetAttributes(attrs map[string]attribute.Value, fleet []string) {
-	if len(fleet) == 2 && fleet[0] != "" && fleet[1] != "" {
+	if len(fleet) >= 2 && fleet[0] != "" && fleet[1] != "" {
 		attrs["region"] = attribute.StringValue(fleet[0])
 		attrs["instance"] = attribute.StringValue(fleet[1])
 	}
+	if len(fleet) >= 3 && fleet[2] != "" {
+		attrs["node"] = attribute.StringValue(fleet[2])
+	}
 }
 func addFleetTags(tags map[string]string, fleet []string) {
-	if len(fleet) == 2 && fleet[0] != "" && fleet[1] != "" {
+	if len(fleet) >= 2 && fleet[0] != "" && fleet[1] != "" {
 		tags["region"], tags["instance"] = fleet[0], fleet[1]
+	}
+	if len(fleet) >= 3 && fleet[2] != "" {
+		tags["node"] = fleet[2]
 	}
 }
 func optionalRate(name string, fallback float64) (float64, error) {
@@ -379,7 +406,7 @@ func sanitizeMetric(metric *sentry.Metric, component, release, environment strin
 	addFleetAttributes(attrs, fleet)
 	seen := map[string]bool{}
 	for key, value := range metric.Attributes {
-		if key == "component" || key == "region" || key == "instance" || strings.HasPrefix(key, "sentry.") {
+		if key == "component" || key == "region" || key == "instance" || key == "node" || strings.HasPrefix(key, "sentry.") {
 			continue
 		}
 		allowed, ok := spec.labels[key]
@@ -520,7 +547,7 @@ var metricCatalog = map[string]metricSpec{
 }
 
 var operations = values("relay_admission", "relay_session", "relay_service", "service_lifecycle", "dependency_health", "control_reconcile", "connector_admission", "connector_attach", "connector_stream", "usage_delivery", "capacity", "backlog")
-var codes = values("control_request_failed", "ready", "ok", "internal", "invalid", "unauthorized", "capacity", "unavailable", "timeout", "shutdown", "recovered", "service_failed", "service_setup_failed", "service_start_failed", "process_panic", "internal_failure")
+var codes = values("control_request_failed", "ready", "ok", "internal", "invalid", "unauthorized", "capacity", "unavailable", "timeout", "shutdown", "recovered", "service_failed", "service_setup_failed", "service_start_failed", "process_panic", "report_test", "internal_failure")
 
 // Observe emits a bounded fixed-cardinality operation log, trace, and counter.
 func (r *Reporter) Observe(ctx context.Context, operation, outcome, code, reference string, duration time.Duration) {

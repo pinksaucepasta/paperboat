@@ -61,6 +61,7 @@ var failureDefinitions = map[string]Definition{
 	"service_build":   {Operation: "service_lifecycle", Stage: "configure", Name: "%s_service_setup_failed", Code: "service_setup_failed"},
 	"service_start":   {Operation: "service_lifecycle", Stage: "startup", Name: "%s_service_start_failed", Code: "service_start_failed"},
 	"service_run":     {Operation: "service_lifecycle", Stage: "serve", Name: "%s_service_failed", Code: "service_failed"},
+	"report_test":     {Operation: "service_lifecycle", Stage: "report_test", Name: "%s_report_test", Code: "report_test"},
 	"process_panic":   {Operation: "service_lifecycle", Stage: "process", Name: "%s_process_panicked", Code: "process_panic"},
 }
 

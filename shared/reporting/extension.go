@@ -38,7 +38,7 @@ var (
 	causes     = values("internal", "process_panic", "context_canceled", "deadline_exceeded", "server_closed", "not_found", "permission_denied", "conflict", "rate_limited", "service_unavailable", "invalid_request", "upstream_failure", "connection_closed", "end_of_stream", "truncated_stream", "connection_refused", "connection_reset", "broken_pipe", "network_unreachable", "address_in_use", "invalid_argument", "resource_exhausted", "network_timeout", "dns_failure", "system_error")
 	stageNames = map[string]string{
 		"control_request": "%s_control_request_failed", "serve": "%s_service_failed", "configure": "%s_service_setup_failed",
-		"startup": "%s_service_start_failed", "process": "%s_process_panicked", "unknown": "%s_failure",
+		"startup": "%s_service_start_failed", "process": "%s_process_panicked", "unknown": "%s_failure", "report_test": "%s_report_test",
 	}
 	classifiers []func(error) (string, int)
 	referencers []func(error) string
