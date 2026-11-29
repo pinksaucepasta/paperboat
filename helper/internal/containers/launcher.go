@@ -23,8 +23,8 @@ const ownerLabel = "io.paperboat.pbh-owner"
 const StartupTimeout = 45 * time.Second
 
 // DrainTimeout bounds a replaced tunnel process from release to exit: its whole shutdown budget
-// (tunnel -shutdown-timeout), of which the carrier drain is half.
-const DrainTimeout = 30 * time.Second
+// (tunnel -shutdown-timeout, default 2 m), of which the carrier drain is half, plus a margin for the exit.
+const DrainTimeout = 2*time.Minute + 5*time.Second
 
 // HandoverTimeout bounds a tunnel handover: the replacement starts, then the serving one drains.
 const HandoverTimeout = StartupTimeout + DrainTimeout

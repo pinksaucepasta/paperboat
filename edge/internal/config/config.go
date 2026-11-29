@@ -20,6 +20,10 @@ import (
 
 const maxShutdownTimeout = 5 * time.Minute
 
+// DefaultShutdownTimeout bounds a stopping edge. Half of it is the drain: open visitor streams (WebSockets)
+// keep running up to 60 s after a roll before they are cut. pbh waits for it (helper containers.DrainTimeout).
+const DefaultShutdownTimeout = 2 * time.Minute
+
 var defaultHealthAddress = fmt.Sprintf("127.0.0.1:%d", edgeports.EdgeHealth)
 
 var identityPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,127}$`)
@@ -48,7 +52,7 @@ func Parse(args []string) (Config, error) {
 	fs.StringVar(&cfg.HealthAddress, "health-address", defaultHealthAddress, "private health listener")
 	fs.StringVar(&cfg.StatePath, "state-path", "state/edge-state.json", "private durable edge state path")
 	fs.StringVar(&cfg.DeploymentPath, "deployment-config", "", "strict deployment JSON path")
-	fs.DurationVar(&cfg.ShutdownTimeout, "shutdown-timeout", 30*time.Second, "bounded shutdown duration")
+	fs.DurationVar(&cfg.ShutdownTimeout, "shutdown-timeout", DefaultShutdownTimeout, "bounded shutdown duration")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, invalid("arguments", err)
 	}
