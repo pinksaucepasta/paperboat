@@ -927,6 +927,8 @@ WHERE id = sqlc.arg(id) AND state = 'dead_letter';
 
 -- name: RegisterControlTunnelNode :one
 -- Carrier fields are optional: an edge that sends none keeps the carrier identity it registered before.
+-- A drained node (draining, or offline with drain_deadline once the drain expired) registers but stays drained, with its
+-- deadline, until a resume: refusing it made the edge exit and restart until then (as relays, relay_nodes.go).
 INSERT INTO control_tunnel_nodes (id, edge_pool, protocol_version, process_epoch, endpoint_host, endpoint_tcp_port, endpoint_quic_port, carrier_endpoint_host, carrier_endpoint_tcp_port, carrier_endpoint_quic_port, carrier_server_spki_sha256, carrier_server_certificate_chain_pem, public_https_port, state, ready, capacity, last_heartbeat_at)
 VALUES (sqlc.arg(id), sqlc.arg(edge_pool), sqlc.arg(protocol_version), sqlc.arg(process_epoch), sqlc.arg(endpoint_host), sqlc.arg(endpoint_tcp_port), sqlc.arg(endpoint_quic_port), sqlc.narg(carrier_endpoint_host), sqlc.narg(carrier_endpoint_tcp_port), sqlc.narg(carrier_endpoint_quic_port), sqlc.narg(carrier_server_spki_sha256), sqlc.narg(carrier_server_certificate_chain_pem), sqlc.narg(public_https_port), 'registered', false,
         coalesce(sqlc.arg(capacity)::jsonb, '{}'::jsonb), sqlc.arg(now))
@@ -940,14 +942,15 @@ SET edge_pool = EXCLUDED.edge_pool,
     carrier_server_spki_sha256 = coalesce(EXCLUDED.carrier_server_spki_sha256, control_tunnel_nodes.carrier_server_spki_sha256),
     carrier_server_certificate_chain_pem = coalesce(EXCLUDED.carrier_server_certificate_chain_pem, control_tunnel_nodes.carrier_server_certificate_chain_pem),
     public_https_port = EXCLUDED.public_https_port,
-    state = 'registered', ready = false, capacity = EXCLUDED.capacity,
+    state = CASE WHEN control_tunnel_nodes.drain_deadline IS NOT NULL AND control_tunnel_nodes.state IN ('draining','offline') THEN control_tunnel_nodes.state ELSE 'registered' END,
+    ready = false, capacity = EXCLUDED.capacity,
     observation = '{}'::jsonb, last_heartbeat_at = EXCLUDED.last_heartbeat_at,
-    drain_deadline = NULL, version = control_tunnel_nodes.version + 1, updated_at = EXCLUDED.last_heartbeat_at
+    drain_deadline = CASE WHEN control_tunnel_nodes.state IN ('draining','offline') THEN control_tunnel_nodes.drain_deadline END,
+    version = control_tunnel_nodes.version + 1, updated_at = EXCLUDED.last_heartbeat_at
 WHERE (NOT EXISTS (SELECT 1 FROM selfhost_installations i WHERE i.node_id=control_tunnel_nodes.id)
    AND NOT EXISTS (SELECT 1 FROM managed_node_authority m WHERE m.node_id=control_tunnel_nodes.id))
    OR EXISTS (SELECT 1 FROM managed_node_authority m JOIN operator_regions r ON r.id=m.region_id
        WHERE m.node_id=control_tunnel_nodes.id AND m.retired_at IS NULL AND r.enabled
-         AND (control_tunnel_nodes.state <> 'draining' OR control_tunnel_nodes.drain_deadline IS NULL)
          AND control_tunnel_nodes.state <> 'retired'
          AND EXCLUDED.edge_pool=control_tunnel_nodes.edge_pool
          AND EXCLUDED.endpoint_host=control_tunnel_nodes.endpoint_host
@@ -960,9 +963,8 @@ WHERE (NOT EXISTS (SELECT 1 FROM selfhost_installations i WHERE i.node_id=contro
        WHERE i.node_id=control_tunnel_nodes.id AND i.state='active' AND i.capability='tunnel'
          AND i.claim_complete AND octet_length(control_tunnel_nodes.tls_spki_sha256)=32
          AND control_tunnel_nodes.state <> 'retired'
-         -- Paperboat's own (global) edge: an operator drain or a disabled region holds it out, as for any managed node.
-         AND (i.scope_kind <> 'global' OR ((control_tunnel_nodes.state <> 'draining' OR control_tunnel_nodes.drain_deadline IS NULL)
-           AND EXISTS (SELECT 1 FROM operator_regions r WHERE r.id=control_tunnel_nodes.region AND r.enabled)))
+         -- Paperboat's own (global) edge: a disabled region holds it out, as for any managed node.
+         AND (i.scope_kind <> 'global' OR EXISTS (SELECT 1 FROM operator_regions r WHERE r.id=control_tunnel_nodes.region AND r.enabled))
          AND coalesce(EXCLUDED.carrier_server_spki_sha256, control_tunnel_nodes.carrier_server_spki_sha256)='sha256:'||encode(control_tunnel_nodes.tls_spki_sha256,'hex')
          AND (i.expires_at IS NULL OR i.expires_at>EXCLUDED.last_heartbeat_at)
          AND EXCLUDED.edge_pool=i.id
@@ -1009,13 +1011,13 @@ ORDER BY r.id;
 
 -- name: HeartbeatControlTunnelNode :one
 UPDATE control_tunnel_nodes
-SET state = CASE WHEN sqlc.arg(draining)::boolean THEN 'draining' WHEN state = 'registered' AND sqlc.arg(ready)::boolean THEN 'ready' ELSE state END,
-    ready = CASE WHEN state = 'draining' OR sqlc.arg(draining)::boolean THEN false ELSE sqlc.arg(ready) END,
+SET state = CASE WHEN state = 'offline' THEN 'offline' WHEN sqlc.arg(draining)::boolean THEN 'draining' WHEN state = 'registered' AND sqlc.arg(ready)::boolean THEN 'ready' ELSE state END,
+    ready = CASE WHEN state IN ('draining','offline') OR sqlc.arg(draining)::boolean THEN false ELSE sqlc.arg(ready) END,
     observation = coalesce(sqlc.arg(observation)::jsonb, '{}'::jsonb),
     capacity_observed_at = CASE WHEN roles @> ARRAY['edge']::text[] THEN sqlc.arg(now) ELSE capacity_observed_at END,
     registry_expires_at = CASE WHEN roles @> ARRAY['edge']::text[] THEN sqlc.arg(now)::timestamptz + interval '1 minute' ELSE registry_expires_at END,
     last_heartbeat_at = sqlc.arg(now), version = version + 1, updated_at = sqlc.arg(now)
-WHERE control_tunnel_nodes.id = sqlc.arg(id) AND control_tunnel_nodes.process_epoch = sqlc.arg(process_epoch) AND control_tunnel_nodes.state NOT IN ('offline','retired')
+WHERE control_tunnel_nodes.id = sqlc.arg(id) AND control_tunnel_nodes.process_epoch = sqlc.arg(process_epoch) AND (control_tunnel_nodes.state NOT IN ('offline','retired') OR (control_tunnel_nodes.state = 'offline' AND control_tunnel_nodes.drain_deadline IS NOT NULL))
   AND (NOT EXISTS (SELECT 1 FROM managed_node_authority m WHERE m.node_id=control_tunnel_nodes.id)
     OR EXISTS (SELECT 1 FROM managed_node_authority m JOIN operator_regions r ON r.id=m.region_id
       WHERE m.node_id=control_tunnel_nodes.id AND m.retired_at IS NULL AND r.enabled))

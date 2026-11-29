@@ -45,9 +45,15 @@ func TestManagedNodeRestartAfterGracefulDrain(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET state='draining',drain_deadline=now()+interval '30 minutes' WHERE id=$1`, node); err != nil {
 		t.Fatal(err)
 	}
-	registration.ProcessEpoch = "operator_drain_rejected"
-	if _, err := store.Queries().RegisterControlTunnelNode(ctx, registration); !errors.Is(err, pgx.ErrNoRows) {
-		t.Fatalf("operator drain accepted: %v", err)
+	// An operator-drained node registers (refusing it made the edge exit until resume) but stays drained.
+	registration.ProcessEpoch = "operator_drained_restart"
+	if _, err := store.Queries().RegisterControlTunnelNode(ctx, registration); err != nil {
+		t.Fatalf("operator-drained restart refused: %v", err)
+	}
+	var state string
+	var deadline sql.NullTime
+	if err := store.SQL().QueryRowContext(ctx, `SELECT state,drain_deadline FROM paperboat.control_tunnel_nodes WHERE id=$1`, node).Scan(&state, &deadline); err != nil || state != "draining" || !deadline.Valid {
+		t.Fatalf("operator drain lost on restart: state=%s deadline=%v err=%v", state, deadline, err)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET state='retired',drain_deadline=NULL WHERE id=$1`, node); err != nil {
 		t.Fatal(err)
