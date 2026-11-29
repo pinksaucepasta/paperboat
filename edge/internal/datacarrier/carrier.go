@@ -726,7 +726,14 @@ func (s *Server) End() (cause string, cutStreams int, age time.Duration) {
 	case errors.Is(s.closeErr, context.Canceled), errors.Is(s.closeErr, context.DeadlineExceeded):
 		cause = "context_done"
 	case s.closeErr == nil:
+		// A Close can follow a QUIC death (the serve path closes the carrier once its accept fails): the
+		// connection keeps the first cause, so a true local close still reads closed_locally.
 		cause = "closed_locally"
+		if session, ok := s.session.(interface{ endCause() string }); ok {
+			if detail := session.endCause(); detail != "" {
+				cause = detail
+			}
+		}
 	default:
 		cause = "session_closed"
 		if session, ok := s.session.(interface{ endCause() string }); ok {
