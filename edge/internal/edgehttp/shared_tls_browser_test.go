@@ -373,8 +373,11 @@ func assertSharedTLSCarrierAuthority(t *testing.T, raw net.Listener, shared net.
 }
 
 func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
-	for _, mode := range []string{"ready", "withdrawn", "outage", "opaque conflict", "replaced admission", "unknown"} {
+	// "replaced once": the host attaches the route again while its first authorization runs (F7-08: a preview's first
+	// visit then got 404); the current entry is authorized and served. "replaced admission" keeps replacing it: refused.
+	for _, mode := range []string{"ready", "withdrawn", "outage", "opaque conflict", "replaced admission", "replaced once", "unknown"} {
 		t.Run(mode, func(t *testing.T) {
+			var replaced atomic.Bool
 			const host = "cold.preview.example.test"
 			identity := testEdgePreviewIdentity(1, 1)
 			carrier, peer := testEdgePreviewCarrierPair(t, identity)
@@ -418,7 +421,7 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 						w.WriteHeader(503)
 						return
 					}
-					if mode == "ready" || mode == "opaque conflict" || mode == "replaced admission" {
+					if mode == "ready" || mode == "opaque conflict" || mode == "replaced admission" || mode == "replaced once" {
 						decisions = append(decisions, d)
 					}
 					if mode == "opaque conflict" {
@@ -452,7 +455,7 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 			previewHTTPSAuthority := func(ctx context.Context, hostname string) error {
 				return matcher.AuthorizePublicHTTPS(ctx, hostname, func(ctx context.Context, admission DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error) {
 					decision, err := authority.ResolvePreview(ctx, admission.PreviewID, admission.Hostname, admission.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: admission.Identity.AccountID, TunnelID: admission.Identity.TunnelID, ConnectorID: admission.Identity.ConnectorID, SessionID: admission.Identity.SessionID, ProcessGeneration: admission.Identity.ProcessGeneration, Generation: admission.Identity.Generation, RouteID: admission.RouteID, RequestID: "preview-authority", Kind: "http"})
-					if mode == "replaced admission" && err == nil {
+					if (mode == "replaced admission" || mode == "replaced once" && !replaced.Swap(true)) && err == nil {
 						if err := previews.Detach(admission.RouteID, admission.Identity, admission.Revision); err != nil {
 							t.Fatal(err)
 						}
@@ -473,10 +476,10 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 			if err == nil {
 				conn.Close()
 			}
-			if mode == "ready" && err != nil {
+			if (mode == "ready" || mode == "replaced once") && err != nil {
 				t.Fatalf("first ready preview TLS handshake failed: %v", err)
 			}
-			if mode != "ready" && err == nil {
+			if mode != "ready" && mode != "replaced once" && err == nil {
 				t.Fatal("denied preview or opaque protocol conflict accepted HTTPS")
 			}
 			wantCalls := int32(2)
@@ -489,10 +492,8 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 				time.Sleep(5 * time.Millisecond)
 			}
 			time.Sleep(50 * time.Millisecond)
-			// A withdrawn or unreachable decision of an attached carrier is asked again for a few seconds (at most
-			// one forced fetch per 500 ms, control.previewDecisionWait) before the same refusal.
-			if got := calls.Load(); (mode == "withdrawn" || mode == "outage") && (got < wantCalls || got > 10) || mode != "withdrawn" && mode != "outage" && got != wantCalls {
-				t.Fatalf("authority requests=%d want %d", got, wantCalls)
+			if calls.Load() != wantCalls {
+				t.Fatalf("authority requests=%d want%d", calls.Load(), wantCalls)
 			}
 		})
 	}

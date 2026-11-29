@@ -35,8 +35,12 @@ func logUnserved(stage, host string, attrs ...any) {
 	if over {
 		return
 	}
-	digest := sha256.Sum256([]byte(host))
-	slog.Info("preview_unserved", append([]any{"stage", stage, "name", hex.EncodeToString(digest[:6])}, attrs...)...)
+	head := []any{"stage", stage}
+	if host != "" { // the error page alone does not know the name: no digest of an empty one
+		digest := sha256.Sum256([]byte(host))
+		head = append(head, "name", hex.EncodeToString(digest[:6]))
+	}
+	slog.Info("preview_unserved", append(head, attrs...)...)
 }
 
 // syncAge is how old the authority's ingress snapshot is, in milliseconds; -1 when it cannot say.

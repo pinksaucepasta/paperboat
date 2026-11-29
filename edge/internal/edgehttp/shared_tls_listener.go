@@ -407,6 +407,7 @@ func (l *SharedTLSListener) observe(phase string, err error) {
 // TLS server name, never the request's Host header.
 func serveNotFoundPage(conn net.Conn, config *tls.Config, browser *BrowserAccess, host string) {
 	serveBrandedPage(conn, config, func(w http.ResponseWriter, r *http.Request) {
+		w = namedNotFound{ResponseWriter: w, host: host}
 		w.Header().Set("Connection", "close")
 		if browser != nil {
 			peer, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
@@ -415,6 +416,20 @@ func serveNotFoundPage(conn net.Conn, config *tls.Config, browser *BrowserAccess
 		}
 		writeErrorPage(w, http.StatusNotFound, notFoundMessage)
 	})
+}
+
+// namedNotFound logs the name a not-found page answered next to its support reference (the page_404 line has the
+// reference only).
+type namedNotFound struct {
+	http.ResponseWriter
+	host string
+}
+
+func (w namedNotFound) WriteHeader(status int) {
+	if status == http.StatusNotFound {
+		logUnserved("not_found_page", w.host, "reference", w.Header().Get(referenceHeader))
+	}
+	w.ResponseWriter.WriteHeader(status)
 }
 
 // oneConnListener hands out a single connection, then reports closed once it ends.

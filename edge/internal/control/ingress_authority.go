@@ -57,19 +57,7 @@ type IngressAuthority struct {
 	done          chan struct{}
 	previewMisses map[previewAuthorityKey]previewMiss
 	lastForced    time.Time // the last forced fetch a preview miss caused, for the grace's global rate limit
-	waiting       int       // publications whose missing decision is being waited for (previewDecisionWaitMax)
 }
-
-// A preview turns ready once its carrier attached here, and the server may list its decision a moment later (F7-08:
-// 3 of 120 first visits answered 404 by the edge that held the carrier, its snapshot fetched that very instant). A
-// miss for a carrier attached here is asked again for up to previewDecisionWait, every previewDecisionRecheck, with
-// forced fetches shared by all names (at most one per previewRecheckInGrace); concurrent visitors of the name share
-// the one wait. Past the bound, or with previewDecisionWaitMax names already waiting, the miss is answered at once.
-const (
-	previewDecisionWait    = 3 * time.Second
-	previewDecisionRecheck = 100 * time.Millisecond
-	previewDecisionWaitMax = 64
-)
 
 // previewMiss is one refresh for a publication the edge has not heard of; done closes when it ends.
 // maximumPreviewMisses bounds the remembered unknown preview names: a visitor chooses them, so the table is an abuse bound on
@@ -812,61 +800,7 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 	if err := a.withheldError(hostname); err != nil {
 		return connectorprotocol.IngressDecision{}, err
 	}
-	if d, ok := a.awaitPreviewDecision(ctx, hostname, selectDecision); ok {
-		return found(d)
-	}
 	return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
-}
-
-// awaitPreviewDecision asks again for a decision the server has not listed yet (previewDecisionWait). Callers hold the
-// publication's carrier attached here; a name nothing here carries never reaches ResolvePreview.
-func (a *IngressAuthority) awaitPreviewDecision(ctx context.Context, hostname string, selectDecision func([]connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, bool)) (connectorprotocol.IngressDecision, bool) {
-	a.mu.Lock()
-	// During a takeover grace the held visitors already ask again every previewRecheckInGrace (awaitAdmission).
-	if a.waiting >= previewDecisionWaitMax || a.Grace != nil && a.Grace() > 0 {
-		a.mu.Unlock()
-		logPreviewResolve(hostname, "wait_skipped", "grace", a.Grace != nil && a.Grace() > 0)
-		return connectorprotocol.IngressDecision{}, false
-	}
-	a.waiting++
-	a.mu.Unlock()
-	began, fetches := time.Now(), 0
-	defer func() {
-		a.mu.Lock()
-		a.waiting--
-		a.mu.Unlock()
-	}()
-	wait, cancel := context.WithTimeout(ctx, previewDecisionWait)
-	defer cancel()
-	ticker := time.NewTicker(previewDecisionRecheck)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-wait.Done():
-			logPreviewDecisionWait(hostname, false, time.Since(began), fetches)
-			return connectorprotocol.IngressDecision{}, false
-		case <-ticker.C:
-		}
-		a.mu.Lock()
-		now := time.Now()
-		force := now.Sub(a.lastForced) >= previewRecheckInGrace
-		if force {
-			a.lastForced = now
-			fetches++
-		}
-		a.mu.Unlock()
-		decisions, err := a.snapshotFor(wait, force, hostname)
-		if err != nil {
-			continue
-		}
-		if d, ok := selectDecision(decisions); ok {
-			logPreviewDecisionWait(hostname, true, time.Since(began), fetches)
-			return d, true
-		}
-		if a.withheldError(hostname) != nil {
-			return connectorprotocol.IngressDecision{}, false
-		}
-	}
 }
 
 var previewResolveLines struct {
@@ -891,11 +825,6 @@ func logPreviewResolve(hostname, outcome string, attrs ...any) {
 	}
 	digest := sha256.Sum256([]byte(hostname))
 	slog.Info("preview_resolve", append([]any{"name", hex.EncodeToString(digest[:6]), "outcome", outcome}, attrs...)...)
-}
-
-func logPreviewDecisionWait(hostname string, found bool, waited time.Duration, fetches int) {
-	digest := sha256.Sum256([]byte(hostname))
-	slog.Info("preview_decision_wait", "name", hex.EncodeToString(digest[:6]), "found", found, "ms", waited.Milliseconds(), "fetches", fetches)
 }
 
 // addressRule is one hostname's owner IP lists, parsed.

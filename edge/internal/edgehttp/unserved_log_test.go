@@ -38,3 +38,16 @@ func TestNotFoundPageLogsItsReferenceAndCallSite(t *testing.T) {
 		t.Fatalf("reference %q not logged with its call site: %s", ref, logged)
 	}
 }
+
+// A line about no particular name (the error page) carries no digest of an empty name.
+func TestUnservedLineWithoutANameHasNoDigest(t *testing.T) {
+	time.Sleep(time.Until(time.Unix(time.Now().Unix()+1, 0)))
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(previous)
+	logUnserved("page_404", "", "reference", "support_x")
+	if strings.Contains(out.String(), "name=") || !strings.Contains(out.String(), "page_404") {
+		t.Fatalf("line %q", out.String())
+	}
+}

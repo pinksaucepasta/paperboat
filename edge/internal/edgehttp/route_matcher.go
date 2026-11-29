@@ -237,26 +237,38 @@ func (m *PreviewCarrierRouteMatcher) AuthorizeSignInHTTPS(host string) error {
 
 // AuthorizePublicHTTPS refreshes only an exact live public preview admission.
 // The caller must still inspect the full current ingress snapshot for conflicts.
+//
+// A preview's carrier entry is often replaced right after it turns ready (the host attaches the route again), and a
+// decision authorized for the replaced entry is no authority for the new one. The current entry is then authorized
+// again, up to previewAuthorityAttempts times: a name whose entry keeps changing is still refused, and nothing is
+// admitted on an entry that was not authorized as it stands (F7-08: such a replacement answered a first visit 404).
 func (m *PreviewCarrierRouteMatcher) AuthorizePublicHTTPS(ctx context.Context, host string, authorize func(context.Context, DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error)) error {
-	admission, entryDone, ok := m.lookup(host, "/")
-	if !ok || admission.Kind != dataCarrierPreviewRouteKind || admission.AccessMode != "public" || authorize == nil {
-		logUnserved("preview_authority", host, "carrier", ok, "kind", admission.Kind, "access", admission.AccessMode)
-		return connectorprotocol.ErrIngressDenied
+	for attempt := 0; attempt < previewAuthorityAttempts; attempt++ {
+		admission, entryDone, ok := m.lookup(host, "/")
+		if !ok || admission.Kind != dataCarrierPreviewRouteKind || admission.AccessMode != "public" || authorize == nil {
+			logUnserved("preview_authority", host, "carrier", ok, "kind", admission.Kind, "access", admission.AccessMode, "attempt", attempt)
+			return connectorprotocol.ErrIngressDenied
+		}
+		if _, err := authorize(ctx, admission); err != nil {
+			return err
+		}
+		select {
+		case <-entryDone:
+			continue // replaced while it was authorized: authorize the current entry
+		default:
+		}
+		current, currentDone, ok := m.lookup(host, "/")
+		if ok && currentDone == entryDone && sameDataCarrierPreviewRoute(admission, current) {
+			return nil
+		}
 	}
-	if _, err := authorize(ctx, admission); err != nil {
-		return err
-	}
-	select {
-	case <-entryDone:
-		return connectorprotocol.ErrIngressDenied
-	default:
-	}
-	current, currentDone, ok := m.lookup(host, "/")
-	if !ok || currentDone != entryDone || !sameDataCarrierPreviewRoute(admission, current) {
-		return connectorprotocol.ErrIngressDenied
-	}
-	return nil
+	logUnserved("preview_authority", host, "replaced", previewAuthorityAttempts)
+	return connectorprotocol.ErrIngressDenied
 }
+
+// previewAuthorityAttempts bounds how often AuthorizePublicHTTPS follows a carrier entry that was replaced while it was
+// being authorized.
+const previewAuthorityAttempts = 3
 
 // HasAdmittedHTTPSHostname grants TLS ownership only to a current restricted
 // HTTP assignment backed by an eligible authenticated carrier. Public routes
