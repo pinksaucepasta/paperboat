@@ -208,7 +208,9 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 	// complete snapshot was fetched. Refresh its exact authority before any TLS
 	// writes, then inspect every binding for this hostname for protocol conflicts.
 	if !authorizedHTTPS && !infrastructureHTTPS && https && l.previewHTTPSAuthority != nil {
-		refresh, stop := context.WithTimeout(l.ctx, 2*time.Second)
+		// Past the fetch, the authority may wait a few seconds for a decision the server lists a moment after the
+		// carrier attached here (control.previewDecisionWait).
+		refresh, stop := context.WithTimeout(l.ctx, 5*time.Second)
 		defer stop()
 		if err := l.previewHTTPSAuthority(refresh, host); err == nil {
 			decisions, err = l.authority.SnapshotForHost(refresh, host)

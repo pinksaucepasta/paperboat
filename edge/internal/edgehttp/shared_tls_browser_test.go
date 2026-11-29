@@ -489,8 +489,10 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 				time.Sleep(5 * time.Millisecond)
 			}
 			time.Sleep(50 * time.Millisecond)
-			if calls.Load() != wantCalls {
-				t.Fatalf("authority requests=%d want%d", calls.Load(), wantCalls)
+			// A withdrawn or unreachable decision of an attached carrier is asked again for a few seconds (at most
+			// one forced fetch per 500 ms, control.previewDecisionWait) before the same refusal.
+			if got := calls.Load(); (mode == "withdrawn" || mode == "outage") && (got < wantCalls || got > 10) || mode != "withdrawn" && mode != "outage" && got != wantCalls {
+				t.Fatalf("authority requests=%d want %d", got, wantCalls)
 			}
 		})
 	}
