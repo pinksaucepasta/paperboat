@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"syscall"
@@ -260,6 +261,8 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGQUIT)
 	defer signal.Stop(quit)
+	stopDump := handleStackDumpSignal(os.Stderr)
+	defer stopDump()
 	var token []byte
 	var err error
 	if *tokenPath != "" {
@@ -366,4 +369,24 @@ func readWorkerToken(path string) ([]byte, error) {
 		return nil, runtimeFailure("opening the runtime token file failed", err)
 	}
 	return readRuntimeToken(file)
+}
+
+// stackDumpSignal asks a worker for every goroutine's stack (DumpStacks). The worker writes them itself and exits:
+// the runtime's own SIGABRT traceback can crash on darwin when the signal lands while a thread is in a libc call
+// ("unknown pc", then "panic during panic"), losing the stacks of the very freeze being diagnosed.
+const stackDumpSignal = syscall.SIGUSR1
+
+func handleStackDumpSignal(sink io.Writer) (stop func()) {
+	dump := make(chan os.Signal, 1)
+	signal.Notify(dump, stackDumpSignal)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-dump:
+			_ = pprof.Lookup("goroutine").WriteTo(sink, 2)
+			os.Exit(2)
+		case <-done:
+		}
+	}()
+	return func() { signal.Stop(dump); close(done) }
 }

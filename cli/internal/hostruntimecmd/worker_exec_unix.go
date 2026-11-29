@@ -64,7 +64,7 @@ func (nativeWorkerStarter) Start(ctx context.Context, request workerStartRequest
 	}
 	stderr, dump := &tailBuffer{limit: 2048}, &tailBuffer{limit: stackDumpLimit}
 	command.Stderr = io.MultiWriter(stderr, dump)
-	// SIGABRT from DumpStacks must print every goroutine, not only the current one.
+	// The SIGABRT fallback of DumpStacks must print every goroutine, not only the current one.
 	if command.Env == nil {
 		command.Env = os.Environ()
 	}
@@ -136,10 +136,20 @@ func (w *execWorker) ExitReason() string {
 	return reason
 }
 
-// DumpStacks makes the worker crash with Go's goroutine dump (SIGQUIT is its
-// drain signal) and returns what it wrote; the process is gone afterwards.
+// DumpStacks makes the worker write every goroutine's stack and exit (SIGQUIT is its drain signal) and returns
+// what it wrote; the process is gone afterwards. A worker that cannot answer within stackDumpGrace (its scheduler is
+// wedged) gets SIGABRT, the runtime's own crash dump.
 func (w *execWorker) DumpStacks(ctx context.Context) (string, error) {
-	err := w.command.Process.Signal(syscall.SIGABRT)
+	err := w.command.Process.Signal(stackDumpSignal)
+	grace := time.NewTimer(stackDumpGrace)
+	defer grace.Stop()
+	select {
+	case <-w.exited:
+		return w.dump.String(), err
+	case <-grace.C:
+		err = errors.Join(err, w.command.Process.Signal(syscall.SIGABRT))
+	case <-ctx.Done():
+	}
 	select {
 	case <-w.exited:
 	case <-ctx.Done():
@@ -147,6 +157,8 @@ func (w *execWorker) DumpStacks(ctx context.Context) (string, error) {
 	}
 	return w.dump.String(), err
 }
+
+const stackDumpGrace = 3 * time.Second
 
 func (w *execWorker) Ready(ctx context.Context) (hostdproto.Status, error) {
 	w.mu.Lock()
