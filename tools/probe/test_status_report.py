@@ -150,6 +150,13 @@ class Reporting(unittest.TestCase):
         return {"url": "http://example.test/api/probe", "vantage": "vantage-a", "key_file": key.name,
                 "net_urls": ["http://a.test", "http://b.test"], "checks": [{"unit": "api_health", "kind": "http", "url": "http://x.test"}]}
 
+    def test_a_preview_that_a_retry_served_does_not_count_against_the_public_page(self):
+        steps = [{"step": "preview", "ok": False, "recovered": True, "error": "first_attempt=404, ok after 2.1 s"},
+                 {"step": "edge_x", "ok": False, "error": "first_attempt=404, still failing after 20.0 s"}]
+        got = sr.step_results(steps, {"preview": "preview", "edge_x": "edge"})
+        self.assertEqual([(r["unit"], r["ok"]) for r in got], [("preview", True), ("edge", False)])
+        self.assertEqual(got[0]["error"], "")
+
     def test_steps_map_to_units_and_unknown_steps_are_dropped(self):
         steps = [{"step": "exec_a_to_b", "ok": True, "seconds": 2}, {"step": "origin", "ok": True, "seconds": 0},
                  {"step": "ssh_a_to_b", "ok": False, "seconds": 45, "error": "boom"}]

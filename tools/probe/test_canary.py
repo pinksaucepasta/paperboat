@@ -99,6 +99,38 @@ class Record(unittest.TestCase):
         self.assertIn("RECOVERED", self.sent[1])
         self.assertEqual((canary.STATE / "alerts.log").read_text().count("\n"), 2)
 
+    def test_preview_steps_alert_on_one_failure_with_the_trace_and_keep_the_evidence(self):
+        evidence = {"utc": "2026-11-30T10:00:00.000Z", "edge": "10.0.0.1", "result": "404", "reference": "support_x",
+                    "headers": ["HTTP/2 404"], "body": "Page not found"}
+        for name in ("preview", "edge_10.0.0.1"):
+            with self.subTest(step=name):
+                canary.STATE = Path(self.dir.name) / name
+                self.sent.clear()
+                bad = json.dumps({"step": name, "ok": False, "error": "first_attempt=404, ok after 2.1 s",
+                                  "recovered": True, "evidence": [evidence]})
+                status = self.record([bad], 1)
+                self.assertEqual(len(self.sent), 1)
+                self.assertIn(f"canary RED: {name} failed 1 run (", self.sent[0])
+                self.assertIn("[result=404 edge=10.0.0.1 at=2026-11-30T10:00:00.000Z ref=support_x]", self.sent[0])
+                self.assertTrue(status["red"])
+                self.assertFalse(status["last"]["ok"])  # the deploy gate does not count a recovered visit as green
+                self.record([OK], 0)
+                self.assertFalse(self.record([OK], 0)["red"])
+                saved = [json.loads(l) for l in (canary.STATE / "failures.jsonl").read_text().splitlines()]
+                self.assertEqual([s["evidence"] for s in saved], [[evidence]])
+                self.assertEqual((canary.STATE / "failures.jsonl").stat().st_mode & 0o077, 0)
+
+    def test_other_steps_still_need_two_failures(self):
+        for name in ("tunnel", "edges", "ssh_a_to_b", "origin", "probe"):
+            self.assertEqual(canary.alert_after(name), 2, name)
+
+    def test_failure_record_is_bounded(self):
+        with patch.object(canary, "FAILURES_MAX", 3):
+            for minute in range(5):
+                self.record([BAD], 1, f"2026-11-11T10:0{minute}:00Z")
+        lines = (canary.STATE / "failures.jsonl").read_text().splitlines()
+        self.assertEqual([json.loads(l)["run"][-5:] for l in lines], ["2:00Z", "3:00Z", "4:00Z"])
+
     def test_steps_failing_together_send_one_message(self):
         tunnel_bad = '{"step":"tunnel","ok":false,"seconds":1,"error":"404"}'
         self.record([BAD, tunnel_bad], 1)

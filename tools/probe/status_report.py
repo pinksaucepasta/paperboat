@@ -151,9 +151,15 @@ def internet_ok(net_urls):
 
 
 def step_results(steps, mapping):
-    """probe.sh steps (JSON lines already parsed) -> results for the units they stand for."""
-    out = [{"unit": mapping[s["step"]], "ok": s["ok"], "ms": int(s.get("seconds", 0)) * 1000, "error": s.get("error", "")[:150]}
-           for s in steps if s["step"] in mapping]
+    """probe.sh steps (JSON lines already parsed) -> results for the units they stand for. The public page says whether
+    a path works: a preview whose first visit failed but a retry served ("recovered") passes here, and fails only the
+    canary and its deploy gate."""
+    out = []
+    for s in steps:
+        if s["step"] in mapping:
+            ok = s["ok"] or s.get("recovered") is True
+            out.append({"unit": mapping[s["step"]], "ok": ok, "ms": int(s.get("seconds", 0)) * 1000,
+                        "error": "" if ok else s.get("error", "")[:150]})
     broken = next((s for s in steps if s["step"] in ("probe", "account") and not s["ok"]), None)
     if broken:  # the runner itself failed or timed out: no step it should have run can be vouched for
         out += [{"unit": u, "ok": False, "ms": 0, "error": broken.get("error", "probe did not finish")[:150]} for u in set(mapping.values()) if not any(r["unit"] == u for r in out)]

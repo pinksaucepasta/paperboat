@@ -2,7 +2,7 @@
 """One status probe pass for a vantage point that is not the canary host (database test host, staging): its checks, plus the probe.sh steps in
 its config's "probe" block ({"env": {...}, "steps": "step names"}), posted to the status Worker. Run every minute by
 deploy/paperboat-status-probe.timer. The unit's EnvironmentFile sets STATUS_PROBE_CONFIG."""
-import os, subprocess, sys
+import json, os, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +24,9 @@ def main():
     if not cfg:
         sys.exit("STATUS_PROBE_CONFIG is not set")
     steps = probe_steps(cfg["probe"]) if cfg.get("probe") else []
+    for step in steps:  # this host keeps no canary state: the unit's journal is the failure record, evidence included
+        if not step["ok"]:
+            print(json.dumps(step), file=sys.stderr)
     status_report.report(cfg, status_report.step_results(steps, cfg.get("steps", {})))
 
 

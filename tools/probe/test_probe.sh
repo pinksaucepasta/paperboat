@@ -15,7 +15,9 @@ case \$1 in
   machine) echo '{"data":{"items":[{"name":"b"},{"name":"a"}]}}' ;;
   send) cp "\$2" "\$HOME/inbox/"; echo "\$(basename \$2): delivered to \$HOME/inbox on peer" ;;
   inbox) echo '{"data":{"path":"'"\$HOME"'/inbox"}}' ;;
-  preview) [ -z "\${FAKE_PREVIEW_FAIL:-}" ] || exit 1; [ "\$2" = stop ] || echo '{"data":{"id":"p1","endpoint":"http://'"\${FAKE_PREVIEW_HOST:-127.0.0.1}"':'"\$2"'"}}' ;;
+  preview) [ -z "\${FAKE_PREVIEW_FAIL:-}" ] || exit 1; [ "\$2" = stop ] && exit 0
+    port=\$2; [ -z "\${FAKE_EDGE_PORT:-}" ] || { echo "\$2" >"$d/origin-port"; port=\$FAKE_EDGE_PORT; }
+    echo '{"data":{"id":"p1","endpoint":"http://'"\${FAKE_PREVIEW_HOST:-127.0.0.1}"':'"\$port"'"}}' ;;
 esac
 FAKE
 chmod +x "$d/bin/pb"
@@ -60,4 +62,63 @@ out=$(PROBE_STEPS="exec_b_to_a ssh_b_to_a send_b_to_a api_auth_b" CANARY_TUNNEL_
 # A step that fails without writing to stderr (here the preview command exits 1 silently) still records why.
 out=$(FAKE_PREVIEW_FAIL=1 PROBE_STEPS=preview CANARY_TUNNEL_URL= "$here/probe.sh") && { echo "silent failure passed: $out"; exit 1; }
 grep -q '"step":"preview","ok":false,"seconds":[0-9]*,"error":"exit 1 with no output' <<<"$out" || { echo "silent failure has no error: $out"; exit 1; }
+# The first visit decides: an edge that answers 404 once and then serves the preview fails both preview steps, says how
+# long it took to recover, and keeps the evidence without any credential.
+edge_port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+cat >"$d/edge.py" <<'EDGE'
+import http.server, sys, urllib.request
+port, state, fails = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+class H(http.server.BaseHTTPRequestHandler):
+    seen = 0
+    def log_message(self, *a): pass
+    def do_GET(self):
+        H.seen += 1
+        if H.seen <= fails:
+            self.send_response(404)
+            for k, v in [("X-Paperboat-Reference", "support_11111111-2222-4333-8444-555555555555"),
+                         ("Set-Cookie", "sid=COOKIESECRET"), ("Authorization", "Bearer HEADERSECRET"),
+                         ("X-Api-Token", "TOKENSECRET"), ("Location", "https://x.test/cb?code=QUERYSECRET")]:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(b'Page not found {"access_token":"BODYSECRET"} ' + b"x " * 600)
+            return
+        origin = open(state + "/origin-port").read().strip()
+        body = urllib.request.urlopen("http://127.0.0.1:%s/" % origin).read()
+        self.send_response(200); self.end_headers(); self.wfile.write(body)
+http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+EDGE
+flaky() { # failures: starts an edge that fails its first N requests
+  [ -z "${edge:-}" ] || { kill "$edge"; wait "$edge" 2>/dev/null || true; }
+  python3 "$d/edge.py" "$edge_port" "$d" "$1" & edge=$!
+  for _ in $(seq 50); do (exec 3<>"/dev/tcp/127.0.0.1/$edge_port") 2>/dev/null && return 0; sleep 0.1; done
+  echo "fake edge did not start"; exit 1
+}
+trap 'kill $server ${edge:-}; rm -rf "$d"' EXIT
+flaky 1
+out=$(FAKE_EDGE_PORT=$edge_port PROBE_STEPS="preview edge_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "first-visit 404 passed: $out"; exit 1; }
+python3 - "$out" <<'CHECK' || { echo "first-attempt evidence: $out"; exit 1; }
+import json, re, sys
+steps = [json.loads(l) for l in sys.argv[1].splitlines()]
+assert [(s["step"], s["ok"], s.get("recovered")) for s in steps] == [("preview", False, True), ("edge_127.0.0.1", False, True)]
+ref = "support_11111111-2222-4333-8444-555555555555"
+for s in steps:
+    assert re.search(r"first_attempt=404 .*, ok after \d+\.\d s", s["error"]), s["error"]
+    [e] = s["evidence"]
+    assert (e["status"], e["edge"], e["served_by"], e["reference"]) == (404, "127.0.0.1", "127.0.0.1", ref), e
+    assert e["utc"].endswith("Z") and e["headers"][0].startswith("HTTP/") and e["body"].startswith("Page not found")
+    assert len(e["body"].encode()) <= 512 and s["references"] == [ref]
+assert "SECRET" not in sys.argv[1] and not re.search(r"(?i)set-cookie|authorization:|x-api-token", sys.argv[1])
+CHECK
+# An edge that never serves is not "recovered".
+flaky 1000
+out=$(FAKE_EDGE_PORT=$edge_port PROBE_STEPS="preview edge_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "dead preview passed: $out"; exit 1; }
+grep -q 'still failing after' <<<"$out" && ! grep -q '"recovered"\|SECRET' <<<"$out" && [ "$(grep -c '"ok":false' <<<"$out")" = 2 ] || { echo "dead preview: $out"; exit 1; }
+# A failed pb command keeps its support reference even when later output pushes it out of the kept tail.
+cat >"$d/bin/pb-ref" <<'REF'
+#!/usr/bin/env bash
+echo 'failed. Support reference: support_aaaaaaaa-2222-4333-8444-555555555555.' >&2; printf 'trailing line %s\n' $(seq 80) >&2; exit 1
+REF
+chmod +x "$d/bin/pb-ref"
+out=$(PB=pb-ref PROBE_STEPS=exec_a_to_b "$here/probe.sh") && { echo "failing pb passed: $out"; exit 1; }
+grep -q '"references":\["support_aaaaaaaa-2222-4333-8444-555555555555"\]' <<<"$out" && grep -q '"utc":"' <<<"$out" || { echo "pb reference: $out"; exit 1; }
 echo "probe self-check ok"

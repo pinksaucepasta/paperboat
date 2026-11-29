@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Production canary (R-06): one pass of the core paths between two dedicated canary machines A and B.
 # Every step runs (one failure does not hide the others); one JSON line per step; exit 1 if any failed.
+# A preview visit is judged by its FIRST request to each address: retries never turn a failure into a pass, they only
+# add "ok after N s" to it and set "recovered" (what the public status page reads). A failed step carries the
+# evidence of its failed requests (probe_http.py).
 #   RUN_A / RUN_B        command prefix that runs its trailing arguments on A / B as the machine's pb user,
 #                        e.g. 'sudo -n docker exec -i -u pbt -e HOME=/home/pbt pb-canary-a' (required)
 #   CANARY_A / CANARY_B  machine names (required)
@@ -23,6 +26,7 @@ set -uo pipefail
 a=${CANARY_A:?} b=${CANARY_B:?} tunnel=${CANARY_TUNNEL_URL:-} port=${CANARY_PORT:-18099}
 pb=${PB:-.local/bin/pb} limit=${PROBE_STEP_TIMEOUT:-45}
 : "${RUN_A:?}" "${RUN_B:?}"
+here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 marker="canary-$(date +%s)-$$"
 failed=0
@@ -34,26 +38,37 @@ step() { # name function: the function's stdout/stderr land in $tmp/out, $tmp/er
   local name=$1 start=$SECONDS; shift
   [ -z "${PROBE_STEPS:-}" ] || [[ " $PROBE_STEPS " == *" $name "* ]] || return 0
   local rc=0
+  rm -f "$tmp/evidence" "$tmp/recovered"
   "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
   if [ $rc = 0 ]; then
     printf '{"step":"%s","ok":true,"seconds":%d}\n' "$name" $((SECONDS - start))
   else
     failed=1
-    local why; why=$(tail -c 300 "$tmp/err"); [ -n "$why" ] || why="exit $rc with no output (a killed command, or a silent failure)"
-    printf '{"step":"%s","ok":false,"seconds":%d,"error":%s}\n' "$name" $((SECONDS - start)) \
-      "$(printf '%s' "$why" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read().strip()))')"
+    [ -s "$tmp/err" ] || echo "exit $rc with no output (a killed command, or a silent failure)" >"$tmp/err"
+    local recovered=0; [ ! -e "$tmp/recovered" ] || recovered=1
+    python3 "$here/probe_http.py" failed "$name" $((SECONDS - start)) "$tmp/err" "$tmp/evidence" "$recovered" ||
+      printf '{"step":"%s","ok":false,"seconds":%d,"error":"the failure could not be recorded"}\n' "$name" $((SECONDS - start))
   fi
 }
 want() { grep -qxF "$marker" "$tmp/got" || { echo "expected the run marker, got: $(head -c 120 "$tmp/got")" >&2; return 1; }; }
-fetch_via() { # ip url: this one edge address must serve the run marker
-  local host=${2#*://} port=443; host=${host%%/*}; [[ $host != *:* ]] || port=${host##*:}; host=${host%%:*}
-  curl -fsS --max-time 10 --resolve "$host:$port:$1" "$2/" >"$tmp/got" 2>"$tmp/curl" && want 2>>"$tmp/curl" ||
-    { echo "edge $1: $(tail -c 120 "$tmp/curl" | tr '\n' ' ')" >&2; return 1; }
+# describe EVIDENCE_FILE: one line for the error text, from the request's evidence.
+describe() {
+  python3 -c 'import json,sys
+e=json.loads(open(sys.argv[1]).read())
+detail=e["curl_error"] or " ".join(e["body"].split())
+print("edge %s: %s%s%s" % (e["edge"], e["result"], " ref=" + e["reference"] if e["reference"] else "", " " + detail[:120] if detail else ""))' "$1" 2>/dev/null ||
+    echo "the request left no evidence"
 }
+fetch_via() { # ip url [evidence file]: this one edge address must serve the run marker; a failure appends its evidence
+  local one="$tmp/one.$BASHPID"
+  python3 "$here/probe_http.py" fetch "$1" "$2" "$marker" >"$one" && return 0
+  cat "$one" >>"${3:-$tmp/evidence}"
+  echo "edge $1: $(describe "$one" | sed "s/^edge [^ ]* //")" >&2; return 1
+}
+addresses() { local host=${1#*://}; host=${host%%/*}; host=${host%%:*}; getent ahostsv4 "$host" | awk '{print $1}' | sort -u; }
 fetch_all() { # url: every edge address in DNS must serve the run marker (DNS alone would test one at random)
-  local host=${1#*://} ip bad=; host=${host%%/*}; host=${host%%:*}
-  local ips; ips=$(getent ahostsv4 "$host" | awk '{print $1}' | sort -u)
-  [ -n "$ips" ] || { echo "no address for $host" >&2; return 1; }
+  local ip bad= ips; ips=$(addresses "$1")
+  [ -n "$ips" ] || { echo "no address for ${1#*://}" >&2; return 1; }
   for ip in $ips; do bad="$bad $(fetch_via "$ip" "$1" 2>&1)"; done
   [ -z "${bad// /}" ] || { echo "$bad" >&2; return 1; }
 }
@@ -86,7 +101,72 @@ api_auth() { # X peer: an authenticated read of the account's machines from mach
   on "$1" "$pb machine list --json" >"$tmp/got" 2>"$tmp/execerr" || { tail -c 200 "$tmp/execerr" >&2; return 1; }
   grep -qF "$2" "$tmp/got" || { echo "machine list does not show $2" >&2; return 1; }
 }
-declare -A edge_err # edge address -> why it did not serve this run's preview ("" once it did); unset when no preview was made
+declare -A edge_err edge_ok_late # edge address -> what failed on its first visit ("" when it passed), and whether a retry passed; unset when no preview was made
+now_us() { echo "${EPOCHREALTIME/[.,]/}"; }
+since() { local ms=$((($(now_us) - $1) / 1000)); printf '%d.%d s' $((ms / 1000)) $((ms % 1000 / 100)); }
+# visit URL: every address in DNS and every managed edge gets exactly one first request, all at once; the failed ones
+# are retried every 2 s for up to 20 s. The first request alone decides pass or fail. Returns non-zero when any DNS
+# address (or DNS itself) failed first; $tmp/recovered says all of them served in the end.
+visit() {
+  local url=$1 start ip round=1 dns= all pids deadline=$((SECONDS + 20))
+  local -A first=() done_after=() last=()
+  start=$(now_us)
+  local no_dns=
+  dns=$(addresses "$url"); [ -n "$dns" ] || no_dns=1
+  while :; do
+    all=$(printf '%s\n' $dns ${CANARY_EDGES:-} | sort -u)
+    pids=()
+    local tried=()
+    for ip in $all; do
+      [ -z "${done_after[$ip]:-}" ] || continue
+      rm -f "$tmp/try.$ip"
+      fetch_via "$ip" "$url" "$tmp/try.$ip" 2>/dev/null & pids+=($!); tried+=("$ip")
+    done
+    local i
+    for i in "${!tried[@]}"; do
+      ip=${tried[$i]}
+      if wait "${pids[$i]}"; then
+        done_after[$ip]=$(since "$start")
+        [ -n "${first[$ip]+set}" ] || first[$ip]=
+      else
+        cat "$tmp/try.$ip" >>"$tmp/ev.$ip" 2>/dev/null
+        last[$ip]=$(describe "$tmp/try.$ip")
+        [ -n "${first[$ip]+set}" ] || first[$ip]=${last[$ip]#"edge $ip: "}
+      fi
+    done
+    local pending=
+    [ -n "$dns" ] || pending=1
+    for ip in $all; do [ -n "${done_after[$ip]:-}" ] || pending=1; done
+    { [ -z "$pending" ] || [ $SECONDS -ge $deadline ]; } && break
+    sleep 2
+    [ -n "$dns" ] || dns=$(addresses "$url")
+  done
+  # verdict IP: "" when the first request passed, else what it answered and what the retries saw
+  verdict() {
+    [ -n "${first[$1]}" ] || return 0
+    if [ -n "${done_after[$1]:-}" ]; then
+      echo "edge $1: first_attempt=${first[$1]}, ok after ${done_after[$1]}"
+    else
+      echo "edge $1: first_attempt=${first[$1]}, still failing after $(since "$start") (last: ${last[$1]#"edge $1: "})"
+    fi
+  }
+  for ip in ${CANARY_EDGES:-}; do
+    edge_err[$ip]=$(verdict "$ip")
+    [ -z "${done_after[$ip]:-}" ] || edge_ok_late[$ip]=1
+  done
+  local bad= served=1
+  [ -n "$dns" ] || { served=; echo "no address for ${url#*://}" >&2; }
+  if [ -n "$no_dns" ] && [ -n "$dns" ]; then bad="first_attempt=no DNS address, resolved on a retry;"; fi
+  for ip in $dns; do
+    local line; line=$(verdict "$ip")
+    [ -n "${done_after[$ip]:-}" ] || served=
+    [ -z "$line" ] || { bad="$bad $line;"; cat "$tmp/ev.$ip" >>"$tmp/evidence" 2>/dev/null; }
+  done
+  [ -n "$bad" ] || [ -z "$served" ] || return 0
+  [ -z "$served" ] || : >"$tmp/recovered"
+  [ -z "$bad" ] || echo "$bad" >&2
+  return 1
+}
 preview() { # a new preview of its own origin, fetched from here without credentials (and through each edge address), then stopped
   local side=${PREVIEW_ON:-A} p # its own short-lived origin in a private directory: concurrent probes never share a marker file
   # The kernel picks the port (a guessed one can be taken, leaving no origin); the preview is made only once it listens.
@@ -94,26 +174,22 @@ preview() { # a new preview of its own origin, fetched from here without credent
 (setsid sh -c \"timeout 90 python3 -u -m http.server 0 --bind 127.0.0.1 --directory \$d/www >\$d/log 2>&1; rm -rf \$d\" >/dev/null 2>&1 &)
 for _ in \$(seq 50); do p=\$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/\\1/p' \$d/log 2>/dev/null); [ -n \"\$p\" ] && break; sleep 0.1; done
 [ -n \"\$p\" ] && echo \$p || { echo \"preview origin did not start: \$(tail -c 200 \$d/log)\" >&2; exit 1; }") || return 1
-  on "$side" "$pb preview $p --background --ttl 2m --json" >"$tmp/preview.json" || return 1
+  on "$side" "$pb preview $p --background --ttl 2m --json" >"$tmp/preview.json" || { head -c 600 "$tmp/preview.json" >&2; return 1; }
   local id url
   id=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d["id"])' "$tmp/preview.json") &&
     url=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d.get("url") or d["endpoint"])' "$tmp/preview.json") ||
     { echo "unexpected preview answer: $(head -c 200 "$tmp/preview.json")" >&2; return 1; }
-  local rc ip pending deadline=$((SECONDS + 20)) # a new route reaches the edges within seconds (check-edges.sh allows 30 s)
-  for ip in ${CANARY_EDGES:-}; do edge_err[$ip]="not tried"; done
-  while :; do
-    fetch_all "$url" 2>"$tmp/fetch"; rc=$?; pending=
-    for ip in ${CANARY_EDGES:-}; do
-      [ -z "${edge_err[$ip]}" ] || edge_err[$ip]=$(fetch_via "$ip" "$url" 2>&1 || true)
-      [ -z "${edge_err[$ip]}" ] || pending=1
-    done
-    { [ $rc = 0 ] && [ -z "$pending" ]; } || [ $SECONDS -ge $deadline ] && break
-    sleep 2
-  done
+  local rc=0
+  visit "$url" || rc=$?
   on "$side" "$pb preview stop $id --json" >/dev/null 2>&1
-  [ $rc = 0 ] || { cat "$tmp/fetch" >&2; return 1; }
+  return $rc
 }
-edge_result() { [ -z "${edge_err[$1]}" ] || { echo "${edge_err[$1]}" >&2; return 1; }; }
+edge_result() {
+  [ -n "${edge_err[$1]}" ] || return 0
+  cat "$tmp/ev.$1" >>"$tmp/evidence" 2>/dev/null
+  [ -z "${edge_ok_late[$1]:-}" ] || : >"$tmp/recovered"
+  echo "${edge_err[$1]}" >&2; return 1
+}
 tunnel() { [ -n "$tunnel" ] || { echo 'CANARY_TUNNEL_URL is not set' >&2; return 1; }; fetch_all "$tunnel"; }
 edges() { # fetch_all only sees the addresses in DNS; a dead edge leaves DNS within its TTL and would pass
   local ip bad=

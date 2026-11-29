@@ -6,7 +6,12 @@ State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
   account-history.jsonl  independently bounded account runs; they never replace access deploy evidence
   status.json    the last run, consecutive failures per step, red/green, and the steps already alerted
   alerts.log     every alert and recovery line, also sent to the coordinator thread (CANARY_ALERT_THREAD)
-A step that fails in two runs in a row alerts once; its first pass afterwards sends one recovery line.
+  failures.jsonl every failed step with its evidence (status, headers, body, support reference, edge, UTC time; no
+                 credentials), newest last, at most FAILURES_MAX; kept after history.jsonl has moved on
+A preview step (preview, edge_<address>) alerts on its first failure: it judges the first visit of a fresh preview, so
+a repeat is not needed to believe it. Every other access step alerts when it fails in two runs in a row (they drive a
+second host over ssh, or fetch the standing tunnel, which one dropped connection or an edge switch can fail once).
+Either alerts once; the step's first pass afterwards sends one recovery line.
 The probe's environment (RUN_A, CANARY_A, ...) comes from the unit's EnvironmentFile.
 """
 import fcntl, json, os, subprocess, sys, time
@@ -17,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("CANARY_STATE", Path.home() / ".local/state/paperboat-canary"))
 HISTORY_MAX = 1440
+FAILURES_MAX = 2000
 ALERT_AFTER = 2
 # The account probe (sign-in, pair, device login, cleanup, sign-out) is `canary.py --account`, run by its own timer every hour
 # (deploy/paperboat-canary-account.timer): WorkOS rate-limits sign-ins and mails new-device alerts, and a 2-minute run must not delay the
@@ -46,6 +52,19 @@ def parse(stdout, rc):
     return steps
 
 
+def alert_after(name):
+    return 1 if name in ACCOUNT_STEPS or name == "preview" or name.startswith("edge_") else ALERT_AFTER
+
+
+def trace(step):
+    """What finds a failed request in the logs, short enough for an alert line."""
+    first = next(iter(step.get("evidence") or []), None)
+    if first:
+        return f" [result={first['result']} edge={first['edge']} at={first['utc']} ref={first.get('reference') or 'none'}]"
+    refs = step.get("references")
+    return f" [at={step.get('utc', '?')} ref={' '.join(refs[:3])}]" if refs else ""
+
+
 def advance(status, run):
     """New status from the previous one and this run, plus the alert lines to send."""
     counts = dict(status.get("consecutive_failures", {}))
@@ -65,10 +84,11 @@ def advance(status, run):
                 lines.append(f"canary RECOVERED: {name} passes again ({run['started']})")
         else:
             counts[name] = counts.get(name, 0) + 1
-            if counts[name] >= (1 if name in ACCOUNT_STEPS else ALERT_AFTER) and name not in alerted:
+            if counts[name] >= alert_after(name) and name not in alerted:
                 alerted.add(name)
-                lines.append(f"canary RED: {name} failed {counts[name]} runs in a row "
-                             f"(last {run['started']}): {s.get('error', '')[:200]}")
+                times = "1 run" if counts[name] == 1 else f"{counts[name]} runs in a row"
+                lines.append(f"canary RED: {name} failed {times} "
+                             f"(last {run['started']}): {s.get('error', '')[:200]}{trace(s)}")
     # A step this unit no longer runs (a retired edge) would otherwise keep its counter and hold red forever. Only this
     # unit's own steps are dropped; the other unit's failures stay until that unit passes.
     ran = {step["step"] for step in steps}
@@ -114,6 +134,11 @@ def record(run, alert):
         lines = history.read_text().splitlines() if history.exists() else []
         lines = (lines + [json.dumps(run)])[-HISTORY_MAX:]
         write(history, "\n".join(lines) + "\n")
+        failed = [json.dumps({"run": run["started"], **s}) for s in run["steps"] if not s["ok"]]
+        if failed:
+            failures = STATE / "failures.jsonl"
+            kept = failures.read_text().splitlines() if failures.exists() else []
+            write(failures, "\n".join((kept + failed)[-FAILURES_MAX:]) + "\n")
         status_path = STATE / "status.json"
         try:
             status = json.loads(status_path.read_text())
@@ -132,6 +157,7 @@ def record(run, alert):
 
 def write(path, text):  # atomic, so the status page and the deploy gate never read half a file
     tmp = path.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
     tmp.write_text(text)
     tmp.replace(path)
 
