@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -39,7 +38,7 @@ func TestRuntimeStateRootUsesForegroundStateForRootWithoutOwnRegistration(t *tes
 }
 
 func TestRuntimeStateRootKeepsUserStateForNonRootAndOwnRegistration(t *testing.T) {
-	shared := stubForegroundLayout(t, 1000)
+	shared := stubForegroundLayout(t, os.Geteuid()+1) // a non-root uid that does not own the foreground state
 	root, foreground, err := runtimeStateRoot()
 	if err != nil || root == shared || foreground {
 		t.Fatalf("non-root runtimeStateRoot() = %q, %t, %v; want its own state root", root, foreground, err)
@@ -91,5 +90,19 @@ func TestUninstallInboxPathsIncludesForegroundInbox(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("uninstallInboxPaths() = %v; want it to preserve the foreground daemon's Inbox %q", paths, want)
+	}
+}
+
+func TestRuntimeStateRootUsesForegroundStateForItsOwner(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("needs a non-root owner of the foreground state")
+	}
+	shared := stubForegroundLayout(t, os.Geteuid())
+	root, foreground, err := runtimeStateRoot()
+	if err != nil || root != shared || !foreground {
+		t.Fatalf("owner runtimeStateRoot() = %q, %t, %v; want the foreground state %q", root, foreground, err, shared)
+	}
+	if got := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"); got != shared {
+		t.Fatalf("PAPERBOAT_RUNTIME_STATE_ROOT = %q; the owner's detached daemon must inherit %q", got, shared)
 	}
 }

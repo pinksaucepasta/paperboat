@@ -29,7 +29,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git tini \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --gid 10001 paperboat \
-  && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash paperboat
+  && useradd --uid 10001 --gid 10001 --home-dir /workspace --no-create-home --shell /bin/bash paperboat
 
 COPY --from=build /out/pb /usr/local/bin/pb
 

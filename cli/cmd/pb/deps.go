@@ -119,8 +119,8 @@ var (
 	runtimeEUID           = os.Geteuid
 )
 
-// runtimeStateRoot is PAPERBOAT_RUNTIME_STATE_ROOT, else the user's state root. Root in a container whose machine
-// was enrolled by pb daemon --foreground has no registration of its own: it uses the foreground daemon's state
+// runtimeStateRoot is PAPERBOAT_RUNTIME_STATE_ROOT, else the user's state root. Root, or the runtime user, in a
+// container whose machine was enrolled by pb daemon --foreground has no registration of its own: it uses the foreground daemon's state
 // (foreground true), whose files must stay owned by the runtime user.
 func runtimeStateRoot() (root string, foreground bool, err error) {
 	if root := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"); root != "" {
@@ -131,9 +131,20 @@ func runtimeStateRoot() (root string, foreground bool, err error) {
 		return "", false, err
 	}
 	shared := foregroundRuntimeRoot()
-	if runtimeEUID() != 0 || shared == "" || regularFileExists(filepath.Join(root, "machine-registration.json")) ||
+	if shared == "" || regularFileExists(filepath.Join(root, "machine-registration.json")) ||
 		!regularFileExists(filepath.Join(shared, "machine-registration.json")) {
 		return root, false, nil
+	}
+	// Root, or the runtime user that owns the foreground state (docker exec -u paperboat): never another uid.
+	if euid := runtimeEUID(); euid != 0 {
+		if !ownedByUID(shared, euid) {
+			return root, false, nil
+		}
+		// The runtime user's own daemon (started detached by pb login, no systemd) inherits this through the
+		// service environment (localdaemon currentUserServiceConfig), so it reads the same registration.
+		if err := os.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", shared); err != nil {
+			return "", false, err
+		}
 	}
 	return shared, true, nil
 }

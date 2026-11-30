@@ -33,10 +33,14 @@ symlinks and a malformed capability token.
 
 ## Running pb commands in the container
 
-The container enrolls its machine; `pb send` and `pb inbox` work as root through that enrollment
-(`docker exec <container> pb send ...`). Anything that signs a user in runs as the service user:
-`docker exec -u paperboat <container> pb login`. In a container started with `--user N` the service
-runs as that user and every `pb` command runs as it too: `docker exec -u N <container> pb ...`.
+A container is reached from your other machines with `pb exec`, `pb ssh` and `pb send <name>`.
+To use `pb` inside it, run it as the service user `paperboat`, which enrollment already signed in:
+`docker exec -u paperboat -e HOME=/workspace <container> pb send ...` (the supplied image gives
+`paperboat` the home `/workspace`, so `-e HOME` is only needed for other images). If it needs its own
+daemon, `pb` starts it as a detached process (there is no systemd), which outlives the `docker exec`.
+Root can read the Inbox (`pb inbox path`) but cannot sign in or send. In a container started with
+`--user N` the service runs as that user and every `pb` command runs as it too:
+`docker exec -u N <container> pb ...`.
 Root's `pb` says so and names the user instead of failing later.
 
 ## Building the image

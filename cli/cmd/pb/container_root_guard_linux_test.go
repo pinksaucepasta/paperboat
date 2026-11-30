@@ -48,21 +48,29 @@ func publicMessage(err error) string {
 	return ""
 }
 
-func TestContainerRootGuardForegroundRefusesOnlyLogin(t *testing.T) {
+func TestContainerRootGuardForegroundRefusesLoginAndSend(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("the fake service state must be owned by a non-root uid")
 	}
 	stubForegroundLayout(t, 0)
 	fakeProc(t, 0, "/nonexistent")
-	if msg := publicMessage(containerRootGuard(guardCommand("login"))); !strings.Contains(msg, "docker exec -u") || !strings.Contains(msg, "pb send and pb inbox work without signing in") {
-		t.Fatalf("root pb login in a foreground container: message %q", msg)
+	for _, name := range []string{"login", "send"} {
+		msg := publicMessage(containerRootGuard(guardCommand(name)))
+		if !strings.Contains(msg, "Root cannot sign in or send") || !strings.Contains(msg, "-e HOME=/workspace <container> pb send") || strings.Contains(msg, "without signing in") {
+			t.Fatalf("root pb %s in a foreground container: message %q", name, msg)
+		}
 	}
-	for _, name := range []string{"send", "inbox", "status"} {
+	for _, name := range []string{"inbox", "status"} {
 		if err := containerRootGuard(guardCommand(name)); err != nil {
 			t.Fatalf("root pb %s in a foreground container refused: %v", name, err)
 		}
 	}
-	// pb send as root goes through the foreground daemon's registration.
+	runtimeEUID = func() int { return os.Geteuid() }
+	if err := containerRootGuard(guardCommand("send")); err != nil {
+		t.Fatalf("the runtime user's pb send refused: %v", err)
+	}
+	runtimeEUID = func() int { return 0 }
+	// root's pb inbox reads the foreground daemon's registration.
 	if root, foreground, err := runtimeStateRoot(); err != nil || !foreground {
 		t.Fatalf("runtimeStateRoot() = %q, %t, %v; want the foreground state", root, foreground, err)
 	}

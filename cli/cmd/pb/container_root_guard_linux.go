@@ -21,9 +21,9 @@ var procRoot = "/proc"
 // containerRootGuard refuses commands root cannot run in a container whose Paperboat service runs as another
 // user: there is no local daemon for root, so a sign-in or send would half-complete and an Inbox read finds no
 // registration. The message names the service user so the caller re-runs pb as it (docker exec -u).
-//   - Foreground container (service account owns the enrolled runtime): pb login only. The container enrolled the
-//     machine and root's pb send and pb inbox use that registration; login would try to install a per-user service
-//     the container has no init for.
+//   - Foreground container (service account owns the enrolled runtime): pb login and pb send. A send is made by a
+//     signed-in user with their own daemon; in the container that user is the runtime user, whose daemon runs
+//     detached (no systemd). Root's pb inbox reads the container's registration and keeps working.
 //   - --user container (pb daemon --foreground runs as a non-root uid, its state in that user's home): also pb inbox.
 func containerRootGuard(command *cobra.Command) error {
 	if runtimeEUID() != 0 || os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT") != "" {
@@ -42,8 +42,8 @@ func containerRootGuard(command *cobra.Command) error {
 		return nil
 	}
 	if uid, ok := foregroundRuntimeOwner(); ok {
-		if name != "login" {
-			return nil // root sends and reads the Inbox through the foreground daemon's registration (runtimeStateRoot)
+		if name == "inbox" {
+			return nil // root reads the Inbox through the foreground daemon's registration (runtimeStateRoot)
 		}
 		return foregroundLoginError(uid)
 	}
@@ -139,7 +139,7 @@ func serviceUserError(uid uint32) error {
 
 func foregroundLoginError(uid uint32) error {
 	_, target := serviceUserName(uid)
-	message := fmt.Sprintf("This container's machine is already enrolled by its Paperboat service; pb send and pb inbox work without signing in. To sign in as a user, run pb as the service user, for example `docker exec -u %s <container> pb login`.", target)
+	message := fmt.Sprintf("Root cannot sign in or send in this container. It is reached from your other machines with pb exec, pb ssh and pb send. To use pb inside it, run it as the service user %s: `docker exec -u %s -e HOME=/workspace <container> pb send ...`.", target, target)
 	return usageError{err: fmt.Errorf("container root guard: foreground login, service uid %d", uid), publicMessage: message}
 }
 
@@ -149,4 +149,14 @@ func serviceUserName(uid uint32) (who, target string) {
 		return account.Username + " (uid " + id + ")", account.Username
 	}
 	return "uid " + id, id
+}
+
+// ownedByUID reports whether path (not followed) is owned by uid.
+func ownedByUID(path string, uid int) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && uid >= 0 && stat.Uid == uint32(uid)
 }
