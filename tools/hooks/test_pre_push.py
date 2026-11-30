@@ -19,6 +19,7 @@ SSH = """#!/usr/bin/env bash
 while [ "$1" = -o ]; do shift 2; done
 host=$1; shift
 echo "$host" >> "$FAKE_REMOTE/hosts"
+echo "$host $*" >> "$FAKE_REMOTE/commands"
 [ "$host" != unreachable ] || { echo "ssh: connect to host unreachable: timed out" >&2; exit 255; }
 cd "$FAKE_REMOTE/home" && HOME=$FAKE_REMOTE/home exec bash -c "$*"
 """
@@ -48,6 +49,7 @@ class PrePushTest(unittest.TestCase):
         self.repo = Path(self.directory.name) / "repo"
         self.repo.mkdir()
         (REMOTE / "hosts").write_text("")
+        (REMOTE / "commands").write_text("")
         git(self.repo, "init", "-q", "-b", "main")
         git(self.repo, "config", "user.email", "t@example.test")
         git(self.repo, "config", "user.name", "t")
@@ -175,7 +177,10 @@ pbvm3 up FREE""")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("linuxpool-3 is held by another lane", result.stderr)
         self.assertIn("passed on linuxpool-9", result.stderr)
-        self.assertEqual(self.contacted(), ["linuxpool-9"])  # linuxpool-3 was refused before any ssh
+        self.assertEqual(self.contacted(), ["linuxpool-3", "linuxpool-9"])  # no held, ending, down or non-Linux host
+        # The refused host only got remote-test.sh's read-only OS probe, which runs before the board guard.
+        held = [line for line in (REMOTE / "commands").read_text().splitlines() if line.startswith("linuxpool-3 ")]
+        self.assertEqual(held, ["linuxpool-3 uname -s"])
 
     def test_a_board_without_a_free_linux_host_refuses_the_push(self):
         board = self.board("apple up FREE\nhermes up held 5m another lane")
