@@ -129,7 +129,7 @@ func uninstallCommand() *cobra.Command {
 					if homeErr != nil {
 						return homeErr
 					}
-					return managedssh.UninstallManagedIdentityPublicKey(home, uint32(os.Geteuid()))
+					return errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(os.Geteuid())), managedssh.UninstallManagedCertificates(home, uint32(os.Geteuid())))
 				}},
 				{name: "remove system Paperboat runtime", run: func() error {
 					removed, err := purgePlatformRuntime(command)

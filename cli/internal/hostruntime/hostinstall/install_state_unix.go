@@ -500,8 +500,6 @@ func removeInstalledFiles(ctx context.Context, paths installPaths) error {
 		paths.worker, paths.workerNext, paths.workerRollback,
 		paths.metadata,
 		paths.hostdToken, paths.hostdSocket, carrierSocket, paths.updaterSocket,
-		filepath.Join(paths.runtimeState, "hostd", "fence.json"),
-		filepath.Join(paths.runtimeState, "hostd"),
 		paths.environmentCredential, paths.environmentCredentialMetadata,
 		filepath.Join(paths.runtimeState, "power-baseline.json"),
 		filepath.Join(paths.runtimeState, "availability-policy.json"),
@@ -520,7 +518,10 @@ func removeInstalledFiles(ctx context.Context, paths installPaths) error {
 			result = errors.Join(result, err)
 		}
 	}
-	for _, directory := range []string{paths.environmentCredentialDirectory, paths.updateState, filepath.Dir(paths.updaterSocket), filepath.Join(paths.root, "releases")} {
+	// hostd's state directory holds more than fence.json: a stopping hostd writes its goodbye marker there and
+	// `pb service stop` parks the machine with owner-stopped, so a plain remove of the directory failed with
+	// ENOTEMPTY and failed the whole uninstall. It is Paperboat's alone: remove it with everything in it.
+	for _, directory := range []string{filepath.Join(paths.runtimeState, "hostd"), paths.environmentCredentialDirectory, paths.updateState, filepath.Dir(paths.updaterSocket), filepath.Join(paths.root, "releases")} {
 		if directory == "" || directory == "." || directory == string(filepath.Separator) || !filepath.IsAbs(directory) {
 			continue
 		}
