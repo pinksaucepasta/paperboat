@@ -517,11 +517,24 @@ func generationFromETag(etag string) int64 {
 	return generation
 }
 
+// dispatchRecordTimeout bounds storing a dispatch outcome. It is independent of the request: after a dispatch
+// timeout or a client hang-up the request context is already done.
+const dispatchRecordTimeout = 2 * time.Second
+
+// DispatchRecordError is an uncertain dispatch whose outcome could also not be stored. Dispatch stays the
+// failure the caller is told about; both causes remain traversable.
+type DispatchRecordError struct{ Dispatch, Record error }
+
+func (e *DispatchRecordError) Error() string   { return errors.Join(e.Dispatch, e.Record).Error() }
+func (e *DispatchRecordError) Unwrap() []error { return []error{e.Dispatch, e.Record} }
+
 type dispatchUncertainRecorder interface {
 	MarkPreviewLeaseDispatchUncertainV1(context.Context, previewtunnelstore.MarkPreviewLeaseDispatchUncertainV1Input) error
 }
 
 func (s *Service) recordDispatchFailure(ctx context.Context, request previewtunnelapi.RequestContext, created CreateResult, dispatchErr error, uncertain bool) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchRecordTimeout)
+	defer cancel()
 	if uncertain {
 		if recorder, ok := s.repository.(dispatchUncertainRecorder); ok {
 			auditID, idErr := s.newID("event")
@@ -533,7 +546,7 @@ func (s *Service) recordDispatchFailure(ctx context.Context, request previewtunn
 				PreviewID: created.Preview.ID, ErrorCode: "preview_dispatch_uncertain", CorrelationID: request.CorrelationID,
 				RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(),
 			}); markErr != nil {
-				return errors.Join(dispatchErr, markErr)
+				return &DispatchRecordError{Dispatch: dispatchErr, Record: markErr}
 			}
 		}
 		// A repository that predates the optional uncertain-operation method

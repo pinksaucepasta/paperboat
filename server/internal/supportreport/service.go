@@ -766,6 +766,9 @@ func faultTags(fault Fault) map[string]string {
 	if fault.HTTPStatus >= 400 && fault.HTTPStatus <= 599 {
 		tags["http_status"] = strconv.Itoa(fault.HTTPStatus)
 	}
+	for key, value := range safeDispatchTags(fault.Dispatch) {
+		tags[key] = value
+	}
 	return tags
 }
 
@@ -855,6 +858,9 @@ func sanitize(e *sentry.Event) *sentry.Event {
 		if err != nil || status < 400 || status > 599 {
 			return nil
 		}
+	}
+	for key, value := range safeDispatchTags(e.Tags) {
+		out.Tags[key] = value
 	}
 	for i, ex := range e.Exception {
 		if i >= 1 {

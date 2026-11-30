@@ -11,12 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -39,6 +41,12 @@ const (
 	maximumTimeout = 30 * time.Second
 	maxResponse    = 32 << 10
 	maxRequest     = 32 << 10
+	// answerReserve ends a dispatch before its caller's own deadline, so there is time left to record the
+	// outcome and answer with the dispatch's own timeout code. The API request deadline equals the dispatch
+	// timeout and starts first; without this the request timeout answers instead.
+	answerReserve = time.Second
+	// slowDispatch is the duration from which a successful dispatch is logged.
+	slowDispatch = 2 * time.Second
 )
 
 var (
@@ -57,6 +65,16 @@ type DispatchError struct {
 	// TargetHost is the runtime host dialled (no path, query or credential),
 	// set only when the dial or TLS handshake failed.
 	TargetHost string
+	// tags is where the dispatch spent its time, for the failure report.
+	tags map[string]string
+}
+
+// DispatchTags returns bounded, content-free report tags: identifiers, an edge address and durations.
+func (e *DispatchError) DispatchTags() map[string]string {
+	if e == nil {
+		return nil
+	}
+	return e.tags
 }
 
 func (e *DispatchError) Error() string {
@@ -104,6 +122,8 @@ type Config struct {
 	Timeout  time.Duration
 	Now      func() time.Time
 	NewJTI   func() (string, error)
+	// Logger receives one line per failed or slow dispatch; nil uses slog.Default.
+	Logger *slog.Logger
 }
 
 type Dispatcher struct {
@@ -114,6 +134,10 @@ type Dispatcher struct {
 	timeout  time.Duration
 	now      func() time.Time
 	newJTI   func() (string, error)
+	logger   *slog.Logger
+	slow     time.Duration
+	edgesMu  sync.Mutex
+	edges    map[string]string // edge address to node ID, as last looked up
 }
 
 func New(config Config) (*Dispatcher, error) {
@@ -149,15 +173,23 @@ func New(config Config) (*Dispatcher, error) {
 	transportClient.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return errors.New("preview dispatch redirect rejected")
 	}
-	return &Dispatcher{resolver: config.Resolver, signer: config.Signer, issuer: strings.TrimSpace(config.Issuer), client: &transportClient, timeout: timeout, now: now, newJTI: newJTI}, nil
+	return &Dispatcher{resolver: config.Resolver, signer: config.Signer, issuer: strings.TrimSpace(config.Issuer), client: &transportClient, timeout: timeout, now: now, newJTI: newJTI, logger: config.Logger, slow: slowDispatch}, nil
 }
 
 // Dispatch validates the canonical projection, resolves the selected
 // machine's active helper route, mints a short-lived operation-bound token,
 // and makes one bounded HTTP request. It never changes lease state itself.
-func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchRequest) (previewv1.DispatchOutcome, error) {
+func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchRequest) (result previewv1.DispatchOutcome, failure error) {
 	if d == nil || ctx == nil {
 		return previewv1.DispatchOutcome{}, ErrInvalidConfiguration
+	}
+	timing := newDispatchTiming(ctx)
+	timing.remember = d.rememberEdge
+	defer func() { d.report(ctx, request, timing, result, failure) }()
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) > 2*answerReserve {
+		var cancelEarly context.CancelFunc
+		ctx, cancelEarly = context.WithDeadline(ctx, deadline.Add(-answerReserve))
+		defer cancelEarly()
 	}
 	now := d.now().UTC()
 	if err := request.Validate(now); err != nil {
@@ -168,6 +200,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchReq
 	}
 	var route MachineRoute
 	var err error
+	timing.resolveStarted()
 	if request.Lazy != nil {
 		resolver, ok := d.resolver.(interface {
 			ResolveLazyPreviewDispatchRoute(context.Context, previewv1.DispatchRequest) (MachineRoute, error)
@@ -179,6 +212,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchReq
 	} else {
 		route, err = d.resolver.ResolvePreviewDispatchRoute(ctx, request.AccountID, request.OwnerMachineID)
 	}
+	timing.resolveDone(err)
 	if err != nil {
 		if pureRouteUnavailable(err) {
 			return previewv1.DispatchOutcome{}, &DispatchError{Code: "machine_unavailable", Retryable: true, Cause: err}
@@ -226,7 +260,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchReq
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, d.timeout)
 	defer cancel()
-	httpRequest, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, strings.NewReader(string(payload)))
+	httpRequest, err := http.NewRequestWithContext(timing.trace(requestCtx), http.MethodPost, endpoint, strings.NewReader(string(payload)))
 	if err != nil {
 		return previewv1.DispatchOutcome{}, &DispatchError{Code: "request_encoding_failed", Retryable: false, Cause: err}
 	}
@@ -243,11 +277,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchReq
 	// name) cannot have reached the machine, so the outcome is certain and the
 	// preview fails cleanly instead of staying allocating.
 	var wroteRequest, tlsStarted atomic.Bool
-	httpRequest = httpRequest.WithContext(httptrace.WithClientTrace(requestCtx, &httptrace.ClientTrace{
+	// Derived from the request's context, which already carries the timing hooks.
+	httpRequest = httpRequest.WithContext(httptrace.WithClientTrace(httpRequest.Context(), &httptrace.ClientTrace{
 		TLSHandshakeStart: func() { tlsStarted.Store(true) },
 		WroteHeaderField:  func(string, []string) { wroteRequest.Store(true) },
 		WroteHeaders:      func() { wroteRequest.Store(true) },
 	}))
+	timing.sending()
 	response, err := d.client.Do(httpRequest)
 	if err != nil {
 		if !wroteRequest.Load() && requestCtx.Err() == nil && networkUnreached(err, tlsStarted.Load()) {

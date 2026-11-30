@@ -28,14 +28,38 @@ type EdgeDialer struct {
 
 const edgeDialerPoll = 250 * time.Millisecond
 
+// EdgeCandidate is one ingress address the dialer may use, with the edge node that owns it.
+type EdgeCandidate struct{ NodeID, Address string }
+
+// DialTrace observes the route lookups of a runtime-host dial. TCP and DNS steps are reported through
+// net/http/httptrace. A dial can outlive its request, so the callbacks must be safe at any later time.
+type DialTrace struct {
+	EdgeLookupStart func()
+	EdgeLookupDone  func([]EdgeCandidate, error)
+}
+
+type dialTraceKey struct{}
+
+// WithDialTrace observes dials made with the returned context.
+func WithDialTrace(ctx context.Context, trace DialTrace) context.Context {
+	return context.WithValue(ctx, dialTraceKey{}, trace)
+}
+
 func (d EdgeDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(d.Wait)
+	trace, _ := ctx.Value(dialTraceKey{}).(DialTrace)
 	for {
+		if trace.EdgeLookupStart != nil {
+			trace.EdgeLookupStart()
+		}
 		runtimeHost, edges, err := d.edges(ctx, host)
+		if trace.EdgeLookupDone != nil {
+			trace.EdgeLookupDone(edges, err)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -44,7 +68,7 @@ func (d EdgeDialer) DialContext(ctx context.Context, network, addr string) (net.
 		}
 		var failures error
 		for _, edge := range edges {
-			conn, err := d.Dial(ctx, network, net.JoinHostPort(edge, port))
+			conn, err := d.Dial(ctx, network, net.JoinHostPort(edge.Address, port))
 			if err == nil {
 				return conn, nil
 			}
@@ -66,8 +90,8 @@ func (d EdgeDialer) DialContext(ctx context.Context, network, addr string) (net.
 
 // edges reports whether host is a machine runtime host and the ingress addresses of the edges that
 // can serve it now, best first.
-func (d EdgeDialer) edges(ctx context.Context, host string) (bool, []string, error) {
-	rows, err := d.DB.Pool().Query(ctx, `SELECT host(n.public_ingress_ipv4),host(n.public_ingress_ipv6)
+func (d EdgeDialer) edges(ctx context.Context, host string) (bool, []EdgeCandidate, error) {
+	rows, err := d.DB.Pool().Query(ctx, `SELECT n.id,host(n.public_ingress_ipv4),host(n.public_ingress_ipv6)
 FROM control_routes r
 LEFT JOIN runtime_carrier_attachments a ON a.route_id=r.id
 LEFT JOIN control_tunnel_nodes n ON n.id=a.edge_node_id AND n.process_epoch=a.edge_process_epoch AND n.state<>'draining'
@@ -79,16 +103,16 @@ ORDER BY a.active DESC NULLS LAST,n.id`, host)
 	}
 	defer rows.Close()
 	runtimeHost := false
-	var out []string
+	var out []EdgeCandidate
 	for rows.Next() {
 		runtimeHost = true
-		var v4, v6 *string
-		if err := rows.Scan(&v4, &v6); err != nil {
+		var node, v4, v6 *string
+		if err := rows.Scan(&node, &v4, &v6); err != nil {
 			return false, nil, err
 		}
 		for _, address := range []*string{v4, v6} {
-			if address != nil && *address != "" {
-				out = append(out, *address)
+			if node != nil && address != nil && *address != "" {
+				out = append(out, EdgeCandidate{NodeID: *node, Address: *address})
 			}
 		}
 	}

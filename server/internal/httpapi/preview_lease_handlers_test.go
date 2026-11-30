@@ -571,6 +571,29 @@ func TestPreviewLeaseMixedOwnerDenialAndOperationalCauseStaysUnavailable(t *test
 	}
 }
 
+// A dispatch timeout keeps its own code even when storing the uncertain outcome failed too.
+func TestPreviewLeaseUnrecordedDispatchTimeoutKeepsItsCode(t *testing.T) {
+	dispatch := &previewdispatch.DispatchError{Code: "timeout", Uncertain: true, Retryable: true, Cause: context.DeadlineExceeded}
+	for name, err := range map[string]error{
+		"direct":     &previewv1.DispatchRecordError{Dispatch: dispatch, Record: context.DeadlineExceeded},
+		"wrapped":    fmt.Errorf("create: %w", &previewv1.DispatchRecordError{Dispatch: dispatch, Record: syscall.EIO}),
+		"dispatched": fmt.Errorf("create: %w", dispatch),
+	} {
+		recorder := httptest.NewRecorder()
+		writePreviewLeaseError(recorder, previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", "{}"), err)
+		var response ErrorResponse
+		if decodeErr := json.Unmarshal(recorder.Body.Bytes(), &response); decodeErr != nil {
+			t.Fatal(decodeErr)
+		}
+		if recorder.Code != http.StatusServiceUnavailable || response.Error.Code != "timeout" || response.Error.RepairAction != "inspect_operation" {
+			t.Fatalf("%s: %d %+v", name, recorder.Code, response.Error)
+		}
+	}
+	if directPreviewDispatchError(errors.Join(dispatch, syscall.EIO)) != nil {
+		t.Fatal("an arbitrary joined failure was classified as the dispatch failure")
+	}
+}
+
 func TestPreviewLeaseCreateProjectsDispatchFailureWithRecoveryGuidance(t *testing.T) {
 	t.Run("uncertain response read reuses operation key", func(t *testing.T) {
 		cause := fmt.Errorf("remote URL SECRET_REMOTE: %w", syscall.ECONNRESET)

@@ -557,6 +557,10 @@ func directPreviewDispatchError(err error) (dispatch *previewdispatch.DispatchEr
 		if value, ok := err.(*previewdispatch.DispatchError); ok && value != nil {
 			return value
 		}
+		if unrecorded, ok := err.(*previewv1.DispatchRecordError); ok && unrecorded != nil {
+			err = unrecorded.Dispatch
+			continue
+		}
 		if _, joined := err.(interface{ Unwrap() []error }); joined {
 			return nil
 		}

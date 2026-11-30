@@ -58,6 +58,16 @@ func TestEdgeDialerPrefersAReadyCarrierOnANonDrainingEdgePostgres(t *testing.T) 
 		}
 		return dialed[0], err
 	}
+	var candidates []EdgeCandidate
+	traced := WithDialTrace(f.ctx, DialTrace{EdgeLookupDone: func(edges []EdgeCandidate, _ error) { candidates = edges }})
+	if conn, err := dialer.DialContext(traced, "tcp", net.JoinHostPort(host, "443")); err != nil {
+		t.Fatalf("traced dial: %v", err)
+	} else {
+		_ = conn.Close()
+	}
+	if len(candidates) != 2 || candidates[0] != (EdgeCandidate{NodeID: primaryNode, Address: "192.0.2.1"}) {
+		t.Fatalf("traced candidates = %+v", candidates)
+	}
 	if got, err := dial(); err != nil || got != addresses[primaryNode] {
 		t.Fatalf("both edges ready: dialed %q, %v; want the active edge %s", got, err, addresses[primaryNode])
 	}

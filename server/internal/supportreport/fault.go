@@ -40,6 +40,8 @@ type Fault struct {
 	HTTPStatus       int      `json:"http_status,omitempty"`
 	Outcome          string   `json:"outcome"`
 	Severity         string   `json:"severity"`
+	// Dispatch says where a failed preview dispatch spent its time (see dispatchTagKeys).
+	Dispatch map[string]string `json:"dispatch,omitempty"`
 }
 
 // LogAttrs returns only the fixed, bounded diagnostic projection. Callers may
@@ -145,7 +147,12 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 		code = "internal_error"
 	}
 
-	p := serverProjection(err)
+	var dispatch map[string]string
+	p := reporting.Project(err, reporting.Options{Classify: []reporting.NodeClassifier{serverCause}, Visit: func(node error) {
+		if tagged, ok := node.(interface{ DispatchTags() map[string]string }); ok && dispatch == nil {
+			dispatch = safeDispatchTags(tagged.DispatchTags())
+		}
+	}})
 	cause, errno, errorType, chain := p.Cause, p.Errno, p.ErrorType, p.ErrorChain
 	responseStatus := 0
 	for current, depth := err, 0; current != nil && depth < reporting.MaxErrorChain; current, depth = errors.Unwrap(current), depth+1 {
@@ -193,8 +200,43 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 		Cause: cause, ErrorType: errorType, SourceFile: sourceFile, SourceFunction: sourceFunction, SourceLine: sourceLine, SupportReference: reference,
 		CorrelationID: correlation, ErrorChain: chain, Errno: errno,
 		HTTPStatus: boundedHTTPStatus(status),
-		Outcome:    outcome, Severity: severity,
+		Outcome:    outcome, Severity: severity, Dispatch: dispatch,
 	}
+}
+
+// ReferenceFromContext is the support reference of the request ctx belongs to, or "".
+func ReferenceFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if sc, ok := ctx.Value(signalContextKey{}).(signalContext); ok && sc.service != nil && ValidReference(sc.reference) {
+		return sc.reference
+	}
+	if identity, ok := ctx.Value(identityContextKey{}).(faultIdentity); ok {
+		return identity.reference
+	}
+	return ""
+}
+
+// dispatchTagKeys is the closed set of dispatch tags an event may carry.
+var dispatchTagKeys = []string{
+	"dispatch_machine_id", "dispatch_edge_node_id", "dispatch_edge_ip", "dispatch_attempts", "dispatch_edge_lookups",
+	"dispatch_conn_reused", "dispatch_conn_was_idle", "dispatch_conn_idle_ms", "dispatch_get_conn_ms", "dispatch_stage", "dispatch_error_class", "dispatch_budget_ms",
+	"dispatch_route_resolve_ms", "dispatch_edge_lookup_ms", "dispatch_dns_ms", "dispatch_connect_ms",
+	"dispatch_tls_ms", "dispatch_write_ms", "dispatch_first_byte_ms", "dispatch_total_ms",
+}
+
+func safeDispatchTags(tags map[string]string) map[string]string {
+	var out map[string]string
+	for _, key := range dispatchTagKeys {
+		if value := tags[key]; tokenPattern.MatchString(value) {
+			if out == nil {
+				out = make(map[string]string, len(dispatchTagKeys))
+			}
+			out[key] = value
+		}
+	}
+	return out
 }
 
 // Response annotations own one failure branch. They cannot suppress an

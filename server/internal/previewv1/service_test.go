@@ -37,9 +37,12 @@ type previewLeaseFake struct {
 	uncertainCalls int
 	readyInputs    []previewtunnelstore.MarkPreviewLeaseReadyV1Input
 	uncertainErr   error
-	reconcile      previewtunnelstore.ReconcilePreviewLeasesV1Result
-	createInput    []previewtunnelstore.CreatePreviewLeaseV1Input
-	createErrors   []error
+	// uncertainCtxErr and uncertainBudget are the marker's context as it was called.
+	uncertainCtxErr error
+	uncertainBudget time.Duration
+	reconcile       previewtunnelstore.ReconcilePreviewLeasesV1Result
+	createInput     []previewtunnelstore.CreatePreviewLeaseV1Input
+	createErrors    []error
 }
 
 func newPreviewLeaseFake() *previewLeaseFake {
@@ -205,8 +208,12 @@ func (f *previewLeaseFake) MarkPreviewLeaseReadyV1(_ context.Context, input prev
 	return lease, nil
 }
 
-func (f *previewLeaseFake) MarkPreviewLeaseDispatchUncertainV1(_ context.Context, input previewtunnelstore.MarkPreviewLeaseDispatchUncertainV1Input) error {
+func (f *previewLeaseFake) MarkPreviewLeaseDispatchUncertainV1(ctx context.Context, input previewtunnelstore.MarkPreviewLeaseDispatchUncertainV1Input) error {
 	f.uncertainCalls++
+	f.uncertainCtxErr = ctx.Err()
+	if deadline, ok := ctx.Deadline(); ok {
+		f.uncertainBudget = time.Until(deadline)
+	}
 	if f.uncertainErr != nil {
 		return f.uncertainErr
 	}
@@ -648,6 +655,33 @@ func TestCreateRetriesSameLeaseAfterUncertainDispatchAndRejectsHashMismatch(t *t
 	input.Target.Address = "127.0.0.1:4000"
 	if _, err := service.Create(context.Background(), browserRequest(), input); !errors.Is(err, previewtunnelstore.ErrIdempotencyConflict) {
 		t.Fatalf("mismatched replay = %v, want idempotency conflict", err)
+	}
+}
+
+type expiringDispatcher struct{ expire context.CancelFunc }
+
+func (d expiringDispatcher) Dispatch(context.Context, DispatchRequest) (DispatchOutcome, error) {
+	d.expire()
+	return DispatchOutcome{}, uncertainDispatchError{}
+}
+
+// The dispatch timeout is the request's own deadline: storing the uncertain outcome must not use that context.
+func TestCreateRecordsUncertainDispatchAfterRequestContextEnded(t *testing.T) {
+	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
+	fake := newPreviewLeaseFake()
+	fake.owners["acct_1:machine_1"] = true
+	service := testPreviewLeaseService(t, fake, now)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	service.ConfigureDispatcher(expiringDispatcher{expire: cancel})
+	if _, err := service.Create(ctx, browserRequest(), createInput("machine_1")); err == nil {
+		t.Fatal("uncertain dispatch returned nil")
+	}
+	if fake.uncertainCalls != 1 || fake.uncertainCtxErr != nil {
+		t.Fatalf("marker calls=%d context error=%v, want one call with a live context", fake.uncertainCalls, fake.uncertainCtxErr)
+	}
+	if fake.uncertainBudget <= 0 || fake.uncertainBudget > dispatchRecordTimeout {
+		t.Fatalf("marker budget = %v, want at most %v", fake.uncertainBudget, dispatchRecordTimeout)
 	}
 }
 

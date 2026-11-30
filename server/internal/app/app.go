@@ -266,6 +266,7 @@ func New(opts Options) (*App, error) {
 		Issuer:   normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
 		Client:   helperHTTPClient(store, opts.Config.HTTP.RequestTimeout),
 		Timeout:  opts.Config.HTTP.RequestTimeout,
+		Logger:   opts.Logger,
 	})
 	if err != nil {
 		_ = store.Close()
