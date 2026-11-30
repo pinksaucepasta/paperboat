@@ -46,7 +46,7 @@ func runHostd(ctx context.Context, args []string, output io.Writer) error {
 	if len(args) != 0 {
 		return errors.New("hostd does not accept arguments")
 	}
-	return runHostdWith(ctx, output,
+	err := runHostdWith(ctx, output,
 		func(ctx context.Context, version string, environ func(string) string) (hostdHost, error) {
 			return hostruntime.NewProductionOwner(ctx, version, environ)
 		},
@@ -54,6 +54,21 @@ func runHostd(ctx context.Context, args []string, output io.Writer) error {
 			return (nativeWorkerStarter{}).Start(ctx, request)
 		},
 	)
+	if (errors.Is(err, errHostdOwnerStopped) || errors.Is(err, errHostdOwnerStarted)) && ctx.Err() == nil {
+		// Everything of this mode is shut down (worker stopped, goodbye sent, sockets closed): start the other mode
+		// in place, same PID, instead of waiting out the service manager's restart delay (~9 s with systemd). The
+		// nonzero exit stays the fallback when exec fails.
+		return errors.Join(err, reexecHostd())
+	}
+	return err
+}
+
+func reexecHostd() error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(executable, os.Args, os.Environ())
 }
 
 // errHostdStoppedServing ends a hostd that a signal stopped while it was the serving generation. The exit is not
@@ -144,7 +159,12 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 				}
 			}
 		}
-		resultErr = withCleanup("hostd failed or its cleanup did not finish", resultErr, workerErr, serverErr, notifier.Stopping(), host.ShutdownHostd(shutdownCtx))
+		var stopping error
+		if !errors.Is(resultErr, errHostdOwnerStopped) {
+			// An owner stop re-execs in place (runHostd): systemd must not see the unit deactivating.
+			stopping = notifier.Stopping()
+		}
+		resultErr = withCleanup("hostd failed or its cleanup did not finish", resultErr, workerErr, serverErr, stopping, host.ShutdownHostd(shutdownCtx))
 	}()
 
 	maintenancePending, verifyCommit, err := nativeMaintenanceConfig(os.Getenv)
@@ -244,7 +264,8 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 			return errors.Join(notifier.Draining(), owned.drain(drainCtx))
 		case <-ownerChanged:
 			// `pb service stop`: the nonzero exit restarts hostd parked (parkHostd), serving nothing remote.
-			return errors.Join(errHostdOwnerStopped, notifier.Stopping())
+			// No STOPPING=1: hostd re-execs in place (runHostd) and systemd must keep the unit active.
+			return errHostdOwnerStopped
 		case lost := <-owned.lost:
 			// Without its worker the machine is not serving; Restart=always brings
 			// hostd and a fresh worker back instead of waiting for an updater.
@@ -452,7 +473,7 @@ func parkHostd(ctx context.Context, output io.Writer, notifier *service.ProcessN
 	for {
 		select {
 		case <-changed:
-			return errors.Join(errHostdOwnerStarted, notifier.Stopping())
+			return errHostdOwnerStarted
 		case err := <-done:
 			done <- err
 			return runtimeFailure("hostd lifecycle listener stopped", err)
