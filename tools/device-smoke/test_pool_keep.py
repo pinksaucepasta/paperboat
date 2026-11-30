@@ -211,8 +211,9 @@ class KeepTest(unittest.TestCase):
 
     def test_windows_can_be_capped_by_its_own_range(self):
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool.caps').write_text('- 4\n')
-        self.env.once(self, 14, pool='winpool')
-        self.assertEqual(len(self.env.started()), 4)
+        self.env.once(self, 14, pool='winpool')  # 4 on the capped range, all 9 slots of the main repository
+        self.assertEqual(sorted(s for r, s in self.env.started() if r != 'own'), [1, 2, 3, 4])
+        self.assertEqual(sorted(s for r, s in self.env.started() if r == 'own'), list(range(6, 15)))
 
     def test_a_runner_with_under_an_hour_left_does_not_count(self):
         self.env.up(1, 2)  # 50 and 65 minutes left: only the second can still take a golden cell
@@ -607,7 +608,7 @@ class KeepTest(unittest.TestCase):
 
     def test_mac_and_windows_pools(self):
         # one Mac up and one queued: the third goes to the next owner (macpool) or the one Windows repository
-        for pool, base, top, repo, slot in (('macpool', 22300, 15, 'b/r', 6), ('winpool', 22200, 14, 'b/r', 3)):
+        for pool, base, top, repo, slot in (('macpool', 22300, 15, 'b/r', 6), ('winpool', 22200, 14, 'own', 6)):
             with self.subTest(pool=pool):
                 env = Env(self)
                 env.up(1, base=base)
@@ -625,7 +626,7 @@ class KeepTest(unittest.TestCase):
     def test_windows_runs_go_to_its_own_repository(self):
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('w/r')
         self.env.once(self, 2, pool='winpool')
-        self.assertEqual(self.env.started(), [('w/r', 1), ('w/r', 2)])
+        self.assertEqual(self.env.started(), [('w/r', 1), ('own', 6)])  # spread over its two repositories
 
 
 if __name__ == '__main__':

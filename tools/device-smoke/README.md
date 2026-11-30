@@ -355,7 +355,7 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   have in that range's repository; read every round.
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
   runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
-  this repository 11-15; winpool 1-14).
+  this repository 11-15; winpool: `winpool-gh` 1-5, this repository 6-14).
 - Only a request still waiting for a runner is cancelled: never a run with a running job, or with a slot held on the board
   or claimed by a lane (both are asked again right before the cancel). A runner that is silent while its job runs is left
   alone and made up for on another slot. If 3 or more runners are silent and they outnumber the answering ones, the jump

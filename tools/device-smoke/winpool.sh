@@ -59,9 +59,14 @@ up() { # machine numbers whose tunnel port listens on the jump host
   grep -oE '127\.0\.0\.1:222(0[1-9]|1[0-4]) ' <<<"$listening" | sed -E 's/.*:222([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
-# keep's slots: one range, in the runner repository win_gh names.
-pool_ranges() { echo "- 1-$MAX asc"; }
-pool_range_gh() { shift; win_gh "$@"; }
+# keep's slot ranges: 1-5 in the runner repository win_gh names, 6-14 in this repository (own). start still sends any free
+# slot to win_gh's.
+pool_ranges() { echo "- 1-5 asc"; echo "own 6-$MAX asc"; }
+pool_range_gh() { # KEY ARGS...
+  local key=$1
+  shift
+  if [ "$key" = own ]; then (cd "$HERE" && gh "$@"); else win_gh "$@"; fi # gh takes "this repository" from the working directory
+}
 
 answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "winpool-$1" 'cmd /c exit 0' 2>/dev/null </dev/null; }
 
