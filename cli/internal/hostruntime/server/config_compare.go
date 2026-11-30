@@ -1,10 +1,15 @@
 package server
 
 import (
+	"fmt"
+	"strconv"
+	"syscall"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
@@ -38,6 +43,7 @@ func (d *Dispatcher) configCompare(ctx context.Context, authorization Authorizat
 	value, err := d.config.ConfigCompare(ctx, request.ConflictComparisonRequest)
 	defer clear(value.Local.Content)
 	defer clear(value.Managed.Content)
+	logComparisonFailure(err)
 	if errors.Is(err, configsync.ErrConflictComparisonStale) {
 		return failure("conflict_stale")
 	}
@@ -76,6 +82,7 @@ func (d *Dispatcher) openConfigComparison(ctx context.Context, authorization Aut
 		return nil, false, ctx.Err()
 	}
 	value, err := d.config.ConfigCompare(ctx, metadata.ConflictComparisonRequest)
+	logComparisonFailure(err)
 	if err != nil || comparisonMetadata(value) != metadata {
 		clear(value.Local.Content)
 		clear(value.Managed.Content)
@@ -134,4 +141,30 @@ func (s *configComparisonStream) Close() error {
 		s.release()
 	})
 	return nil
+}
+
+// logComparisonFailure records which comparison step failed (a fixed name), the error's Go type and errno, never its
+// text (local paths). diagnosticlog.TryWarn never blocks; one compare is a user command, at most a few per minute.
+func logComparisonFailure(err error) {
+	if err == nil {
+		return
+	}
+	errno := ""
+	var sys syscall.Errno
+	if errors.As(err, &sys) {
+		errno = strconv.Itoa(int(sys))
+	}
+	diagnosticlog.TryWarn("config comparison failed", "side", "host", "step", configsync.ComparisonFailedStep(err), "stale", errors.Is(err, configsync.ErrConflictComparisonStale), "error_type", fmt.Sprintf("%T", innermost(err)), "errno", errno)
+}
+
+// innermost follows single Unwrap links to the root cause, at most 16 deep.
+func innermost(err error) error {
+	for i := 0; i < 16; i++ {
+		next := errors.Unwrap(err)
+		if next == nil {
+			return err
+		}
+		err = next
+	}
+	return err
 }

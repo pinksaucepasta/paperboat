@@ -41,18 +41,18 @@ type ConflictComparison struct {
 func (r *GitRepository) CompareConflict(ctx context.Context, request ConflictComparisonRequest) (ConflictComparison, error) {
 	remote, err := r.Fetch(ctx)
 	if err != nil {
-		return ConflictComparison{}, err
+		return ConflictComparison{}, ComparisonStep("fetch", err)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if remote.Revision != request.ExpectedRemoteRevision || r.lastRemote != remote.Revision {
-		return ConflictComparison{}, ErrConflictComparisonStale
+		return ConflictComparison{}, ComparisonStep("remote_revision", ErrConflictComparisonStale)
 	}
 	reader, ok := r.reconciler.(interface {
 		CompareConflict(context.Context, string, string, ConflictComparisonRequest) (ConflictComparison, error)
 	})
 	if !ok {
-		return ConflictComparison{}, ErrWorkspaceReconcilerInvalid
+		return ConflictComparison{}, ComparisonStep("reconciler", ErrWorkspaceReconcilerInvalid)
 	}
 	return reader.CompareConflict(ctx, r.root, remote.Revision, request)
 }
@@ -67,7 +67,7 @@ func (r *PlaintextWorkspaceReconciler) CompareConflict(ctx context.Context, repo
 	if r.mapping == nil {
 		status, raw, err := r.loadComparisonState(ctx, repositoryRoot, request)
 		if err != nil {
-			return result, err
+			return result, ComparisonStep("load_state", err)
 		}
 		statusBefore = raw
 		defer func() { r.mapping = nil; r.diagnostics = ReconciliationDiagnostics{} }()
@@ -77,7 +77,7 @@ func (r *PlaintextWorkspaceReconciler) CompareConflict(ctx context.Context, repo
 		return result, err
 	}
 	if request.AssignmentID != r.descriptor.AssignmentID || request.AssignmentVersion != r.descriptor.AssignmentVersion || request.ExpectedRemoteRevision != remoteRevision || !plumbing.IsHash(remoteRevision) || !safeConflictRevision(request.ConflictRevision) || !safeRelativeStatusPath(request.Path) || r.mapping == nil {
-		return result, ErrConflictComparisonStale
+		return result, ComparisonStep("identity", ErrConflictComparisonStale)
 	}
 	found := false
 	for _, conflict := range r.diagnostics.Conflicts {
@@ -86,20 +86,20 @@ func (r *PlaintextWorkspaceReconciler) CompareConflict(ctx context.Context, repo
 		}
 	}
 	if !found {
-		return result, ErrConflictComparisonStale
+		return result, ComparisonStep("conflict_missing", ErrConflictComparisonStale)
 	}
 	target, ok := r.mapping.LocalPath(request.Path)
 	if !ok || !r.mapping.eligible(request.Path, target, r.descriptor.Policy, r.manifest) {
-		return result, ErrConflictComparisonStale
+		return result, ComparisonStep("path_ineligible", ErrConflictComparisonStale)
 	}
 	metadataPath := filepath.Join(r.stateRoot, "conflicts", request.ConflictRevision, "metadata.json")
 	info, err := os.Lstat(metadataPath)
 	if err != nil || !privateControlFile(metadataPath, info) || checkSafeAbsolutePath(metadataPath) != nil {
-		return result, ErrConflictComparisonStale
+		return result, ComparisonStep("metadata_file", ErrConflictComparisonStale)
 	}
 	raw, opened, err := secureReadFile(metadataPath, 32<<10)
 	if err != nil || !os.SameFile(info, opened) {
-		return result, ErrConflictComparisonStale
+		return result, ComparisonStep("metadata_read", ErrConflictComparisonStale)
 	}
 	var metadata struct {
 		RepositoryID   string      `json:"repository_id"`
@@ -112,32 +112,32 @@ func (r *PlaintextWorkspaceReconciler) CompareConflict(ctx context.Context, repo
 		Conflict       PathSummary `json:"conflict"`
 	}
 	if json.Unmarshal(raw, &metadata) != nil || metadata.RepositoryID != r.descriptor.RepositoryID || metadata.AssignmentID != request.AssignmentID || metadata.Conflict.Path != request.Path || metadata.Conflict.Revision != request.ConflictRevision {
-		return result, ErrConflictComparisonStale
+		return result, ComparisonStep("metadata_mismatch", ErrConflictComparisonStale)
 	}
 	result.Local, err = readComparisonLocal(target, r.descriptor.Policy.MaxFileBytes)
 	if err != nil {
-		return result, err
+		return result, ComparisonStep("local_read", err)
 	}
 	if comparisonIdentity(result.Local) != metadata.LocalDigest {
-		return ConflictComparison{}, ErrConflictComparisonStale
+		return ConflictComparison{}, ComparisonStep("local_digest", ErrConflictComparisonStale)
 	}
 	repository, err := git.PlainOpen(repositoryRoot)
 	if err != nil {
-		return ConflictComparison{}, err
+		return ConflictComparison{}, ComparisonStep("managed_open", err)
 	}
 	commit, err := repository.CommitObject(plumbing.NewHash(remoteRevision))
 	if err != nil {
-		return ConflictComparison{}, err
+		return ConflictComparison{}, ComparisonStep("managed_commit", err)
 	}
 	tree, err := commit.Tree()
 	if err != nil {
-		return ConflictComparison{}, err
+		return ConflictComparison{}, ComparisonStep("managed_tree", err)
 	}
 	file, err := tree.File(request.Path)
 	if errors.Is(err, object.ErrFileNotFound) {
 		result.Managed = ConflictComparisonSide{Kind: "deleted"}
 	} else if err != nil {
-		return ConflictComparison{}, err
+		return ConflictComparison{}, ComparisonStep("managed_file", err)
 	} else {
 		if file.Size < 0 || file.Size > r.descriptor.Policy.MaxFileBytes || file.Size+int64(len(result.Local.Content)) > r.descriptor.Policy.MaxBatchBytes {
 			return ConflictComparison{}, ErrSourceChanged
@@ -162,7 +162,7 @@ func (r *PlaintextWorkspaceReconciler) CompareConflict(ctx context.Context, repo
 		result.Managed = ConflictComparisonSide{Present: true, Kind: kind, SHA256: hash, Content: content}
 	}
 	if comparisonIdentity(result.Managed) != metadata.RemoteDigest {
-		return ConflictComparison{}, ErrConflictComparisonStale
+		return ConflictComparison{}, ComparisonStep("managed_digest", ErrConflictComparisonStale)
 	}
 	if err := ctx.Err(); err != nil {
 		return ConflictComparison{}, err
@@ -170,7 +170,7 @@ func (r *PlaintextWorkspaceReconciler) CompareConflict(ctx context.Context, repo
 	if statusBefore != nil {
 		_, raw, err := r.readComparisonStatus(request)
 		if err != nil || !bytes.Equal(statusBefore, raw) {
-			return ConflictComparison{}, ErrConflictComparisonStale
+			return ConflictComparison{}, ComparisonStep("status_changed", ErrConflictComparisonStale)
 		}
 		// The worker runs in another process; never cache its mutable state.
 		r.mapping = nil

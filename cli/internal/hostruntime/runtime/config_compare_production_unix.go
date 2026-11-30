@@ -25,26 +25,26 @@ func productionConfigComparison(config productionConfigSyncConfig) (server.Confi
 	return func(ctx context.Context, request configsync.ConflictComparisonRequest) (configsync.ConflictComparison, error) {
 		descriptor, err := client.RuntimeDescriptor(ctx)
 		if err != nil {
-			return configsync.ConflictComparison{}, err
+			return configsync.ConflictComparison{}, configsync.ComparisonStep("descriptor", err)
 		}
 		if descriptor.AssignmentID != request.AssignmentID || descriptor.AssignmentVersion != request.AssignmentVersion {
-			return configsync.ConflictComparison{}, configsync.ErrConflictComparisonStale
+			return configsync.ConflictComparison{}, configsync.ComparisonStep("assignment_version", configsync.ErrConflictComparisonStale)
 		}
 		descriptor.Policy.AbsoluteRuntimeExclusionRoots = append(descriptor.Policy.AbsoluteRuntimeExclusionRoots, machinePath)
 		descriptor, err = protectConfigSyncRuntimeState(descriptor, config.HomeRoot, config.StateRoot)
 		if err != nil {
-			return configsync.ConflictComparison{}, err
+			return configsync.ConflictComparison{}, configsync.ComparisonStep("policy", err)
 		}
 		source, err := configsync.LoadSourceConfig(machinePath, configsync.DefaultSourceConfigLimits())
 		if err != nil {
-			return configsync.ConflictComparison{}, err
+			return configsync.ConflictComparison{}, configsync.ComparisonStep("source", err)
 		}
 		hash := sha256.Sum256([]byte(request.AssignmentID))
 		assignmentRoot := filepath.Join(config.StateRoot, "config-sync", hex.EncodeToString(hash[:16]))
 		credentialRoot := filepath.Join(config.StateRoot, "config-sync", "repository-credentials")
 		repository, _, err := productionConfigRepository(config.HomeRoot, assignmentRoot, credentialRoot, descriptor, source, client)
 		if err != nil {
-			return configsync.ConflictComparison{}, err
+			return configsync.ConflictComparison{}, configsync.ComparisonStep("repository", err)
 		}
 		reader, ok := repository.(interface {
 			CompareConflict(context.Context, configsync.ConflictComparisonRequest) (configsync.ConflictComparison, error)
@@ -64,6 +64,6 @@ func productionConfigComparison(config productionConfigSyncConfig) (server.Confi
 				}
 			}
 		}
-		return configsync.ConflictComparison{}, configsync.ErrConflictComparisonStale
+		return configsync.ConflictComparison{}, configsync.ComparisonStep("no_reader", configsync.ErrConflictComparisonStale)
 	}, nil
 }

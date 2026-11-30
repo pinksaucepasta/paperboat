@@ -236,6 +236,8 @@ func (s *Session) OpenAuthorized(ctx context.Context, header streamauth.Header, 
 			resource = accessSessionID
 		}
 		if resource == "" {
+			// Bounded (diagnosticlog.Try*): one refused dial names its side and capability, so one failure is enough.
+			diagnosticlog.TryWarn("native stream admission refused", "side", "dial", "reason", "authority_scope", "capability", capability)
 			return nil, tailnet.ErrAdmission
 		}
 	}
@@ -661,7 +663,7 @@ var _ interface{ CloseWrite() error } = (*streamConn)(nil)
 func (s *Session) authorizeIncoming(ctx context.Context, header streamauth.Header, capability string, authorize func(context.Context, streamauth.Header) (string, error)) (string, error) {
 	resourceID, err := authorize(ctx, header)
 	if err != nil {
-		diagnosticlog.TryWarn("native stream admission refused", "reason", "application_authorize")
+		diagnosticlog.TryWarn("native stream admission refused", "side", "accept", "reason", "application_authorize", "capability", capability)
 		return "", errors.Join(tailnet.ErrAdmission, err)
 	}
 	if s.owner.authority.Allows(s.peerID, resourceID, capability, "accept") {
@@ -672,11 +674,12 @@ func (s *Session) authorizeIncoming(ctx context.Context, header streamauth.Heade
 	}
 	if s.owner.refreshAuthority != nil {
 		if err := s.refreshUntilAllowed(ctx, resourceID, capability, "accept"); err != nil {
-			diagnosticlog.TryWarn("native stream admission refused", "reason", "authority_refresh")
+			diagnosticlog.TryWarn("native stream admission refused", "side", "accept", "reason", "authority_refresh", "capability", capability)
 			return "", errors.Join(tailnet.ErrAdmission, err)
 		}
 	}
 	if !s.owner.authority.Allows(s.peerID, resourceID, capability, "accept") {
+		diagnosticlog.TryWarn("native stream admission refused", "side", "accept", "reason", "authority_scope", "capability", capability)
 		return "", s.refuseScope()
 	}
 	return resourceID, nil
@@ -689,7 +692,6 @@ func (s *Session) authorizeIncoming(ctx context.Context, header streamauth.Heade
 const scopeRefusalRefreshSpacing = 10 * time.Second
 
 func (s *Session) refuseScope() error {
-	diagnosticlog.TryWarn("native stream admission refused", "reason", "authority_scope")
 	if s.owner.requestRefresh != nil {
 		now := time.Now().UnixNano()
 		if last := s.owner.refreshRequested.Load(); now-last >= int64(scopeRefusalRefreshSpacing) && s.owner.refreshRequested.CompareAndSwap(last, now) {
