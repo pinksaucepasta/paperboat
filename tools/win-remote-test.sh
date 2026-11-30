@@ -5,7 +5,7 @@
 # bugs (no console, pipes, child processes; git cannot create folders). So this starts tools/win-test.sh as a scheduled
 # task of the machine's own user, interactive and highest: it runs in the logged-on console session, as the GitHub
 # runner's steps do (cross-platform.yml). Only committed files are tested. Each host runs one job at a time,
-# and a host another lane holds on the runner board is refused (tools/runner-board.sh).
+# and a host on the runner board is refused unless you hold its lock (tools/runner-board.sh).
 # Prints the log; the go test -json events and the log are copied to ${WIN_TEST_OUT:-$TMPDIR/pb-win-test-<host>-<sha>}.
 set -euo pipefail
 

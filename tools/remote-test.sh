@@ -4,8 +4,8 @@
 #   tools/remote-test.sh <host> prepush <plan>   (for tools/hooks/pre-push: go build and vet of commit PB_REMOTE_REV)
 # The host is an SSH destination or an alias in the local development target configuration.
 # Use a Linux host with Go, gcc, and passwordless sudo for CLI system fixtures. A host with
-# ~/.pb-test-pg-dsn runs PostgreSQL suites in separate databases. Each host runs one job at a time,
-# and a host another lane holds on the runner board is refused (tools/runner-board.sh).
+# ~/.pb-test-pg-dsn runs PostgreSQL suites in separate databases. Each host runs one job at a time. A
+# host on the runner board is refused unless you hold its lock (runner take; tools/runner-board.sh).
 # Only committed files are synced, and GITHUB_SHA identifies the source revision. Tests run through
 # tools/testwrapper.py: failed tests run once more, and the run still fails unless tools/flaky-tests.txt lists them.
 set -euo pipefail
@@ -54,6 +54,7 @@ worktree=$(printf %s "${root##*/}" | tr -c 'A-Za-z0-9._-' _)
 exec 8>"${TMPDIR:-/tmp}/pb-remote-test-$host-$worktree.lock"
 flock 8
 . "$tools/runner-board.sh"
+[ "$module" != prepush ] || board_may_take=1 # the pre-push hook picks a free host itself
 board_guard "remote-test: $worktree $module $sha" "$alias" "$host"
 trap board_release EXIT
 

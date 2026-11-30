@@ -14,7 +14,9 @@ packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./in
   ./internal/hostruntime/updated ./internal/hostruntime/releaseeligibility ./internal/hostruntime/sessionowner
   ./internal/hostruntime/environmentkey ./internal/machineguard ./internal/machineservices"
 # The two-OS-user gateway checks (F23-01, F23-02) run processes under these uids; they need no account.
-# Root gets its own build cache, so the job's cache stays owned by the runner user.
+# Root gets its own home, build cache and module cache, so nothing of the caller's ever becomes root's (a root-owned file
+# there fails every later build with "permission denied"). Its module cache fills from the caller's downloads, read only,
+# before the usual proxy.
 # The Linux pool's user-scoped Go 1.27.4 (tools/remote-test.sh does the same; the image's Go is older).
 export PATH=$HOME/.local/go1.27.4/bin:$PATH
 
@@ -58,6 +60,9 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT TERM
 
-sudo env "PATH=$PATH" GOTOOLCHAIN=local GOCACHE=/tmp/pb-root-gocache GOMODCACHE="$(go env GOMODCACHE)" \
+userdownloads=$(go env GOMODCACHE)/cache/download
+proxy=$(go env GOPROXY)
+sudo -H env "PATH=$PATH" GOTOOLCHAIN=local GOCACHE=/tmp/pb-root-gocache GOPATH=/tmp/pb-root-gopath \
+  GOMODCACHE=/tmp/pb-root-gopath/pkg/mod GOPROXY="file://$userdownloads,$proxy" GOFLAGS=-modcacherw \
   PB_TWO_USER_UIDS=64001,64002 \
   python3 "$wrapper" ${PB_TESTWRAPPER_SAVE:+--save "$PB_TESTWRAPPER_SAVE"} go test -count=1 -timeout 30m "$@" $packages
