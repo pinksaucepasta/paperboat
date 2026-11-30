@@ -356,7 +356,12 @@ var (
 
 // stayedRunning reports whether hostd keeps running for the settle window.
 func stayedRunning(ctx context.Context, hostd baselineHostd) bool {
-	deadline := time.Now().Add(baselineHostdSettle)
+	return runsFor(ctx, hostd, baselineHostdSettle)
+}
+
+// runsFor reports whether hostd keeps running for the whole window.
+func runsFor(ctx context.Context, hostd baselineHostd, window time.Duration) bool {
+	deadline := time.Now().Add(window)
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
@@ -460,6 +465,62 @@ func recordCandidateHostdOutput(ctx context.Context, request Request, paths inst
 		output = []byte("(candidate hostd output unavailable: " + err.Error() + ")")
 	}
 	_ = candidateoutput.Record(paths.updateState, output)
+}
+
+// Bounds on proving the candidate hostd generation serves before an update counts as done; tests shorten them.
+var (
+	candidateHostdStartWait = 30 * time.Second
+	candidateHostdStable    = 12 * time.Second
+)
+
+// candidateHostdProbe asks the local hostd endpoint whether it is live.
+var candidateHostdProbe = func(ctx context.Context, address string) error {
+	probe, err := service.NewHTTPReadinessProbe("http://" + address + "/healthz")
+	if err != nil {
+		return err
+	}
+	return probe(ctx)
+}
+
+// errCandidateHostdDown fails an update whose own hostd generation does not keep running.
+var errCandidateHostdDown = errors.New("the new version's hostd did not keep running")
+
+// confirmCandidateHostd is the update's hostd gate, shared by every Unix update path: the candidate's own hostd
+// generation must run, keep running past a crash-relaunch interval (launchd relaunches a failed job after 10 s,
+// systemd after 5 s), and the local endpoint must answer. The readiness probe alone is not enough: during the
+// handover the old generation still holds the listeners and answers it (a test Mac 12-01: a candidate whose hostd
+// exited 1 at once was reported updated, and the machine was unreachable).
+func confirmCandidateHostd(ctx context.Context, request Request, paths installPaths) error {
+	generation, err := sourceGeneration(request.Source)
+	if err != nil {
+		return err
+	}
+	hostd, err := newBaselineHostd(request, paths, request.Source, generation)
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(candidateHostdStartWait)
+	for {
+		status, err := hostd.Inspect(ctx)
+		if err == nil && status.Running {
+			break
+		}
+		if !time.Now().Before(deadline) {
+			return errors.Join(errCandidateHostdDown, err)
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(errCandidateHostdDown, ctx.Err())
+		case <-time.After(baselineHostdPoll):
+		}
+	}
+	if !runsFor(ctx, hostd, candidateHostdStable) {
+		return errCandidateHostdDown
+	}
+	if err := candidateHostdProbe(ctx, request.HelperListenAddress); err != nil {
+		return errors.Join(errCandidateHostdDown, err)
+	}
+	return nil
 }
 
 // installedHostdBound bounds one self-heal attempt while the reconcile pass holds the update lock.
