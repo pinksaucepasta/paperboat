@@ -55,7 +55,7 @@ configure() {
 
 up() { # machine numbers whose tunnel port listens on the jump host
   local listening
-  listening=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
+  listening=$(timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
   grep -oE '127\.0\.0\.1:222(0[1-9]|1[0-4]) ' <<<"$listening" | sed -E 's/.*:222([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
@@ -63,7 +63,7 @@ up() { # machine numbers whose tunnel port listens on the jump host
 pool_ranges() { echo "- 1-$MAX asc"; }
 pool_range_gh() { shift; win_gh "$@"; }
 
-answers() { ssh -o BatchMode=yes -o ConnectTimeout=15 "winpool-$1" 'cmd /c exit 0' 2>/dev/null </dev/null; }
+answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "winpool-$1" 'cmd /c exit 0' 2>/dev/null </dev/null; }
 
 slot() { [[ ${1:-} =~ ^([1-9]|1[0-4])$ ]] || die "machine number must be 1-14"; }
 
@@ -74,17 +74,22 @@ start() {
   # One start at a time on this controller, and a machine that was just started is taken before its tunnel is up:
   # two worktrees starting seconds apart otherwise pick the same numbers.
   mkdir -p "$CLAIMS"
-  exec 9>"$CLAIMS/lock"; flock 9
+  exec 9>"$CLAIMS/lock"
+  echo "winpool: waiting for the start lock…" >&2
+  flock -w 60 9 || die "start lock held by another start for >60s"
   busy=$(up; find "$CLAIMS" -regextype posix-extended -regex '.*/([1-9]|1[0-4])' -mmin -15 -printf '%f\n')
   for n in "${SLOTS[@]}"; do grep -qx "$n" <<<"$busy" || free+=("$n"); done
   [ "${#free[@]}" -ge "$count" ] || die "only ${#free[@]} of ${#SLOTS[@]} machines are free (winpool.sh list)"
   free=("${free[@]:0:count}")
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22200 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
-  win_gh workflow run winpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null
+  echo "winpool: dispatching the GitHub workflow for slots ${free[*]} (holding the start lock)…" >&2
+  # bounded: a hung GitHub call must not hold the start lock forever
+  timeout 60 bash -c "$(declare -f win_gh); win_gh \"\$@\"" _ workflow run winpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null || die "GitHub did not take the workflow dispatch within 60 s (or it failed): gh run list --workflow winpool.yml"
   for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
   flock -u 9
   pool_revoke "${free[@]}" || echo "winpool: could not revoke the previous machine records of ${free[*]}; sweep retries" >&2 # leftovers of the runner that held these slots
   echo "started machines ${free[*]} for ${hours} h; waiting for SSH (about 2 minutes)" >&2
+  echo "winpool: waiting for SSH on slots ${free[*]}…" >&2
   deadline=$((SECONDS + 900))
   for n in "${free[@]}"; do
     until answers "$n"; do

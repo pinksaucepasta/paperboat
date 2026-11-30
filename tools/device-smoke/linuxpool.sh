@@ -64,7 +64,7 @@ configure() {
 
 up() { # machine numbers whose tunnel port listens on the jump host
   local listening
-  listening=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
+  listening=$(timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
   grep -oE '127\.0\.0\.1:224(0[1-9]|[1-5][0-9]|60) ' <<<"$listening" | sed -E 's/.*:224([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
@@ -82,7 +82,7 @@ pool_ranges() {
 
 pool_range_gh() { local g=$1; shift; [ "$g" != - ] || g=; POOL_GH=$g pool_gh "$@"; }
 
-answers() { ssh -o BatchMode=yes -o ConnectTimeout=15 "linuxpool-$1" true 2>/dev/null </dev/null; }
+answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "linuxpool-$1" true 2>/dev/null </dev/null; }
 
 slot() { [[ ${1:-} =~ ^$SLOT_RE$ ]] || die "machine number must be 1-$MAX"; }
 
@@ -93,7 +93,9 @@ start() {
   # One start at a time on this controller, and a machine that was just started is taken before its tunnel is up:
   # two worktrees starting seconds apart otherwise pick the same numbers.
   mkdir -p "$CLAIMS"
-  exec 9>"$CLAIMS/lock"; flock 9
+  exec 9>"$CLAIMS/lock"
+  echo "linuxpool: waiting for the start lock…" >&2
+  flock -w 60 9 || die "start lock held by another start for >60s"
   busy=$(up; find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n')
   # A named runner repository (POOL_GH) takes only the slots its tunnel key allows, FIRST-LAST in <POOL_GH>.slots next
   # to its .repo file (without one: 1-30), high numbers first.
@@ -108,11 +110,14 @@ start() {
   [ "${#free[@]}" -ge "$count" ] || die "only ${#free[@]} of $MAX machines are free (linuxpool.sh list)"
   free=("${free[@]:0:count}")
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22400 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
-  pool_gh workflow run linuxpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null
+  echo "linuxpool: dispatching the GitHub workflow for slots ${free[*]} (holding the start lock)…" >&2
+  # bounded: a hung GitHub call must not hold the start lock forever
+  POOL_GH="${POOL_GH:-}" POOL=linuxpool timeout 60 bash -c "$(declare -f pool_gh); pool_gh \"\$@\"" _ workflow run linuxpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null || die "GitHub did not take the workflow dispatch within 60 s (or it failed): gh run list --workflow linuxpool.yml"
   for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
   flock -u 9
   pool_revoke "${free[@]}" || echo "linuxpool: could not revoke the previous machine records of ${free[*]}; sweep retries" >&2 # leftovers of the runner that held these slots
   echo "started machines ${free[*]} for ${hours} h; waiting for SSH (about 2 minutes)" >&2
+  echo "linuxpool: waiting for SSH on slots ${free[*]}…" >&2
   deadline=$((SECONDS + 900))
   for n in "${free[@]}"; do
     until answers "$n"; do

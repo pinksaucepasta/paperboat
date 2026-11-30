@@ -48,7 +48,7 @@ configure() {
 
 up() { # machine numbers whose tunnel port listens on the jump host
   local listening
-  listening=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
+  listening=$(timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
   grep -oE '127\.0\.0\.1:2230[1-8] ' <<<"$listening" | sed -E 's/.*:2230([1-8]) /\1/' | sort -n || true
 }
 
@@ -68,7 +68,7 @@ pending() { # machine numbers whose GitHub job is still queued or starting: GitH
 pool_ranges() { echo "- 1-$MAX asc"; }
 pool_range_gh() { shift; POOL_GH='' pool_gh "$@"; }
 
-answers() { ssh -o BatchMode=yes -o ConnectTimeout=15 "macpool-$1" true 2>/dev/null </dev/null; }
+answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "macpool-$1" true 2>/dev/null </dev/null; }
 
 slot() { [[ ${1:-} =~ ^[1-8]$ ]] || die "machine number must be 1-$MAX"; }
 
@@ -79,18 +79,23 @@ start() {
   # One start at a time on this controller, and a machine that was just started is taken before its tunnel is up:
   # two worktrees starting seconds apart otherwise pick the same numbers.
   mkdir -p "$CLAIMS"
-  exec 9>"$CLAIMS/lock"; flock 9
+  exec 9>"$CLAIMS/lock"
+  echo "macpool: waiting for the start lock…" >&2
+  flock -w 60 9 || die "start lock held by another start for >60s"
   busy=$(up; pending; find "$CLAIMS" -regextype posix-extended -regex '.*/[1-8]' -mmin -15 -printf '%f\n')
   for n in $(seq "$MAX"); do grep -qx "$n" <<<"$busy" || free+=("$n"); done
   [ "${#free[@]}" -ge "$count" ] || die "only ${#free[@]} of $MAX machines are free (macpool.sh list)"
   free=("${free[@]:0:count}")
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22300 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
-  pool_gh workflow run macpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null
+  echo "macpool: dispatching the GitHub workflow for slots ${free[*]} (holding the start lock)…" >&2
+  # bounded: a hung GitHub call must not hold the start lock forever
+  POOL_GH="${POOL_GH:-}" POOL=macpool timeout 60 bash -c "$(declare -f pool_gh); pool_gh \"\$@\"" _ workflow run macpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null || die "GitHub did not take the workflow dispatch within 60 s (or it failed): gh run list --workflow macpool.yml"
   # Dated at the lease's end, so the age check above keeps the slot for its owner until then (stop and release remove it).
   for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; touch -d "+$hours hours" "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
   flock -u 9
   pool_revoke "${free[@]}" || echo "macpool: could not revoke the previous machine records of ${free[*]}; sweep retries" >&2 # leftovers of the runner that held these slots
   echo "started machines ${free[*]} for ${hours} h; waiting for SSH (about 3 minutes)" >&2
+  echo "macpool: waiting for SSH on slots ${free[*]}…" >&2
   deadline=$((SECONDS + 900))
   for n in "${free[@]}"; do
     until answers "$n"; do
