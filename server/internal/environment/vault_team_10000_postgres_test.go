@@ -114,9 +114,10 @@ func TestPostgresVaultTeamTenThousandMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) SELECT $1,id,1,'admin',true FROM unnest($2::text[]) id`, team, members)
-	// Give every admin the owner's team ENV rules (compiled policy rows; one policy write per member
-	// would dominate the fixture). A later policy refresh recompiles from source, which is fine here.
-	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT r.policy_id,r.rule+100000,r.deny,'role','admin',r.target_kind,r.target_id,r.action,r.ports FROM workspace_policy_rules r JOIN workspace_policies p ON p.id=r.policy_id WHERE p.team_id=$1 AND r.target_kind='env' AND r.target_id=$1 AND NOT r.deny`, team)
+	// Give admins team ENV read/write as compiled policy rows (role:admin, like the default policy); one
+	// policy write per member would dominate the fixture. A later policy refresh recompiles from source.
+	exec(`INSERT INTO workspace_policies(team_id,version,source,digest,message) SELECT $1,1,'{"rules": []}','sha256:'||encode(sha256(convert_to('{"rules": []}','UTF8')),'hex'),'' WHERE NOT EXISTS(SELECT 1 FROM workspace_policies WHERE team_id=$1)`, team)
+	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT p.id,100000+n,false,'role','admin','env',$1,a,int4range(1,65536) FROM workspace_policies p CROSS JOIN unnest(ARRAY['env_read','env_write']) WITH ORDINALITY AS x(a,n) WHERE p.team_id=$1`, team)
 	exec(`UPDATE teams SET generation=generation+1 WHERE team_id=$1`, team)
 	state, err := service.GetVaultTeam(ctx, owner, team)
 	if err != nil {
