@@ -5,7 +5,6 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/relay/nodelifecycle"
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
