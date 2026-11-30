@@ -244,6 +244,93 @@ class ConcurrencyTest(Base):
         self.assertFalse((self.locks / 'linuxpool-1' / 'dead').exists())
 
 
+# ssh stub for listed hosts: the jump host lists STUB_UP; another host answers if its alias is a line of STUB_ALIVE (a dead
+# one after 2 s, as a timeout would). Every alias asked is recorded.
+HOSTS_SSH = """#!/bin/bash
+case "$*" in *"ss -ltnH"*) cat "$STUB_UP"; exit 0 ;; esac
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+echo "$2" >> "$STUB_LOG.asked"
+grep -qxF -- "$2" "$STUB_ALIVE" && exit 0
+sleep 2; exit 255
+"""
+
+
+@unittest.skipUnless(RUNNER.exists(), f'no {RUNNER}')
+class StaticHostsTest(Base):
+    def setUp(self):
+        super().setUp()
+        (self.bin / 'ssh').write_text(HOSTS_SSH)
+        self.hosts, self.alive = self.root / 'static-hosts.tsv', self.root / 'alive'
+        self.listing('# name alias platform\n\naz-1\tazure-one\tlinux\naz-2 ops@azure-two linux\naz-3 azure-three linux\n'
+                     'pbvm1 pbvm1 linux')  # no newline at the end
+        self.answering('azure-one', 'ops@azure-two', 'pbvm1')
+
+    def listing(self, text):
+        self.hosts.write_text(text)
+
+    def answering(self, *aliases):
+        self.alive.write_text(''.join(a + '\n' for a in aliases))
+
+    def runner(self, *args, **extra):
+        return subprocess.run(['bash', str(RUNNER), *args], capture_output=True, text=True, timeout=60,
+                              env=self.env(RUNNER_STATIC_HOSTS=str(self.hosts), STUB_ALIVE=str(self.alive), **extra))
+
+    def board(self):
+        done = self.runner('board')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return {line.split()[0]: line for line in done.stdout.splitlines() if not line.startswith('#')}
+
+    def test_listed_hosts_show_up_or_down_with_no_lease(self):
+        board = self.board()
+        for name in ('az-1', 'az-2', 'pbvm1'):
+            self.assertEqual(board[name], f'{name} up FREE')
+        self.assertEqual(board['az-3'], 'az-3 down FREE')
+        self.assertEqual(board['hermes'], 'hermes up FREE')
+        self.assertEqual(self.runner('expiring', '600').stdout, '')
+
+    def test_take_free_and_min_work_by_name_and_family(self):
+        taken = [self.runner('take', '--min', '600', 'az', '30', f'lane {n}') for n in range(3)]
+        self.assertEqual([t.stdout for t in taken[:2]], ['az-1\n', 'az-2\n'], taken[0].stderr)
+        self.assertEqual(taken[2].returncode, 3)  # az-3 is down: never handed out
+        self.assertEqual(self.runner('free', 'az-2').stdout, 'az-2 free\n')
+        self.assertEqual(self.runner('take', 'az-2', '30', 'lane x').stdout, 'az-2\n')
+        self.assertEqual(self.runner('renew', 'az-1', '45').stdout, 'ok\n')
+        self.assertEqual(self.runner('take', 'pbvm1', '30', 'lane y').stdout, 'pbvm1\n')
+
+    def test_guard_knows_a_listed_host_by_name_and_alias(self):
+        for spelling in ('azure-two', 'ops@azure-two'):
+            with self.subTest(spelling=spelling):
+                self.assertEqual(self.runner('guard', spelling, 'run', '1').stdout, 'taken\n')
+                self.assertTrue((self.locks / 'az-2' / 'owner').exists())
+                other = self.runner('guard', 'az-2', 'run', '2', T3CODE_THREAD_ID='someone-else')
+                self.assertEqual(other.returncode, 3)
+                self.assertIn('az-2 is held by another lane', other.stderr)
+                self.assertEqual(self.runner('keep', spelling).returncode, 0)
+                self.assertEqual(self.runner('unguard', spelling, '1').returncode, 0)
+                self.assertFalse((self.locks / 'az-2').exists())
+        self.assertEqual(self.runner('guard', 'unlisted-host', 'run', '1').stdout, 'none\n')
+
+    def test_bad_lines_are_skipped_and_never_become_paths_or_ssh_options(self):
+        self.listing('../escape azure-one linux\naz-9 -oProxyCommand=boom linux\nlinuxpool-7 azure-one linux\n'
+                     'az-8\nAZ azure-one linux\n$(touch${IFS}pwned) azure-one linux\naz-1 azure-one linux\n')
+        done = self.runner('board')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stderr.count('is skipped'), 6, done.stderr)
+        self.assertEqual(pathlib.Path(str(self.log) + '.asked').read_text().split(), ['azure-one'])
+        names = [line.split()[0] for line in done.stdout.splitlines() if not line.startswith('#')]
+        self.assertEqual(names, ['apple', 'az-1', 'hermes', 'pbvm2', 'pbvm3'])
+        self.assertEqual(self.runner('take', 'linuxpool', '30', 'lane').returncode, 3)
+        self.assertEqual(self.runner('guard', '../escape', 'run', '1').stdout, 'none\n')
+        self.assertFalse((self.root / 'escape').exists())
+        self.assertFalse(pathlib.Path('pwned').exists())
+
+    def test_twelve_hosts_are_asked_at_once(self):
+        self.listing(''.join(f'az-{n} dead-{n} linux\n' for n in range(1, 13)))
+        begun = time.time()
+        self.assertEqual(self.board()['az-12'], 'az-12 down FREE')
+        self.assertLess(time.time() - begun, 10, 'one after another would take 24 s')
+
+
 class SupervisorTest(Base):
     def supervisor(self, *args, **extra):
         return subprocess.run(['bash', str(HERE / 'pools-keep.sh'), *args], env=self.env(**extra), capture_output=True,

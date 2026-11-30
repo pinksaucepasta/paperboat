@@ -374,6 +374,9 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   queue, shows when each host ends and marks a held host that ends within 45 minutes; a host that is down with its job
   over is `DEAD`, its lock is void and `renew`, `keep` and `guard` fail for it. `runner expiring [min]` (30) lists hosts
   ending soon with their holder; `runner take --min M` refuses a host with less than M+20 minutes left or an unknown end.
+  The tool also takes more hosts from `~/.config/paperboat-dev/static-hosts.tsv` (`name alias platform` per line, `#`
+  comments): up when ssh reaches the alias, no lease end, `take`/`free`/`guard` by name (`guard` also by alias);
+  `take az` picks any free `az-N`. Names are plain (`a-z0-9-`, not a pool's).
   Concurrent calls share one probe of the jump host (20 s); reads take the board lock shared, changes exclusively and only
   for the state write; a wait over 60 s (exit 5) or hosts that cannot be listed (exit 6) say so and change nothing.
 - It runs the pool's record cleanup (`sweep`) when it starts, when it exits and every 10 minutes between. Records of
