@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,7 +62,7 @@ func nativeSessionOwnerConfigAt(ctx context.Context, request Request, paths inst
 	if ctx == nil {
 		return sessionowner.Catalog{}, sessionowner.Descriptor{}, ErrInvalidRequest
 	}
-	if os.Geteuid() != 0 {
+	if os.Geteuid() != 0 && !usermode.Enabled() {
 		return sessionowner.Catalog{}, sessionowner.Descriptor{}, ErrNotPrivileged
 	}
 	if err := ctx.Err(); err != nil {
