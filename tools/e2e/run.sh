@@ -126,9 +126,13 @@ if has multi; then
   sleep 3
   code=$( (pbx e2e-a machine revoke e2e-c 2>&1 || true) | grep -o -- '--confirm [A-Za-z0-9]\{6\}' | head -1 | cut -d' ' -f2)
   [ -n "$code" ] || { echo "no revoke confirmation code" >&2; exit 1; }
-  pbx e2e-a machine revoke e2e-c --confirm "$code"
-  revoked=$(psql -At "$PAPERBOAT_TEST_DATABASE_DSN" -c "select count(*) from paperboat.user_machines where alias='e2e-c' and (revoked_at is not null or state in ('revoked','disconnected'))")
-  [ "$revoked" = 1 ] || { echo "revoke did not take effect" >&2; exit 1; }
+  out=$(pbx e2e-a machine revoke e2e-c --confirm "$code"); echo "$out"
+  mid=$(printf '%s' "$out" | grep -o 'machine_[0-9a-f-]\{36\}' | head -1)
+  [ -n "$mid" ] || { echo "revoke did not name the machine" >&2; exit 1; }
+  # The new leader's worker_machines may already have final-deleted the revoked row (service_06.go finalDeleteMachine):
+  # gone or revoked both pass; a live, unrevoked row for that id or alias fails.
+  live=$(psql -At "$PAPERBOAT_TEST_DATABASE_DSN" -c "select count(*) from paperboat.user_machines where (id='$mid' or alias='e2e-c') and revoked_at is null and deleted_at is null and state not in ('revoked','disconnected','deleted')")
+  [ "$live" = 0 ] || { echo "revoke did not take effect" >&2; exit 1; }
   ! timeout 25 docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt "$(ctr e2e-a)" .local/bin/pb exec e2e-c -- true >/dev/null 2>&1 || { echo "exec reached the revoked machine" >&2; exit 1; }
   echo "revoke took effect"
   sleep 40; touch "$work/execstop"; wait $loop

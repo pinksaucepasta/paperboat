@@ -22,7 +22,8 @@ worker_workspace_domains worker_team_retention worker_transactional_mail worker_
 worker_team_inbox worker_edge_sets worker_peer_endpoints worker_selfhost_ingress worker_operational_health
 worker_account_deletion worker_audit_streams""".split()
 # Per-process LISTEN loops, leader or not (app.go processListeners, F21-04): every instance must run them.
-LISTENERS = ["worker_mint_withdrawals", "worker_machine_events"]
+LISTENERS = ["worker_mint_withdrawals", "worker_machine_events", "worker_peer_policy", "worker_presence",
+             "worker_node_capacity", "worker_node_load"]
 
 start = None
 attempts = 0
