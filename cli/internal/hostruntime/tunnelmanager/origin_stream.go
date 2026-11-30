@@ -691,6 +691,11 @@ func buildRawRequest(request *http.Request, body []byte) []byte {
 // writeOriginFailure answers a request whose origin failed before any response byte with a 502 naming
 // the cause, instead of closing the stream and leaving the edge to guess. The original error is kept.
 func writeOriginFailure(stream io.Writer, err error) error {
+	return WriteOriginFailure(stream, err)
+}
+
+// WriteOriginFailure is writeOriginFailure for other forwarders of HTTP origins (the preview data carrier).
+func WriteOriginFailure(stream io.Writer, err error) error {
 	code := originHealthCode(originhealth.Classify(err), err)
 	_, _ = io.WriteString(stream, "HTTP/1.1 502 Bad Gateway\r\n"+connectorprotocol.OriginFailureHeader+": "+code+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 	return err

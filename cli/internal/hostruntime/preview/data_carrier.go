@@ -946,6 +946,11 @@ func (c *DataCarrierPreviewCarrier) forwardRaw(ctx context.Context, stream *conn
 	origin, err := c.dialOrigin(dialCtx, target)
 	dialCancel()
 	if err != nil {
+		// An HTTP visitor gets the typed 502 the edge turns into its "app not responding" page, as
+		// the inspected path does; a bare close reached the edge as "unexpected EOF" (canary 2026-11-30).
+		if isPreviewHTTPScheme(target.Scheme) && ctx.Err() == nil {
+			_ = tunnelmanager.WriteOriginFailure(stream, err)
+		}
 		_ = stream.Close()
 		return previewOriginConnectFailure{cause: err}
 	}
