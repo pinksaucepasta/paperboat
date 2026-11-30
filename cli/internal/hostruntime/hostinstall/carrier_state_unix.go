@@ -473,9 +473,9 @@ var (
 	candidateHostdStable    = 12 * time.Second
 )
 
-// candidateHostdProbe asks the local hostd endpoint whether it is live.
-var candidateHostdProbe = func(ctx context.Context, address string) error {
-	probe, err := service.NewHTTPReadinessProbe("http://" + address + "/healthz")
+// candidateHostdProbe asks the local hostd endpoint whether it is live and runs version.
+var candidateHostdProbe = func(ctx context.Context, address, version string) error {
+	probe, err := service.NewHTTPVersionReadinessProbe("http://"+address+"/healthz", version)
 	if err != nil {
 		return err
 	}
@@ -517,10 +517,23 @@ func confirmCandidateHostd(ctx context.Context, request Request, paths installPa
 	if !runsFor(ctx, hostd, candidateHostdStable) {
 		return errCandidateHostdDown
 	}
-	if err := candidateHostdProbe(ctx, request.HelperListenAddress); err != nil {
-		return errors.Join(errCandidateHostdDown, err)
+	// The previous generation may answer until it has handed its listeners over: wait, within the start bound,
+	// for the candidate's own version to answer.
+	answerDeadline := time.Now().Add(candidateHostdStartWait)
+	for {
+		err := candidateHostdProbe(ctx, request.HelperListenAddress, request.Source.Version)
+		if err == nil {
+			return nil
+		}
+		if !time.Now().Before(answerDeadline) {
+			return errors.Join(errCandidateHostdDown, err)
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(errCandidateHostdDown, ctx.Err())
+		case <-time.After(baselineHostdPoll):
+		}
 	}
-	return nil
 }
 
 // installedHostdBound bounds one self-heal attempt while the reconcile pass holds the update lock.

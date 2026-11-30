@@ -149,7 +149,7 @@ func withShortCandidateGate(t *testing.T, probeErr error) {
 	t.Helper()
 	oldWait, oldStable, oldProbe := candidateHostdStartWait, candidateHostdStable, candidateHostdProbe
 	candidateHostdStartWait, candidateHostdStable = 20*time.Millisecond, 10*time.Millisecond
-	candidateHostdProbe = func(context.Context, string) error { return probeErr }
+	candidateHostdProbe = func(context.Context, string, string) error { return probeErr }
 	t.Cleanup(func() {
 		candidateHostdStartWait, candidateHostdStable, candidateHostdProbe = oldWait, oldStable, oldProbe
 	})
