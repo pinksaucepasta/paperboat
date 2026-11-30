@@ -380,7 +380,7 @@ def serve(handler, tls=None, port=0):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(*tls)
         context.set_alpn_protocols(['http/1.1'])
-        context.sni_callback = lambda sock, name, ctx: Origin.sni.append(name)
+        context.sni_callback = lambda sock, name, ctx: handler.sni.append(name)
         server.socket = context.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -752,11 +752,15 @@ def edge_loss_scenario():
         origin.stop()
 
 
+class PreviewOrigin(Origin):
+    sni = []  # its own: the other scenarios run at the same time with https origins of their own
+
+
 def preview_scenario():
     s = 'preview'
     origin = serve(Origin)
     selfp, selfk, _, _ = make_cert('app.local', ['localhost'])
-    https = serve(Origin, tls=(write('prev.crt', selfp), write('prev.key', selfk)))
+    https = serve(PreviewOrigin, tls=(write('prev.crt', selfp), write('prev.key', selfk)))
     previews = []
 
     def publish(target):
@@ -787,11 +791,13 @@ def preview_scenario():
              status == 504 and response.getheader('X-Paperboat-Error') == 'origin_timeout' and 95 <= time.time() - started <= ARGS.slow + 20,
              '%s %s after %d s' % (status, response.getheader('X-Paperboat-Error'), time.time() - started))
         secure_host = publish('https://127.0.0.1:%d' % https.server_address[1])
+        before = len(PreviewOrigin.sni)  # the start probe's handshake is already in the list
         status, response, _ = visit(secure_host, '/')
         # a preview's plain public traffic is copied as bytes: the self-signed certificate is refused at the handshake (a generic 502), and what
-        # matters here is the name the agent sent on that handshake
+        # matters here is the name the agent sent on every handshake, the start probe's and the visitor's
         cell(s, 'F7-08 preview: an HTTPS origin on localhost is sent the public hostname as SNI',
-             bool(Origin.sni) and Origin.sni[-1] == secure_host, '%s %s sni=%s' % (status, response.getheader('X-Paperboat-Error'), Origin.sni[-1:]))
+             status == 502 and secure_host in PreviewOrigin.sni[:before] and None not in PreviewOrigin.sni and set(PreviewOrigin.sni[before:]) == {secure_host},
+             '%s %s sni=%s visit_handshakes=%d server=%s' % (status, response.getheader('X-Paperboat-Error'), PreviewOrigin.sni, len(PreviewOrigin.sni) - before, response.getheader('Server')))
     finally:
         for identity in previews:
             pb('preview', 'stop', identity, check=False)

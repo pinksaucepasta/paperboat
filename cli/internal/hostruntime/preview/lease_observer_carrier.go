@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 var (
@@ -98,12 +100,17 @@ func (c *LeaseObserverCarrier) SetLeaseReader(reader LeaseReader) error {
 	return nil
 }
 
-// CheckOrigin uses the same connection and TLS policy as the host carrier.
+// CheckOrigin uses the same connection and TLS policy as the host carrier, except that an https app on localhost
+// or an IP literal is only connected to: its TLS policy is the preview's public name, which does not exist yet, and
+// an app that picks its site by SNI refuses a nameless handshake ("Nothing answers" for a running app).
 // The CLI calls it only after acquiring an authenticated local owner lease,
 // before publishing a preview. It does not replace host/edge readiness.
 func (c *LeaseObserverCarrier) CheckOrigin(ctx context.Context, target LeaseTarget) error {
 	probeCtx, cancel := context.WithTimeout(ctx, defaultDataCarrierPreviewDialTimeout)
 	defer cancel()
+	if strings.EqualFold(strings.TrimSpace(target.Scheme), "https") && target.PublicHost == "" && connectorprotocol.OriginHostIsLocalhostOrIP(target.Address) {
+		target.Scheme = "tcp"
+	}
 	connection, err := dialPreviewOrigin(probeCtx, target)
 	if err != nil {
 		return err

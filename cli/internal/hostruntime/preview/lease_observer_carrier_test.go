@@ -153,11 +153,6 @@ func TestLeaseObserverOriginCheckAndCancellation(t *testing.T) {
 	if err := carrier.CheckOrigin(ctx, target); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled probe: %v", err)
 	}
-	tlsServer := httptest.NewTLSServer(nil)
-	defer tlsServer.Close()
-	if err := carrier.CheckOrigin(context.Background(), LeaseTarget{Scheme: "https", Address: strings.TrimPrefix(tlsServer.URL, "https://")}); err == nil {
-		t.Fatal("untrusted TLS origin passed preflight")
-	}
 }
 
 // fakeLeaseChanges is a LeaseReader that also answers owner-machine event waits like the server: at

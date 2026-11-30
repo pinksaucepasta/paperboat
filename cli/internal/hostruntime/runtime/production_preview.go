@@ -167,6 +167,14 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		IsBackground: ownerLeases.IsBackground,
 		Current:      readiness.CurrentLease,
 	}
+	if store := config.InspectorStore; store != nil {
+		// A preview deleted just before a restart never runs again to end its capture setting itself.
+		background.Dropped = func(previewID string) {
+			if err := store.Forget(previewID); err != nil {
+				slog.Warn("inspector policy file was not rewritten for a preview that will not resume", "preview", previewID, "error", err)
+			}
+		}
+	}
 	dispatcher, err := preview.NewDispatchManager(preview.DispatchManagerConfig{
 		MachineID:              config.MachineID,
 		InstallationGeneration: config.InstallationGeneration,

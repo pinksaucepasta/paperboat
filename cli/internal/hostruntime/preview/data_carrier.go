@@ -561,7 +561,7 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 		err = c.probeLazyHTTP(probeCtx, lease)
 	} else {
 		var origin io.ReadWriteCloser
-		origin, err = c.dialOrigin(probeCtx, lease.Target)
+		origin, err = c.dialOrigin(probeCtx, withPublicHost(lease.Target, lease.Endpoint))
 		if origin != nil {
 			_ = closeWithTimeout(origin, c.closeWait)
 		}
@@ -696,6 +696,10 @@ func (c *DataCarrierPreviewCarrier) probeLazyHTTP(ctx context.Context, lease Lea
 	route := hoststate.TunnelConfigRoute{ID: c.routeID, Protocol: "http", OriginScheme: lease.Target.Scheme, OriginAddress: lease.Target.Address, TLSVerification: verification, PreserveHost: false, ConnectTimeoutMs: int32(LazyOriginConnectTimeout / time.Millisecond), IdleTimeoutMs: 1000, DesiredState: "active"}
 	if lease.Target.HostHeader != "" { // probe with the Host the app will be sent
 		route.HostOverride = &lease.Target.HostHeader
+	}
+	// The probe request names a placeholder host, so the TLS name is set here.
+	if name := withPublicHost(lease.Target, lease.Endpoint).PublicHost; name != "" && route.OriginScheme == "https" && connectorprotocol.OriginHostIsLocalhostOrIP(route.OriginAddress) {
+		route.TLSServerName = &name
 	}
 	transport := &tunnelmanager.OriginHTTPTransport{}
 	if c.dialer != nil {
@@ -833,6 +837,15 @@ func probePreviewOrigin(ctx context.Context, network, address string, timeout ti
 	return connection.Close()
 }
 
+// withPublicHost returns the target carrying the preview's public name, which every TLS connection to an https
+// origin on localhost or an IP literal sends as SNI: the start probes as well as visitors' streams.
+func withPublicHost(target LeaseTarget, endpoint string) LeaseTarget {
+	if parsed, err := url.Parse(endpoint); err == nil {
+		target.PublicHost = parsed.Hostname()
+	}
+	return target
+}
+
 func dialPreviewOrigin(ctx context.Context, target LeaseTarget) (io.ReadWriteCloser, error) {
 	scheme := strings.ToLower(strings.TrimSpace(target.Scheme))
 	if strings.TrimSpace(target.Address) == "" {
@@ -874,9 +887,7 @@ func (c *DataCarrierPreviewCarrier) forward(ctx context.Context, stream *connect
 	if stream == nil {
 		return ErrDataCarrierPreviewInvalid
 	}
-	if endpoint, err := url.Parse(lease.Endpoint); err == nil {
-		target.PublicHost = endpoint.Hostname()
-	}
+	target = withPublicHost(target, lease.Endpoint)
 	// Public HTTP traffic is inspectable like browser traffic: sniff the
 	// start line without consuming bytes, and only then take the capturing
 	// path. Non-HTTP bytes (including TCP/unix origins, which stay opaque)

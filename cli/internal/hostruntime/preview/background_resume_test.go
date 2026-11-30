@@ -236,7 +236,7 @@ func TestBackgroundPreviewThatEndedOnTheServerIsDroppedOnRestore(t *testing.T) {
 	now := time.Date(2098, 1, 2, 3, 4, 5, 0, time.UTC)
 	store := NewBackgroundStore(filepath.Join(t.TempDir(), "background.json"))
 	first := startRuntimeRun(t, store, "boot_1", now, nil)
-	first.dispatchLocal(t, now, true)
+	request := first.dispatchLocal(t, now, true)
 	<-first.resolver.started
 	first.stop()
 
@@ -244,7 +244,13 @@ func TestBackgroundPreviewThatEndedOnTheServerIsDroppedOnRestore(t *testing.T) {
 		return Lease{}, errors.Join(ErrDispatchInvalid, errors.New("preview not found"))
 	}
 	second := startRuntimeRun(t, store, "boot_1", now, gone)
+	var dropped []string
+	second.manager.config.Background.Dropped = func(id string) { dropped = append(dropped, id) }
 	second.manager.RestoreBackground(context.Background())
+	// Its other stored state (the capture setting) must go with it: deleted just before a restart, it never ran to end it.
+	if len(dropped) != 1 || dropped[0] != request.PreviewID {
+		t.Fatalf("dropped = %v, want %s", dropped, request.PreviewID)
+	}
 	if second.manager.config.Sessions.Count() != 0 {
 		t.Fatal("an ended preview was resumed")
 	}
@@ -272,5 +278,18 @@ func TestBackgroundStoreRoundTripsAndIgnoresAnUnreadableFile(t *testing.T) {
 	}
 	if records, err := store.Load(); err != nil || len(records) != 0 {
 		t.Fatalf("after remove: %+v %v", records, err)
+	}
+}
+
+func TestDroppingAStaleRecordKeepsTheStateOfAServedPreview(t *testing.T) {
+	now := time.Date(2098, 1, 2, 3, 4, 5, 0, time.UTC)
+	run := startRuntimeRun(t, NewBackgroundStore(filepath.Join(t.TempDir(), "background.json")), "boot_1", now, nil)
+	request := run.dispatchLocal(t, now, true)
+	<-run.resolver.started
+	var dropped []string
+	run.manager.config.Background.Dropped = func(id string) { dropped = append(dropped, id) }
+	run.manager.dropBackground(BackgroundRecord{OSBootID: "boot_1", Request: request})
+	if len(dropped) != 0 {
+		t.Fatalf("the served preview's state was dropped: %v", dropped)
 	}
 }

@@ -36,6 +36,8 @@ type BackgroundResume struct {
 	IsBackground func(ownerSessionID string) bool
 	// Current reads the server's present projection of a stored lease.
 	Current func(ctx context.Context, stored Lease) (Lease, error)
+	// Dropped, when set, is told a recorded preview will not be resumed, so what else was stored for it goes too.
+	Dropped func(previewID string)
 }
 
 type backgroundOwnerRegistry interface {
@@ -76,6 +78,36 @@ func (m *DispatchManager) forgetBackground(operationID string) {
 	}
 }
 
+func (m *DispatchManager) dropBackground(record BackgroundRecord) {
+	m.forgetBackground(record.Request.OperationID)
+	// A preview this runtime is serving anyway (dispatched again while the restore ran) keeps its stored state.
+	if dropped := m.config.Background.Dropped; dropped != nil && !m.serving(record.Request.PreviewID) {
+		dropped(record.Request.PreviewID)
+	}
+}
+
+// serving reports whether a running session here holds the preview.
+func (m *DispatchManager) serving(previewID string) bool {
+	m.mu.Lock()
+	var sessions []*Session
+	for _, operation := range m.operations {
+		if operation.session != nil {
+			sessions = append(sessions, operation.session)
+		}
+	}
+	m.mu.Unlock()
+	for _, session := range sessions {
+		select {
+		case <-session.done:
+		default:
+			if session.currentLease().ID == previewID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // RestoreBackground resumes the background previews recorded by a previous run
 // of this host runtime on the same boot. It blocks until every record has been
 // resumed or dropped, so run it in the background of the runtime start.
@@ -94,12 +126,16 @@ func (m *DispatchManager) RestoreBackground(ctx context.Context) {
 	}
 	for _, record := range records {
 		if record.OSBootID != resume.OSBootID {
-			m.forgetBackground(record.Request.OperationID)
+			m.dropBackground(record)
 			continue
 		}
 		if err := m.restoreOne(ctx, record); err != nil {
 			slog.Warn("background preview was not resumed", "preview", record.Request.PreviewID, "error", err)
-			m.forgetBackground(record.Request.OperationID)
+			if ctx.Err() != nil { // the runtime is stopping, which says nothing about the preview
+				m.forgetBackground(record.Request.OperationID)
+				continue
+			}
+			m.dropBackground(record)
 		}
 	}
 }
