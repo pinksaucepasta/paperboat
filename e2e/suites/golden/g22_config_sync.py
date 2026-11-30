@@ -75,6 +75,31 @@ def worker(t, machine, action):
                    timeout=120).ok()
 
 
+def mask_worker(t, machine):
+    """Block the worker's unit before apply installs it.
+
+    The unit only exists once apply installs it, so a stop before apply fails
+    inside the sabotage command itself (there is nothing to stop), and a stop
+    after apply loses to the worker's first sync. A non-regular file at the
+    definition path is deterministic instead: the installer refuses it, apply
+    fails with the worker unable to start, and nothing is ever written.
+    """
+    if machine.platform == P.LINUX:
+        block = 'systemctl --user mask paperboat-runtime-config.service'
+        undo = 'systemctl --user unmask paperboat-runtime-config.service'
+    elif machine.platform == P.MACOS:
+        plist = '~/Library/LaunchAgents/com.pinksaucepasta.paperboat.runtime-config.plist'
+        block = f'mkdir -p ~/Library/LaunchAgents && ln -sf /dev/null {plist}'
+        undo = f'test ! -L {plist} || rm -f {plist}'
+    else:
+        path = 'C:\\ProgramData\\Paperboat\\services\\PaperboatRuntimeConfig.json'
+        block = f"New-Item -ItemType Directory -Force -Path '{path}' | Out-Null"
+        undo = f"if (Test-Path -PathType Container '{path}') {{ Remove-Item -Force '{path}' }}"
+    # pool machines are reused: the block must not outlive the cell (registered first, so a half-done block is undone too)
+    t.cleanup(lambda: machine.sh(undo, timeout=90).ok(), 'remove the config worker block')
+    machine.sh(block, timeout=90).ok()
+
+
 def apply(t, machine):
     """`pb config sync apply` with its confirmation step."""
     first = machine.pb('config', 'sync', 'apply', '--json', timeout=120)
@@ -92,7 +117,8 @@ def apply(t, machine):
                  'sides carry the edit',
                  '`pb config status` reports the machine healthy (in sync)'],
         timeout=1500, needs=['account', 'devices:1'],
-        breaks={'worker-stopped': 'the config sync worker is stopped before apply, so nothing can be written'})
+        breaks={'worker-stopped': 'the config sync worker cannot start: its unit definition is masked before apply, '
+                                   'so nothing can be written'})
 def run(t):
     account = t.account()
     machine = common.single(t, account)
@@ -135,7 +161,7 @@ def run(t):
             'pull': {'repository_id': repository_id}, 'push': {'repository_id': repository_id},
             'paths': {TRACKED: {'local_path': managed, 'kind': 'file'}}}).encode())
         if t.broken('worker-stopped'):
-            worker(t, machine, 'stop')
+            mask_worker(t, machine)
         apply(t, machine)
         t.wait_until(lambda: read() == 'seed from repository\n', SYNC_BOUND,
                      'the repository content to reach the machine', interval=4)

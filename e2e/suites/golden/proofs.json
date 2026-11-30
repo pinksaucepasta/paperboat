@@ -39,6 +39,26 @@
    "verdict": "FAIL"
   }
  ],
+ "G-05": [
+  {
+   "break": "service-stopped",
+   "platform": "macos",
+   "run": "20261130T155302Z-3614001",
+   "sha": "723bf998fd933631912a619c401fa75e118ff8ff",
+   "step": "launchd agent loaded and running",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-06": [
+  {
+   "break": "service-stopped",
+   "platform": "windows",
+   "run": "20261130T155302Z-3614002",
+   "sha": "723bf998fd933631912a619c401fa75e118ff8ff",
+   "step": "services running",
+   "verdict": "FAIL"
+  }
+ ],
  "G-10": [
   {
    "break": "machine-offline",
@@ -46,6 +66,16 @@
    "run": "20261130T142730Z-2246450",
    "sha": "d791d06b0f1e8ad1b38cb0bd28b4904c1e2f78f9",
    "step": "chromium: a new tab reattaches with history, then close",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-11": [
+  {
+   "break": "shell-exited",
+   "platform": "linux",
+   "run": "20261130T164111Z-236629",
+   "sha": "723bf998fd933631912a619c401fa75e118ff8ff",
+   "step": "pb session attach resumes the same shell in the same directory",
    "verdict": "FAIL"
   }
  ],
@@ -117,6 +147,16 @@
    "step": "revoke ends it at once",
    "run": "20261130T152137Z-3202317",
    "sha": "a8bc1cf76d64c7ba01bee0c956c1b8418fc06213"
+  }
+ ],
+ "G-22": [
+  {
+   "break": "worker-stopped",
+   "platform": "linux",
+   "run": "20261130T164643Z-274552",
+   "sha": "723bf998fd933631912a619c401fa75e118ff8ff",
+   "step": "pb config sync apply writes the tracked file",
+   "verdict": "FAIL"
   }
  ],
  "G-24": [
