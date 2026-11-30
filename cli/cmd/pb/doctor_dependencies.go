@@ -21,6 +21,9 @@ import (
 type doctorDependencies struct {
 	// hostd checks the native host supervisor.
 	hostd func() []doctorpkg.Probe
+	// sshSources checks the host's managed SSH setup: the machine guard's loopback addresses (macOS), the managed
+	// sshd service (Windows).
+	sshSources func() []doctorpkg.Probe
 	// linger checks that the service outlives a logout; it reads systemd's fixed paths.
 	linger func() []doctorpkg.Probe
 	// privilegedRepair is what --repair does before the checks: nothing on Linux and macOS, the elevated repair of a
@@ -45,6 +48,7 @@ type doctorDependencies struct {
 func defaultDoctorDependencies() doctorDependencies {
 	return doctorDependencies{
 		hostd:             doctorHostdProbes,
+		sshSources:        doctorSSHSourceProbes,
 		linger:            doctorLingerProbes,
 		privilegedRepair:  platformDoctorRepair,
 		ownerStopped:      daemoncmd.OwnerStopped,

@@ -254,6 +254,7 @@ func enrolledDoctorMachine(t *testing.T) (context.Context, string, *int) {
 		d.privilegedRepair = func(context.Context) error { return nil }
 		d.hostd = func() []doctorpkg.Probe { return nil }
 		d.linger = func() []doctorpkg.Probe { return nil }
+		d.sshSources = func() []doctorpkg.Probe { return nil }
 		d.ownerStopped = func(context.Context) bool { return false }
 		d.undoOwnerStop = func(context.Context) error { return nil }
 		d.renewalRefused = func() bool { return false }
