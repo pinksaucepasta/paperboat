@@ -1,4 +1,5 @@
 """Helpers for the install, pairing, presence, update, uninstall and doctor rows. Not a test module."""
+import threading
 import time
 
 from e2e.fixtures import build, devices
@@ -9,7 +10,10 @@ from e2e.suites.golden import common
 HEALTHY_TIMEOUT = 90
 # The server marks a machine Offline 90 s after its last heartbeat (server config OfflineAfter); 30 s covers the
 # heartbeat in flight and the reader's own refresh.
-OFFLINE_BOUND = 120
+OFFLINE_BOUND = 120  # unplanned loss only (host killed, network cut), and waits that merely set up a sabotage
+# After a CLEAN stop (pb service stop, go_offline stopping the units, pb uninstall) every surface that shows presence
+# says Offline within this, measured from the return of the stop command. A miss is the product's FAIL.
+CLEAN_OFFLINE_BOUND = 10
 
 
 def doctor(device, timeout=150):
@@ -83,9 +87,66 @@ def wait_offline(t, account, name, timeout=OFFLINE_BOUND, gone_ok=False):
         if item.get('online') is False:
             return item
         raise AssertionError(f'{name} still online={item.get("online")}')
-    item = t.wait_until(probe, timeout, f'{name} Offline' + (' or removed' if gone_ok else ''), interval=3)
-    t.note(f'offline_after_seconds {name}', round(time.monotonic() - started, 1))
+    try:
+        item = t.wait_until(probe, timeout, f'{name} Offline' + (' or removed' if gone_ok else ''), interval=3)
+    except AssertionError:
+        t.note(f'offline_seconds_account_wait {name}', f'not within {timeout}s')
+        raise
+    t.note(f'offline_seconds_account_wait {name}', round(time.monotonic() - started, 1))
     return item
+
+
+def clean_offline(t, stopped_at, surfaces, bound=None, give_up=OFFLINE_BOUND):
+    """Every surface says Offline within CLEAN_OFFLINE_BOUND of `stopped_at` (time.monotonic()). surfaces: {label:
+    probe}, polled together about once a second. A probe returns True (it says Offline now: counted from when that probe
+    was started), a number (the seconds after the stop at which the surface changed, measured by the probe), or raises
+    AssertionError / returns False while it does not. A late surface is still watched up to `give_up` s so the failure
+    says how late it was; every surface is reported, not only the first that missed."""
+    bound = CLEAN_OFFLINE_BOUND if bound is None else bound
+    seen, errors = {}, {}
+
+    def watch(label, probe):
+        last = ''
+        try:
+            while True:
+                began = time.monotonic() - stopped_at
+                try:
+                    value = probe()
+                except AssertionError as problem:
+                    value, last = False, str(problem)[-300:]
+                if value is True:
+                    seen[label] = (began, '')
+                    return
+                if value is not False and value is not None:
+                    seen[label] = (float(value), '')
+                    return
+                if time.monotonic() - stopped_at >= give_up:
+                    seen[label] = (None, last)
+                    return
+                time.sleep(1)
+        except BaseException as problem:  # a broken harness must reach the test, not die with this thread
+            errors[label] = problem
+
+    threads = [threading.Thread(target=watch, args=item, daemon=True) for item in surfaces.items()]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    # the measured times are in the result on a pass, on a miss, and when another surface broke the harness
+    for label in surfaces:
+        if label in seen:
+            took = seen[label][0]
+            t.note(f'offline_seconds_{label}', f'not within {give_up}s' if took is None else round(took, 1))
+    for problem in errors.values():
+        raise problem
+    late = []
+    for label in surfaces:
+        took, last = seen[label]
+        if took is None:
+            late.append(f'{label}: still not Offline after {give_up}s ({last})')
+        elif took > bound:
+            late.append(f'{label}: Offline only after {took:.1f}s')
+    t.check(not late, f'after a clean stop, Offline must show within {bound}s: ' + '; '.join(late))
 
 
 def cli_machine(t, observer, name):

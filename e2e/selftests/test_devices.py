@@ -139,6 +139,92 @@ class SharedRunnerWait(unittest.TestCase):
         self.assertEqual(len(killed), 1)  # the same time spent not waiting ends the cell
 
 
+class CleanOffline(unittest.TestCase):
+    def run_check(self, surfaces, bound=0.5, give_up=1.5):
+        from e2e.suites.golden import lifecycle
+        t = mock.Mock()
+
+        def check(condition, message):
+            if not condition:
+                raise V.CheckFailed(message)
+        t.check.side_effect = check
+        try:
+            lifecycle.clean_offline(t, time.monotonic(), surfaces, bound=bound, give_up=give_up)
+        finally:
+            self.notes = {call.args[0]: call.args[1] for call in t.note.call_args_list}
+        return self.notes
+
+    def test_the_bound_is_ten_seconds_and_every_surface_offline_in_time_passes(self):
+        from e2e.suites.golden import lifecycle
+        self.assertEqual(lifecycle.CLEAN_OFFLINE_BOUND, 10)
+        notes = self.run_check({'account': lambda: True, 'page': lambda: 0.4})
+        self.assertEqual(notes['offline_seconds_page'], 0.4)
+        self.assertLess(notes['offline_seconds_account'], 1)
+
+    def test_a_late_surface_fails_and_every_miss_is_named(self):
+        answers = iter([False, True])  # asked again a second later: after the bound
+
+        def never():
+            raise AssertionError('online=True')
+        with self.assertRaises(V.CheckFailed) as raised:
+            self.run_check({'ok': lambda: True, 'late': lambda: next(answers), 'stuck': never, 'slow page': lambda: 12.0})
+        message = str(raised.exception)
+        # every measured time is in the result although the check failed
+        self.assertEqual(self.notes['offline_seconds_slow page'], 12.0)
+        self.assertEqual(self.notes['offline_seconds_stuck'], 'not within 1.5s')
+        self.assertGreater(self.notes['offline_seconds_late'], 0.5)
+        for expected in ('late: Offline only after', 'stuck: still not Offline', 'slow page: Offline only after 12.0s'):
+            self.assertIn(expected, message)
+        self.assertNotIn('ok:', message)
+        self.assertEqual(V.classify(raised.exception, False), V.FAIL)
+
+    def test_a_broken_harness_stays_setup_fail(self):
+        def broken():
+            raise V.SetupError('no browser')
+        with self.assertRaises(V.SetupError):
+            self.run_check({'page': broken})
+
+    def test_the_checks_start_as_soon_as_the_stop_returns_and_before_it_is_verified(self):
+        order = []
+
+        class Machine:
+            label, _offline, stopped_at = 'machine-fake', None, None
+            _services = staticmethod(lambda: ['unit'])
+            _stop_services = staticmethod(lambda services: order.append('stop'))
+            _until_stopped = staticmethod(lambda timeout: order.append('verify') or [])
+            running = staticmethod(lambda: [])
+            _log = staticmethod(lambda result: None)
+        machine = Machine()
+        with mock.patch.object(base.time, 'sleep'):
+            base.Device.go_offline(machine, then=lambda stopped_at: order.append(('check', stopped_at is not None)))
+        self.assertEqual(order, ['stop', ('check', True), 'verify'])
+
+
+class PoweringOff(unittest.TestCase):
+    REFUSAL = (b'System is going down. Unprivileged users are not permitted to log in anymore. For technical details, '
+               b'see pam_nologin(8).\n\nConnection closed by UNKNOWN port 65535\n')
+
+    def run_ssh(self, code, stdout=b'', stderr=b''):
+        from e2e.platforms import ssh
+        done = mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+        with mock.patch.object(ssh.subprocess, 'run', return_value=done):
+            return ssh.SshHost('linuxpool-0').run('true')
+
+    def test_a_login_refused_because_the_host_is_going_down_is_setup_fail(self):
+        with self.assertRaises(V.SetupError) as raised:
+            self.run_ssh(255, stderr=self.REFUSAL)
+        self.assertEqual(V.classify(raised.exception, False), V.SETUP_FAIL)
+
+    def test_every_other_failure_stays_the_commands_own_and_fails_the_check(self):
+        for code, stdout, stderr in ((1, b'', b'pb: operation failed'), (255, b'', b'Connection refused'),
+                                     (255, b'', b'Connection to host closed by remote host.'),
+                                     (1, b'', self.REFUSAL), (255, self.REFUSAL, b'')):
+            result = self.run_ssh(code, stdout, stderr)
+            with self.assertRaises(V.CheckFailed) as raised:
+                result.ok()
+            self.assertEqual(V.classify(raised.exception, False), V.FAIL)
+
+
 class FakeDevice:
     label = 'machine-fake'
 

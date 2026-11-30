@@ -50,7 +50,10 @@ def run(t):
             t.check(took <= OFFLINE_BOUND, f'exec to a stopped machine took {took:.0f}s (bound {OFFLINE_BOUND}s)')
             assert result.code != 0, 'exec still succeeds'
             return result
-        result = t.wait_until(refused, 150, 'exec to fail after the daemon stopped', interval=5)
+        try:
+            result = t.wait_until(refused, 150, 'exec to fail after the daemon stopped', interval=5)
+        finally:
+            t.note(f'offline_seconds_exec {target.name}', round(time.monotonic() - target.stopped_at, 1))
         t.equal(result.code, 255, 'exit code of an unreachable machine')
         message = result.stdout + result.stderr
         t.check(re.search(r'(?i)offline|not reachable|unreachable', message),

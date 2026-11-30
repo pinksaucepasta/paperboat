@@ -98,6 +98,7 @@ class Device(abc.ABC):
         self.label, self.platform, self._log = label, platform, log
         self._procs, self._servers, self._workdir = [], {}, None
         self._offline = None  # what go_offline stopped, until come_online
+        self.stopped_at = None  # time.monotonic() when go_offline's stop command returned
         # (what, text): something the product did that must reach the result even if a later step recovers
         self.record_problem = lambda what, text: None
 
@@ -180,18 +181,24 @@ class Device(abc.ABC):
         self.service('restart')
 
     # ---- switched off
-    def go_offline(self, timeout=45):
+    def go_offline(self, timeout=45, then=None):
         """Every Paperboat service, unit and process on this machine stops, as on a machine that is switched off (the
         host itself stays up). Verified by listing what still runs. come_online() brings the same set back; cleanup()
-        does so before uninstalling. daemon_stop() is something else: the user's `pb service stop`, which by design
-        leaves the machine's host services, and so the machine, online."""
+        does so before uninstalling. daemon_stop() is something else: the user's `pb service stop`.
+        then(stopped_at) runs the moment the stop command returns, before the verification here, so a bound measured
+        from the stop is real."""
         if self._offline is not None:
+            if then:
+                then(self.stopped_at)
             return
         services = self._services()
         if not services:
             raise V.SetupError(f'{self.label}: no running Paperboat service found, nothing to switch off')
         self._offline = services
         self._stop_services(services)
+        self.stopped_at = time.monotonic()
+        if then:
+            then(self.stopped_at)
         remaining = self._until_stopped(timeout)
         if remaining:
             self._kill_processes()

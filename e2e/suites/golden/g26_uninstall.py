@@ -1,10 +1,10 @@
 """G-26: pb uninstall leaves nothing running or installed, the account drops the machine, and a reinstall works."""
+import time
+
 from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import build, devices
 from e2e.suites.golden import common, lifecycle
-
-GONE_BOUND = 150
 
 
 def residue(device):
@@ -15,7 +15,8 @@ def residue(device):
 @golden('G-26', title='pb uninstall removes service, binary, state and processes; reinstall works', platforms=P.HOSTS,
         asserts=['pb uninstall exits 0 and its receipt says uninstalled with the inbox preserved and the server record handled',
                  'afterwards: no pb binary, no Paperboat state directory, no service or unit, no pb process',
-                 'a file in the inbox is unchanged', 'the account shows the machine Offline or removed within 150 s',
+                 'a file in the inbox is unchanged', 
+                 f'the account shows the machine Offline or removed within {lifecycle.CLEAN_OFFLINE_BOUND} s of pb uninstall returning',
                  'installing and pairing again works: the machine is Online and exec works from another machine'],
         timeout=1800, needs=['account', 'devices:2'],
         breaks={'binary-left': 'the installed pb binary is still there after the uninstall'})
@@ -44,6 +45,7 @@ def run(t):
 
     with t.step('pb uninstall'):
         result = device.uninstall()
+        stopped_at = time.monotonic()
         t.equal(result.code, 0, f'pb uninstall exit ({result.output[-1500:]})')
         receipt = common.payload(common.document(result.stdout))
         if receipt.get('state') != 'pending':  # Windows finishes in a helper; the driver waited for it
@@ -51,6 +53,13 @@ def run(t):
         t.equal(receipt.get('inbox_preserved'), True, 'receipt inbox_preserved')
         t.check(receipt.get('server_record_removed') is not False,
                 f'the receipt says the server record was not removed: {receipt.get("server_record_notice")}')
+
+    with t.step('the account no longer shows it Online'):
+        def gone():
+            item = devices.find_machine(account, name)
+            assert item is None or item.get('online') is False, f'{name} online={item.get("online")}'
+            return True
+        lifecycle.clean_offline(t, stopped_at, {'account': gone})
 
     if t.broken('binary-left'):
         if device.is_windows:
@@ -66,9 +75,6 @@ def run(t):
             return True
         t.wait_until(clean, 60, f'no pb binary, state, service or process on {device.label}', interval=5)
         t.check(device.exists(sentinel) and device.sha256(sentinel) == digest, 'the inbox file is gone or changed')
-
-    with t.step('the account no longer shows it Online'):
-        lifecycle.wait_offline(t, account, name, timeout=GONE_BOUND, gone_ok=True)
 
     with t.step('reinstall and pair again'):
         again = t.unique('g26re')

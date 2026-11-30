@@ -8,6 +8,10 @@ import time
 from e2e.core import verdict as V
 from e2e.platforms.base import Proc, Result
 
+# What sshd's pam_nologin answers a login with while the machine is shutting down. Only this exact refusal, with ssh's
+# own exit 255, counts as the host going away; every other failure is the command's own.
+POWERING_OFF = 'System is going down. Unprivileged users are not permitted to log in anymore.'
+
 OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=30',
            '-o', 'StrictHostKeyChecking=accept-new']
 
@@ -30,6 +34,8 @@ class SshHost:
             code, out, err = done.returncode, done.stdout, done.stderr
         except subprocess.TimeoutExpired as error:
             code, out, err = 124, error.stdout or b'', (error.stderr or b'') + f'\ntimed out after {timeout}s'.encode()
+        if code == 255 and POWERING_OFF.encode() in err:
+            raise V.SetupError(f'{self.alias} is shutting down (ssh refused the login: "{POWERING_OFF}")')
         return Result(code, out.decode(errors='replace'), err.decode(errors='replace'),
                       time.monotonic() - started, command)
 
