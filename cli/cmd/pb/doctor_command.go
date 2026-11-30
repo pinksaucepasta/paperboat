@@ -210,6 +210,7 @@ func doctorCommandV1() *cobra.Command {
 			if supportref.FromContext(command.Context()) == "" {
 				command.SetContext(supportref.WithContext(command.Context(), supportref.New()))
 			}
+			writeMachineServicesNotice(command.ErrOrStderr())
 			repair, _ := command.Flags().GetBool("repair")
 			if repair && len(args) != 0 {
 				return localArgumentError("doctor --repair does not accept a machine")

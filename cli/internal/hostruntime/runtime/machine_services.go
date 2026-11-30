@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -179,9 +180,9 @@ func (s *runtimeObservationSender) applyMachineServicesPolicy(body []byte) {
 	limitMessage := ""
 	for _, rejection := range response.Data.Rejections {
 		if rejection.Observation == "machine_services" && rejection.Code == "machine_service_limit_reached" {
-			limitMessage = "This machine's services are not shared: machine_service_limit_reached."
-			if m := strings.TrimSpace(rejection.Message); m != "" && len(m) <= 200 && utf8.ValidString(m) {
-				limitMessage = "This machine's services are not shared: " + m
+			limitMessage = "Services from this machine aren't shared: the workspace reached its machine service limit (machine_service_limit_reached)."
+			if m := strings.TrimSpace(rejection.Message); m != "" && len(m) <= 200 && utf8.ValidString(m) && !strings.ContainsAny(m, "\r\n") {
+				limitMessage = "Services from this machine aren't shared: " + strings.ToLower(m[:1]) + m[1:]
 			}
 		}
 	}
@@ -203,13 +204,20 @@ func (s *runtimeObservationSender) applyMachineServicesPolicy(body []byte) {
 	s.machineServicesMu.Unlock()
 }
 
+// MachineServicesNoticeFile (under the runtime state root) holds the server's last service-limit refusal
+// as one line for pb status and pb doctor; it is removed once a response comes back without it.
+const MachineServicesNoticeFile = "machine-services-notice.txt"
+
 // noteMachineServicesLimit prints the server's service-limit refusal once per episode (not on every
-// observation retry); an empty message ends the episode.
+// observation retry) and keeps the notice file in step; an empty message ends the episode.
 func (s *runtimeObservationSender) noteMachineServicesLimit(message string) {
 	s.machineServicesMu.Lock()
-	shown := s.machineServicesLimitShown
-	s.machineServicesLimitShown = message != ""
+	shown, synced := s.machineServicesLimitShown, s.machineServicesNoticeSynced
+	s.machineServicesLimitShown, s.machineServicesNoticeSynced = message != "", true
 	s.machineServicesMu.Unlock()
+	if !synced || shown != (message != "") {
+		s.writeMachineServicesNotice(message)
+	}
 	if message == "" || shown {
 		return
 	}
@@ -218,6 +226,21 @@ func (s *runtimeObservationSender) noteMachineServicesLimit(message string) {
 		out = os.Stderr
 	}
 	fmt.Fprintln(out, message)
+}
+
+func (s *runtimeObservationSender) writeMachineServicesNotice(message string) {
+	if s.machineServicesNoticePath == "" {
+		return
+	}
+	if message == "" {
+		_ = os.Remove(s.machineServicesNoticePath)
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(s.machineServicesNoticePath), 0o755)
+	tmp := s.machineServicesNoticePath + ".tmp"
+	if os.WriteFile(tmp, []byte(message+"\n"), 0o644) == nil {
+		_ = os.Rename(tmp, s.machineServicesNoticePath)
+	}
 }
 
 // Discovery and explicit probing have independent bounded failure episodes.

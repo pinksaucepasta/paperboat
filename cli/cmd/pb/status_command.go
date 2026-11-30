@@ -28,6 +28,7 @@ func statusCommand() *cobra.Command {
 			if notice := machineSignInNotice(command.Context()); notice != "" {
 				fmt.Fprintln(command.ErrOrStderr(), notice)
 			}
+			writeMachineServicesNotice(command.ErrOrStderr())
 			selected, local := workspaceSnapshotMachines(command.Context(), snapshot.Machines)
 			if !local {
 				if selected, err = serverWorkspaceStatusMachines(command, args, snapshot.Machines); err != nil {

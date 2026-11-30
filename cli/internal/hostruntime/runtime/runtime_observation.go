@@ -318,6 +318,8 @@ type runtimeObservationSender struct {
 	machineServicesGeneration                           uint64
 	machineServicesLimitShown                           bool      // the service-limit refusal was printed this episode
 	machineServicesLimitOut                             io.Writer // tests; nil is stderr
+	machineServicesNoticeSynced                         bool      // the notice file matches the last response
+	machineServicesNoticePath                           string    // MachineServicesNoticeFile under the state root
 	endpoint, environmentID, machineID, reporterVersion string
 	reporterSHA256                                      string // of the running executable, computed once at daemon start
 	tokens                                              interface {
