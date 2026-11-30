@@ -107,7 +107,18 @@ func TestLocalPeerTunnelTerminalPreservesFramingAndWaitLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	events := recorder.Recent()
+	var events, steps []diagnostics.Event
+	for _, event := range recorder.Recent() {
+		if event.Category == "peer_stream" {
+			steps = append(steps, event)
+			continue
+		}
+		events = append(events, event)
+	}
+	// The daemon records the request reaching it and its upgrade, so a stream that never opened is provable (G-13).
+	if len(steps) != 2 || steps[0].Code != "request_received" || steps[1].Code != "upgraded" || steps[1].Fields["component"] != "terminal" {
+		t.Fatalf("peer-stream steps = %+v, want request_received then upgraded", steps)
+	}
 	if len(events) != 1 || events[0].Fields["attempt_id"] != "attempt-1" || events[0].Fields["caller"] != "probeStalled" || events[0].Fields["connection_id"] != "old-1" {
 		t.Fatal("peer-stream upgrade lost reconnect correlation")
 	}

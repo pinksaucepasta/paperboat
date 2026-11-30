@@ -264,7 +264,16 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	if err := managedssh.ValidateUsername(proxyUser); err != nil {
 		return err
 	}
+	// One deadline from resolving the target to the opened stream, shorter than OpenSSH's banner timer, so a stalled
+	// step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".
+	setupCtx, cancelSetup := context.WithTimeout(command.Context(), sshProxySetupBudget)
+	defer cancelSetup()
+	step := "resolve target"
+	named := func(err error) error { return sshSetupStepError(setupCtx, command.Context(), host, step, err) }
 	ctx := actionContext(command, nil)
+	setupCommand := *ctx
+	setupCommand.Context = setupCtx
+	ctx = &setupCommand
 	domain, err := configuredManagedSSHDomain(ctx)
 	if err != nil {
 		return err
@@ -281,11 +290,15 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		resolvedClient, machine, target, resolveErr = resolveSSHCommandTargetWarm(ctx, alias)
 		return struct{}{}, resolveErr
 	}); err != nil {
+		if timedOut := named(err); timedOut != err {
+			return timedOut
+		}
 		return friendlyCommandError(err)
 	}
 	// resolvedClient is set when the machine came from the server, not the daemon's inventory (a machine added since
 	// its last refresh).
-	machine, noHostKeys := freshenSSHHostKeys(command.Context(), machine, resolvedClient == nil, func() (api.UserMachine, error) {
+	step = "refresh host keys"
+	machine, noHostKeys := freshenSSHHostKeys(setupCtx, machine, resolvedClient == nil, func() (api.UserMachine, error) {
 		_, refreshed, _, err := resolveSSHCommandTargetWarm(ctx, alias)
 		return refreshed, err
 	})
@@ -317,13 +330,14 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		return err
 	}
 	// Bounds only the stream setup: a dial to an offline target otherwise waits until OpenSSH gives up.
-	dialCtx, cancelDial := context.WithTimeout(command.Context(), sshDialTimeout)
-	// The target's carrier restarts for a pb update: a dial that finds its transport closed is repeated for a few seconds.
-	connection, err := retrySSHDial(dialCtx, func() (tunnel.Conn, error) {
-		return d.peerApplications.DialSSH(dialCtx, sshConnectInfo(machine, descriptor, workspace, proxyUser), operationID)
+	step = "open stream"
+	connection, err := openSSHStream(setupCtx, func(attemptCtx context.Context) (tunnel.Conn, error) {
+		return d.peerApplications.DialSSH(attemptCtx, sshConnectInfo(machine, descriptor, workspace, proxyUser), operationID)
 	})
-	cancelDial()
 	if err != nil {
+		if timedOut := named(err); timedOut != err {
+			return timedOut
+		}
 		if notReady := sshTargetHealth(command.Context(), machine.ID, machine.Alias); notReady != nil {
 			return notReady
 		}
@@ -443,7 +457,46 @@ func retrySSHDial(ctx context.Context, dial func() (tunnel.Conn, error)) (tunnel
 	return retryWhile(ctx, sshDialTimeout, func(err error) bool { return sshHandoverBlip(err) || sshFirstDialBlip(err) }, dial)
 }
 
+// errSSHDialAttemptStalled marks a stream open that returned nothing within sshDialAttemptTimeout while the overall
+// budget still had time: the request is abandoned (the daemon drops its setup when the client hangs up) and redialed
+// on a new local API connection, instead of waiting on one stuck request until OpenSSH's banner timer fires.
+var errSSHDialAttemptStalled = errors.New("SSH stream open stalled")
+
+// sshDialAttemptTimeout bounds one stream-open attempt. A warm open takes well under a second and a cold one (new
+// native runtime, relay fallback) a few seconds, so two attempts fit in sshProxySetupBudget.
+var sshDialAttemptTimeout = 7 * time.Second
+
+// openSSHStream opens the SSH stream within setupCtx. The target's carrier restarts for a pb update: a dial that finds
+// its transport closed is repeated for a few seconds, and an attempt that stalls is abandoned and redialed.
+func openSSHStream(setupCtx context.Context, dial func(context.Context) (tunnel.Conn, error)) (tunnel.Conn, error) {
+	dialCtx, cancelDial := context.WithTimeout(setupCtx, sshDialTimeout)
+	defer cancelDial()
+	return retrySSHDial(dialCtx, func() (tunnel.Conn, error) { return dialSSHAttempt(dialCtx, dial) })
+}
+
+// sshSetupStepError names the step that was running when the proxy's setup budget ran out; any other error is
+// returned unchanged.
+func sshSetupStepError(setupCtx, parent context.Context, host, step string, err error) error {
+	if err == nil || !errors.Is(setupCtx.Err(), context.DeadlineExceeded) || parent.Err() != nil {
+		return err
+	}
+	return &sshDialError{fmt.Sprintf("Paperboat could not open the SSH connection to %s within %s (step: %s); retry, and run `pb doctor` if this continues", host, sshProxySetupBudget, step), err}
+}
+
+func dialSSHAttempt(ctx context.Context, dial func(context.Context) (tunnel.Conn, error)) (tunnel.Conn, error) {
+	attemptCtx, cancel := context.WithTimeout(ctx, sshDialAttemptTimeout)
+	defer cancel()
+	connection, err := dial(attemptCtx)
+	if err != nil && attemptCtx.Err() != nil && ctx.Err() == nil {
+		return nil, fmt.Errorf("%w: %w", errSSHDialAttemptStalled, err)
+	}
+	return connection, err
+}
+
 func sshFirstDialBlip(err error) bool {
+	if errors.Is(err, errSSHDialAttemptStalled) {
+		return true
+	}
 	var remote *localapi.RemoteError
 	if errors.As(err, &remote) {
 		return remote.StatusCode == http.StatusServiceUnavailable && remote.Code == "peer_stream_unavailable"
@@ -453,6 +506,10 @@ func sshFirstDialBlip(err error) bool {
 
 // sshDialTimeout bounds opening the SSH stream to the target (a warm connection takes well under a second).
 const sshDialTimeout = 30 * time.Second
+
+// sshProxySetupBudget bounds `pb __ssh-proxy` from resolving the target to the opened stream. It stays under OpenSSH's
+// 20 s banner timer (and the local API's 20 s request bound) so pb, not OpenSSH, names the step that stalled.
+var sshProxySetupBudget = 15 * time.Second
 
 // sshDialTimedOut is a dial to the target that got no answer in time: the target, not Paperboat, is unreachable.
 func sshDialTimedOut(err error) bool {

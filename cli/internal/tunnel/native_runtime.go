@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -495,18 +496,90 @@ func (t *PeerTerminalTunnel) acquireNativeRuntime(ctx context.Context, accountID
 		}
 		return current, false, nil
 	}
-	defer t.nativeMu.Unlock()
-	if t.nativeRuntime != nil {
-		_ = t.nativeRuntime.Close()
+	// Build the replacement outside nativeMu (G-13): closing the old runtime and registering the new one wait on the
+	// network, and a dial parked on the mutex ignored its stream-open abort, so a stalled rebuild silently held every
+	// SSH open behind it until OpenSSH's banner timer fired. One build runs at a time, on its own bounded context, so a
+	// caller that gives up (its 10 s open bound, a pb redial) leaves the build to finish for the next attempt; every
+	// caller waits for it only as long as its own context allows. Like Tailscale's engine reconfig, which runs off the
+	// request path (~/ref/tailscale/ipn/ipnlocal/local.go authReconfig).
+	build := t.nativeBuild
+	leader := build == nil
+	if leader {
+		build = &nativeRuntimeBuild{done: make(chan struct{}), accountID: accountID, endpointID: endpointID, fingerprint: fingerprint}
+		t.nativeBuild = build
+		previous := t.nativeRuntime
 		t.nativeRuntime = nil
+		t.nativeBuilds.Add(1)
+		go t.buildNativeRuntime(ctx, build, previous, networkAPI, accountID, endpointID, identity)
 	}
-	runtime, err := newCLINativeRuntime(ctx, t.config.Issuer, t.config.Store, networkAPI, t.config.HTTPClient, t.config.TLS, accountID, endpointID, identity, t.config.LocalMachineID, t.config.AuthorityHealth)
+	t.nativeMu.Unlock()
+	diagnosticlog.TryInfo("native runtime rebuild", "stage", "wait", "initiator", strconv.FormatBool(leader))
+	select {
+	case <-build.done:
+	case <-ctx.Done():
+		// The leader's identity now belongs to the build, which clears it if the build fails.
+		return nil, leader, context.Cause(ctx)
+	}
+	if build.err != nil {
+		return nil, leader, build.err
+	}
+	if !leader && (build.accountID != accountID || build.endpointID != endpointID || build.fingerprint != fingerprint) {
+		// Built for another identity: try again, which reuses or replaces it for this one.
+		return t.acquireNativeRuntime(ctx, accountID, endpointID, identity, admitted)
+	}
+	return build.runtime, leader, nil
+}
+
+// nativeRuntimeBuildTimeout bounds one native runtime build (old close, registration, relay setup, engine start).
+var nativeRuntimeBuildTimeout = 30 * time.Second
+
+type nativeRuntimeBuild struct {
+	done                               chan struct{}
+	accountID, endpointID, fingerprint string
+	runtime                            *cliNativeRuntime
+	err                                error
+}
+
+func (t *PeerTerminalTunnel) buildNativeRuntime(request context.Context, build *nativeRuntimeBuild, previous *cliNativeRuntime, networkAPI cliNativeNetworkAPI, accountID, endpointID string, identity clientauthority.Authority) {
+	defer t.nativeBuilds.Done()
+	defer safego.Report()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(request), nativeRuntimeBuildTimeout)
+	defer cancel()
+	if t.lifetime != nil {
+		stop := context.AfterFunc(t.lifetime, cancel)
+		defer stop()
+	}
+	var runtime *cliNativeRuntime
+	err := net.ErrClosed
+	defer func() {
+		t.nativeMu.Lock()
+		closed := t.nativeClosed
+		if err == nil && !closed {
+			t.nativeRuntime = runtime
+		}
+		t.nativeBuild = nil
+		t.nativeMu.Unlock()
+		if err == nil && closed {
+			_ = runtime.Close()
+			runtime, err = nil, net.ErrClosed
+		}
+		if runtime == nil {
+			identity.Clear()
+		}
+		build.runtime, build.err = runtime, err
+		close(build.done)
+	}()
+	if previous != nil {
+		_ = previous.Close()
+	}
+	started := time.Now()
+	runtime, err = newCLINativeRuntime(ctx, t.config.Issuer, t.config.Store, networkAPI, t.config.HTTPClient, t.config.TLS, accountID, endpointID, identity, t.config.LocalMachineID, t.config.AuthorityHealth)
+	diagnosticlog.TryInfo("native runtime rebuild", "stage", "built", "failed", strconv.FormatBool(err != nil), "duration_ms", strconv.FormatInt(time.Since(started).Milliseconds(), 10))
 	if err != nil {
-		return nil, false, err
+		runtime = nil
+		return
 	}
-	runtime.identityFingerprint = fingerprint
-	t.nativeRuntime = runtime
-	return runtime, true, nil
+	runtime.identityFingerprint = build.fingerprint
 }
 
 // PathEligibility reports which kind of path carries traffic to machineID and a channel closed once it
@@ -787,7 +860,9 @@ func (r *cliNativeRuntime) Close() error {
 	var result error
 	r.once.Do(func() {
 		r.cancel()
-		result = r.owner.Close()
+		if r.owner != nil {
+			result = r.owner.Close()
+		}
 		<-r.done
 		r.identity.Clear()
 	})

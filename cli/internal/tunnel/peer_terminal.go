@@ -47,6 +47,8 @@ type PeerTerminalTunnel struct {
 	nativeMu       sync.Mutex
 	nativeRuntime  *cliNativeRuntime
 	nativeClosed   bool
+	nativeBuild    *nativeRuntimeBuild // the runtime build in flight, nil when none
+	nativeBuilds   sync.WaitGroup
 	lifetime       context.Context
 	cancelLifetime context.CancelFunc
 	warmWG         sync.WaitGroup
@@ -156,6 +158,7 @@ func (t *PeerTerminalTunnel) Close() error {
 	t.nativeRuntime = nil
 	t.nativeMu.Unlock()
 	t.warmWG.Wait()
+	t.nativeBuilds.Wait()
 	var err error
 	if runtime != nil {
 		err = runtime.Close()

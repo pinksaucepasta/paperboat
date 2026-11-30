@@ -618,6 +618,8 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		}
 		return
 	}
+	received := time.Now()
+	recordPeerStreamStep(request.Context(), "request_received", value, 0)
 	setupCtx, cancelSetup := context.WithCancel(request.Context())
 	processExit, closeProcessExit := watchProcessExit(peer.PID)
 	setupDone := make(chan struct{})
@@ -717,6 +719,7 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		_ = stream.Close()
 		return
 	}
+	recordPeerStreamStep(request.Context(), "upgraded", value, time.Since(received))
 	// Admission already validated the credential deadline. The hijacked stream
 	// is canceled by either endpoint closing, not by credential expiry.
 	streamCtx, cancel := context.WithCancel(context.WithoutCancel(request.Context()))
@@ -1082,4 +1085,21 @@ func writeCredentialExpired(writer http.ResponseWriter, requestID string, err er
 	}
 	writeError(writer, http.StatusUnauthorized, requestID, "credential_expired", expired.Error())
 	return true
+}
+
+// recordPeerStreamStep records that a peer stream request reached the daemon and when it was upgraded, so a stream that
+// never opened is provable from the daemon's events. One event per step per request: bounded, off the data path.
+func recordPeerStreamStep(ctx context.Context, step string, value PeerStreamRequest, took time.Duration) {
+	recorder := diagnostics.FromContext(ctx)
+	if recorder == nil {
+		return
+	}
+	fields := map[string]string{"step": step, "component": value.Consumer}
+	if value.OperationID != "" && len(value.OperationID) <= 128 {
+		fields["operation"] = value.OperationID
+	}
+	if step == "upgraded" {
+		fields["duration_ms"] = strconv.FormatInt(took.Milliseconds(), 10)
+	}
+	_ = recorder.RecordWithSupportReference("peer_stream", step, "info", supportref.FromContext(ctx), fields)
 }
