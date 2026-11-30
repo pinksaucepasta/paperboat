@@ -229,8 +229,13 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if err := bootstrap.ClearResume(*stateRoot); err != nil {
 			return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
 		}
-		fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so no service was installed.")
-		return nil
+		if os.Geteuid() == 0 {
+			fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so no service was installed.")
+			return nil
+		}
+		// A non-root user (a container started with --user): Paperboat runs as this user's own daemon, started
+		// detached from its unit file because there is no systemd to start it.
+		return startUserDaemonWithoutSystemd(ctx, stderr)
 	}
 	source, err := installsource.Inspect(artifactPath, buildinfo.Version, buildinfo.Distribution)
 	if err != nil {

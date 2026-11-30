@@ -320,8 +320,9 @@ elif [ "$setup" = true ]; then
 elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! (: < /dev/tty) 2>/dev/null; then
   # Non-root without systemd and without a terminal (docker run without -t, CI): a browser sign-in would wait for
   # a link nobody can see. Print the step instead of blocking; pb login starts the user daemon when run.
-  echo "Next: from a terminal (for a container: docker exec -it <container> sh), run:" >&2
-  echo "  $target login" >&2
+  echo "Next: pair with a machine token (pb machine add, or the console):" >&2
+  echo "  $target pair --enrollment-token-file <file>" >&2
+  echo "or sign in from a terminal (for a container: docker exec -it <container> sh): $target login" >&2
 elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" = 0 ]; then
   # Root without systemd (a container): there is no service for a browser sign-in to start, so waiting on it would
   # only block until the link expires. The machine joins from the foreground daemon instead. Non-root continues into

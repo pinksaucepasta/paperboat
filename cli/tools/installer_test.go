@@ -90,7 +90,7 @@ func TestShellInstallerSkipsTheServiceResetWithoutSystemd(t *testing.T) {
 	// Without systemd the default join never waits on a browser sign-in: it prints the foreground steps.
 	// Only root takes the foreground path; non-root keeps pb login (its detached user daemon), printing the step
 	// instead when there is no terminal to sign in from.
-	requireInOrder(t, body, `[ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! (: < /dev/tty)`, "from a terminal (for a container",
+	requireInOrder(t, body, `[ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! (: < /dev/tty)`, "pair --enrollment-token-file <file>",
 		`[ "$no_systemd" = true ] && [ "$(id -u)" = 0 ]; then`, "daemon --foreground", `elif [ "$join" = true ]; then`, `"$target" login`)
 }
 

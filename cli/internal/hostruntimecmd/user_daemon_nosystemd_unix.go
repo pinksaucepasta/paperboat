@@ -1,0 +1,33 @@
+//go:build darwin || linux
+
+package hostruntimecmd
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+)
+
+// startUserDaemonWithoutSystemd starts a non-root user's daemon after pairing on a host without systemd and waits
+// until it serves this version, as pairing does after installing its services elsewhere.
+func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) error {
+	cfg, err := config.Load("")
+	if err != nil {
+		return err
+	}
+	if err := bootstrapLocalDaemonInstaller(cfg)(ctx); err != nil {
+		return runtimeFailure("starting the Paperboat daemon for this user failed", err)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, daemonBindWindow)
+	defer cancel()
+	if err := awaitBoundDaemon(waitCtx, localdaemon.ProbeCurrentUserForUpdate, buildinfo.Version); err != nil {
+		return err
+	}
+	fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so Paperboat runs as this user's own background daemon.")
+	fmt.Fprintln(stderr, pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate))
+	return nil
+}

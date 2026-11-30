@@ -31,6 +31,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// pairEUID is a variable so tests choose root or a non-root user.
+var pairEUID = os.Geteuid
+
 func privilegedServiceOperationCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:                "__runtime-service",
@@ -59,8 +62,9 @@ func pairCommand() *cobra.Command {
 				return err
 			}
 			jsonOutput, _ := command.Flags().GetBool("json")
-			if hostruntimecmd.NoSystemd() {
-				// No service can be installed: change nothing (the token stays unused) and say how to run.
+			if hostruntimecmd.NoSystemd() && pairEUID() == 0 {
+				// Root without systemd runs pb daemon --foreground; a non-root user pairs into its own detached
+				// daemon below. No service can be installed: change nothing (the token stays unused) and say how to run.
 				executable, err := os.Executable()
 				if err != nil {
 					return err
