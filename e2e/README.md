@@ -47,6 +47,20 @@ that does not answer or whose lease is over, ssh failing) nothing is held agains
 SETUP-FAIL (`uninstall_not_checked_<device>`). A row that installs with its own commands calls `device.installed()` once
 the install exits 0.
 
+**Blacksmith macOS and Windows VMs** (`fixtures/blacksmith.py`) are paid by the minute. A claim asks for one
+(`runner take --blacksmith`) only after every free host of that OS was tried and none was usable, once per claim; the VM
+passes the same lease, golden and clean checks as any host, and a rejected one is destroyed at once. A macOS or Windows
+row therefore claims the machine of its platform **last** (selftests walk every such row): a cell that holds a Blacksmith
+VM gets no further host, and that VM is freed first, like a Mac. It is destroyed on every way out (pass, fail, failed
+prepare, deadline, SIGTERM; both signals wait while a VM is being taken or freed), and `runner free` exit 5, 7 or
+anything unexpected is tried again for 5 minutes (3 times at least). Exit 3 or another cell's lock is left alone. If the
+cell process dies, the run's process frees what the cell's `blacksmith.json` lists; the last backstop is the VM ending
+after 20 minutes without an SSH session. `E2E_BLACKSMITH_MAX` (default **2**, `0` = off) caps the VMs one run holds at a
+time. `result.json` has `blacksmith`: per take the host, `minutes` and `state` (`freed`, `not started`, or
+`unconfirmed`, which is also a loud `leftovers` entry and heads the report's Blacksmith section). Take, renew and free
+use `E2E_BLACKSMITH_TOOL` (default `~/bin/runner`), never `E2E_RUNNER_TOOL`: a wrapper that tries a failed command
+again could start a second paid VM. Selftests never reach the real tool.
+
 There is no skip, retry or rerun. A group (test x platform) passes only when every copy passes (`3/3`).
 
 On FAIL or SETUP-FAIL the harness takes, before cleanup: each device's service and daemon logs (journal /

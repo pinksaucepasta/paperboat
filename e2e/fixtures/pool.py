@@ -8,7 +8,7 @@ Besides the pool runners, our own machines can serve as golden devices: the `sta
 STATIC_HOSTS, `name ssh-alias linux|macos|windows` (spaces or tabs, # comments). `name` is what `runner take` locks
 and `runner board` lists; a linux one serves what linuxpool serves, and so on. They are tried before pool runners and
 have no lease end. A machine the runner tool does not list cannot be locked, so it is never used. Without the file
-nothing changes.
+nothing changes. When no free host will do for a macOS or Windows claim, fixtures/blacksmith.py can start a paid VM.
 
 Only pool runners and az-* machines are ever claimed (platforms/guard.py): any other entry in the list, or an az-
 entry that leads to a lane host, is refused by name and never locked.
@@ -251,6 +251,9 @@ class Claim:
         self._thread = threading.Thread(target=self._renew, daemon=True)
         self._thread.start()
 
+    def runner(self, *arguments):
+        return run_tool(*arguments)
+
     def mine(self):
         try:
             return (LOCKS / self.name / 'owner').read_text().strip() == self.purpose
@@ -263,7 +266,7 @@ class Claim:
                 self.lost = True
                 self.log(f'runner lock on {self.name} is no longer ours: not renewing')
                 return
-            done = run_tool('renew', self.name, str(HOLD_MINUTES))
+            done = self.runner('renew', self.name, str(HOLD_MINUTES))
             if done.returncode:
                 self.log(f'could not renew {self.name}: {done.stderr[-300:]}')
 
@@ -326,32 +329,47 @@ def candidates(pool, need, rejected, log=lambda text: None):
             + order(offered(free_machines(pool, text), rejected, log), need))
 
 
-def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None):
+def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None, on_demand=None):
     """(claim, value): a free runner of `pool` whose lease covers `need` seconds and which prepare(name) accepts.
     prepare raises SetupError to reject a machine. Waits up to `wait` seconds for one to become free, or, with
-    `patience` (the cell's context.RunnerWait), as long as the budget all its claims share still lasts."""
+    `patience` (the cell's context.RunnerWait), as long as the budget all its claims share still lasts.
+
+    `on_demand` (fixtures/blacksmith.OnDemand) is asked for a paid VM only after every free machine was tried and
+    none was usable; that VM passes the same prepare, and is destroyed when prepare does not accept it."""
     deadline, rejected, last = time.monotonic() + wait, {}, 'no free machine on the board'
+
+    def prepared(claim):
+        nonlocal last
+        try:
+            return True, prepare(claim.name)
+        except V.SetupError as problem:
+            last = rejected[claim.name] = f'{claim.name}: {problem}'[:600]
+            log(f'rejected runner {last}')
+            claim.release()
+            return False, None
+        except BaseException:
+            claim.release()
+            raise
+
     while True:
         for name in candidates(pool, need, rejected, log):
             claim = try_claim(name, purpose, log)
             if not claim:
                 continue
-            try:
-                value = prepare(name)
-            except V.SetupError as problem:
-                last = rejected[name] = f'{name}: {problem}'[:600]
-                log(f'rejected runner {last}')
-                claim.release()
-                continue
-            except BaseException:
-                claim.release()
-                raise
-            return claim, value
+            accepted, value = prepared(claim)
+            if accepted:
+                return claim, value
+        claim = on_demand.take() if on_demand else None
+        if claim:
+            accepted, value = prepared(claim)
+            if accepted:
+                return claim, value
         if patience.left <= 0 if patience else time.monotonic() >= deadline:
             spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
             unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED) or 'refusing ' in why)
+            paid = f'; Blacksmith: {on_demand.why}' if on_demand and on_demand.why else ''
             raise V.SetupError(f'no usable {pool} runner: {spent} (need {need}s of lease); last: {last}; '
-                               f'rejected {len(rejected)}{unlisted}')
+                               f'rejected {len(rejected)}{unlisted}{paid}')
         if patience:
             patience.idle(30)
         else:

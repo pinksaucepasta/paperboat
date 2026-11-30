@@ -37,13 +37,24 @@ class RunnerWait:
             self.waiting = False
             self.left -= seconds
 
+    @contextlib.contextmanager
+    def spending(self):
+        """What happens in here is waiting for a runner too (a VM that is still starting)."""
+        self.waiting, since = True, time.monotonic()
+        try:
+            yield
+        finally:
+            self.waiting = False
+            self.left -= time.monotonic() - since
+
 
 @dataclasses.dataclass
-class MacHold:
-    name: str              # the runner
+class LastHost:
+    what: str              # 'the Mac macpool-N' or 'the Blacksmith VM winpool-N'
     device: object
     release: object        # its entry on the cleanup stack
-    collectors: int        # how many collectors there were when it was claimed: later ones may need the Mac
+    collectors: int        # how many collectors there were when it was claimed: later ones may need this host
+    vm: object = None      # its claim when it is a Blacksmith VM
     freed: bool = False
 
 
@@ -68,8 +79,12 @@ class T:
         self._cleanups = []
         self._collectors = []
         self._runners = []
-        self.mac = None  # the MacHold once the cell has its Mac: no host is claimed after it (fixtures/devices.acquire)
-        self._before_mac_free = lambda: None
+        # the LastHost once the cell has its Mac or its Blacksmith VM: no host is claimed after it
+        # (fixtures/devices.acquire), and it is freed before the others
+        self.last_host = None
+        self._before_last_free = lambda: None
+        self.blacksmith = []  # one record per paid VM asked for (fixtures/blacksmith.py)
+        self.vms = []         # their claims
         self.record = None  # the result record, from the moment the verdict exists
         self._lock = threading.Lock()
         self._transcript = open(self.dir / 'transcript.log', 'a', encoding='utf-8', buffering=1)
@@ -238,17 +253,24 @@ class T:
         self.log(f'verdict FAIL -> SETUP-FAIL, runner gone: {why}')
         self._write(record)
 
-    # ---- the cell's Mac: scarce, so claimed last and freed first
-    def hold_mac(self, name, device, release):
-        self.mac = MacHold(name, device, release, len(self._collectors))
+    # ---- the cell's Mac or Blacksmith VM: scarce or paid, so claimed last and freed first
+    def hold_last(self, what, device, release, vm=None):
+        self.last_host = LastHost(what, device, release, len(self._collectors), vm)
 
-    def free_mac(self):
-        """Run the cleanups down to and including the Mac's release. They are the newest ones, so the order of the
+    def free_last_host(self):
+        """Run the cleanups down to and including that host's release. They are the newest ones, so the order of the
         stack does not change; the cell's other hosts stay held."""
-        while self.mac and not self.mac.freed and self._cleanups:
+        while self.last_host and not self.last_host.freed and self._cleanups:
             what, action = self._cleanups.pop()
-            self.mac.freed = action is self.mac.release
+            self.last_host.freed = action is self.last_host.release
             self._clean(what, action)
+
+    def free_vms(self, keep=None):
+        """Destroy every Blacksmith VM the cell still holds, but `keep`'s: one that no cleanup would free first (the
+        deadline came between the take and the end of the claim)."""
+        for vm in self.vms:
+            if not vm.done and vm is not keep:
+                self._clean(f'free the Blacksmith VM {vm.name}', vm.release)
 
     def cleanup_failure(self, step, reason):
         """A product failure that only cleanup can find: a cell that passed is FAIL at `step`, a failed one gets it
@@ -291,7 +313,7 @@ class T:
 
     def collector(self, what, action):
         """action(directory) writes extra evidence when the cell does not pass; runs before any cleanup, except that
-        in a cell with a Mac one registered before the Mac was claimed runs after the Mac is freed."""
+        in a cell with a Mac or a Blacksmith VM one registered before that host was claimed runs after it is freed."""
         self._collectors.append((what, action))
 
     def evidence(self):
@@ -300,13 +322,13 @@ class T:
         def of(device):
             return f'device {device.label}', lambda path: device.collect(path, self.started)
 
-        mac = self.mac
-        if mac:  # what needs the Mac first, then free it: nothing else here needs it held
-            self._gather([of(mac.device)] + self._collectors[mac.collectors:], directory)
-            self._before_mac_free()
-            self.free_mac()
-        jobs = [of(device) for device in self.devices if not mac or device is not mac.device]
-        jobs += self._collectors[:mac.collectors] if mac else self._collectors
+        last = self.last_host
+        if last:  # what needs that host first, then free it: nothing else here needs it held
+            self._gather([of(last.device)] + self._collectors[last.collectors:], directory)
+            self._before_last_free()
+            self.free_last_host()
+        jobs = [of(device) for device in self.devices if not last or device is not last.device]
+        jobs += self._collectors[:last.collectors] if last else self._collectors
         try:
             from e2e.fixtures import serverlogs
             jobs.append(('server, edge and relay logs',
@@ -368,13 +390,16 @@ class T:
             'reason': reason, 'failed_steps': self.failed_steps,
         }
         self._write(record)  # a verdict survives even if evidence or cleanup hangs
+        # a paid VM that evidence or the cleanup stack would not free first goes before any other host is touched
+        self.free_vms(keep=self.last_host and self.last_host.vm)
         self._blame_lost_runner(record, failed_at)
         if record['verdict'] != V.PASS:
             # a dead Mac has to be asked about while it is still locked: once freed, the board forgets it
-            self._before_mac_free = lambda: self._blame_lost_runner(record, failed_at)
+            self._before_last_free = lambda: self._blame_lost_runner(record, failed_at)
             self.evidence()
             self._blame_lost_runner(record, failed_at)  # again, before cleanup frees them: the board may have lagged
         self.run_cleanups()
+        self.free_vms()
         record.update(seconds=round(time.time() - self.started, 1), started=int(self.started), notes=self.notes,
                       support_refs=self.support_refs, leftovers=self.leftovers, directory=str(self.dir),
                       devices=[device.label for device in self.devices])
@@ -383,6 +408,8 @@ class T:
         return record
 
     def _write(self, record):
+        if self.blacksmith:
+            record['blacksmith'] = self.blacksmith
         temporary = self.dir / 'result.json.tmp'
         temporary.write_text(json.dumps(record, indent=1, default=str) + '\n')
         temporary.replace(self.dir / 'result.json')

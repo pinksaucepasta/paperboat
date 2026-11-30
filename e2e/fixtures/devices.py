@@ -4,7 +4,7 @@ import secrets
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import build, durations, pool, uninstall
+from e2e.fixtures import blacksmith, build, durations, pool, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -38,12 +38,13 @@ def ensure_clean(t, device):
 
 
 def acquire(t, role, platform):
-    """The one place a cell claims a machine, Macs included. A Mac is scarce and is never held while the cell waits for
-    another host: every other host (the browser runner, peers) is claimed before it, and nothing is claimed after it,
-    a second Mac included. A cell that asks anyway is a harness bug and gets nothing."""
-    if t.mac:
-        raise V.SetupError(f'harness bug: {t.test.id} asks for a {platform} machine ({role}) while it holds the Mac '
-                           f'{t.mac.name}: claim every other host first and the Mac last')
+    """The one place a cell claims a machine, Macs included. A Mac is scarce and a Blacksmith VM (macOS or Windows) is
+    paid by the minute: neither is ever held while the cell waits for another host. Every other host (the browser
+    runner, peers) is claimed before it, and nothing is claimed after it, a second Mac included. A cell that asks anyway
+    is a harness bug and gets nothing. So macOS and Windows rows claim the machine of their platform last."""
+    if t.last_host:
+        raise V.SetupError(f'harness bug: {t.test.id} asks for a {platform} machine ({role}) while it holds '
+                           f'{t.last_host.what}: claim every other host first and that one last')
     if platform not in pool.POOLS:
         raise V.SetupError(f'no device pool for platform {platform!r}')
     purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} {role} {platform}'  # the cell, then this machine
@@ -72,9 +73,11 @@ def acquire(t, role, platform):
             ensure_clean(t, device)
         return device
 
+    on_demand = blacksmith.OnDemand(t, platform, need, purpose) if platform in blacksmith.KIND else None
     claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log,
-                                        patience=t.runner_wait)
+                                        patience=t.runner_wait, on_demand=on_demand)
     t.log(f'claimed {claim.name} as {device.label}')
+    paid = isinstance(claim, blacksmith.VM)
     answers = device.probe if platform == P.WINDOWS else device.host.probe
     watch = pool.RunnerWatch(claim.name, lease_ends[claim.name], answers, t.log)
     t.watch_runner(watch)
@@ -96,8 +99,9 @@ def acquire(t, role, platform):
     device.record_problem = record_problem
     t.devices.append(device)
     t.cleanup(release, f'clean and free {device.label}')
-    if platform == P.MACOS:
-        t.hold_mac(claim.name, device, release)
+    if platform == P.MACOS or paid:
+        what = f'the Blacksmith VM {claim.name}' if paid else f'the Mac {claim.name}'
+        t.hold_last(what, device, release, claim if paid else None)
     if os.environ.get('E2E_BUILD'):
         t.note('build_sha', build.info()['commit'])
     return device

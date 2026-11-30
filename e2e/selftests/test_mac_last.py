@@ -133,6 +133,7 @@ class World:
             mock.patch('e2e.suites.golden.lifecycle.installed_version', return_value='2026.11.18.1'),
             # rows' own helpers that need a real machine's answers
             mock.patch('e2e.suites.golden.g05_install_macos.manifest_version', return_value='0.0.0'),
+            mock.patch('e2e.suites.golden.g06_install_windows.manifest_version', return_value='0.0.0'),
             mock.patch('e2e.suites.golden.g14_file_tools.files', return_value={}),
             mock.patch('e2e.suites.golden.g14_file_tools.make_tree', return_value={}),
             mock.patch('e2e.suites.golden.g22_config_sync.Repository'),

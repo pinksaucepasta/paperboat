@@ -60,7 +60,7 @@ class Claiming(unittest.TestCase):
             asked.append(need)
             return claim, prepare('linuxpool-3')
 
-        t = mock.Mock(platform='windows', copy=1, tag='abc', devices=[], mac=None, test=row('G-25', 2400))
+        t = mock.Mock(platform='windows', copy=1, tag='abc', devices=[], last_host=None, test=row('G-25', 2400))
         t.watch_runner.side_effect = watched.append
         with mock.patch.object(pool, 'claim_prepared', claim_prepared), \
                 mock.patch.object(pool, 'golden_host', return_value=host), \
