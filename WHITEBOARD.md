@@ -46,6 +46,9 @@ slow" builds and predicate-lock pressure on a 100+ machine account are really go
 ### At launch: rehearsal DB backups (30 Nov)
 At launch: clear the rehearsal DB backups on coolify.
 
+### Before real users: a proper log plan (30 Nov)
+Server logs one line per request, about 90% of the volume, and it grows in step with the number of devices. Decide sampling, levels and retention before real traffic. User: not now, plan it then.
+
 ### From the final launch batch (26 Nov): recorded, after launch
 Measured during the 22-26 Nov fix batch; none makes first use feel broken, so they wait.
 - **Team revocation** 4.8 s at 1,000 machines (119 ms at 10, 561 ms at 100); branch `fix/revoke-set`.
