@@ -12,6 +12,7 @@ from e2e.core import verdict as V
 from e2e.fixtures import broken_candidate as candidate, build
 from e2e.platforms import base
 from e2e.selftests.test_rollback import COMMIT, PATCHED, artifacts_in, temporary
+from e2e.suites.golden import g25_update as g25
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 # the last commit before the update gate, the gate, and what this tree is on
@@ -134,17 +135,17 @@ class Selected(unittest.TestCase):
         with self.assertRaisesRegex(V.SetupError, 'the candidates are hostd-exits, '):
             build.broken_name()
 
-    def test_linux_and_windows_run_all_three_and_the_variable_runs_one(self):
+    def test_a_cell_runs_all_three_and_the_variable_runs_one(self):
         self.environment('')
-        for platform in ('linux', 'windows'):
-            self.assertEqual(build.rollback_variants(platform), candidate.VARIANTS, platform)
-        self.assertEqual(build.rollback_variants('macos'), ('hostd-exits',))
+        self.assertEqual(build.rollback_variants(), ('hostd-exits', 'hostd-exits-late', 'hostd-old-version'))
+        for platform in ('linux', 'macos', 'windows'):
+            with mock.patch.object(build, 'broken', lambda name: name):
+                self.assertEqual(list(g25.candidates(mock.Mock(platform=platform))), list(candidate.VARIANTS))
         os.environ['E2E_G25_VARIANT'] = 'hostd-old-version'
-        for platform in ('linux', 'windows', 'macos'):
-            self.assertEqual(build.rollback_variants(platform), ('hostd-old-version',))
+        self.assertEqual(build.rollback_variants(), ('hostd-old-version',))
         os.environ['E2E_G25_VARIANT'] = 'all'
         with self.assertRaises(V.SetupError):
-            build.rollback_variants('linux')
+            build.rollback_variants()
 
     def test_the_row_takes_each_exported_candidate_by_name(self):
         good = artifacts_in(self.root / COMMIT / 'dev-a', COMMIT)

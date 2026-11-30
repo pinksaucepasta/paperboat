@@ -5,8 +5,8 @@ installs the release before the latest with the published installer and updates 
 release of the build under test (else SETUP-FAIL; E2E_ALLOW_STALE_RELEASE=1 only dry-runs it).
 
 Then the rollbacks: `pb update --from` broken candidates of the build under test, one after the other: hostd exits at
-once; on Linux and Windows also hostd exits 6 s after it started, and hostd stays up naming the old version
-(fixtures/broken_candidate.py; E2E_G25_VARIANT=<name> runs that one alone, on any platform; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
+once, hostd exits 6 s after it started, and hostd stays up naming the old version
+(fixtures/broken_candidate.py; E2E_G25_VARIANT=<name> runs that one alone; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
 update_rolled_back and leave the machine on the release it had, its old hostd running and reachable.
 
 Which pb is judged: `pb update --from` and its rollback are run by the pb already installed (it starts the privileged
@@ -57,8 +57,7 @@ def update_status(t, device):
                  'an exec that was running during the update finishes completely, or ends and a new one works within 90 s',
                  'pb update status agrees: current version is the new one and nothing is pending',
                  'pb update --from a candidate whose hostd exits at once fails and says it rolled back',
-                 'on Linux and Windows the same for a hostd that exits 6 s after it started, and for one that stays up '
-                 'naming the old version',
+                 'the same for a hostd that exits 6 s after it started, and for one that stays up naming the old version',
                  'after each, pb exec works within 30 s, hostd itself runs and the version is unchanged'],
         timeout=3600, needs=['account', 'devices:2', 'published-release', 'broken-candidate'],
         breaks={'daemon-stopped-after-update': 'the daemon is stopped right after the update installed'})
@@ -202,7 +201,7 @@ def rollback_on_the_build(t, mode):
 
 def candidates(t):
     """{name: manifest} of the broken candidates this cell runs, in order."""
-    return {variant: build.broken(variant) for variant in build.rollback_variants(t.platform)}
+    return {variant: build.broken(variant) for variant in build.rollback_variants()}
 
 
 def broken_update_rolls_back(t, peer, device, name, latest, manifests):

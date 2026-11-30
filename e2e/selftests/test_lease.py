@@ -22,10 +22,10 @@ def row(test_id, timeout):
 
 class Need(unittest.TestCase):
     def test_setup_plus_one_and_a_half_p95_plus_margin(self):
-        self.assertEqual(durations.lease_need(row('G-25', 2400), 'linux', DATA), 900 + 1500 + 600)
+        self.assertEqual(durations.lease_need(row('G-25', 2400), 'linux', DATA), 900 + 2100 + 600)  # 600 added since
 
     def test_a_platform_without_data_takes_the_test_across_platforms(self):
-        self.assertEqual(durations.lease_need(row('G-25', 2400), 'windows', DATA), 900 + 1650 + 600)
+        self.assertEqual(durations.lease_need(row('G-25', 2400), 'windows', DATA), 900 + 2250 + 600)
 
     def test_the_timeout_caps_the_term_and_replaces_it_without_data(self):
         self.assertEqual(durations.lease_need(row('G-14', 1800), 'linux', DATA), 900 + 1800 + 600)
@@ -78,7 +78,7 @@ class Claiming(unittest.TestCase):
     def test_the_pool_and_the_lease_check_get_the_cells_need_and_the_runner_is_watched(self):
         before = time.time()
         asked, watched = self.acquire(4000)
-        self.assertEqual(asked, [3150, 3150])  # the cell's platform (windows: across platforms), not the runner's
+        self.assertEqual(asked, [3750, 3750])  # the cell's platform (windows: across platforms), not the runner's
         self.assertEqual(watched[0].name, 'linuxpool-3')
         self.assertTrue(before + 4000 <= watched[0].lease_end <= time.time() + 4000)
 

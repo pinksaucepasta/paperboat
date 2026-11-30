@@ -31,8 +31,6 @@ DSN_FILE = Path(os.environ.get('PB_DEV_SENTRY_DSN_FILE') or '~/.config/paperboat
 BINARIES = ('pb-linux-amd64', 'pb-linux-arm64', 'pb-darwin-arm64', 'pb-windows-amd64.exe')
 RELEASE_REPO = os.environ.get('E2E_RELEASE_REPO', 'pinksaucepasta/paperboat')
 BUILD_SECONDS = 1500
-# macOS is left at hostd-exits: each further candidate is one more update and rollback on a scarce, paid machine
-ALL_VARIANTS_ON = (P.LINUX, P.WINDOWS)
 BUILD_HOSTS = ('pbvm2', 'hermes')  # the only names E2E_BUILD_HOST takes
 BUILD_HOST_MINUTES = 40
 BUILD_HOST_FREE_KB = 5 * 1024 * 1024
@@ -134,12 +132,9 @@ def broken_name():
     return name
 
 
-def rollback_variants(platform):
-    """The broken candidates a G-25 cell of `platform` runs, in order: E2E_G25_VARIANT alone; else all of them on
-    Linux and Windows, and hostd-exits on the rest."""
-    if os.environ.get('E2E_G25_VARIANT', '').strip():
-        return (broken_name(),)
-    return broken_candidate.VARIANTS if platform in ALL_VARIANTS_ON else (broken_candidate.NAME,)
+def rollback_variants():
+    """The broken candidates a G-25 cell runs, in order, on every platform: all of them, or E2E_G25_VARIANT alone."""
+    return (broken_name(),) if os.environ.get('E2E_G25_VARIANT', '').strip() else broken_candidate.VARIANTS
 
 
 def ensure_broken(manifest_path, name=None):

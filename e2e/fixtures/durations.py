@@ -1,6 +1,6 @@
 """How much runner lease a cell asks for, from how long its test really takes.
 
-    need = SETUP_SECONDS + min(timeout, P95_FACTOR x p95) + LEASE_MARGIN
+    need = SETUP_SECONDS + min(timeout, P95_FACTOR x p95 [+ ADDED_SINCE_MEASURED]) + LEASE_MARGIN
 
 p95 is the measured time a PASS cell of this test held runners on this platform (all platforms of the test when this
 one has none); without any measurement the test's timeout takes that term's place. The data is durations.json,
@@ -14,6 +14,9 @@ DATA = Path(__file__).with_name('durations.json')
 SETUP_SECONDS = 900   # claim, install, sign-up and pairing before the test's own clock matters
 LEASE_MARGIN = 600    # on top: evidence, cleanup and a slower day
 P95_FACTOR = 1.5
+# seconds a test gained that durations.json's runs did not have; drop an entry once the file is measured with it.
+# G-25: its second and third rollback.
+ADDED_SINCE_MEASURED = {'G-25': 600}
 
 
 def load(path=DATA):
@@ -29,5 +32,6 @@ def measured_p95(data, test_id, platform):
 def lease_need(test, platform, data=None):
     """Seconds of lease a runner must still have when a cell of `test` on `platform` claims it."""
     p95 = measured_p95(load() if data is None else data, test.id, platform)
-    term = test.timeout if p95 is None else min(test.timeout, math.ceil(P95_FACTOR * p95))
+    term = test.timeout if p95 is None else min(test.timeout, math.ceil(P95_FACTOR * p95)
+                                                + ADDED_SINCE_MEASURED.get(test.id, 0))
     return SETUP_SECONDS + term + LEASE_MARGIN
