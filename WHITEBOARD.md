@@ -384,6 +384,7 @@ Userspace WireGuard alone does not prove compatibility. Preserve security and pu
 honest support limitations; the beta must not block native SSH/editor workflows.
 
 ## Install and platforms
+- Post-launch (decided 2026-11-30): a built-in Go SSH server in pb for containers with no sshd, as Tailscale SSH (ssh/tailssh: gliderssh + x/crypto/ssh, incubator re-exec, ~10k lines incl. SFTP/forwarding/recording) and NetBird (client/ssh/server: gliderlabs/ssh on 22022, ~15 files) do. Today pb never speaks SSH server-side: it bridges the peer stream to a local sshd (managedssh/bridge.go:100) and the client is real OpenSSH (ProxyCommand + KnownHostsCommand), so scp/rsync/-L/-R/agent forwarding come free. Built-in needs server + auth + su/setuid incubator + new pkg/sftp + both forwarding directions + agent: >=1500-2500 lines plus OpenSSH-compat bugs. Launch uses openssh-server from the distro package manager, started by pb when there is no init.
 
 ### `pb pair` below 8 s on Linux
 
