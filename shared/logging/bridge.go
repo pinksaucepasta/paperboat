@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -261,8 +262,16 @@ func reportingItself(function string) bool {
 // its Projection. It is as cheap and non-blocking as a log call, and it honours reporting.MarkReported.
 func Failure(ctx context.Context, skip int, err error, reference string) {
 	b := process.Load()
-	if b == nil || b.stopped.Load() || b.sink.Load() == nil {
+	if b == nil || b.stopped.Load() {
 		return
+	}
+	box := b.sink.Load()
+	if box == nil {
+		return
+	}
+	// This event is the failed request's one report. Where nothing sends events, the HTTP wrapper files its own.
+	if box.sink.LogReporting() {
+		httpaccess.MarkReported(ctx)
 	}
 	var caller [1]uintptr
 	runtime.Callers(2+skip, caller[:])
