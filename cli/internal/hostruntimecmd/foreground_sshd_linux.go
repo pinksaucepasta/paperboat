@@ -174,7 +174,9 @@ func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Wri
 		if err := foregroundRun(ctx, nil, "ssh-keygen", "-A"); err != nil {
 			return nil, fmt.Errorf("creating SSH host keys failed: %w", err)
 		}
-		return []string{sshd, "-D", "-e"}, nil
+		// UsePAM=no: the runtime account a container creates has no shadow entry, which PAM's account stage refuses
+		// ("Access denied ... by PAM account configuration"); key and certificate checks stay sshd's own.
+		return []string{sshd, "-D", "-e", "-o", "UsePAM=no"}, nil
 	}
 	config, err := prepareUserSSHD(ctx, target)
 	if err != nil {

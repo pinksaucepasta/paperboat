@@ -51,7 +51,7 @@ func TestForegroundSSHDInstallsOpenSSHNonInteractivelyWhenMissing(t *testing.T) 
 	}
 	ran := stubForegroundSSHD(t, false, false, "ID=alpine\n")
 	argv, err := prepareForegroundSSHD(context.Background(), sshdTarget{port: 22, privilege: true}, &bytes.Buffer{})
-	if err != nil || !reflect.DeepEqual(argv, []string{"/usr/sbin/sshd", "-D", "-e"}) {
+	if err != nil || !reflect.DeepEqual(argv, []string{"/usr/sbin/sshd", "-D", "-e", "-o", "UsePAM=no"}) {
 		t.Fatalf("prepareForegroundSSHD = %q, %v", argv, err)
 	}
 	want := []string{"apk add --no-cache openssh-server openssh-keygen", "ssh-keygen -A"}
