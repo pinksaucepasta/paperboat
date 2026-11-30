@@ -144,10 +144,10 @@ install_packages() {
       # Tailscale (scripts/installer.sh 545-548) and NetBird (add_apt_repo) both run apt-get update before the install.
       if [ "$apt_updated" = false ]; then $SUDO apt-get update -qq || return 1; apt_updated=true; fi
       $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$deb" >/dev/null || return 1
-    elif command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y -q "$rpm" || return 1
-    elif command -v yum >/dev/null 2>&1; then $SUDO yum install -y -q "$rpm" || return 1
-    elif command -v apk >/dev/null 2>&1; then $SUDO apk add --no-cache -q "$apk" || return 1
-    elif command -v pacman >/dev/null 2>&1; then $SUDO pacman -S --noconfirm --needed "$pac" || return 1
+    elif command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y "$rpm" || return 1
+    elif command -v yum >/dev/null 2>&1; then $SUDO yum install -y "$rpm" || return 1
+    elif command -v apk >/dev/null 2>&1; then $SUDO apk add --no-cache "$apk" || return 1
+    elif command -v pacman >/dev/null 2>&1; then $SUDO pacman -S --noconfirm "$pac" || return 1
     elif command -v zypper >/dev/null 2>&1; then $SUDO zypper --non-interactive install "$zyp" || return 1
     else return 1; fi
   done
@@ -165,7 +165,8 @@ if [ "$os" = linux ] && { ! command -v curl >/dev/null 2>&1 || ! ca_bundle_prese
   echo "pb installer: installing curl and CA certificates to download the release" >&2
   install_packages ca-certificates:ca-certificates:ca-certificates:ca-certificates:ca-certificates curl:curl:curl:curl:curl || true
 fi
-command -v curl >/dev/null 2>&1 || { echo "pb installer: the installer needs curl to download files and could not install it here (needs root, sudo or doas and a known package manager); install curl and rerun" >&2; exit 1; }
+# Tailscale's installer (scripts/installer.sh 399-407) stops the same way when its download tool is still missing.
+command -v curl >/dev/null 2>&1 || { echo "The installer needs curl to download files." >&2; echo "Please install curl to proceed." >&2; exit 1; }
 download() { curl --fail --location --show-error --silent --connect-timeout 15 --max-time "$2" --max-filesize "$3" --proto '=https' --proto-redir '=https' "$1" -o "$4"; }
 # The newest release is the one GitHub marks Latest (set only after the release is fully published).
 if [ "$requested_version" = latest ]; then
