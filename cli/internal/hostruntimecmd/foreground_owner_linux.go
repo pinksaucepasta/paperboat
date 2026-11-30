@@ -26,7 +26,7 @@ import (
 
 // foregroundHost is the root-owned directory of the machine-level session-owner state a service install keeps
 // under its install layout: the descriptor catalog and the pinned executable the owner runs.
-const foregroundHost = foregroundState + "/host"
+// (foregroundHost is declared with the rest of the layout in foreground_linux.go.)
 
 // foregroundOwnerStopLimit is the whole budget for stopping the session owners; hostd has drained already.
 const foregroundOwnerStopLimit = 10 * time.Second
@@ -132,7 +132,7 @@ func startForegroundOwners(ctx, serveCtx context.Context, executable string, acc
 		return nil, "", fmt.Errorf("reading the pb executable's identity failed: %w", err)
 	}
 	for _, dir := range []string{foregroundHost, filepath.Join(foregroundHost, "declarations")} {
-		if err := ensureForegroundDir(dir, 0o755, 0, 0); err != nil {
+		if err := ensureForegroundDir(dir, 0o755, foregroundRootUID, foregroundRootGID); err != nil {
 			return nil, "", err
 		}
 	}

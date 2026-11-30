@@ -22,16 +22,26 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 // Fixed container layout: a deployment cannot select a socket, token or state path through its environment.
-const (
+// In user mode (a container started with --user) applyUserForegroundLayout points them at the invoking user's own
+// directories instead; they are variables only for that and for tests.
+var (
 	foregroundUID        = 10001
+	foregroundGID        = 10001
+	foregroundRootUID    = 0 // owner of the directories the supervisor alone writes
+	foregroundRootGID    = 0
 	foregroundState      = "/var/lib/paperboat"
 	foregroundWorkspace  = "/workspace"
 	foregroundHostdDir   = "/run/paperboat-hostd"
 	foregroundUpdatedDir = "/run/paperboat-updated"
+	foregroundHost       = foregroundState + "/host"
+)
+
+const (
 	foregroundExitConfig = 78 // sysexits EX_CONFIG: the environment or state is wrong, not the machine
 	foregroundStopLimit  = 60 * time.Second
 	foregroundPairLimit  = 5 * time.Minute
@@ -98,12 +108,17 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		}
 		return foregroundExitConfig
 	}
+	userMode := os.Geteuid() != 0
+	if userMode {
+		// Started as a non-root user: run as that user with no privilege drop and state under its home, as
+		// tailscaled does unprivileged in a container. Root keeps the runtime-user drop below unchanged.
+		if err := applyUserForegroundLayout(os.Getenv); err != nil {
+			return fail(err)
+		}
+	}
 	config, err := foregroundFromEnv(os.Getenv)
 	if err != nil {
 		return fail(err)
-	}
-	if os.Geteuid() != 0 {
-		return fail(errors.New("pb daemon --foreground must start as root: it runs the Paperboat service as an unprivileged runtime user"))
 	}
 	executable, err := os.Executable()
 	if err == nil {
@@ -112,11 +127,16 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(fmt.Errorf("resolving the pb executable failed: %w", err))
 	}
-	account, err := ensureRuntimeUser()
+	var account *user.User
+	if userMode {
+		account, err = user.Current()
+	} else {
+		account, err = ensureRuntimeUser()
+	}
 	if err != nil {
 		return fail(err)
 	}
-	if err := runtimeCanExecute(executable, account); err != nil {
+	if err := runtimeCanExecute(executable, account); !userMode && err != nil {
 		return fail(err)
 	}
 	runtimeRoot, tokenFile := filepath.Join(foregroundState, "runtime"), filepath.Join(foregroundState, "hostd", "token")
@@ -128,7 +148,7 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		"PAPERBOAT_HOSTD_SOCKET": filepath.Join(foregroundHostdDir, "hostd.sock"), "PAPERBOAT_HOSTD_TOKEN_FILE": tokenFile,
 		"PAPERBOAT_UPDATED_SOCKET": filepath.Join(foregroundUpdatedDir, "control.sock"),
 		"PAPERBOAT_WORKSPACE_ROOT": foregroundWorkspace, "PAPERBOAT_WORKSPACE": foregroundWorkspace, "HOME": foregroundWorkspace,
-		"PAPERBOAT_CONTROL_URL": config.controlURL,
+		"PAPERBOAT_CONTROL_URL": config.controlURL, usermode.Env: userModeValue(userMode),
 	}, "PAPERBOAT_ENROLLMENT_CREDENTIAL", "PAPERBOAT_ENROLLMENT_CREDENTIAL_ENV", "NOTIFY_SOCKET")
 	if _, err := enrollment.LoadRuntimeIdentityForRenewal(runtimeRoot, serverclock.Now().UTC()); err != nil {
 		if err := pairForeground(ctx, executable, account, runtimeRoot, config, environ, stdout, stderr); err != nil {
@@ -224,7 +244,7 @@ func ensureRuntimeUser() (*user.User, error) {
 // prepareForegroundState creates the fixed state tree with its owners and modes and the hostd capability token.
 // Every path is checked after it is made: a symlink or another owner is refused, never followed.
 func prepareForegroundState(runtimeRoot, tokenFile string) error {
-	owner, root := [2]int{foregroundUID, foregroundUID}, [2]int{0, 0}
+	owner, root := [2]int{foregroundUID, foregroundGID}, [2]int{foregroundRootUID, foregroundRootGID}
 	for _, dir := range []struct {
 		path  string
 		mode  os.FileMode
@@ -247,13 +267,13 @@ func prepareForegroundState(runtimeRoot, tokenFile string) error {
 			return fmt.Errorf("creating the service capability token failed: %w", err)
 		}
 		_, writeErr := file.Write(secret)
-		chownErr := file.Chown(foregroundUID, foregroundUID)
+		chownErr := file.Chown(foregroundUID, foregroundGID)
 		if err := errors.Join(writeErr, chownErr, file.Close()); err != nil {
 			return fmt.Errorf("creating the service capability token failed: %w", err)
 		}
 	}
 	info, err := os.Lstat(tokenFile)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() != 32 || !ownedBy(info, foregroundUID, foregroundUID) {
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() != 32 || !ownedBy(info, foregroundUID, foregroundGID) {
 		return errors.New("unsafe service capability token: remove " + tokenFile + " and restart to create a new one")
 	}
 	return nil
@@ -316,7 +336,7 @@ func pairForeground(ctx context.Context, executable string, account *user.User, 
 		return fmt.Errorf("staging the enrollment token failed: %w", err)
 	}
 	_, writeErr := file.WriteString(config.token)
-	chownErr := file.Chown(foregroundUID, foregroundUID)
+	chownErr := file.Chown(foregroundUID, foregroundGID)
 	defer os.Remove(tokenPath)
 	if err := errors.Join(writeErr, chownErr, file.Close()); err != nil {
 		return fmt.Errorf("staging the enrollment token failed: %w", err)
@@ -425,4 +445,36 @@ func runtimeCanExecute(executable string, account *user.User) error {
 			return nil
 		}
 	}
+}
+
+func userModeValue(enabled bool) string {
+	if enabled {
+		return "1"
+	}
+	return ""
+}
+
+// applyUserForegroundLayout points the container layout at the invoking user: state under XDG_STATE_HOME (or
+// ~/.local/state), sockets under XDG_RUNTIME_DIR (or that state), the home directory as the workspace, every
+// directory owned by the user. It also turns on user mode for this process and its children (usermode.Env).
+func applyUserForegroundLayout(environ func(string) string) error {
+	home := environ("HOME")
+	if !filepath.IsAbs(home) {
+		return errors.New("pb daemon --foreground as a non-root user needs HOME set to an absolute directory")
+	}
+	stateBase := filepath.Join(home, ".local", "state")
+	if base := environ("XDG_STATE_HOME"); filepath.IsAbs(base) {
+		stateBase = base
+	}
+	state := filepath.Join(filepath.Clean(stateBase), "paperboat-container")
+	runBase := filepath.Join(state, "run")
+	if base := environ("XDG_RUNTIME_DIR"); filepath.IsAbs(base) {
+		runBase = filepath.Join(filepath.Clean(base), "paperboat")
+	}
+	foregroundUID, foregroundGID = os.Geteuid(), os.Getegid()
+	foregroundRootUID, foregroundRootGID = foregroundUID, foregroundGID
+	foregroundState, foregroundWorkspace = state, filepath.Clean(home)
+	foregroundHostdDir, foregroundUpdatedDir = filepath.Join(runBase, "hostd"), filepath.Join(runBase, "updated")
+	foregroundHost = filepath.Join(state, "host")
+	return os.Setenv(usermode.Env, "1")
 }

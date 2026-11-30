@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"io"
 	"net"
 	"os"
@@ -44,7 +45,7 @@ func (s *controlServer) listen() (*net.UnixListener, error) {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o755 {
 		return nil, ErrInvalidConfig
 	}
-	if owner, ok := info.Sys().(*syscall.Stat_t); !ok || owner.Uid != 0 {
+	if owner, ok := info.Sys().(*syscall.Stat_t); !ok || !usermode.TrustedOwner(owner.Uid) {
 		return nil, ErrInvalidConfig
 	}
 	if info, err := os.Lstat(s.socketPath); err == nil {

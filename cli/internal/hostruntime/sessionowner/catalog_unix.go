@@ -4,6 +4,7 @@ package sessionowner
 
 import (
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ func unixDirectory(path string, uid int, mode os.FileMode) error {
 		return catalogFailure(err)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || stat.Uid != uint32(uid) || info.Mode().Perm()&mode != 0 {
+	if !ok || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || stat.Uid != uint32(uid) && !(uid == 0 && usermode.TrustedOwner(stat.Uid)) || info.Mode().Perm()&mode != 0 {
 		return ErrInvalid
 	}
 	return nil
@@ -44,7 +45,7 @@ func prepareCatalogRoot(path string, _ Descriptor) error {
 	return checkCatalogRoot(path, "")
 }
 func writeCatalogDescriptor(path string, body []byte, _ Descriptor) error {
-	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0644, OwnerUID: 0, OwnerGID: 0})
+	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0644, OwnerUID: usermode.OwnerUID(), OwnerGID: usermode.OwnerGID()})
 }
 func verifyCatalogExecutable(d Descriptor) error {
 	info, err := os.Lstat(d.Executable)
@@ -52,7 +53,7 @@ func verifyCatalogExecutable(d Descriptor) error {
 		return catalogFailure(err)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.Mode().IsRegular() || stat.Uid != 0 || info.Mode().Perm()&0022 != 0 || info.Mode().Perm()&0111 == 0 {
+	if !ok || !info.Mode().IsRegular() || !usermode.TrustedOwner(stat.Uid) || info.Mode().Perm()&0022 != 0 || info.Mode().Perm()&0111 == 0 {
 		return ErrInvalid
 	}
 	if err := checkCatalogRoot(filepath.Dir(d.Executable), ""); err != nil {
