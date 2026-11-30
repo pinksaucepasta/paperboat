@@ -1824,7 +1824,9 @@ func EnsureCommittedWindowsHostdReady(ctx context.Context, request Request) erro
 	if err != nil {
 		return err
 	}
-	probe, err := service.NewHTTPReadinessProbe("http://" + config.ListenAddress + "/healthz")
+	// The answering hostd must run the installed version: the previous generation answers the same address until
+	// its handover ends.
+	probe, err := service.NewHTTPVersionReadinessProbe("http://"+config.ListenAddress+"/healthz", config.Source.Version)
 	if err != nil {
 		return err
 	}
@@ -1855,7 +1857,7 @@ func EnsureCommittedWindowsHostdReady(ctx context.Context, request Request) erro
 		} else if err := errors.Join(probe(readyCtx), windowsHostdServing(config.HostdSocket, config.TokenFile, config.OwnerSID)); err == nil {
 			if healthySince.IsZero() {
 				healthySince = time.Now()
-			} else if time.Since(healthySince) >= 5*time.Second {
+			} else if time.Since(healthySince) >= windowsHostdStableWindow {
 				return waitWindowsLocalDaemonVersion(ctx, request)
 			}
 		} else {
@@ -1872,6 +1874,10 @@ func EnsureCommittedWindowsHostdReady(ctx context.Context, request Request) erro
 		}
 	}
 }
+
+// windowsHostdStableWindow is how long the new hostd must keep serving: past the service manager's first-failure
+// restart delay, so a hostd that crashes and is restarted is not caught between runs and counted as healthy.
+var windowsHostdStableWindow = 12 * time.Second
 
 // awaitWindowsHostdServing waits, for at most a minute, until socket's hostd reports an active worker with a
 // heartbeat (windowsHostdServing).

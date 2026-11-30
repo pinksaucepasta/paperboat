@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -162,6 +163,9 @@ func hostLivenessHandler(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("X-Content-Type-Options", "nosniff")
+	// The build version lets an update tell the new hostd from the previous one still answering during the
+	// handover (service.HealthVersionHeader).
+	writer.Header().Set("X-Paperboat-Version", buildinfo.Version)
 	// Keep liveness deliberately independent of mutable workload and health
 	// state. Reaching the handler proves that the stable daemon is serving.
 	_, _ = io.WriteString(writer, `{"live":true}`)
