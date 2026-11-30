@@ -12,9 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 )
 
-// After a rolled-back update an explicit `pb update` retries the release; automatic updates keep refusing it,
-// with release_quarantined (unix: e2e9ddada, 2a5f07511).
-func TestWindowsQuarantinedReleaseRetriesOnlyManually(t *testing.T) {
+// A rolled-back release is refused with release_quarantined, for automatic updates and an explicit `pb update`
+// alike, as on unix.
+func TestWindowsQuarantinedReleaseRefusedEvenManually(t *testing.T) {
 	root := t.TempDir()
 	if err := windowsReleaseQuarantined(root, false); err != nil {
 		t.Fatalf("no marker: %v", err)
@@ -26,8 +26,8 @@ func TestWindowsQuarantinedReleaseRetriesOnlyManually(t *testing.T) {
 	if !errors.Is(err, workerupdate.ErrQuarantined) || controlErrorCodeWindows(err) != "release_quarantined" {
 		t.Fatalf("automatic: %v code=%s", err, controlErrorCodeWindows(err))
 	}
-	if err := windowsReleaseQuarantined(root, true); err != nil {
-		t.Fatalf("manual retry refused: %v", err)
+	if err := windowsReleaseQuarantined(root, true); !errors.Is(err, workerupdate.ErrQuarantined) {
+		t.Fatalf("manual retry of a quarantined release: %v", err)
 	}
 }
 

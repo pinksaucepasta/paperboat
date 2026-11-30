@@ -1679,11 +1679,8 @@ func (b *windowsSCMActivationBackend) clearCommittedOwnerMaintenance(j windowsAc
 }
 
 // windowsReleaseQuarantined refuses a release whose activation was rolled back, as workerupdate's Prepare does on
-// unix: the quarantine stops automatic retries only, and an explicit `pb update` may retry it.
-func windowsReleaseQuarantined(root string, manual bool) error {
-	if manual {
-		return nil
-	}
+// unix (activation_unix.go queueActivationWithApproval): manual or automatic, a rolled-back release is refused.
+func windowsReleaseQuarantined(root string, _ bool) error {
 	if _, err := os.Lstat(filepath.Join(root, ".quarantined")); err == nil {
 		return workerupdate.ErrQuarantined
 	} else if !errors.Is(err, os.ErrNotExist) {
