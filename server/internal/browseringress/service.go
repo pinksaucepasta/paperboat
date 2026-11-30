@@ -123,6 +123,10 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 	d.DecisionID = a.GrantID
 	d.Action = "view"
 	if err = d.Validate(time.Now().UTC()); err != nil {
+		slog.WarnContext(ctx, "browser ingress refused", "step", "decision_invalid", "resource_kind", a.ResourceKind, "resource_id", a.ResourceID, "route_id", a.RouteID,
+			"binding_invalid", d.Binding.Validate() != nil, "lifetime", d.ExpiresAt.Sub(d.IssuedAt).String(), "principal_valid", wire.ValidateIdentifier(d.PrincipalID) == nil,
+			"grant_valid", wire.ValidateIdentifier(d.GrantID) == nil, "decision_valid", wire.ValidateIdentifier(d.DecisionID) == nil, "policy_generation", d.PolicyGeneration,
+			"process_generation", d.ProcessGeneration, "config_generation", d.ConfigGeneration, "assignment_generation", d.AssignmentGeneration)
 		return wire.IngressDecision{}, err
 	}
 	if err := s.recordUsage(ctx, a, d); err != nil {
