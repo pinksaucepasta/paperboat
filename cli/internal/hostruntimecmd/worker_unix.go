@@ -89,6 +89,12 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 	if err := os.Setenv(hostruntime.OwnerStoppedFileEnv, ownerPath); err != nil {
 		return err
 	}
+	// A stop signal (OS shutdown, uninstall, a service stop) is a goodbye too; a handover is not (its context is
+	// live). The marker is cleared here so a crash never leaves the next generation saying goodbye.
+	goodbyePath := filepath.Join(filepath.Dir(ownerPath), hostdproto.GoodbyeFile)
+	if err := errors.Join(hostdproto.ClearGoodbye(goodbyePath), os.Setenv(hostruntime.GoodbyeFileEnv, goodbyePath)); err != nil {
+		return err
+	}
 	ownerChanged := make(chan struct{}, 1)
 	ownerSwitch := &hostdproto.OwnerSwitch{Path: ownerPath, Changed: func() { signalOwnerChange(ownerChanged) }}
 	listeners := &hostdListeners{socket: socket}
@@ -122,6 +128,9 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer cancel()
+		if ctx.Err() != nil {
+			_ = hostdproto.WriteGoodbye(goodbyePath)
+		}
 		workerErr := owned.shutdown(shutdownCtx)
 		var serverErr error
 		if stopServer != nil {

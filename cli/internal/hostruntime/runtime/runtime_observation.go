@@ -51,13 +51,19 @@ type runtimeObservationService struct {
 	servicesWatch time.Duration
 	cancel        context.CancelFunc
 	done          chan struct{}
-	// ownerStopped reports `pb service stop` (hostd's owner-stopped flag): the final observation is then the
-	// offline goodbye, so peers and the console see Offline at once instead of after the server's offline cutoff.
+	// ownerStopped reports that the machine is going away, not being replaced: `pb service stop` (hostd's
+	// owner-stopped flag) or hostd itself stopping (OS shutdown, uninstall, a service stop: hostd's goodbye
+	// marker). The final observation is then the offline goodbye, so peers and the console see Offline at once
+	// instead of after the server's offline cutoff. A handover to a new generation writes neither.
 	ownerStopped func() bool
 }
 
 // OwnerStoppedFileEnv names hostd's owner-stopped flag for its workers (hostdproto.OwnerStoppedFile).
 const OwnerStoppedFileEnv = "PAPERBOAT_OWNER_STOPPED_FILE"
+
+// GoodbyeFileEnv names hostd's goodbye marker: hostd writes it when it stops for good (a stop signal) before it
+// stops its workers, and removes it when it starts.
+const GoodbyeFileEnv = "PAPERBOAT_GOODBYE_FILE"
 
 func (s *runtimeObservationService) Start(ctx context.Context) error {
 	if s.sender == nil || s.interval <= 0 || s.timeout <= 0 {

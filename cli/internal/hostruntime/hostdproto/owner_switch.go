@@ -93,3 +93,22 @@ func ControlOwner(ctx context.Context, client WorkerControlClient, operation str
 	}
 	return *response.OwnerStopped, nil
 }
+
+// GoodbyeFile is hostd's marker for "this machine is going away" (a stop signal: OS shutdown, uninstall, a
+// service stop), next to OwnerStoppedFile. The worker's final observation is then the offline goodbye.
+const GoodbyeFile = "goodbye"
+
+// WriteGoodbye sets the marker; ClearGoodbye removes a stale one at start.
+func WriteGoodbye(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, nil, 0o600)
+}
+
+func ClearGoodbye(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
