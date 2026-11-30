@@ -1,0 +1,124 @@
+"""t.device and t.machine: a freshly claimed, clean machine per role, and the build under test paired on it."""
+import os
+
+from e2e.core import config, platforms as P, verdict as V
+from e2e.fixtures import build, pool
+from e2e.platforms.container import ContainerDevice
+from e2e.platforms.linux import LinuxDevice
+from e2e.platforms.macos import MacDevice
+from e2e.platforms.ssh import SshHost
+from e2e.platforms.windows import WindowsDevice
+
+HOST_DRIVERS = {P.LINUX: LinuxDevice, P.MACOS: MacDevice, P.WINDOWS: WindowsDevice}
+LEASE_MARGIN = 1200      # the runner's lease must cover setup, the cell and 20 minutes more
+SETUP_SECONDS = 900      # claim, install, sign-up and pairing before the test's own clock matters
+ONLINE_TIMEOUT = 150     # a freshly paired machine shows Online (heartbeat; offline-after is 90 s)
+
+
+def make(platform, label, host, log):
+    if platform in P.CONTAINERS:
+        return ContainerDevice(label, platform, host, log)
+    return HOST_DRIVERS[platform](label, platform, host, log)
+
+
+def ensure_clean(t, device):
+    """A fresh device has no pb and no state. What a finished lane left on a runner nobody holds is removed
+    (`pb uninstall`, then by hand) and recorded; a machine that stays dirty is rejected."""
+    found = device.leftovers()
+    if not found:
+        return
+    t.note(f'cleaned {device.label}', '; '.join(found)[:800])
+    removed = device.uninstall()
+    if removed.code or device.leftovers():
+        device.purge()
+    remaining = device.leftovers()
+    if remaining:
+        raise V.SetupError(f'earlier pb state would not go: {remaining}')
+
+
+def acquire(t, role, platform):
+    if platform not in pool.POOLS:
+        raise V.SetupError(f'no device pool for platform {platform!r}')
+    purpose = f'golden {t.test.id} {platform}#{t.copy} {t.tag} {role}'
+    need = SETUP_SECONDS + t.test.timeout + LEASE_MARGIN
+
+    def prepare(name):
+        label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
+        host = SshHost(name)
+        if platform == P.WINDOWS:
+            device = make(platform, label, host, lambda result: t.command(label, result))
+            if not device.probe():
+                raise V.SetupError('does not answer over ssh')
+        else:
+            if not host.probe():
+                raise V.SetupError('does not answer over ssh')
+            device = make(platform, label, host, lambda result: t.command(label, result))
+        pool.require_lease(host, name, need, t.log)
+        if platform in P.CONTAINERS:
+            check = host.run(f'{device.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
+            if check.code:
+                raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
+        else:
+            ensure_clean(t, device)
+        return device
+
+    claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log)
+    t.log(f'claimed {claim.name} as {device.label}')
+
+    def release():
+        try:
+            device.cleanup()
+        finally:
+            claim.release()
+
+    t.devices.append(device)
+    t.cleanup(release, f'clean and free {device.label}')
+    if os.environ.get('E2E_BUILD'):
+        t.note('build_sha', build.info()['commit'])
+    return device
+
+
+def published():
+    return os.environ.get('E2E_CONTAINER_INSTALL') == 'published'
+
+
+def install(t, device):
+    """The build under test (or, in a published run, the one-liner in a stock image)."""
+    if device.platform in P.CONTAINERS and published():
+        release = build.check_published(t)
+        t.note('install', f'published {release}')
+        return device.install_published(config.install_url())
+    t.note('install', 'build')
+    return device.install_build(build.manifest())
+
+
+def find_machine(account, name):
+    """The account's machine record named `name`, or None."""
+    for item in account.machines():
+        if name in (item.get('alias'), item.get('name')):
+            return item
+    return None
+
+
+def wait_online(t, account, name, timeout=ONLINE_TIMEOUT, error=V.CheckFailed):
+    def probe():
+        item = find_machine(account, name)
+        if item and item.get('online') is True:
+            return item
+        raise AssertionError(f'{name}: ' + ('not in the machine list' if not item else
+                                             f'online={item.get("online")} state={item.get("state")}'))
+    return t.wait_until(probe, timeout, f'machine {name} Online', interval=3.0, error=error)
+
+
+def provision(t, device, account, name):
+    """Install the build under test, pair to `account` under `name`, and wait until the account sees it Online."""
+    if device.os == 'container':
+        device.hostname = name  # `docker run --hostname`, which the foreground enrollment names the machine after
+    install(t, device).ok()
+    token = t.secret(account.enrollment_token())
+    device.pair(name, token).ok()
+    item = wait_online(t, account, name)
+    device.name = name
+    device.machine_id = item.get('id') or device.machine_id
+    t.log(f'{device.label} is Online as {name} ({device.machine_id})')
+    return device

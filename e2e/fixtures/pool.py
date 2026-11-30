@@ -1,0 +1,186 @@
+"""Claiming pool runners through ~/bin/runner, the one lock every lane shares.
+
+`runner take <name>` is atomic, so parallel cell processes never get the same machine. A claim is renewed from a
+background thread while the cell lives and expires by itself if the process dies. Only a lock that still carries this
+claim's own purpose is renewed or freed: another holder's lock is never touched.
+"""
+import os
+from pathlib import Path
+import random
+import re
+import shlex
+import subprocess
+import threading
+import time
+
+from e2e.core import platforms as P, verdict as V
+
+TOOL = Path(os.environ.get('E2E_RUNNER_TOOL') or Path.home() / 'bin' / 'runner')
+LOCKS = Path(os.environ.get('E2E_RUNNER_LOCKS') or Path.home() / 'paperboat-private' / 'locks-1122')
+SSH_DIR = Path(os.environ.get('E2E_SSH_DIR') or Path.home() / '.ssh')
+POOLS = {P.LINUX: 'linuxpool', P.DEBIAN: 'linuxpool', P.UBUNTU: 'linuxpool', P.ALPINE: 'linuxpool',
+         P.MACOS: 'macpool', P.WINDOWS: 'winpool'}
+HOLD_MINUTES = 20   # a dead cell's runner is free again after this long
+RENEW_SECONDS = 240
+
+
+def run_tool(*arguments, timeout=150):
+    return subprocess.run([str(TOOL), *arguments], capture_output=True, text=True, timeout=timeout, check=False,
+                          stdin=subprocess.DEVNULL)
+
+
+def parse_board(text, pool):
+    """[(name, up, free)] for the machines of one pool."""
+    machines = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and (parts[0] == pool or parts[0].startswith(pool + '-')):
+            machines.append((parts[0], parts[1] == 'up', parts[2] == 'FREE'))
+    return machines
+
+
+def lease_left(name, now=None):
+    """Seconds until the GitHub job behind this runner ends, from the dispatch note (<epoch> <hours>) the pool script
+    wrote; None when there is no note or it is older than a runner that is evidently still up."""
+    pool, _, slot = name.rpartition('-')
+    try:
+        at, hours = (SSH_DIR / f'{pool}-claims' / f'{slot}.lease').read_text().split()[:2]
+        left = int(at) + int(hours) * 3600 - (time.time() if now is None else now)
+    except (OSError, ValueError):
+        return None
+    return left if left > 0 else None
+
+
+# The pool workflows keep a runner alive in one step whose environment carries HOURS and whose deadline counts from
+# the step's start, so the runner itself says when its lease ends. Only the HOURS field is ever printed.
+LEASE_PROBES = {
+    'linuxpool': r"""best=-1; hours=
+for pid in $(pgrep -u runner); do
+  h=$(cat /proc/$pid/environ 2>/dev/null | tr '\0' '\n' | sed -n 's/^HOURS=\([1-5]\)$/\1/p' | head -n 1)
+  [ -n "$h" ] || continue
+  age=$(ps -o etimes= -p $pid | tr -d ' ')
+  if [ "${age:-0}" -gt "$best" ]; then best=$age; hours=$h; fi
+done
+[ -n "$hours" ] && echo "lease-left $((hours * 3600 - best))" """,
+    'macpool': r"""ps -axwwE -o etime=,command= 2>/dev/null | awk '
+match($0, / HOURS=[1-5]( |$)/) { h = substr($0, RSTART + 7, 1); n = split($1, part, /[-:]/); s = 0
+  if (index($1, "-")) { s = part[1] * 86400; i = 2 } else i = 1
+  m = 0; for (; i <= n; i++) m = m * 60 + part[i]; s += m
+  if (s > best) { best = s; hours = h } }
+END { if (hours) printf "lease-left %d\n", hours * 3600 - best }' """,
+}
+
+
+def runner_lease_left(host, pool_name):
+    """Seconds of lease left as the runner itself shows it; None when it cannot say (windows: no probe)."""
+    script = LEASE_PROBES.get(pool_name)
+    if not script:
+        return None
+    found = re.search(r'lease-left (-?\d+)', host.run('bash -c ' + shlex.quote(script), timeout=90).stdout)
+    return int(found.group(1)) if found else None
+
+
+def require_lease(host, name, need, log=lambda text: None):
+    """SetupError unless the runner's GitHub job provably covers `need` seconds. The runner's own answer wins over
+    the dispatch note; a runner whose lease cannot be established at all is not used."""
+    pool_name = name.rpartition('-')[0]
+    noted, probed = lease_left(name), runner_lease_left(host, pool_name)
+    left = probed if probed is not None else noted
+    log(f'lease of {name}: on the runner {"unknown" if probed is None else int(probed)}s, '
+        f'dispatch note {"unknown" if noted is None else int(noted)}s, needed {need}s')
+    if left is None:
+        raise V.SetupError('its lease end is unknown')
+    if left < need:
+        raise V.SetupError(f'its lease ends in {int(left)}s, the cell needs {need}s')
+    return int(left)
+
+
+def order(names, need, now=None):
+    """Candidates in the order to try them: those whose dispatch note covers `need` first (shuffled, so parallel cells
+    spread out), then those with no usable note (require_lease decides from the runner itself); one whose note says it
+    ends too soon is not offered."""
+    known, unknown = [], []
+    for name in names:
+        left = lease_left(name, now)
+        if left is None:
+            unknown.append(name)
+        elif left >= need:
+            known.append(name)
+    random.shuffle(known)
+    random.shuffle(unknown)
+    return known + unknown
+
+
+class Claim:
+    def __init__(self, name, purpose, log=lambda text: None):
+        self.name, self.purpose, self.log = name, purpose, log
+        self._stop = threading.Event()
+        self.lost = False
+        self._thread = threading.Thread(target=self._renew, daemon=True)
+        self._thread.start()
+
+    def mine(self):
+        try:
+            return (LOCKS / self.name / 'owner').read_text().strip() == self.purpose
+        except OSError:
+            return False
+
+    def _renew(self):
+        while not self._stop.wait(RENEW_SECONDS):
+            if not self.mine():
+                self.lost = True
+                self.log(f'runner lock on {self.name} is no longer ours: not renewing')
+                return
+            done = run_tool('renew', self.name, str(HOLD_MINUTES))
+            if done.returncode:
+                self.log(f'could not renew {self.name}: {done.stderr[-300:]}')
+
+    def release(self):
+        self._stop.set()
+        if not self.mine():
+            self.log(f'not freeing {self.name}: its lock is not ours any more')
+            return
+        done = run_tool('free', self.name)
+        if done.returncode:
+            raise AssertionError(f'runner free {self.name} failed: {done.stderr[-300:]}')
+
+
+def try_claim(name, purpose, log=lambda text: None):
+    """The Claim, or None when another lane got there first (or the machine went down)."""
+    done = run_tool('take', name, str(HOLD_MINUTES), purpose)
+    if done.returncode == 0 and done.stdout.split() and done.stdout.split()[0] == name:
+        return Claim(name, purpose, log)
+    return None
+
+
+def free_machines(pool):
+    done = run_tool('board')
+    if done.returncode:
+        raise V.SetupError(f'runner board failed: {done.stderr[-500:]}')
+    return [name for name, up, free in parse_board(done.stdout, pool) if up and free]
+
+
+def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None):
+    """(claim, value): a free runner of `pool` whose lease covers `need` seconds and which prepare(name) accepts.
+    prepare raises SetupError to reject a machine. Waits up to `wait` seconds for one to become free."""
+    deadline, rejected, last = time.monotonic() + wait, {}, 'no free machine on the board'
+    while True:
+        for name in order([name for name in free_machines(pool) if name not in rejected], need):
+            claim = try_claim(name, purpose, log)
+            if not claim:
+                continue
+            try:
+                value = prepare(name)
+            except V.SetupError as problem:
+                last = rejected[name] = f'{name}: {problem}'[:600]
+                log(f'rejected runner {last}')
+                claim.release()
+                continue
+            except BaseException:
+                claim.release()
+                raise
+            return claim, value
+        if time.monotonic() >= deadline:
+            raise V.SetupError(f'no usable {pool} runner within {wait}s (need {need}s of lease); last: {last}; '
+                               f'rejected {len(rejected)}')
+        time.sleep(30)

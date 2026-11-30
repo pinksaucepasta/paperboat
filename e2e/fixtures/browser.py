@@ -1,0 +1,242 @@
+"""t.browser(): Playwright drivers (suites/golden/browser/*.mjs) on a claimed Linux pool runner, never on the
+controller.
+
+One runner per cell, claimed through fixtures/devices.py, holds everything the cell's browsers and accounts need
+in one private directory that cleanup removes. Secrets travel on stdin and live only in 0600 files there. The
+transport here is a quiet ssh: a driver's answer can carry a token or an address, so it is never written to the
+transcript; only the driver's step lines (scrubbed on the runner) and its verdict are.
+
+A driver ends exactly one of three ways: a result, a failed assertion (CheckFailed) or harness trouble
+(SetupError). Screenshots and a sanitised HAR are always written on the runner and pulled into the cell's
+evidence when the cell does not pass.
+"""
+import base64
+import io
+import itertools
+import json
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import tarfile
+import threading
+import time
+
+from e2e.core import config, verdict as V
+from e2e.core.context import SUPPORT_REF
+
+# pinned: the drivers and both browser engines come from exactly this release
+PW_VERSION = '1.65.1'
+PW_DIR = f'$HOME/.pbe2e-pw-{PW_VERSION}'
+ENGINES = ('chromium', 'webkit', 'firefox')
+
+DRIVERS = config.REPO / 'e2e' / 'suites' / 'golden' / 'browser'
+# the proven mail inbox / hosted sign-up and Stripe test Checkout helpers, staged beside the drivers
+SHARED = ('console_signup.mjs', 'stripe_pay.mjs')
+
+SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15',
+       '-o', 'ServerAliveCountMax=4']
+
+_HOSTS_LOCK = threading.Lock()
+
+
+def ssh_alias(device):
+    """The ssh alias of a linux Device."""
+    for value in (getattr(device, 'ssh_alias', None), getattr(getattr(device, 'host', None), 'alias', None),
+                  getattr(device, 'alias', None), getattr(device, 'label', None)):
+        if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9._-]+', value):
+            return value
+    raise V.SetupError(f'the browser device {device!r} has no ssh alias')
+
+
+class BrowserHost:
+    """The cell's browser runner: one private directory, the drivers, the pinned Playwright."""
+
+    def __init__(self, t, device):
+        self.t, self.device = t, device
+        self.alias = ssh_alias(device)
+        self.root = ''
+        self._home = ''
+        self.keep = ''  # why the directory must stay (an account in it could not be deleted)
+        self._engines = set()
+        self._numbers = itertools.count(1)
+        self._lock = threading.Lock()
+
+    # ---- the quiet transport
+    def ssh(self, script, input=None, timeout=60):
+        """(code, stdout, stderr) of a bash script on the runner. Nothing of it is logged here."""
+        argv = [*SSH, self.alias, 'bash -lc ' + shlex.quote(script)]
+        data = input.encode() if isinstance(input, str) else input
+        try:
+            done = subprocess.run(argv, input=data, capture_output=True, timeout=timeout, check=False,
+                                  **({} if data is not None else {'stdin': subprocess.DEVNULL}))
+        except subprocess.TimeoutExpired as error:
+            return 124, (error.stdout or b'').decode(errors='replace'), (error.stderr or b'').decode(errors='replace')
+        return done.returncode, done.stdout.decode(errors='replace'), done.stderr.decode(errors='replace')
+
+    def must(self, script, what, input=None, timeout=60):
+        code, out, err = self.ssh(script, input=input, timeout=timeout)
+        if code:
+            raise V.SetupError(f'browser runner {self.alias}: {what} failed (exit {code}): '
+                               f'{self.t.redact((err or out).strip()[-400:])}')
+        return out
+
+    def number(self):
+        return next(self._numbers)
+
+    def prepare(self):
+        run = re.sub(r'[^A-Za-z0-9-]', '-', f'{self.t.run_id}-{self.t.test.id}-{self.t.platform}-{self.t.copy}')
+        name = f'{run}-{self.t.tag}'
+        self.root = self.must(f'umask 077; d="$HOME/.pbe2e-golden/{name}"; mkdir -p "$d/drivers" "$d/out" "$d/s" "$d/accounts"'
+                              ' && chmod 700 "$HOME/.pbe2e-golden" "$d" && printf %s "$d"',
+                              'make the private directory').strip()
+        if not re.fullmatch(r'/[A-Za-z0-9._/-]+', self.root) or not self.root.endswith(name):
+            raise V.SetupError(f'browser runner {self.alias}: unusable directory {self.root!r}')
+        self.t.cleanup(self._remove, f'the browser directory on {self.alias}')
+        self.t.collector('browser screenshots and HAR', self.pull)
+        self.stage()
+        self.engine('chromium')
+        self.t.note('browser_host', self.alias)
+        self.t.note('playwright', PW_VERSION)
+
+    def stage(self):
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode='w:gz') as archive:
+            for path in sorted(DRIVERS.glob('*.mjs')):
+                archive.add(path, arcname=path.name)
+            for name in SHARED:
+                archive.add(config.DEVICE_SMOKE / name, arcname=name)
+        self.must(f'cd {shlex.quote(self.root)}/drivers && base64 -d | tar -xzf -', 'stage the drivers',
+                  input=base64.b64encode(packed.getvalue()), timeout=120)
+
+    def engine(self, engine):
+        """The pinned Playwright and this engine with its system libraries, installed once per runner."""
+        if engine not in ENGINES:
+            raise V.SetupError(f'unknown browser engine {engine!r}')
+        with self._lock:
+            if engine in self._engines:
+                return
+            self.t.log(f'browser:{self.alias} preparing playwright {PW_VERSION} {engine}')
+            self.must(f'set -e; command -v node >/dev/null; d="{PW_DIR}"; mkdir -p "$d"; cd "$d"; exec 9>lock; flock -w 900 9; '
+                      f'if [ ! -f ok-{engine} ]; then '
+                      f'[ -f node_modules/playwright/package.json ] || npm install --silent --no-audit --no-fund playwright@{PW_VERSION} >npm.log 2>&1 || {{ tail -5 npm.log >&2; exit 4; }}; '
+                      f'npx playwright install --with-deps {engine} >install-{engine}.log 2>&1 || {{ tail -15 install-{engine}.log >&2; exit 5; }}; '
+                      f'touch ok-{engine}; fi', f'install playwright {engine}', timeout=1200)
+            self._engines.add(engine)
+
+    # ---- one driver
+    def node(self, script, args=None, env=None, state=None, out=None, timeout=300):
+        """Run drivers/<script>.mjs. -> its result dict; CheckFailed or SetupError otherwise."""
+        if not re.fullmatch(r'[a-z0-9_]+', script) or not (DRIVERS / f'{script}.mjs').is_file():
+            raise V.SetupError(f'no browser driver suites/golden/browser/{script}.mjs')
+        env = {str(key): str(value) for key, value in (env or {}).items()}
+        self.engine(env.get('E2E_ENGINE', 'chromium'))
+        out = out or f'{self.root}/out/{script}-{self.number()}'
+        if not self._home:
+            self._home = self.must('printf %s "$HOME"', 'read HOME').strip()
+        payload = {'origin': config.console_origin(), 'args': args or {}, 'env': env, 'state': state, 'out': out,
+                   'pw': f'{self._home}/.pbe2e-pw-{PW_VERSION}/node_modules/playwright/index.mjs',
+                   'deadline': max(20, int(timeout) - 20)}
+        started = time.monotonic()
+        code, stdout, stderr = self.ssh(
+            f'cd {shlex.quote(self.root)}/drivers && exec timeout -k 10 {int(timeout)} node {script}.mjs',
+            input=json.dumps(payload), timeout=int(timeout) + 45)
+        return self.verdict(script, code, stdout, stderr, time.monotonic() - started)
+
+    def verdict(self, script, code, stdout, stderr, seconds):
+        marker, body = '', None
+        for line in reversed(stdout.splitlines()):
+            match = re.match(r'(E2E-RESULT|E2E-FAIL|E2E-SETUP) (.*)$', line)
+            if match:
+                marker = match.group(1)
+                try:
+                    body = json.loads(match.group(2))
+                except ValueError:
+                    marker = ''
+                break
+        message = (body or {}).get('message', '') if marker != 'E2E-RESULT' else ''
+        self.t.log(f'browser:{self.alias} {script}.mjs exit={code} {seconds:.1f}s {marker or "no verdict"}'
+                   + (f'\n  {stderr.strip()[-3000:]}' if stderr.strip() else '')
+                   + (f'\n  {message}' if message else ''))
+        extras = ''
+        if marker == 'E2E-FAIL':
+            errors = [f'{e.get("status")} {e.get("method")} {e.get("url")} {e.get("reference", "")}'
+                      for e in body.get('serverErrors', [])]
+            thrown = [f'{e.get("url")}: {e.get("error")}' for e in body.get('pageErrors', [])]
+            extras = ((' | server errors: ' + '; '.join(errors[:5])) if errors else '') + (
+                (' | page errors: ' + '; '.join(thrown[:3])) if thrown else '')
+        for reference in SUPPORT_REF.findall(message + extras + stderr):
+            if reference not in self.t.support_refs:
+                self.t.support_refs.append(reference)
+        if code == 0 and marker == 'E2E-RESULT' and isinstance(body, dict):
+            return body
+        if code == 10 and marker == 'E2E-FAIL':
+            raise V.CheckFailed(self.t.redact(f'{script}: {message}{extras}'))
+        if code == 11 and marker == 'E2E-SETUP':
+            raise V.SetupError(self.t.redact(f'{script}: {message}'))
+        if code in (124, 137):
+            raise V.CheckFailed(f'{script}: the browser step did not finish and was killed (exit {code})')
+        raise V.SetupError(self.t.redact(f'{script}: the driver ended with exit {code} and no verdict: '
+                                         f'{(stderr or stdout).strip()[-500:]}'))
+
+    # ---- evidence and cleanup
+    def pull(self, directory):
+        """Screenshots and sanitised HARs. A raw HAR never leaves the runner."""
+        code, out, err = self.ssh(f'cd {shlex.quote(self.root)} && tar --exclude="*.raw" --exclude="*.tmp-*" -czf - out | base64',
+                                  timeout=240)
+        if code:
+            raise RuntimeError(f'could not pull browser evidence from {self.alias}: {err.strip()[-200:]}')
+        target = Path(directory) / 'browser'
+        target.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(fileobj=io.BytesIO(base64.b64decode(out)), mode='r:gz') as archive:
+            archive.extractall(target, filter='data')
+
+    def _remove(self):
+        if self.keep:
+            raise RuntimeError(f'kept {self.root} on {self.alias}: {self.keep}')
+        code, _, err = self.ssh(f'rm -rf -- {shlex.quote(self.root)} && test ! -e {shlex.quote(self.root)}', timeout=60)
+        if code:
+            raise RuntimeError(f'could not remove {self.root} on {self.alias}: {err.strip()[-200:]}')
+
+
+def host_for(t):
+    """The cell's browser runner, claimed on first use."""
+    with _HOSTS_LOCK:
+        host = getattr(t, '_browser_host', None)
+        if host is None:
+            with t.setup('claim a linux runner for the browser'):
+                from e2e.fixtures import devices
+                host = BrowserHost(t, devices.acquire(t, 'browser', 'linux'))
+                host.prepare()
+            t._browser_host = host
+        return host
+
+
+class BrowserSession:
+    """One browser profile on the cell's runner. `host` is the runner Device. Cookies persist between runs."""
+
+    def __init__(self, runner, name, account=None):
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', name):
+            raise V.SetupError(f'a browser session name is letters, digits, - and _: {name!r}')
+        self.t, self.runner, self.name, self.account = runner.t, runner, name, account
+        self.host = runner.device
+        label = f'{name}-{runner.number()}'
+        self.directory = f'{runner.root}/s/{label}'
+        self.state_path = f'{self.directory}/state.json'
+        self.out = f'{runner.root}/out/{label}'
+        copy = ''
+        if account is not None:
+            if account.runner is not runner:
+                raise V.SetupError('the account lives on another browser runner')
+            copy = f' && cp {shlex.quote(account.state_path)} {shlex.quote(self.state_path)}'
+        runner.must(f'umask 077; mkdir -p {shlex.quote(self.directory)} {shlex.quote(self.out)}{copy}',
+                    'make the session directory')
+
+    def run(self, script, args=None, env=None, timeout=300):
+        """suites/golden/browser/<script>.mjs in this session. env E2E_ENGINE=webkit runs it in WebKit."""
+        return self.runner.node(script, args=args, env=env, state=self.state_path, out=self.out, timeout=timeout)
+
+
+def open_session(t, account=None, name='browser'):
+    runner = account.runner if account is not None else host_for(t)
+    return BrowserSession(runner, name, account)

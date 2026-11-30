@@ -1,0 +1,131 @@
+"""G-27: doctor names a stopped daemon and its fix, bugreport uploads a redacted bundle, help is reachable."""
+import io
+import json
+import re
+import zipfile
+
+from e2e.core import platforms as P
+from e2e.core.meta import golden
+from e2e.fixtures import build, devices
+from e2e.suites.golden import common, lifecycle
+
+REFERENCE = re.compile(r'support_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+SECRET_SHAPES = {
+    'a Paperboat token': re.compile(rb'\b(?:pbat|pbet|pbrt|pbst|pbr)_[A-Za-z0-9_-]{20,}'),
+    'a JWT': re.compile(rb'\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'),
+    'a private key': re.compile(rb'-----BEGIN [A-Z ]*PRIVATE KEY-----'),
+    'a bearer credential': re.compile(rb'(?i)bearer\s+[A-Za-z0-9._~+/-]{20,}'),
+}
+STOPPED = re.compile(r'(?i)(service|daemon)[^.]*\b(not running|stopped|isn.t running)\b')
+
+
+@golden('G-27', title='doctor names cause and fix; bugreport uploads redacted; status, docs, support reachable',
+        platforms=P.ALL,
+        asserts=['with the daemon stopped pb doctor says the Paperboat service is not running and how to fix it',
+                 'pb doctor --repair brings it back: doctor clean and exec works',
+                 'pb bugreport --upload records a bundle on the server and prints its support_ id',
+                 'the bundle is private to the user and holds no token, key, credential, address or command output',
+                 'GET /v1/support/<id> says recorded', 'the console links to the status page, docs and support, all answering'],
+        timeout=1200, needs=['account', 'devices:2', 'browser'],
+        breaks={'upload-blocked': 'the bug report cannot reach the server'})
+def run(t):
+    account = t.account()
+    peer = t.machine(account, 'peer', platform=P.LINUX)
+    machine = t.device('machine')
+    name = t.unique('g27')
+    with t.setup('install, pair and sign in the machine under test'):
+        t.note('install', 'build')
+        if machine.os == 'container':
+            machine.hostname = name
+        machine.install_build(build.manifest()).ok()
+        token = t.secret(account.enrollment_token())
+        machine.pair(name, token).ok()
+        devices.wait_online(t, account, name)
+        machine.name = name
+        common.sign_in(t, machine, account)
+        common.sign_in(t, peer, account)
+    marker = t.secret(f'g27out{t.tag}Zk9Qm2')
+    env_marker = t.secret(f'g27env{t.tag}Vh4Lp7')
+    with t.setup('traffic whose content must not reach a bug report'):
+        reply = peer.pb('exec', name, '--timeout', '60s', '--env', f'E2E_PRIVATE={env_marker}', '--', *machine.echo(marker),
+                        timeout=120)
+        reply.ok()
+
+    with t.step('daemon stopped: pb doctor names the cause and the fix'):
+        machine.daemon_stop()
+        report, result = lifecycle.doctor(machine)
+        text = json.dumps(report)
+        t.note('doctor_when_stopped', f'{report.get("overall")}: ' + '; '.join(lifecycle.failing(report))[:600])
+        named = [c for c in report.get('checks', []) if c.get('status') != 'pass' and STOPPED.search(c.get('summary', ''))]
+        t.check(named, f'no check says the Paperboat service is not running (overall {report.get("overall")}): {text[:1500]}')
+        t.check(all(c.get('recovery') for c in named), f'the check names no fix: {named}')
+        t.check(any('pb ' in c['recovery'] for c in named), f'the fix names no pb command: {named}')
+
+    with t.step('pb doctor --repair'):
+        if machine.os == 'container':
+            machine.daemon_start()  # in a container the fix is to run the main command again
+        else:
+            machine.pb('doctor', '--repair', '--json', timeout=420)
+        lifecycle.clean_doctor(t, machine, 'pb doctor after --repair') if machine.os != 'container' else None
+        lifecycle.wait_online(t, account, name)
+
+        def works():
+            answer = peer.pb('exec', name, '--timeout', '30s', '--', *machine.echo('repaired'), timeout=60)
+            assert answer.code == 0 and 'repaired' in answer.stdout, answer.output[-600:]
+            return True
+        t.wait_until(works, 90, 'exec after the repair', interval=5)
+
+    extra = ['--server', 'https://127.0.0.1:9'] if t.broken('upload-blocked') else []
+    with t.step('pb bugreport --upload'):
+        result = machine.pb('bugreport', '--upload', '--json', *extra, timeout=300)
+        bundle = common.payload(common.document(result.stdout or result.stderr))
+        t.equal(result.code, 0, f'pb bugreport exit ({result.output[-1500:]})')
+        t.equal(bundle.get('uploaded'), True, f'uploaded ({bundle.get("error")})')
+        reference = bundle.get('correlation_id', '')
+        t.check(REFERENCE.fullmatch(reference), f'no support_ id: {reference!r}')
+        t.equal(bundle.get('server_correlation_id'), reference, 'the server recorded the same id')
+        if reference not in t.support_refs:
+            t.support_refs.append(reference)
+
+    with t.step('the bundle is private and redacted'):
+        path = bundle.get('bundle_path', '')
+        t.check(path and machine.exists(path), f'no bundle at bundle_path {path!r}')
+        private(t, machine, path)
+        data = machine.read(path)
+        forbidden = {'the enrollment token': token, 'command output': marker, 'a command environment value': env_marker,
+                     'the account address': account.email}
+        found = []
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = archive.namelist()
+            t.check(members, 'the bundle is empty')
+            for member in members:
+                content = archive.read(member)
+                found += [f'{what} in {member}' for what, value in forbidden.items()
+                          if value and value.encode().lower() in content.lower()]
+                found += [f'{what} in {member}' for what, pattern in SECRET_SHAPES.items() if pattern.search(content)]
+        t.note('bundle_members', ' '.join(members)[:400])
+        t.check(not found, f'the bundle holds secrets: {sorted(set(found))}')
+
+    with t.step('the server knows the id'):
+        def recorded():
+            status, answer = account.api('GET', f'/support/{reference}')
+            body = answer.get('data', answer) if isinstance(answer, dict) else {}
+            assert status == 200 and body.get('status') == 'recorded', f'{status} {body}'
+            return True
+        t.wait_until(recorded, 60, 'GET /v1/support/<id> says recorded', interval=5)
+
+    with t.step('status page, docs and support from the console'):
+        links = t.browser(account, 'console').run('console_help_links', timeout=300)
+        t.note('console_links', json.dumps(links.get('links', {})))
+
+
+def private(t, machine, path):
+    if machine.is_windows:
+        script = (f"(Get-Acl -LiteralPath '{path}').Access | ForEach-Object {{ $_.IdentityReference.Value }}")
+        who = [line.strip() for line in machine.sh(script).ok().stdout.splitlines() if line.strip()]
+        allowed = re.compile(r'(?i)(\\system|\\administrators|\\' + re.escape(machine.sh('$env:USERNAME').ok().stdout.strip()) + r')$')
+        others = [entry for entry in who if not allowed.search(entry)]
+        t.check(who and not others, f'the bundle is readable by others: {others}')
+    else:
+        flag = "-f %Lp" if machine.os == 'macos' else '-c %a'
+        t.equal(machine.sh(f'stat {flag} "{path}"').ok().stdout.strip(), '600', 'mode of the bundle')

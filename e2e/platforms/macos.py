@@ -1,14 +1,108 @@
-"""macOS over ssh (a macpool runner or a lab Mac with key login). Same POSIX helpers as Linux; the build is pb-darwin-arm64
-and pb runs from the per-user privileged helper directory the installer makes."""
+"""A real Mac over ssh (a macpool runner: every login runs in the GUI session, so launchd and the keychain work).
+Same POSIX helpers as Linux; launchd instead of systemd."""
+import shlex
+import time
+
+from e2e.core import verdict as V
+from e2e.platforms.base import LIMIT
 from e2e.platforms.linux import LinuxDevice
 
 
 class MacDevice(LinuxDevice):
     os = 'macos'
     BINARIES = {'Darwin arm64': 'pb-darwin-arm64'}
-    PREP = 'export PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH; '
+    PREP = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; '
+    AGENT = 'com.pinksaucepasta.paperboatd'
 
-    def __init__(self, entry, host, log=lambda device, result: None):
-        super().__init__(entry, host, log)
-        # `pb install` links pb into ~/.local/bin on macOS as well; the lab may name another path.
-        self.pb_path = entry.get('pb', '"$HOME/.local/bin/pb"')
+    def prepare_service_manager(self):
+        pass  # launchd is always there
+
+    def service_manager_state(self):
+        """What launchd says about the daemon: {'label', 'pid', 'domain'}; empty when it is not loaded."""
+        script = (f'for d in "gui/$(id -u)" "user/$(id -u)" system; do '
+                  f'out=$(launchctl print "$d/{self.AGENT}" 2>/dev/null) || continue; '
+                  'echo "domain=$d"; echo "$out" | sed -nE "s/^[[:space:]]*(pid|state) = (.*)$/\\1=\\2/p"; break; done; true')
+        out = self.sh(script, timeout=60).ok().stdout
+        state = dict(line.split('=', 1) for line in out.splitlines() if '=' in line)
+        if state:
+            state['label'] = self.AGENT
+        return state
+
+    # ---- switched off: launchd jobs, as "domain label plist"
+    JOBS = r"""
+uid=$(id -u)
+for d in "gui/$uid" "user/$uid" system; do
+  for label in $(sudo -n launchctl print "$d" 2>/dev/null | grep -oE 'com\.pinksaucepasta\.[A-Za-z0-9._-]+' | sort -u); do
+    out=$(sudo -n launchctl print "$d/$label" 2>/dev/null) || continue
+    path=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*path = \(\/.*\)$/\1/p' | head -n 1)
+    echo "$d $label $path"
+  done
+done
+true
+"""
+    PROCESSES = 'for p in $( (pgrep -x pb; pgrep "^paperboat") 2>/dev/null); do echo "process $p $(ps -o command= -p $p | cut -c1-160)"; done; true'
+
+    def _services(self):
+        out = self.sh(self.JOBS, timeout=120).ok().stdout
+        return [line.strip() for line in out.splitlines() if line.strip()]
+
+    def running(self):
+        return self._services() + [line for line in self.sh(self.PROCESSES, timeout=90).ok().stdout.splitlines() if line]
+
+    @staticmethod
+    def _job(entry):
+        domain, label, *path = entry.split(' ', 2)
+        return domain, label, path[0] if path else ''
+
+    def _stop_services(self, services):
+        without = [entry for entry in services if not self._job(entry)[2]]
+        if without:
+            raise V.SetupError(f'launchd jobs without a plist cannot be loaded again: {without}')
+        script = '; '.join(f'sudo -n launchctl bootout {domain}/{label}' for domain, label, _ in map(self._job, services))
+        self.sh(script + '; true', timeout=180)
+
+    def _start_services(self, services):
+        script = '; '.join(f'sudo -n launchctl bootstrap {domain} {shlex.quote(path)}'
+                           for domain, _, path in map(self._job, services))
+        self.sh(script + '; true', timeout=180)
+
+    def _not_started(self, services):
+        loaded = {self._job(entry)[1] for entry in self._services()}
+        return [entry for entry in services if self._job(entry)[1] not in loaded]
+
+    def _kill_processes(self):
+        self.sh('sudo -n pkill -9 -x pb; sudo -n pkill -9 "^paperboat"; true', timeout=60)
+
+    def collect(self, directory, since):
+        start = shlex.quote(time.strftime('%Y-%m-%d %H:%M:%S+0000', time.gmtime(since)))
+        self._collect(directory, {
+            'log-show': f'/usr/bin/log show --start {start} --style compact --info '
+                        f'--predicate \'process CONTAINS[c] "paperboat" OR process == "pb" OR eventMessage CONTAINS[c] "paperboat"\' '
+                        f'2>&1 | tail -c {LIMIT}',
+            'service': 'pb service status --json 2>&1; launchctl list | grep -i paperboat; sudo -n launchctl list | grep -i paperboat; true',
+            'doctor': 'pb doctor --json 2>&1; true',
+            'diagnostics': 'for d in "$HOME/Library/Application Support/Paperboat" "$HOME/Library/Logs/Paperboat" /Library/Logs/Paperboat; do '
+                           'sudo -n find "$d" \\( -path "*diagnostics*" -o -name "*.log" \\) -type f -not -name "*.zip" 2>/dev/null; done '
+                           '| head -30 | while read -r f; do echo "== $f"; sudo -n tail -c 150000 "$f"; done; true',
+            'processes': 'ps -axo pid,ppid,user,lstart,command | grep -iE "paperboat|[ /]pb( |$)" | grep -v grep; true',
+        }, timeout=240)
+
+    LEFTOVERS = r'''
+for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /opt/homebrew/bin/pb; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
+for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat"; do
+  sudo -n test -e "$d" && echo "state $d"; done
+for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat* /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && echo "unit $f"; done
+for p in $( (pgrep -x pb; pgrep '^paperboat') 2>/dev/null); do echo "process $p $(ps -o comm= -p $p)"; done
+true
+'''
+
+    PURGE = r'''
+uid=$(id -u)
+for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat*; do [ -e "$f" ] && { launchctl bootout "gui/$uid" "$f"; sudo -n rm -f "$f"; }; done
+for f in /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && { sudo -n launchctl bootout system "$f"; sudo -n rm -f "$f"; }; done
+sudo -n pkill -x pb; sudo -n pkill '^paperboat'
+rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb /opt/homebrew/bin/pb
+sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat"
+rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
+true
+'''

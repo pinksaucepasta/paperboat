@@ -1,245 +1,301 @@
-"""Linux over ssh. Install and pairing happen before the run (fleet bring-up); the lab names the paired machine."""
+"""A real Linux host with systemd over ssh (a linuxpool runner): pb installed and run the way a user runs it."""
 import json
 from pathlib import Path
-import re
+import secrets
 import shlex
 import subprocess
-import threading
 import time
 
-from e2e.core.outcome import not_run, setup_fail
-from e2e.platforms.base import PosixDevice, Proc, Result
+from e2e.core import config, verdict as V
+from e2e.platforms.base import LIMIT, MACHINE_ID, NAME, PosixDevice, Result
+from e2e.platforms.ssh import SshProc
 
-HARNESS = Path(__file__).resolve().parents[2] / 'tools' / 'device-smoke'  # stage_binary.sh
-MACHINE_ID = re.compile(r'machine_[0-9a-f-]{36}')
-LOGIN = re.compile(r'[a-z_][a-z0-9_-]{0,30}')
-
-
-def last_object(text):
-    """The last JSON object printed on a line (pb --json receipts may follow other output)."""
-    for line in reversed(text.splitlines()):
-        if '{' not in line:
-            continue
-        try:
-            value = json.JSONDecoder().raw_decode(line[line.index('{'):])[0]
-        except ValueError:
-            continue
-        if isinstance(value, dict):
-            return value
-    return {}
-
-SERVER = ('import http.server as h, sys\n'
-          'class H(h.BaseHTTPRequestHandler):\n'
-          '    def do_GET(s):\n'
-          '        b = open("body", "rb").read(); s.send_response(200)\n'
-          '        s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)\n'
-          '    def log_message(s, *a): pass\n'
-          'server = h.ThreadingHTTPServer(("127.0.0.1", 0), H)\n'
-          'open("port", "w").write(str(server.server_port) + "\\n"); server.serve_forever()\n')
+HTTP_SERVER = ('import http.server as h\n'
+               'class H(h.BaseHTTPRequestHandler):\n'
+               '    protocol_version = "HTTP/1.1"\n'
+               '    def reply(s):\n'
+               '        n = int(s.headers.get("Content-Length") or 0)\n'
+               '        while n > 0:\n'
+               '            c = s.rfile.read(min(n, 65536))\n'
+               '            if not c: break\n'
+               '            n -= len(c)\n'
+               '        b = open("body", "rb").read(); s.send_response(200)\n'
+               '        s.send_header("Content-Type", "text/plain"); s.send_header("Content-Length", str(len(b))); s.end_headers()\n'
+               '        if s.command != "HEAD": s.wfile.write(b)\n'
+               '    do_GET = do_POST = do_HEAD = reply\n'
+               '    def log_message(s, *a): pass\n'
+               'server = h.ThreadingHTTPServer(("127.0.0.1", 0), H)\n'
+               'open("port.tmp", "w").write(str(server.server_port) + "\\n")\n'
+               'import os; os.replace("port.tmp", "port"); server.serve_forever()\n')
 
 
-class SshProc(Proc):
-    def __init__(self, argv, command, log):
-        self.command, self.log, self.started = command, log, time.monotonic()
-        self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        self.output = bytearray()
-        self.consumed = 0
-        self.reader = threading.Thread(target=self._read, daemon=True)
-        self.reader.start()
+def stage(source, alias, destination):
+    """Compressed, cached, retried transfer of one build to a host (tools/device-smoke/stage_binary.sh)."""
+    source = Path(source)
+    if not source.is_file():
+        raise V.SetupError(f'build file missing: {source}')
+    done = subprocess.run(['bash', '-c', '. "$1/stage_binary.sh" && stage_binary "$2" "$3" "$4"', '_',
+                           str(config.DEVICE_SMOKE), str(source), alias, destination],
+                          capture_output=True, text=True, timeout=1200, stdin=subprocess.DEVNULL, check=False)
+    if done.returncode:
+        raise V.SetupError(f'could not copy {source.name} to {alias}: {done.stderr[-800:]}')
 
-    def _read(self):
-        while chunk := self.process.stdout.read1(65536):
-            self.output += chunk
 
-    def text(self):
-        return bytes(self.output).decode(errors='replace')
-
-    def expect(self, regex, timeout):
-        """Matches only output after the previous match, so an old line never satisfies a new wait."""
-        deadline = time.monotonic() + timeout
-        while True:
-            ended = not self.reader.is_alive()
-            text = self.text()
-            match = re.compile(regex).search(text, self.consumed)
-            if match:
-                self.consumed = match.end()
-                return match
-            if ended or time.monotonic() >= deadline:
-                reason = 'the process ended' if ended else f'{timeout}s passed'
-                raise AssertionError(f'{reason} without {regex!r}: {self.command}\n{text[-4000:]}')
-            time.sleep(0.05)
-
-    def send(self, text):
-        self.process.stdin.write(text.encode())
-        self.process.stdin.flush()
-
-    def kill(self):
-        if self.process.poll() is None:
-            self.process.kill()
-        self.process.wait()
-
-    def wait(self, timeout):
-        try:
-            code = self.process.wait(timeout)
-        except subprocess.TimeoutExpired:
-            self.kill()
-            raise AssertionError(f'still running after {timeout}s: {self.command}\n{self.text()[-4000:]}') from None
-        self.reader.join(5)
-        result = Result(code, self.text(), '', time.monotonic() - self.started, self.command)
-        self.log(result)
-        return result
+def manifest_version(manifest):
+    return json.loads(Path(manifest).read_text())['version']
 
 
 class LinuxDevice(PosixDevice):
     os = 'linux'
+    BINARIES = {'Linux x86_64': 'pb-linux-amd64', 'Linux aarch64': 'pb-linux-arm64'}
+    # pb needs the user's systemd manager: lingering keeps it up for an ssh-only login
+    PREP = ('export PATH="$HOME/.local/bin:$PATH"; export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; ')
+    LINGER = ('sudo -n loginctl enable-linger "$(id -un)" && sudo -n systemctl start "user@$(id -u).service"')
+    pb_path = '"$HOME/.local/bin/pb"'
 
-    def __init__(self, entry, host, log=lambda device, result: None):
-        self.id = entry['id']
-        self.name = entry.get('name', '')
-        self.pb_path = entry.get('pb', '"$HOME/.local/bin/pb"')
-        self.entry, self.host = entry, host
-        self._log = lambda result: log(self.id, result)
-        self._procs, self._servers = [], []
-        self.machine_id = entry.get('machine_id', '')
+    def __init__(self, label, platform, host, log=lambda result: None):
+        super().__init__(label, platform, log)
+        self.host = host
 
-    def probe(self):
-        return self.host.probe()
-
-    def remote(self, script, env=None):
-        exports = ''.join(f'export {key}={shlex.quote(str(value))}; ' for key, value in (env or {}).items())
-        return 'bash -lc ' + shlex.quote(exports + script)
+    # ---- transport
+    def _remote(self, script, env=None):
+        """(remote command, stdin prefix). env values travel on stdin: they may be secrets."""
+        if not env:
+            return 'bash -c ' + shlex.quote(self.PREP + script), b''
+        if not all(key.replace('_', 'a').isalnum() for key in env):
+            raise ValueError(f'bad environment names: {sorted(env)}')
+        exports = ''.join(f'export {key}={shlex.quote(str(value))}\n' for key, value in env.items()).encode()
+        body = self.PREP + f'eval "$(head -c {len(exports)})"\n' + script
+        return 'bash -c ' + shlex.quote(body), exports
 
     def sh(self, script, timeout=60, input=None, env=None):
-        result = self.host.run(self.remote(script, env), timeout=timeout, input=input)
+        command, prefix = self._remote(script, env)
+        data = input.encode() if isinstance(input, str) else input
+        if prefix:
+            data = prefix + (data or b'')
+        result = self.host.run(command, timeout=timeout, input=data)
         result.command = script
         self._log(result)
-        if result.code == 255 and not self.probe():
-            # The transport died. The runner decides between SETUP-FAIL (lease proof) and FAIL.
-            raise AssertionError(f'device {self.id} stopped answering during: {script}\n{result.stderr[-2000:]}')
+        if result.code == 255 and not self.host.probe():
+            raise V.CheckFailed(f'{self.label} stopped answering during: {script[:500]}\n{result.stderr[-1500:]}')
         return result
 
     def spawn_pb(self, *args, pty=False):
         script = self.pb_path + ''.join(' ' + shlex.quote(str(arg)) for arg in args)
-        proc = SshProc(self.host.argv(self.remote('exec ' + script), tty=pty), script, self._log)
+        prefix = 'export TERM=xterm; ' if pty else ''
+        command, _ = self._remote(prefix + 'exec ' + script)
+        proc = SshProc(self.host.argv(command, tty=pty), 'pb' + ''.join(f' {arg}' for arg in args), self._log)
         self._procs.append(proc)
         return proc
 
+    # ---- fixture web server
     def serve_http(self, body):
         directory = self.sh('mktemp -d ' + shlex.quote(self.workdir + '/http.XXXXXX')).ok().stdout.strip()
         self.write(directory + '/body', body.encode() if isinstance(body, str) else body)
-        self.write(directory + '/server.py', SERVER.encode())
-        out = self.sh(f'cd {shlex.quote(directory)} && (nohup python3 server.py >server.log 2>&1 & echo $! >pid) && '
-                      'for i in $(seq 100); do [ -s port ] && break; sleep 0.2; done; cat port || cat server.log')
+        self.write(directory + '/server.py', HTTP_SERVER.encode())
+        out = self.sh(f'cd {shlex.quote(directory)} && (nohup python3 server.py >server.log 2>&1 </dev/null & echo $! >pid); '
+                      'for i in $(seq 150); do [ -s port ] && break; sleep 0.2; done; cat port || cat server.log', timeout=60)
         lines = out.stdout.strip().splitlines()
-        self._servers.append(directory)
         if not lines or not lines[-1].isdigit():
-            setup_fail(f'the fixture web server did not start on {self.id}: {out.stdout[-500:]} {out.stderr[-500:]}')
+            raise V.SetupError(f'the fixture web server did not start on {self.label}: {out.output[-800:]}')
+        self._servers[int(lines[-1])] = directory
         return int(lines[-1])
 
-    # ---- lifecycle (fleet bring-up: `python3 -m e2e up`)
-    BINARIES = {'Linux x86_64': 'pb-linux-amd64', 'Linux aarch64': 'pb-linux-arm64'}
-    # pb needs the user's systemd manager: lingering keeps it up for an ssh-only login (no-op without sudo)
-    PREP = ('export PATH=$HOME/.local/bin:$PATH; if [ "$(uname)" = Linux ]; then export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; '
-            'if sudo -n true 2>/dev/null; then sudo -n loginctl enable-linger "$(id -un)"; sudo -n systemctl start "user@$(id -u).service"; fi; fi; ')
-    UNINSTALL = 'if [ -x "$HOME/.local/bin/pb" ]; then pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json; fi'
+    def stop_http(self, port):
+        directory = self._servers.pop(port)
+        self.sh(f'p=$(cat {shlex.quote(directory)}/pid); kill "$p" 2>/dev/null; '
+                'for i in $(seq 50); do kill -0 "$p" 2>/dev/null || exit 0; sleep 0.1; done; kill -9 "$p"').ok()
 
-    def install(self, release):
-        """release: {'version': V, 'build': DIR}: the build's binary for this host is staged and `pb install --json` runs.
-        (The public one-liner is the container driver's path.) A previous pb is uninstalled first."""
-        if not release.get('build'):
-            setup_fail(f'{self.os} pool devices install the build under test: give release["build"]')
-        uname = self.sh('uname -sm', timeout=45)
+    # ---- lifecycle
+    def binary_for_host(self, manifest):
+        uname = self.sh('uname -sm', timeout=60)
         binary = self.BINARIES.get(uname.stdout.strip())
         if uname.code or not binary:
-            setup_fail(f'no {self.os} build for {uname.stdout.strip()!r} on {self.id}')
-        path = Path(release['build']) / binary
-        if not path.is_file():
-            setup_fail(f'build file missing: {path}')
-        started = time.monotonic()
-        staged = subprocess.run(['bash', '-c', '. "$1/stage_binary.sh" && stage_binary "$2" "$3" /tmp/pb-new', '_',
-                                 str(HARNESS), str(path), self.host.alias], capture_output=True, text=True, timeout=1200,
-                                stdin=subprocess.DEVNULL, check=False)
-        if staged.returncode:
-            result = Result(staged.returncode, staged.stdout, staged.stderr, time.monotonic() - started, f'stage {binary}')
-            self._log(result)
-            return result
-        old = self.sh(self.PREP + self.UNINSTALL, timeout=300)
-        if old.code:
-            return old
-        done = self.sh(self.PREP + '/tmp/pb-new install --json; rc=$?; rm -f /tmp/pb-new; exit $rc', timeout=900)
-        if done.code == 0 and last_object(done.stdout).get('ok') is not True:
-            done.code = 1
+            raise V.SetupError(f'no build for {uname.stdout.strip()!r} on {self.label}')
+        return Path(manifest).parent / binary
+
+    def prepare_service_manager(self):
+        done = self.sh(self.LINGER, timeout=90)
+        if done.code:
+            raise V.SetupError(f'no user systemd manager on {self.label}: {done.output[-500:]}')
+
+    def stage_build(self, manifest, destination='/tmp/pb-new'):
+        """The build under test as a file on the device, not installed."""
+        stage(self.binary_for_host(manifest), self.host.alias, destination)
+        return destination
+
+    def install_build(self, manifest):
+        staged = self.stage_build(manifest, f'/tmp/pb-new-{secrets.token_hex(3)}')
+        self.prepare_service_manager()
+        done = self.sh(f'{staged} install --json; rc=$?; rm -f {staged}; exit $rc', timeout=900)
         if done.code == 0:
-            check = self.sh(self.PREP + 'pb version --json', timeout=60)
-            if check.code or release['version'] not in check.stdout:
-                return Result(1, check.stdout, f'installed pb is not {release["version"]}', check.seconds, check.command)
+            version = manifest_version(manifest)
+            check = self.pb('version', '--json', timeout=120)
+            if check.code or version not in check.stdout:
+                return Result(1, check.stdout, f'installed pb is not {version}: {check.stderr}', check.seconds,
+                              check.command)
         return done
 
-    def pair(self, name, token):
+    def install_published(self, url, options='', environment=None):
+        """`curl -fsSL URL | sh`, the published one-liner, as this host's user."""
+        suffix = f' -s -- {options}' if options else ''
+        self.prepare_service_manager()
+        return self.sh(f'curl -fsSL {shlex.quote(url)} | sh{suffix}', timeout=900, env=environment)
+
+    def pair(self, name, token, timeout=600):
         """The token goes over stdin into a 0600 file that is removed after the pair; never argv or logs."""
-        wrote = self.sh('umask 077; cat > "$HOME/.pb-tok"', timeout=60, input=token)
-        if wrote.code:
-            return wrote
-        done = self.sh(self.PREP + 'trap \'rm -f "$HOME/.pb-tok"\' EXIT; pb pair --name ' + shlex.quote(name)
-                       + ' --enrollment-token-file "$HOME/.pb-tok" --json', timeout=600)
-        ids = MACHINE_ID.findall(done.stdout + done.stderr)
-        if done.code == 0 and ids:
-            self.name, self.machine_id = name, ids[0]
-        elif done.code == 0:
-            done.code = 1
+        if not NAME.fullmatch(name):
+            raise ValueError(f'bad machine name {name!r}')
+        token_file = f'"$HOME/.pb-e2e-token-{secrets.token_hex(3)}"'
+        self.sh(f'umask 077; cat > {token_file}', timeout=60, input=token).ok()
+        done = self.sh(f'f={token_file}; trap \'rm -f "$f"\' EXIT; {self.pb_path} pair --name {name} '
+                       '--enrollment-token-file "$f" --json', timeout=timeout)
+        if done.code == 0:
+            self.name = name
+            ids = MACHINE_ID.findall(done.output)
+            if ids:
+                self.machine_id = ids[0]
         return done
 
-    def healthy(self):
-        """(healthy?, short reason) from `pb doctor --json`."""
-        out = self.sh(self.PREP + 'pb doctor --json || true', timeout=120)
-        found = re.search(r'"overall":\s*"(\w+)"', out.stdout)
-        return bool(found and found.group(1) == 'healthy'), 'doctor: ' + (found.group(1) if found else 'no answer')
+    # ---- switched off
+    # Never stop the machine guard's deny unit: systemd-user-sessions requires it, so stopping it also stops user
+    # sessions, which writes /run/nologin and locks every non-root login (including the harness) out of the host. It
+    # is a oneshot firewall rule with no process; a switched-off machine loses nothing by keeping it.
+    KEEP = 'paperboat-machineguard-deny.service'
+    UNITS = ('systemctl --user list-units "paperboat*" --state=active,activating,reloading,deactivating --no-legend --plain '
+             '2>/dev/null | awk \'{print "user " $1}\'; '
+             'sudo -n systemctl list-units "paperboat*" --state=active,activating,reloading,deactivating --no-legend --plain '
+             '| awk \'$1 != "paperboat-machineguard-deny.service" {print "system " $1}\'')
+    # this host's own processes: pb inside containers on the same runner is not this machine
+    PROCESSES = ('mine=$(readlink /proc/self/ns/pid); for p in $(pgrep "^(pb$|paperboat)" 2>/dev/null); do '
+                 '[ "$(sudo -n readlink /proc/$p/ns/pid 2>/dev/null)" = "$mine" ] && '
+                 'echo "process $p $(ps -o args= -p $p | cut -c1-160)"; done; true')
 
-    def unpair(self):
-        """Uninstalls pb here (that also ends this machine's enrollment); the record is revoked by id by the bring-up."""
-        return self.sh(self.PREP + self.UNINSTALL, timeout=300)
+    def _services(self):
+        out = self.sh(self.UNITS, timeout=90).ok().stdout
+        return [line.strip() for line in out.splitlines() if line.strip()]
 
-    def second_user(self):
-        login = self.entry.get('second_os_user')
-        if not login:
-            not_run(f'device {self.id} has no second_os_user in the lab')
-        return SecondUser(self, login)
+    def running(self):
+        return self._services() + [line for line in self.sh(self.PROCESSES, timeout=90).ok().stdout.splitlines() if line]
+
+    def _units(self, verb, services):
+        for scope, command in (('user', 'systemctl --user'), ('system', 'sudo -n systemctl')):
+            units = [entry.split()[1] for entry in services if entry.startswith(scope + ' ')]
+            if units:
+                self.sh(f'{command} {verb} ' + ' '.join(shlex.quote(unit) for unit in units), timeout=180).ok()
+
+    def _stop_services(self, services):
+        self._units('stop', services)
+
+    def _start_services(self, services):
+        self._units('start', services)
+
+    def _not_started(self, services):
+        active = set(self._services())
+        return [entry for entry in services if entry not in active]
+
+    def _kill_processes(self):
+        self.sh('mine=$(readlink /proc/self/ns/pid); for p in $(pgrep "^(pb$|paperboat)" 2>/dev/null); do '
+                '[ "$(sudo -n readlink /proc/$p/ns/pid 2>/dev/null)" = "$mine" ] && sudo -n kill -9 "$p"; done; true',
+                timeout=90).ok()
+
+    def service_manager_state(self):
+        """What systemd says about the daemon: dict with ActiveState, SubState, MainPID, FragmentPath."""
+        out = self.sh('systemctl --user show paperboatd.service -p ActiveState -p SubState -p MainPID -p FragmentPath '
+                      '-p UnitFileState', timeout=60).ok().stdout
+        return dict(line.split('=', 1) for line in out.splitlines() if '=' in line)
+
+    # ---- evidence
+    def collect(self, directory, since):
+        window = f'--since=@{int(since)}'
+        self._collect(directory, {
+            'journal-user': f'journalctl --user {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier" | tail -c {LIMIT}; true',
+            'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|hostd|carrier|session-owner" | tail -c {LIMIT}; true',
+            'service': 'pb service status --json 2>&1; systemctl --user list-units "paperboat*" --all --no-pager 2>&1; '
+                       'sudo -n systemctl list-units "paperboat*" --all --no-pager 2>&1; true',
+            'doctor': 'timeout 90 pb doctor --json 2>&1; true',
+            'diagnostics': 'for d in "$HOME/.local/state/paperboat" /var/lib/paperboat; do sudo -n find "$d" -path "*diagnostics*" -type f '
+                           '-not -name "*.zip" 2>/dev/null | head -20; done | while read -r f; do echo "== $f"; sudo -n tail -c 150000 "$f"; done; true',
+            'processes': 'ps -eo pid,ppid,user,lstart,args | grep -iE "paperboat|[ /]pb( |$)" | grep -v grep; ss -ltnp 2>/dev/null | head -40; true',
+        })
+
+    # ---- cleanliness
+    # Host processes only: pb inside containers on the same runner is not an install on this host.
+    LEFTOVERS = r'''
+for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /usr/bin/pb; do [ -e "$p" ] && echo "binary $p"; done
+for d in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /opt/paperboat; do
+  sudo -n test -e "$d" && echo "state $d"; done
+for f in "$HOME"/.config/systemd/user/paperboat* /etc/systemd/system/paperboat*; do [ -e "$f" ] && echo "unit $f"; done
+mine=$(readlink /proc/self/ns/pid)
+for p in $(pgrep '^(pb$|paperboat)' 2>/dev/null); do
+  ns=$(sudo -n readlink /proc/$p/ns/pid 2>/dev/null) || continue
+  [ "$ns" = "$mine" ] && echo "process $p $(ps -o comm= -p $p)"; done
+true
+'''
+
+    def leftovers(self):
+        out = self.sh(self.LEFTOVERS, timeout=90)
+        if out.code:
+            raise V.SetupError(f'cannot inspect {self.label}: {out.output[-500:]}')
+        return [line for line in out.stdout.splitlines() if line.strip()]
+
+    def uninstall(self):
+        return self.sh('if [ -x "$HOME/.local/bin/pb" ]; then "$HOME/.local/bin/pb" uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                       '--hostname "$(hostname)" --json; fi', timeout=600)
+
+    PURGE = r'''
+for u in $(systemctl --user list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do systemctl --user disable --now "$u"; done
+# the deny unit is disabled but never stopped: stopping it locks every non-root login out of the host (see KEEP)
+for u in $(sudo -n systemctl list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do
+  if [ "$u" = paperboat-machineguard-deny.service ]; then sudo -n systemctl disable "$u"; else sudo -n systemctl disable --now "$u"; fi; done
+rm -f "$HOME"/.config/systemd/user/paperboat*; sudo -n rm -f /etc/systemd/system/paperboat*
+systemctl --user daemon-reload 2>/dev/null; sudo -n systemctl daemon-reload
+rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb
+sudo -n rm -rf "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /opt/paperboat
+rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
+true
+'''
+
+    def purge(self):
+        """Remove what an earlier, finished lane left on a runner nobody holds. Not how a user uninstalls."""
+        self.sh(self.PURGE, timeout=180).ok()
 
     def cleanup(self):
-        """Removes what this run's tests made. Raises with whatever it could not remove."""
-        for proc in self._procs:
-            proc.kill()
-        self._procs = []
-        left = []
-        for directory in self._servers:
-            if self.sh(f'kill "$(cat {shlex.quote(directory)}/pid)" 2>/dev/null || true').code:
-                left.append(f'fixture server in {directory}')
-        self._servers = []
-        if self._workdir:
-            if self.sh('rm -rf -- ' + shlex.quote(self._workdir)).code:
-                left.append(self._workdir)
-            self._workdir = None
+        """Processes, fixture servers, workdir, then pb through `pb uninstall`. Raises with what stayed behind."""
+        left = self._kill_procs()
+        try:
+            self.come_online()  # pb uninstall is asked of a machine that is on
+        except Exception as problem:
+            left.append(f'bringing the machine back online: {problem}')
+            self._offline = None
+        for port in list(self._servers):
+            try:
+                self.stop_http(port)
+            except Exception as problem:
+                left.append(f'fixture server on port {port}: {problem}')
+        try:
+            self.remove_workdir()
+        except Exception as problem:
+            left.append(f'workdir: {problem}')
+        removed = self.uninstall()
+        if removed.code:
+            left.append(f'pb uninstall exited {removed.code}: {removed.output[-400:]}')
+        remaining = self.settle_leftovers()
+        if remaining:
+            # the runner goes back clean whatever pb left; the report still names it
+            self.purge()
+            left.append(f'after pb uninstall (purged by the harness): {remaining}; still there: {self.leftovers()}')
         if left:
-            raise AssertionError(f'LEFT BEHIND on {self.id}: {left}')
+            raise AssertionError(f'LEFT BEHIND on {self.label}: ' + '; '.join(left))
 
+    def settle_leftovers(self, timeout=60):
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = [item for item in self.leftovers() if not self.expected_after_uninstall(item)]
+            if not remaining or time.monotonic() >= deadline:
+                return remaining
+            time.sleep(3)
 
-class SecondUser(LinuxDevice):
-    """The same host as a second, unprivileged OS account (the lab's second_os_user, which already exists): every command
-    runs through `sudo -n -H -u LOGIN`, with that user's own pb profile. pb is the first user's binary by absolute path
-    (lab: second_pb overrides)."""
-
-    def __init__(self, owner, login):
-        if not LOGIN.fullmatch(login):
-            setup_fail(f'bad second_os_user {login!r}')
-        super().__init__({**owner.entry, 'id': f'{owner.id}:{login}', 'name': ''}, owner.host, lambda device, result: None)
-        self._log = owner._log
-        self.login, self.os = login, owner.os
-        found = owner.entry.get('second_pb') or owner.sh('readlink -f "$HOME/.local/bin/pb" 2>/dev/null || command -v pb').stdout.strip()
-        self.pb_path = shlex.quote(found or 'pb')
-
-    def remote(self, script, env=None):
-        exports = ''.join(f'export {key}={shlex.quote(str(value))}; ' for key, value in (env or {}).items())
-        return f'sudo -n -H -u {self.login} bash -lc ' + shlex.quote('cd; ' + exports + script)
-
-    def second_user(self):
-        not_run('a second user has no second user')
+    def expected_after_uninstall(self, item):
+        """What `pb uninstall` is documented to keep. Everything else it leaves is reported."""
+        return False

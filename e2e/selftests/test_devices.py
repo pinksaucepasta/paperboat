@@ -1,0 +1,178 @@
+"""Device, pool and build fixtures against fakes: no ssh, no runners."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from e2e.core import verdict as V
+from e2e.fixtures import build, devices, pool
+from e2e.platforms import base
+
+BOARD = '''linuxpool-1 up held 59m another lane
+linuxpool-2 down FREE
+linuxpool-3 up FREE
+linuxpool-41 up FREE
+macpool-5 up FREE
+pbvm2 up held 10m other
+'''
+
+
+class Done:
+    def __init__(self, code=0, stdout=''):
+        self.returncode, self.stdout, self.stderr = code, stdout, ''
+
+
+class Board(unittest.TestCase):
+    def test_only_up_and_free_machines_of_the_pool_are_offered(self):
+        with mock.patch.object(pool, 'run_tool', return_value=Done(stdout=BOARD)):
+            self.assertEqual(pool.free_machines('linuxpool'), ['linuxpool-3', 'linuxpool-41'])
+            self.assertEqual(pool.free_machines('macpool'), ['macpool-5'])
+
+    def test_a_lease_that_ends_too_soon_is_not_offered_and_unknown_ones_come_last(self):
+        with tempfile.TemporaryDirectory() as home:
+            claims = Path(home) / 'linuxpool-claims'
+            claims.mkdir()
+            now = int(time.time())
+            (claims / '3.lease').write_text(f'{now} 3\n')       # 3 h left
+            (claims / '41.lease').write_text(f'{now - 3000} 1\n')  # 10 min left
+            (claims / '7.lease').write_text(f'{now - 90000} 1\n')  # stale note
+            with mock.patch.object(pool, 'SSH_DIR', Path(home)):
+                self.assertIsNone(pool.lease_left('linuxpool-7', now))
+                self.assertEqual(pool.order(['linuxpool-7', 'linuxpool-41', 'linuxpool-3'], 1800, now),
+                                 ['linuxpool-3', 'linuxpool-7'])
+
+    def test_a_runner_is_used_only_when_its_lease_provably_covers_the_cell(self):
+        class Host:
+            def __init__(self, stdout):
+                self.stdout = stdout
+
+            def run(self, command, timeout=0):
+                return base.Result(0, self.stdout, '')
+        with mock.patch.object(pool, 'lease_left', return_value=None):
+            with self.assertRaises(V.SetupError):  # unknown on both sides
+                pool.require_lease(Host(''), 'linuxpool-25', 600)
+            with self.assertRaises(V.SetupError):  # the runner says it ends too soon
+                pool.require_lease(Host('lease-left 599\n'), 'linuxpool-25', 600)
+            self.assertEqual(pool.require_lease(Host('lease-left 4000\n'), 'linuxpool-25', 600), 4000)
+        with mock.patch.object(pool, 'lease_left', return_value=9000):  # the runner's own answer wins over the note
+            with self.assertRaises(V.SetupError):
+                pool.require_lease(Host('lease-left 100\n'), 'linuxpool-25', 600)
+            self.assertEqual(pool.require_lease(Host(''), 'winpool-3', 600), 9000)
+
+    def test_a_lock_that_is_no_longer_ours_is_never_freed(self):
+        with tempfile.TemporaryDirectory() as locks:
+            owner = Path(locks) / 'linuxpool-3'
+            owner.mkdir()
+            (owner / 'owner').write_text('another lane\n')
+            calls = []
+            with mock.patch.object(pool, 'LOCKS', Path(locks)), \
+                    mock.patch.object(pool, 'run_tool', side_effect=lambda *a, **k: calls.append(a) or Done()):
+                claim = pool.Claim('linuxpool-3', 'golden-A mine')
+                claim.release()
+                self.assertEqual(calls, [])
+                (owner / 'owner').write_text('golden-A mine\n')
+                claim.release()
+                self.assertEqual(calls, [('free', 'linuxpool-3')])
+
+    def test_a_take_that_answers_another_machine_or_fails_is_not_a_claim(self):
+        for answer in (Done(3, ''), Done(0, 'linuxpool-30\n')):
+            with mock.patch.object(pool, 'run_tool', return_value=answer):
+                self.assertIsNone(pool.try_claim('linuxpool-3', 'p'))
+
+    def test_a_rejected_machine_is_freed_and_no_machine_is_setup_error(self):
+        released = []
+
+        class Claim:
+            def __init__(self, name):
+                self.name = name
+
+            def release(self):
+                released.append(self.name)
+
+        def reject(name):
+            raise V.SetupError('dirty')
+        with mock.patch.object(pool, 'free_machines', return_value=['linuxpool-3']), \
+                mock.patch.object(pool, 'try_claim', side_effect=lambda name, *a: Claim(name)), \
+                mock.patch.object(pool.time, 'sleep'):
+            with self.assertRaises(V.SetupError):
+                pool.claim_prepared('linuxpool', 60, 'p', reject, wait=0)
+        self.assertEqual(released, ['linuxpool-3'])
+
+
+class FakeDevice:
+    label = 'machine-fake'
+
+    def __init__(self, states):
+        self.states, self.calls = list(states), []
+
+    def leftovers(self):
+        return self.states.pop(0) if len(self.states) > 1 else self.states[0]
+
+    def uninstall(self):
+        self.calls.append('uninstall')
+        return base.Result(0, '', '')
+
+    def purge(self):
+        self.calls.append('purge')
+
+
+class Fresh(unittest.TestCase):
+    def test_a_clean_machine_is_not_touched(self):
+        device = FakeDevice([[]])
+        devices.ensure_clean(mock.Mock(), device)
+        self.assertEqual(device.calls, [])
+
+    def test_a_machine_that_stays_dirty_is_rejected(self):
+        device = FakeDevice([['binary /x']])
+        with self.assertRaises(V.SetupError):
+            devices.ensure_clean(mock.Mock(), device)
+        self.assertEqual(device.calls, ['uninstall', 'purge'])
+
+
+class Receipts(unittest.TestCase):
+    def test_the_last_pretty_printed_object_wins(self):
+        text = 'step one\n{"a": 1}\nmore\n{\n  "ok": true,\n  "data": {"x": 2}\n}\n'
+        self.assertEqual(base.last_object(text), {'ok': True, 'data': {'x': 2}})
+
+    def test_no_object_is_a_failed_check(self):
+        with self.assertRaises(V.CheckFailed):
+            base.Result(0, 'nothing here', '').json()
+
+
+class Build(unittest.TestCase):
+    def manifest(self, directory, commit):
+        artifacts = {}
+        for name in build.BINARIES:
+            (directory / name).write_bytes(name.encode())
+            artifacts[name] = {'sha256': hashlib.sha256(name.encode()).hexdigest()}
+        path = directory / 'manifest.json'
+        path.write_text(json.dumps({'commit': commit, 'version': 'dev-abc', 'artifacts': artifacts}))
+        return path
+
+    def test_a_build_of_another_commit_or_a_changed_binary_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = self.manifest(Path(temporary), 'a' * 40)
+            self.assertEqual(build.verify(path, 'a' * 40)['version'], 'dev-abc')
+            with self.assertRaises(V.SetupError):
+                build.verify(path, 'b' * 40)
+            (Path(temporary) / 'pb-linux-amd64').write_bytes(b'other')
+            with self.assertRaises(V.SetupError):
+                build.verify(path, 'a' * 40)
+
+    def test_a_stale_published_release_is_setup_fail_unless_dry_run(self):
+        t = mock.Mock()
+        with mock.patch.object(build, 'latest_release', return_value='2026.11.27.3'), \
+                mock.patch.object(build, 'info', return_value={'commit': 'a' * 40}), \
+                mock.patch.object(build, 'release_differs', return_value=['cli/x.go']):
+            with mock.patch.dict('os.environ', {}, clear=True), self.assertRaises(V.SetupError):
+                build.check_published(t)
+            with mock.patch.dict('os.environ', {'E2E_ALLOW_STALE_RELEASE': '1'}, clear=True):
+                self.assertEqual(build.check_published(t), '2026.11.27.3')
+            t.note.assert_any_call('stale_release', '2026.11.27.3')
+
+
+if __name__ == '__main__':
+    unittest.main()

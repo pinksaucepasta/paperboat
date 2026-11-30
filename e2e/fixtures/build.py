@@ -1,0 +1,230 @@
+"""The build under test: one per origin/main SHA, built on a pool runner (never on the controller) with
+tools/device-smoke/build_devices.py, cached under ~/e2e-builds/<sha>/ and reused by every cell and later run."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import tempfile
+import time
+
+from e2e.core import config, platforms as P, verdict as V
+from e2e.fixtures import pool
+from e2e.platforms.ssh import SshHost
+
+CACHE = Path(os.environ.get('E2E_BUILD_CACHE') or Path.home() / 'e2e-builds')
+DSN_FILE = Path(os.environ.get('PB_DEV_SENTRY_DSN_FILE') or '~/.config/paperboat-dev/glitchtip-dsn-go').expanduser()
+BINARIES = ('pb-linux-amd64', 'pb-linux-arm64', 'pb-darwin-arm64', 'pb-windows-amd64.exe')
+RELEASE_REPO = os.environ.get('E2E_RELEASE_REPO', 'pinksaucepasta/paperboat')
+BUILD_SECONDS = 1500
+
+
+def git(*arguments, check=True, timeout=300):
+    done = subprocess.run(['git', '-C', str(config.REPO), *arguments], capture_output=True, text=True, timeout=timeout,
+                          check=False, stdin=subprocess.DEVNULL)
+    if check and done.returncode:
+        raise V.SetupError(f'git {" ".join(arguments)} failed: {done.stderr[-600:]}')
+    return done
+
+
+def origin_main():
+    git('fetch', '--quiet', 'origin', 'main')
+    return git('rev-parse', 'refs/remotes/origin/main').stdout.strip()
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with open(path, 'rb') as source:
+        while block := source.read(1 << 20):
+            value.update(block)
+    return value.hexdigest()
+
+
+def verify(path, commit):
+    """The manifest at `path` if it is the complete, intact build of `commit`; SetupError otherwise."""
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text())
+        artifacts = data['artifacts']
+    except (OSError, ValueError, KeyError) as problem:
+        raise V.SetupError(f'not a build manifest: {path}: {problem}') from None
+    if data.get('commit') != commit:
+        raise V.SetupError(f'{path} is the build of {str(data.get("commit"))[:12]}, not of origin/main {commit[:12]}')
+    for name in BINARIES:
+        binary = path.parent / name
+        if name not in artifacts or not binary.is_file() or digest(binary) != artifacts[name]['sha256']:
+            raise V.SetupError(f'{path}: {name} is missing or does not match the manifest')
+    return data
+
+
+def cached(commit):
+    for path in sorted((CACHE / commit).glob('dev-*/manifest.json')):
+        try:
+            verify(path, commit)
+            return path
+        except V.SetupError:
+            continue
+    return None
+
+
+def ensure(run_dir, platforms, manifest_path=None):
+    """The manifest of the build under test. `platforms` are the cells' platforms: a web-only run needs no pb."""
+    run_dir = Path(run_dir)
+    commit = origin_main()
+    if manifest_path:
+        verify(manifest_path, commit)
+        return Path(manifest_path).resolve()
+    if set(platforms) <= {P.WEB}:
+        marker = run_dir / 'no-build.json'
+        marker.write_text(json.dumps({'commit': commit, 'version': '', 'artifacts': {}}))
+        return marker
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with open(CACHE / f'.lock-{commit}', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # parallel runs build once
+        return cached(commit) or build(commit)
+
+
+def say(text):
+    print(f'{time.strftime("%H:%M:%S", time.gmtime())}Z build: {text}', flush=True)
+
+
+def build(commit):
+    api = config.api_url()
+    if not DSN_FILE.is_file():
+        raise V.SetupError(f'test builds must report to the error tracker: {DSN_FILE} is missing')
+
+    def prepare(name):
+        host = SshHost(name)
+        pool.require_lease(host, name, BUILD_SECONDS + 600, say)
+        check = host.run('ls -d "$HOME"/hostedtoolcache/go/1.27.*/*/bin /opt/hostedtoolcache/go/1.27.*/*/bin '
+                         '"$HOME"/.local/go1.27*/bin 2>/dev/null; command -v go && go version', timeout=90)
+        if 'go' not in check.stdout:
+            raise V.SetupError(f'no Go toolchain: {check.output[-300:]}')
+        return host
+
+    claim, host = pool.claim_prepared('linuxpool', BUILD_SECONDS + 600, f'golden build {commit[:12]}', prepare,
+                                      log=say)
+    try:
+        say(f'{commit[:12]} on {claim.name}')
+        return build_on(host, commit, api)
+    finally:
+        claim.release()
+
+
+def build_on(host, commit, api):
+    remote = f'e2e-build-{commit[:12]}'
+    with tempfile.TemporaryDirectory(prefix='e2e-src-') as temporary:
+        bare = Path(temporary) / 'src.git'
+        subprocess.run(['git', 'init', '--quiet', '--bare', str(bare)], check=True, timeout=60)
+        # depth 1: only this commit's tree travels, under its real SHA
+        done = subprocess.run(['git', '-C', str(bare), 'fetch', '--quiet', '--depth', '1', '--no-tags',
+                               f'file://{config.REPO}', 'refs/remotes/origin/main:refs/heads/build'],
+                              capture_output=True, text=True, timeout=600, check=False)
+        got = subprocess.run(['git', '-C', str(bare), 'rev-parse', 'refs/heads/build'], capture_output=True, text=True,
+                             timeout=60, check=False).stdout.strip()
+        if done.returncode or got != commit:
+            raise V.SetupError(f'could not export {commit[:12]} (got {got[:12]}): {done.stderr[-500:]}')
+        host.run(f'rm -rf {remote} && mkdir -p {remote}', timeout=90)
+        synced = subprocess.run(['rsync', '-a', '-e', 'ssh -o BatchMode=yes', f'{bare}/', f'{host.alias}:{remote}/src.git/'],
+                                capture_output=True, text=True, timeout=900, check=False)
+        if synced.returncode:
+            raise V.SetupError(f'rsync of the source to {host.alias} failed: {synced.stderr[-500:]}')
+    try:
+        # the DSN goes over stdin into a 0600 file; it is never printed or put in argv
+        wrote = host.run(f'umask 077; cat > {remote}/dsn', input=DSN_FILE.read_bytes(), timeout=90)
+        if wrote.code:
+            raise V.SetupError('could not place the error tracker DSN file on the build host')
+        script = (f'set -e; cd {remote}; git clone --quiet -b build src.git src; '
+                  'for d in "$HOME"/hostedtoolcache/go/1.27.*/*/bin /opt/hostedtoolcache/go/1.27.*/*/bin "$HOME"/.local/go1.27*/bin; do '
+                  '[ -d "$d" ] && PATH=$d:$PATH; done; export PATH GOTOOLCHAIN=local; go version; '
+                  f'python3 src/tools/device-smoke/build_devices.py --revision {commit} --server-url {shlex.quote(api)} '
+                  '--output "$PWD/out" --sentry-dsn-file "$PWD/dsn"; '
+                  'cd out/dev-*; for f in pb-linux-amd64 pb-linux-arm64 pb-darwin-arm64 pb-windows-amd64.exe; do gzip -c -6 "$f" > "$f.gz"; done')
+        done = host.run(script, timeout=BUILD_SECONDS)
+        if done.code:
+            raise V.SetupError(f'build failed on {host.alias} (exit {done.code}): {done.stdout[-1500:]}\n{done.stderr[-2500:]}')
+        say(done.stdout.strip().replace('\n', '; ')[-600:])
+        version = host.run(f'basename "$(echo {remote}/out/dev-*)"', timeout=60).stdout.strip()
+        if not version.startswith('dev-'):
+            raise V.SetupError(f'no build directory on {host.alias}: {version!r}')
+        destination = CACHE / commit / version
+        shutil.rmtree(destination, ignore_errors=True)
+        destination.mkdir(parents=True)
+        fetched = subprocess.run(['rsync', '-a', '-e', 'ssh -o BatchMode=yes', '--include=*.gz', '--include=manifest.json',
+                                  '--exclude=*', f'{host.alias}:{remote}/out/{version}/', f'{destination}/'],
+                                 capture_output=True, text=True, timeout=1500, check=False)
+        if fetched.returncode:
+            raise V.SetupError(f'could not fetch the build: {fetched.stderr[-500:]}')
+        manifest = destination / 'manifest.json'
+        manifest.rename(destination / 'manifest.pending')
+        for name in BINARIES:
+            subprocess.run(['gzip', '-d', '-k', '-f', str(destination / f'{name}.gz')], check=True, timeout=600)
+            (destination / name).chmod(0o755)
+            os.utime(destination / f'{name}.gz')  # newer than the binary: staging streams it as it is
+        (destination / 'manifest.pending').rename(manifest)
+        verify(manifest, commit)
+        say(f'ready: {manifest}')
+        return manifest
+    finally:
+        host.run(f'rm -rf {remote}', timeout=120)
+
+
+def manifest():
+    """The manifest path the runner exported to every cell (E2E_BUILD)."""
+    path = os.environ.get('E2E_BUILD')
+    if not path or not Path(path).is_file():
+        raise V.SetupError('E2E_BUILD does not name the manifest of the build under test (python3 -m e2e run sets it)')
+    return Path(path)
+
+
+def info():
+    return json.loads(manifest().read_text())
+
+
+# ---- the published installer
+
+def latest_release():
+    """The tag GitHub marks Latest, which is what the published one-liner installs."""
+    done = subprocess.run(['gh', 'release', 'view', '--repo', RELEASE_REPO, '--json', 'tagName', '-q', '.tagName'],
+                          capture_output=True, text=True, timeout=90, check=False, stdin=subprocess.DEVNULL)
+    tag = done.stdout.strip()
+    if done.returncode or not tag:
+        raise V.SetupError(f'cannot read the latest published release: {done.stderr[-400:]}')
+    return tag
+
+
+def release_before(latest):
+    """The published release a user would be updating from: the newest one older than `latest`."""
+    done = subprocess.run(['gh', 'release', 'list', '--repo', RELEASE_REPO, '--limit', '30', '--exclude-drafts',
+                           '--exclude-pre-releases', '--json', 'tagName', '-q', '.[].tagName'],
+                          capture_output=True, text=True, timeout=90, check=False, stdin=subprocess.DEVNULL)
+    tags = done.stdout.split()
+    key = lambda tag: tuple(int(part) for part in tag.split('.') if part.isdigit())
+    older = sorted((tag for tag in tags if key(tag) < key(latest)), key=key)
+    if done.returncode or not older:
+        raise V.SetupError(f'no published release older than {latest}: {done.stderr[-300:]}')
+    return older[-1]
+
+
+def release_differs(tag, commit):
+    """Files under cli/ and shared/ that differ between the release and `commit`."""
+    git('fetch', '--quiet', '--no-tags', 'origin', f'refs/tags/{tag}:refs/tags/{tag}', check=False)
+    done = git('diff', '--name-only', f'refs/tags/{tag}', commit, '--', 'cli', 'shared')
+    return [line for line in done.stdout.splitlines() if line]
+
+
+def check_published(t):
+    """The latest release's tag, when it is a release of the build under test. A published check of an older release
+    is SETUP-FAIL; E2E_ALLOW_STALE_RELEASE=1 dry-runs it and stamps the result."""
+    tag = latest_release()
+    changed = release_differs(tag, info()['commit'])
+    t.note('published_release', tag)
+    if changed:
+        if os.environ.get('E2E_ALLOW_STALE_RELEASE') != '1':
+            raise V.SetupError(f'the published release {tag} is not origin/main: {len(changed)} files under cli/ and '
+                               'shared/ differ (E2E_ALLOW_STALE_RELEASE=1 dry-runs it)')
+        t.note('stale_release', tag)
+    return tag

@@ -1,15 +1,23 @@
 """The one driver interface: every platform (linux, macos, windows, container) is a Device.
 
-Tests use only the "test API". The runner uses "lifecycle". A platform implements the "transport" and "lifecycle"
-members; POSIX platforms inherit the rest from PosixDevice.
+Tests use only the "test API" in e2e/README.md. `sh` is the control transport (ssh, or ssh + docker exec): it never
+goes through pb. A platform implements `sh`, `spawn_pb` and the lifecycle members; POSIX platforms inherit the rest
+from PosixDevice.
 """
 import abc
 import base64
 from dataclasses import dataclass
 import json
+from pathlib import Path
+import re
 import shlex
+import time
 
-from e2e.core.outcome import not_run
+from e2e.core import verdict as V
+
+LIMIT = 2_000_000  # bytes kept per collected stream: the newest ones
+MACHINE_ID = re.compile(r'machine_[0-9a-f-]{36}')
+NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,62}')
 
 
 @dataclass
@@ -21,18 +29,48 @@ class Result:
     command: str = ''
 
     def ok(self):
-        assert self.code == 0, f'exit {self.code}: {self.command}\n{self.stdout[-4000:]}\n{self.stderr[-4000:]}'
+        if self.code != 0:
+            raise V.CheckFailed(f'exit {self.code}: {self.command[:1000]}\n{self.stdout[-3000:]}\n{self.stderr[-3000:]}')
         return self
 
+    @property
+    def output(self):
+        return self.stdout + self.stderr
+
     def json(self):
-        return json.loads(self.stdout)
+        """The last JSON object pb printed (receipts may follow other lines)."""
+        try:
+            return json.loads(self.stdout)
+        except ValueError:
+            value = last_object(self.stdout) or last_object(self.stderr)
+            if not value:
+                raise V.CheckFailed(f'no JSON object in the output of {self.command[:500]} (exit {self.code}): '
+                                    f'{self.output[-2000:]}') from None
+            return value
+
+
+def last_object(text):
+    """The last JSON object that starts on a line, also when it is pretty-printed over many lines."""
+    decoder, found, skip_to = json.JSONDecoder(), {}, 0
+    for match in re.finditer(r'(?m)^[ \t]*\{', text):
+        start = match.end() - 1
+        if start < skip_to:
+            continue
+        try:
+            value, end = decoder.raw_decode(text, start)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            found, skip_to = value, end
+    return found
 
 
 class Proc(abc.ABC):
-    """A long-running pb. The runner kills it after the test."""
+    """A long-running pb. The device's cleanup kills it."""
 
     @abc.abstractmethod
-    def expect(self, regex, timeout): """The re.Match once output matches; AssertionError at the deadline."""
+    def expect(self, regex, timeout):
+        """The re.Match once output after the previous match matches; CheckFailed at the deadline."""
 
     @abc.abstractmethod
     def send(self, text): pass
@@ -41,64 +79,57 @@ class Proc(abc.ABC):
     def kill(self): pass
 
     @abc.abstractmethod
-    def wait(self, timeout): """-> Result"""
+    def wait(self, timeout):
+        """-> Result"""
+
+    @abc.abstractmethod
+    def text(self):
+        """Everything printed so far."""
 
 
 class Device(abc.ABC):
     os = ''            # linux | macos | windows | container
-    id = ''            # the lab's device id
+    platform = ''      # the e2e platform id: linux, macos, windows, debian, ubuntu, alpine
+    label = ''         # role-host: what the transcript and the evidence files call it
     name = ''          # the pb machine name once paired
+    machine_id = ''
 
-    # ---- transport (never through pb: it also decides runner faults)
-    @abc.abstractmethod
-    def probe(self) -> bool: """The control transport answers."""
+    def __init__(self, label, platform, log=lambda result: None):
+        self.label, self.platform, self._log = label, platform, log
+        self._procs, self._servers, self._workdir = [], {}, None
+        self._offline = None  # what go_offline stopped, until come_online
 
+    @property
+    def is_windows(self):
+        return self.os == 'windows'
+
+    # ---- transport
     @abc.abstractmethod
     def sh(self, script, timeout=60, input=None, env=None) -> Result:
         """POSIX sh (PowerShell on windows), as the user pb is installed for. Never raises on non-zero."""
 
     @abc.abstractmethod
-    def spawn_pb(self, *args, pty=False) -> Proc: pass
-
-    # ---- lifecycle
-    @abc.abstractmethod
-    def install(self, release) -> Result:
-        """Install pb the way a user does. release: dict(version=..., url=... or None for the public installer)."""
-
-    @abc.abstractmethod
-    def pair(self, name, token) -> Result:
-        """Pair as `name`. token is a secret: pass it on stdin or a 0600 file, never in argv or logs. Sets self.name."""
-
-    @abc.abstractmethod
-    def unpair(self) -> Result: pass
-
-    @abc.abstractmethod
-    def cleanup(self):
-        """Leave the host as before this run (processes, install, containers). Raises with what was left behind."""
-
-    def second_user(self) -> 'Device':
-        """This host as the lab entry's second_os_user, an unprivileged account with its own pb profile: its sh really
-        runs as that user. The account exists beforehand (a driver never creates or deletes OS users). A lab entry
-        without one ends the test as NOT RUN. Drivers that offer it override this."""
-        not_run(f'lab capability second_os_user: device {self.id} has no second OS user')
-
-    def collect(self, since, mode):
-        """Logs for the debug bundle are gathered by e2e/core/collectors/<os>."""
-        raise NotImplementedError
-
-    # ---- test API
-    @abc.abstractmethod
     def pb(self, *args, timeout=60, input=None, env=None) -> Result: pass
 
     @abc.abstractmethod
-    def echo(self, text) -> list: """argv that prints text on this device, for `pb exec <it> -- ...`."""
+    def spawn_pb(self, *args, pty=False) -> Proc: pass
+
+    # ---- argv that runs on this device through `pb exec <name> -- ...`
+    @abc.abstractmethod
+    def shell(self, script) -> list:
+        """sh -c on POSIX; powershell -Command on windows (the test writes PowerShell there)."""
+
+    @abc.abstractmethod
+    def echo(self, text) -> list: pass
 
     @abc.abstractmethod
     def exit_with(self, code) -> list: pass
 
+    # ---- files
     @property
     @abc.abstractmethod
-    def workdir(self) -> str: """A fresh directory on the device for this test; the runner removes it."""
+    def workdir(self) -> str:
+        """A fresh directory on the device for this cell; cleanup removes it."""
 
     @abc.abstractmethod
     def path(self, *parts) -> str: pass
@@ -115,19 +146,159 @@ class Device(abc.ABC):
     @abc.abstractmethod
     def sha256(self, path) -> str: pass
 
+    # ---- fixture web server
     @abc.abstractmethod
     def serve_http(self, body) -> int:
-        """A fixture web server on a free loopback port, listening when this returns. setup_fail if it cannot start."""
+        """A web server answering every GET with `body` on a free loopback port, listening when this returns."""
+
+    @abc.abstractmethod
+    def stop_http(self, port): pass
+
+    # ---- lifecycle
+    @abc.abstractmethod
+    def install_build(self, manifest) -> Result:
+        """Install the build under test (manifest: path of its manifest.json) the way a user's install leaves it."""
+
+    @abc.abstractmethod
+    def pair(self, name, token) -> Result:
+        """Pair as `name`. The token goes on stdin or in a 0600 file, never in argv or logs. Sets self.name."""
+
+    def service(self, action) -> dict:
+        """`pb service <action> --json`; a refused or incomplete action is CheckFailed."""
+        result = self.pb('service', action, '--json', timeout=240).ok()
+        return result.json()
+
+    def daemon_stop(self):
+        self.service('stop')
+
+    def daemon_start(self):
+        self.service('start')
+
+    def daemon_restart(self):
+        self.service('restart')
+
+    # ---- switched off
+    def go_offline(self, timeout=45):
+        """Every Paperboat service, unit and process on this machine stops, as on a machine that is switched off (the
+        host itself stays up). Verified by listing what still runs. come_online() brings the same set back; cleanup()
+        does so before uninstalling. daemon_stop() is something else: the user's `pb service stop`, which by design
+        leaves the machine's host services, and so the machine, online."""
+        if self._offline is not None:
+            return
+        services = self._services()
+        if not services:
+            raise V.SetupError(f'{self.label}: no running Paperboat service found, nothing to switch off')
+        self._offline = services
+        self._stop_services(services)
+        remaining = self._until_stopped(timeout)
+        if remaining:
+            self._kill_processes()
+            remaining = self._until_stopped(15)
+        if not remaining:
+            time.sleep(5)  # a service manager that restarts what was stopped does so within seconds
+            remaining = self.running()
+        if remaining:
+            raise V.SetupError(f'{self.label}: still running after switching everything off: {remaining}')
+        self._log(Result(0, 'offline: stopped ' + ', '.join(services), '', 0.0, 'go_offline'))
+
+    def come_online(self, timeout=90):
+        """Start what go_offline() stopped; CheckFailed when it does not come back."""
+        if self._offline is None:
+            return
+        services = self._offline
+        self._start_services(services)
+        deadline = time.monotonic() + timeout
+        while True:
+            missing = self._not_started(services)
+            if not missing:
+                break
+            if time.monotonic() >= deadline:
+                raise V.CheckFailed(f'{self.label}: did not come back within {timeout}s: {missing}')
+            time.sleep(3)
+        self._offline = None
+
+    def _until_stopped(self, timeout):
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = self.running()
+            if not remaining or time.monotonic() >= deadline:
+                return remaining
+            time.sleep(2)
+
+    @abc.abstractmethod
+    def running(self) -> list:
+        """The Paperboat services and processes running now."""
+
+    @abc.abstractmethod
+    def _services(self) -> list:
+        """The running Paperboat services, in the words _stop_services and _start_services take."""
+
+    @abc.abstractmethod
+    def _stop_services(self, services): pass
+
+    @abc.abstractmethod
+    def _start_services(self, services): pass
+
+    @abc.abstractmethod
+    def _not_started(self, services) -> list: pass
+
+    @abc.abstractmethod
+    def _kill_processes(self): pass
+
+    def version(self) -> str:
+        return self.pb('--version', timeout=60).ok().stdout.strip()
+
+    @abc.abstractmethod
+    def collect(self, directory, since):
+        """Write this device's logs for the seconds since `since` into directory, bounded, no credential files."""
+
+    def _collect(self, directory, streams, timeout=150):
+        """streams: {file suffix: script}. One failing stream never costs the others."""
+        directory = Path(directory)
+        stem = re.sub(r'[^A-Za-z0-9._-]+', '-', self.label)
+        for suffix, script in streams.items():
+            try:
+                result = self.sh(script, timeout=timeout)
+                text = result.stdout[-LIMIT:]
+                if result.code or result.stderr.strip():
+                    text += f'\n--- exit {result.code}; stderr ---\n{result.stderr[-4000:]}'
+            except Exception as problem:  # evidence never hides the verdict
+                text = f'could not collect: {type(problem).__name__}: {problem}'
+            (directory / f'{stem}.{suffix}.log').write_text(text, encoding='utf-8', errors='replace')
+
+    @abc.abstractmethod
+    def leftovers(self) -> list:
+        """What an earlier or this install of pb left on the host: binary, state, services, processes."""
+
+    @abc.abstractmethod
+    def uninstall(self) -> Result:
+        """`pb uninstall` as the user would; code 0 when there is nothing installed."""
+
+    @abc.abstractmethod
+    def cleanup(self):
+        """Processes, servers, workdir, then pb itself. Raises with what was left behind."""
+
+    def _kill_procs(self):
+        left = []
+        for proc in self._procs:
+            try:
+                proc.kill()
+            except Exception as problem:
+                left.append(f'process: {problem}')
+        self._procs = []
+        return left
 
 
 class PosixDevice(Device):
     """File and command helpers for a POSIX shell. Needs only sh, coreutils and base64 (a stock image has them)."""
-    pb_path = 'pb'
-    _workdir = None
+    pb_path = 'pb'  # a shell word, already quoted
 
     def pb(self, *args, timeout=60, input=None, env=None):
         command = self.pb_path + ''.join(' ' + shlex.quote(str(arg)) for arg in args)
         return self.sh(command, timeout=timeout, input=input, env=env)
+
+    def shell(self, script):
+        return ['sh', '-c', script]
 
     def echo(self, text):
         return ['echo', text]
@@ -138,26 +309,28 @@ class PosixDevice(Device):
     @property
     def workdir(self):
         if self._workdir is None:
-            self._workdir = self.sh('mktemp -d "${TMPDIR:-/tmp}/pbe2e.XXXXXX"').ok().stdout.strip()
+            self._workdir = self.sh('mktemp -d "${HOME}/pbe2e.XXXXXX"').ok().stdout.strip()
         return self._workdir
 
     def remove_workdir(self):
         if self._workdir:
-            self.sh('rm -rf -- ' + shlex.quote(self._workdir))
+            self.sh('rm -rf -- ' + shlex.quote(self._workdir)).ok()
             self._workdir = None
 
     def path(self, *parts):
-        return '/'.join(parts)
+        return '/'.join(str(part) for part in parts)
 
     def write(self, path, data):
-        self.sh(f'base64 -d > {shlex.quote(path)}', input=base64.b64encode(data).decode()).ok()
+        data = data.encode() if isinstance(data, str) else data
+        self.sh(f'base64 -d > {shlex.quote(path)}', input=base64.b64encode(data).decode(), timeout=300).ok()
 
     def read(self, path):
-        return base64.b64decode(self.sh(f'base64 < {shlex.quote(path)}').ok().stdout)
+        return base64.b64decode(self.sh(f'base64 < {shlex.quote(path)}', timeout=300).ok().stdout)
 
     def exists(self, path):
         return self.sh(f'test -e {shlex.quote(path)}').code == 0
 
     def sha256(self, path):
         quoted = shlex.quote(path)
-        return self.sh(f'(sha256sum {quoted} 2>/dev/null || shasum -a 256 {quoted}) | cut -d" " -f1').ok().stdout.strip()
+        script = (f'if command -v sha256sum >/dev/null 2>&1; then sha256sum {quoted}; else shasum -a 256 {quoted}; fi')
+        return self.sh(script, timeout=300).ok().stdout.split()[0]

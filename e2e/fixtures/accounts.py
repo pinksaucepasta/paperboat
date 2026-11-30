@@ -1,0 +1,243 @@
+"""t.account(role): a fresh, verified throwaway console account for one cell, deleted afterwards.
+
+The sign-up is the real hosted one (disposable inbox, emailed code) in a browser on the cell's Linux runner.
+The address is `gp-<hex>@<disposable domain>`: never a test-NNNN-*/fwd-* name and never a +tag. The password,
+the inbox token and the session cookies exist only in 0600 files on that runner; the controller learns the
+address (a registered secret) and the account id.
+
+Cleanup is registered before anything exists: it removes every machine of the account, deletes the account
+(signing in again when the server asks for a recent sign-in) and proves the session is gone. A deletion that
+fails is listed as left behind, with the account id, and the credential files stay on the runner.
+
+The disposable mail service and the sign-in provider are third parties with rate limits, so sign-ups of all cell
+processes on this controller share a bounded number of slots and are spaced apart. Hitting a limit anyway is
+SETUP-FAIL.
+
+One retry exists, for mail the third party lost: when the sign-in page waits for the emailed code and the inbox
+never gets it (nor after one resend, for fixture sign-ups), the sign-up runs once more with a fresh inbox after a
+cooldown. The result notes it (mail_retry_<role>); losing the second one too is SETUP-FAIL (mail_lost_<role>).
+"""
+import contextlib
+import fcntl
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import time
+
+from e2e.core import verdict as V
+from e2e.fixtures import browser
+
+SIGNUP_SLOTS = int(os.environ.get('E2E_SIGNUP_SLOTS', '3'))
+SIGNUP_SPACING = float(os.environ.get('E2E_SIGNUP_SPACING', '8'))  # seconds between two sign-up starts
+SLOT_WAIT = 1500
+MAIL_LOST = 'mail_lost'  # what the sign-up driver says when the emailed code never reached the inbox
+MAIL_COOLDOWN = 60
+LOCKS = Path(os.environ.get('E2E_LOCKS', '~/.cache/pbe2e-golden')).expanduser()
+
+
+def _try_slot():
+    for number in range(max(1, SIGNUP_SLOTS)):
+        handle = open(LOCKS / f'signup-{number}.lock', 'a')
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle
+        except BlockingIOError:
+            handle.close()
+    return None
+
+
+def _space_out(t):
+    with open(LOCKS / 'signup-last', 'a+') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.seek(0)
+        try:
+            last = float(handle.read().strip() or 0)
+        except ValueError:
+            last = 0.0
+        delay = min(SIGNUP_SPACING, last + SIGNUP_SPACING - time.time())
+        if delay > 0:
+            t.pause(round(delay, 1), 'keep sign-ups apart for the third-party rate limits')
+        handle.seek(0)
+        handle.truncate()
+        handle.write(str(time.time()))
+
+
+def _acquire(t):
+    LOCKS.mkdir(parents=True, exist_ok=True)
+    handle = t.wait_until(_try_slot, SLOT_WAIT, 'a free sign-in slot', interval=2, error=V.SetupError)
+    try:
+        _space_out(t)
+    except BaseException:
+        handle.close()
+        raise
+    return handle
+
+
+@contextlib.contextmanager
+def signup_slot(t):
+    """Hold one of the controller's sign-in slots around a sign-up or sign-in. Waiting is setup time, never test
+    time. Every console sign-in counts against one small server-side limit, so cleanup's re-sign-ins use them too."""
+    with t.setup('wait for a sign-in slot'):
+        handle = _acquire(t)
+    try:
+        yield
+    finally:
+        handle.close()  # closing releases the lock
+
+
+class Account:
+    def __init__(self, t, runner, role, ref):
+        self.t, self.runner, self.role, self.ref = t, runner, role, ref
+        self.directory = f'{runner.root}/accounts/{ref}'
+        self.identity_path = f'{self.directory}/identity.json'  # on the runner, 0600
+        self.state_path = f'{self.directory}/state.json'  # on the runner, 0600: the account's own session
+        self.email = ''
+        self.account_id = ''
+        self.deleted = False
+
+    def __repr__(self):
+        return f'Account({self.role} {self.account_id or self.ref})'
+
+    # ---- what the sign-up told us
+    def learned(self, result):
+        """Take {email, stored_email, account_id} from a sign-up driver."""
+        for address in (result.get('email'), result.get('stored_email')):
+            if address:
+                self.t.secret(address)
+        self.email = result.get('stored_email') or result.get('email') or ''
+        if not self.email:
+            raise V.SetupError('the sign-up driver did not report the account address')
+        self.account_id = result.get('account_id') or ''
+        self.t.note(f'account_{self.role}', self.account_id or self.ref)
+        return self
+
+    def adopt_session(self, session):
+        """Make a session's cookies the account's own (after a test signed it up or in again)."""
+        self.runner.must(f'umask 077; cp {shlex.quote(session.state_path)} {shlex.quote(self.state_path)}',
+                         'keep the account session')
+
+    def fresh_inbox(self):
+        """Forget a sign-up whose code never arrived: it never reached the console, so no account exists."""
+        self.runner.must(f'rm -f {shlex.quote(self.identity_path)} {shlex.quote(self.state_path)}',
+                         'forget the sign-up whose mail was lost')
+
+    # ---- the account's own API session
+    def api(self, method, path, body=None, timeout=90):
+        """(status, parsed json) with the account's console session. path is under /api/v1."""
+        if not path.startswith('/'):
+            raise V.SetupError(f'an API path starts with /: {path!r}')
+        full = path if path.startswith('/api/') else '/api/v1' + path
+        answer = self.runner.node('account_api', args={'method': method.upper(), 'path': full, 'body': body},
+                                  state=self.state_path, timeout=timeout)
+        self.t.log(f'api[{self.role}] {method.upper()} {full.split("?")[0]} -> {answer["status"]}')
+        return answer['status'], answer['json']
+
+    def data(self, method, path, body=None):
+        """The `data` of a 2xx answer; anything else is a failed assertion."""
+        status, answer = self.api(method, path, body)
+        if not 200 <= status < 300:
+            error = (answer or {}).get('error') if isinstance(answer, dict) else None
+            code = (error or {}).get('code', '') if isinstance(error, dict) else ''
+            raise V.CheckFailed(f'{method} /api/v1{path.split("?")[0]} answered {status} {code}')
+        return answer.get('data') if isinstance(answer, dict) and 'data' in answer else answer
+
+    def enrollment_token(self):
+        """A one-shot machine enrollment token of this account (a registered secret)."""
+        data = self.data('POST', '/machine-enrollments', {})
+        token = (data or {}).get('bootstrap_token')
+        if not token:
+            raise V.CheckFailed('POST /api/v1/machine-enrollments answered without a bootstrap_token')
+        return self.t.secret(token)
+
+    def machines(self):
+        data = self.data('GET', '/machines')
+        if isinstance(data, list):
+            return data
+        for key in ('items', 'machines'):
+            if isinstance((data or {}).get(key), list):
+                return data[key]
+        raise V.CheckFailed(f'GET /api/v1/machines answered an unexpected shape: {sorted(data or {})}')
+
+    def approve_cli_login(self, url, timeout=240):
+        """Approve a pb login/setup link as this account, in its browser."""
+        self.t.secret(url)
+        return self.browser(self.t, name=f'approve-{self.role}').run('cli_approve', args={'url': url}, timeout=timeout)
+
+    def browser(self, t=None, name=None):
+        """A browser signed in as this account."""
+        return browser.open_session(t or self.t, self, name or self.role)
+
+    # ---- the end
+    def delete(self):
+        if self.deleted:
+            return
+        problem = None
+        for attempt in (1, 2):  # cleanup only: nothing is asserted by trying the deletion twice
+            try:
+                handle = _acquire(self.t)  # deleting signs in again
+                try:
+                    result = self.runner.node('account_delete', args={'identity': self.identity_path},
+                                              state=self.state_path, timeout=420)
+                finally:
+                    handle.close()
+                break
+            except (V.CheckFailed, V.SetupError) as error:
+                problem = error
+                self.t.log(f'deleting account {self.role} failed (attempt {attempt}): {error}')
+                if attempt == 1:
+                    self.t.pause(30, 'let the sign-in limit refill before the second deletion attempt')
+        else:
+            self.runner.keep = 'it holds the credentials of a throwaway account that was not deleted'
+            raise RuntimeError(f'throwaway account {self.account_id or "(id unknown: sign-up not finished)"} '
+                               f'was not deleted: {problem}')
+        self.deleted = True
+        if result.get('never_created'):
+            self.t.log(f'account {self.role}: nothing was created, nothing to delete')
+            return
+        self.t.log(f'account {self.role} {self.account_id} deleted; '
+                   f'{result.get("machines_removed", 0)}/{result.get("machines_listed", 0)} machines removed first')
+        if result.get('machine_failures'):
+            raise RuntimeError(f'the account is deleted but removing machines had failed: {result["machine_failures"]}')
+
+
+def pending(t, role='owner'):
+    """A place for an account that does not exist yet, with its deletion already registered. For tests whose
+    behaviour is the sign-up itself: pass account.identity_path to the driver, then account.learned(result)."""
+    if not re.fullmatch(r'[a-z0-9-]{1,24}', role):
+        raise V.SetupError(f'a role is lowercase letters, digits and -: {role!r}')
+    runner = browser.host_for(t)
+    account = Account(t, runner, role, f'{role}-{secrets.token_hex(4)}')
+    runner.must(f'umask 077; mkdir -p {shlex.quote(account.directory)}', 'make the account directory')
+    t.cleanup(account.delete, f'delete the throwaway account {role}')
+    return account
+
+
+def retry_lost_mail(t, account, sign_up):
+    """sign_up(attempt) with attempt 1, and once more with 2 only when the code mail was lost on the way."""
+    try:
+        return sign_up(1)
+    except V.SetupError as error:
+        if MAIL_LOST not in str(error):
+            raise
+    t.note(f'mail_retry_{account.role}', 'the code never reached the inbox; one more sign-up with a fresh inbox')
+    account.fresh_inbox()
+    t.pause(MAIL_COOLDOWN, 'cooldown after a lost verification mail')
+    try:
+        return sign_up(2)
+    except V.SetupError as error:
+        if MAIL_LOST in str(error):
+            t.note(f'mail_lost_{account.role}', 'the code of the second sign-up did not arrive either')
+        raise
+
+
+def create(t, role='owner'):
+    """A signed-up, verified account. Called inside t.setup by t.account()."""
+    account = pending(t, role)
+    with signup_slot(t):
+        result = retry_lost_mail(t, account, lambda attempt: account.runner.node(
+            'account_signup', args={'identity': account.identity_path}, state=account.state_path, timeout=480))
+    if result.get('code_resent'):
+        t.note(f'signup_code_resent_{role}', 'the first verification code never arrived; one resend was used')
+    return account.learned(result)

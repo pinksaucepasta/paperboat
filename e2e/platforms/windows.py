@@ -1,26 +1,36 @@
-"""Windows over ssh (OpenSSH, PowerShell, an administrator login such as a winpool runner). Every command is one PowerShell
-script sent on stdin to `powershell -Command -`; data a script needs (file bytes, a token) travels base64-encoded inside
-that script on stdin, never on argv."""
+"""A real Windows host over ssh (a winpool runner: OpenSSH, an elevated administrator login).
+
+Every command is one PowerShell script sent on stdin; data a script needs (file bytes, a token) travels base64-encoded
+inside it, never on argv. pb itself is started with .NET's Process so its arguments, stdin, stdout and stderr arrive
+byte for byte (PowerShell's own native pipes re-encode them).
+"""
 import base64
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import time
 
-from e2e.core.outcome import not_run, setup_fail
-from e2e.platforms.base import Device, Result
-from e2e.platforms.linux import MACHINE_ID, SshProc, last_object
+from e2e.core import verdict as V
+from e2e.platforms.base import LIMIT, MACHINE_ID, NAME, Device, Result
+from e2e.platforms.linux import manifest_version
+from e2e.platforms.ssh import SshProc
 
 EXE_GLOB = r'C:\Program Files\Paperboat\users\*\bin\pb.exe'
-SERVER = r'''
+POWERSHELL = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -'
+HTTP_SERVER = r'''
 $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $listener.Start()
 Set-Content -Encoding ascii -Path port.tmp -Value $listener.LocalEndpoint.Port; Move-Item -Force port.tmp port
 $body = [IO.File]::ReadAllBytes((Join-Path (Get-Location) 'body'))
 while ($true) {
-  $client = $listener.AcceptTcpClient(); $stream = $client.GetStream(); $reader = [IO.StreamReader]::new($stream)
-  while (($line = $reader.ReadLine()) -ne $null -and $line -ne '') { }
-  $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
-  $stream.Write($head, 0, $head.Length); $stream.Write($body, 0, $body.Length); $stream.Flush(); $client.Close()
+  $client = $listener.AcceptTcpClient()
+  try {
+    $client.ReceiveTimeout = 10000
+    $stream = $client.GetStream(); $reader = [IO.StreamReader]::new($stream)
+    while (($line = $reader.ReadLine()) -ne $null -and $line -ne '') { }
+    $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+    $stream.Write($head, 0, $head.Length); $stream.Write($body, 0, $body.Length); $stream.Flush()
+  } catch { } finally { $client.Close() }
 }
 '''
 
@@ -32,64 +42,90 @@ def ps_quote(text):
 class WindowsDevice(Device):
     os = 'windows'
 
-    def __init__(self, entry, host, log=lambda device, result: None):
-        self.id, self.entry, self.host = entry['id'], entry, host
-        self.name = entry.get('name', '')
-        self.machine_id = entry.get('machine_id', '')
-        self.pb_path = entry.get('pb', '')
-        self._log = lambda result: log(self.id, result)
-        self._procs, self._servers, self._workdir = [], [], None
+    def __init__(self, label, platform, host, log=lambda result: None):
+        super().__init__(label, platform, log)
+        self.host = host
+        self.pb_path = ''
 
     # ---- transport
-    def probe(self):
-        return 'pb-probe-ok' in self.host.run('powershell -NoProfile -NonInteractive -Command -', timeout=30,
-                                               input="'pb-probe-ok'\n").stdout
-
-    def script(self, script, env=None, input=None):
-        lines = [f'$env:{key} = {ps_quote(value)}' for key, value in (env or {}).items()]
+    @staticmethod
+    def wrap(script, env=None, input=None):
+        """One line for `powershell -Command -` (which would run a multi-line script line by line)."""
+        lines = ['$ProgressPreference = "SilentlyContinue"', '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)']
+        lines += [f'$env:{key} = {ps_quote(value)}' for key, value in (env or {}).items()]
         if input is not None:
             data = input.encode() if isinstance(input, str) else input
             lines.append(f"$input_bytes = [Convert]::FromBase64String('{base64.b64encode(data).decode()}')")
             lines.append('$input_text = [Text.Encoding]::UTF8.GetString($input_bytes)')
-        lines += ['$ProgressPreference = "SilentlyContinue"', '$global:LASTEXITCODE = 0', script, 'exit $LASTEXITCODE']
-        return '\n'.join(lines) + '\n'
+        lines += ['$global:LASTEXITCODE = 0', script, 'exit $LASTEXITCODE']
+        encoded = base64.b64encode('\n'.join(lines).encode()).decode()
+        return f"& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}'))))\n"
+
+    def probe(self):
+        return 'pb-probe-ok' in self.host.run(POWERSHELL, timeout=60, input="'pb-probe-ok'\n").stdout
 
     def sh(self, script, timeout=60, input=None, env=None):
         """PowerShell. `input` reaches the script as $input_text (and $input_bytes)."""
-        result = self.host.run('powershell -NoProfile -NonInteractive -Command -', timeout=timeout,
-                               input=self.script(script, env, input))
+        result = self.host.run(POWERSHELL, timeout=timeout, input=self.wrap(script, env, input))
         result.command = script
         self._log(result)
         if result.code == 255 and not self.probe():
-            raise AssertionError(f'device {self.id} stopped answering during: {script}\n{result.stderr[-2000:]}')
+            raise V.CheckFailed(f'{self.label} stopped answering during: {script[:500]}\n{result.stderr[-1500:]}')
         return result
 
     def exe(self):
         if not self.pb_path:
-            found = self.sh(f"(Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName")
+            found = self.sh(f'(Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName')
             self.pb_path = found.stdout.strip()
             if not self.pb_path:
-                raise AssertionError(f'no pb.exe installed on {self.id}')
+                raise V.CheckFailed(f'no pb.exe installed on {self.label}')
         return self.pb_path
 
+    def run_exe(self, exe, args, timeout=60, input=None, env=None, shown=None):
+        arguments = subprocess.list2cmdline([str(arg) for arg in args])
+        script = [
+            '$psi = [Diagnostics.ProcessStartInfo]::new()',
+            f'$psi.FileName = {ps_quote(exe)}',
+            f'$psi.Arguments = {ps_quote(arguments)}',
+            '$psi.UseShellExecute = $false',
+            '$psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true',
+            '$psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)',
+            '$p = [Diagnostics.Process]::Start($psi)',
+            '$out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()',
+            'if (Test-Path variable:input_bytes) { $p.StandardInput.BaseStream.Write($input_bytes, 0, $input_bytes.Length) }',
+            '$p.StandardInput.Close()',
+            '$p.WaitForExit()',
+            # a background child holding the pipes must not hang the command
+            'if ($out.Wait(15000)) { [Console]::Out.Write($out.Result) }',
+            'if ($err.Wait(15000)) { [Console]::Error.Write($err.Result) }',
+            'exit $p.ExitCode',
+        ]
+        result = self.host.run(POWERSHELL, timeout=timeout, input=self.wrap('\n'.join(script), env, input))
+        result.command = shown or 'pb ' + arguments
+        self._log(result)
+        if result.code == 255 and not self.probe():
+            raise V.CheckFailed(f'{self.label} stopped answering during: {result.command[:500]}')
+        return result
+
+    def pb(self, *args, timeout=60, input=None, env=None):
+        return self.run_exe(self.exe(), args, timeout=timeout, input=input, env=env)
+
     def spawn_pb(self, *args, pty=False):
-        """pb's arguments go into a script file written over stdin (like every other call here); argv names only that
-        file, so nothing of the command shows in the process list. The file is removed at cleanup."""
-        command = f"& {ps_quote(self.exe())} " + ' '.join(ps_quote(a) for a in args) + '\nexit $LASTEXITCODE\n'
-        path = self.path(self.workdir, f'spawn-{len(self._procs)}.ps1')
-        self.write(path, command.encode())
+        """pb's arguments go into a script file written over stdin; argv names only that file."""
+        command = f'& {ps_quote(self.exe())} ' + ' '.join(ps_quote(a) for a in args) + '\nexit $LASTEXITCODE\n'
+        path = self.path(self.workdir, f'spawn-{secrets.token_hex(3)}.ps1')
+        self.write(path, command.encode('utf-8-sig'))
         proc = SshProc(self.host.argv(f'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{path}"', tty=pty),
-                       command, self._log)
+                       'pb ' + ' '.join(str(a) for a in args), self._log)
         self._procs.append(proc)
         return proc
 
-    # ---- test API
-    def pb(self, *args, timeout=60, input=None, env=None):
-        quoted = ' '.join(ps_quote(a) for a in args)
-        feed = '$input_text | ' if input is not None else ''
-        script = (f"$out = {feed}& {ps_quote(self.exe())} {quoted} 2>&1; $code = $LASTEXITCODE; "
-                  "$out | ForEach-Object { \"$_\" }; exit $code")
-        return self.sh(script, timeout=timeout, input=input, env=env)
+    # ---- argv for pb exec
+    def powershell(self, script):
+        return ['powershell', '-NoProfile', '-NonInteractive', '-Command', script]
+
+    def shell(self, script):
+        return self.powershell(script)
 
     def echo(self, text):
         return ['cmd', '/c', 'echo', text]
@@ -97,116 +133,239 @@ class WindowsDevice(Device):
     def exit_with(self, code):
         return ['cmd', '/c', 'exit', str(int(code))]
 
+    # ---- files
     @property
     def workdir(self):
         if self._workdir is None:
             self._workdir = self.sh("$d = Join-Path $env:TEMP ('pbe2e.' + [guid]::NewGuid().ToString('N').Substring(0, 8)); "
-                                    "New-Item -ItemType Directory -Path $d | Out-Null; $d").ok().stdout.strip()
+                                    'New-Item -ItemType Directory -Path $d | Out-Null; (Get-Item $d).FullName').ok().stdout.strip()
         return self._workdir
 
     def path(self, *parts):
         return '\\'.join(str(p).rstrip('\\') for p in parts)
 
     def write(self, path, data):
-        self.sh(f'[IO.File]::WriteAllBytes({ps_quote(path)}, $input_bytes)', input=data).ok()
+        data = data.encode() if isinstance(data, str) else data
+        self.sh(f'[IO.File]::WriteAllBytes({ps_quote(path)}, $input_bytes)', input=data, timeout=300).ok()
 
     def read(self, path):
-        return base64.b64decode(self.sh(f'[Convert]::ToBase64String([IO.File]::ReadAllBytes({ps_quote(path)}))').ok().stdout.strip())
+        out = self.sh(f'[Convert]::ToBase64String([IO.File]::ReadAllBytes({ps_quote(path)}))', timeout=300).ok().stdout
+        return base64.b64decode(out.strip())
 
     def exists(self, path):
         return self.sh(f'if (Test-Path -LiteralPath {ps_quote(path)}) {{ exit 0 }} else {{ exit 1 }}').code == 0
 
     def sha256(self, path):
-        return self.sh(f'(Get-FileHash -Algorithm SHA256 -LiteralPath {ps_quote(path)}).Hash.ToLower()').ok().stdout.strip()
+        return self.sh(f'(Get-FileHash -Algorithm SHA256 -LiteralPath {ps_quote(path)}).Hash.ToLower()',
+                       timeout=300).ok().stdout.strip()
 
+    # ---- fixture web server
     def serve_http(self, body):
-        directory = self.path(self.workdir, 'http' + str(len(self._servers)))
+        directory = self.path(self.workdir, 'http-' + secrets.token_hex(3))
         self.sh(f'New-Item -ItemType Directory -Force -Path {ps_quote(directory)} | Out-Null').ok()
         self.write(self.path(directory, 'body'), body.encode() if isinstance(body, str) else body)
-        self.write(self.path(directory, 'server.ps1'), SERVER.encode())
-        out = self.sh(f"$p = Start-Process powershell -WorkingDirectory {ps_quote(directory)} -WindowStyle Hidden -PassThru "
-                      "-ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','server.ps1'; "
-                      f"Set-Content -Encoding ascii -Path {ps_quote(self.path(directory, 'pid'))} -Value $p.Id; "
-                      f"foreach ($i in 1..100) {{ if (Test-Path {ps_quote(self.path(directory, 'port'))}) {{ break }}; Start-Sleep -Milliseconds 200 }}; "
-                      f"Get-Content {ps_quote(self.path(directory, 'port'))}")
-        self._servers.append(directory)
+        self.write(self.path(directory, 'server.ps1'), HTTP_SERVER.encode())
+        server = self.path(directory, 'server.ps1')
+        # Win32_Process.Create detaches from the ssh session, whose job would otherwise end the server with it.
+        line = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{server}"'
+        out = self.sh(f'$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = {ps_quote(line)}; CurrentDirectory = {ps_quote(directory)} }}; '
+                      f'Set-Content -Encoding ascii -Path {ps_quote(self.path(directory, "pid"))} -Value $r.ProcessId; '
+                      f'foreach ($i in 1..150) {{ if (Test-Path {ps_quote(self.path(directory, "port"))}) {{ break }}; Start-Sleep -Milliseconds 200 }}; '
+                      f'Get-Content {ps_quote(self.path(directory, "port"))}', timeout=90)
         lines = out.stdout.strip().splitlines()
         if not lines or not lines[-1].strip().isdigit():
-            setup_fail(f'the fixture web server did not start on {self.id}: {out.stdout[-500:]} {out.stderr[-500:]}')
-        return int(lines[-1].strip())
+            raise V.SetupError(f'the fixture web server did not start on {self.label}: {out.output[-800:]}')
+        port = int(lines[-1].strip())
+        self._servers[port] = directory
+        return port
 
-    def second_user(self):
-        not_run('second_os_user is not offered on windows in v1')
+    def stop_http(self, port):
+        directory = self._servers.pop(port)
+        self.sh(f'$id = [int](Get-Content {ps_quote(self.path(directory, "pid"))}); Stop-Process -Force -Id $id -ErrorAction SilentlyContinue; '
+                'Start-Sleep -Milliseconds 500; if (Get-Process -Id $id -ErrorAction SilentlyContinue) { exit 1 }').ok()
 
-    # ---- lifecycle (fleet bring-up)
-    def install(self, release):
-        exe = Path(release.get('build') or '') / 'pb-windows-amd64.exe'
-        if not release.get('build') or not exe.is_file():
-            setup_fail(f'build file missing: {exe}')
-        started = time.monotonic()
-        copied = subprocess.run(['scp', '-q', *self.host.options, str(exe), self.host.alias + ':pb-new.exe'], capture_output=True,
-                                text=True, timeout=1200, stdin=subprocess.DEVNULL, check=False)
-        if copied.returncode:
-            result = Result(copied.returncode, copied.stdout, copied.stderr, time.monotonic() - started, 'scp pb.exe')
-            self._log(result)
-            return result
-        old = self.unpair()
-        if old.code:
-            return old
-        done = self.sh('$o = & "$env:USERPROFILE\\pb-new.exe" install --json 2>&1 | Out-String -Width 4000; $rc = $LASTEXITCODE; '
-                       'Remove-Item -Force "$env:USERPROFILE\\pb-new.exe"; $o; exit $rc', timeout=900)
-        receipt = last_object(done.stdout)
-        if done.code == 0 and receipt.get('ok') is not True:
-            done.code = 1
+    # ---- lifecycle
+    def stage_build(self, manifest, destination=None):
+        """The build under test as a file on the device, not installed."""
+        source = Path(manifest).parent / 'pb-windows-amd64.exe'
+        if not source.is_file():
+            raise V.SetupError(f'build file missing: {source}')
+        name = destination or f'pb-new-{secrets.token_hex(3)}.exe'
+        copied = self.host.copy_to(source, name)
+        if copied.code:
+            raise V.SetupError(f'could not copy pb.exe to {self.label}: {copied.stderr[-500:]}')
+        return self.sh(f'(Resolve-Path (Join-Path $env:USERPROFILE {ps_quote(name)})).Path').ok().stdout.strip()
+
+    def install_build(self, manifest):
+        staged = self.stage_build(manifest)
+        done = self.run_exe(staged, ['install', '--json'], timeout=900, shown='pb-new.exe install --json')
+        self.sh(f'Remove-Item -Force -ErrorAction SilentlyContinue {ps_quote(staged)}')
         if done.code == 0:
-            self.pb_path = (receipt.get('data') or {}).get('executable', '') or ''
-            check = self.pb('version', '--json', timeout=60)
-            if check.code or release['version'] not in check.stdout:
-                return Result(1, check.stdout, f'installed pb is not {release["version"]}', check.seconds, check.command)
+            data = done.json().get('data') or {}
+            self.pb_path = data.get('executable', '')
+            version = manifest_version(manifest)
+            check = self.pb('version', '--json', timeout=120)
+            if check.code or version not in check.stdout:
+                return Result(1, check.stdout, f'installed pb is not {version}: {check.stderr}', check.seconds,
+                              check.command)
         return done
 
-    def pair(self, name, token):
+    def install_published(self, url, options='', environment=None):
+        """`irm URL | iex`, the published one-liner."""
+        self.pb_path = ''
+        return self.sh(f'irm {ps_quote(url)} | iex', timeout=900, env=environment)
+
+    def pair(self, name, token, timeout=600):
         """The token file pb accepts on Windows: owned by this account, only it and SYSTEM, full control, not inherited."""
-        tok = '"$env:USERPROFILE\\.pb-tok"'
-        wrote = self.sh(f'Set-Content -NoNewline -Encoding ascii -Path {tok} -Value $input_text; '
-                        f'icacls {tok} /setowner "$env:USERNAME" | Out-Null; '
-                        f'icacls {tok} /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" | Out-Null; '
-                        f'icacls {tok} /remove Administrators | Out-Null', timeout=60, input=token)
-        if wrote.code:
-            return wrote
-        done = self.sh(f"try {{ $o = & {ps_quote(self.exe())} pair --enrollment-token-file {tok} --name {ps_quote(name)} --json 2>&1 | Out-String -Width 4000; "
-                       f"$rc = $LASTEXITCODE }} finally {{ Remove-Item -Force {tok} -ErrorAction SilentlyContinue }}; $o; exit $rc", timeout=600)
-        ids = MACHINE_ID.findall(done.stdout + done.stderr)
-        if done.code == 0 and ids:
-            self.name, self.machine_id = name, ids[0]
-        elif done.code == 0:
-            done.code = 1
+        if not NAME.fullmatch(name):
+            raise ValueError(f'bad machine name {name!r}')
+        tok = f'(Join-Path $env:USERPROFILE ".pb-e2e-token-{secrets.token_hex(3)}")'
+        path = self.sh(f'$f = {tok}; [IO.File]::WriteAllBytes($f, $input_bytes); '
+                       '$me = [Security.Principal.WindowsIdentity]::GetCurrent().User; '
+                       '$acl = [Security.AccessControl.FileSecurity]::new(); $acl.SetOwner($me); '
+                       '$acl.SetAccessRuleProtection($true, $false); '
+                       'foreach ($sid in @($me, [Security.Principal.SecurityIdentifier]::new("S-1-5-18"))) { '
+                       '$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, "FullControl", "Allow")) }; '
+                       '[IO.File]::SetAccessControl($f, $acl); $f', timeout=90, input=token).ok().stdout.strip()
+        try:
+            done = self.pb('pair', '--enrollment-token-file', path, '--name', name, '--json', timeout=timeout)
+        finally:
+            self.sh(f'Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath {ps_quote(path)}')
+        if done.code == 0:
+            self.name = name
+            ids = MACHINE_ID.findall(done.output)
+            if ids:
+                self.machine_id = ids[0]
         return done
 
-    def healthy(self):
-        out = self.pb('status', timeout=120)
-        ready = 'Daemon: ready' in out.stdout
-        return ready, 'status: ' + ('ready' if ready else ' '.join(out.stdout.split())[:80])
+    def service_manager_state(self):
+        """The Paperboat services as the service control manager sees them: {name: {'state', 'pid', 'start'}}."""
+        out = self.sh("Get-CimInstance Win32_Service -Filter \"Name like 'Paperboat%'\" | ForEach-Object "
+                      '{ "$($_.Name)|$($_.State)|$($_.ProcessId)|$($_.StartMode)" }', timeout=90).ok().stdout
+        services = {}
+        for line in out.splitlines():
+            parts = line.strip().split('|')
+            if len(parts) == 4:
+                services[parts[0]] = {'state': parts[1], 'pid': int(parts[2] or 0), 'start': parts[3]}
+        return services
 
-    def unpair(self):
-        return self.sh(f"$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName; if (-not $e) {{ exit 0 }}; "
-                       "$o = & $e uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname ([System.Net.Dns]::GetHostName()) --json | Out-String; $o; "
-                       "if ($o -notmatch '\"ok\":\\s*true') { exit 1 }; foreach ($i in 1..60) { if (-not (Test-Path $e)) { exit 0 }; Start-Sleep 2 }; "
-                       "'pb.exe still there 120 s after uninstall'; exit 1", timeout=300)
+    # ---- switched off: Windows services
+    def _services(self):
+        out = self.sh("Get-Service -Name 'Paperboat*' -ErrorAction SilentlyContinue | Where-Object { $_.Status -ne 'Stopped' } | "
+                      'ForEach-Object { "service $($_.Name)" }', timeout=120).ok().stdout
+        return [line.strip() for line in out.splitlines() if line.strip()]
+
+    def running(self):
+        processes = self.sh("Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(pb|paperboat.*)\\.exe$' } | "
+                            'ForEach-Object { "process $($_.ProcessId) $($_.Name) $($_.CommandLine)" }', timeout=120).ok().stdout
+        return self._services() + [line.strip()[:200] for line in processes.splitlines() if line.strip()]
+
+    def _stop_services(self, services):
+        names = ','.join(ps_quote(entry.split()[1]) for entry in services)
+        # several passes: one Paperboat service can start another while the set is being stopped
+        self.sh(f'foreach ($pass in 1..3) {{ foreach ($n in {names}) {{ Stop-Service -Force -Name $n -ErrorAction SilentlyContinue }}; '
+                'Start-Sleep 2 }; exit 0', timeout=240)
+
+    def _start_services(self, services):
+        names = ','.join(ps_quote(entry.split()[1]) for entry in reversed(services))
+        self.sh(f'foreach ($n in {names}) {{ Start-Service -Name $n -ErrorAction SilentlyContinue }}; exit 0', timeout=240)
+
+    def _not_started(self, services):
+        running = set(self._services())
+        return [entry for entry in services if entry not in running]
+
+    def _kill_processes(self):
+        self.sh("Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|paperboat.*)$' } | "
+                'Stop-Process -Force -ErrorAction SilentlyContinue; exit 0', timeout=90)
+
+    # ---- evidence
+    def collect(self, directory, since):
+        start = f'[DateTimeOffset]::FromUnixTimeSeconds({int(since)}).LocalDateTime'
+        events = (f'$since = {start}; foreach ($log in "Application","System") {{ "== $log"; '
+                  'Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $since } -MaxEvents 4000 -ErrorAction SilentlyContinue | '
+                  'Where-Object { $_.ProviderName -match "Paperboat" -or $_.Message -match "(?i)paperboat|pb\\.exe" } | '
+                  'Select-Object -First 400 | ForEach-Object { "$($_.TimeCreated.ToString(\'o\')) $($_.ProviderName) $($_.Id) $($_.LevelDisplayName): $($_.Message)" } }')
+        tail = ('$roots = "$env:LOCALAPPDATA\\Paperboat", "$env:ProgramData\\Paperboat"; '
+                'Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue $roots | '
+                'Where-Object { ($_.FullName -match "diagnostics" -or $_.Extension -eq ".log") -and $_.Extension -ne ".zip" } | '
+                'Sort-Object LastWriteTime -Descending | Select-Object -First 30 | ForEach-Object { "== $($_.FullName)"; '
+                'Get-Content -Tail 800 -ErrorAction SilentlyContinue -LiteralPath $_.FullName }')
+        doctor = (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName; '
+                  'if ($e) { & $e service status --json 2>&1 | ForEach-Object { "$_" }; & $e doctor --json 2>&1 | ForEach-Object { "$_" } } else { "pb is not installed" }; exit 0')
+        services = ('Get-CimInstance Win32_Service -Filter "Name like \'Paperboat%\'" | Format-List Name,State,StartMode,ProcessId,ExitCode | Out-String -Width 300; '
+                    'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^(pb|paperboat)" } | Format-List ProcessId,ParentProcessId,Name,CommandLine | Out-String -Width 300')
+        self._collect(directory, {'eventlog': events, 'diagnostics': tail, 'doctor': doctor, 'services': services},
+                      timeout=240)
+
+    # ---- cleanliness
+    LEFTOVERS = r'''
+foreach ($d in "C:\Program Files\Paperboat", "$env:LOCALAPPDATA\Paperboat", "$env:ProgramData\Paperboat") { if (Test-Path -LiteralPath $d) { "state $d" } }
+Get-Service -Name 'Paperboat*' -ErrorAction SilentlyContinue | ForEach-Object { "unit $($_.Name) $($_.Status)" }
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|paperboat.*)$' } | ForEach-Object { "process $($_.Id) $($_.Name)" }
+'''
+
+    def leftovers(self):
+        out = self.sh(self.LEFTOVERS, timeout=120)
+        if out.code:
+            raise V.SetupError(f'cannot inspect {self.label}: {out.output[-500:]}')
+        return [line.strip() for line in out.stdout.splitlines() if line.strip()]
+
+    def uninstall(self):
+        """`pb uninstall`, then its detached helper: Windows finishes after the command returns."""
+        script = (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName; '
+                  'if (-not $e) { exit 0 }; '
+                  "$o = & $e uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname ([System.Net.Dns]::GetHostName()) --json | Out-String; $o; "
+                  'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; '
+                  'try { $status = ($o | ConvertFrom-Json).data.completion_status_path } catch { $status = $null }; '
+                  'foreach ($i in 1..180) { if (-not (Test-Path -LiteralPath $e)) { exit 0 }; Start-Sleep 2 }; '
+                  'if ($status -and (Test-Path -LiteralPath $status)) { Get-Content -LiteralPath $status }; '
+                  "'pb.exe still there 360 s after uninstall'; exit 1")
+        result = self.sh(script, timeout=600)
+        if result.code == 0:
+            self.pb_path = ''
+        return result
+
+    PURGE = r'''
+Get-Service -Name 'Paperboat*' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Service -Force -Name $_.Name -ErrorAction SilentlyContinue; sc.exe delete $_.Name | Out-Null }
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|paperboat.*)$' } | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 3
+foreach ($d in "C:\Program Files\Paperboat", "$env:LOCALAPPDATA\Paperboat", "$env:ProgramData\Paperboat") { if (Test-Path -LiteralPath $d) { cmd /c "takeown /F `"$d`" /R /D Y >nul 2>&1 & icacls `"$d`" /grant Administrators:F /T /C >nul 2>&1"; Remove-Item -Recurse -Force -LiteralPath $d -ErrorAction SilentlyContinue } }
+Remove-Item -Force -ErrorAction SilentlyContinue "$env:USERPROFILE\.pb-e2e-token-*", "$env:USERPROFILE\pb-new-*.exe"
+exit 0
+'''
+
+    def purge(self):
+        """Remove what an earlier, finished lane left on a runner nobody holds. Not how a user uninstalls."""
+        self.sh(self.PURGE, timeout=300).ok()
 
     def cleanup(self):
-        for proc in self._procs:
-            proc.kill()
-        self._procs = []
-        left = []
-        for directory in self._servers:
-            if self.sh(f"Stop-Process -Force -Id (Get-Content {ps_quote(self.path(directory, 'pid'))}) -ErrorAction SilentlyContinue; exit 0").code:
-                left.append(f'fixture server in {directory}')
-        self._servers = []
+        left = self._kill_procs()
+        try:
+            self.come_online()
+        except Exception as problem:
+            left.append(f'bringing the machine back online: {problem}')
+            self._offline = None
+        for port in list(self._servers):
+            try:
+                self.stop_http(port)
+            except Exception as problem:
+                left.append(f'fixture server on port {port}: {problem}')
         if self._workdir:
-            if self.sh(f'Remove-Item -Recurse -Force -LiteralPath {ps_quote(self._workdir)} -ErrorAction SilentlyContinue; '
-                       f'if (Test-Path -LiteralPath {ps_quote(self._workdir)}) {{ exit 1 }}').code:
+            gone = self.sh(f'Remove-Item -Recurse -Force -LiteralPath {ps_quote(self._workdir)} -ErrorAction SilentlyContinue; '
+                           f'if (Test-Path -LiteralPath {ps_quote(self._workdir)}) {{ exit 1 }}', timeout=120)
+            if gone.code:
                 left.append(self._workdir)
             self._workdir = None
+        removed = self.uninstall()
+        if removed.code:
+            left.append(f'pb uninstall exited {removed.code}: {removed.output[-400:]}')
+        deadline = time.monotonic() + 60
+        remaining = self.leftovers()
+        while remaining and time.monotonic() < deadline:
+            time.sleep(5)
+            remaining = self.leftovers()
+        if remaining:
+            self.purge()
+            left.append(f'after pb uninstall (purged by the harness): {remaining}; still there: {self.leftovers()}')
         if left:
-            raise AssertionError(f'LEFT BEHIND on {self.id}: {left}')
+            raise AssertionError(f'LEFT BEHIND on {self.label}: ' + '; '.join(left))
