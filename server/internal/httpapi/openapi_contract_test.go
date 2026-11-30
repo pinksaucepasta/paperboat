@@ -785,6 +785,7 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/client-configuration":                                           {"get"},
 		"/healthz":                                                           {"get"},
 		"/v1/server-version":                                                 {"get"},
+		"/v1/client-caps":                                                    {"get"},
 		"/metrics":                                                           {"get"},
 		"/readyz":                                                            {"get"},
 		"/v1/config/credentials":                                             {"post"},

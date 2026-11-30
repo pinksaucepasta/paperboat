@@ -25161,6 +25161,25 @@
         "operationId": "get_server_version"
       }
     },
+    "/v1/client-caps": {
+      "get": {
+        "summary": "Client-enforced product caps",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Caps clients enforce locally (host runtime terminals, attachments and preview targets; recipe; tunnel route rules; list paging), owned by the server. A client keeps its built-in value for any cap missing or above it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_client_caps"
+      }
+    },
     "/v1/nodes/register": {
       "post": {
         "summary": "Register tunnel node",

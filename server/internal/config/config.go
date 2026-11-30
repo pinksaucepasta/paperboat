@@ -649,7 +649,7 @@ func Default() Config {
 	reportingEnabled := DefaultSentryDSN != "" && DefaultSentryRelease != ""
 	return Config{
 		Certificates:      Certificates{Challenge: CertificateChallengeDNS01},
-		EdgeIngressLimits: edgelimits.Default(),
+		EdgeIngressLimits: limits.EdgeIngress(),
 		Mail:              TransactionalMail{InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
 		Reporting: Reporting{
 			Enabled: reportingEnabled,

@@ -57,7 +57,7 @@ func machineListCommand() *cobra.Command {
 			filters.Set("tag", strings.TrimPrefix(tags[0], "tag:"))
 		}
 		if len(tags) > 1 {
-			read = maxListAll
+			read = maxListAll()
 		}
 		machines, total, err := client.ListUserMachinesPage(ctx.Context, filters, read)
 		if err != nil {

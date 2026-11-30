@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 	"github.com/pinksaucepasta/paperboat/shared/routeobservation"
@@ -388,7 +389,7 @@ func reserveUsageKeyOperation(ctx context.Context, tx *db.Tx, operationKey, acti
 }
 
 func NewEdgeService(store *db.DB, credential string) *EdgeService {
-	return &EdgeService{store: store, credential: credential, ingressLimits: edgelimits.Default(), workspaceGate: bandwidthgate.New(store), fairUse: config.Default().Billing.FairUse, audit: audit.NewWriter(store), clock: func() time.Time { return time.Now().UTC() }}
+	return &EdgeService{store: store, credential: credential, ingressLimits: limits.EdgeIngress(), workspaceGate: bandwidthgate.New(store), fairUse: config.Default().Billing.FairUse, audit: audit.NewWriter(store), clock: func() time.Time { return time.Now().UTC() }}
 }
 
 func (s *EdgeService) SetClock(clock func() time.Time) {

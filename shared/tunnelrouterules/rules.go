@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 	"net/http"
 	"net/textproto"
 	"net/url"
@@ -115,8 +116,8 @@ func validHeaderName(name string) bool {
 }
 
 func normalizeHeaderRules(list []HeaderRule, which string) ([]HeaderRule, error) {
-	if len(list) > MaximumHeaderRules {
-		return nil, invalid("at most %d %s header rules (got %d)", MaximumHeaderRules, which, len(list))
+	if n := clientcaps.Current().RouteHeaderRules; len(list) > n {
+		return nil, invalid("at most %d %s header rules (got %d)", n, which, len(list))
 	}
 	out := make([]HeaderRule, 0, len(list))
 	for i, rule := range list {
@@ -201,8 +202,8 @@ func Normalize(rules Rules) (Rules, error) {
 		}
 		out.PathRewrite = &PathRewrite{From: from, To: to}
 	}
-	if len(rules.Redirects) > MaximumRedirects {
-		return Rules{}, invalid("at most %d redirects (got %d)", MaximumRedirects, len(rules.Redirects))
+	if n := clientcaps.Current().RouteRedirects; len(rules.Redirects) > n {
+		return Rules{}, invalid("at most %d redirects (got %d)", n, len(rules.Redirects))
 	}
 	seen := map[string]bool{}
 	for i, redirect := range rules.Redirects {

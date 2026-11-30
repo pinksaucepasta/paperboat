@@ -240,6 +240,7 @@ func NewRouter(opts Options) http.Handler {
 		registerOperatorAuthentication(mux, opts)
 		mux.HandleFunc("GET /healthz", healthz)
 		mux.HandleFunc("GET /v1/server-version", serverVersion)
+		mux.HandleFunc("GET /v1/client-caps", clientCaps)
 		if opts.ReleaseFiles != nil {
 			mux.HandleFunc("GET /selfhost/address", selfhostAddress)
 			mux.Handle("GET /tuf/{path...}", tufRepository("/tuf", opts.ReleaseFiles))

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
+	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 )
 
 type Limits struct {
@@ -41,10 +42,21 @@ type ResourceLimits struct {
 // TerminalCeilingMessage is what a user sees when a machine already runs its ceiling of open
 // terminals. The ceiling protects the machine from runaway creation; it is not a plan limit.
 func TerminalCeilingMessage() string {
-	return fmt.Sprintf("This machine has reached its ceiling of %d open terminals. Close some with `pb session close`, then retry.", DefaultResources.MaxSessions)
+	return fmt.Sprintf("This machine has reached its ceiling of %d open terminals. Close some with `pb session close`, then retry.", CurrentResources().MaxSessions)
 }
 
-var DefaultResources = ResourceLimits{MaxSessions: 256, MaxAttachments: 128, MaxInputDecisions: 10_000, HistoryBytes: 64 << 10, MaxConcurrentTransfers: 2, MaxPreviewTargets: 20, MaxConcurrentProbes: 8, MaxConcurrentOps: 32}
+// DefaultResources is the built-in set; its terminals / attachments / preview targets are the
+// shared/clientcaps defaults (the server's values, server/internal/limits) and stay the safety ceiling.
+var DefaultResources = withCaps(ResourceLimits{MaxInputDecisions: 10_000, HistoryBytes: 64 << 10, MaxConcurrentTransfers: 2, MaxConcurrentProbes: 8, MaxConcurrentOps: 32}, clientcaps.Default())
+
+func withCaps(r ResourceLimits, c clientcaps.Caps) ResourceLimits {
+	r.MaxSessions, r.MaxAttachments, r.MaxPreviewTargets = c.MachineTerminals, c.MachineAttachments, c.MachinePreviewTargets
+	return r
+}
+
+// CurrentResources is DefaultResources with the caps the server sent (clientcaps.Current); a cap the
+// server did not send, or sent above the built-in value, keeps the built-in value.
+func CurrentResources() ResourceLimits { return withCaps(DefaultResources, clientcaps.Current()) }
 
 func (c Config) Validate() error {
 	if c.StateRoot == "" || !filepath.IsAbs(c.StateRoot) {
@@ -64,7 +76,7 @@ func (c Config) Validate() error {
 	if resources == (ResourceLimits{}) {
 		resources = DefaultResources
 	}
-	if resources.MaxSessions < 1 || resources.MaxSessions > 256 || resources.MaxAttachments < 1 || resources.MaxAttachments > 128 || resources.MaxInputDecisions < 1 || resources.MaxInputDecisions > 100_000 || resources.HistoryBytes < 1 || resources.HistoryBytes > 64<<20 || resources.MaxConcurrentTransfers < 1 || resources.MaxConcurrentTransfers > 16 || resources.MaxPreviewTargets < 1 || resources.MaxPreviewTargets > 20 || resources.MaxConcurrentProbes < 1 || resources.MaxConcurrentProbes > 64 || resources.MaxConcurrentOps < 1 || resources.MaxConcurrentOps > 256 {
+	if resources.MaxSessions < 1 || resources.MaxSessions > DefaultResources.MaxSessions || resources.MaxAttachments < 1 || resources.MaxAttachments > DefaultResources.MaxAttachments || resources.MaxInputDecisions < 1 || resources.MaxInputDecisions > 100_000 || resources.HistoryBytes < 1 || resources.HistoryBytes > 64<<20 || resources.MaxConcurrentTransfers < 1 || resources.MaxConcurrentTransfers > 16 || resources.MaxPreviewTargets < 1 || resources.MaxPreviewTargets > DefaultResources.MaxPreviewTargets || resources.MaxConcurrentProbes < 1 || resources.MaxConcurrentProbes > 64 || resources.MaxConcurrentOps < 1 || resources.MaxConcurrentOps > 256 {
 		return fmt.Errorf("resource limits exceed runtime bounds: %w", ErrInvalid)
 	}
 	return nil
@@ -79,7 +91,7 @@ func FromEnv(version string, environ func(string) string) (Config, error) {
 			return Config{}, err
 		}
 	}
-	c := Config{StateRoot: root, Version: version, Limits: DefaultLimits, Resources: DefaultResources}
+	c := Config{StateRoot: root, Version: version, Limits: DefaultLimits, Resources: CurrentResources()}
 	return c, c.Validate()
 }
 

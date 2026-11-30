@@ -44,7 +44,7 @@ func TestMachineListShowsOnePageAndTheServersTotal(t *testing.T) {
 	}))
 	defer srv.Close()
 	code, out, errOut := runPolicyCLI(t, srv.URL, "machine", "list")
-	if code != 0 || strings.Count(out, "machine_") != defaultListLimit || requested != 1 || !strings.Contains(errOut, "Showing 50 of 120 machines") {
+	if code != 0 || strings.Count(out, "machine_") != defaultListLimit() || requested != 1 || !strings.Contains(errOut, "Showing 50 of 120 machines") {
 		t.Fatalf("code=%d rows=%d requests=%d err=%q", code, strings.Count(out, "machine_"), requested, errOut)
 	}
 	requested = 0

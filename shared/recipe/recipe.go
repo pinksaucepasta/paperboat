@@ -17,7 +17,9 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// Limits of one recipe; the server and the client check the same values.
+// Limits of one recipe; the server and the client check the same values. The count caps are the
+// built-in values of shared/clientcaps (Default); validation reads clientcaps.Current(), which a
+// client sets from the server (server/internal/limits).
 const (
 	MaxSourceBytes = 64 << 10
 	MaxTags        = 32

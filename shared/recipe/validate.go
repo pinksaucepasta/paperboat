@@ -3,6 +3,7 @@ package recipe
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 	"math"
 	"slices"
 	"sort"
@@ -52,7 +53,7 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 			c.at([]string{"$schema"}, true, `"$schema" must be a string, like "$schema": "https://example.test/schemas/recipe.json".`)
 		}
 	}
-	r.Tags = c.names(raw, nil, "tags", MaxTags, func(s string) bool { return policy.ValidName(s) }, "a tag name is lowercase letters, digits, '.', '_' or '-', like \"tags\": [\"ci\"]")
+	r.Tags = c.names(raw, nil, "tags", clientcaps.Current().RecipeTags, func(s string) bool { return policy.ValidName(s) }, "a tag name is lowercase letters, digits, '.', '_' or '-', like \"tags\": [\"ci\"]")
 	if v, ok := c.duration(raw, nil, "expires", `"90d"`, time.Minute, MaxExpires); ok {
 		r.Expires = v
 	}
@@ -68,12 +69,12 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 	}
 	r.RemoveAfterOffline, _ = c.duration(raw, nil, "remove_after_offline", `"30m", "12h" or "7d" (5m to 30d)`, MinOffline, MaxOffline)
 	r.MachineLifetime, _ = c.duration(raw, nil, "machine_lifetime", `"8h" or "7d" (5m to 365d)`, MinLifetime, MaxLifetime)
-	for i, t := range c.objects(raw, "reach", MaxReach) {
+	for i, t := range c.objects(raw, "reach", clientcaps.Current().RecipeReach) {
 		r.Reach = append(r.Reach, c.reach([]string{"reach", strconv.Itoa(i)}, t))
 	}
 	if t, ok := c.table(raw, "env"); ok {
 		c.unknown([]string{"env"}, t, envKeys)
-		env := &Env{Shell: true, Vaults: c.names(t, []string{"env"}, "vaults", MaxVaults, ValidName, "a vault name is lowercase letters, digits and -, like \"vaults\": [\"canary-env\"]")}
+		env := &Env{Shell: true, Vaults: c.names(t, []string{"env"}, "vaults", clientcaps.Current().RecipeVaults, ValidName, "a vault name is lowercase letters, digits and -, like \"vaults\": [\"canary-env\"]")}
 		if _, ok := t["vaults"]; !ok {
 			c.at([]string{"env"}, false, "\"env\" needs \"vaults\", like \"vaults\": [\"canary-env\"]")
 		}
@@ -94,10 +95,10 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 		}
 		r.Config = &Config{Repository: repo}
 	}
-	for i, t := range c.objects(raw, "preview", MaxPreviews) {
+	for i, t := range c.objects(raw, "preview", clientcaps.Current().RecipePreviews) {
 		r.Preview = append(r.Preview, c.preview([]string{"preview", strconv.Itoa(i)}, t))
 	}
-	for i, t := range c.objects(raw, "tunnel", MaxTunnels) {
+	for i, t := range c.objects(raw, "tunnel", clientcaps.Current().RecipeTunnels) {
 		r.Tunnel = append(r.Tunnel, c.tunnel([]string{"tunnel", strconv.Itoa(i)}, t))
 	}
 	if len(c.errs) > 0 {

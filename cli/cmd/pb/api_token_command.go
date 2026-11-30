@@ -204,7 +204,7 @@ A name shared by several members' tokens must be given as an id. Without
 			return err
 		}
 		// A name is looked up in every token, not only the first page.
-		tokens, _, err := readAPITokens(command.Context(), client, workspace, maxListAll)
+		tokens, _, err := readAPITokens(command.Context(), client, workspace, maxListAll())
 		if err != nil {
 			return err
 		}

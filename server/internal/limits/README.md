@@ -11,22 +11,28 @@ personal workspace omits them. A team workspace is always on the team plan.
 `config.PlanLimits` (machines, publications, browser terminals, viewers, public TCP, SDK, fair use)
 remains the self-hosted override layer; its defaults come from here.
 
-## Product limits still owned elsewhere (phase B)
+## Client-enforced caps (phase B, done)
+
+`Client()` holds the caps clients enforce locally and the server sends them at `GET /v1/client-caps`
+(`shared/clientcaps`): per-machine terminals / attachments / preview targets (256 / 128 / 20), recipe
+caps (32 tags, 64 reach, 16 vaults / previews / tunnels), tunnel route rules (8 header rules, 4
+redirects) and list paging (50 / 200 / 10000). The cli caches the answer for an hour and refreshes it in
+the background; `clientcaps.Merge` keeps the built-in value for any cap an older server leaves out or
+sends above it (a server can lower a cap, never raise it). Edge free-tier pacing is `EdgeIngress()`,
+sent to every edge in the heartbeat answer (config.EdgeIngressLimits overrides it when self-hosted).
+
+## Product limits still owned elsewhere
 
 These are product limits enforced on clients or kept in config; they move here or get delivered
 from the server in a follow-up:
 
 | limit | value | file |
 |---|---|---|
-| per-machine terminals / attachments / preview targets | 256 / 128 / 20 | cli/internal/hostruntime/config/config.go:47 |
 | ENV value size, managers, hosts | 32767 B / 32 / 512 | cli/internal/environmente2ee/types.go:20-24 |
-| recipe caps | 16 previews/tunnels/vaults, 32 tags, 64 reach | shared/recipe/recipe.go:22-36 |
-| tunnel route caps | see file | shared/tunnelrouterules/rules.go:30-36, cli/cmd/pb/tunnel_route.go:101-110 |
-| edge free-tier pacing | 10/50 req/s, 24/32 MiB/s | shared/edgelimits/edgelimits.go |
+| tunnel route byte/length bounds, flag ranges | see file | shared/tunnelrouterules/rules.go:30-36, cli/cmd/pb/tunnel_route.go:101-110 |
 | recordings retention / quota | 30 d / 2048 MiB | server/internal/config/recordings.go:22 |
 | session and retention windows | 30 d login, 12 h / 30 min resource | server/internal/config/browser_sessions.go:17, retention.go:83-86 |
 | user-facing rate limits | sign-in 30/min etc. | server/internal/config/config.go:669 |
-| list paging | 50 / 200 / 10000 | cli/cmd/pb/list_paging.go:16-21 |
 | name lengths, public TCP port range | 63 / 64; 10000-59999 | shared/machinename/machinename.go:15, shared/edgeports/ports.go:16 |
 | preview lease | 24 h | server/internal/previewv1/service.go:42 |
 | announcements | 20 shown, title 80 / body 280 | server/internal/announcements/user.go:13, announcements.go:40-41 |

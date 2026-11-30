@@ -409,6 +409,7 @@ recovery instructions before retrying an operation that may have created resourc
 			return err
 		}
 		showLocalUpdateNotice(command)
+		applyClientCaps(command)
 		return checkCLIUpdatePolicy(command)
 	}
 	addConnectFlags(root)

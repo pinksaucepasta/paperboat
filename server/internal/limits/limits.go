@@ -10,7 +10,12 @@
 // than define a plan) are not product limits and stay at their sites; README.md lists each one.
 package limits
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
+	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
+)
 
 // TB is the part of testing.TB SetForTest needs (no testing import in production code).
 type TB interface {
@@ -139,3 +144,35 @@ func SetAllForTest(t TB, change func(*Limits)) {
 		SetForTest(t, p, change)
 	}
 }
+
+// Client-enforced caps (phase B): the server owns them here and sends them to clients at
+// clientcaps.Path; edge pacing goes to every edge in the heartbeat answer (EdgeIngress).
+var (
+	clientMu sync.RWMutex
+	client   = clientcaps.Default()
+)
+
+// Client returns the caps clients enforce locally (host runtime, recipe, tunnel route, list paging).
+func Client() clientcaps.Caps {
+	clientMu.RLock()
+	defer clientMu.RUnlock()
+	return client
+}
+
+// SetClientForTest changes the client caps for the rest of t.
+func SetClientForTest(t TB, change func(*clientcaps.Caps)) {
+	t.Helper()
+	clientMu.Lock()
+	before := client
+	change(&client)
+	clientMu.Unlock()
+	t.Cleanup(func() {
+		clientMu.Lock()
+		client = before
+		clientMu.Unlock()
+	})
+}
+
+// EdgeIngress is the free-tier edge pacing (request and byte rates) every Paperboat edge is sent;
+// config.EdgeIngressLimits remains the self-hosted override layer.
+func EdgeIngress() edgelimits.IngressLimits { return edgelimits.Default() }
