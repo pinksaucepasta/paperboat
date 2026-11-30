@@ -8,7 +8,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"strings"

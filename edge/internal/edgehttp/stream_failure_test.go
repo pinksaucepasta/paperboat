@@ -21,12 +21,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-type lockedBuffer struct {
+type failureLineBuffer struct {
 	mu     sync.Mutex
 	buffer bytes.Buffer
 }
 
-func (b *lockedBuffer) Write(p []byte) (int, error) {
+func (b *failureLineBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buffer.Write(p)
@@ -37,7 +37,7 @@ func captureStreamFailureLines(t *testing.T) func() []map[string]any {
 	t.Helper()
 	previous := streamFailures
 	streamFailures = reporting.NewStreamFailureLog()
-	output := &lockedBuffer{}
+	output := &failureLineBuffer{}
 	restore := edgetelemetry.CaptureLog(output)
 	t.Cleanup(func() { restore(); streamFailures = previous })
 	return func() []map[string]any {
