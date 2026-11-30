@@ -131,16 +131,7 @@ func TestLocalPeerNativeTransportRecoveryPreservesRetryabilityWithoutInputReplay
 					t.Error(e)
 				}
 			}()
-			for {
-				if _, e := os.Stat(socket); e == nil {
-					break
-				}
-				select {
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
-				case <-time.After(time.Millisecond):
-				}
-			}
+			waitLocalPeerSocket(t, socket)
 			client, err := localapi.NewClient(socket, time.Second)
 			if err != nil {
 				t.Fatal(err)

@@ -29,6 +29,22 @@ func (b localPeerTunnelBroker) OpenPeerStream(ctx context.Context, peer localapi
 	return b(ctx, peer, request)
 }
 
+// waitLocalPeerSocket waits until the local API accepts connections. The socket file appears at bind(), before
+// listen(), so a client that only saw the file can be refused ("local terminal transport unavailable").
+func waitLocalPeerSocket(t *testing.T, socket string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		connection, err := net.Dial("unix", socket)
+		if err == nil {
+			_ = connection.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("local API socket is not accepting connections: %v", err)
+		}
+	}
+}
+
 func TestLocalPeerTunnelTerminalPreservesFramingAndWaitLifecycle(t *testing.T) {
 	root, err := os.MkdirTemp("/tmp", "paperboat-peer-")
 	if err != nil {
@@ -74,16 +90,7 @@ func TestLocalPeerTunnelTerminalPreservesFramingAndWaitLifecycle(t *testing.T) {
 			t.Errorf("local API server error: %v", err)
 		}
 	})
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, err := os.Stat(socket); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("local API socket was not created")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitLocalPeerSocket(t, socket)
 	client, err := localapi.NewClient(socket, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -107,13 +114,20 @@ func TestLocalPeerTunnelTerminalPreservesFramingAndWaitLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
+	// The daemon records "upgraded" after it has flushed the response, so Dial can return first: wait for both steps.
 	var events, steps []diagnostics.Event
-	for _, event := range recorder.Recent() {
-		if event.Category == "peer_stream" {
-			steps = append(steps, event)
-			continue
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		events, steps = nil, nil
+		for _, event := range recorder.Recent() {
+			if event.Category == "peer_stream" {
+				steps = append(steps, event)
+				continue
+			}
+			events = append(events, event)
 		}
-		events = append(events, event)
+		if len(steps) >= 2 || time.Now().After(deadline) {
+			break
+		}
 	}
 	// The daemon records the request reaching it and its upgrade, so a stream that never opened is provable (G-13).
 	if len(steps) != 2 || steps[0].Code != "request_received" || steps[1].Code != "upgraded" || steps[1].Fields["component"] != "terminal" {
