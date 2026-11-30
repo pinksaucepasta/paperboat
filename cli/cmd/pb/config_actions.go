@@ -478,20 +478,67 @@ func configConflictShow(c *command.Context) error {
 	return nil
 }
 
+// conflictResolveAttempts bounds how many times a resolve re-reads status and retries after the server
+// reports the conflict revision stale. The file can change right after an edit (the daemon re-reports the
+// conflict with a new revision ~200 ms later), so one stale answer is normal.
+const conflictResolveAttempts = 3
+
+// configConflictClient is the part of the API client a conflict resolve uses; tests substitute a fake.
+type configConflictClient interface {
+	ConfigSyncStatus(ctx context.Context) (api.ConfigSyncStatus, error)
+	ResolveConfigConflict(ctx context.Context, machineID string, request api.ConfigConflictRequest) (api.ConfigOperation, error)
+}
+
+type conflictResolveResult struct {
+	operation       api.ConfigOperation
+	alias           string
+	alreadyResolved bool
+}
+
+// resolveConfigConflict requests the resolution. When the server answers conflict_resolution_stale it
+// re-reads status and retries with the fresh revision; a path that is no longer conflicted counts as
+// already resolved, and running out of attempts says to run the command again.
+func resolveConfigConflict(ctx context.Context, client configConflictClient, environment, path, action string) (conflictResolveResult, error) {
+	for attempt := 1; ; attempt++ {
+		status, err := client.ConfigSyncStatus(ctx)
+		if err != nil {
+			return conflictResolveResult{}, friendlyCommandError(err)
+		}
+		items, err := selectConfigEnvironments(status.Environments, environment)
+		if err != nil {
+			return conflictResolveResult{}, err
+		}
+		conflict, err := findConfigConflict(items[0], path)
+		if err != nil {
+			if attempt == 1 {
+				return conflictResolveResult{}, err
+			}
+			return conflictResolveResult{alias: items[0].Alias, alreadyResolved: true}, nil
+		}
+		operation, err := client.ResolveConfigConflict(ctx, items[0].EnvironmentID, api.ConfigConflictRequest{
+			Path: conflict.Path, ConflictRevision: conflict.Revision, ExpectedRemoteRevision: items[0].RemoteRevision,
+			ExpectedAssignmentVersion: items[0].AssignmentVersion, Action: action,
+		})
+		if err == nil {
+			return conflictResolveResult{operation: operation, alias: items[0].Alias}, nil
+		}
+		var apiErr *api.APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "conflict_resolution_stale" {
+			return conflictResolveResult{}, friendlyCommandError(err)
+		}
+		if attempt >= conflictResolveAttempts {
+			return conflictResolveResult{}, configSyncRefusal(fmt.Sprintf("%s: the file changed while resolving; run the command again.", path))
+		}
+		select {
+		case <-ctx.Done():
+			return conflictResolveResult{}, ctx.Err()
+		case <-time.After(time.Duration(attempt) * 300 * time.Millisecond):
+		}
+	}
+}
+
 func configConflictResolve(c *command.Context) error {
 	client, err := backendClient(c)
-	if err != nil {
-		return err
-	}
-	status, err := client.ConfigSyncStatus(c.Context)
-	if err != nil {
-		return friendlyCommandError(err)
-	}
-	items, err := selectConfigEnvironments(status.Environments, c.Args().First())
-	if err != nil {
-		return err
-	}
-	conflict, err := findConfigConflict(items[0], c.Args().Get(1))
 	if err != nil {
 		return err
 	}
@@ -504,17 +551,21 @@ func configConflictResolve(c *command.Context) error {
 	default:
 		return localArgumentError("config conflict resolve --keep must be machine or repository")
 	}
-	operation, err := client.ResolveConfigConflict(c.Context, items[0].EnvironmentID, api.ConfigConflictRequest{
-		Path: conflict.Path, ConflictRevision: conflict.Revision, ExpectedRemoteRevision: items[0].RemoteRevision,
-		ExpectedAssignmentVersion: items[0].AssignmentVersion, Action: action,
-	})
+	result, err := resolveConfigConflict(c.Context, client, c.Args().First(), c.Args().Get(1), action)
 	if err != nil {
-		return friendlyCommandError(err)
+		return err
+	}
+	if result.alreadyResolved {
+		if c.Bool("json") {
+			return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "path": c.Args().Get(1), "outcome": "already_resolved"})
+		}
+		fmt.Fprintf(c.Writer, "%s on %s is already resolved; nothing was queued.\n", c.Args().Get(1), result.alias)
+		return nil
 	}
 	if c.Bool("json") {
-		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "operation": operation, "outcome": "queued"})
+		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "operation": result.operation, "outcome": "queued"})
 	}
-	fmt.Fprintf(c.Writer, "Queued %s for %s on %s.\n", strings.ReplaceAll(action, "_", " "), conflict.Path, items[0].Alias)
+	fmt.Fprintf(c.Writer, "Queued %s for %s on %s.\n", strings.ReplaceAll(action, "_", " "), c.Args().Get(1), result.alias)
 	return nil
 }
 
