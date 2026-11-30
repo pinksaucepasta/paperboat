@@ -3,7 +3,7 @@
 
 Runs on build host, next to the production canary (tools/probe/canary.py, user unit paperboat-canary):
   0. refuses (exit 8) unless every --commit (the commits whose images the deploy ships) is on origin/main, fetched
-     now (when the fetch fails, the local origin/main with a loud warning). After the deploy command, every server, relay or edge image it switched to must carry one of them as its
+     now (a failed fetch refuses too). After the deploy command, every server, relay or edge image it switched to must carry one of them as its
      org.opencontainers.image.revision label; any other image is rolled back like a failed deploy (one whose label cannot be read after 3 tries holds
      the deploy instead: exit 9, no rollback);
      with --stage CMD: runs it first (deploy the candidate to staging and require a green staging canary,

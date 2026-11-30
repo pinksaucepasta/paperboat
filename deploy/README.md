@@ -299,8 +299,7 @@ rollback step failed; 0 kept). Previous images stay on the hosts; never prune th
 **Label checks and rollback.** Only a switched image whose revision label was read and is a 40-hex commit that is not a
 `--commit` is rolled back. An image or label that cannot be read after 3 tries holds the deploy (exit 9, alert, nothing
 rolled back): read the labels by hand (`docker image inspect <image> --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`)
-and decide. When `git fetch origin main` fails, `main_commit.py` checks against the clone's last fetched
-`refs/remotes/origin/main` with a loud warning instead of refusing.
+and decide. When `git fetch origin main` fails the gate refuses (exit 8): wait for GitHub, never deploy around it.
 
 **Emergency rollback (direct path, no main check).** The gate's own rollback and these commands never check a label:
 server `python3 /opt/paperboat/rollout-server.py --directory /opt/paperboat --rollback --image <previous image>`; edge

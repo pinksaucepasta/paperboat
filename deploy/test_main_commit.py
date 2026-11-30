@@ -8,7 +8,6 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location('main_commit', Path(__file__).with_name('main_commit.py'))
@@ -74,18 +73,9 @@ class RequireTest(unittest.TestCase):
         git(self.author, 'push', '-q', '-f', 'origin', self.first + ':main')
         self.refused(gone)
 
-    def test_an_unreachable_origin_falls_back_to_the_last_fetched_origin_main_loudly(self):
-        local = self.commit(self.clone, 'server/local.go')
+    def test_an_unreachable_origin_refuses_even_a_commit_of_the_stale_origin_main(self):
         shutil.rmtree(self.origin)
-        with mock.patch.object(main_commit, 'warn') as warn:
-            self.assertEqual(main_commit.require(self.first, self.clone), self.first)
-            self.refused(local, 'as last fetched: the fetch failed')
-        self.assertIn('git fetch origin main failed', warn.call_args_list[0].args[0])
-
-    def test_an_unreachable_origin_without_a_fetched_origin_main_refuses(self):
-        git(self.clone, 'update-ref', '-d', 'refs/remotes/origin/main')
-        shutil.rmtree(self.origin)
-        self.refused(self.first, 'has no refs/remotes/origin/main')
+        self.refused(self.first, 'git fetch origin main failed')
 
     def test_names_short_shas_and_unknown_are_refused(self):
         for value in ('', None, 'main', 'HEAD', self.first[:12], 'unknown', '0' * 40, '-' + 'a' * 39):
