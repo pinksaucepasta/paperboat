@@ -14,6 +14,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"log/slog"
 	"net"
 	"net/http"
@@ -922,6 +923,7 @@ func (s *jwksRefreshService) Start(context.Context) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(s.done)
 		timer := time.NewTimer(0)
 		defer timer.Stop()

@@ -14,6 +14,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 )
@@ -102,6 +103,7 @@ func (s *systemServiceEntry) Execute(_ []string, requests <-chan svc.ChangeReque
 	}
 	done := make(chan error, 1)
 	go func() {
+		defer safego.Report()
 		if s.waitReady {
 			done <- s.run(ctx, ready)
 			return

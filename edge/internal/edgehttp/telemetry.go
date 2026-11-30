@@ -145,7 +145,10 @@ func (p *RequestTelemetry) Handler(next http.Handler) http.Handler {
 			return
 		}
 		info := p.infoFor(request.Context())
+		ctx, visit := withVisitorStream(request.Context())
+		request = request.WithContext(ctx)
 		lifecycle := p.startRequest(request.Context(), info, requestProtocol(request), isWebSocketUpgrade(request.Header))
+		lifecycle.visit = visit
 		requestContext, supportReference := withRequestSupportReference(request.Context())
 		wrappedWriter := &requestResponseWriter{ResponseWriter: writer, lifecycle: lifecycle, supportReference: supportReference}
 		wrappedRequest := request.Clone(WithRequestTelemetryInfo(requestContext, lifecycle.info))
@@ -157,6 +160,10 @@ func (p *RequestTelemetry) Handler(next http.Handler) http.Handler {
 			if value := recover(); value != nil {
 				if value != http.ErrAbortHandler {
 					lifecycle.finishWith(errRequestHandlerPanic)
+				} else if ctxErr(lifecycle.ctx) != context.Canceled {
+					// The proxy cut a response it had started and the visitor is still there. The lifecycle's own
+					// accounting is unchanged; only the line is written, unless the carrier side already did.
+					lifecycle.logFailure(errResponseAborted)
 				}
 				panic(value)
 			}
@@ -210,7 +217,10 @@ func (t requestRoundTripper) RoundTrip(request *http.Request) (*http.Response, e
 	}
 	info := t.producer.infoFor(request.Context())
 	protocol := requestProtocol(request)
+	ctx, visit := withVisitorStream(request.Context())
+	request = request.WithContext(ctx)
 	lifecycle := t.producer.startRequest(request.Context(), info, protocol, isWebSocketUpgrade(request.Header))
+	lifecycle.visit = visit
 	info = lifecycle.info
 	request = request.WithContext(WithRequestTelemetryInfo(request.Context(), info))
 	lifecycle.route = info.RouteKind
@@ -441,16 +451,23 @@ type requestLifecycle struct {
 	upgraded bool
 	status   atomic.Int32
 	once     sync.Once
+
+	// For the failure line only: see logFailure.
+	visit             *visitorStream
+	bytesIn, bytesOut atomic.Uint64
+	edgeError         atomic.Pointer[string]
 }
 
 func (l *requestLifecycle) addIngress(count int) {
 	if count > 0 && l != nil && l.producer != nil {
+		l.bytesIn.Add(uint64(count))
 		l.producer.incrementBytes("ingress", uint64(count))
 	}
 }
 
 func (l *requestLifecycle) addEgress(count int) {
 	if count > 0 && l != nil && l.producer != nil {
+		l.bytesOut.Add(uint64(count))
 		l.producer.incrementBytes("egress", uint64(count))
 	}
 }
@@ -520,6 +537,9 @@ func (l *requestLifecycle) finishWith(cause error) {
 				}
 			}
 			l.producer.emit(l.producer.now(), name, severity, outcome, message, l.info)
+		}
+		if outcome == sharedtelemetry.OutcomeFailed {
+			l.logFailure(cause)
 		}
 	})
 }
@@ -686,6 +706,10 @@ func (w *requestResponseWriter) WriteHeader(status int) {
 		if w.lifecycle != nil {
 			w.lifecycle.setStatus(status)
 			w.lifecycle.noteVisitorError(status, w.ResponseWriter.Header().Get("X-Paperboat-Error"))
+			// The edge names why it answered with its own error page; keep that code for the failure line.
+			if code := w.ResponseWriter.Header().Get("X-Paperboat-Error"); status >= http.StatusInternalServerError && edgeErrorCode(code) {
+				w.lifecycle.edgeError.Store(&code)
+			}
 		}
 		w.ResponseWriter.WriteHeader(status)
 	}

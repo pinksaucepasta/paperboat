@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/unix"
 )
 
@@ -49,6 +50,7 @@ func startParentWatch(ctx context.Context, queue, parent int) {
 }
 
 func watchParentExit(ctx context.Context, queue, parent int) {
+	defer safego.Report()
 	events := make([]unix.Kevent_t, 1)
 	var failure error
 	for {

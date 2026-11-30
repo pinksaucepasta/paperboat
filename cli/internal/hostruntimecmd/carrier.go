@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 func runCarrier(ctx context.Context, args []string, _ io.Writer, stderr io.Writer) error {
@@ -122,7 +123,7 @@ func runCarrierProcess(ctx context.Context, config hostinstall.CarrierConfig, re
 	}
 	done := make(chan error, 1)
 	finished := false
-	go func() { done <- privateControl.Run(runCtx) }()
+	go func() { defer safego.Report(); done <- privateControl.Run(runCtx) }()
 	defer func() {
 		cancel()
 		if !finished {

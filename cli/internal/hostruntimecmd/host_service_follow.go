@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // hostServiceFollowInterval is how often a Windows hostd generation's service parent checks whether the installed
@@ -38,7 +40,7 @@ func followInstalledGeneration(ctx context.Context, socket string, installed fun
 				runCtx, cancel := context.WithCancel(ctx)
 				stop = cancel
 				served = make(chan error, 1)
-				go func() { served <- serve(runCtx) }()
+				go func() { defer safego.Report(); served <- serve(runCtx) }()
 			case current != socket && served != nil:
 				if err := halt(); err != nil {
 					return err

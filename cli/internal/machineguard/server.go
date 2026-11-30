@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"maps"
 	"net"
 	"net/netip"
@@ -160,6 +161,7 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	}
 	acceptErrors := make(chan error, 1)
 	go func() {
+		defer safego.Report()
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
@@ -260,6 +262,7 @@ func (g *guardServer) closeOwned() error {
 	return closeErr
 }
 func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
+	defer safego.Report()
 	defer g.wg.Done()
 	defer conn.Close()
 	uid, err := conn.Identity()

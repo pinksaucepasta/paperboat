@@ -10,6 +10,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	jitterrand "math/rand/v2"
 	"net"
@@ -277,7 +278,7 @@ func (s *Service) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 	s.done = make(chan struct{})
-	go func() { defer close(s.done); s.run(runCtx) }()
+	go func() { defer safego.Report(); defer close(s.done); s.run(runCtx) }()
 	return nil
 }
 

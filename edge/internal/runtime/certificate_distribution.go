@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var (
@@ -69,6 +70,7 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 	done := w.done
 	w.mu.Unlock()
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		ticker := time.NewTicker(w.interval)
 		defer ticker.Stop()

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const DefaultDrainTimeout = 10 * time.Second
@@ -46,6 +47,7 @@ func StartLoopback(handler http.Handler, port uint16) (*Server, error) {
 	server := &Server{listener: listener, http: &http.Server{Handler: served, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}, done: make(chan error, 1)}
 	server.closer, _ = handler.(io.Closer)
 	go func() {
+		defer safego.Report()
 		err := server.http.Serve(listener)
 		if errors.Is(err, http.ErrServerClosed) {
 			err = nil

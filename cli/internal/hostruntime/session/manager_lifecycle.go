@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	xterm "github.com/gitpod-io/xterm-go"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -110,6 +111,7 @@ func (m *Manager) closeAtGeneration(ctx context.Context, sessionID string, expec
 }
 
 func (m *Manager) finishClosing(session *managedSession, process PTYProcess) {
+	defer safego.Report()
 	session.operationMu.Lock()
 	defer session.operationMu.Unlock()
 	session.opMu.Lock()

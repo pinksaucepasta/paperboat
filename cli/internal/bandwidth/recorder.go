@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -112,6 +113,7 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	go func() {
+		defer safego.Report()
 		defer close(r.done)
 		ticker := time.NewTicker(flushInterval)
 		defer ticker.Stop()

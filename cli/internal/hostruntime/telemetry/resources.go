@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var ErrInvalidResourceSampler = errors.New("invalid resource sampler")
@@ -94,6 +96,7 @@ func (s *ResourceSampler) Shutdown(ctx context.Context) error {
 }
 
 func (s *ResourceSampler) run(ctx context.Context, done chan<- struct{}) {
+	defer safego.Report()
 	defer close(done)
 	s.sample()
 	ticker := time.NewTicker(s.config.Interval)

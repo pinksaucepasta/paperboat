@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=regional-recovery
 	"tailscale.com/tailcfg"
@@ -212,12 +213,12 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 		lifetime, cancel := context.WithCancel(context.Background())
 		r.cancel = cancel
 		a.recoveryWorkers.Add(1)
-		go func() { defer a.recoveryWorkers.Done(); r.run(lifetime) }()
+		go func() { defer safego.Report(); defer a.recoveryWorkers.Done(); r.run(lifetime) }()
 		if peerID == "" {
 			// Establish listening reachability once, concurrently with receive.
 			// Magicsock owns reconnects afterwards; this is not an idle probe loop.
 			a.recoveryWorkers.Add(1)
-			go func() { defer a.recoveryWorkers.Done(); r.prepareListener(lifetime) }()
+			go func() { defer safego.Report(); defer a.recoveryWorkers.Done(); r.prepareListener(lifetime) }()
 		}
 	}
 	if peerID != "" {
@@ -686,7 +687,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 	defer close(r.done)
 	receiveCtx, cancel := context.WithCancel(ctx)
 	receiveDone := make(chan struct{})
-	go func() { defer close(receiveDone); r.receive(receiveCtx) }()
+	go func() { defer safego.Report(); defer close(receiveDone); r.receive(receiveCtx) }()
 	defer func() { cancel(); <-receiveDone }()
 	defer r.engine.OnNetworkChange(func() {
 		select {

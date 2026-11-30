@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // StartTerminalRuntimeCapture samples pause deltas only on explicitly instrumented processes.
@@ -19,6 +20,7 @@ func StartTerminalRuntimeCapture(role string) func() {
 	}
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		samples := []metrics.Sample{{Name: "/sched/pauses/total/gc:seconds"}, {Name: "/sched/latencies:seconds"}, {Name: "/gc/cycles/total:gc-cycles"}}
 		prior := make([][]uint64, 2)

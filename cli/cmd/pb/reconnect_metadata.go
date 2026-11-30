@@ -25,6 +25,7 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"windows install phase":   "/internal/hostruntime/hostinstall.",
 		"peer QUIC wire":          "/internal/peertransport/peerquic.",
 		"peer QUIC close":         "/internal/peertransport/peerquic.",
+		"peer QUIC router failed": "/internal/peertransport/peerquic.",
 		"native owner close":      "/internal/peertransport/native.",
 		"native handshake path":   "/internal/peertransport/native.",
 		"native cache admission":  "/internal/tunnel.",

@@ -6,6 +6,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // ServiceConfig describes the edge listener set for connector-v1 carriers.
@@ -95,6 +97,7 @@ func NewService(ctx context.Context, config ServiceConfig) (*Service, error) {
 }
 
 func (s *Service) acceptTCP() {
+	defer safego.Report()
 	for {
 		server, err := s.tcp.Accept(s.ctx)
 		if err != nil {
@@ -108,6 +111,7 @@ func (s *Service) acceptTCP() {
 }
 
 func (s *Service) acceptQUIC() {
+	defer safego.Report()
 	for {
 		server, err := s.quic.Accept(s.ctx)
 		if err != nil {

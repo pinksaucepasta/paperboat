@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/quicend"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	quic "github.com/quic-go/quic-go"
 )
 
@@ -165,6 +166,7 @@ func ListenTCPMux(ctx context.Context, endpoint EndpointConfig, config Config) (
 }
 
 func (l *TCPMuxListener) watch() {
+	defer safego.Report()
 	select {
 	case <-l.ctx.Done():
 		_ = l.Close()
@@ -173,6 +175,7 @@ func (l *TCPMuxListener) watch() {
 }
 
 func (l *TCPMuxListener) serve() {
+	defer safego.Report()
 	for {
 		select {
 		case l.workers <- struct{}{}:
@@ -196,6 +199,7 @@ func (l *TCPMuxListener) serve() {
 }
 
 func (l *TCPMuxListener) handshake(connection net.Conn) {
+	defer safego.Report()
 	defer func() { <-l.workers }()
 	tlsConnection := tls.Server(connection, l.tls)
 	handshakeContext, cancel := context.WithTimeout(l.ctx, l.config.ConnectionWriteLimit)
@@ -338,6 +342,7 @@ func ListenQUIC(ctx context.Context, endpoint EndpointConfig, config Config) (*Q
 }
 
 func (l *QUICListener) watch() {
+	defer safego.Report()
 	select {
 	case <-l.ctx.Done():
 		_ = l.Close()

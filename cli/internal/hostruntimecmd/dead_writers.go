@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // deadWriterPoll is how often a running updater looks for state a dead writer left. Each look is a few stats
@@ -25,6 +27,7 @@ func superviseDeadWriters(ctx context.Context, poll, maxWait time.Duration, chec
 	defer cancel()
 	stopped := make(chan struct{}, 1)
 	go func() {
+		defer safego.Report()
 		wait := poll
 		for {
 			select {

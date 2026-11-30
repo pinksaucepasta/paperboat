@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"log/slog"
 	"net"
 	"net/http"
@@ -80,6 +81,7 @@ func (s *HTTP3Server) Start(ctx context.Context) error {
 	s.packet, s.transport, s.done = packet, transport, make(chan error, 1)
 	stopped := s.stopped
 	go func() {
+		defer safego.Report()
 		// An inheriting process reads UDP only after the process it replaces has exited.
 		select {
 		case <-handover.UDPReady():

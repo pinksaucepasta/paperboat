@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // The announced-service list is fetched when the server's machine_services topic says a snapshot
@@ -47,6 +48,7 @@ func machineServicesFetcher(serverURL string, auth *sessionauth.Source, transpor
 // refreshMachineServices reports into steps: a failing fetch or apply is the machine_services step, retried
 // with doubling jittered waits (backoff.Retry) and shown by pb doctor until it succeeds.
 func refreshMachineServices(ctx context.Context, steps *health.Registry, coordinator serviceApplier, fetch machineServicesFetch, changed, nudge <-chan struct{}) {
+	defer safego.Report()
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	failures := 0

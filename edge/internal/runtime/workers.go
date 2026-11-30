@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"log/slog"
 	"net"
@@ -64,6 +65,7 @@ func (w *UsageWorker) Start(ctx context.Context) error {
 }
 
 func (w *UsageWorker) run(ctx context.Context) {
+	defer safego.Report()
 	defer close(w.done)
 	if w.Pulse != nil {
 		for {
@@ -231,6 +233,7 @@ func (w *NodeWorker) Start(ctx context.Context) error {
 }
 
 func (w *NodeWorker) run(ctx context.Context) {
+	defer safego.Report()
 	defer close(w.done)
 	defer w.drains.Wait() // a drain ends with ctx
 	tick := w.Pulse
@@ -515,6 +518,7 @@ func (w *RouteWorker) Start(ctx context.Context) error {
 const routeWakeGap = 250 * time.Millisecond
 
 func (w *RouteWorker) run(ctx context.Context) {
+	defer safego.Report()
 	defer close(w.done)
 	tick := w.Pulse
 	if tick == nil {

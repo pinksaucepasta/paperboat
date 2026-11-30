@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -94,6 +95,7 @@ func (c *Client) Watch(ctx context.Context, after uint64) (<-chan Snapshot, <-ch
 	updates := make(chan Snapshot, 1)
 	errorsOut := make(chan error, 1)
 	go func() {
+		defer safego.Report()
 		defer close(updates)
 		defer close(errorsOut)
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://paperboat.local/v1/watch?after="+strconv.FormatUint(after, 10), nil)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/quic-go/quic-go"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=keyed-peer-connection-registry
 	"tailscale.com/types/key"
@@ -219,7 +220,7 @@ func (m *Mesh) reconcileLocked(set nodemesh.PeerSet) {
 			ctx, cancel := context.WithCancel(m.ctx)
 			m.dialers[p.NodeID] = &meshDialer{peer: p, cancel: cancel}
 			m.wg.Add(1)
-			go func() { defer m.wg.Done(); m.dialLoop(ctx, p) }()
+			go func() { defer safego.Report(); defer m.wg.Done(); m.dialLoop(ctx, p) }()
 		}
 	}
 }
@@ -377,9 +378,9 @@ func (m *Mesh) run(l *meshLink) {
 	}
 	var wg sync.WaitGroup
 	wg.Add(3)
-	go func() { defer wg.Done(); l.writeControl() }()
-	go func() { defer wg.Done(); l.writeData() }()
-	go func() { defer wg.Done(); l.readData() }()
+	go func() { defer safego.Report(); defer wg.Done(); l.writeControl() }()
+	go func() { defer safego.Report(); defer wg.Done(); l.writeData() }()
+	go func() { defer safego.Report(); defer wg.Done(); l.readData() }()
 	l.readControl()
 	l.close()
 	wg.Wait()

@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net/http"
 	"net/url"
@@ -202,7 +203,7 @@ func (h *Hub) Start(ctx context.Context) error {
 	done := make(chan struct{})
 	h.cancel, h.done = cancel, done
 	// The loop closes its own channel: Shutdown clears h.done, possibly before this goroutine runs.
-	go func() { defer close(done); h.run(runCtx) }()
+	go func() { defer safego.Report(); defer close(done); h.run(runCtx) }()
 	return nil
 }
 

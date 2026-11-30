@@ -177,7 +177,9 @@ func TestPublicTCPAdmittedStreamOutlivesTTLAndIsCutByRevocation(t *testing.T) {
 		return fresh, nil
 	}
 	done := make(chan error, 1)
-	go func() { done <- bridgePublicTCP(t.Context(), accepted, stream, decision, open, current, 0) }()
+	go func() {
+		done <- bridgePublicTCP(t.Context(), accepted, stream, decision, open, current, 0, &publicTCPVolume{})
+	}()
 	select {
 	case <-done:
 		t.Fatal("admitted TCP expired")
@@ -236,7 +238,9 @@ func TestPublicTCPIdleTimeoutClosesQuietStreamsCleanly(t *testing.T) {
 	}
 	const idle = 300 * time.Millisecond
 	done := make(chan error, 1)
-	go func() { done <- bridgePublicTCP(t.Context(), accepted, stream, decision, open, current, idle) }()
+	go func() {
+		done <- bridgePublicTCP(t.Context(), accepted, stream, decision, open, current, idle, &publicTCPVolume{})
+	}()
 
 	// Traffic alternating direction every 150 ms keeps it open well past the idle timeout.
 	var b [1]byte

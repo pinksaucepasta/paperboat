@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // CleanupExpired removes transfer records and content after their independent retention deadline.
@@ -113,6 +114,7 @@ func (w *CleanupWorker) Start(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	w.cancel, w.done = cancel, make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(w.done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
 	"net/http"
 	"net/url"
@@ -100,6 +101,7 @@ func (c *BrowserTerminalClient) admit(ctx context.Context, ticket, origin, host 
 		return closed
 	}
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		defer closeConnection()
 		var resumedAt time.Time

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net/http"
 	"reflect"
@@ -192,7 +193,7 @@ func (e *EngineTunnels) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	e.Forwarder.Transport.Observe = func(observation tunnelmanager.OriginProbeObservation) { e.observeOrigin(runCtx, observation) }
 	e.cancel, e.done = cancel, make(chan struct{})
-	go func() { defer close(e.done); e.run(runCtx) }()
+	go func() { defer safego.Report(); defer close(e.done); e.run(runCtx) }()
 	return nil
 }
 

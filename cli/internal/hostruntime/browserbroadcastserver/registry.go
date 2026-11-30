@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -316,6 +317,7 @@ func (r *Registry) stop(p *publication) {
 }
 
 func (r *Registry) publish(ctx context.Context, p *publication, key ed25519.PrivateKey) {
+	defer safego.Report()
 	defer func() {
 		clearPrivateKey(key)
 		r.mu.Lock()

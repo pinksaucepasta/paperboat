@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
@@ -76,6 +77,7 @@ func bridgeNativePrivateTCP(left, right net.Conn) error {
 	var once sync.Once
 	closeBoth := func() { once.Do(func() { _ = left.Close(); _ = right.Close() }) }
 	copyOne := func(destination, source net.Conn) {
+		defer safego.Report()
 		_, err := io.Copy(destination, source)
 		if err == nil {
 			if closer, ok := destination.(interface{ CloseWrite() error }); ok {

@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/spf13/cobra"
 )
 
@@ -420,9 +421,13 @@ func localDaemonCommand() *cobra.Command {
 				return err
 			}
 			return runWithCoordinatorFailure(command.Context(), coordinator.Errors(), func(ctx context.Context) error {
-				go newRelayLatencyReporter(cfg.ServerURL, source.SourceMachineID, controlTransport, func(ctx context.Context) (config.Credential, error) {
+				latency := newRelayLatencyReporter(cfg.ServerURL, source.SourceMachineID, controlTransport, func(ctx context.Context) (config.Credential, error) {
 					return authSource.WithContext(ctx).Credential()
-				}, peerTunnel.NativeRelayCandidates).Run(ctx)
+				}, peerTunnel.NativeRelayCandidates)
+				go func() {
+					defer safego.Report()
+					latency.Run(ctx)
+				}()
 				// A paired worker forwards invalidations over the existing local socket.
 				// User-only installations retain the credential wait; no machine id polls.
 				events, eventsErr := newDaemonMachineEvents(source.SourceMachineID, daemonHasWorker(), machineevents.UserWaiter(func(waitCtx context.Context, known map[string]int64) (map[string]int64, error) {
@@ -441,6 +446,7 @@ func localDaemonCommand() *cobra.Command {
 				recipeEvents := events.hub.Subscribe(machineevents.TopicRecipe)
 				networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork) // mesh joins move it too (migration 373)
 				go func() {
+					defer safego.Report()
 					for {
 						select {
 						case <-ctx.Done():

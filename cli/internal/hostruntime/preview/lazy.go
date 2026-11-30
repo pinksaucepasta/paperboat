@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -102,6 +103,7 @@ func (l *LazyLifecycle) BeginStream(parent context.Context, authorizationDeadlin
 }
 
 func (l *LazyLifecycle) run(ctx context.Context) {
+	defer safego.Report()
 	timer := time.NewTimer(l.idle)
 	defer timer.Stop()
 	for {

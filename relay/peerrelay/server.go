@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=authorized-udp-relay-endpoints
 	"tailscale.com/disco"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=authorized-udp-relay-endpoints
@@ -220,6 +221,7 @@ func (s *Server) authorizePacket(a, b key.DiscoPublic) bool {
 	return true
 }
 func (s *Server) maintain() {
+	defer safego.Report()
 	defer close(s.done)
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()

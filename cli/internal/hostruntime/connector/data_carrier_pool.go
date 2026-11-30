@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"math/rand/v2"
@@ -293,6 +294,7 @@ func (p *DataCarrierPool) dialSlot(ctx context.Context, slot int) (DataCarrierDi
 }
 
 func (p *DataCarrierPool) acceptCarrier(carrier *DataCarrier, target DataCarrierTarget) {
+	defer safego.Report()
 	defer p.workers.Done()
 	for {
 		stream, open, err := carrier.AcceptStream(p.ctx)
@@ -377,6 +379,7 @@ func (p *DataCarrierPool) EdgeDraining() bool {
 // HTTP carriers use yamux Ping request/ack frames over their authenticated
 // connection. Each probe is below 1 KiB and never reaches an application origin.
 func (p *DataCarrierPool) monitorCarrier(carrier *DataCarrier, interval, timeout time.Duration) {
+	defer safego.Report()
 	defer p.workers.Done()
 	clock := p.healthClock
 	if clock == nil {

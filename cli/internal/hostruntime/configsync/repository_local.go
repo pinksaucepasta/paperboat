@@ -13,6 +13,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -195,6 +196,7 @@ func keepLockFresh(path string, interval time.Duration) (stop func()) {
 	done := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(finished)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()

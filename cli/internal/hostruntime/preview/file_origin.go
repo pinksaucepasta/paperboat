@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // ErrSharedFileUnavailable means a file preview's Inbox file is gone or the Inbox cannot be read.
@@ -48,6 +49,7 @@ func dialFileOrigin(inboxPath func() (string, error), id string) (net.Conn, erro
 	client, server := net.Pipe()
 	listener := &pipeListener{conn: &closeNotifyConn{Conn: server, closed: make(chan struct{})}}
 	go func() {
+		defer safego.Report()
 		_ = (&http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "shared_file", FailuresOnly: true}, sharedFileHandler(root, id)), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second}).Serve(listener)
 	}()
 	return client, nil

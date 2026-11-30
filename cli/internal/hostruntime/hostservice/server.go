@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -157,6 +158,7 @@ func (s *Server) serveListener(ctx context.Context, listener *net.UnixListener) 
 	controlErr := make(chan error, 1)
 	controlDone := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(controlDone)
 		for {
 			select {

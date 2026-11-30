@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/dnscap"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=regional-recovery
 	"tailscale.com/net/stun"
 )
@@ -42,6 +43,7 @@ func (a *Authority) awaitRelayAnswer(ctx context.Context) bool {
 	defer socket.Close()
 	answered := make(chan struct{}, 1)
 	go func() {
+		defer safego.Report()
 		buffer := make([]byte, 1500)
 		for {
 			n, _, err := socket.ReadFromUDP(buffer)

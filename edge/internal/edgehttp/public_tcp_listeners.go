@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
 )
@@ -199,6 +200,7 @@ func (p *PublicTCPListeners) Start(ctx context.Context) error {
 }
 
 func (p *PublicTCPListeners) run(done chan struct{}) {
+	defer safego.Report()
 	defer close(done)
 	ticker := time.NewTicker(p.cfg.Interval)
 	defer ticker.Stop()
@@ -371,6 +373,7 @@ func (p *PublicTCPListeners) bindForwardPorts(wanted []uint16) error {
 }
 
 func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener) {
+	defer safego.Report()
 	defer p.streams.Done()
 	defer close(live.done)
 	for {
@@ -405,6 +408,7 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 		}
 		p.streams.Add(1)
 		go func() {
+			defer safego.Report()
 			defer p.streams.Done()
 			defer releaseSource()
 			if forwardPort != 0 {

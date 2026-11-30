@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var ErrInvalid = errors.New("invalid private preview proxy configuration")
@@ -116,6 +117,7 @@ func (p *Proxy) Close() error {
 }
 
 func (p *Proxy) run(ctx context.Context) {
+	defer safego.Report()
 	var workers sync.WaitGroup
 	var result error
 	defer func() {
@@ -159,6 +161,7 @@ func (p *Proxy) run(ctx context.Context) {
 		p.track(remote, true)
 		workers.Add(1)
 		go func() {
+			defer safego.Report()
 			defer workers.Done()
 			defer func() { <-p.permits }()
 			if err := copyBoth(local, remote); err != nil && ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
@@ -191,6 +194,7 @@ func (p *Proxy) track(connection io.Closer, add bool) {
 func copyBoth(local net.Conn, remote io.ReadWriteCloser) error {
 	results := make(chan error, 2)
 	go func() {
+		defer safego.Report()
 		_, err := io.Copy(remote, local)
 		if closer, ok := remote.(interface{ CloseWrite() error }); ok {
 			err = errors.Join(err, closer.CloseWrite())
@@ -200,6 +204,7 @@ func copyBoth(local net.Conn, remote io.ReadWriteCloser) error {
 		results <- err
 	}()
 	go func() {
+		defer safego.Report()
 		_, err := io.Copy(local, remote)
 		if closer, ok := local.(interface{ CloseWrite() error }); ok {
 			err = errors.Join(err, closer.CloseWrite())

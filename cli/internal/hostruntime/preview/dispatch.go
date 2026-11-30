@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
@@ -395,6 +396,7 @@ func dispatchOutcome(request DispatchRequest, operation dispatchOperation) Dispa
 }
 
 func (m *DispatchManager) observeSession(operationID, hash string, session *Session, releaseOwner bool) {
+	defer safego.Report()
 	<-session.done
 	session.mu.RLock()
 	ready := session.readySet

@@ -33,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows"
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -243,6 +244,7 @@ func runWindowsHostdService(install hostinstall.WindowsRuntimeConfig, instance w
 			}
 			done := make(chan error, 1)
 			go func() {
+				defer safego.Report()
 				done <- followInstalledGeneration(sidecarCtx, install.HostdSocket, installedSocket, func(ctx context.Context) error {
 					// Built per run: it reads the policy the other generation may have saved since.
 					server, err := newHostService()
@@ -387,7 +389,7 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 	serverCtx, serverCancel := context.WithCancel(ctx)
 	stopServer = serverCancel
 	serverDone = make(chan error, 1)
-	go func() { defer close(serverDone); serverDone <- server.Run(serverCtx) }()
+	go func() { defer safego.Report(); defer close(serverDone); serverDone <- server.Run(serverCtx) }()
 	if err := waitForWindowsHostdPipe(ctx, socket, install.OwnerSID, token, serverDone); err != nil {
 		stopServer()
 		return err
@@ -440,6 +442,7 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 	}
 	handedOver := make(chan error, 1)
 	go func() {
+		defer safego.Report()
 		handedOver <- hostdproto.ServeHandover(serverCtx, hostdproto.HandoverConfig{Token: token, Listener: func() net.Listener { return handoverListener }, StopAccepting: owned.stopAccepting, Resume: owned.resumeAccepting})
 	}()
 	livenessTicker := time.NewTicker(workerLivenessInterval)
@@ -601,7 +604,7 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 	var control chan error
 	if *waitActivation {
 		control = make(chan error, 1)
-		go func() { control <- serveWorkerControl(ctx, input, output, feature) }()
+		go func() { defer safego.Report(); control <- serveWorkerControl(ctx, input, output, feature) }()
 	}
 	ticker := time.NewTicker(*heartbeat)
 	defer ticker.Stop()

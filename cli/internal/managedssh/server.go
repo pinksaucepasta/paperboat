@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/crypto/ssh/agent"
 )
 
@@ -30,6 +31,7 @@ func (s Server) Serve(ctx context.Context, listener net.Listener) error {
 	var group sync.WaitGroup
 	closed := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		select {
 		case <-ctx.Done():
 			_ = listener.Close()
@@ -54,6 +56,7 @@ func (s Server) Serve(ctx context.Context, listener net.Listener) error {
 		case connections <- struct{}{}:
 			group.Add(1)
 			go func() {
+				defer safego.Report()
 				defer group.Done()
 				defer func() { <-connections }()
 				defer connection.Close()

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
@@ -174,6 +175,7 @@ func (b *FileTransferBroker) openEligibleStream(ctx context.Context, lease daemo
 	}
 	guarded := &pathGuardedConn{Conn: stream, stop: stopWatch}
 	go func() {
+		defer safego.Report()
 		for {
 			select {
 			case <-watch.Done():

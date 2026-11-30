@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 func NewDataCarrierClient(ctx context.Context, link io.ReadWriteCloser, config DataCarrierConfig, identity ...DataCarrierIdentity) (*DataCarrier, error) {
@@ -111,6 +112,7 @@ func newDataCarrierWithSession(ctx context.Context, session DataCarrierSession, 
 }
 
 func (c *DataCarrier) watch(ctx context.Context) {
+	defer safego.Report()
 	select {
 	case <-ctx.Done():
 		c.shutdownFor(CloseContextDone, ctx.Err())
@@ -120,6 +122,7 @@ func (c *DataCarrier) watch(ctx context.Context) {
 }
 
 func (c *DataCarrier) acceptLoop() {
+	defer safego.Report()
 	defer close(c.accepted)
 	for {
 		raw, err := c.session.AcceptStream(c.ctx)

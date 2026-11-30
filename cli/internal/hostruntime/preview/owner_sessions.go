@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"strings"
 	"sync"
 )
@@ -87,6 +88,7 @@ func NewRuntimeOwnerSessionRegistry(config RuntimeOwnerSessionRegistryConfig) (*
 }
 
 func (r *RuntimeOwnerSessionRegistry) watchRuntime() {
+	defer safego.Report()
 	<-r.runtimeDone
 	_ = r.Close()
 }

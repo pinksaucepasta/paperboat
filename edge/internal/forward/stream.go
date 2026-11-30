@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/libp2p/go-yamux/v5"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // Stream kinds: the first byte of every stream a link carries.
@@ -71,6 +72,7 @@ func pipe(ctx context.Context, a, b net.Conn, aToB, bToA *atomic.Uint64) {
 	var grace *time.Timer
 	var wg sync.WaitGroup
 	cp := func(dst, src net.Conn, count *atomic.Uint64) {
+		defer safego.Report()
 		defer wg.Done()
 		n, err := io.Copy(dst, src)
 		count.Add(uint64(n))

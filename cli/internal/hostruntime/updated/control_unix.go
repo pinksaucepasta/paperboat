@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ospeer"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var ErrRecoveryState = errors.New("update recovery state cannot be read; update completion is unknown; retry status after recovery")
@@ -74,6 +75,7 @@ func (s *controlServer) listen() (*net.UnixListener, error) {
 // serve deliberately treats malformed or unauthorized requests as local
 // caller failures. They cannot take down the mandatory scheduler.
 func (s *controlServer) serve(ctx context.Context, listener *net.UnixListener) {
+	defer safego.Report()
 	go func() {
 		<-ctx.Done()
 		_ = listener.Close()
@@ -84,6 +86,7 @@ func (s *controlServer) serve(ctx context.Context, listener *net.UnixListener) {
 			return
 		}
 		go func(connection *net.UnixConn) {
+			defer safego.Report()
 			defer connection.Close()
 			_ = s.handle(connection)
 		}(connection)

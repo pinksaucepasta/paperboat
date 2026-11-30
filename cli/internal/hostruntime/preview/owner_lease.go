@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net/http"
@@ -162,6 +163,7 @@ func (m *OwnerSessionLeaseManager) sweepInterval() time.Duration {
 }
 
 func (m *OwnerSessionLeaseManager) watchContext() {
+	defer safego.Report()
 	ticker := time.NewTicker(m.sweepInterval())
 	defer ticker.Stop()
 	m.mu.Lock()

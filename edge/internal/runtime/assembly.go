@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net"
 	"net/http"
 	"sync"
@@ -127,6 +128,7 @@ func (a *Assembly) Start(ctx context.Context) error {
 }
 
 func (a *Assembly) watchHTTP3(server *HTTP3Server) {
+	defer safego.Report()
 	var err error
 	select {
 	case err = <-server.Done():
@@ -143,6 +145,7 @@ func (a *Assembly) watchHTTP3(server *HTTP3Server) {
 }
 
 func (a *Assembly) watchServer(name string, server *HTTPServer) {
+	defer safego.Report()
 	var err error
 	select {
 	case err = <-server.Done():
@@ -196,6 +199,7 @@ func (a *Assembly) Shutdown(ctx context.Context) error {
 }
 
 func (a *Assembly) watchCarrier() {
+	defer safego.Report()
 	var err error
 	select {
 	case err = <-a.carrierDone:

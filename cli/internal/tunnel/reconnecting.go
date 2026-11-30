@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"math"
 	"sync"
@@ -223,6 +224,7 @@ func NewObservedReconnectingConn(ctx context.Context, initial Conn, maxRetries i
 }
 
 func (c *ReconnectingConn) supervise(conn Conn) {
+	defer safego.Report()
 	defer close(c.out)
 	var recovery *reattach.Recovery
 	var firstAttempt bool
@@ -263,6 +265,7 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 		}
 		readDone := make(chan struct{})
 		go func() {
+			defer safego.Report()
 			defer close(readDone)
 			buf := make([]byte, 32*1024)
 			for {

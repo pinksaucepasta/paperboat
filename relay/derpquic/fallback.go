@@ -11,6 +11,7 @@ import (
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=derp-carrier-fallback
 	"tailscale.com/derp"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=derp-carrier-fallback
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"tailscale.com/types/key"
 )
 
@@ -166,6 +167,7 @@ func (c *FallbackCarrier) current() (Carrier, error) {
 }
 
 func (c *FallbackCarrier) recoverPreferred() {
+	defer safego.Report()
 	defer func() { c.mu.Lock(); c.recovering = false; c.mu.Unlock(); c.workers.Done() }()
 	failures := uint(0)
 	timer := time.NewTimer(recoveryRetryDelay(c.recovery, failures, rand.Uint64()))

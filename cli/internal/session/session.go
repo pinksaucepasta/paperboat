@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"os"
 	"runtime"
@@ -138,6 +139,7 @@ func Run(ctx context.Context, conn tunnel.Conn, stdinSink io.WriteCloser, opts .
 	outputDone := make(chan struct{})
 	streamErr := make(chan error, 2)
 	go func() {
+		defer safego.Report()
 		defer close(outputDone)
 		buf := make([]byte, options.outputBufferBytes)
 		var outputOffset uint64
@@ -188,6 +190,7 @@ func Run(ctx context.Context, conn tunnel.Conn, stdinSink io.WriteCloser, opts .
 	input.ready = sync.NewCond(&input.mu)
 	readerDone := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(readerDone)
 		detached := false
 		defer func() { input.finish(detached) }()
@@ -209,6 +212,7 @@ func Run(ctx context.Context, conn tunnel.Conn, stdinSink io.WriteCloser, opts .
 		}
 	}()
 	go func() {
+		defer safego.Report()
 		defer close(inputDone)
 		defer func() { input.stop(); <-readerDone }()
 		for {

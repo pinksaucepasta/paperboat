@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows"
 )
 
@@ -108,8 +109,8 @@ func (p *pipeProcess) Start(context.Context) error {
 	p.cmd, p.stdin, p.job = cmd, stdin, job
 	var readers sync.WaitGroup
 	readers.Add(2)
-	go func() { defer readers.Done(); p.copyOutput("stdout", stdout) }()
-	go func() { defer readers.Done(); p.copyOutput("stderr", stderr) }()
+	go func() { defer safego.Report(); defer readers.Done(); p.copyOutput("stdout", stdout) }()
+	go func() { defer safego.Report(); defer readers.Done(); p.copyOutput("stderr", stderr) }()
 	go func() {
 		readers.Wait()
 		err := cmd.Wait()
@@ -279,6 +280,7 @@ func (p *ptyProcess) Start(context.Context) error {
 	}
 	p.process, p.outputDone = process, make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(p.outputDone)
 		buffer := make([]byte, p.config.ChunkBytes)
 		for {

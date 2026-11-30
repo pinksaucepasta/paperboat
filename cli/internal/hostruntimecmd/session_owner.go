@@ -14,6 +14,7 @@ import (
 
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 func sessionOwnerInvocation(args []string, stderr io.Writer) (string, string, error) {
@@ -61,7 +62,7 @@ func runIndependentSessions(ctx context.Context, d sessionowner.Descriptor, cata
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- owner.Run(runCtx) }()
+	go func() { defer safego.Report(); done <- owner.Run(runCtx) }()
 	defer func() { cancel(); resultErr = errors.Join(resultErr, <-done) }()
 	select {
 	case err := <-owner.Ready():

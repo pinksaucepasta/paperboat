@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var errCarrierTLSHandshake = errors.New("data carrier TLS handshake failed")
@@ -43,6 +44,7 @@ func newHandshakeListener(inner net.Listener, config *tls.Config, timeout time.D
 }
 
 func (l *handshakeListener) acceptLoop() {
+	defer safego.Report()
 	var delay time.Duration
 	for {
 		raw, err := l.Listener.Accept()

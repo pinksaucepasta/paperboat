@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // healMachineGuard replaces a guard left on another version by an older updater (it installs the guard
@@ -311,6 +312,7 @@ func runNotifiedUpdater(ctx context.Context, runner updaterRunner, notifier proc
 	done := make(chan error, 1)
 	readyDone := make(chan error, 1)
 	go func() {
+		defer safego.Report()
 		done <- runner.Run(runCtx, func() error {
 			err := notifier.Ready()
 			readyDone <- err

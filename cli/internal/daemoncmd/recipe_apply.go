@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // A machine paired from a recipe (PLAN F26) applies its recipe's sections by running this pb's own
@@ -394,6 +395,7 @@ func recipeClients(serverURL string, auth *sessionauth.Source, transport http.Ro
 // refreshRecipe applies the recipe of a machine paired from one (it runs only where pb pair left a
 // recipe key file). A failing apply is the recipe step, shown by pb doctor until it succeeds.
 func refreshRecipe(ctx context.Context, steps *health.Registry, applier *recipeApplier, configPath string, fetch recipeMachineFetch, report recipeApplyReport, changed <-chan struct{}) {
+	defer safego.Report()
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	failures := 0

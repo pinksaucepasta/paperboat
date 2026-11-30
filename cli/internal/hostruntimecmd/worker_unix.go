@@ -24,6 +24,7 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 type hostdHost interface {
@@ -153,7 +154,7 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 		done := make(chan error, 1)
 		// Closed after the result, so the shutdown wait never blocks on a
 		// result the run loop already took.
-		go func() { defer close(done); done <- server.Serve(serverCtx, listener) }()
+		go func() { defer safego.Report(); defer close(done); done <- server.Serve(serverCtx, listener) }()
 		serving = append(serving, done)
 		return done
 	}
@@ -186,6 +187,7 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 	}
 	handedOver := make(chan error, 1)
 	go func() {
+		defer safego.Report()
 		handedOver <- hostdproto.ServeHandover(serverCtx, listeners.handover, hostdproto.HandoverConfig{UID: os.Geteuid(), Token: token, Start: listeners.startFiles(), Commit: listeners.commitFiles()})
 	}()
 	watchdogInterval := notifier.WatchdogInterval()

@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"golang.org/x/net/idna"
 	"golang.org/x/net/netutil"
@@ -199,6 +200,7 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	}
 	limited := netutil.LimitListener(listener, config.MaximumConnections)
 	go func() {
+		defer safego.Report()
 		err := proxy.server.Serve(limited)
 		if errors.Is(err, http.ErrServerClosed) || errors.Is(err, net.ErrClosed) {
 			err = nil
@@ -358,6 +360,7 @@ func (p *AccessProxy) serveConnect(writer http.ResponseWriter, request *http.Req
 	p.track(remote, true)
 	handedOff = true
 	go func() {
+		defer safego.Report()
 		defer owner.finish()
 		defer cancel(context.Canceled)
 		copyErr := copyBoth(local, remote)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,6 +185,7 @@ func (o *ownedWorkers) drain(ctx context.Context) error {
 // hostd can exit and let its service manager start it with a fresh worker. A
 // candidate or deliberately stopped worker is not a failure.
 func (o *ownedWorkers) watchExit(id string, worker *ownedWorker, watcher exitWatcher) {
+	defer safego.Report()
 	select {
 	case <-watcher.Exited():
 	case <-o.ctx.Done():

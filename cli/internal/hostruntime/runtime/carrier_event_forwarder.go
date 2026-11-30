@@ -5,6 +5,7 @@ package runtime
 import (
 	"context"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"time"
 )
 
@@ -28,6 +29,7 @@ func (f *carrierEventForwarder) Start(ctx context.Context) error {
 	ctx, f.cancel = context.WithCancel(ctx)
 	f.done = make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(f.done)
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()

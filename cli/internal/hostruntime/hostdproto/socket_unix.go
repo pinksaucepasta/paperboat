@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -201,6 +202,7 @@ func (s *Server) serve(ctx context.Context, listener *net.UnixListener) (result 
 			workers.Add(1)
 			connectionsMu.Unlock()
 			go func() {
+				defer safego.Report()
 				defer workers.Done()
 				defer func() { <-semaphore }()
 				defer func() {

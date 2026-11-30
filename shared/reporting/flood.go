@@ -26,10 +26,18 @@ const (
 // survive a restart, which is what stops a crash-loop; without one (or when the file cannot be written, for example
 // on a read-only file system) they live for the process.
 type FloodGuard struct {
-	mu    sync.Mutex
-	path  string
-	now   func() time.Time
-	state floodState
+	mu     sync.Mutex
+	path   string
+	now    func() time.Time
+	limits floodLimits
+	state  floodState
+}
+
+// floodLimits are one guard's two token buckets: burst and perHour for each key, budget and budgetPerHour for all
+// keys together. keys bounds the buckets remembered.
+type floodLimits struct {
+	burst, perHour, budget, budgetPerHour float64
+	keys                                  int
 }
 
 type floodBucket struct {
@@ -45,7 +53,7 @@ type floodState struct {
 
 // NewFloodGuard returns a guard; path "" keeps the state in memory only.
 func NewFloodGuard(path string) *FloodGuard {
-	return &FloodGuard{path: path, now: time.Now}
+	return &FloodGuard{path: path, now: time.Now, limits: floodLimits{floodBurst, 1, floodBudget, floodBudget, floodKeys}}
 }
 
 // SetPath makes the guard persist its state in path ("" stops persisting).
@@ -70,15 +78,15 @@ func (g *FloodGuard) Admit(key string) (ok bool, suppressed uint32) {
 	}
 	bucket := g.state.Keys[key]
 	if bucket == nil {
-		bucket = &floodBucket{Tokens: floodBurst, At: now}
+		bucket = &floodBucket{Tokens: g.limits.burst, At: now}
 		g.evict()
 		g.state.Keys[key] = bucket
 	}
-	refill(bucket, now, floodBurst, 1)
+	refill(bucket, now, g.limits.burst, g.limits.perHour)
 	if g.state.Budget.At == 0 {
-		g.state.Budget = floodBucket{Tokens: floodBudget, At: now}
+		g.state.Budget = floodBucket{Tokens: g.limits.budget, At: now}
 	}
-	refill(&g.state.Budget, now, floodBudget, floodBudget)
+	refill(&g.state.Budget, now, g.limits.budget, g.limits.budgetPerHour)
 	defer g.save()
 	if bucket.Tokens < 1 || g.state.Budget.Tokens < 1 {
 		bucket.Suppressed = min(bucket.Suppressed, math.MaxUint32-1) + 1
@@ -99,7 +107,7 @@ func refill(b *floodBucket, now int64, capacity, perHour float64) {
 }
 
 func (g *FloodGuard) evict() {
-	for len(g.state.Keys) >= floodKeys {
+	for len(g.state.Keys) >= g.limits.keys {
 		oldestKey, oldest := "", int64(math.MaxInt64)
 		for key, bucket := range g.state.Keys {
 			if bucket.At < oldest {
@@ -122,7 +130,7 @@ func (g *FloodGuard) load() {
 	}
 	defer file.Close()
 	var state floodState
-	if json.NewDecoder(io.LimitReader(file, floodMaxLen)).Decode(&state) != nil || len(state.Keys) > floodKeys {
+	if json.NewDecoder(io.LimitReader(file, floodMaxLen)).Decode(&state) != nil || len(state.Keys) > g.limits.keys {
 		return
 	}
 	for _, bucket := range state.Keys {

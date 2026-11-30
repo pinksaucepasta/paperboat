@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -41,6 +42,7 @@ func watchHostKeyFiles(ctx context.Context, dir string, quiet time.Duration) (<-
 	}
 	signals := make(chan struct{}, 1)
 	go func() {
+		defer safego.Report()
 		defer close(signals)
 		defer watcher.Close()
 		timer := time.NewTimer(time.Hour)

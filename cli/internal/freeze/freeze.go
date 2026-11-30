@@ -9,6 +9,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const tick = time.Second
@@ -38,6 +40,7 @@ func start() {
 	startOnce.Do(func() {
 		observe()
 		go func() {
+			defer safego.Report()
 			for range time.Tick(tick) {
 				observe()
 			}

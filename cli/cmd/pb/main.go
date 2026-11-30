@@ -19,6 +19,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -33,6 +34,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -40,7 +43,9 @@ import (
 
 func main() {
 	startCPUProfile()
-	os.Exit(mainExit())
+	code := mainExit()
+	safego.Hold() // a goroutine's panic is being reported: it ends the process
+	os.Exit(code)
 }
 
 func mainExit() (exitCode int) {
@@ -71,7 +76,12 @@ func mainExit() (exitCode int) {
 	defer restoreReporter()
 	component := processComponent(os.Args[1:])
 	ctx, closeDiagnostics := openProcessDiagnostics(ctx, os.Args[1:], reporter, os.Stderr)
-	defer closeDiagnostics()
+	closeDiagnostics = sync.OnceFunc(closeDiagnostics)
+	defer func() {
+		safego.Hold() // the panic report below needs the diagnostics open, and closes them itself
+		closeDiagnostics()
+	}()
+	reportGoroutinePanics(ctx, reporter, component, closeDiagnostics)
 	defer func() {
 		if failure := recover(); failure != nil {
 			panicErr, ok := failure.(error)
@@ -91,6 +101,15 @@ func mainExit() (exitCode int) {
 		}
 	}()
 	return runWithReporter(ctx, os.Args[1:], os.Stdout, os.Stderr, reporter)
+}
+
+// reportGoroutinePanics reports a panic in a long-lived goroutine (see safego) like one on the main goroutine. The
+// panic then ends the process as it always did, printing its own stack.
+func reportGoroutinePanics(ctx context.Context, reporter *errorreport.Reporter, component string, closeDiagnostics func()) {
+	safego.SetReporter(func() {
+		reporter.CaptureFailure(ctx, component, "process", "process", "process_panic", reporting.PanicFailure{})
+		fmt.Fprintf(os.Stderr, "pb: Paperboat stopped unexpectedly. If this continues, contact support with reference %s.\n", supportref.FromContext(ctx))
+	}, func(context.Context) { closeDiagnostics() }) // bounded: two seconds for logs, disk and Sentry
 }
 
 // maxPanicStack bounds the stack printed for a panic: the panicking goroutine's frames, not a full dump.

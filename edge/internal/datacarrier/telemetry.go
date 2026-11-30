@@ -74,6 +74,8 @@ type StreamInfo struct {
 	ReadDirection      string
 	WriteDirection     string
 	CancellationReason string
+	// VisitorOwned marks a carrier stream that serves a visitor request, whose own failure line covers it.
+	VisitorOwned bool
 }
 
 // CarrierTelemetryConfig wires the producer to bounded core telemetry. A
@@ -423,6 +425,17 @@ type TelemetryStream struct {
 	stopMu   sync.Mutex
 	once     sync.Once
 	closeErr error
+	// For the failure line only.
+	bytesIn, bytesOut atomic.Uint64
+}
+
+func (s *TelemetryStream) count(direction string, n int) {
+	switch direction {
+	case "ingress":
+		s.bytesIn.Add(uint64(n))
+	case "egress":
+		s.bytesOut.Add(uint64(n))
+	}
 }
 
 func (s *TelemetryStream) Read(payload []byte) (int, error) {
@@ -431,6 +444,7 @@ func (s *TelemetryStream) Read(payload []byte) (int, error) {
 	}
 	n, err := s.raw.Read(payload)
 	if n > 0 && s.producer != nil {
+		s.count(s.info.ReadDirection, n)
 		s.producer.addBytes(s.info.ReadDirection, uint64(n))
 	}
 	if err != nil && isTimeoutError(err) && s.producer != nil {
@@ -445,6 +459,7 @@ func (s *TelemetryStream) Write(payload []byte) (int, error) {
 	}
 	n, err := s.raw.Write(payload)
 	if n > 0 && s.producer != nil {
+		s.count(s.info.WriteDirection, n)
 		s.producer.addBytes(s.info.WriteDirection, uint64(n))
 	}
 	if err != nil && isTimeoutError(err) && s.producer != nil {
@@ -583,6 +598,9 @@ func (p *CarrierTelemetry) finishStream(stream *TelemetryStream, reason string, 
 		severity = sharedtelemetry.SeverityInfo
 	}
 	p.emit(p.now(), carrierStreamClosed, severity, outcome, carrierMessageClosed, stream.info)
+	if outcome == sharedtelemetry.OutcomeFailed && !stream.info.VisitorOwned {
+		logCarrierStreamFailure(stream, reason, closeErr)
+	}
 	if p.observe != nil {
 		observed, code := string(outcome), "ok"
 		if outcome == sharedtelemetry.OutcomeFailed {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -201,6 +202,7 @@ func helperRequestSyncOperation(ctx context.Context, message helperMessageConnec
 }
 
 func (c *helperExecConn) readLoop() {
+	defer safego.Report()
 	if c.readLoopDone != nil {
 		defer close(c.readLoopDone)
 	}

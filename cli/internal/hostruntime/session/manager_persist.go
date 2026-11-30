@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -166,6 +167,7 @@ func (w *outputWriter) flush(ctx context.Context, session *managedSession) error
 func (w *outputWriter) stop() { w.stopOnce.Do(func() { close(w.done) }) }
 
 func (w *outputWriter) run() {
+	defer safego.Report()
 	for {
 		select {
 		case <-w.wake:

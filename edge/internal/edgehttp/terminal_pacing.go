@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // terminalReadAheadBytes bounds what a waiting pacer reads ahead to find an interactive frame behind the bulk it holds; past it the
@@ -79,6 +81,7 @@ func (p terminalPacing) start(ctx context.Context, workers *sync.WaitGroup, repo
 	done := make(chan struct{})
 	workers.Add(1)
 	go func() {
+		defer safego.Report()
 		defer workers.Done()
 		defer close(done)
 		if err := p.run(ctx, in, forward); err != nil {

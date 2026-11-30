@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net"
 	"net/http"
 	"strconv"
@@ -110,6 +111,7 @@ func (s *HTTPServer) Start(ctx context.Context) error {
 	s.server = &http.Server{Handler: s.drainer.Wrap(httpDiagnosticHandler(ctx, s.spec.Role.name(), s.spec.Reporter, s.spec.Handler)), ErrorLog: httpDiagnosticLogger(ctx, s.spec.Reporter), ReadHeaderTimeout: s.spec.ReadHeaderTimeout, IdleTimeout: s.spec.IdleTimeout, MaxHeaderBytes: s.spec.MaxHeaderBytes, TLSConfig: s.spec.TLSConfig}
 	s.done = make(chan error, 1)
 	go func() {
+		defer safego.Report()
 		var err error
 		if s.spec.TLSConfig != nil {
 			err = s.server.ServeTLS(listener, "", "")

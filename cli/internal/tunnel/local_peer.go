@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -299,6 +300,7 @@ func serveLocalPeerConn(ctx context.Context, local net.Conn, remote Conn, includ
 	if isExec {
 		workers.Add(1)
 		go func() {
+			defer safego.Report()
 			defer workers.Done()
 			defer close(outputDone)
 			terminal := false
@@ -338,6 +340,7 @@ func serveLocalPeerConn(ctx context.Context, local net.Conn, remote Conn, includ
 		}()
 	} else {
 		go func() {
+			defer safego.Report()
 			defer close(outputDone)
 			sequence, gaps := cursor.takeBaselineAndGaps()
 			if warnings := cursor.takeLaunchWarnings(); len(warnings) > 0 {
@@ -411,6 +414,7 @@ func serveLocalPeerConn(ctx context.Context, local net.Conn, remote Conn, includ
 	}
 	frames := make(chan localPeerFrame, 256)
 	go func() {
+		defer safego.Report()
 		for {
 			kind, payload, err := readLocalPeerFrame(local)
 			if err == nil && kind == localPeerTerminalAck {
@@ -433,6 +437,7 @@ func serveLocalPeerConn(ctx context.Context, local net.Conn, remote Conn, includ
 	}()
 	workers.Add(1)
 	go func() {
+		defer safego.Report()
 		defer workers.Done()
 		for {
 			var frame localPeerFrame
@@ -708,6 +713,7 @@ func localDaemonLost(err error) error {
 }
 
 func (c *localPeerConn) readLoop() {
+	defer safego.Report()
 	defer close(c.done)
 	defer close(c.data)
 	defer close(c.events)

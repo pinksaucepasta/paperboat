@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // A terminal attachment owns one inbox poller. Replacement and terminal exit
@@ -31,6 +32,7 @@ func (w *terminalInboxWorker) start(parent context.Context, run func(context.Con
 	w.cancel, w.done = cancel, make(chan struct{})
 	done := w.done
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		if previous != nil {
 			<-previous

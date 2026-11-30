@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net/http"
 	"net/url"
@@ -120,6 +121,7 @@ func (s *revocationRefreshService) Start(context.Context) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(s.done)
 		failures := 0
 		for {

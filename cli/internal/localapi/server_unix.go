@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"log"
@@ -501,6 +502,7 @@ func (s *Server) fileTransferStream(writer http.ResponseWriter, request *http.Re
 		watchPeerHangup(streamCtx, local, peer, cancel)
 	}()
 	go func() {
+		defer safego.Report()
 		bridgePeerStream(streamCtx, local, stream)
 		cancel()
 		<-watchDone
@@ -723,6 +725,7 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		go watchCredentialsEnded(streamCtx, cancel, s.config.CredentialsEnded, s.config.CredentialsEndedPoll)
 	}
 	go func() {
+		defer safego.Report()
 		defer cancel()
 		if value.Consumer == "ssh" {
 			defer liveconnections.TrackSSH()()
@@ -732,6 +735,7 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 }
 
 func watchCredentialsEnded(ctx context.Context, cancel context.CancelFunc, ended func() bool, poll time.Duration) {
+	defer safego.Report()
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
@@ -763,6 +767,7 @@ func (writer localServerLog) Write(content []byte) (int, error) {
 func bridgePeerStream(ctx context.Context, local, remote net.Conn) {
 	done := make(chan error, 2)
 	copyOne := func(destination, source net.Conn) {
+		defer safego.Report()
 		_, err := io.Copy(destination, source)
 		if closer, ok := destination.(interface{ CloseWrite() error }); ok {
 			err = errors.Join(err, closer.CloseWrite())

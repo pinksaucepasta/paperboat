@@ -3,6 +3,8 @@ package tailnet
 import (
 	"context"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // PathKind is which kind of path currently carries a peer's traffic, for file transfer modes (PLAN 3b
@@ -89,6 +91,7 @@ func (a *Authority) PathEligibility(ctx context.Context, endpointID string) (Pat
 	kind, _ := a.PathKind(endpointID)
 	changed := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(changed)
 		ticker := time.NewTicker(pathEligibilityPoll)
 		defer ticker.Stop()

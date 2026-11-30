@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/winpipe"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net"
 	"os"
@@ -216,6 +217,7 @@ func (s *Server) serve(ctx context.Context, listener net.Listener) (result error
 			workers.Add(1)
 			connectionsMu.Unlock()
 			go func() {
+				defer safego.Report()
 				defer workers.Done()
 				defer func() { <-semaphore }()
 				defer func() {

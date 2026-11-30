@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // The exchange, one JSON message per unixpacket datagram:
@@ -251,6 +253,7 @@ func Offer(stateDir, epoch string, certificates func() ([][]byte, error), onRele
 	}
 	l.SetUnlinkOnClose(false) // the replacement owns the path once it serves
 	go func() {
+		defer safego.Report()
 		for {
 			conn, err := l.AcceptUnix()
 			if err != nil {

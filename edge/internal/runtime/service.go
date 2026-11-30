@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net"
 	"net/http"
 	"sync"
@@ -80,6 +81,7 @@ func (s *Service) Start(ctx context.Context) error {
 		MaxHeaderBytes:    8 << 10,
 	}
 	go func() {
+		defer safego.Report()
 		if err := s.health.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			select {
 			case s.done <- err:
@@ -97,6 +99,7 @@ func (s *Service) Start(ctx context.Context) error {
 		s.started = append(s.started, component)
 		if source, ok := component.(interface{ Done() <-chan error }); ok {
 			go func() {
+				defer safego.Report()
 				var err error
 				select {
 				case err = <-source.Done():

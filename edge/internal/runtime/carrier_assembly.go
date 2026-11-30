@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"log/slog"
@@ -113,6 +114,7 @@ func (a *CarrierAssembly) Start(ctx context.Context) error {
 }
 
 func (a *CarrierAssembly) acceptLoop(ctx context.Context) {
+	defer safego.Report()
 	defer close(a.acceptDone)
 	for {
 		server, err := a.service.Accept(ctx)

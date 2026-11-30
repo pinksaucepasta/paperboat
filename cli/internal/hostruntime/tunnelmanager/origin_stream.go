@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -141,6 +142,7 @@ func (f OriginStreamForwarder) StartFrom(parent context.Context, source StreamSo
 	transport := f.Transport.newGeneration()
 	running := &RunningOriginStreams{cancel: cancel, done: make(chan struct{}), transport: transport}
 	go func() {
+		defer safego.Report()
 		f.serve(ctx, source, identity, byID, running, transport)
 		running.wg.Wait()
 		close(running.done)
@@ -169,6 +171,7 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			}
 		}
 		if open.AccountID != identity.AccountID || open.TunnelID != identity.TunnelID || open.ConnectorID != identity.ConnectorID || open.SessionID != identity.SessionID || open.ProcessGeneration != identity.ProcessGeneration || open.Generation != identity.Generation {
+			refuseOriginStream(ctx, open, "identity_binding")
 			_ = stream.Close()
 			continue
 		}
@@ -183,6 +186,7 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			}
 			running.wg.Add(1)
 			go func() {
+				defer safego.Report()
 				defer running.wg.Done()
 				defer stream.Close()
 				streamCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
@@ -205,23 +209,30 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			continue
 		}
 		if !ok || !(route.Protocol == "http" && validOriginStreamKind(open.Kind) || opaqueTCP(route) && open.Kind == tcpStreamKind(route) && (f.IngressAuthority != nil || f.EngineRoutes)) {
-			logOriginStreamFailure(ctx, "route_binding", ErrInvalidConfig)
+			refuseOriginStream(ctx, open, "route_binding")
 			_ = stream.Close()
 			continue
 		}
 		if open.Kind == "http_browser" && f.IngressAuthority == nil || f.Restricted && route.Protocol == "http" && open.Kind != "http_browser" {
+			refuseOriginStream(ctx, open, "audience")
 			_ = stream.Close()
 			continue
 		}
 		permit := permits[route.ID]
 		running.wg.Add(1)
 		go func() {
+			defer safego.Report()
 			defer running.wg.Done()
 			defer stream.Close()
+			// Every stream served ends here; a failed one gets its one line.
+			endCtx, end := beginOriginStream(ctx, route.ID, open.Kind, open.RequestID)
+			fallback, failure := "http_forward", error(nil)
+			defer func() { end.finish(ctx, fallback, failure) }()
 			// The accept loop never waits: a full route makes only this stream wait for the permit.
 			// A route without a stream limit has no permits.
 			if permit != nil {
 				if !acquireRoutePermit(ctx, permit, routePermitWait) {
+					end.record("route_permit", errRoutePermit)
 					return
 				}
 				defer func() { <-permit }()
@@ -229,20 +240,23 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			stopCancel := context.AfterFunc(ctx, func() { _ = stream.Close() })
 			defer stopCancel()
 			// The edge's reference for this visitor request: every line about this stream carries it.
-			streamCtx := supportref.WithContext(ctx, open.SupportReference)
+			streamCtx := supportref.WithContext(endCtx, open.SupportReference)
 			if f.IngressAuthority != nil && (!f.EngineRoutes || open.Kind == "http_browser") {
+				// The carrier stream itself, not a wrapper: admission checks the edge it arrived from.
 				authorized, release, err := f.admitIngress(streamCtx, stream, open, route)
 				if err != nil {
+					fallback, failure = "ingress", err
 					return
 				}
 				defer release()
 				streamCtx = authorized
 			}
-			bounded := boundedOriginStream(stream, route)
+			bounded := boundedOriginStream(countedOriginStream{stream, end}, route)
 			if opaqueTCP(route) {
-				_ = f.serveTCP(streamCtx, bounded, route)
+				fallback = "tcp_forward"
+				failure = f.serveTCP(streamCtx, bounded, route)
 			} else {
-				_ = f.serveHTTP(streamCtx, bounded, route, transport)
+				failure = f.serveHTTP(streamCtx, bounded, route, transport)
 			}
 		}()
 	}
@@ -329,18 +343,22 @@ func (f OriginStreamForwarder) roundTripAndRespond(ctx context.Context, stream i
 // 400 without ever presenting a partial capture. A supplied Registry uses the
 // caller-owned transport; preview leaves it nil and registers its own lease
 // forwarder because its per-stream transport closes after this exchange.
-func (f OriginStreamForwarder) ServePublicHTTP(ctx context.Context, stream io.ReadWriteCloser, reader *bufio.Reader, route hoststate.TunnelConfigRoute, identity CaptureIdentity) error {
+func (f OriginStreamForwarder) ServePublicHTTP(ctx context.Context, stream io.ReadWriteCloser, reader *bufio.Reader, route hoststate.TunnelConfigRoute, identity CaptureIdentity) (result error) {
 	if f.Transport == nil || f.Inspector == nil || stream == nil || ctx == nil || reader == nil || route.Protocol != "http" || !identity.valid() {
 		return ErrOriginRequestInvalid
 	}
+	endCtx, end := beginOriginStream(ctx, route.ID, "http", "")
+	defer func() { end.finish(ctx, "http_forward", result) }()
+	stream = countedOriginStream{stream, end}
 	request, err := http.ReadRequest(bufio.NewReader(&originHeaderReader{reader: reader, remaining: maximumOriginRequestHeaderBytes}))
 	if err != nil {
+		end.record("http_read", err)
 		_, _ = io.WriteString(stream, "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
 		return errors.Join(ErrOriginRequestInvalid, err)
 	}
 	defer request.Body.Close()
 	f.CaptureIdentity = &identity
-	return f.roundTripAndRespond(ctx, stream, reader, route, f.Transport, request.WithContext(ctx))
+	return f.roundTripAndRespond(endCtx, stream, reader, route, f.Transport, request.WithContext(endCtx))
 }
 
 // exchange forwards one parsed request with bounded capture taps. Forwarding
@@ -357,19 +375,27 @@ func (f OriginStreamForwarder) exchange(ctx context.Context, stream io.ReadWrite
 	request.Body = &tapReadCloser{Reader: tracked, closer: originalBody}
 	response, err := transport.RoundTrip(ctx, route, request)
 	if err != nil {
+		logOriginStreamFailure(ctx, "origin_roundtrip", err)
 		capture.finishError(request, err)
 		return writeOriginFailure(stream, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusSwitchingProtocols {
 		capture.finishUpgrade(request, response)
-		return writeOriginResponse(ctx, stream, reader, request, response)
+		err := writeOriginResponse(ctx, stream, reader, request, response)
+		if err != nil {
+			logOriginStreamFailure(ctx, "http_write", err)
+		}
+		return err
 	}
 	responseTap := pending.ResponseBodyTap()
 	originalResponse := response.Body
 	response.Body = &tapReadCloser{Reader: responseTap.TapReader(originalResponse), closer: originalResponse}
 	writeErr := writeOriginResponse(ctx, stream, reader, request, response)
 	capture.finish(request, response, requestTap, responseTap, rawTap, !tracked.complete(), writeErr)
+	if writeErr != nil {
+		logOriginStreamFailure(ctx, "http_write", writeErr)
+	}
 	return writeErr
 }
 
@@ -702,8 +728,8 @@ func writeOriginResponse(ctx context.Context, stream io.ReadWriteCloser, reader 
 
 func bridgeOriginUpgrade(ctx context.Context, stream io.ReadWriteCloser, client io.Reader, origin io.ReadWriteCloser) error {
 	results := make(chan error, 2)
-	go func() { _, err := io.Copy(origin, client); results <- err }()
-	go func() { _, err := io.Copy(stream, origin); results <- err }()
+	go func() { defer safego.Report(); _, err := io.Copy(origin, client); results <- err }()
+	go func() { defer safego.Report(); _, err := io.Copy(stream, origin); results <- err }()
 	first := <-results
 	_ = origin.Close()
 	_ = stream.Close()
@@ -791,30 +817,26 @@ func (h supportReferenceHandler) WithGroup(name string) slog.Handler {
 	return supportReferenceHandler{h.Handler.WithGroup(name)}
 }
 
+// logOriginStreamFailure reports a failed stage. Inside a served stream it only records the stage: the stream's end
+// writes the line. Outside one (the accept loop) it writes it now.
 func logOriginStreamFailure(ctx context.Context, stage string, err error) {
-	code := "transport"
-	var networkError net.Error
-	switch {
-	case errors.Is(err, context.Canceled):
+	if errors.Is(err, context.Canceled) {
 		return
-	case errors.Is(err, context.DeadlineExceeded):
-		code = "deadline"
-	case errors.Is(err, io.ErrUnexpectedEOF):
-		code = "unexpected_eof"
-	case errors.Is(err, io.EOF):
-		code = "eof"
-	case errors.Is(err, connector.ErrDataCarrierAdmission):
-		code = "admission"
-	case errors.Is(err, connector.ErrDataCarrierClosed):
-		code = "carrier_closed"
-	case errors.Is(err, connectorprotocol.ErrIngressDenied):
-		code = "ingress_denied"
-	case errors.Is(err, ErrInvalidConfig):
-		code = "configuration"
-	case errors.Is(err, ErrOriginUnavailable):
-		code = "origin_unavailable"
-	case errors.As(err, &networkError) && networkError.Timeout():
-		code = "timeout"
 	}
-	originDiagnosticLogger.WarnContext(ctx, "durable origin forwarding failed", "stage", stage, "code", code)
+	if end, ok := ctx.Value(originStreamEndKey{}).(*originStreamEnd); ok {
+		end.record(stage, err)
+		return
+	}
+	originDiagnosticLogger.WarnContext(ctx, "durable origin forwarding failed", "stage", stage, "code", originFailureCode(err))
+}
+
+// refuseOriginStream writes the line of a stream refused before it is served.
+func refuseOriginStream(ctx context.Context, open connectorprotocol.StreamOpen, stage string) {
+	_, end := beginOriginStream(ctx, open.RouteID, open.Kind, open.RequestID)
+	cause := error(connectorprotocol.ErrIngressDenied)
+	if stage == "route_binding" {
+		cause = ErrInvalidConfig
+	}
+	end.record(stage, cause)
+	end.finish(ctx, stage, nil)
 }

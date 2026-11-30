@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalend"
 )
 
@@ -237,6 +238,7 @@ func bridgeBrowserTerminal(ctx context.Context, browser, upstream *websocket.Con
 	})
 	workers.Add(1)
 	go func() {
+		defer safego.Report()
 		defer workers.Done()
 		defer close(toHost)
 		for {
@@ -275,6 +277,7 @@ func bridgeBrowserTerminal(ctx context.Context, browser, upstream *websocket.Con
 	toBrowserShared, _ := pace.start(ctx, &workers, func(err error) { report(bridgeEnd{"browser_queue", err}) }, forwardOutbound)
 	workers.Add(1)
 	go func() {
+		defer safego.Report()
 		defer workers.Done()
 		defer close(toBrowser)
 		for {
@@ -304,6 +307,7 @@ func bridgeBrowserTerminal(ctx context.Context, browser, upstream *websocket.Con
 
 	workers.Add(1)
 	go func() {
+		defer safego.Report()
 		defer workers.Done()
 		defer close(toBrowserShared)
 		for {

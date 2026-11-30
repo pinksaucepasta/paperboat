@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"strconv"
 	"sync"
@@ -31,6 +32,7 @@ func readApplication(reader Connection) (protocol.Frame, []byte, error) {
 }
 
 func readFrames(reader Connection, results chan<- readResult, done <-chan struct{}) {
+	defer safego.Report()
 	for {
 		frame, binary, err := readApplication(reader)
 		select {
@@ -80,6 +82,7 @@ func (w *lockedWriter) start() {
 }
 
 func (w *lockedWriter) run() {
+	defer safego.Report()
 	defer close(w.done)
 	for {
 		var request writerRequest

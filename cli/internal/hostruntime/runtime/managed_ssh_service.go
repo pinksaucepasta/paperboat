@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net/http"
 	goruntime "runtime"
 	"sync"
@@ -113,6 +114,7 @@ func (s *managedSSHService) Start(ctx context.Context) error {
 }
 
 func (s *managedSSHService) run(ctx context.Context) {
+	defer safego.Report()
 	defer close(s.done)
 	var authority Service
 	cleanupPending := false

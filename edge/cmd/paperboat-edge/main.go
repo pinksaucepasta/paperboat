@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"log/slog"
@@ -62,12 +63,26 @@ func main() {
 	if reporting.IsReportTest(os.Args[1:]) { // delivery self check: one event, no configuration, no listeners
 		os.Exit(reporter.ReportTest(ctx, os.Stderr))
 	}
+	reportGoroutinePanics(ctx, reporter)
 	code := executeContext(ctx, reporter, os.Args[1:])
+	safego.Hold() // a goroutine's panic is being reported with this reporter, and ends the process
 	reporter.Close()
 	if len(os.Args) < 2 || os.Args[1] != "version" && os.Args[1] != "--version" {
 		logReportingShutdown(ctx, reporter)
 	}
+	safego.Hold()
 	os.Exit(code)
+}
+
+// reportGoroutinePanics reports a panic in a long-lived goroutine (see safego). The panic then ends the process as it
+// always did, printing its own stack.
+func reportGoroutinePanics(ctx context.Context, reporter *reporting.Reporter) {
+	safego.SetReporter(func() {
+		fault := reporter.CaptureFailure(ctx, "process_panic", reporting.PanicFailure{})
+		if fault.CorrelationID != "" {
+			fmt.Fprintf(os.Stderr, "paperboat-edge stopped after an internal process panic; support reference %s\n", fault.CorrelationID)
+		}
+	}, reporter.CloseContext)
 }
 
 type serviceFailure struct {
@@ -952,6 +967,7 @@ func (t *carrierTelemetryRoundTripper) streamInfo(request *http.Request) datacar
 		return info
 	}
 	if requestInfo, ok := edgehttp.RequestTelemetryInfo(request.Context()); ok {
+		info.VisitorOwned = true
 		if requestInfo.IDs != (sharedtelemetry.SafeIDs{}) {
 			info.IDs = requestInfo.IDs
 		}
@@ -1164,6 +1180,7 @@ func (l *telemetryLifecycle) routeSink(core route.RouteTelemetrySink) route.Rout
 }
 
 func (l *telemetryLifecycle) runMetricExport(ctx context.Context) {
+	defer safego.Report()
 	defer close(l.metricDone)
 	ticker := time.NewTicker(reporting.SnapshotInterval)
 	defer ticker.Stop()

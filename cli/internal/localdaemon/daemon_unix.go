@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net"
 	"os"
 	"path/filepath"
@@ -206,9 +207,9 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	results := make(chan error, 3)
-	go func() { results <- server.Run(runCtx) }()
-	go func() { results <- inventory.Run(runCtx) }()
-	go func() { results <- observations.Run(runCtx) }()
+	go func() { defer safego.Report(); results <- server.Run(runCtx) }()
+	go func() { defer safego.Report(); results <- inventory.Run(runCtx) }()
+	go func() { defer safego.Report(); results <- observations.Run(runCtx) }()
 	first := <-results
 	cancel()
 	_ = vaultCustody.Close()

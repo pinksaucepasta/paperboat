@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
@@ -15,6 +16,7 @@ import (
 const ownerStallBound = 5 * time.Second
 
 func (m *Manager) capture(session *managedSession, process PTYProcess) {
+	defer safego.Report()
 	var readErr, deliveryErr error
 	for {
 		buffer := history.AcquireBuffer()

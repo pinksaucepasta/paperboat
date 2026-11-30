@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"net/url"
@@ -143,6 +144,7 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 		}
 		done := make(chan result, 2)
 		go func() {
+			defer safego.Report()
 			_, copyErr := io.Copy(origin, request.Body)
 			if closer, ok := origin.(interface{ CloseWrite() error }); ok {
 				copyErr = errors.Join(copyErr, closer.CloseWrite())
@@ -150,6 +152,7 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 			done <- result{direction: "request_to_origin", err: copyErr}
 		}()
 		go func() {
+			defer safego.Report()
 			_, copyErr := io.Copy(flushingNativePrivateWriter{writer}, origin)
 			done <- result{direction: "origin_to_response", err: copyErr}
 		}()

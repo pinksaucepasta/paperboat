@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -200,10 +201,12 @@ func (c *Coordinator) Start(parent context.Context) (err error) {
 	c.wg.Add(2)
 	runCtx, watchEvery := c.ctx, guardWatchInterval
 	go func() {
+		defer safego.Report()
 		defer c.wg.Done()
 		c.watchGuard(runCtx, watchEvery)
 	}()
 	go func() {
+		defer safego.Report()
 		defer c.wg.Done()
 		if err := server.Serve(listener); err != nil {
 			if runCtx.Err() != nil && coordinatorExpected(err, false) {

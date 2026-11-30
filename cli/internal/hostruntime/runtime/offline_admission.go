@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 )
 
@@ -102,9 +103,10 @@ func (s *offlineAuditService) Start(context.Context) error {
 	s.uploader.Wake, s.adopter.Wake = uploadWake, adoptWake
 	var running sync.WaitGroup
 	running.Add(3)
-	go func() { defer running.Done(); s.uploader.Run(ctx) }()
-	go func() { defer running.Done(); s.adopter.Run(ctx) }()
+	go func() { defer safego.Report(); defer running.Done(); s.uploader.Run(ctx) }()
+	go func() { defer safego.Report(); defer running.Done(); s.adopter.Run(ctx) }()
 	go func() {
+		defer safego.Report()
 		defer running.Done()
 		for {
 			select {

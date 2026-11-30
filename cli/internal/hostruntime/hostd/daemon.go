@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -222,6 +223,7 @@ func (d *Daemon) optionalFailedLocked(ctx context.Context, component Component, 
 	retryCtx := d.retryCtx
 	d.retries.Add(1)
 	go func() {
+		defer safego.Report()
 		defer d.retries.Done()
 		d.retryComponent(retryCtx, component, err)
 	}()

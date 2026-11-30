@@ -8,6 +8,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var (
@@ -244,6 +246,7 @@ func bridgeOneShotSSHLoopback(ctx context.Context, local *net.TCPConn, stream Lo
 	defer closeBoth()
 	results := make(chan error, 2)
 	go func() {
+		defer safego.Report()
 		_, copyErr := io.Copy(stream, local)
 		copyErr = normalizeBridgeError(copyErr)
 		closeErr := normalizeBridgeError(stream.CloseWrite())
@@ -253,6 +256,7 @@ func bridgeOneShotSSHLoopback(ctx context.Context, local *net.TCPConn, stream Lo
 		results <- errors.Join(copyErr, closeErr)
 	}()
 	go func() {
+		defer safego.Report()
 		_, copyErr := io.Copy(local, stream)
 		copyErr = normalizeBridgeError(copyErr)
 		closeErr := normalizeBridgeError(local.CloseWrite())

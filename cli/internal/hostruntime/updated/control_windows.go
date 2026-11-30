@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows"
 )
 
@@ -135,7 +136,7 @@ func (c *windowsController) run(ctx context.Context, ready func() error) error {
 		}
 		_ = listener.Close()
 	}()
-	go func() { _ = c.scheduler.Run(ctx) }()
+	go func() { defer safego.Report(); _ = c.scheduler.Run(ctx) }()
 	if ready != nil {
 		if err := ready(); err != nil {
 			return err

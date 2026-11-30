@@ -6,6 +6,7 @@ import (
 	"fmt"
 	yamux "github.com/libp2p/go-yamux/v5"
 	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"log/slog"
 	"net"
@@ -124,6 +125,7 @@ func (b *PrivateAccessStreamBridge) Serve(ctx context.Context, server *datacarri
 		streams.Add(1)
 		identity := server.Identity()
 		go func() {
+			defer safego.Report()
 			defer streams.Done()
 			defer func() { <-permits }()
 			b.serveStream(ctx, stream, metadata, identity)
@@ -254,10 +256,12 @@ func (b *PrivateAccessStreamBridge) serveStream(parent context.Context, stream *
 	var last atomic.Int64
 	last.Store(time.Now().UnixNano())
 	go func() {
+		defer safego.Report()
 		_, err := io.Copy(trafficWriter{target, "ingress"}, activityReader{stream, &last})
 		copyDone <- err
 	}()
 	go func() {
+		defer safego.Report()
 		_, err := io.Copy(trafficWriter{stream, "egress"}, activityReader{target, &last})
 		copyDone <- err
 	}()

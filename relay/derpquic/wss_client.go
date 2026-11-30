@@ -19,6 +19,7 @@ import (
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
 	"tailscale.com/net/wsconn"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"tailscale.com/types/key"
 )
 
@@ -347,6 +348,7 @@ func (c *WSSClient) Ping(ctx context.Context) error {
 	}
 }
 func (c *WSSClient) read(cc *wssClientConn) {
+	defer safego.Report()
 	defer cc.workers.Done()
 	var final error
 	defer func() { cc.errMu.Lock(); cc.err = classifyWSS(final); cc.errMu.Unlock(); cc.cancel() }()
@@ -389,6 +391,7 @@ func (c *WSSClient) read(cc *wssClientConn) {
 	}
 }
 func (c *WSSClient) refresh(cc *wssClientConn) {
+	defer safego.Report()
 	defer cc.workers.Done()
 	credential := c.config.RenewCredential
 	if credential == nil {

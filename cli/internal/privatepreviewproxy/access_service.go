@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"sync"
 	"time"
@@ -152,6 +153,7 @@ func (s *AccessService) PACURL() (string, bool) {
 }
 
 func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done chan struct{}, failureEpisode bool) {
+	defer safego.Report()
 	defer close(done)
 	timer := time.NewTimer(s.config.PollInterval)
 	defer timer.Stop()

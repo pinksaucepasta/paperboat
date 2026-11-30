@@ -16,6 +16,7 @@ import (
 	"github.com/Microsoft/go-winio"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/sys/windows"
@@ -174,6 +175,7 @@ func startWindowsAgent(parent context.Context, signer ssh.Signer, inherited stri
 	runCtx, cancel := context.WithCancel(parent)
 	runtime := &windowsAgentRuntime{socket: pipe, cancel: cancel, done: make(chan error, 1), delegate: delegateConnection}
 	go func() {
+		defer safego.Report()
 		runtime.done <- (managedssh.Server{Agent: aggregate, MaxConnections: 32, IdleTimeout: 2 * time.Minute}).Serve(runCtx, listener)
 	}()
 	return runtime, nil

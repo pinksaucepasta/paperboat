@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
@@ -41,6 +42,7 @@ type Archive interface {
 type Put func(ctx context.Context, upload teambucket.Authority, data []byte) error
 
 func (c *Controller) archiveLoop(ctx context.Context) {
+	defer safego.Report()
 	defer close(c.archiveDone)
 	ticker := time.NewTicker(archiveInterval)
 	defer ticker.Stop()

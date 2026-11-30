@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -224,7 +225,7 @@ func (c *Controller) Start(ctx context.Context) error {
 			c.mu.Unlock()
 			return Failure{Class: FailureUnknown, Cause: errors.Join(err, cleanupErr)}
 		}
-		go func() { defer close(sourceDone); c.consume(runCtx, events) }()
+		go func() { defer safego.Report(); defer close(sourceDone); c.consume(runCtx, events) }()
 	}
 	go c.loop(runCtx, done)
 	return nil

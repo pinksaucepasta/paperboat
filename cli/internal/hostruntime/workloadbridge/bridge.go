@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const MaxBodyBytes = execprocess.MaxMessageBytes
@@ -134,7 +135,7 @@ func (s *Server) ServeShared(listener net.Listener) {
 		_ = listener.Close()
 		return
 	}
-	go func() { _ = server.Serve(listener) }()
+	go func() { defer safego.Report(); _ = server.Serve(listener) }()
 }
 
 func (s *Server) handler() http.Handler {

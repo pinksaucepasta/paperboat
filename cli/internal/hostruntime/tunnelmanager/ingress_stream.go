@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -36,17 +37,17 @@ func (f OriginStreamForwarder) admitIngress(parent context.Context, stream io.Re
 	decision, err := connectorprotocol.ReadIngressDecision(stream, serverclock.Now().UTC())
 	stopRead.Stop()
 	if err != nil {
-		originDiagnosticLogger.WarnContext(ctx, "durable ingress rejected", "stage", "decision_read")
+		rejectIngress(ctx, "decision_read", err)
 		return fail(err)
 	}
 	if open.Kind == "http_browser" && decision.Binding.Audience == "public" {
-		originDiagnosticLogger.WarnContext(ctx, "durable ingress rejected", "stage", "audience")
+		rejectIngress(ctx, "audience", connectorprotocol.ErrIngressDenied)
 		return fail(connectorprotocol.ErrIngressDenied)
 	}
 	if carrierStream, ok := stream.(*connector.DataCarrierStream); ok {
 		target := carrierStream.EdgeTarget()
 		if target.EdgeID != decision.EdgeNodeID || target.ProcessEpoch != decision.EdgeProcessEpoch {
-			originDiagnosticLogger.WarnContext(ctx, "durable ingress rejected", "stage", "edge_identity")
+			rejectIngress(ctx, "edge_identity", connectorprotocol.ErrIngressDenied)
 			return fail(connectorprotocol.ErrIngressDenied)
 		}
 	}
@@ -54,23 +55,23 @@ func (f OriginStreamForwarder) admitIngress(parent context.Context, stream io.Re
 	current, err := f.IngressAuthority(lookup, open, decision)
 	stopLookup()
 	if err != nil {
-		originDiagnosticLogger.WarnContext(ctx, "durable ingress rejected", "stage", "authority_lookup")
+		rejectIngress(ctx, "authority_lookup", ingressOperationFailure{cause: err})
 		captureIngressFailure(ctx, "peer_authority", err)
 		return fail(ingressOperationFailure{cause: err})
 	}
 	if decision.Authorize(current, open, current.EdgeNodeID, current.EdgeProcessEpoch, serverclock.Now().UTC()) != nil {
-		originDiagnosticLogger.WarnContext(ctx, "durable ingress rejected", "stage", "authority_binding")
+		rejectIngress(ctx, "authority_binding", connectorprotocol.ErrIngressDenied)
 		return fail(connectorprotocol.ErrIngressDenied)
 	}
 	if !ingressRouteMatches(current.Binding, route) {
-		originDiagnosticLogger.WarnContext(ctx, "durable ingress rejected", "stage", "origin_binding")
+		rejectIngress(ctx, "origin_binding", connectorprotocol.ErrIngressDenied)
 		return fail(connectorprotocol.ErrIngressDenied)
 	}
 	ctx = context.WithValue(ctx, ingressBindingKey{}, current.Binding)
 	ctx = context.WithValue(ctx, ingressExpiryKey{}, current.ExpiresAt)
 	lease, err := admission.Admit(ctx, current.ExpiresAt, nil)
 	if err != nil {
-		originDiagnosticLogger.WarnContext(ctx, "durable ingress rejected", "stage", "admission")
+		rejectIngress(ctx, "admission", err)
 		return fail(err)
 	}
 	stopIO := lease.Bind(stream)
@@ -90,6 +91,17 @@ func (f OriginStreamForwarder) admitIngress(parent context.Context, stream io.Re
 		stopIO()
 		lease.Close()
 	}, nil
+}
+
+// rejectIngress reports why admission refused a stream: on the stream's own end line when it is being served.
+func rejectIngress(ctx context.Context, stage string, cause error) {
+	if end, ok := ctx.Value(originStreamEndKey{}).(*originStreamEnd); ok {
+		if !errors.Is(cause, context.Canceled) {
+			end.record("ingress_"+stage, cause)
+		}
+		return
+	}
+	originDiagnosticLogger.WarnContext(ctx, "durable ingress rejected", "stage", stage)
 }
 
 // ingressOperationFailure keeps operational causes distinct from a proven
@@ -263,6 +275,7 @@ func (f OriginStreamForwarder) serveTCP(ctx context.Context, stream io.ReadWrite
 	defer stop()
 	results := make(chan error, 2)
 	go func() {
+		defer safego.Report()
 		_, err := io.Copy(connection, stream)
 		if err == nil {
 			err = half.CloseWrite()
@@ -270,6 +283,7 @@ func (f OriginStreamForwarder) serveTCP(ctx context.Context, stream io.ReadWrite
 		results <- err
 	}()
 	go func() {
+		defer safego.Report()
 		_, err := io.Copy(stream, connection)
 		if err == nil {
 			err = halfStream.CloseWrite()
@@ -287,17 +301,19 @@ func (f OriginStreamForwarder) serveTCP(ctx context.Context, stream io.ReadWrite
 // ForwardIngressHTTP serves exactly one HTTP request over an independently
 // authorized connector stream. The caller owns route concurrency and transport
 // lifetime; cancellation closes the stream and any active response or upgrade.
-func (f OriginStreamForwarder) ForwardIngressHTTP(ctx context.Context, stream io.ReadWriteCloser, open connectorprotocol.StreamOpen, route hoststate.TunnelConfigRoute) error {
+func (f OriginStreamForwarder) ForwardIngressHTTP(ctx context.Context, stream io.ReadWriteCloser, open connectorprotocol.StreamOpen, route hoststate.TunnelConfigRoute) (result error) {
 	if f.Transport == nil || f.IngressAuthority == nil || stream == nil || ctx == nil || route.Protocol != "http" || open.Kind != "http_browser" {
 		return connectorprotocol.ErrIngressDenied
 	}
 	defer stream.Close()
 	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
 	defer stop()
-	authorized, release, err := f.admitIngress(ctx, stream, open, route)
+	endCtx, end := beginOriginStream(ctx, route.ID, open.Kind, open.RequestID)
+	defer func() { end.finish(ctx, "http_forward", result) }()
+	authorized, release, err := f.admitIngress(endCtx, stream, open, route)
 	if err != nil {
 		return err
 	}
 	defer release()
-	return f.serveHTTP(authorized, &idleOriginStream{ReadWriteCloser: stream, idle: time.Duration(route.IdleTimeoutMs) * time.Millisecond}, route, f.Transport)
+	return f.serveHTTP(authorized, &idleOriginStream{ReadWriteCloser: countedOriginStream{stream, end}, idle: time.Duration(route.IdleTimeoutMs) * time.Millisecond}, route, f.Transport)
 }

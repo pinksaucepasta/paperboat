@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
@@ -124,9 +125,10 @@ func (s *Service) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel, s.done = cancel, make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(s.done)
 		managerDone := make(chan struct{})
-		go func() { defer close(managerDone); s.manager.Run(runCtx) }()
+		go func() { defer safego.Report(); defer close(managerDone); s.manager.Run(runCtx) }()
 		s.store.Run(runCtx)
 		<-managerDone
 	}()

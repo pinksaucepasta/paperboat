@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"log/slog"
 	"net"
@@ -120,6 +121,7 @@ type peerConn struct {
 	// peer's NeedGrant; guarded by Server.mu.
 	tokens          []string
 	tokenGeneration uint64
+	ended           peerEnd // for the failure line: see peer_end.go
 }
 
 type pairMemo struct {
@@ -227,7 +229,7 @@ func (s *Server) Serve(ctx context.Context, socket net.PacketConn, config *tls.C
 			s.mu.Lock()
 			s.workers.Add(1)
 			s.mu.Unlock()
-			go func() { defer s.workers.Done(); s.mesh.accept(c) }()
+			go func() { defer safego.Report(); defer s.workers.Done(); s.mesh.accept(c) }()
 			continue
 		}
 		s.mu.Lock()
@@ -255,7 +257,7 @@ func (s *Server) Serve(ctx context.Context, socket net.PacketConn, config *tls.C
 		s.connections[c] = struct{}{}
 		s.workers.Add(1)
 		s.mu.Unlock()
-		go func() { defer s.workers.Done(); s.serveConn(c, release) }()
+		go func() { defer safego.Report(); defer s.workers.Done(); s.serveConn(c, release) }()
 	}
 }
 func (s *Server) serveConn(c *quic.Conn, release func()) {
@@ -285,12 +287,16 @@ func (s *Server) serveConn(c *quic.Conn, release func()) {
 func (s *Server) servePeer(p *peerConn) {
 	c := p.conn
 	stream := p.stream
+	started := time.Now()
+	var ended Grant
+	defer func() { s.logPeerEnd(p, ended, started) }() // runs last, outside s.mu
 	defer func() {
 		if p.preGrant != nil {
 			p.preGrant()
 		}
 		p.close(0, "relay closed")
 		s.mu.Lock()
+		ended = p.grant
 		delete(s.wssConnections, p)
 		for k, q := range s.peers {
 			if q == p {
@@ -315,7 +321,8 @@ func (s *Server) servePeer(p *peerConn) {
 	}
 	stream.SetReadDeadline(time.Time{})
 	stream.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	if writeFrame(stream, frameReady, nil) != nil {
+	if err = writeFrame(stream, frameReady, nil); err != nil {
+		p.fail(err)
 		return
 	}
 	stream.SetWriteDeadline(time.Time{})
@@ -323,9 +330,9 @@ func (s *Server) servePeer(p *peerConn) {
 	wg.Add(1)
 	if c != nil {
 		wg.Add(1)
-		go func() { defer wg.Done(); s.readDatagrams(p) }()
+		go func() { defer safego.Report(); defer wg.Done(); s.readDatagrams(p) }()
 	}
-	go func() { defer wg.Done(); s.writePackets(p) }()
+	go func() { defer safego.Report(); defer wg.Done(); s.writePackets(p) }()
 	lease, err := admission.Admit(p.context(), time.Unix(p.grant.ExpiresAt, 0), nil)
 	if err != nil {
 		s.reject(p, ErrExpired)
@@ -340,9 +347,12 @@ func (s *Server) servePeer(p *peerConn) {
 		if err != nil {
 			if errors.Is(err, ErrProtocol) {
 				s.reject(p, ErrProtocol)
+			} else {
+				p.fail(err)
 			}
 			return
 		}
+		p.ended.bytesIn.Add(uint64(len(b)))
 		s.mu.Lock()
 		accountBudget := s.accounts[p.grant.AccountID]
 		s.mu.Unlock()
@@ -431,7 +441,7 @@ func (s *Server) reject(p *peerConn, err error) {
 		}
 		slog.LogAttrs(context.Background(), slog.LevelInfo, "relay admission refused", attrs...)
 	}
-	p.close(e.Code, e.Message)
+	p.end(e.Code, e.Message)
 }
 
 // fenceSweepEvery is how often an admission sweeps the expired grant fences.
@@ -498,7 +508,7 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 		if sameGrantAuthority(old.grant, g) {
 			code = 0
 		}
-		old.close(code, "relay registration superseded")
+		old.end(code, "relay registration superseded")
 	}
 	if merging {
 		g = mergeGrants(p.grant, g)
@@ -602,6 +612,7 @@ func (s *Server) readDatagrams(p *peerConn) {
 	// The shaper goroutine starts with the first datagram that has to wait: an idle carrier costs no goroutine.
 	startShaper := sync.OnceFunc(func() {
 		go func() {
+			defer safego.Report()
 			timer := time.NewTimer(time.Hour)
 			defer timer.Stop()
 			for {
@@ -629,8 +640,9 @@ func (s *Server) readDatagrams(p *peerConn) {
 	for {
 		b, err := p.conn.ReceiveDatagram(p.context())
 		if err != nil {
-			return
+			return // the stream read in servePeer sees the same connection error and records it
 		}
+		p.ended.bytesIn.Add(uint64(len(b)))
 		now := time.Now()
 		s.mu.Lock()
 		account := s.accounts[p.grant.AccountID]
@@ -673,7 +685,8 @@ func (s *Server) writePackets(p *peerConn) {
 			return
 		case pong := <-p.control:
 			p.stream.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if writeFrame(p.stream, framePong, pong) != nil {
+			if err := writeFrame(p.stream, framePong, pong); err != nil {
+				p.fail(err) // recorded before the deferred close can add an error of its own
 				return
 			}
 		case <-p.out.wake:
@@ -709,10 +722,12 @@ func (s *Server) writePackets(p *peerConn) {
 				err = writeFrame(p.stream, framePacket, encodeControl(msg.packet))
 			}
 			if err != nil {
+				p.fail(err)
 				return
 			}
 			s.forwarded.Add(1)
 			if !msg.control { // control frames are protocol, not payload
+				p.ended.bytesOut.Add(uint64(len(msg.packet.data)))
 				s.bytesForwarded.Add(uint64(len(msg.packet.data)))
 			}
 		}
@@ -827,7 +842,7 @@ func (s *Server) Revoke(account, endpoint string, minGeneration uint64) error {
 		if p.grant.AccountID == account && p.grant.EndpointID == endpoint {
 			delete(s.peers, k)
 			s.mesh.announce(meshGone, k)
-			p.close(1, "relay authority revoked")
+			p.end(1, "relay authority revoked")
 		}
 	}
 	return nil
@@ -938,7 +953,7 @@ func (s *Server) Close() error {
 		c.CloseWithError(0, "relay stopped")
 	}
 	for p := range s.wssConnections {
-		p.close(0, "relay stopped")
+		p.end(0, "relay stopped")
 	}
 	s.mu.Unlock()
 	if mesh != nil {
@@ -959,4 +974,4 @@ func (s *Server) Wait() {
 	}
 }
 
-func (p *peerConn) Close() error { p.close(ErrAdmission.Code, "relay authority revoked"); return nil }
+func (p *peerConn) Close() error { p.end(ErrAdmission.Code, "relay authority revoked"); return nil }

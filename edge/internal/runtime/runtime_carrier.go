@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"log/slog"
 	"sort"
@@ -173,6 +174,7 @@ func (w *RuntimeCarrierWorker) Start(ctx context.Context) error {
 		w.pullWake <- struct{}{}
 	}
 	go func() {
+		defer safego.Report()
 		defer close(w.done)
 		if w.Ready != nil {
 			select {
@@ -716,7 +718,7 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 		}
 		if w.BrowserTerminalHub != nil && outputErrors == nil {
 			outputErrors = make(chan error, 1)
-			go func() { outputErrors <- w.BrowserTerminalHub.ServeCarrier(ctx, server) }()
+			go func() { defer safego.Report(); outputErrors <- w.BrowserTerminalHub.ServeCarrier(ctx, server) }()
 		}
 		if changed {
 			w.changed()

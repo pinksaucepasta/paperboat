@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
@@ -589,6 +590,7 @@ func validOriginState(value string) bool {
 }
 
 func (s *Session) run() {
+	defer safego.Report()
 	defer close(s.done)
 
 	renewDone := make(chan error, 1)
@@ -596,6 +598,7 @@ func (s *Session) run() {
 		renewDone <- nil
 	} else {
 		go func() {
+			defer safego.Report()
 			err := s.renewLoop(s.ctx)
 			if err != nil {
 				s.cancel()
@@ -668,6 +671,7 @@ func (s *Session) runCarrierAttempt(ctx context.Context) error {
 	result := make(chan error, 1)
 	lease := s.currentLease()
 	go func() {
+		defer safego.Report()
 		if current, ok := s.config.Carrier.(interface {
 			RunWithLease(context.Context, func() Lease, LeaseMutation, func(Lease) error) error
 		}); ok {
@@ -800,6 +804,7 @@ func (s *Session) rekeyManagers(lease Lease) error {
 }
 
 func (s *Session) watchOwner(ownerDone <-chan struct{}) {
+	defer safego.Report()
 	select {
 	case <-ownerDone:
 		s.cancel()
@@ -808,6 +813,7 @@ func (s *Session) watchOwner(ownerDone <-chan struct{}) {
 }
 
 func (s *Session) watchParent(parentPID int, currentParentPID func() int) {
+	defer safego.Report()
 	if parentPID <= 1 {
 		return
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // ProcessOwner owns native hostd execution and routes terminals to independent
@@ -115,7 +116,7 @@ func (o *ProcessOwner) StartBridge(ctx context.Context) error {
 	}
 	ctx, o.stop = context.WithCancel(ctx)
 	o.done = make(chan error, 1)
-	go func() { o.done <- o.bridge.Run(ctx) }()
+	go func() { defer safego.Report(); o.done <- o.bridge.Run(ctx) }()
 	select {
 	case err := <-o.bridge.Ready:
 		return err

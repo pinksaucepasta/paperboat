@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/time/rate"
 )
 
@@ -142,6 +143,7 @@ func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, r
 }
 
 func (l *SharedTLSListener) run() {
+	defer safego.Report()
 	defer close(l.done)
 	defer l.stop()
 	defer l.workers.Wait()
@@ -172,6 +174,7 @@ func (l *SharedTLSListener) run() {
 // startDispatch runs dispatch for a connection whose worker (and, when counted, dispatching) count is added.
 func (l *SharedTLSListener) startDispatch(conn net.Conn, forwarded, counted bool) {
 	go func() {
+		defer safego.Report()
 		defer l.workers.Done()
 		if counted {
 			defer l.dispatching.Done()
@@ -224,6 +227,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		replay.(*replayTLSConn).sharedListener = true
 		l.workers.Add(1)
 		go func() {
+			defer safego.Report()
 			defer l.workers.Done()
 			defer conn.Close()
 			l.observe("public_tcp_stream", l.forward(l.ctx, replay, decision, l.authority.ResolveDecision))

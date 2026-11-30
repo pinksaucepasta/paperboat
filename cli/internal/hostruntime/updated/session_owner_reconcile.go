@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // controlMutex serializes owner catalog mutations. The background owner pass
@@ -70,6 +71,7 @@ func startSessionOwnerReconcile(ctx context.Context, factory func(context.Contex
 	workerCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		ticker := time.NewTicker(sessionOwnerReconcileInterval)
 		defer ticker.Stop()

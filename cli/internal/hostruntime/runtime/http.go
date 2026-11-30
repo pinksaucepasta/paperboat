@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var (
@@ -142,6 +143,7 @@ func (s *HTTPService) serveLocked(listener net.Listener) {
 	server, done := s.server, make(chan struct{})
 	s.listener, s.done, s.running = listener, done, true
 	go func() {
+		defer safego.Report()
 		err := server.Serve(listener)
 		s.mu.Lock()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) && !((s.stopped || s.retiring) && errors.Is(err, net.ErrClosed)) {
@@ -203,7 +205,10 @@ func (l *protocolListener) Accept() (net.Conn, error) {
 		}
 		wrapped := &prefixedConn{Conn: conn, reader: io.MultiReader(bytes.NewReader(prefix[:]), conn)}
 		if string(prefix[:]) == "PBT1" {
-			go l.native(wrapped)
+			go func() {
+				defer safego.Report()
+				l.native(wrapped)
+			}()
 			continue
 		}
 		return wrapped, nil

@@ -702,6 +702,11 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeErrorPage(w, http.StatusNotFound, "")
 			return
 		}
+		routeID := matched.Rule.RouteID
+		if routeID == "" {
+			routeID = matched.Rule.ID
+		}
+		setVisitorRoute(r.Context(), routeID, expectedKind)
 		r = r.WithContext(context.WithValue(lease.Context(), routeMatchContextKey{}, matched))
 	}
 	if !ok || !normalizeRequestTarget(r, host) {

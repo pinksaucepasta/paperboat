@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var ErrInvalid = errors.New("invalid native application session")
@@ -76,6 +77,7 @@ func (s *Service) Serve(ctx context.Context, session *native.Session) error {
 		}
 		s.workers.Add(1)
 		go func() {
+			defer safego.Report()
 			defer s.workers.Done()
 			var authorizationResource string
 			admitted, header, err := session.Admit(ctx, connection, func(authorizeCtx context.Context, value streamauth.Header) (string, error) {

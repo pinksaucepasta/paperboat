@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // OriginHealthRoute is the latest reachability of one route's local app: State is reachable or
@@ -65,6 +66,7 @@ func StartOriginHealth(ctx context.Context, tunnelID string, routes []hoststate.
 	}
 	group.Add(1)
 	go func() {
+		defer safego.Report()
 		defer group.Done()
 		reportedDown := map[string]bool{}
 		for {

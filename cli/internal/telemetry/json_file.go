@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -278,6 +280,7 @@ func (s *JSONFileSink) Flush(ctx context.Context) error {
 }
 
 func (s *JSONFileSink) run() {
+	defer safego.Report()
 	defer close(s.done)
 	for {
 		select {

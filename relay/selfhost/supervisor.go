@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // Run keeps ownership of runtime subprocesses until cancellation. A runtime
@@ -85,6 +87,7 @@ func runWithLauncher(ctx context.Context, dir string, launcher RuntimeLauncher, 
 		for _, componentDir := range dirs {
 			wg.Add(1)
 			go func(componentDir string) {
+				defer safego.Report()
 				defer wg.Done()
 				supervise(childContext, launcher, filepath.Base(componentDir), componentDir, output, observe)
 			}(componentDir)
@@ -115,7 +118,7 @@ func runWithLauncher(ctx context.Context, dir string, launcher RuntimeLauncher, 
 		return start()
 	}
 	serverDone := make(chan error, 1)
-	go func() { serverDone <- serve(ctx, dir, listen, notify, observe) }()
+	go func() { defer safego.Report(); serverDone <- serve(ctx, dir, listen, notify, observe) }()
 	for {
 		select {
 		case err := <-serverDone:

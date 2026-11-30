@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 func nativeMaintenanceConfig(environ func(string) string) (bool, func(context.Context) error, error) {
@@ -61,6 +62,7 @@ func startMaintenanceCompletion(ctx context.Context, server *hostdproto.Server) 
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		for runCtx.Err() == nil {
 			probeCtx, finish := context.WithTimeout(runCtx, 3*time.Second)

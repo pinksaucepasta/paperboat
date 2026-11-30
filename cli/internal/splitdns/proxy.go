@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -447,7 +448,7 @@ func (p *Proxy) AddPortListener(port int, listener net.Listener) error {
 	p.portServers = append(p.portServers, server)
 	p.portListeners = append(p.portListeners, bound)
 	p.portNumbers = append(p.portNumbers, port)
-	go func() { _ = server.Serve(bound) }()
+	go func() { defer safego.Report(); _ = server.Serve(bound) }()
 	return nil
 }
 
@@ -512,7 +513,7 @@ func (p *Proxy) AddHTTPListener(listener net.Listener) error {
 	p.httpListener = listener
 	p.httpServer = &http.Server{Handler: p.served(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
 	server := p.httpServer
-	go func() { _ = server.Serve(listener) }()
+	go func() { defer safego.Report(); _ = server.Serve(listener) }()
 	return nil
 }
 
@@ -530,11 +531,11 @@ func (p *Proxy) startListenersLocked(httpListener, httpsListener net.Listener) e
 	p.started = true
 	if p.httpServer != nil {
 		httpServer, httpBoundListener := p.httpServer, p.httpListener
-		go func() { _ = httpServer.Serve(httpBoundListener) }()
+		go func() { defer safego.Report(); _ = httpServer.Serve(httpBoundListener) }()
 	}
 	if p.httpsServer != nil {
 		httpsServer, httpsBoundListener := p.httpsServer, p.httpsListener
-		go func() { _ = httpsServer.Serve(httpsBoundListener) }()
+		go func() { defer safego.Report(); _ = httpsServer.Serve(httpsBoundListener) }()
 	}
 	return nil
 }

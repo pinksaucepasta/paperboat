@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/quic-go/quic-go"
 )
 
@@ -102,6 +103,7 @@ func (o *Owner) acquireHandshake(ctx context.Context, peerID string) (func(), er
 // and be lost until the 1 s handshake idle timeout retires the lease (a test VM run8: 1001 ms, then 6 ms).
 // Retire the idle lease up front instead, as that timeout would.
 func (o *Owner) watchPeerClose(s *Session) {
+	defer safego.Report()
 	<-s.quic.Connection.Context().Done()
 	var closed *quic.ApplicationError
 	if !s.closing.Load() && errors.As(context.Cause(s.quic.Connection.Context()), &closed) && closed.Remote && closed.ErrorCode == 0 {

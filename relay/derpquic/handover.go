@@ -51,7 +51,7 @@ func (s *Server) closeHandedOverLocked(now time.Time) {
 		if s.handedOver(p.grant.AccountID, now) {
 			delete(s.peers, k)
 			s.mesh.announce(meshGone, k) // the deferred cleanup of the carrier no longer finds the entry
-			p.close(ErrOverload.Code, ErrOverload.Message)
+			p.end(ErrOverload.Code, ErrOverload.Message)
 		}
 	}
 	if s.handoverTimer != nil {

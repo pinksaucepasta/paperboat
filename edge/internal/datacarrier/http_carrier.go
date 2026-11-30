@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"log"
 	"log/slog"
@@ -89,6 +90,7 @@ func NewHTTPService(ctx context.Context, config ServiceConfig) (*HTTPService, er
 		}}
 		s.h2.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: carrier.MaximumStreams}
 		go func() {
+			defer safego.Report()
 			if err := s.h2.Serve(newHandshakeListener(listener, tlsConfig, carrier.StreamOpenLimit, s.observeFailure)); err != nil && !errors.Is(err, http.ErrServerClosed) && serviceCtx.Err() == nil {
 				s.shutdown(carrierFailure{sentinel: errCarrierListener, cause: err})
 			}
@@ -126,6 +128,7 @@ func NewHTTPService(ctx context.Context, config ServiceConfig) (*HTTPService, er
 			}}
 		s.quic = newQUICTransport(packet)
 		go func() {
+			defer safego.Report()
 			// An inheriting process reads UDP only after the process it replaces has exited.
 			select {
 			case <-handover.UDPReady():

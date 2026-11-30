@@ -18,6 +18,7 @@ import (
 	yamux "github.com/libp2p/go-yamux/v5"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -290,6 +291,7 @@ func NewServerWithSession(ctx context.Context, session Session, config Config) (
 }
 
 func (s *Server) watch() {
+	defer safego.Report()
 	select {
 	case <-s.ctx.Done():
 		s.shutdown(s.ctx.Err())
@@ -823,6 +825,7 @@ func NewClientWithSession(ctx context.Context, session Session, config Config) (
 }
 
 func (c *Client) watch() {
+	defer safego.Report()
 	select {
 	case <-c.ctx.Done():
 		c.shutdown(c.ctx.Err())
@@ -832,6 +835,7 @@ func (c *Client) watch() {
 }
 
 func (c *Client) acceptLoop() {
+	defer safego.Report()
 	defer close(c.accepted)
 	for {
 		raw, err := c.session.AcceptStream(c.ctx)

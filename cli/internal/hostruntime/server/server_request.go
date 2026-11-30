@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"sync"
 	"time"
 
@@ -225,6 +226,7 @@ func requestJournalOperationID(frame protocol.Frame) string {
 }
 
 func (s *Server) stream(ctx context.Context, writer *lockedWriter, conn Connection, stream OutputStream, state *terminalConnectionState, streamID uint32, capability string) {
+	defer safego.Report()
 	defer s.wg.Done()
 	defer state.remove(streamID)
 	var streamFailure error

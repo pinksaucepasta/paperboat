@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgeerrors"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // ErrAddressRestricted reports a client address the owner's IP lists refuse; the stream is closed.
@@ -21,7 +23,18 @@ var ErrAddressRestricted = errors.New("client address refused by the owner's IP 
 // ForwardPublicTCP forwards one connection already accepted by the listener
 // named in a current server decision. Listener allocation and lifecycle remain
 // with the caller. This method takes ownership of connection and closes it on return.
-func (r *DataCarrierRouteRegistry) ForwardPublicTCP(ctx context.Context, connection net.Conn, decision connectorprotocol.IngressDecision, currentAuthority func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error)) error {
+func (r *DataCarrierRouteRegistry) ForwardPublicTCP(ctx context.Context, connection net.Conn, decision connectorprotocol.IngressDecision, currentAuthority func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error)) (result error) {
+	// Every visitor TCP stream ends here: a failed one gets its one line, after everything below has closed.
+	started, volume, requestID := time.Now(), publicTCPVolume{}, "request_"+uuid.NewString()
+	defer func() {
+		if !publicTCPFailed(ctx, result) {
+			return
+		}
+		writeStreamFailure(ctx, reporting.StreamFailure{
+			Stream: "visitor_tcp", Route: safeRequestID(decision.Binding.RouteID), Reason: visitorFailureReason(ctx, result, 0),
+			BytesIn: volume.in, BytesOut: volume.out, Duration: time.Since(started),
+		}, result, "request_id", requestID)
+	}()
 	if connection != nil {
 		defer connection.Close()
 	}
@@ -47,7 +60,6 @@ func (r *DataCarrierRouteRegistry) ForwardPublicTCP(ctx context.Context, connect
 	if _, ok := connection.(interface{ CloseWrite() error }); !ok {
 		return ErrDataCarrierRouteInvalid
 	}
-	requestID := "request_" + uuid.NewString()
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: decision.Binding.AccountID, TunnelID: decision.Binding.TunnelID, ConnectorID: decision.ConnectorID, SessionID: decision.SessionID, ProcessGeneration: decision.ProcessGeneration, Generation: decision.ConfigGeneration, RouteID: decision.Binding.RouteID, RequestID: requestID, Kind: "tcp_public"}
 	authority, err := resolvePublicTCPAuthority(ctx, currentAuthority, decision, open)
 	if err != nil {
@@ -82,8 +94,11 @@ func (r *DataCarrierRouteRegistry) ForwardPublicTCP(ctx context.Context, connect
 	applicationStream := lease.Wrap(ctx, stream)
 	defer applicationStream.Close()
 	keepPublicTCPAlive(connection)
-	return bridgePublicTCP(ctx, connection, applicationStream, authority, open, currentAuthority, r.publicTCPIdle)
+	return bridgePublicTCP(ctx, connection, applicationStream, authority, open, currentAuthority, r.publicTCPIdle, &volume)
 }
+
+// publicTCPVolume is what one bridged connection carried; it is complete once the bridge has returned.
+type publicTCPVolume struct{ in, out uint64 }
 
 // publicTCPKeepAlive finds a vanished public client in about a minute instead of leaving its
 // stream to the idle timeout. Prior art: cloudflared's tcpKeepAlive default of 30 s.
@@ -112,7 +127,7 @@ func resolvePublicTCPAuthority(ctx context.Context, current func(context.Context
 	return authority, nil
 }
 
-func bridgePublicTCP(ctx context.Context, connection net.Conn, stream io.ReadWriteCloser, authority connectorprotocol.IngressDecision, open connectorprotocol.StreamOpen, current func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error), idle time.Duration) error {
+func bridgePublicTCP(ctx context.Context, connection net.Conn, stream io.ReadWriteCloser, authority connectorprotocol.IngressDecision, open connectorprotocol.StreamOpen, current func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error), idle time.Duration, volume *publicTCPVolume) error {
 	lease, err := runtimeadmission.Admit(ctx, time.Time{}, nil)
 	if err != nil {
 		return err
@@ -141,8 +156,10 @@ func bridgePublicTCP(ctx context.Context, connection net.Conn, stream io.ReadWri
 	results := make(chan error, 2)
 	var last atomic.Int64
 	last.Store(time.Now().UnixNano())
-	copyDirection := func(destination io.Writer, source io.Reader, closeWrite func() error) {
-		_, copyErr := io.Copy(destination, activityReader{source, &last})
+	copyDirection := func(destination io.Writer, source io.Reader, closeWrite func() error, copied *uint64) {
+		defer safego.Report()
+		count, copyErr := io.Copy(destination, activityReader{source, &last})
+		*copied = uint64(max(count, 0))
 		copyErr = errors.Join(copyErr, closeWrite())
 		results <- copyErr
 	}
@@ -154,8 +171,8 @@ func bridgePublicTCP(ctx context.Context, connection net.Conn, stream io.ReadWri
 	if closer, ok := connection.(interface{ CloseWrite() error }); ok {
 		connectionCloseWrite = closer.CloseWrite
 	}
-	go copyDirection(trafficWriter{stream, "ingress"}, connection, streamCloseWrite)
-	go copyDirection(trafficWriter{connection, "egress"}, stream, connectionCloseWrite)
+	go copyDirection(trafficWriter{stream, "ingress"}, connection, streamCloseWrite, &volume.in)
+	go copyDirection(trafficWriter{connection, "egress"}, stream, connectionCloseWrite, &volume.out)
 	idled := make(chan struct{})
 	if idle > 0 {
 		stopIdle := closeWhenIdle(idle, &last, idled, func() {
@@ -206,6 +223,7 @@ func closeWhenIdle(idle time.Duration, last *atomic.Int64, idled chan struct{}, 
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		timer := time.NewTimer(idle)
 		defer timer.Stop()

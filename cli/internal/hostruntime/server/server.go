@@ -14,6 +14,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 type Server struct {
@@ -248,6 +249,7 @@ func (b *frameBacklog) enqueue(result readResult, failed <-chan error, stopped <
 }
 
 func (b *frameBacklog) serve(handle func(readResult) error, failed chan<- error, cancel context.CancelFunc) {
+	defer safego.Report()
 	for result := range b.queue {
 		err := handle(result)
 		b.frames.Add(-1)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 type event struct {
@@ -87,6 +88,7 @@ func (r *recorder) enqueue(e event) {
 }
 
 func (r *recorder) run() {
+	defer safego.Report()
 	ticker := time.NewTicker(r.service.config.SegmentAge)
 	defer ticker.Stop()
 	for {

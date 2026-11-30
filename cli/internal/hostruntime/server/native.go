@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativeproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var ErrNativeAssociation = errors.New("invalid native terminal association")
@@ -225,6 +226,7 @@ func (c *nativeConnection) startReaders() {
 			return
 		}
 		go func() {
+			defer safego.Report()
 			select {
 			case <-c.ready:
 			case <-c.done:
@@ -244,6 +246,7 @@ func (c *nativeConnection) startReaders() {
 }
 
 func (c *nativeConnection) readControl() {
+	defer safego.Report()
 	for {
 		kind, payload, err := nativeproto.ReadRecord(c.control, true)
 		result := nativeRead{err: err}

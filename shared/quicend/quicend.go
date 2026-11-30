@@ -1,4 +1,4 @@
-// Package quicend names why a QUIC connection ended, in a finite vocabulary that is safe to log.
+// Package quicend names why a QUIC connection or stream ended, in a finite vocabulary that is safe to log.
 package quicend
 
 import (

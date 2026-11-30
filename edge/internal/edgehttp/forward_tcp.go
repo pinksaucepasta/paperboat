@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var errNoPublicTCPTunnel = errors.New("this node holds no public TCP tunnel for the port")
@@ -59,6 +60,7 @@ func (p *PublicTCPListeners) InjectTCP(conn net.Conn, port uint16) error {
 	}
 	p.streams.Add(1)
 	go func() {
+		defer safego.Report()
 		defer p.streams.Done()
 		forwarded := &forwardedTCPConn{Conn: conn, local: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(port)}}
 		p.observe(ctx, "public_tcp_stream", p.cfg.Routes.ForwardPublicTCP(ctx, forwarded, decision, p.cfg.Authority.ResolveDecision))

@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var (
@@ -142,6 +144,7 @@ func BridgeSSH(ctx context.Context, stream io.ReadWriteCloser, target LoopbackTa
 	// read from sshd counts as sshd's EOF (sshdReadReset).
 	clientEOF, sshdEOF := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer safego.Report()
 		count, copyErr := io.Copy(sshd, stream)
 		if copyErr == nil {
 			close(clientEOF)
@@ -161,6 +164,7 @@ func BridgeSSH(ctx context.Context, stream io.ReadWriteCloser, target LoopbackTa
 		results <- copyResult{direction: "to_sshd", bytes: count, err: labelStep(copyErr, func(err error) error { return &toSSHDError{err} })}
 	}()
 	go func() {
+		defer safego.Report()
 		// onlyWriter keeps the stream's own ReadFrom out of it, so a failed read from sshd is reported as that read
 		// (Op "read", what sshdReadReset looks for) and not folded into one "readfrom" error with the write.
 		count, copyErr := io.Copy(onlyWriter{stream}, sshd)

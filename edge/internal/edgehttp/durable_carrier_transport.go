@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -288,6 +289,7 @@ func validRouteContentHash(value string) bool {
 }
 
 func (r *DataCarrierRouteRegistry) watch(entry *dataCarrierRouteEntry, key string) {
+	defer safego.Report()
 	if entry == nil || entry.server == nil {
 		return
 	}

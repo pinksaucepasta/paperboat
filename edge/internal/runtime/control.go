@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 type ControlDependency struct {
@@ -41,6 +42,7 @@ func (c *ControlDependency) Start(ctx context.Context) error {
 	done := c.done
 	c.mu.Unlock()
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		ticker := time.NewTicker(c.Interval)
 		defer ticker.Stop()

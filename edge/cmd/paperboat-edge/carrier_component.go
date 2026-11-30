@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"time"
@@ -223,11 +224,12 @@ func newCarrierComponentWithTelemetry(
 		// this edge after the tunnel admission did.
 		if runtimeWorker != nil && (runtimeAttached || durableAuthorized) {
 			workers++
-			go func() { results <- runtimeWorker.Handle(handlerCtx, server) }()
+			go func() { defer safego.Report(); results <- runtimeWorker.Handle(handlerCtx, server) }()
 		}
 		if durableLifecycle {
 			workers++
 			go func() {
+				defer safego.Report()
 				ticker := time.NewTicker(deployment.ControlInterval)
 				defer ticker.Stop()
 				for {
@@ -257,6 +259,7 @@ func newCarrierComponentWithTelemetry(
 			engineDone := make(chan struct{})
 			defer func() { cancel(); <-engineDone }()
 			go func() {
+				defer safego.Report()
 				defer close(engineDone)
 				ticker := time.NewTicker(deployment.ControlInterval)
 				defer ticker.Stop()
@@ -284,7 +287,7 @@ func newCarrierComponentWithTelemetry(
 		}
 		if privateAccess != nil {
 			workers++
-			go func() { results <- privateAccess.Serve(handlerCtx, server) }()
+			go func() { defer safego.Report(); results <- privateAccess.Serve(handlerCtx, server) }()
 		}
 		if workers != 0 {
 			return carrierWorkersOutcome(ctx, server.Done(), results)

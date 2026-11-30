@@ -22,6 +22,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // Handler performs each state transition under the installation's process lock.
@@ -434,7 +435,7 @@ func serve(ctx context.Context, dir string, listen func(string) (net.Listener, e
 	}
 	srv := &http.Server{Handler: claimServerHandler(dir, onClaim, observe), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10, TLSConfig: liveTLSConfig(dir, cert), BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
-	go func() { done <- srv.ServeTLS(listener, "", "") }()
+	go func() { defer safego.Report(); done <- srv.ServeTLS(listener, "", "") }()
 	return awaitServe(ctx, srv, done)
 }
 

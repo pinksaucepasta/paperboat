@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net"
 	"net/http"
@@ -134,6 +135,7 @@ func StartLocal(ctx context.Context, config LocalConfig) (*Local, error) {
 		}
 	}
 	go func() {
+		defer safego.Report()
 		var primary error
 		var expiry <-chan time.Time
 		var timer *time.Timer
@@ -353,6 +355,7 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 
 	foreground := &Foreground{Lease: readyLease, server: server, done: make(chan struct{}), session: session, cancel: cancelPreview}
 	go func() {
+		defer safego.Report()
 		var primary error
 		var expiry <-chan time.Time
 		var expiryTimer *time.Timer

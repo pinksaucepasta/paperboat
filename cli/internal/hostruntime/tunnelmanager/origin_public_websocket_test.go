@@ -27,6 +27,7 @@ func TestServePublicHTTPCarriesAWebSocketEchoInEveryCaptureMode(t *testing.T) {
 	}()
 	for _, mode := range []string{"disabled", "queue_full", "enabled"} {
 		t.Run(mode, func(t *testing.T) {
+			lines := captureOriginLines(t)
 			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hijacker, ok := w.(http.Hijacker)
 				if !ok || r.Header.Get("Upgrade") != "websocket" {
@@ -95,6 +96,9 @@ func TestServePublicHTTPCarriesAWebSocketEchoInEveryCaptureMode(t *testing.T) {
 			}
 			_ = client.Close()
 			<-done
+			if got := lines(); len(got) != 0 {
+				t.Fatalf("a WebSocket that ended cleanly logged: %v", got)
+			}
 		})
 	}
 }

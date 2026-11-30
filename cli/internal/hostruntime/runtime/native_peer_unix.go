@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net"
 	"net/http"
@@ -376,6 +377,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 	}
 	generation.done.Add(1)
 	go func() {
+		defer safego.Report()
 		defer generation.done.Done()
 		generation.errors <- authority.Run(runCtx, control, nil)
 	}()
@@ -393,6 +395,7 @@ func (g *productionNativePeerGeneration) listenPrimary() error {
 	g.stopListen, g.listening = stop, listening
 	g.done.Add(1)
 	go func() {
+		defer safego.Report()
 		defer g.done.Done()
 		defer close(listening)
 		err := g.owner.Listen(listen, g.region, g.serve)
@@ -456,6 +459,7 @@ func (g *productionNativePeerGeneration) stop() error {
 }
 
 func (s *productionNativePeerService) supervise(ctx context.Context, generation *productionNativePeerGeneration) {
+	defer safego.Report()
 	identityCheck := time.NewTicker(30 * time.Second) // a local read of the identity, no request
 	defer identityCheck.Stop()
 	defer func() {

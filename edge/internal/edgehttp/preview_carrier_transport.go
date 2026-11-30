@@ -8,6 +8,7 @@ import (
 	yamux "github.com/libp2p/go-yamux/v5"
 	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net"
 	"net/http"
@@ -282,6 +283,7 @@ func (r *DataCarrierPreviewRegistry) validateRoute(route DataCarrierPreviewRoute
 }
 
 func (r *DataCarrierPreviewRegistry) watchEntry(entry *dataCarrierPreviewRouteEntry) {
+	defer safego.Report()
 	if entry == nil || entry.route.Server == nil {
 		return
 	}

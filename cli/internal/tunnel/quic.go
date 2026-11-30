@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -241,6 +242,7 @@ func newNativeMessageConnection(connection nativeStreamGroup, control nativeStre
 	return c
 }
 func (c *nativeMessageConnection) read(stream io.Reader, typed bool) {
+	defer safego.Report()
 	for {
 		kind, data, err := readNativeRecord(stream, typed)
 		// Auxiliary output closure is independent of the authenticated control

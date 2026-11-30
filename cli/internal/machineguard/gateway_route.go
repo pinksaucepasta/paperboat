@@ -8,12 +8,15 @@ import (
 	"net"
 	"strconv"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // maxGatewayAttributions bounds the connections being attributed at once; more are closed.
 const maxGatewayAttributions = 64
 
 func (s *sharedGateway) serve() {
+	defer safego.Report()
 	for {
 		accepted, err := s.listener.Accept()
 		if err != nil {

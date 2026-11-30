@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -131,6 +132,7 @@ func RunSSHCommand(ctx context.Context, stream io.ReadWriteCloser, config SSHCom
 		done := make(chan error, 1)
 		inputDone = done
 		go func() {
+			defer safego.Report()
 			_, copyErr := io.Copy(inputPipe, config.Input)
 			closeErr := inputPipe.Close()
 			done <- errors.Join(copyErr, closeErr)

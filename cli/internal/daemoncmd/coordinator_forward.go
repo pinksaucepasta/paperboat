@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"maps"
 	"net"
@@ -22,6 +23,7 @@ var (
 )
 
 func (c *Coordinator) serveRoute(route *guardedRoute) {
+	defer safego.Report()
 	defer c.wg.Done()
 	for {
 		local, err := route.listener.Accept()
@@ -50,6 +52,7 @@ func (c *Coordinator) serveRoute(route *guardedRoute) {
 			return
 		}
 		go func() {
+			defer safego.Report()
 			defer route.finishForward()
 			defer func() { <-c.connections }()
 			c.forward(route.ctx, local, route.machineID, route.port)
@@ -150,6 +153,7 @@ func (c *Coordinator) forward(ctx context.Context, local net.Conn, machineID str
 	stage = "delivery"
 	done := make(chan error, 2)
 	go func() {
+		defer safego.Report()
 		_, err := io.Copy(remote, local)
 		if half, ok := remote.(interface{ CloseWrite() error }); ok {
 			err = errors.Join(err, half.CloseWrite())
@@ -157,6 +161,7 @@ func (c *Coordinator) forward(ctx context.Context, local net.Conn, machineID str
 		done <- err
 	}()
 	go func() {
+		defer safego.Report()
 		_, err := io.Copy(local, remote)
 		if half, ok := local.(interface{ CloseWrite() error }); ok {
 			err = errors.Join(err, half.CloseWrite())

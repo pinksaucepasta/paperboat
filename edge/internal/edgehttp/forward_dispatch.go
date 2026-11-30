@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // Forwarder passes a visitor this node cannot serve to the node that can (forward.Mesh).
@@ -97,6 +98,7 @@ func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net
 	// Not a listener worker: run waits for its workers when the listener closes, and a forwarded visitor must outlive a
 	// drain (the mesh ends it, not the listener).
 	go func() {
+		defer safego.Report()
 		defer conn.Close()
 		if err := hooks.Forwarder.Forward(l.ctx, replay, host); err != nil {
 			l.forwardFailed(replay, host, err)

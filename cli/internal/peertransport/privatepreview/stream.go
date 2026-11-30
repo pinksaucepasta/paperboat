@@ -12,6 +12,8 @@ import (
 	"net"
 	"strconv"
 	"sync"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var (
@@ -116,6 +118,7 @@ func bridge(ctx context.Context, left io.ReadWriteCloser, right net.Conn) error 
 	}()
 	results := make(chan error, 2)
 	copyDirection := func(destination io.Writer, source io.Reader, closeWrite func() error) {
+		defer safego.Report()
 		_, copyErr := io.Copy(destination, source)
 		if closeWrite != nil {
 			copyErr = errors.Join(copyErr, closeWrite())

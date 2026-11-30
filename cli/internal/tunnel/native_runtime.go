@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net"
 	"net/http"
@@ -659,6 +660,7 @@ func newCLINativeRuntime(ctx context.Context, issuer string, store config.Profil
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	runtime := &cliNativeRuntime{accountID: accountID, endpointID: endpointID, authority: authority, owner: owner, identity: identity, cancel: cancel, done: make(chan struct{})}
 	go func() {
+		defer safego.Report()
 		defer close(runtime.done)
 		_ = authority.Run(runCtx, networkAPI, nil)
 	}()

@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -300,7 +301,7 @@ func (h *BrowserTerminalHub) ServeCarrier(ctx context.Context, server *datacarri
 			continue
 		}
 		publishers.Add(1)
-		go func() { defer publishers.Done(); h.servePublisher(ctx, stream, publisher) }()
+		go func() { defer safego.Report(); defer publishers.Done(); h.servePublisher(ctx, stream, publisher) }()
 	}
 }
 
@@ -321,6 +322,7 @@ func (h *BrowserTerminalHub) servePublisher(parent context.Context, stream *data
 	watcherDone := make(chan struct{})
 	defer func() { close(watchDone); <-watcherDone }()
 	go func() {
+		defer safego.Report()
 		defer close(watcherDone)
 		select {
 		case <-publisher.Done():

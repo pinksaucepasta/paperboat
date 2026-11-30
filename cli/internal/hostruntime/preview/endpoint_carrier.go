@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // AgentCarriers are the runtime carriers this machine's agent holds to the edges of its workspace
@@ -79,6 +81,7 @@ func (c *EndpointCarrier) Run(ctx context.Context, lease Lease, ready func(Lease
 			}
 			wg.Add(1)
 			go func() {
+				defer safego.Report()
 				defer wg.Done()
 				if c.attach != nil {
 					detach, attachErr := c.attach(hub, lease)

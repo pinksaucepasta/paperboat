@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 
 	"github.com/coder/websocket"
@@ -506,6 +507,7 @@ func (c *helperTerminalConn) writeOutcome(result <-chan error) error {
 }
 
 func (c *helperTerminalConn) writeLoop() {
+	defer safego.Report()
 	for {
 		write, ok := c.nextWrite()
 		if !ok {
@@ -566,6 +568,7 @@ func (c *helperTerminalConn) reportLinkState(stalled bool) {
 }
 
 func (c *helperTerminalConn) watchSilence() {
+	defer safego.Report()
 	ticker := time.NewTicker(min(time.Second, c.stallAfter/4))
 	defer ticker.Stop()
 	for {
@@ -581,6 +584,7 @@ func (c *helperTerminalConn) watchSilence() {
 }
 
 func (c *helperTerminalConn) readLoop() {
+	defer safego.Report()
 	defer close(c.out)
 	defer c.flushHold()
 	c.lastMessage.Store(time.Now().UnixNano())
@@ -790,6 +794,7 @@ func (c *helperTerminalConn) queueAck(sequence uint64) {
 }
 
 func (c *helperTerminalConn) ackLoop() {
+	defer safego.Report()
 	const (
 		ackDebounce = 5 * time.Millisecond
 		ackBytes    = 64 << 10

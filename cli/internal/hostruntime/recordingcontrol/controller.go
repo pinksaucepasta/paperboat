@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -257,6 +258,7 @@ func (c *Controller) Shutdown(ctx context.Context) error {
 func (c *Controller) pollDue() bool { return c.config.Events == nil || !c.config.Events.Healthy() }
 
 func (c *Controller) run(ctx context.Context) {
+	defer safego.Report()
 	defer close(c.done)
 	var changed <-chan struct{}
 	if c.config.Events != nil {

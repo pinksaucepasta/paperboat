@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/quic-go/quic-go"
 )
 
@@ -64,6 +65,7 @@ type StreamRouter struct {
 	healthOnce      sync.Once
 	healthCompleted atomic.Uint64
 	workers         sync.WaitGroup
+	started         time.Time // for the failure line
 }
 
 // Handoff stops stream acceptance without closing the QUIC session. It is used
@@ -94,13 +96,14 @@ func NewStreamRouter(session *Session, config StreamRouterConfig) (*StreamRouter
 		session: session, config: config, ctx: ctx, cancel: cancel,
 		consumers:   make(chan *RoutedStream, config.PendingConsumers),
 		classifiers: make(chan struct{}, config.MaximumClassifiers), done: make(chan struct{}), healthReady: make(chan struct{}), healthChanged: make(chan struct{}, 1),
-		lifetime: make(chan time.Duration, 1),
+		lifetime: make(chan time.Duration, 1), started: time.Now(),
 	}
 	go router.run()
 	return router, nil
 }
 
 func (r *StreamRouter) run() {
+	defer safego.Report()
 	defer func() {
 		r.workers.Wait()
 		close(r.consumers)
@@ -132,6 +135,7 @@ func (r *StreamRouter) run() {
 }
 
 func (r *StreamRouter) classify(stream *quic.Stream) {
+	defer safego.Report()
 	defer r.workers.Done()
 	defer func() { <-r.classifiers }()
 	ctx, cancel := context.WithTimeout(r.ctx, r.config.ClassificationLimit)
@@ -374,11 +378,17 @@ func (r *StreamRouter) Close() error {
 }
 
 func (r *StreamRouter) fail(err error, closeSession bool) {
+	// An error that follows this router's own close or handoff is not a failure of the session.
+	stopped := r.ctx.Err() != nil
 	r.mu.Lock()
-	if r.err == nil {
+	first := r.err == nil
+	if first {
 		r.err = err
 	}
 	r.mu.Unlock()
+	if first && !stopped {
+		r.logFailure(err)
+	}
 	if closeSession {
 		_ = r.session.Close()
 	}

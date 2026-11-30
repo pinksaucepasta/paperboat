@@ -9,6 +9,7 @@ import (
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=selected-portmapper-contract
 	"tailscale.com/net/portmapper/portmappertype"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=selected-netmon-event-bus
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"tailscale.com/util/eventbus"
 )
 
@@ -34,6 +35,7 @@ func newLeaseRenewal(bus *eventbus.Bus, trigger func() bool) *leaseRenewal {
 }
 
 func (r *leaseRenewal) run() {
+	defer safego.Report()
 	defer r.wait.Done()
 	timer := time.NewTimer(time.Hour)
 	if !timer.Stop() {

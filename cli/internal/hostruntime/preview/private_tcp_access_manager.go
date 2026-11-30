@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
@@ -166,6 +167,7 @@ func NewPrivateTCPAccessManager(config PrivateTCPAccessManagerConfig) (*PrivateT
 
 // watchHeartbeats closes the listeners of CLIs that stopped beating, as OwnerSessionLeaseManager does for owner leases.
 func (m *PrivateTCPAccessManager) watchHeartbeats() {
+	defer safego.Report()
 	interval := m.heartbeatTTL / 3
 	if interval < 100*time.Millisecond {
 		interval = 100 * time.Millisecond

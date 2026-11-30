@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var (
@@ -68,6 +70,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	done := make(chan error, 1)
 	s.done = done
 	go func() {
+		defer safego.Report()
 		done <- s.run(runCtx)
 		close(done)
 	}()
@@ -172,6 +175,7 @@ func (s *Supervisor) run(ctx context.Context) error {
 		configChanged := make(chan error, 1)
 		monitorDone := make(chan struct{})
 		go func() {
+			defer safego.Report()
 			defer close(monitorDone)
 			if s.configRevision == nil {
 				return

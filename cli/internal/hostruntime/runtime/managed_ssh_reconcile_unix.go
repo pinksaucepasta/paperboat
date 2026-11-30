@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
@@ -104,6 +105,7 @@ const firstPublishRetries = 3
 // (machine_access), after a failure, every interval while change delivery is down, and otherwise every
 // managedSSHKeyFallback (PR-03).
 func (s *managedSSHKeyReconciler) run(ctx context.Context, done chan<- struct{}, accepted bool) {
+	defer safego.Report()
 	defer close(done)
 	failed, early := !accepted, 0
 	last := time.Now()

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/quicdial"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/quic-go/quic-go"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=quic-derp-carrier-client
 	"tailscale.com/derp"
@@ -310,6 +311,7 @@ func (c *Client) Ping(ctx context.Context) error {
 	}
 }
 func (c *Client) readControl(cc *clientConn) {
+	defer safego.Report()
 	defer cc.workers.Done()
 	defer cc.conn.CloseWithError(0, "relay control ended")
 	for {
@@ -349,6 +351,7 @@ func (c *Client) readControl(cc *clientConn) {
 	}
 }
 func (c *Client) readData(cc *clientConn) {
+	defer safego.Report()
 	defer cc.workers.Done()
 	defer cc.conn.CloseWithError(0, "relay data ended")
 	var r reassembler
@@ -371,6 +374,7 @@ func (c *Client) readData(cc *clientConn) {
 	}
 }
 func (c *Client) refresh(cc *clientConn) {
+	defer safego.Report()
 	defer cc.workers.Done()
 	credential := c.config.RenewCredential
 	if credential == nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // IngressAuthority holds the edge's ingress decisions from the server. One fetch runs at a time
@@ -176,6 +177,7 @@ func (a *IngressAuthority) Start(ctx context.Context) error {
 	wake, done := a.wake, a.done
 	a.mu.Unlock()
 	go func() {
+		defer safego.Report()
 		defer close(done)
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
@@ -644,6 +645,7 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 			case inspectorPermits <- struct{}{}:
 				streams.Add(1)
 				go func(stream *connector.DataCarrierStream, open connectorprotocol.StreamOpen) {
+					defer safego.Report()
 					defer streams.Done()
 					defer func() { <-inspectorPermits }()
 					defer stream.Close()
@@ -663,6 +665,7 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 		}
 		streams.Add(1)
 		go func(stream *connector.DataCarrierStream) {
+			defer safego.Report()
 			defer streams.Done()
 			streamCtx := runCtx
 			streamDone := func() {}
@@ -822,9 +825,12 @@ func (c *DataCarrierPreviewCarrier) startOriginHealth(ctx context.Context, lease
 	if strings.EqualFold(strings.TrimSpace(target.Scheme), "unix") {
 		network = "unix"
 	}
-	go tracker.Probe(ctx, "origin", c.originProbeInterval, func(probeCtx context.Context) error {
-		return probePreviewOrigin(probeCtx, network, target.Address, 3*time.Second)
-	})
+	go func() {
+		defer safego.Report()
+		tracker.Probe(ctx, "origin", c.originProbeInterval, func(probeCtx context.Context) error {
+			return probePreviewOrigin(probeCtx, network, target.Address, 3*time.Second)
+		})
+	}()
 }
 
 // probePreviewOrigin is the idle-time origin probe. It dials with the same
@@ -951,10 +957,12 @@ func (c *DataCarrierPreviewCarrier) forwardRaw(ctx context.Context, stream *conn
 	defer stopClose()
 	copyDone := make(chan error, 2)
 	go func() {
+		defer safego.Report()
 		_, copyErr := io.Copy(origin, source)
 		copyDone <- copyErr
 	}()
 	go func() {
+		defer safego.Report()
 		_, copyErr := io.Copy(stream, origin)
 		copyDone <- copyErr
 	}()

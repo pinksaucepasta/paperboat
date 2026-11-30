@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 )
@@ -259,6 +260,7 @@ func (s *Service) Start(ctx context.Context) error {
 // run applies the policy locally every interval, which also reads the host service's state for the
 // heartbeat, and asks the server for the policy only when it is due (refreshDue).
 func (s *Service) run(ctx context.Context, done chan struct{}, startFailed bool) {
+	defer safego.Report()
 	defer close(done)
 	backoff := time.Second
 	wait, refresh := s.interval, false

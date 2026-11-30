@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const previewProxyJournal = "system-proxy.json"
@@ -49,7 +50,10 @@ func (g *guardServer) startPreviewPAC(ctx context.Context) func() {
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       10 * time.Second,
 	}
-	go server.Serve(listener)
+	go func() {
+		defer safego.Report()
+		_ = server.Serve(listener)
+	}()
 	manager, err := previewProxyManager(g.cfg.StateDir, privateproxyconfig.ExecRunner{})
 	if err == nil {
 		err = manager.Recover(ctx)

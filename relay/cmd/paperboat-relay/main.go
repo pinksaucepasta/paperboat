@@ -32,6 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"go4.org/mem"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=stun-server-and-disco-keys
 	"tailscale.com/net/stunserver"
@@ -257,6 +258,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	if reporter != nil {
 		metricsDone = make(chan struct{})
 		go func() {
+			defer safego.Report()
 			defer close(metricsDone)
 			ticker := time.NewTicker(reporting.SnapshotInterval)
 			defer ticker.Stop()
@@ -324,11 +326,14 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		}
 	}
 	errs := make(chan error, 4)
-	go func() { errs <- server.Serve(ctx, socket, &tls.Config{Certificates: []tls.Certificate{pair}}) }()
-	go func() { errs <- httpServer.Serve(tls.NewListener(tcp, wssTLS)) }()
-	go func() { errs <- stun.Serve() }()
+	go func() {
+		defer safego.Report()
+		errs <- server.Serve(ctx, socket, &tls.Config{Certificates: []tls.Certificate{pair}})
+	}()
+	go func() { defer safego.Report(); errs <- httpServer.Serve(tls.NewListener(tcp, wssTLS)) }()
+	go func() { defer safego.Report(); errs <- stun.Serve() }()
 	controlDone := make(chan struct{})
-	go func() { defer close(controlDone); errs <- control.Run(ctx, server) }()
+	go func() { defer safego.Report(); defer close(controlDone); errs <- control.Run(ctx, server) }()
 	go reporter.LogUnconfigured(ctx, slog.New(slog.NewJSONHandler(os.Stderr, nil)), "paperboat-relay", reporting.UnconfiguredLogInterval)
 	stopHealth := serveHealth(*healthAddress, reporter.Enabled(), reporting.Required(), server.Ready, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	defer stopHealth()
@@ -379,12 +384,26 @@ func main() {
 	if reporting.IsReportTest(os.Args[1:]) { // delivery self check: one event, no configuration, no listeners
 		os.Exit(reporter.ReportTest(ctx, os.Stderr))
 	}
+	reportGoroutinePanics(ctx, reporter)
 	code := executeContext(ctx, reporter)
+	safego.Hold() // a goroutine's panic is being reported with this reporter, and ends the process
 	reporter.Close()
 	if len(os.Args) < 2 || os.Args[1] != "version" && os.Args[1] != "--version" {
 		logReportingShutdown(ctx, reporter)
 	}
+	safego.Hold()
 	os.Exit(code)
+}
+
+// reportGoroutinePanics reports a panic in a long-lived goroutine (see safego). The panic then ends the process as it
+// always did, printing its own stack.
+func reportGoroutinePanics(ctx context.Context, reporter *reporting.Reporter) {
+	safego.SetReporter(func() {
+		fault := reporter.CaptureFailure(ctx, "process_panic", reporting.PanicFailure{})
+		if fault.CorrelationID != "" {
+			fmt.Fprintf(os.Stderr, "paperboat-relay stopped after an internal process panic; support reference %s\n", fault.CorrelationID)
+		}
+	}, reporter.CloseContext)
 }
 
 func executeContext(ctx context.Context, reporter *reporting.Reporter) (code int) {

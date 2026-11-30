@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkadaptation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/portmapping"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=selected-network-monitor
 	"tailscale.com/net/netmon"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=selected-portmapper-client
@@ -494,6 +495,7 @@ func (m *Monitor) Start() error {
 }
 
 func (m *Monitor) runDNS(ctx context.Context, interval time.Duration, done chan struct{}) {
+	defer safego.Report()
 	defer close(done)
 	// Establish a baseline without publishing a synthetic network change.
 	_, _ = m.CheckDNS(ctx)

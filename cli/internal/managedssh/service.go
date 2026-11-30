@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -69,6 +70,7 @@ func StartAgentService(parent context.Context, config AgentServiceConfig) (servi
 	ctx, cancel := context.WithCancel(parent)
 	service = &AgentService{socket: socket, cancel: cancel, done: make(chan error, 1), delegate: delegate}
 	go func() {
+		defer safego.Report()
 		service.done <- (Server{Agent: aggregate, MaxConnections: config.MaxConnections, IdleTimeout: config.IdleTimeout}).Serve(ctx, listener)
 	}()
 	return service, nil

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Microsoft/go-winio"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows"
 )
 
@@ -52,6 +53,7 @@ func newWindowsPipeAuthenticator(listener net.Listener) *windowsPipeAuthenticato
 }
 
 func (a *windowsPipeAuthenticator) serve() {
+	defer safego.Report()
 	defer func() {
 		a.wg.Wait()
 		close(a.ready)
@@ -298,6 +300,7 @@ func registerBroker(l net.Listener, b *acceptBroker) {
 	brokerRegistry.Unlock()
 }
 func (b *acceptBroker) serve() {
+	defer safego.Report()
 	defer close(b.done)
 	for {
 		peer, err := b.pipe.AcceptPeer()
@@ -350,6 +353,7 @@ func (b *acceptBroker) serve() {
 }
 
 func (b *acceptBroker) proxyAcceptedConnection(tcp net.Conn, pipe net.Conn) {
+	defer safego.Report()
 	defer func() {
 		b.mu.Lock()
 		delete(b.active, tcp)
@@ -362,6 +366,7 @@ func (b *acceptBroker) proxyAcceptedConnection(tcp net.Conn, pipe net.Conn) {
 	type closeWriter interface{ CloseWrite() error }
 	done := make(chan error, 2)
 	copyOne := func(dst, src net.Conn) {
+		defer safego.Report()
 		_, err := io.Copy(dst, src)
 		if err == nil {
 			if writer, ok := dst.(closeWriter); ok {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Microsoft/go-winio"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
@@ -78,6 +79,7 @@ func startWindowsActivatorControl(ctx context.Context, config WindowsConfig) (*w
 }
 
 func (c *windowsActivatorControl) run(ctx context.Context) {
+	defer safego.Report()
 	defer close(c.done)
 	for {
 		connection, err := c.listener.Accept()
