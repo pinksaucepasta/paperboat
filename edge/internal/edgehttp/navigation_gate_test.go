@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 // Only a browser page load is gated on the Free plan: a document or frame navigation, or an old client that sends no
@@ -69,8 +70,12 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	}
 	authority := &browserAuthorityTest{decision: decision}
 	var calls int
+	var lastBrowser bool
+	var lastAssertion string
 	canonical := durablePolicyRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		calls++
+		_, lastBrowser = request.Context().Value(browserDecisionKey{}).(connectorprotocol.IngressDecision)
+		lastAssertion = request.Header.Get("Paperboat-Visitor-Assertion")
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
 	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
@@ -125,6 +130,12 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	before := calls
 	if got := serve(host, "GET", navigate, true); got.Code != http.StatusOK || calls != before+1 {
 		t.Fatalf("signed-in navigation: %d calls %d body %q", got.Code, calls-before, got.Body.String())
+	}
+	// the gate only signs in: the page load forwards on the public decision, never as a browser stream that a pb
+	// older than f27966f5d refuses on a public lease (the edge answered 502 "unexpected EOF"); the app still learns
+	// who signed in
+	if lastBrowser || !strings.HasPrefix(lastAssertion, "visitor-jwt-") {
+		t.Fatalf("signed-in navigation forwarded with browser decision %v, assertion %q", lastBrowser, lastAssertion)
 	}
 	// a revoked/denied session is not let through
 	authority.revoked.Store(true)

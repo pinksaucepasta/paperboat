@@ -301,8 +301,14 @@ type appRoute struct{ gated, preview bool }
 func setVisitorAssertion(r *http.Request) {
 	if decision, ok := r.Context().Value(browserDecisionKey{}).(connectorprotocol.IngressDecision); ok && decision.VisitorAssertion != "" {
 		r.Header.Set("Paperboat-Visitor-Assertion", decision.VisitorAssertion)
+	} else if assertion, _ := r.Context().Value(gateVisitorAssertionKey{}).(string); assertion != "" {
+		r.Header.Set("Paperboat-Visitor-Assertion", assertion)
 	}
 }
+
+// gateVisitorAssertionKey carries the visitor assertion of a Free-plan page load that signed in at the gate and then
+// forwards on the route's public decision.
+type gateVisitorAssertionKey struct{}
 
 func isAppRouteKind(kind string) bool {
 	return kind == string(route.TunnelHTTPSWSS) || kind == string(route.PreviewHTTPSWSS) || kind == dataCarrierPreviewPrivateRouteKind
@@ -809,6 +815,14 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		defer finish()
 		navigationGated = true
+		// The sign-in is only a gate: drop the restricted browser decision so the request rides the route's public
+		// decision as a plain stream. A pb older than f27966f5d refuses a browser stream on a public lease and closes
+		// it (the edge saw "unexpected EOF" and answered 502). The app still learns who signed in.
+		assertion := ""
+		if decision, ok := r.Context().Value(browserDecisionKey{}).(connectorprotocol.IngressDecision); ok {
+			assertion = decision.VisitorAssertion
+		}
+		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), browserDecisionKey{}, nil), gateVisitorAssertionKey{}, assertion))
 	}
 	privateRoute := !browserAuthorized && matched.Rule.AccessMode == "private" && (expectedKind == dataCarrierPreviewPrivateRouteKind || expectedKind == string(route.TunnelHTTPSWSS))
 	if privateRoute {

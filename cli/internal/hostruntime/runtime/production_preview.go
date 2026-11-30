@@ -88,6 +88,7 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		PrivateRoutesEvents: config.PrivateRoutesEvents,
 		ObserveStreamError: func(err error) {
 			if err != nil {
+				logPreviewStreamError(err)
 				errorreport.Current().CaptureFailure(supportref.WithContext(config.RunContext, supportref.FromError(err)), "paperboat-daemon", "preview", "delivery", "transport_failed", err)
 			}
 		},
@@ -308,3 +309,27 @@ var _ interface {
 	Start(context.Context) error
 	Shutdown(context.Context) error
 } = (*productionPreviewAssembly)(nil)
+
+// previewStreamLog bounds the local log of preview streams the device closed with an error: one line per
+// previewStreamLogEvery, with the count it held back, so a refused stream is never a silent EOF at the edge.
+var previewStreamLog struct {
+	sync.Mutex
+	last       time.Time
+	suppressed int
+}
+
+const previewStreamLogEvery = 30 * time.Second
+
+func logPreviewStreamError(err error) {
+	previewStreamLog.Lock()
+	now := time.Now()
+	if !previewStreamLog.last.IsZero() && now.Sub(previewStreamLog.last) < previewStreamLogEvery {
+		previewStreamLog.suppressed++
+		previewStreamLog.Unlock()
+		return
+	}
+	suppressed := previewStreamLog.suppressed
+	previewStreamLog.last, previewStreamLog.suppressed = now, 0
+	previewStreamLog.Unlock()
+	slog.Warn("preview stream closed with an error", "error", err, "suppressed", suppressed)
+}

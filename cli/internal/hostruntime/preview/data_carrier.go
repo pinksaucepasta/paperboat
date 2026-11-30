@@ -661,6 +661,9 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 		}
 		if lease.AccessMode == "team" && open.Kind != "http_browser" {
 			_ = stream.Close()
+			if c.observe != nil {
+				c.observe(fmt.Errorf("%w: a team preview takes only signed-in browser streams, got %q", connectorprotocol.ErrIngressDenied, open.Kind))
+			}
 			continue
 		}
 		streams.Add(1)
