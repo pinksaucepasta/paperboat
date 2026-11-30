@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/candidateoutput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"time"
 )
 
@@ -212,6 +214,8 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 	if baseline.CarrierOnly {
 		return service.ErrLifecycleUncertain
 	}
+	// Keep what the candidate hostd wrote before it goes, so the activation failure names its cause.
+	recordCandidateHostdOutput(ctx, s.request, s.paths)
 	// The candidate hostd generation may hold the handed-over listeners: stop it
 	// before the baseline generation restarts on the restored executable below.
 	hostd, _, err := pendingInstallers(s.request, s.paths)
@@ -431,6 +435,31 @@ func startBaselineHostd(ctx context.Context, request Request, paths installPaths
 		}
 	}
 	return errors.Join(errBaselineHostdDown, lastErr)
+}
+
+// candidateHostdOutput reads the candidate generation's recent output: its launchd log file, or its journal.
+var candidateHostdOutput = func(ctx context.Context, request Request, generation string) ([]byte, error) {
+	if request.Platform == "darwin" {
+		return candidateoutput.ReadFileTail(service.RetiredGenerationLogPath(service.HostdLabel+".u"+strconv.Itoa(request.UID)+"."+generation), 16384)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	unit := "paperboat-hostd-u" + strconv.Itoa(request.UID) + "-" + generation + ".service"
+	output, err := service.ExecRunner{}.Output(readCtx, "journalctl", "--no-pager", "-o", "cat", "-n", "40", "-u", unit)
+	return []byte(output), err
+}
+
+// recordCandidateHostdOutput is best effort: a rollback never waits on or fails for it.
+func recordCandidateHostdOutput(ctx context.Context, request Request, paths installPaths) {
+	generation, err := sourceGeneration(request.Source)
+	if err != nil {
+		return
+	}
+	output, err := candidateHostdOutput(ctx, request, generation)
+	if err != nil && len(output) == 0 {
+		output = []byte("(candidate hostd output unavailable: " + err.Error() + ")")
+	}
+	_ = candidateoutput.Record(paths.updateState, output)
 }
 
 // installedHostdBound bounds one self-heal attempt while the reconcile pass holds the update lock.

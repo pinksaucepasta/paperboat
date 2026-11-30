@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/candidateoutput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
@@ -125,5 +126,21 @@ func TestEnsureInstalledHostdRestartsStoppedHostd(t *testing.T) {
 	withFakeBaselineHostd(t, running)
 	if err := ensureInstalledHostd(context.Background(), request, platformPaths(request.UID)); err != nil || running.starts != 0 {
 		t.Fatalf("err=%v starts=%d", err, running.starts)
+	}
+}
+
+// A rollback keeps the failed candidate hostd's last output for the activation failure record.
+func TestRollbackRecordsCandidateHostdOutput(t *testing.T) {
+	old := candidateHostdOutput
+	t.Cleanup(func() { candidateHostdOutput = old })
+	candidateHostdOutput = func(context.Context, Request, string) ([]byte, error) {
+		return []byte("starting\nfatal: listener handover refused\n"), nil
+	}
+	request := generationRequest("a")
+	paths := platformPaths(request.UID)
+	paths.updateState = t.TempDir()
+	recordCandidateHostdOutput(context.Background(), request, paths)
+	if got := candidateoutput.Read(paths.updateState); got != "starting\nfatal: listener handover refused" {
+		t.Fatalf("recorded %q", got)
 	}
 }

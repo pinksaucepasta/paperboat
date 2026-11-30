@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/candidateoutput"
 	"io"
 	"net"
 	"os"
@@ -432,6 +433,9 @@ func (c *windowsController) invokeWithAutomatic(ctx context.Context, request Con
 		}
 		if response.ActivationFailure == "" || response.ActivationFailure == "activation_failed" {
 			reportWindowsRolledBackUpdate(c.config.StateRoot, c.activeVersion, &response)
+		}
+		if response.ActivationFailure != "" {
+			response.ActivationOutput = candidateoutput.Read(c.config.StateRoot)
 		}
 		return response, nil
 	case "check":

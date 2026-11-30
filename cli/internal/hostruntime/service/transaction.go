@@ -569,7 +569,67 @@ func (m *LifecycleManager) rollbackKeeping(ctx context.Context, journal lifecycl
 			joined = errors.Join(joined, fmt.Errorf("restore %s: %w", component.ID(), ErrLifecycleUncertain), err)
 		}
 	}
+	if journal.Operation == lifecycleReplace {
+		joined = errors.Join(joined, m.keepRestoredRunning(ctx, journal, components, self))
+	}
 	return finishSelf, joined
+}
+
+// Bounds on proving restored roles keep running; tests shorten them.
+var (
+	rollbackRunningSettle   = 5 * time.Second
+	rollbackRunningAttempts = 3
+	rollbackRunningPoll     = 250 * time.Millisecond
+)
+
+// keepRestoredRunning proves every role that ran before the replacement still runs once the restore is done,
+// restarting one that stopped, within a bound. A role that handed its work over may look running at the restore and
+// exit right after (G-25: the baseline hostd exited 2.4 s after the rollback saw it running and nothing restarted it);
+// a rollback must then fail loudly, never report the previous state back while that role is down.
+func (m *LifecycleManager) keepRestoredRunning(ctx context.Context, journal lifecycleJournal, components map[string]TransactionalComponent, self string) error {
+	var down []string
+	for attempt := 0; ; attempt++ {
+		down = down[:0]
+		deadline := time.Now().Add(rollbackRunningSettle)
+		for {
+			for index, id := range journal.Order {
+				component := components[id]
+				if component == nil || id == self || !journal.Before[index].Running || contains(down, id) {
+					continue
+				}
+				if status, err := component.Inspect(ctx); err != nil || !status.Running {
+					down = append(down, id)
+				}
+			}
+			if len(down) > 0 || !time.Now().Before(deadline) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("prove restored roles run: %w", ctx.Err())
+			case <-time.After(rollbackRunningPoll):
+			}
+		}
+		if len(down) == 0 {
+			return nil
+		}
+		if attempt == rollbackRunningAttempts {
+			break
+		}
+		for _, id := range down {
+			_ = components[id].Start(ctx)
+		}
+	}
+	return fmt.Errorf("restored %v not running after %d starts: %w", down, rollbackRunningAttempts, ErrLifecycleUncertain)
+}
+
+func contains(ids []string, id string) bool {
+	for _, have := range ids {
+		if have == id {
+			return true
+		}
+	}
+	return false
 }
 
 func sameComponentStatus(left, right NativeComponentStatus) bool {

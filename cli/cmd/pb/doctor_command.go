@@ -826,14 +826,18 @@ func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
 		return doctorUpdateActivationPending(response.Transaction.CandidateVersion, response.Transaction.HealthDeadline, time.Now())
 	}
 	if response.ActivationFailure != "" && response.Transaction.FailedVersion != "" {
-		return doctorUpdateRolledBack(response.ActivationFailure, response.Transaction)
+		return doctorUpdateRolledBack(response.ActivationFailure, response.Transaction, response.ActivationOutput)
 	}
 	return check
 }
 
-func doctorUpdateRolledBack(failure string, state workerupdate.TransactionState) doctorpkg.Check {
-	failed := failedUpdate{Version: state.FailedVersion, Step: state.FailedStep, Reason: state.FailedReason, RolledBackAt: state.UpdatedAt}
-	return doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusWarning, Summary: failed.text(failure), Recovery: "Run `pb update` to retry.", Fix: "pb update"}
+func doctorUpdateRolledBack(failure string, state workerupdate.TransactionState, output string) doctorpkg.Check {
+	failed := failedUpdate{Version: state.FailedVersion, Step: state.FailedStep, Reason: state.FailedReason, RolledBackAt: state.UpdatedAt, Output: output}
+	summary := failed.text(failure)
+	if line := failed.lastOutputLine(); line != "" {
+		summary += " Its last output: " + line
+	}
+	return doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusWarning, Summary: summary, Recovery: "Run `pb update` to retry.", Fix: "pb update"}
 }
 
 func doctorUpdateActivationPending(version string, deadline, now time.Time) doctorpkg.Check {

@@ -224,7 +224,7 @@ func updateStatusCommandResult(cliVersion string, response updated.ControlRespon
 	result := updateStatusResult{BlockedReason: response.Observation.BlockedReason, RequiredVersion: response.Observation.RequiredVersion, CLIVersion: cliVersion, ActivationPending: response.Activating, HealthDeadline: response.Transaction.HealthDeadline, ActivationFailure: response.ActivationFailure, ActivationFinishing: response.Transaction.CommitPending, LastCheck: response.Observation.CheckedAt, NextCheck: response.Observation.NextCheckAt, LastFailure: response.Observation.Failure, Candidate: response.Candidate, CandidateRejected: response.CandidateRejected}
 	result.LatestVersion = response.Observation.Version
 	if state := response.Transaction; result.ActivationFailure != "" && state.FailedVersion != "" {
-		result.FailedUpdate = &failedUpdate{Version: state.FailedVersion, Step: state.FailedStep, Reason: state.FailedReason, RolledBackAt: state.UpdatedAt}
+		result.FailedUpdate = &failedUpdate{Version: state.FailedVersion, Step: state.FailedStep, Reason: state.FailedReason, RolledBackAt: state.UpdatedAt, Output: response.ActivationOutput}
 		// The rolled-back release is still available to retry, even if the last check is older.
 		if comparison, err := selfupdate.CompareVersions(state.FailedVersion, result.LatestVersion); result.LatestVersion == "" || err == nil && comparison > 0 {
 			result.LatestVersion = state.FailedVersion
@@ -337,6 +337,12 @@ func writeUpdateStatusResult(command *cobra.Command, result updateStatusResult) 
 		fmt.Fprintf(command.OutOrStdout(), "Activation: failed (%s). The installed version is no longer allowed. Run `pb update` to install the current release, or `pb uninstall` to remove Paperboat.\n", result.ActivationFailure)
 	} else if result.FailedUpdate != nil {
 		fmt.Fprintln(command.OutOrStdout(), "Activation: "+result.FailedUpdate.text(result.ActivationFailure))
+		if output := strings.TrimSpace(result.FailedUpdate.Output); output != "" {
+			fmt.Fprintln(command.OutOrStdout(), "Failed version's last output:")
+			for _, line := range strings.Split(output, "\n") {
+				fmt.Fprintln(command.OutOrStdout(), "  "+line)
+			}
+		}
 	} else if result.ActivationFailure != "" {
 		fmt.Fprintf(command.OutOrStdout(), "Activation: failed (%s)\n", result.ActivationFailure)
 	} else {
@@ -659,6 +665,18 @@ type failedUpdate struct {
 	Step         string    `json:"step,omitempty"`
 	Reason       string    `json:"reason,omitempty"`
 	RolledBackAt time.Time `json:"rolled_back_at"`
+	// Output is the last lines the failed candidate wrote, so a crash names its cause.
+	Output string `json:"output,omitempty"`
+}
+
+// lastOutputLine is the candidate's last non-empty output line, bounded for one-line summaries.
+func (f *failedUpdate) lastOutputLine() string {
+	lines := strings.Split(strings.TrimSpace(f.Output), "\n")
+	line := strings.TrimSpace(lines[len(lines)-1])
+	if len(line) > 300 {
+		line = line[len(line)-300:]
+	}
+	return line
 }
 
 // text says which update was rolled back, where and when (canary 2026-11-26: status said only

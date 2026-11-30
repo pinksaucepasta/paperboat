@@ -938,7 +938,7 @@ func TestRolledBackUpdateIsReported(t *testing.T) {
 	if result.FailedUpdate == nil || result.FailedUpdate.text(result.ActivationFailure) != want || !result.UpdateAvailable || result.LatestVersion != "2026.11.26.6" {
 		t.Fatalf("%+v", result)
 	}
-	check := doctorUpdateRolledBack(string(state.Failure), state)
+	check := doctorUpdateRolledBack(string(state.Failure), state, "")
 	if check.Status != doctorpkg.StatusWarning || check.Summary != want || check.Validate() != nil {
 		t.Fatalf("%+v validate=%v", check, check.Validate())
 	}

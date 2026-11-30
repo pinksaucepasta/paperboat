@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/candidateoutput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"io"
 	"net"
@@ -350,6 +351,9 @@ func (s *Service) populateControlState(response *ControlResponse) error {
 		response.Transaction.ActiveVersion, response.Transaction.ActiveDigest, response.Transaction.ActiveLength = source.Version, source.SHA256, source.Length
 	}
 	response.ActivationFailure = string(state.Failure)
+	if response.ActivationFailure != "" {
+		response.ActivationOutput = candidateoutput.Read(s.config.StateRoot)
+	}
 	var handoff *unixActivationHandoff
 	if s.config.StateRoot != "" {
 		var err error

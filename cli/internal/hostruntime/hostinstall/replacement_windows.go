@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/candidateoutput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
@@ -321,6 +322,9 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 			// promotion with unchanged metadata still needs baseline restoration.
 		}
 	}
+	// Keep what the candidate hostd wrote (its log is shared by every generation) so the activation failure names
+	// its cause; best effort, never failing the rollback.
+	recordWindowsCandidateHostdOutput(s.layout)
 	if err := stopWindowsRuntimeServices(ctx, s.layout.Instance); err != nil {
 		return err
 	}
@@ -958,4 +962,12 @@ func capturedWindowsSource(ctx context.Context, ownerSID, candidateID string) (i
 		return installsource.Source{}, err
 	}
 	return *source, nil
+}
+
+func recordWindowsCandidateHostdOutput(layout service.Layout) {
+	output, err := candidateoutput.ReadFileTail(WindowsHostdLogPath(layout.Instance), 16384)
+	if err != nil && len(output) == 0 {
+		output = []byte("(candidate hostd output unavailable: " + err.Error() + ")")
+	}
+	_ = candidateoutput.Record(layout.UpdateStateRoot, output)
 }
