@@ -595,9 +595,7 @@ func (c *helperTerminalConn) readLoop() {
 			diagnosticlog.TryInfo("peer terminal first output", "source", "initial", "bytes", len(output.data))
 			firstOutput = false
 		}
-		select {
-		case c.out <- output:
-		case <-c.done:
+		if !c.routeOutput(output) {
 			return
 		}
 	}

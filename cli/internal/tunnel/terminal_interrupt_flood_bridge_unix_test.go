@@ -85,9 +85,13 @@ func TestCtrlCUnderAFloodStopsThePaintThroughTheLocalStream(t *testing.T) {
 	}
 	select {
 	case at := <-marker:
-		t.Logf("the screen was quiet %v after the key, %d bytes painted after it", at.Sub(keyAt), painted.Load()-before)
-		if at.Sub(keyAt) > time.Second {
-			t.Fatalf("the screen took %v to stop after Ctrl-C, want at most 1s", at.Sub(keyAt))
+		after := painted.Load() - before
+		t.Logf("the screen was quiet %v after the key, %d bytes painted after it", at.Sub(keyAt), after)
+		if after > ctrlCPaintBytes {
+			t.Errorf("%d bytes were painted after Ctrl-C, want at most %d", after, ctrlCPaintBytes)
+		}
+		if at.Sub(keyAt) >= ctrlCQuietBound {
+			t.Errorf("the screen took %v to stop after Ctrl-C, want under %v", at.Sub(keyAt), ctrlCQuietBound)
 		}
 	case <-time.After(60 * time.Second):
 		t.Fatalf("no sign of the shell 60 s after Ctrl-C, %d bytes painted after it", painted.Load()-before)

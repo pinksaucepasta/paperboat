@@ -2,6 +2,8 @@ package tunnel
 
 import (
 	"bytes"
+	"encoding/json"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"testing"
 	"time"
@@ -224,5 +226,134 @@ func TestHoldDropsHeldOutputTheScreenCovers(t *testing.T) {
 	c.routeOutput(frame(18, "answer"))
 	if got := joined(drain(c)); got != "SCREENpromptanswer" {
 		t.Fatalf("painted %q, want the screen and what follows it", got)
+	}
+}
+
+// X-24: Ctrl-C must not wait for the terminal. With a slow terminal the read loop sits handing a chunk to Read; the hold took the
+// lock the read loop kept there, so the key left only when the terminal had painted its current chunk (CI: 0.9 s of a 1 s budget;
+// never on a paused terminal). The host's answer, and a screen that overtakes it, must be read while the terminal takes nothing.
+func TestCtrlCIsSentAndAnsweredWhileTheTerminalTakesNothing(t *testing.T) {
+	for _, screenFirst := range []bool{false, true} {
+		message := newExecMessageConnection()
+		c := newHelperTerminalConn(message, &resolver.TerminalTarget{}, 1)
+		c.streamID = 4
+		t.Cleanup(func() { c.finish(0, nil); _ = message.Close() })
+		go c.writeLoop()
+		go c.readLoop()
+		output := func(channel byte, start uint64, data string) {
+			encoded, err := protocol.EncodeTerminalOutput(protocol.TerminalOutputFrame{Channel: channel, StreamID: 4, StartSequence: start, Data: []byte(data)}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			message.reads <- execMessage{kind: helperBinaryMessage, data: encoded}
+		}
+		output(protocol.TerminalStdout, 0, "one") // fills the queue for Read
+		output(protocol.TerminalStdout, 3, "two") // the read loop waits for Read with this one
+		for deadline := time.Now().Add(time.Second); len(message.reads) != 0 || len(c.out) != 1; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the read loop did not take the output")
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		go func() { _, _ = c.Write([]byte{0x03}) }()
+		select {
+		case written := <-message.writes:
+			if written.kind != helperBinaryMessage || written.data[len(written.data)-1] != 0x03 {
+				t.Fatalf("sent %v %q, want the Ctrl-C", written.kind, written.data)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("Ctrl-C was not sent while the terminal took no output")
+		}
+		if screenFirst {
+			output(protocol.TerminalScreenCheckpoint, 6, "\x01SCREEN")
+		}
+		payload, err := json.Marshal(map[string]any{"event": "terminal_input_result", "stream_id": 4, "sequence": 1, "status": "accepted", "interrupt_through": 6, "interrupt_discarded": true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		event, err := json.Marshal(helperFrame{Type: "event", RequestID: "input_4_1", Version: helperProtocolVersion, Payload: payload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		message.reads <- execMessage{kind: helperStructuredMessage, data: event}
+		for deadline := time.Now().Add(time.Second); c.hold.readDrop.Load() != 6; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("screen first %v: the host's answer was not read while the terminal took no output", screenFirst)
+			}
+		}
+		output(protocol.TerminalStdout, 6, "prompt")
+		want := "prompt"
+		if screenFirst {
+			want = "SCREENprompt"
+		}
+		painted := make(chan string, 1)
+		go func() {
+			var got bytes.Buffer
+			buffer := make([]byte, 64)
+			for got.Len() < len(want) {
+				n, err := c.Read(buffer)
+				got.Write(buffer[:n])
+				if err != nil {
+					break
+				}
+			}
+			painted <- got.String()
+		}()
+		select {
+		case got := <-painted:
+			if got != want {
+				t.Fatalf("screen first %v: painted %q, want %q", screenFirst, got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("screen first %v: the output after the cut did not arrive", screenFirst)
+		}
+	}
+}
+
+// A second Ctrl-C while a release waits for the terminal takes what is not painted yet back into its hold, in order.
+func TestCtrlCDuringAReleaseTakesTheRestBackIntoTheHold(t *testing.T) {
+	c := &helperTerminalConn{out: make(chan helperOutput), done: make(chan struct{})}
+	c.startHold(7)
+	c.routeOutput(frame(0, "aa"))
+	c.routeOutput(frame(2, "bb"))
+	released := make(chan struct{})
+	go func() { defer close(released); c.resolveHold(7, 0, false) }()
+	if got := <-c.out; string(got.data) != "aa" {
+		t.Fatalf("released %q first, want aa", got.data)
+	}
+	started := make(chan struct{})
+	go func() { defer close(started); c.startHold(9) }()
+	for _, signal := range []chan struct{}{started, released} {
+		select {
+		case <-signal:
+		case <-time.After(time.Second):
+			t.Fatal("a Ctrl-C waited for the terminal to take the released output")
+		}
+	}
+	c.routeOutput(frame(4, "cc"))
+	c.out = make(chan helperOutput, 8)
+	c.resolveHold(9, 0, false)
+	if got := joined(drain(c)); got != "bbcc" {
+		t.Fatalf("released %q after the second answer, want bbcc", got)
+	}
+}
+
+// A second Ctrl-C does not bring back what the host discarded for the first one: it is still queued for Read (a slow terminal
+// has not got to it) or in flight when the second key leaves, which no longer waits for the terminal.
+func TestSecondCtrlCKeepsTheFirstCut(t *testing.T) {
+	c := holdConn()
+	c.target = &resolver.TerminalTarget{}
+	c.ackNotify = make(chan struct{}, 1)
+	c.out <- frame(0, "flood1")
+	c.startHold(7)
+	c.resolveHold(7, 12, true)
+	c.startHold(9)
+	c.routeOutput(frame(6, "flood2")) // in flight at the first cut
+	c.resolveHold(9, 12, false)
+	c.routeOutput(frame(12, "after"))
+	buf := make([]byte, 64)
+	n, err := c.Read(buf)
+	if err != nil || string(buf[:n]) != "after" {
+		t.Fatalf("read %q, %v, want only the output after the first cut", buf[:n], err)
 	}
 }
