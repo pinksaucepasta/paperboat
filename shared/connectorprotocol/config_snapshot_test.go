@@ -1,6 +1,7 @@
 package connectorprotocol
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -47,5 +48,23 @@ func TestParseConfigSnapshotRefusals(t *testing.T) {
 	private := strings.Replace(string(snapshotWith(strings.Replace(snapshotRoutePrefix, `"protocol":"http"`, `"protocol":"tcp"`, 1)+tail)), `"access_mode":"public"`, `"access_mode":"private"`, 1)
 	if _, err := ParseConfigSnapshot([]byte(private), "tunnel_1", 1); err == nil {
 		t.Error("tcp route on a private tunnel accepted")
+	}
+}
+
+// Telemetry walks Unwrap only, so the reason a snapshot was refused must stay in the error tree.
+func TestParseConfigSnapshotRefusalKeepsItsCause(t *testing.T) {
+	valid := string(snapshotWith(snapshotRoutePrefix + snapshotRouteTail))
+	_, err := ParseConfigSnapshot([]byte(strings.Replace(valid, `"name":"demo"`, `"name":7`, 1)), "tunnel_1", 1)
+	var shape *json.UnmarshalTypeError
+	if !errors.Is(err, ErrSnapshotRejected) || !errors.As(err, &shape) {
+		t.Fatalf("shape refusal = %#v, want ErrSnapshotRejected with its decode cause", err)
+	}
+	_, err = ParseConfigSnapshot([]byte(strings.Replace(valid, `"protocol":"http"`, `"protocol":"gopher"`, 1)), "tunnel_1", 1)
+	if !errors.Is(err, ErrSnapshotRejected) || !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("route refusal = %v, want ErrSnapshotRejected with ErrInvalidInput", err)
+	}
+	var first *Error
+	if !errors.As(err, &first) || first.Code != CodeSnapshotRejected {
+		t.Fatalf("first protocol error = %v, want the snapshot rejection", first)
 	}
 }

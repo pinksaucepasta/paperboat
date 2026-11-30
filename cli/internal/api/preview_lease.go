@@ -279,7 +279,7 @@ func (c *Client) ListPreviewLeasesFiltered(ctx context.Context, cursor string, l
 	for index := range page.Items {
 		item := page.Items[index]
 		if err := validatePreviewLease(item); err != nil {
-			return PreviewLeasePage{}, fmt.Errorf("%w: invalid preview at index %d: %v", ErrPreviewLeaseInvalid, index, err)
+			return PreviewLeasePage{}, fmt.Errorf("%w: invalid preview at index %d: %w", ErrPreviewLeaseInvalid, index, err)
 		}
 		if _, ok := seen[item.ID]; ok {
 			return PreviewLeasePage{}, fmt.Errorf("%w: duplicate preview resource", ErrPreviewLeaseInvalid)

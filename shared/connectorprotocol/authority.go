@@ -396,7 +396,7 @@ func ParseConfigSnapshot(payload []byte, tunnelID string, generation uint64) (Co
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&snapshot); err != nil {
-		return ConfigSnapshot{}, fmt.Errorf("%w: snapshot shape: %v", ErrSnapshotRejected, err)
+		return ConfigSnapshot{}, fmt.Errorf("%w: snapshot shape: %w", ErrSnapshotRejected, err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
@@ -423,7 +423,7 @@ func ParseConfigSnapshot(payload []byte, tunnelID string, generation uint64) (Co
 			return ConfigSnapshot{}, ErrSnapshotRejected
 		}
 		if err := validateWireConfigRoute(route); err != nil {
-			return ConfigSnapshot{}, fmt.Errorf("%w: route %d: %v", ErrSnapshotRejected, index, err)
+			return ConfigSnapshot{}, fmt.Errorf("%w: route %d: %w", ErrSnapshotRejected, index, err)
 		}
 	}
 	return snapshot, nil

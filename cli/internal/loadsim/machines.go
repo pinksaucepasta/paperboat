@@ -197,8 +197,11 @@ func machines(args []string) error {
 		return err
 	}
 	var edge registration
-	if err := ctrl.call("GET", "/admin/registration", nil, &edge); err != nil || edge.NodeID == "" {
-		return fmt.Errorf("the edge has not registered with loadctl yet: %v", err)
+	if err := ctrl.call("GET", "/admin/registration", nil, &edge); err != nil {
+		return fmt.Errorf("the edge has not registered with loadctl yet: %w", err)
+	}
+	if edge.NodeID == "" {
+		return errors.New("the edge has not registered with loadctl yet: <nil>")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()

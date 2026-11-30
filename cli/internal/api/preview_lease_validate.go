@@ -54,7 +54,7 @@ func validatePreviewDomainSummaries(lease PreviewLease) error {
 	seenHosts := make(map[string]struct{}, len(lease.Domains))
 	for index, domain := range lease.Domains {
 		if err := validatePreviewDomainSummary(lease, domain); err != nil {
-			return fmt.Errorf("%w: invalid domain at index %d: %v", ErrPreviewLeaseInvalid, index, err)
+			return fmt.Errorf("%w: invalid domain at index %d: %w", ErrPreviewLeaseInvalid, index, err)
 		}
 		if _, ok := seenIDs[domain.ID]; ok {
 			return fmt.Errorf("%w: duplicate domain ID", ErrPreviewLeaseInvalid)
