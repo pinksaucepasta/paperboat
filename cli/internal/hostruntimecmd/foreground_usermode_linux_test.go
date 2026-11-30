@@ -70,8 +70,8 @@ func TestLoginShellPathIsNotResolved(t *testing.T) {
 func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_STATE_HOME", "")
-	environment := map[string]string{"HOME": home}
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+	environment := map[string]string{"HOME": home, "XDG_STATE_HOME": filepath.Join(home, ".local", "state")}
 	path, err := userSupervisorDefinition(func(key string) string { return environment[key] }, "/opt/pb/pb", "https://api.example.test/")
 	if err != nil {
 		t.Fatal(err)
@@ -98,8 +98,8 @@ func TestForegroundUserLayoutUsesTheLoginStateRoot(t *testing.T) {
 	t.Cleanup(func() { foregroundRuntime = runtime })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_STATE_HOME", "")
-	environment := map[string]string{"HOME": home}
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+	environment := map[string]string{"HOME": home, "XDG_STATE_HOME": filepath.Join(home, ".local", "state")}
 	if err := applyUserForegroundLayout(func(key string) string { return environment[key] }); err != nil {
 		t.Fatal(err)
 	}

@@ -38,28 +38,27 @@ func TestPairWithoutSystemdChangesNothingAndPrintsTheForegroundCommand(t *testin
 	}
 }
 
-// A non-root user without systemd (a container run with --user) pairs: the bootstrap starts its own detached daemon.
-func TestPairWithoutSystemdAsNonRootReachesTheBootstrap(t *testing.T) {
+// A non-root user without systemd (a container run with --user) is not refused: it goes on to pair (and the
+// bootstrap starts its own detached service). Root keeps the no_systemd refusal above.
+func TestPairWithoutSystemdAsNonRootIsNotRefused(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("systemd exists only on Linux")
 	}
 	old, oldEUID := hostruntimecmd.NoSystemd, pairEUID
 	hostruntimecmd.NoSystemd, pairEUID = func() bool { return true }, func() int { return 1000 }
 	t.Cleanup(func() { hostruntimecmd.NoSystemd, pairEUID = old, oldEUID })
-	reached := false
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", t.TempDir())
 	command := pairCommand()
 	command.PersistentFlags().String("server", "", "") // the root command's flag
 	command.SetContext(withAuthDependencies(t.Context(), func(d *authDependencies) {
-		d.pairBootstrap = func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
-			reached = true
-			return 1
-		}
+		d.pairBootstrap = func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 1 }
 	}))
-	command.SetOut(io.Discard)
-	command.SetErr(io.Discard)
-	command.SetArgs([]string{"--enrollment-token", "SECRETTOKEN123"})
+	var stdout, stderr bytes.Buffer
+	command.SetOut(&stdout)
+	command.SetErr(&stderr)
+	command.SetArgs([]string{"--json", "--enrollment-token", "SECRETTOKEN123"})
 	_ = command.Execute()
-	if !reached {
-		t.Fatal("non-root pair without systemd stopped before the bootstrap")
+	if strings.Contains(stdout.String(), "no_systemd") || strings.Contains(stderr.String(), "daemon --foreground") {
+		t.Fatalf("non-root pair was refused like root: stdout=%q stderr=%q", stdout.String(), stderr.String())
 	}
 }

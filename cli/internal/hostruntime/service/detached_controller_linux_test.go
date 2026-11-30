@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestSplitSystemdWordsReversesEscape(t *testing.T) {
@@ -30,17 +31,24 @@ func TestSplitSystemdWordsReversesEscape(t *testing.T) {
 // however often it is applied, and stopped by Remove.
 func TestDetachedControllerStartsOneDaemonFromTheUnitAndStopsIt(t *testing.T) {
 	directory := t.TempDir()
-	sleep, err := os.ReadFile("/bin/sleep")
+	// The daemon is this test binary, copied (a multi-call /bin/sleep would not run under another name), in a
+	// helper mode that only sleeps.
+	self, err := os.Executable()
 	if err != nil {
-		t.Skip("no /bin/sleep")
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
 	}
 	executable := filepath.Join(directory, "pb")
-	if err := os.WriteFile(executable, sleep, 0o755); err != nil {
+	if err := os.WriteFile(executable, body, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	definition := filepath.Join(directory, "paperboatd.service")
-	body := "[Service]\nExecStart=" + systemdEscape(executable) + " " + systemdEscape("300") + "\nEnvironment=" + systemdEscape("PB_TEST=1") + "\n"
-	if err := os.WriteFile(definition, []byte(body), 0o644); err != nil {
+	unitBody := "[Service]\nExecStart=" + systemdEscape(executable) + " " + systemdEscape("-test.run=^TestDetachedHelperDaemon$") +
+		"\nEnvironment=" + systemdEscape("PB_DETACHED_HELPER=1") + "\n"
+	if err := os.WriteFile(definition, []byte(unitBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	controller := DetachedController{Definition: definition}
@@ -81,4 +89,12 @@ func TestDetachedControllerRefusesAWritableUnit(t *testing.T) {
 	if err := (DetachedController{}).Start(context.Background(), definition); err == nil {
 		t.Fatal("started a daemon from a group/world-writable unit")
 	}
+}
+
+// TestDetachedHelperDaemon is the daemon the controller test starts: it only waits to be stopped.
+func TestDetachedHelperDaemon(t *testing.T) {
+	if os.Getenv("PB_DETACHED_HELPER") != "1" {
+		t.Skip("helper process for TestDetachedControllerStartsOneDaemonFromTheUnitAndStopsIt")
+	}
+	time.Sleep(5 * time.Minute)
 }
