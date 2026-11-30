@@ -69,7 +69,7 @@ MISSING = {
     'team invitation': [NOPE], 'team bucket get': [NOPE], 'domain show': [NOPE + '.example.test'],
     'domain verify': [NOPE + '.example.test'], 'domain remove': [NOPE + '.example.test'],
     'recordings play': [NOPE], 'recordings export': [NOPE], 'api-token revoke': [NOPE],
-    'config conflict show': [NOPE], 'config conflict compare': [NOPE], 'config repository credentials remove': [NOPE],
+    'config conflict show': [NOPE], 'config repository credentials remove': [NOPE],
     'switch': [NOPE], 'auth switch': [NOPE], 'port name unset': [NOPE],
 }
 

@@ -31,7 +31,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config](pb_config.md) | Inspect the local CLI config |
 | [pb config approve](pb_config_approve.md) | Approve the currently reviewed pull revision |
 | [pb config conflict](pb_config_conflict.md) | Inspect and resolve configuration conflicts |
-| [pb config conflict compare](pb_config_conflict_compare.md) | Read current machine and repository conflict contents through an encrypted connection |
 | [pb config conflict list](pb_config_conflict_list.md) | List current path conflicts |
 | [pb config conflict resolve](pb_config_conflict_resolve.md) | Choose the machine or repository version |
 | [pb config conflict show](pb_config_conflict_show.md) | Show a current path conflict |

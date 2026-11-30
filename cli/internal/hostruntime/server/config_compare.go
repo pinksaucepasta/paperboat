@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"context"
@@ -154,7 +155,12 @@ func logComparisonFailure(err error) {
 	if errors.As(err, &sys) {
 		errno = strconv.Itoa(int(sys))
 	}
-	diagnosticlog.TryWarn("config comparison failed", "side", "host", "step", configsync.ComparisonFailedStep(err), "stale", errors.Is(err, configsync.ErrConflictComparisonStale), "error_type", fmt.Sprintf("%T", innermost(err)), "errno", errno)
+	reason := "failed"
+	if errors.Is(err, configsync.ErrConflictComparisonStale) {
+		reason = "stale"
+	}
+	// Field names and values must pass cmd/pb retainReconnectMetadata (keys and [A-Za-z0-9_.-]), or the record keeps no fields.
+	diagnosticlog.TryWarn("config comparison failed", "direction", "accept", "step", configsync.ComparisonFailedStep(err), "reason", reason, "error_type", strings.NewReplacer("*", "", "[", "", "]", "").Replace(fmt.Sprintf("%T", innermost(err))), "errno", errno)
 }
 
 // innermost follows single Unwrap links to the root cause, at most 16 deep.

@@ -525,28 +525,14 @@ def main():
             path = listed[0]['conflict']['path']
             shown = pb_json('config', 'conflict', 'show', alias, path)
             assert shown['conflict']['path'] == path and shown['conflict']['revision'] == listed[0]['conflict']['revision']
-            compare = None
-            for _ in range(4):
-                result = pb('config', 'conflict', 'compare', alias, path, '--json')
-                try:
-                    value = json.loads(result.stdout)
-                except ValueError:
-                    value = {}
-                if value.get('local', {}).get('present') is not None and 'ok' not in value:
-                    compare = value
-                    break
-                time.sleep(3)
-            assert compare is not None, 'compare never returned both versions: ' + (result.stdout or result.stderr)[-300:]
-            assert base64.b64decode(compare['local']['content']).decode() == expected_machine, compare['local']
-            assert base64.b64decode(compare['managed']['content']).decode() == expected_repository, compare['managed']
             resolved = pb_json('config', 'conflict', 'resolve', alias, path, '--keep', keep)
             assert resolved['outcome'] == 'queued', resolved
             wait('conflict resolved', lambda: not mine())
             wait('both sides carry the winner', lambda: read(managed) == winner and repository_value(local_bare) == winner)
-            return 'listed once, shown, compared, resolved --keep ' + keep
-        check('F11-03 conflict: list/show/compare/resolve --keep repository',
+            return 'listed once, shown, resolved --keep ' + keep
+        check('F11-03 conflict: list/show/resolve --keep repository',
               lambda: conflict_flow('repository', 'machine A\n', 'repository A\n', 'repository A\n'))
-        check('F11-03 conflict: list/show/compare/resolve --keep machine',
+        check('F11-03 conflict: list/show/resolve --keep machine',
               lambda: conflict_flow('machine', 'machine B\n', 'repository B\n', 'machine B\n'))
 
         # ---- F11-04: force, unassign, team default ----

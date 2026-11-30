@@ -63,7 +63,7 @@ func TestConfigStatusNamesConflictsAndHowToResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := configConflictLines(item)
-	want := "  conflict cfg/settings.json: concurrent update; see both versions with `pb config conflict compare rx41n-l cfg/settings.json`, then keep one with `pb config conflict resolve rx41n-l cfg/settings.json --keep machine` or `--keep repository`"
+	want := "  conflict cfg/settings.json: concurrent update; edit the file on the machine if needed, then keep one with `pb config conflict resolve rx41n-l cfg/settings.json --keep machine` or `--keep repository`"
 	if len(lines) != 1 || lines[0] != want {
 		t.Fatalf("lines = %q", lines)
 	}

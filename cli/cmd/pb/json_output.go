@@ -206,10 +206,6 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	case updateCompletionFailure:
 		result.Code, result.Category, result.StateChanged = "update_installed_unverified", "local_io", true
 		result.Recovery = "Run pb doctor to confirm the new version is healthy; do not repeat the update."
-	case *configComparisonFailure:
-		result.Code, result.Category, result.StateChanged = "config_comparison_unavailable", "unavailable_retryable", false
-		result.Retryable = true
-		result.Recovery = "Refresh pb config status and retry the exact conflict comparison."
 	case *api.APIError:
 		if failure.owner != typed || failure.apiCauseInvalid {
 			break

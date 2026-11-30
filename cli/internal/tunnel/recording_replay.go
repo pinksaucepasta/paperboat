@@ -56,7 +56,7 @@ func (t *PeerTerminalTunnel) DialRecording(ctx context.Context, info resolver.Co
 		}
 		reader, writer := io.Pipe()
 		go relayRecording(ctx, message, writer, response.Result)
-		return &comparisonPipe{reader: reader, message: message}, nil
+		return &readOnlyPipe{reader: reader, message: message}, nil
 	}})
 }
 
@@ -97,3 +97,15 @@ func relayRecording(ctx context.Context, message helperMessageConnection, writer
 		offset += int64(len(output.Data))
 	}
 }
+
+// readOnlyPipe is a read-only terminal-shaped connection over a helper message stream (a recording replay).
+type readOnlyPipe struct {
+	reader  *io.PipeReader
+	message helperMessageConnection
+}
+
+func (c *readOnlyPipe) Read(b []byte) (int, error) { return c.reader.Read(b) }
+func (*readOnlyPipe) Write([]byte) (int, error)    { return 0, errors.New("replay is read-only") }
+func (*readOnlyPipe) Resize(uint16, uint16) error  { return errors.New("replay has no terminal") }
+func (*readOnlyPipe) Wait() (int, error)           { return 0, nil }
+func (c *readOnlyPipe) Close() error               { return errors.Join(c.reader.Close(), c.message.Close()) }

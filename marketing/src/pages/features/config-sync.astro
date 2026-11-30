@@ -43,9 +43,9 @@ const faq = [
     <Term slot="visual" lines={["$ pb config status", "studio    in sync", "gpu-box   1 change waiting", "laptop    1 conflict"]} />
   </Beat>
 
-  <Beat id="conflict-title" title="Conflicts, side by side" flip>
-    <p>When a file changed on the machine and in the repository, compare the two and keep the one you want.</p>
-    <Term slot="visual" lines={["$ pb config conflict compare laptop .zshrc", "$ pb config conflict resolve laptop .zshrc \\", "    --keep repository"]} />
+  <Beat id="conflict-title" title="Conflicts, named plainly" flip>
+    <p>When a file changed on the machine and in the repository, Paperboat names the file; edit it if you like and keep the version you want.</p>
+    <Term slot="visual" lines={["$ pb config conflict show laptop .zshrc", "$ pb config conflict resolve laptop .zshrc \\", "    --keep repository"]} />
   </Beat>
 
   <section class="section section-rule" aria-labelledby="details-title">

@@ -347,7 +347,7 @@ could use that local `pb` instead of our servers and edges. Candidate uses:
 - file transfers and Inbox downloads machine to machine, and drag-and-drop uploads from the page;
 - private previews and private ports opened through the local `pb` (127.100.x.x) without
   browser sign-in at the edge;
-- ENV vault unlock and config-sync conflict compare done by the local `pb` (keys never in the page);
+- ENV vault unlock done by the local `pb` (keys never in the page);
 - live machine status, diagnostics and `pb doctor` results shown from the local daemon;
 - "Open in terminal / VS Code" buttons that hand off to the local `pb`.
 
@@ -627,3 +627,4 @@ Open items from `research/` and the repo-root planning files that were not yet o
 - Pangolin adopt: bound labels, suppress transient-failure logs [research/pangolin-design-20261130.md:175]
 - Pangolin adopt: key auth limits by credential ID [research/pangolin-design-20261130.md:178]
 - Pangolin adopt: drain device sockets in stages on restart [research/pangolin-design-20261130.md:183]
+- Config conflict compare removed for launch (11-30, user): server endpoint POST /v1/config-sync/environments/{id}/conflicts/{rev}/connection, its admission table, the config_compare peer scope and the host reader are unreachable (no client calls them); remove them with openapi + generated api-schema.d.ts after launch.

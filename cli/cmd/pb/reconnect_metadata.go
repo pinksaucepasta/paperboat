@@ -42,6 +42,8 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"native worker admission refused":   "/internal/hostruntime/server.",
 		"native dispatch admission refused": "/internal/hostruntime/server.",
 		"native owner admission refused":    "/internal/hostruntime/workloadbridge.",
+		"native stream admission refused":   "/internal/peertransport/native.",
+		"config comparison failed":          "/internal/hostruntime/server.",
 		connector.CarrierEventMessage:       "/internal/hostruntime/connector.",
 	}
 	owner := owners[record.Message]
@@ -61,7 +63,7 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"sessions": true, "path_category": true, "predicate_present": true, "allowed": true,
 		"resource_present": true, "reason": true, "error_type": true, "capability": true,
 		"peer_found": true, "resource_found": true, "capability_found": true, "direction_found": true,
-		"duration_ms": true, "delta": true,
+		"duration_ms": true, "delta": true, "step": true, "errno": true,
 	}
 	record.Attrs(func(attr slog.Attr) bool {
 		if !keys[attr.Key] {

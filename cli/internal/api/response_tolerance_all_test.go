@@ -83,7 +83,7 @@ func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 		MachineEnrollmentStart{}, UserMachine{}, AuthenticatedMachineInstallation{}, MachineControlCredential{}, Me{},
 		AvailabilityPolicy{}, MachineCapabilityPolicy{}, ManagedSSHTarget{}, ManagedSSHHostKeySet{}, ManagedSSHUserCAs{},
 		ManagedSSHCertificate{}, SendPrepareResponse{}, TransferDestinationDefault{}, ConnectionDescriptor{}, ExecDescriptor{},
-		FileTransfer{}, TerminalSession{}, TerminalSessionCloseResult{}, ConfigComparisonDescriptor{}, HostedEdgePage{},
+		FileTransfer{}, TerminalSession{}, TerminalSessionCloseResult{}, HostedEdgePage{},
 		EnvironmentVariableCollection{}, EnvVault{}, GitHubNativeLink{}, InspectorCredential{}, IPRules{}, LazyPolicy{},
 		MachineServicesMachine{}, MachineLatency{}, PasswordVaultHead{}, PeerNetworkRegistrationResult{},
 		PeerNetworkConfigurationResult{}, Policy{}, PolicyValidation{}, PolicyExplanation{}, PolicyVersionPage{},

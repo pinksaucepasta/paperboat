@@ -491,7 +491,7 @@ team-default-*); console Config sync.
 
 - F11-01: Connect HTTPS, SSH and local repositories; store/remove credentials privately.
 - F11-02: Assign, sync, apply and validate on L, M, W.
-- F11-03: Conflicts listed, shown, compared and resolved both ways; consent and approve flow.
+- F11-03: Conflicts listed, shown and resolved both ways (compare removed for launch, 2026-11-30); consent and approve flow.
 - F11-04: Force direction, unassign, team defaults set/adopt/unadopt.
 - F11-05: Console Config sync screens work end to end.
 

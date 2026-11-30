@@ -14,7 +14,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -137,12 +136,6 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 					return nil, ErrInvalidInventoryConfig
 				}
 				return peerTunnel.DialExec(lifetime, info, value)
-			case "config_compare":
-				var value configsync.ConflictComparisonRequest
-				if json.Unmarshal(request.Payload, &value) != nil {
-					return nil, ErrInvalidInventoryConfig
-				}
-				return peerTunnel.DialConfigComparison(lifetime, info, request.OperationID, value)
 			case "recording":
 				var value struct {
 					RecordingID string `json:"recording_id"`

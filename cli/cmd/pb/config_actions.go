@@ -399,8 +399,8 @@ func configConflictLines(item api.ConfigSyncEnvironmentState) []string {
 	}
 	lines := make([]string, 0, len(item.Conflicts))
 	for _, conflict := range item.Conflicts {
-		lines = append(lines, fmt.Sprintf("  conflict %s: %s; see both versions with `pb config conflict compare %s %s`, then keep one with `pb config conflict resolve %s %s --keep machine` or `--keep repository`",
-			conflict.Path, strings.ReplaceAll(conflict.Reason, "_", " "), name, conflict.Path, name, conflict.Path))
+		lines = append(lines, fmt.Sprintf("  conflict %s: %s; edit the file on the machine if needed, then keep one with `pb config conflict resolve %s %s --keep machine` or `--keep repository`",
+			conflict.Path, strings.ReplaceAll(conflict.Reason, "_", " "), name, conflict.Path))
 	}
 	return lines
 }
@@ -414,9 +414,7 @@ func configConflictCobraCommand() *cobra.Command {
 	resolve := &cobra.Command{Use: "resolve <environment> <path>", Short: "Choose the machine or repository version", Args: commandArgs(cobra.ExactArgs(2)), RunE: actionRun(configConflictResolve)}
 	resolve.Flags().String("keep", "", "version to keep: machine or repository")
 	resolve.Flags().Bool("json", false, "print JSON")
-	compare := &cobra.Command{Use: "compare <environment> <path>", Short: "Read current machine and repository conflict contents through an encrypted connection", Args: commandArgs(cobra.ExactArgs(2)), RunE: actionRun(configConflictCompare)}
-	compare.Flags().Bool("json", false, "print comparison content as base64 JSON")
-	root.AddCommand(list, show, compare, resolve)
+	root.AddCommand(list, show, resolve)
 	return root
 }
 

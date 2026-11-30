@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
@@ -90,21 +89,5 @@ func TestSelectedDiagnosticsProvideRecovery(t *testing.T) {
 		if !strings.Contains(detail, "current state") || !strings.Contains(detail, "pb doctor --json") {
 			t.Fatalf("missing detail/recovery for %s", id)
 		}
-	}
-}
-
-func TestComparisonFailureKeepsPrivateCauseAndReadRecovery(t *testing.T) {
-	cause := errors.New("private content must not appear")
-	failure := &configComparisonFailure{cause: cause}
-	if !errors.Is(failure, cause) {
-		t.Fatal("read failure lost its cause")
-	}
-	message := userFacingError(failure)
-	if strings.Contains(message, cause.Error()) || !strings.Contains(message, "pb config status") {
-		t.Fatalf("unsafe or unactionable read error: %q", message)
-	}
-	output := classifyCLIJSONError(failure)
-	if output.StateChanged != false || output.Code != "config_comparison_unavailable" || strings.Contains(output.Message, cause.Error()) {
-		t.Fatalf("invalid read error contract: %+v", output)
 	}
 }
