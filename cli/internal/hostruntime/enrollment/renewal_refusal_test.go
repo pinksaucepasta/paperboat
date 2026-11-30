@@ -94,21 +94,22 @@ func TestRenewalRefusedWith401IsAttemptedOnceUntilReEnrollment(t *testing.T) {
 	if !RenewalRefused(root, now) {
 		t.Fatal("doctor cannot see that the machine was refused")
 	}
-	refusals.Delete(root) // a restarted daemon: one new attempt (a wrong clock must be able to recover), then stopped again
-	_, _ = source.Token(context.Background())
-	_, _ = source.Token(context.Background())
-	if got := requests.Load(); got != 2 {
-		t.Fatalf("%d requests after a restart, want 2", got)
+	// A new process (a restarted daemon, a one-shot pb command) reads the refusal from the state root: no request,
+	// however much later (rehearsal 2026-11-30: stale copies sent about one refused renewal a second).
+	refusals.Delete(root)
+	backoffs.Delete(root)
+	restarted := renewalSourceFor(t, server.URL, root, now, server.Client().Transport)
+	if _, err := restarted.Token(context.Background()); !errors.Is(err, ErrRenewalRefused) {
+		t.Fatalf("restarted process err=%v, want ErrRenewalRefused", err)
 	}
-	// The hold ends after renewalRefusalHold: one more attempt (a wrong clock, once right, heals without re-enrollment).
 	wall := time.Now()
-	backoffNow = func() time.Time { return wall.Add(renewalRefusalHold + time.Minute) }
+	backoffNow = func() time.Time { return wall.Add(30 * 24 * time.Hour) }
 	t.Cleanup(func() { backoffNow = time.Now })
-	_, _ = source.Token(context.Background())
-	if got := requests.Load(); got != 3 {
-		t.Fatalf("%d requests after the hold, want 3", got)
+	_, _ = restarted.Renew(context.Background())
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("%d requests after a restart and a month, want still 1", got)
 	}
-	backoffNow = time.Now // the refusal recorded at the fake time still holds: only a new credential lifts it
+	backoffNow = time.Now
 	reenrolled, err := LoadRuntimeIdentityForRenewal(root, now)
 	if err != nil {
 		t.Fatal(err)
@@ -121,13 +122,13 @@ func TestRenewalRefusedWith401IsAttemptedOnceUntilReEnrollment(t *testing.T) {
 		t.Fatal("a new enrollment is still reported as refused")
 	}
 	_, _ = source.Token(context.Background())
-	if got := requests.Load(); got != 4 {
-		t.Fatalf("%d requests after re-enrollment, want 4", got)
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("%d requests after re-enrollment, want 2", got)
 	}
 }
 
-// A control plane that answers 5xx is retried at once after the first failure (a blip), then on a doubling, jittered
-// schedule that stops growing at its cap, and no request is made inside the window.
+// A control plane that answers 5xx is retried on a doubling, jittered schedule from the first failure (a stale copy
+// restarting in a loop must not send a request each start); the schedule that stops growing at its cap, and no request is made inside the window.
 func TestRenewalBackoffGrowsAndIsCapped(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	var requests atomic.Int32
@@ -148,9 +149,6 @@ func TestRenewalBackoffGrowsAndIsCapped(t *testing.T) {
 		}
 		if requests.Load() != before+1 {
 			t.Fatalf("attempt %d made %d requests", attempt, requests.Load()-before)
-		}
-		if attempt == 1 {
-			continue // one failure opens no window: the next call is allowed at once
 		}
 		state.mu.Lock()
 		delays = append(delays, state.retryAt.Sub(wall))
@@ -275,5 +273,52 @@ func TestRenewalUnauthorizedWithSkewedDateIsNotARefusal(t *testing.T) {
 	}
 	if token, err := source.Token(context.Background()); err != nil || token != strings.Repeat("r", 40) {
 		t.Fatalf("the retry did not renew: %q %v", token, err)
+	}
+}
+
+// The backoff window is shared through the state root: a new process (empty memory) makes no request inside it, and a
+// 429's Retry-After sets its length (rehearsal 2026-11-30: 429s were retried at once by every new process).
+func TestRenewalBackoffHonorsRetryAfterAcrossProcesses(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	var requests atomic.Int32
+	root, server := enrolledRoot(t, now, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Retry-After", "90")
+		http.Error(w, `{"error":{"code":"rate_limited"}}`, http.StatusTooManyRequests)
+	})
+	wall := time.Now()
+	backoffNow = func() time.Time { return wall }
+	t.Cleanup(func() { backoffNow = time.Now })
+	source := renewalSourceFor(t, server.URL, root, now, server.Client().Transport)
+	if _, err := source.Token(context.Background()); err == nil {
+		t.Fatal("renewal succeeded against a 429")
+	}
+	for process := range 5 {
+		refusals.Delete(root)
+		backoffs.Delete(root)
+		backoffNow = func() time.Time { return wall.Add(time.Duration(process*20) * time.Second) }
+		fresh := renewalSourceFor(t, server.URL, root, now, server.Client().Transport)
+		if _, err := fresh.Token(context.Background()); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("process %d err=%v, want unavailable", process, err)
+		}
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("%d requests inside the Retry-After window, want 1", got)
+	}
+	backoffs.Delete(root)
+	backoffNow = func() time.Time { return wall.Add(90*time.Second + renewalBackoffStart) }
+	_, _ = source.Token(context.Background())
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("%d requests after the window, want 2", got)
+	}
+}
+
+func TestRetryAfterParsing(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	for value, want := range map[string]time.Duration{"": 0, "x": 0, "-3": 0, "30": 30 * time.Second, "999999": renewalRetryAfterMaximum, now.Add(2 * time.Minute).Format(http.TimeFormat): 2 * time.Minute, now.Add(-time.Minute).Format(http.TimeFormat): 0} {
+		response := &http.Response{Header: http.Header{"Retry-After": {value}}}
+		if got := retryAfter(response, now); got != want {
+			t.Fatalf("Retry-After %q = %v, want %v", value, got, want)
+		}
 	}
 }

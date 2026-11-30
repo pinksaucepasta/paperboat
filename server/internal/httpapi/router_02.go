@@ -399,7 +399,14 @@ func failureLimited(r *http.Request) bool {
 // signInLimit limits sign-in requests per client network in memory, before any database work
 // (PLAN F21-14 #15), and failed secret exchanges the same way.
 func signInLimit(limiter *ratelimit.Limiter, next http.Handler) http.Handler {
+	return signInLimitWith(limiter, newRenewalRefusals(nil, nil), next)
+}
+
+func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/helper-identity-renewals" && renewals.serve(w, r, next) {
+			return
+		}
 		if signInRoutes[r.Method+" "+r.URL.Path] {
 			if ok, wait := limiter.Allow("sign-in:" + resolvedRequestNetwork(r)); !ok {
 				writeRateLimited(w, r, wait)

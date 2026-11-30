@@ -180,3 +180,13 @@ func rejectDuplicateProofJSON(data []byte) error {
 	}
 	return nil
 }
+
+// RenewalProofHelperID is the helper a renewal proof claims to be, before any verification. It only keys the
+// per-machine refusal bucket in front of renewal (httpapi): it grants nothing.
+func RenewalProofHelperID(proof []byte) (string, bool) {
+	claims, err := unverifiedHelperProofClaims(proof)
+	if err != nil || claims.HelperID == "" || len(claims.HelperID) > 128 {
+		return "", false
+	}
+	return claims.HelperID, true
+}

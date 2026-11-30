@@ -172,7 +172,7 @@ func (s *RenewingTokenSource) token(ctx context.Context, force bool) (token stri
 	response, err := s.client.Do(request)
 	if err != nil {
 		if ctx.Err() == nil { // the caller giving up is not the control plane failing
-			retry.fail(err)
+			retry.fail(err, 0, false)
 		}
 		return "", unavailableEnrollment(err)
 	}
@@ -181,20 +181,22 @@ func (s *RenewingTokenSource) token(ctx context.Context, force bool) (token stri
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			err = errors.Join(errorreport.HTTPStatusFailure(response), err)
 		}
-		retry.fail(err)
+		retry.fail(err, retryAfter(response, time.Now()), false)
 		return "", unavailableEnrollment(err)
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		refusal := errorreport.HTTPStatusFailure(response)
 		if response.StatusCode == http.StatusUnauthorized && !serverclock.Skewed(response, time.Now()) {
-			// Terminal: the machine was removed or its credential revoked. Recorded against this identity; no
-			// renewal is attempted for it again (renewalRefused), and the daemon reads as refused, not unreachable.
+			// Terminal: the machine was removed or its credential revoked. Recorded in the state root against this
+			// credential; no process attempts a renewal for it again (renewalRefused), and the daemon reads as refused.
 			// A 401 whose Date is a minute or more off our clock is not terminal: the proof may have been signed with
 			// a wrong clock, serverclock corrects the next one from this answer, and the retry below is transient.
-			recordRenewalRefusal(s.config.StateRoot, current, now)
+			recordRenewalRefusal(ctx, s.config.StateRoot, current, refusal)
 			return "", renewalRefusedError{refusal}
 		}
-		retry.fail(refusal)
+		// A clock answer (a skewed 401, a 400 clock_skew) corrected serverclock: the first one is retried at once.
+		clockAnswer := response.StatusCode == http.StatusUnauthorized || (response.StatusCode == http.StatusBadRequest && bytes.Contains(encoded, []byte(`"clock_skew"`)))
+		retry.fail(refusal, retryAfter(response, time.Now()), clockAnswer)
 		if response.StatusCode == http.StatusForbidden {
 			// The observed refusal is the error: it is how the daemon tells a revoked machine (signed out
 			// now) from a control plane it cannot reach.

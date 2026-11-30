@@ -8,12 +8,14 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/getsentry/sentry-go"
 	"github.com/getsentry/sentry-go/attribute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -224,8 +226,9 @@ func Transport(base http.RoundTripper, origin string) http.RoundTripper {
 }
 func TransportOperation(base http.RoundTripper, origin, operation string) http.RoundTripper {
 	if base == nil {
-		//paperboat:allow-source-policy default-http owner=errorreport reason=instrument-standard-transport-fallback
-		base = http.DefaultTransport
+		// A caller with no transport (pb one-shots building a machine-control source) gets Paperboat's own, never
+		// Go's bare default: rehearsal 2026-11-30 saw their renewals as "Go-http-client/2.0".
+		base = defaultPaperboatTransport()
 	}
 	u, err := url.Parse(origin)
 	if err != nil {
@@ -277,6 +280,9 @@ func (t ownedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.base.RoundTrip(clone)
 	}
 	lastOwned.Store(&t)
+	if agent := clone.Header.Get("User-Agent"); agent == "" || strings.HasPrefix(agent, "Go-http-client") {
+		clone.Header.Set("User-Agent", UserAgent())
+	}
 	reference := clone.Header.Get(supportref.Header)
 	if !supportref.Valid(reference) {
 		reference = supportref.FromContext(req.Context())
@@ -635,3 +641,17 @@ func (r *Reporter) ServiceLifecycle(ctx context.Context, component, stage string
 
 	r.Lifecycle(ctx, "service", stage, code, outcome)
 }
+
+// UserAgent is what every pb process sends to the Paperboat server.
+func UserAgent() string { return "paperboat/" + buildinfo.Version }
+
+var paperboatTransport = sync.OnceValue(func() http.RoundTripper {
+	config := httptransport.DevelopmentConfig()
+	config.UserAgent = UserAgent()
+	if transport, err := httptransport.New(config); err == nil {
+		return transport
+	}
+	return httptransport.Default()
+})
+
+func defaultPaperboatTransport() http.RoundTripper { return paperboatTransport() }

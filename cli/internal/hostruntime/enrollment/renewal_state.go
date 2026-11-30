@@ -1,6 +1,7 @@
 package enrollment
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,19 +19,22 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 )
 
-// A renewal the server refuses with 401 will be refused again: the machine was removed or its credential revoked
-// (prod 2026-11-11: six orphan daemons retried every ~65 s for hours). The refusal is recorded against the identity
-// it was for, and this process attempts no renewal for that identity for renewalRefusalHold; a new enrollment writes a
-// new credential and clears it by itself, and a restarted daemon makes one new attempt (see renewalRefused). Transient failures back off, doubling with jitter to a cap (tailscaled util/backoff; the
-// shared schedule in shared/backoff), so a down control plane is not hit by every consumer on every call.
+// A renewal the server refuses with 401 (and a Date within a minute of our clock) will be refused again: the machine
+// was removed or its credential revoked (prod 2026-11-11: six orphan daemons retried every ~65 s for hours; rehearsal
+// 2026-11-30: stale copies on one network sent about one refused renewal a second). The refusal is written to the state
+// root against the credential it was for, and every process (the daemon, a restarted one, a one-shot pb command)
+// reads it before any renewal: no renewal request is made for that credential again. Pairing or signing in again
+// writes a new credential, which the record does not match. Transient failures back off from the first one, doubling
+// with jitter to a cap (shared/backoff) and honoring Retry-After; the schedule is written to the state root too, so
+// a new process waits out the window an earlier one opened.
 const (
 	renewalRefusedFile    = "renewal-refused.json"
+	renewalBackoffFile    = "renewal-backoff.json"
 	renewalBackoffStart   = 5 * time.Second
 	renewalBackoffMaximum = 2 * time.Minute // well inside RenewBefore: a credential still has time to be renewed
-	// renewalRefusalHold is how long a refusal stops renewal in a process: an orphan then costs one request an hour
-	// (not one a minute), and a machine refused only because its clock was off (the server answers 401 for a proof
-	// outside its window) heals within the hour once the clock is right, without a re-enrollment.
-	renewalRefusalHold = time.Hour
+	// renewalRetryAfterMaximum bounds a server's Retry-After, so a wrong header cannot stop renewal past expiry.
+	renewalRetryAfterMaximum = 5 * time.Minute // Tailscale control/controlclient auto.go maxRetryWindow
+	renewalStateFileMaximum  = 4096
 )
 
 type renewalRefusal struct {
@@ -42,35 +48,55 @@ func refusalFor(identity RuntimeIdentity) renewalRefusal {
 	return renewalRefusal{HelperID: identity.HelperID, CredentialSHA256: hex.EncodeToString(sum[:])}
 }
 
-// refusals and backoffs are per state root and per process: several token sources are built over one identity
-// (the machine-control source builds one per recovery), and all of them share what the control plane said.
+func (r renewalRefusal) matches(identity RuntimeIdentity) bool {
+	want := refusalFor(identity)
+	return r.HelperID == want.HelperID && r.CredentialSHA256 == want.CredentialSHA256
+}
+
+// refusals and backoffs are per state root: several token sources are built over one identity (the machine-control
+// source builds one per recovery), and all of them share what the control plane said. The files share it with other
+// processes.
 var (
-	refusals sync.Map // state root -> renewalRefusal
-	backoffs sync.Map // state root -> *renewalBackoff
-	// backoffNow is the wall clock of the retry schedule; tests replace it.
+	refusals   sync.Map // state root -> renewalRefusal
+	backoffs   sync.Map // state root -> *renewalBackoff
 	backoffNow = time.Now
 )
 
-func recordRenewalRefusal(root string, identity RuntimeIdentity, now time.Time) {
-	refusal := refusalFor(identity)
-	refusal.At = backoffNow().UTC()
-	refusals.Store(root, refusal)
-	if encoded, err := json.Marshal(refusal); err == nil { // best effort: the in-process record already stops this daemon
-		_ = atomicfile.Write(filepath.Join(root, renewalRefusedFile), encoded, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+func readStateFile(root, name string, into any) bool {
+	body, err := os.ReadFile(filepath.Join(root, name))
+	return err == nil && len(body) <= renewalStateFileMaximum && json.Unmarshal(body, into) == nil
+}
+
+func writeStateFile(root, name string, value any) {
+	if encoded, err := json.Marshal(value); err == nil { // best effort: the in-process record still holds
+		_ = atomicfile.Write(filepath.Join(root, name), encoded, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 	}
 }
 
-// renewalRefused reports whether this process was refused a renewal for exactly this identity within
-// renewalRefusalHold. Only the
-// process remembers it: a 401 can also come from a proof the server judged expired (a wrong clock), which a daemon
-// restart (or the clock being fixed) must be able to recover from, so the next process makes one new attempt.
-func renewalRefused(root string, identity RuntimeIdentity) bool {
-	recorded, ok := refusals.Load(root)
-	if !ok {
-		return false
+func recordRenewalRefusal(ctx context.Context, root string, identity RuntimeIdentity, refusal error) {
+	if renewalRefused(root, identity) {
+		return // already recorded (another source or process): reported once
 	}
-	want, got := refusalFor(identity), recorded.(renewalRefusal)
-	return got.HelperID == want.HelperID && got.CredentialSHA256 == want.CredentialSHA256 && backoffNow().Before(got.At.Add(renewalRefusalHold))
+	record := refusalFor(identity)
+	record.At = backoffNow().UTC()
+	refusals.Store(root, record)
+	writeStateFile(root, renewalRefusedFile, record)
+	if reporter := errorreport.Current(); reporter != nil {
+		reporter.ObserveFailure(ctx, "paperboat-daemon", "identity_renewal", "control_request", "control_request_failed", refusal)
+	}
+}
+
+// renewalRefused reports whether a renewal for exactly this credential was refused, by this process or any other.
+func renewalRefused(root string, identity RuntimeIdentity) bool {
+	if recorded, ok := refusals.Load(root); ok && recorded.(renewalRefusal).matches(identity) {
+		return true
+	}
+	var recorded renewalRefusal
+	if readStateFile(root, renewalRefusedFile, &recorded) && recorded.matches(identity) {
+		refusals.Store(root, recorded)
+		return true
+	}
+	return false
 }
 
 func clearRenewalRefusal(root string) {
@@ -78,20 +104,15 @@ func clearRenewalRefusal(root string) {
 	_ = os.Remove(filepath.Join(root, renewalRefusedFile))
 }
 
-// RenewalRefused is what pb doctor asks (from another process, so it reads the file): the control plane refused this
-// machine's renewal and the daemon stopped trying, so the machine must be enrolled again.
+// RenewalRefused is what pb doctor and pb status ask: the control plane refused this machine's credential and no
+// process renews it any more, so the machine must sign in (pair) again.
 func RenewalRefused(root string, now time.Time) bool {
 	identity, err := LoadRuntimeIdentityForRenewal(root, now)
 	if err != nil {
 		return false
 	}
-	body, err := os.ReadFile(filepath.Join(root, renewalRefusedFile))
-	if err != nil || len(body) > 4096 {
-		return false
-	}
-	var got renewalRefusal
-	want := refusalFor(identity)
-	return json.Unmarshal(body, &got) == nil && got.HelperID == want.HelperID && got.CredentialSHA256 == want.CredentialSHA256
+	var recorded renewalRefusal
+	return readStateFile(root, renewalRefusedFile, &recorded) && recorded.matches(identity)
 }
 
 // refusedRenewalError is the observed 401, returned without a request so callers classify it as before (a removed
@@ -111,40 +132,91 @@ func (renewalRefusedError) Is(target error) bool { return target == ErrRenewalRe
 
 type renewalBackoff struct {
 	mu       sync.Mutex
+	root     string
 	failures int
 	retryAt  time.Time
 	last     error
 }
 
+type renewalBackoffRecord struct {
+	Failures int       `json:"failures"`
+	RetryAt  time.Time `json:"retry_at"`
+}
+
+var errRenewalBackingOff = errors.New("identity renewal is backing off after failed attempts")
+
 func backoffFor(root string) *renewalBackoff {
-	value, _ := backoffs.LoadOrStore(root, &renewalBackoff{})
+	value, _ := backoffs.LoadOrStore(root, &renewalBackoff{root: root})
 	return value.(*renewalBackoff)
 }
 
-// wait returns the last failure while the retry window of the failed attempts is open, so no request is made. One
-// failure opens no window (a blip is retried at once); the second and later consecutive ones do.
+// load merges the window another process wrote: the later one wins.
+func (b *renewalBackoff) load() {
+	var record renewalBackoffRecord
+	if readStateFile(b.root, renewalBackoffFile, &record) && record.RetryAt.After(b.retryAt) && record.Failures > 0 {
+		// A window far beyond anything we write is a broken file, not a schedule.
+		if record.RetryAt.Sub(backoffNow()) <= renewalRetryAfterMaximum*3/2 {
+			b.failures, b.retryAt = max(b.failures, record.Failures), record.RetryAt
+		}
+	}
+}
+
+// wait returns the last failure while the retry window is open, so no request is made.
 func (b *renewalBackoff) wait() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.failures > 1 && backoffNow().Before(b.retryAt) {
+	b.load()
+	if backoffNow().Before(b.retryAt) {
+		if b.last == nil {
+			return unavailableEnrollment(errRenewalBackingOff)
+		}
 		return unavailableEnrollment(b.last)
 	}
 	return nil
 }
 
-func (b *renewalBackoff) fail(err error) {
+// fail opens a retry window from the first failure: doubling with jitter, never shorter than the server's Retry-After.
+// A first failure that corrected the clock (clockAnswer) is retried at once: the next proof is signed with the
+// server's time.
+func (b *renewalBackoff) fail(err error, retryAfter time.Duration, clockAnswer bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.load()
 	b.failures++
 	b.last = err
-	if b.failures > 1 {
-		b.retryAt = backoffNow().Add(backoff.Retry(b.failures-1, renewalBackoffStart, renewalBackoffMaximum))
+	delay := backoff.Retry(b.failures, renewalBackoffStart, renewalBackoffMaximum)
+	if retryAfter > delay {
+		delay = min(retryAfter, renewalRetryAfterMaximum) + backoff.Jitter(renewalBackoffStart)/2
 	}
+	if clockAnswer && b.failures == 1 && retryAfter <= 0 {
+		delay = 0
+	}
+	b.retryAt = backoffNow().Add(delay)
+	writeStateFile(b.root, renewalBackoffFile, renewalBackoffRecord{Failures: b.failures, RetryAt: b.retryAt.UTC()})
 }
 
 func (b *renewalBackoff) succeed(root string) {
 	clearRenewalRefusal(root)
 	b.mu.Lock()
 	b.failures, b.last, b.retryAt = 0, nil, time.Time{}
+	_ = os.Remove(filepath.Join(root, renewalBackoffFile))
 	b.mu.Unlock()
+}
+
+// retryAfter reads a Retry-After header (seconds or an HTTP date); 0 when absent or unusable.
+func retryAfter(response *http.Response, now time.Time) time.Duration {
+	value := strings.TrimSpace(response.Header.Get("Retry-After"))
+	if value == "" {
+		return 0
+	}
+	if seconds, err := strconv.Atoi(value); err == nil {
+		if seconds <= 0 {
+			return 0
+		}
+		return min(time.Duration(min(seconds, 86400))*time.Second, renewalRetryAfterMaximum)
+	}
+	if at, err := http.ParseTime(value); err == nil && at.After(now) {
+		return min(at.Sub(now), renewalRetryAfterMaximum)
+	}
+	return 0
 }

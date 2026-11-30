@@ -231,11 +231,15 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 		w.Header().Set("Retry-After", busyRetryAfter)
 	}
 	httpaccess.NoteCode(r.Context(), code)
+	if status == http.StatusTooManyRequests && w.Header().Get("Retry-After") == "" {
+		// Every 429 says when to come back, so a client backs off instead of guessing (RFC 9110 §10.2.3).
+		w.Header().Set("Retry-After", defaultRetryAfter)
+	}
 	captureSupportFailure(r, status, code, sentry.NewStacktrace(), causes...)
 	if holder, ok := r.Context().Value(refusalCodeKey{}).(*string); ok {
 		*holder = code
 	}
-	if status >= 400 && status < 500 {
+	if status >= 400 && status < 500 && !quietRefusal(r) {
 		recordSupportRejection(r, status, code, causes...)
 	}
 	writeJSON(w, status, ErrorResponse{Error: APIError{

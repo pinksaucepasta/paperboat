@@ -36,7 +36,13 @@ func TestDoctorFailsAMachineWhoseRenewalWasRefused(t *testing.T) {
 	if check.Code != "machine_credentials" || check.Status != doctorpkg.StatusFail || !strings.Contains(check.Recovery, "pb pair") {
 		t.Fatalf("check %+v", check)
 	}
+	if !strings.Contains(check.Summary, "needs to sign in again") || !strings.Contains(machineSignInNotice(refused), "pb pair") {
+		t.Fatalf("doctor %q / status %q do not say the machine needs to sign in again", check.Summary, machineSignInNotice(refused))
+	}
 	accepted := withDoctorDependencies(t.Context(), func(d *doctorDependencies) { d.renewalRefused = func() bool { return false } })
+	if machineSignInNotice(accepted) != "" {
+		t.Fatal("pb status warns an accepted machine")
+	}
 	if check := probeDoctorCredentials(accepted); check.Status != doctorpkg.StatusPass {
 		t.Fatalf("an accepted machine: %+v", check)
 	}

@@ -30,7 +30,7 @@ func darwinGuardLaunchPlist(label string, programArguments []string) (string, er
 <key>Label</key><string>%s</string>
 <key>ProgramArguments</key><array>%s</array>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
-<key>ProcessType</key><string>Background</string><key>ThrottleInterval</key><integer>2</integer>
+<key>ProcessType</key><string>Background</string><key>ThrottleInterval</key><integer>10</integer>
 <key>Umask</key><integer>63</integer>
 <key>StandardOutPath</key><string>%s</string><key>StandardErrorPath</key><string>%s</string>
 </dict></plist>

@@ -47,7 +47,7 @@ func TestHelperRenewalAnswersClockSkewApartFromARemovedMachine(t *testing.T) {
 	if skew := answer(controlplane.ErrClockSkew); skew.Code != http.StatusBadRequest || !strings.Contains(skew.Body.String(), `"code":"clock_skew"`) || !strings.Contains(skew.Body.String(), `"server_time"`) {
 		t.Fatalf("skewed renewal = %d %s", skew.Code, skew.Body.String())
 	}
-	if removed := answer(controlplane.ErrHelperProof); removed.Code != http.StatusUnauthorized || !strings.Contains(removed.Body.String(), "credential_invalid") {
+	if removed := answer(controlplane.ErrHelperProof); removed.Code != http.StatusUnauthorized || !strings.Contains(removed.Body.String(), `"code":"needs_login"`) {
 		t.Fatalf("refused renewal = %d %s", removed.Code, removed.Body.String())
 	}
 	if down := answer(errors.New("database unavailable")); down.Code != http.StatusServiceUnavailable {

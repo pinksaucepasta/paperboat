@@ -170,6 +170,9 @@ func recordSupportRejection(r *http.Request, status int, code string, causes ...
 }
 
 func logHTTPRejection(r *http.Request, status int, code string, err error) {
+	if quietRefusal(r) {
+		return
+	}
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
 	logger := sc.logger
 	if logger == nil {

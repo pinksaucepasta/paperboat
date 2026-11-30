@@ -25,8 +25,8 @@ func probeDoctorCredentials(ctx context.Context) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "local", Code: "machine_credentials", Status: doctorpkg.StatusPass, Summary: "The Paperboat server accepts this machine's credentials."}
 	if doctorDependenciesOf(ctx).renewalRefused() {
 		check.Status = doctorpkg.StatusFail
-		check.Summary = "The Paperboat server no longer accepts this machine: it was removed or its credentials were revoked. Paperboat has stopped retrying."
-		check.Recovery = "Run `pb pair` with a new enrollment token to add this machine again."
+		check.Summary = machineSignInSummary
+		check.Recovery = machineSignInRecovery
 		return check
 	}
 	recorder := diagnostics.FromContext(ctx)
@@ -61,4 +61,19 @@ func countCredentialRefusals(events []byte, since time.Time) int {
 		}
 	}
 	return count
+}
+
+// The one wording pb doctor and pb status use for a machine whose credential the server refused: no process renews
+// it any more (enrollment.RenewalRefused), so it stays signed out until it signs in again.
+const (
+	machineSignInSummary  = "This machine needs to sign in again: the Paperboat server no longer accepts its credentials (it was removed or they were revoked), and Paperboat has stopped retrying."
+	machineSignInRecovery = "Run `pb pair` with a new enrollment token to sign this machine in again."
+)
+
+// machineSignInNotice is the line pb status prints for such a machine, or "" when its credential is not refused.
+func machineSignInNotice(ctx context.Context) string {
+	if !doctorDependenciesOf(ctx).renewalRefused() {
+		return ""
+	}
+	return machineSignInSummary + " " + machineSignInRecovery
 }

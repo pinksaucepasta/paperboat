@@ -120,6 +120,10 @@ func TestRenewalOutageRetainsStatusAndFreshAttemptRecovers(t *testing.T) {
 		t.Fatal("renewal outage became invalid enrollment or lost safe status")
 	}
 	fail.Store(false)
+	// The outage opened a backoff window from the first failure; once it passes, the next attempt recovers.
+	wall := time.Now()
+	backoffNow = func() time.Time { return wall.Add(renewalBackoffMaximum * 2) }
+	t.Cleanup(func() { backoffNow = time.Now })
 	if token, err := source.Token(t.Context()); err != nil || token != strings.Repeat("r", 40) {
 		t.Fatal("fresh renewal did not recover")
 	}

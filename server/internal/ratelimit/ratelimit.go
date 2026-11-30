@@ -85,3 +85,12 @@ func (l *Limiter) makeRoom(now time.Time) {
 		delete(l.buckets, key)
 	}
 }
+
+// NewWithClock is New with the limiter's clock replaced (tests drive time with it).
+func NewWithClock(perMinute, burst, maxKeys int, now func() time.Time) *Limiter {
+	l := New(perMinute, burst, maxKeys)
+	if l != nil && now != nil {
+		l.now = now
+	}
+	return l
+}

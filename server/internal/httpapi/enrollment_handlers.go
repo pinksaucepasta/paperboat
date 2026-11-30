@@ -57,8 +57,9 @@ func writeHelperRenewalFailure(w http.ResponseWriter, r *http.Request, err error
 		logHTTPRejection(r, http.StatusBadRequest, "clock_skew", err)
 		writeClockSkewAnswer(w, r)
 	case errors.Is(err, controlplane.ErrHelperProof), errors.Is(err, controlplane.ErrEnrollmentInvalid):
-		logHTTPRejection(r, http.StatusUnauthorized, "credential_invalid", err)
-		writeError(w, r, http.StatusUnauthorized, "credential_invalid", "Helper identity renewal is unavailable.")
+		// needs_login is final: the client stops renewing this credential until the machine signs in (pairs) again.
+		logHTTPRejection(r, http.StatusUnauthorized, renewalNeedsLoginCode, err)
+		writeError(w, r, http.StatusUnauthorized, renewalNeedsLoginCode, renewalNeedsLoginMessage)
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Helper identity renewal is temporarily unavailable.", err)
 	}
