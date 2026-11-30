@@ -160,9 +160,10 @@ def free_machines(pool):
     return [name for name, up, free in parse_board(done.stdout, pool) if up and free]
 
 
-def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None):
+def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None):
     """(claim, value): a free runner of `pool` whose lease covers `need` seconds and which prepare(name) accepts.
-    prepare raises SetupError to reject a machine. Waits up to `wait` seconds for one to become free."""
+    prepare raises SetupError to reject a machine. Waits up to `wait` seconds for one to become free, or, with
+    `patience` (the cell's context.RunnerWait), as long as the budget all its claims share still lasts."""
     deadline, rejected, last = time.monotonic() + wait, {}, 'no free machine on the board'
     while True:
         for name in order([name for name in free_machines(pool) if name not in rejected], need):
@@ -180,7 +181,11 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
                 claim.release()
                 raise
             return claim, value
-        if time.monotonic() >= deadline:
-            raise V.SetupError(f'no usable {pool} runner within {wait}s (need {need}s of lease); last: {last}; '
+        if patience.left <= 0 if patience else time.monotonic() >= deadline:
+            spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
+            raise V.SetupError(f'no usable {pool} runner: {spent} (need {need}s of lease); last: {last}; '
                                f'rejected {len(rejected)}')
-        time.sleep(30)
+        if patience:
+            patience.idle(30)
+        else:
+            time.sleep(30)

@@ -10,6 +10,7 @@ import time
 
 from e2e.core import meta, verdict as V
 from e2e.core.cell import CLEANUP_GRACE, SETUP_BUDGET
+from e2e.core.context import RUNNER_WAIT
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,7 +48,7 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
                                        stdin=subprocess.DEVNULL, start_new_session=True)
             hung = False
             try:
-                process.wait(SETUP_BUDGET + test.timeout + CLEANUP_GRACE)
+                process.wait(RUNNER_WAIT + SETUP_BUDGET + test.timeout + CLEANUP_GRACE)
             except subprocess.TimeoutExpired:
                 hung = True
                 process.terminate()

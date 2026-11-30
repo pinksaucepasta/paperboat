@@ -63,7 +63,8 @@ def acquire(t, role, platform):
             ensure_clean(t, device)
         return device
 
-    claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log)
+    claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log,
+                                        patience=t.runner_wait)
     t.log(f'claimed {claim.name} as {device.label}')
 
     def release():

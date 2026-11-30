@@ -102,6 +102,43 @@ class Board(unittest.TestCase):
         self.assertEqual(released, ['linuxpool-3'])
 
 
+class SharedRunnerWait(unittest.TestCase):
+    def test_all_claims_of_a_cell_wait_out_of_one_budget(self):
+        from e2e.core.context import RunnerWait
+        patience, slept = RunnerWait(90), []
+        with mock.patch.object(pool, 'free_machines', return_value=[]), \
+                mock.patch('e2e.core.context.time.sleep', side_effect=slept.append):
+            for _ in range(2):  # the second claim of the cell gets only what the first left: nothing
+                with self.assertRaises(V.SetupError):
+                    pool.claim_prepared('linuxpool', 60, 'p', lambda name: name, patience=patience)
+        self.assertEqual(slept, [30, 30, 30])
+        self.assertFalse(patience.waiting)
+
+    def test_waiting_for_a_runner_is_not_setup_time(self):
+        from e2e.core import cell
+        killed = []
+
+        class Stop:
+            ticks = 0
+
+            def wait(self, seconds):
+                Stop.ticks += 1
+                return Stop.ticks > 8
+        t = mock.Mock()
+        t._setup_depth, t.test.timeout = 1, 5
+        t.runner_wait.waiting = True
+        clock = iter(range(0, 1000, 100))  # 100 s per tick
+        with mock.patch.object(cell, 'SETUP_BUDGET', 250), \
+                mock.patch.object(cell.time, 'monotonic', side_effect=lambda: next(clock)), \
+                mock.patch.object(cell.os, 'kill', side_effect=lambda *a: killed.append(a)):
+            cell._watchdog(t, Stop())
+            self.assertEqual(killed, [])  # 800 s of waiting, none of it counted
+            clock, Stop.ticks = iter(range(0, 1000, 100)), 0
+            t.runner_wait.waiting = False
+            cell._watchdog(t, Stop())
+        self.assertEqual(len(killed), 1)  # the same time spent not waiting ends the cell
+
+
 class FakeDevice:
     label = 'machine-fake'
 

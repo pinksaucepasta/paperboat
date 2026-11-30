@@ -1,8 +1,9 @@
 """One cell (test x platform x copy) in its own process: `python3 -m e2e cell ...`.
 
 Two clocks run. Setup time (claiming runners, install, sign-up) has SETUP_BUDGET; everything else has the test's
-own timeout. Either one ending, or SIGTERM from the runner, raises inside the body, so the cell still writes its
-verdict, takes evidence and cleans up.
+own timeout. Waiting for a free runner counts against neither: it has its own budget (context.RunnerWait). Either
+clock ending, or SIGTERM from the runner, raises inside the body, so the cell still writes its verdict, takes
+evidence and cleans up.
 """
 import os
 from pathlib import Path
@@ -26,6 +27,9 @@ def _watchdog(t, stop):
     last = time.monotonic()
     while not stop.wait(1):
         now = time.monotonic()
+        if t.runner_wait.waiting:
+            last = now
+            continue
         in_setup = t._setup_depth > 0
         spent[in_setup] += now - last
         last = now

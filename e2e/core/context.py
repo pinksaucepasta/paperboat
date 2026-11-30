@@ -17,6 +17,25 @@ from e2e.core.redact import Redactor
 # the reference every user-facing failure prints (shared/supportref): the key into GlitchTip and the server logs
 SUPPORT_REF = re.compile(r'support_[0-9a-f]{8}-[0-9a-f-]{27}')
 
+RUNNER_WAIT = 1800  # seconds one cell may spend waiting for free runners, shared by all its claims
+
+
+class RunnerWait:
+    """A cell that needs several runners waits for them out of one budget. Waiting is neither setup nor test time, and
+    when the budget ends before the cell has every runner it is SETUP-FAIL and frees what it holds."""
+
+    def __init__(self, seconds=RUNNER_WAIT):
+        self.left = seconds
+        self.waiting = False
+
+    def idle(self, seconds):
+        self.waiting = True
+        try:
+            time.sleep(seconds)
+        finally:
+            self.waiting = False
+            self.left -= seconds
+
 
 class T:
     def __init__(self, test, platform, run_id, copy, directory, broken=''):
@@ -26,6 +45,7 @@ class T:
         self.redact = Redactor()
         self.started = time.time()
         self.devices = []
+        self.runner_wait = RunnerWait()
         self.notes = {}
         self.support_refs = []
         self.leftovers = []
