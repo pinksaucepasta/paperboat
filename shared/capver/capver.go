@@ -13,7 +13,8 @@ import (
 //
 //	1: 2026-11-18, the launch release.
 //	2: 2026-11-19, signed peer documents carry home_relay (peernetwork minCapVersion); a build that sends 1 does not decode it.
-const Version = 2
+//	3: 2026-11-30, paged team ENV vault rotate (teams/{id}/rotations); a build that sends <3 is refused above 128 members.
+const Version = 3
 
 // Header carries Version. A request without it comes from a build older than this package.
 const Header = "X-Paperboat-Capability-Version"

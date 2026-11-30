@@ -118,3 +118,35 @@ type PasswordVaultHead struct {
 	DocumentID string `json:"document_id"`
 	Envelope   string `json:"envelope"`
 }
+
+// MaximumVaultTeamRotationPage is the most grant envelopes one paged-rotate PUT may carry.
+const MaximumVaultTeamRotationPage = 200
+
+// VaultTeamRotationBegin opens a paged team key rotation (POST /v1/environment/teams/{team_id}/rotations).
+type VaultTeamRotationBegin struct {
+	Records                VaultRecordReplacement `json:"records"`
+	ConfirmTotalLoss       bool                   `json:"confirm_total_loss"`
+	VaultEnvelope          string                 `json:"vault_envelope"`
+	OperationID            string                 `json:"operation_id"`
+	ExpectedTeamGeneration uint64                 `json:"expected_team_generation"`
+	RemoveAccountIDs       []string               `json:"remove_account_ids"`
+	ScopeEnvelope          string                 `json:"scope_envelope"`
+}
+
+// VaultTeamRotationState describes an open paged rotation.
+type VaultTeamRotationState struct {
+	RotationID             string            `json:"rotation_id"`
+	TeamID                 string            `json:"team_id"`
+	NewKeyEpoch            uint64            `json:"new_key_epoch"`
+	ExpectedTeamGeneration uint64            `json:"expected_team_generation"`
+	ExpiresAt              string            `json:"expires_at"`
+	PageLimit              int               `json:"page_limit"`
+	Members                []VaultTeamMember `json:"members"`
+	ReceivedAccountIDs     []string          `json:"received_account_ids"`
+}
+
+// VaultTeamRotationPage carries one page of grant envelopes
+// (PUT /v1/environment/teams/{team_id}/rotations/{rotation_id}/grants/{page}).
+type VaultTeamRotationPage struct {
+	GrantEnvelopes []string `json:"grant_envelopes"`
+}
