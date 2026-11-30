@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -159,7 +160,7 @@ func TestWarmMachinesReusesTheLiveRuntimeAndSerializesWithAnOpen(t *testing.T) {
 	before := f.builds.Load()
 	for i := 0; i < 3; i++ {
 		if err := peer.WarmMachines(t.Context(), warmOnline); err != nil {
-			t.Fatal(err)
+			t.Fatalf("warm %d: %v; cause=%s chain=%+v", i, err, clientauthority.ResolutionCause(errors.Unwrap(err)), errors.Unwrap(err))
 		}
 	}
 	got, consumed, err := peer.acquireNativeRuntime(t.Context(), "account_connected", "cli_connected", identity, func(*tailnet.Authority) bool { return true })

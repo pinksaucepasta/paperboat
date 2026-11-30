@@ -124,9 +124,10 @@ func (c *Cache) ResolveLocal(ctx context.Context, request Request) (Authority, e
 	}
 	resolved, err := c.resolveLocal(ctx, request)
 	if err != nil {
-		// With Paperboat unreachable the verified identity stays usable until its certificate
-		// ends, so sessions between paired machines keep starting (F21-11).
-		if api.Unreachable(err) {
+		// With Paperboat unreachable or overloaded (408/429/5xx, the answers refreshLocal keeps the entry on) the
+		// verified identity stays usable until its certificate ends, so sessions between paired machines keep
+		// starting (F21-11). Only a refusal (401/403/404/410) reaches the caller.
+		if api.Unreachable(err) || transientServerFailure(err) {
 			c.mu.Lock()
 			cached, ok := c.entries[key]
 			if ok && cached.authority.LocalCertificate.Claims.ExpiresAt.After(now.Add(time.Second)) {
@@ -250,4 +251,9 @@ func cacheAge(now, refreshedAt time.Time) time.Duration {
 		return age
 	}
 	return 0
+}
+
+func transientServerFailure(err error) bool {
+	var apiErr *api.APIError
+	return errors.As(err, &apiErr) && (apiErr.Status == 408 || apiErr.Status == 429 || apiErr.Status >= 500)
 }

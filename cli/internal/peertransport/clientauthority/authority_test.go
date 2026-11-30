@@ -196,6 +196,13 @@ func TestResolveFailurePreservesSentinelAndHasStaticAuthorityClassification(t *t
 	if got := err.Error(); got != "peer authority resolution failed" {
 		t.Fatalf("resolution error text=%q", got)
 	}
+	var caused interface{ DiagnosticCause() string }
+	if !errors.As(err, &caused) || caused.DiagnosticCause() != "invalid_argument" {
+		t.Fatalf("resolution cause missing: %T %v", err, err)
+	}
+	if got := ResolutionCause(classifyResolutionFailure(context.Background(), &api.APIError{Status: 503})); got != "service_unavailable" {
+		t.Fatalf("503 cause=%q", got)
+	}
 }
 
 func TestClassifyResolutionFailurePreservesCustomCancellationCauseAndStatus(t *testing.T) {
