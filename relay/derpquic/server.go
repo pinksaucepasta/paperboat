@@ -335,6 +335,7 @@ func (s *Server) servePeer(p *peerConn) {
 	go func() { defer safego.Report(); defer wg.Done(); s.writePackets(p) }()
 	lease, err := admission.Admit(p.context(), time.Unix(p.grant.ExpiresAt, 0), nil)
 	if err != nil {
+		p.failContext() // a carrier that broke right after ready fails here too: that is its end, not a refusal
 		s.reject(p, ErrExpired)
 		return
 	}
@@ -416,6 +417,7 @@ func (s *Server) servePeer(p *peerConn) {
 				select {
 				case <-time.After(delay):
 				case <-p.context().Done():
+					p.failContext()
 					return
 				}
 			}

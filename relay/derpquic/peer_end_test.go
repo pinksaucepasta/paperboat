@@ -1,6 +1,10 @@
 package derpquic
 
 import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"log/slog"
 	"os"
@@ -32,20 +36,22 @@ func TestPeerEndFailureCoversBothTransports(t *testing.T) {
 	}
 }
 
-func TestFailedCarrierIsLoggedOnceAndCleanEndsAreNot(t *testing.T) {
-	f := newFixture(t)
-	s, address, _ := f.start("127.0.0.1:0")
-	previousLimit := streamFailures
-	streamFailures = reporting.NewStreamFailureLog()
+// captureFailureLines collects the failure lines written during the test, with a fresh rate limit.
+func captureFailureLines(t *testing.T) func() []string {
+	t.Helper()
 	logs, err := os.CreateTemp(t.TempDir(), "ends")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer logs.Close()
-	previous := slog.Default()
+	previousLimit, previous := streamFailures, slog.Default()
+	streamFailures = reporting.NewStreamFailureLog()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
-	defer func() { slog.SetDefault(previous); streamFailures = previousLimit }()
-	failures := func() []string {
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		streamFailures = previousLimit
+		_ = logs.Close()
+	})
+	return func() []string {
 		data, err := os.ReadFile(logs.Name())
 		if err != nil {
 			t.Fatal(err)
@@ -58,6 +64,63 @@ func TestFailedCarrierIsLoggedOnceAndCleanEndsAreNot(t *testing.T) {
 		}
 		return lines
 	}
+}
+
+// breaksAfterReady authenticates, and its connection is gone, with cause, by the time the ready frame is written.
+type breaksAfterReady struct {
+	nullStream
+	input *bytes.Reader
+	broke func()
+}
+
+func (s breaksAfterReady) Read(b []byte) (int, error)  { return s.input.Read(b) }
+func (s breaksAfterReady) Write(b []byte) (int, error) { s.broke(); return len(b), nil }
+
+// A carrier that breaks between its ready frame and the admission of its lifetime fails that admission too: its
+// line must still name the break, not pass it off as this relay's refusal.
+func TestCarrierThatBreaksRightAfterReadyIsLogged(t *testing.T) {
+	for name, c := range map[string]struct {
+		cause error
+		lines int
+	}{
+		"failed": {&quic.ApplicationError{Remote: true, ErrorCode: 7}, 1},
+		"closed": {&quic.ApplicationError{Remote: true}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			s, err := NewServer(f.verifier)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			cert := certificate(t)
+			var auth bytes.Buffer
+			if err := writeFrame(&auth, frameAuth, []byte(f.token(f.grant(key.NewNode().Public(), cert, "early-endpoint")))); err != nil {
+				t.Fatal(err)
+			}
+			failures := captureFailureLines(t)
+			ctx, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			s.servePeer(&peerConn{
+				stream: breaksAfterReady{input: bytes.NewReader(auth.Bytes()), broke: func() { cancel(c.cause) }},
+				ctx:    ctx, cancel: func() { cancel(nil) }, tlsState: tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert.Leaf}},
+				rate: newBudget(carrierBytesPerSecond), out: newSendQueue(), control: make(chan []byte, 8),
+			})
+			lines := failures()
+			if len(lines) != c.lines {
+				t.Fatalf("failed-stream lines = %v, want %d", lines, c.lines)
+			}
+			if c.lines == 1 && !strings.Contains(lines[0], "reason=peer_closed_with_error") {
+				t.Errorf("line = %s", lines[0])
+			}
+		})
+	}
+}
+
+func TestFailedCarrierIsLoggedOnceAndCleanEndsAreNot(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	failures := captureFailureLines(t)
 	gone := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.connections) == 0 }
 	connected := func(endpoint string) (*Client, Grant) {
 		cert := certificate(t)

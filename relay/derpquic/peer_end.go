@@ -1,6 +1,7 @@
 package derpquic
 
 import (
+	"context"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -35,6 +36,13 @@ func (p *peerConn) fail(err error) {
 	}
 	if failure, failed := peerEndFailure(err); failed {
 		p.ended.failure.CompareAndSwap(nil, &failure)
+	}
+}
+
+// failContext records what ended the carrier's context, if anything did, before this relay's close hides it.
+func (p *peerConn) failContext() {
+	if cause := context.Cause(p.context()); cause != nil {
+		p.fail(cause)
 	}
 }
 
