@@ -22,6 +22,7 @@ import http.client
 import http.server
 import json
 import os
+import re
 import socket
 import ssl
 import struct
@@ -60,6 +61,7 @@ ARGS = None
 CELLS = []
 LATE = []  # requests that needed a retry because the edge did not yet serve the route
 LOCK = threading.Lock()
+_LAST = threading.local()  # the last visitor answer this thread got from visit(), for the cell that judges it
 TUNNELS = []
 SUFFIX = time.strftime('%d%H%M') + sys.platform[:2] + os.urandom(2).hex()  # tunnel names are account-wide and a deleted tunnel keeps its name
 WORK = tempfile.mkdtemp(prefix='tor-')
@@ -67,8 +69,17 @@ SPOOF = {'X-Forwarded-For': '203.0.113.9', 'X-Forwarded-Host': 'evil.example.tes
          'Forwarded': 'for=203.0.113.9;host=evil.example.test'}
 
 
-def cell(scenario, name, ok, detail=''):
+def cell(scenario, name, ok, detail='', evidence=None):
+    """Record one cell. A failed cell also carries what the visitor saw: `evidence` when the caller polled (keep-alive, edges),
+    else the last visitor answer this thread got from visit(), which this cell takes and clears. Expected non-2xx answers of a
+    passing cell are not recorded."""
+    answer, _LAST.answer = getattr(_LAST, 'answer', None), None
     record = {'scenario': scenario, 'cell': name, 'result': 'ok' if ok else 'FAILED', 'detail': str(detail)[:300]}
+    if not ok:
+        if evidence is None and answer is not None and not 200 <= answer[0] < 300:
+            evidence = describe_failure(*answer)
+        if evidence:
+            record['evidence'] = evidence
     with LOCK:
         CELLS.append(record)
         print(json.dumps(record), flush=True)
@@ -123,9 +134,12 @@ def visit(host, path='/', method='GET', headers=None, body=None, timeout=60, ret
         conn = http.client.HTTPSConnection(host, 443, timeout=timeout, context=ssl.create_default_context())
         try:
             conn.request(method, path, body=body, headers=headers or {})
+            peer = socket_peer(conn)  # taken before getresponse: a Connection: close answer drops the socket
             response = conn.getresponse()
+            response.edge_ip = peer
             data = response.read(1 << 16)
             result = (response.status, response, data)
+            _LAST.answer = result
         finally:
             conn.close()
         if not (result[0] == 502 and result[1].getheader('X-Paperboat-Error') == 'upstream_unavailable') or attempt == retries - 1:
@@ -151,17 +165,49 @@ class PinnedConnection(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
-def status_via(host, ip, path='/'):
+def socket_peer(conn):
+    """The edge address a connection reached; '' when it has no socket."""
+    try:
+        return conn.sock.getpeername()[0]
+    except (AttributeError, OSError):
+        return ''
+
+
+def fetch_via(host, ip, path='/'):
+    """GET through one chosen edge address: (status, response, body), or (0, None, b'') when the connection fails."""
     conn = PinnedConnection(host, ip, timeout=20, context=ssl.create_default_context())
     try:
         conn.request('GET', path)
         response = conn.getresponse()
-        response.read(4096)
-        return response.status
+        response.edge_ip = ip
+        return response.status, response, response.read(4096)
     except OSError:
-        return 0
+        return 0, None, b''
     finally:
         conn.close()
+
+
+def status_via(host, ip, path='/'):
+    return fetch_via(host, ip, path)[0]
+
+
+REFERENCE = re.compile(rb'support_[0-9A-Za-z-]{8,}')  # the support reference an error page prints (X-Paperboat-Reference carries it too)
+SECRET_LINE = re.compile(rb'(?im)^(cookie|authorization|set-cookie):[^\r\n]*')
+
+
+def describe_failure(status, response, body):
+    """One unexpected visitor answer for the row's JSON: UTC time, status, X-Paperboat-Error, X-Paperboat-Origin-Failure, the
+    support reference (the header, else the one the error page prints), the edge address that served it, and the first 300
+    bytes of the body. Cookie, Authorization and Set-Cookie lines are blanked from the body; those headers are never recorded."""
+    header = response.getheader if response is not None else (lambda name: None)
+    body = SECRET_LINE.sub(b'[redacted]', body or b'')
+    reference = header('X-Paperboat-Reference') or ''
+    if not reference:
+        found = REFERENCE.search(body)
+        reference = found.group(0).decode('ascii') if found else ''
+    return {'time_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'), 'status': status,
+            'x_paperboat_error': header('X-Paperboat-Error') or '', 'x_paperboat_origin_failure': header('X-Paperboat-Origin-Failure') or '',
+            'reference': reference, 'edge': getattr(response, 'edge_ip', ''), 'body_head': body[:300].decode('utf-8', 'replace')}
 
 
 def serving_ip(host, seconds=120):
@@ -387,14 +433,16 @@ def keepalive_scenario():
     s = 'keepalive'
     origin = serve(KeepAliveOrigin)
     name, host, route = create(s, '--port', str(origin.server_address[1]))
-    failures, count, ip = [], 0, serving_ip(host)
+    failures, count, ip, first = [], 0, serving_ip(host), None
     for index in range(120):  # requests at the origin's idle limit, +-0.15 s: a pooled connection the origin just closed must not fail one
-        status = status_via(host, ip)
+        status, response, body = fetch_via(host, ip)
         count += 1
         if status != 200:
             failures.append((index, status))
+            first = first or describe_failure(status, response, body)
         time.sleep(0.85 + (index % 4) * 0.1)
-    cell(s, 'F8-09 Node-style keep-alive never races a pooled connection (%d requests at the origin\'s idle limit)' % count, not failures, failures[:5] or 'no failures')
+    cell(s, 'F8-09 Node-style keep-alive never races a pooled connection (%d requests at the origin\'s idle limit)' % count, not failures, failures[:5] or 'no failures',
+         evidence=first)
     origin.stop()
 
 
@@ -613,14 +661,20 @@ def edges_scenario():
     preview = pb('preview', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
     try:
         for kind, public in (('tunnel', host), ('preview', preview['endpoint'].split('://', 1)[1].rstrip('/'))):
-            started, first = time.time(), {}
+            started, first, bad = time.time(), {}, {}
             ips = edge_ips(public)
             while time.time() - started < BOTH_EDGES and len(first) < len(ips):
                 for ip in ips:
-                    if ip not in first and status_via(public, ip) == 200:
-                        first[ip] = round(time.time() - started, 1)
+                    if ip not in first:
+                        status, response, body = fetch_via(public, ip)
+                        if status == 200:
+                            first[ip] = round(time.time() - started, 1)
+                            bad.pop(ip, None)
+                        else:
+                            bad[ip] = describe_failure(status, response, body)  # the last unexpected answer of each edge
                 time.sleep(1)
-            cell(s, 'F8-15 a new %s is served by every edge (%d) within %d s' % (kind, len(ips), BOTH_EDGES), len(ips) >= 2 and len(first) == len(ips), 'seconds to first 200 per edge: %s of %s' % (first, ips))
+            cell(s, 'F8-15 a new %s is served by every edge (%d) within %d s' % (kind, len(ips), BOTH_EDGES), len(ips) >= 2 and len(first) == len(ips),
+                 'seconds to first 200 per edge: %s of %s' % (first, ips), evidence=bad)
     finally:
         pb('preview', 'stop', preview['id'], check=False)
         origin.stop()
@@ -678,14 +732,16 @@ def edge_loss_scenario():
         lost, survivor = ips[0], ips[1]
         block_edge(lost)
         blocked = lost
-        failures, deadline = [], time.time() + 75
+        failures, first_bad, deadline = [], None, time.time() + 75
         while time.time() < deadline:
             for kind in public:
-                status = status_via(public[kind], survivor)
+                status, response, body = fetch_via(public[kind], survivor)
                 if status != 200:
                     failures.append((round(time.time() - deadline + 75), kind, status))
+                    first_bad = first_bad or describe_failure(status, response, body)
             time.sleep(2)
-        cell(s, 'F8-15 with one edge lost the other keeps serving the tunnel and the preview for 75 s without a failed request', not failures, failures[:6] or 'no failures')
+        cell(s, 'F8-15 with one edge lost the other keeps serving the tunnel and the preview for 75 s without a failed request', not failures, failures[:6] or 'no failures',
+             evidence=first_bad)
         unblock_edge()
         blocked = None
         cell(s, 'F8-15 the edge serves both again within 90 s of being reachable', all(serve_on(kind, lost, 90) for kind in public), lost)
