@@ -30,8 +30,11 @@ func (realClock) Now() time.Time { return time.Now().UTC() }
 
 type Config struct {
 	StateRoot string
-	Random    io.Reader
-	Clock     Clock
+	// KeepRootOwner writes every file with the owner of StateRoot instead of the calling user: root running CLI
+	// commands against the foreground daemon's state, which its unprivileged runtime user must keep reading.
+	KeepRootOwner bool
+	Random        io.Reader
+	Clock         Clock
 }
 
 type Key struct {
@@ -206,7 +209,7 @@ func (s *Store) write(key Key) error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(s.path, encoded, atomicfile.CurrentOwnerOptions(0o600))
+	return atomicfile.Write(s.path, encoded, s.writeOptions())
 }
 
 func privateDirectory(path string) error {

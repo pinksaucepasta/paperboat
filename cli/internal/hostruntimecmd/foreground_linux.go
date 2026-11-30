@@ -41,6 +41,10 @@ const (
 // the supplied image's root filesystem is read-only and root's home is on it.
 func ForegroundDiagnosticsDirectory() string { return foregroundState + "/diagnostics" }
 
+// ForegroundRuntimeRoot is where pb daemon --foreground keeps the enrolled machine's runtime state (owned by the
+// runtime user), so root CLI commands in the same container can find it.
+func ForegroundRuntimeRoot() string { return foregroundState + "/runtime" }
+
 // NoSystemd reports a Linux machine that cannot run Paperboat as a service, typically a container. It is a
 // variable so tests choose the answer.
 var NoSystemd = func() bool {
