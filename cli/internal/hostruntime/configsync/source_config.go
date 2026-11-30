@@ -88,19 +88,19 @@ func ParseSourceConfig(data []byte, limits SourceConfigLimits) (SourceConfig, er
 		if _, emptyErr := hujson.Standardize(append(data[:len(data):len(data)], "\n{}"...)); emptyErr == nil {
 			return SourceConfig{}, nil // only comments: nothing is configured
 		}
-		return SourceConfig{}, fmt.Errorf("%w: %v", ErrSourceConfigInvalid, err)
+		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	var raw any
 	if err := json.Unmarshal(standard, &raw); err != nil {
-		return SourceConfig{}, fmt.Errorf("%w: %v", ErrSourceConfigInvalid, err)
+		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	var config SourceConfig
 	// encoding/json matches keys without regard to case; the file's keys are exact.
 	if err := exactKeys(raw, reflect.TypeOf(config), ""); err != nil {
-		return SourceConfig{}, fmt.Errorf("%w: %v", ErrSourceConfigInvalid, err)
+		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	if err := json.Unmarshal(standard, &config); err != nil {
-		return SourceConfig{}, fmt.Errorf("%w: %v", ErrSourceConfigInvalid, err)
+		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	if err := validateSourceConfig(config, limits); err != nil {
 		return SourceConfig{}, err
