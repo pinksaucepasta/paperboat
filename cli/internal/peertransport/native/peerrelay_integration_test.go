@@ -401,6 +401,10 @@ func testAutomaticPeerRelay(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if !recovered {
+		// Failure-time evidence only (logging on hides this failure by slowing it down): each side's magicsock
+		// endpoint state, its peer's bestAddr history, and the relay discovery times in magicsock's debug page.
+		t.Logf("client path to server at %s:\n%s", time.Now().Format("15:04:05.000"), clientAuthority.DebugPeerPath(serverBinding.EndpointID))
+		t.Logf("server path to client at %s:\n%s", time.Now().Format("15:04:05.000"), serverAuthority.DebugPeerPath(clientBinding.EndpointID))
 		t.Fatalf("same-session file transfer did not recover after peer relay restart: stats=%+v err=%v", restartedUDP.Snapshot(), restartErr)
 	}
 

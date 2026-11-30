@@ -3,6 +3,7 @@ package tailnet
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/netip"
 	"sort"
@@ -554,4 +555,14 @@ func (a *Authority) peerAdmissionExpiriesLocked() map[netip.Addr]int64 {
 		result[netip.MustParseAddr(peer.Identity.VirtualAddress)] = peerAdmissionExpiry(peer)
 	}
 	return result
+}
+
+// DebugPeerPath is failure-time evidence for the path to an admitted peer (mesh.Server.DebugPeerPath): magicsock's
+// endpoint state and the peer's bestAddr change history. It only reads state.
+func (a *Authority) DebugPeerPath(endpointID string) string {
+	server, peer, err := a.peerEngine(endpointID)
+	if err != nil || server == nil {
+		return fmt.Sprintf("no engine for %s: %v", endpointID, err)
+	}
+	return server.DebugPeerPath(peer)
 }
