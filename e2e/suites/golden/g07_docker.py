@@ -8,7 +8,6 @@ from e2e.suites.golden import common, lifecycle
 
 SIZE = 1 << 20
 USER = 'pbuser'
-RUNTIME_REFUSAL = 'cannot be run by the Paperboat runtime user'
 
 
 @golden('G-07', title='stock container, no systemd: foreground daemon, exec, send, docker restart',
@@ -19,9 +18,10 @@ RUNTIME_REFUSAL = 'cannot be run by the Paperboat runtime user'
                  'pb send from another machine puts the same bytes in the inbox',
                  'after docker restart, pb daemon --foreground without a token serves again as the same machine, '
                  'and exec works',
-                 'non-root: an ordinary user can install; pb daemon --foreground run by that user is refused at once '
-                 'saying it must start as root; started as root from the user install it either serves or says how to '
-                 'fix it, and following that instruction brings the machine Online'],
+                 'non-root: an ordinary user can install (the published installer, without a terminal, names pb login and '
+                 'pb pair --enrollment-token-file as the next step); pb daemon --foreground run by that user is refused '
+                 'at once saying it must start as root; pb pair --enrollment-token-file run by that user brings the '
+                 'machine Online with the user\'s own daemon, and pb exec works'],
         timeout=1500, needs=['account', 'devices:3'],
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart'})
 def run(t):
@@ -96,22 +96,25 @@ def run(t):
         exec_works('pb exec after the restart')
         t.check(box.exists(arrived) and box.sha256(arrived) == digest, 'the received file did not survive the restart')
 
-    non_root(t, account, user_box)
+    non_root(t, account, peer, user_box)
 
 
-def non_root(t, account, box):
-    """What an ordinary user in a stock container gets. The daemon itself never runs as that user: pb requires
-    --foreground to start as root and runs the service as its own unprivileged runtime user."""
+def non_root(t, account, peer, box):
+    """What an ordinary user in a stock container gets: their own install and, paired as the installer says, a daemon
+    of their own without systemd. `pb daemon --foreground` is root's way only."""
     name = t.unique('g07user')
     with t.setup('name the second container'):
         box.hostname = name
 
     with t.step('non-root: an ordinary user installs'):
         if devices.published():
-            done = box.install_published(config.install_url(), user=USER)
+            done = box.install_published(config.install_url(), user=USER)  # no terminal: it must not wait on a link
+            t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
+            t.check(re.search(r'pb login\b|/pb login\b', done.output) and 'pair --enrollment-token-file' in done.output,
+                    f'the installer names no next step for a user without a terminal: {done.output[-1500:]!r}')
         else:
             done = box.install_build_as_user(build.manifest(), USER)
-        t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
+            t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
         binary = box.sh(f'ls /home/{USER}/.local/bin/pb', timeout=60)
         t.equal(binary.code, 0, f'pb is not in the user\'s ~/.local/bin: {done.output[-800:]}')
         user_pb = binary.stdout.strip()
@@ -123,19 +126,17 @@ def non_root(t, account, box):
         t.check(refused.code not in (0, 124), f'neither refused nor serving in time: exit {refused.code}')
         t.check(re.search(r'(?i)\broot\b', refused.output), f'the refusal does not say it needs root: {refused.output[-800:]!r}')
 
-    with t.step('non-root: started as root from the user install, following what pb says'):
-        box.pb_path = user_pb
-        started = box.pair(name, token)
-        if started.code != 0:
-            t.check(RUNTIME_REFUSAL in started.output, f'pb daemon --foreground: {started.output[-1500:]}')
-            fix = re.search(r'install -m 0755 (\S+) (/usr/local/bin/pb)', started.output)
-            t.check(fix, f'the refusal names no command that fixes it: {started.output[-800:]!r}')
-            t.equal(fix.group(1), user_pb, 'the file the suggested fix copies')
-            box.sh(f'install -m 0755 {user_pb} {fix.group(2)}', timeout=60).ok()
-            box.pb_path = fix.group(2)
-            t.note('non_root_path', 'refused from the user home, the suggested install -m 0755 fixed it')
-            started = box.pair(name, token)
-            t.equal(started.code, 0, f'pb daemon --foreground after the suggested fix ({started.output[-1500:]})')
-        else:
-            t.note('non_root_path', 'served straight from the user home')
+    with t.step('non-root: pb pair --enrollment-token-file as the user brings the machine online'):
+        box.set_hostname(name)
+        box.sh('umask 077; cat > "$HOME/.pbe2e-token"', input=token, timeout=60, user=USER).ok()
+        paired = box.sh(f'f="$HOME/.pbe2e-token"; trap \'rm -f "$f"\' EXIT; {user_pb} pair --name {name} '
+                        '--enrollment-token-file "$f" --json', timeout=330, user=USER)
+        t.equal(paired.code, 0, f'pb pair as an ordinary user ({paired.output[-2000:]})')
         lifecycle.wait_online(t, account, name)
+
+    with t.step('non-root: pb exec reaches the user\'s machine'):
+        def reply():
+            result = peer.pb('exec', name, '--timeout', '60s', '--', 'sh', '-c', 'id -un; exit 7', timeout=120)
+            assert result.code == 7 and result.stdout.strip() == USER, f'exit {result.code}: {result.output[-800:]}'
+            return True
+        t.wait_until(reply, 90, 'pb exec as the ordinary user: exit 7', interval=5)
