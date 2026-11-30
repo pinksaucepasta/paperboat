@@ -1,6 +1,6 @@
 services:
   paperboat-self-hosted:
-    image: ${PAPERBOAT_IMAGE:?set PAPERBOAT_IMAGE to a signed Paperboat release image}
+    image: ${PAPERBOAT_IMAGE:?set PAPERBOAT_IMAGE to an image you built from cli/deploy/container/Dockerfile}
     restart: unless-stopped
     read_only: true
     environment:

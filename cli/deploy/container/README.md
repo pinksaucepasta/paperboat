@@ -11,8 +11,9 @@ transfers, previews and live relay or direct streams; the session owner holds th
 image or binary and a restart.
 
 Any Linux container works: install `pb` with the one-liner (on a machine without systemd it only
-copies the binary) and make `pb daemon --foreground` the main command. The supplied image does the
-same with `tini` as PID 1 to reap orphaned processes.
+copies the binary) and make `pb daemon --foreground` the main command. The image built from this
+directory's `Dockerfile` does the same with `tini` as PID 1 to reap orphaned processes. No Paperboat image is
+published to a registry; you build it yourself (see [Building the image](#building-the-image)).
 
 The `/var/lib/paperboat` volume is mandatory and holds two ownership domains:
 

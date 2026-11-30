@@ -11,7 +11,7 @@ How the image is built and what it contains is in [../container/README.md](../co
 
 | Variable | Meaning |
 |---|---|
-| `PAPERBOAT_IMAGE` | A signed Paperboat release image. Required. |
+| `PAPERBOAT_IMAGE` | The image to run: one you built from [../container/Dockerfile](../container/Dockerfile) (see [../container/README.md](../container/README.md#building-the-image)), or any Linux image you install `pb` into with the install script. No pre-built Paperboat image is published. Required. |
 | `PAPERBOAT_RELEASE_REPOSITORY` | The HTTPS address of the TUF release repository that signs updates. Required; the container refuses anything that is not `https://`. |
 | `PAPERBOAT_CONTROL_URL` | The HTTPS address of the Paperboat control plane. Required. |
 | `PAPERBOAT_MACHINE_ID` | The ID of the machine record this container becomes. Required. |
