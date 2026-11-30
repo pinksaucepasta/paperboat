@@ -1,0 +1,197 @@
+"""The controller's runner board (`~/bin/runner`, or PB_RUNNER_TEST): lease ends, dead hosts, and pools-keep.sh (mocks only).
+
+The board tool lives on the controller, not in this repository: without it its tests are skipped.
+"""
+import fcntl
+import os
+import pathlib
+import subprocess
+import tempfile
+import time
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+RUNNER = pathlib.Path(os.environ.get('PB_RUNNER_TEST', os.path.expanduser('~/bin/runner')))
+SSH = '#!/bin/bash\ncat "$STUB_UP"\n'
+# systemctl/systemd-run stubs: calls are logged; `show` answers STUB_STATE.
+SYSTEMCTL = '#!/bin/bash\necho "systemctl $*" >> "$STUB_LOG"\ncase " $* " in *" show "*) echo "${STUB_STATE:-inactive}" ;; esac\n'
+SYSTEMD_RUN = '#!/bin/bash\nprintf "systemd-run" >> "$STUB_LOG"; printf " [%s]" "$@" >> "$STUB_LOG"; echo >> "$STUB_LOG"\n'
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.home, self.bin, self.locks = self.root / 'home', self.root / 'bin', self.root / 'locks'
+        for path in (self.home / '.ssh' / 'linuxpool-claims', self.bin, self.locks):
+            path.mkdir(parents=True)
+        self.claims = self.home / '.ssh' / 'linuxpool-claims'
+        for name, body in (('ssh', SSH), ('systemctl', SYSTEMCTL), ('systemd-run', SYSTEMD_RUN)):
+            (self.bin / name).write_text(body)
+            (self.bin / name).chmod(0o755)
+        self.up_file, self.log = self.root / 'up', self.root / 'calls'
+        self.log.touch()
+        self.up()
+
+    def up(self, *slots):
+        self.up_file.write_text(''.join(f'127.0.0.1:{22400 + n} \n' for n in slots))
+
+    def env(self, **extra):
+        return {**os.environ, 'HOME': str(self.home), 'PATH': f'{self.bin}:{os.environ["PATH"]}', 'STUB_UP': str(self.up_file),
+                'STUB_LOG': str(self.log), 'RUNNER_LOCKS': str(self.locks), 'RUNNER_FLOCK': str(self.root / 'flock'),
+                'T3CODE_THREAD_ID': 'me', 'PB_BOARD_HELD': '', 'POOL_KEEP_LOG': str(self.root / 'keep.log'),
+                'WINPOOL_JUMP': 'jump', **extra}
+
+    def lock(self, name, why, minutes=30, session='me'):
+        path = self.locks / name
+        path.mkdir()
+        (path / 'owner').write_text(why + '\n')
+        (path / 'exp').write_text(f'{int(time.time()) + minutes * 60}\n')
+        (path / 'session').write_text(session + '\n')
+
+    def end(self, slot, minutes):
+        (self.claims / f'{slot}.end').write_text(f'{int(time.time() + minutes * 60 + 30)}\n')
+
+    def note(self, slot, age_min, hours):
+        (self.claims / f'{slot}.lease').write_text(f'{int(time.time() - age_min * 60)} {hours}\n')
+
+
+@unittest.skipUnless(RUNNER.exists(), f'no {RUNNER}')
+class BoardTest(Base):
+    def runner(self, *args, **extra):
+        return subprocess.run(['bash', str(RUNNER), *args], env=self.env(**extra), capture_output=True, text=True, timeout=60)
+
+    def line(self, name):
+        done = self.runner('board')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return next(line for line in done.stdout.splitlines() if line.startswith(name + ' '))
+
+    def ist(self, epoch):
+        return time.strftime('%H:%M', time.gmtime(epoch + 19800))
+
+    def test_board_shows_when_each_host_ends(self):
+        self.up(1, 2, 3, 4)
+        self.end(1, 100)
+        self.note(2, 60, 3)  # 120 min left by the dispatch note
+        self.end(3, 40)
+        self.lock('linuxpool-3', 'lane: long')
+        end = int((self.claims / '1.end').read_text())
+        self.assertEqual(self.line('linuxpool-1'), f'linuxpool-1 up FREE | lease ends {self.ist(end)} IST (100m left)')
+        self.assertRegex(self.line('linuxpool-2'), r'FREE \| lease ends \d\d:\d\d IST \((119|120)m left\)$')
+        self.assertRegex(self.line('linuxpool-3'), r'up held \d+m lane: long +\| lease ends .*\(40m left\) ENDING: move')
+        self.assertTrue(self.line('linuxpool-4').endswith('FREE | lease end unknown'))
+
+    def test_a_newer_dispatch_note_replaces_the_reading_of_the_old_runner(self):
+        self.up(1)
+        self.end(1, 10)
+        os.utime(self.claims / '1.end', (time.time() - 600,) * 2)
+        self.note(1, 0, 5)
+        self.assertRegex(self.line('linuxpool-1'), r'\((299|300)m left\)')
+
+    def test_take_min_refuses_a_host_that_ends_too_soon_or_unknown(self):
+        self.up(1, 2, 3)
+        self.end(1, 49)
+        self.end(3, 80)
+        done = self.runner('take', '--min', '30', 'linuxpool', '45', 'lane: run')
+        self.assertEqual((done.returncode, done.stdout), (0, 'linuxpool-3\n'), done.stderr)
+        done = self.runner('take', 'linuxpool', '45', 'lane: other', '--min', '30')
+        self.assertEqual(done.returncode, 3)
+        self.assertIn('without 50m of lease left', done.stderr)
+        self.assertRegex(done.stderr, r'linuxpool-1 lease ends .*\(49m left\)')
+        self.assertIn('linuxpool-2 lease end unknown', done.stderr)
+        self.assertEqual(self.runner('take', 'linuxpool', '45', 'lane: other').stdout, 'linuxpool-1\n')  # no --min: as before
+        self.assertEqual(self.runner('take', '--min', '600', 'hermes', '45', 'lane').stdout, 'hermes\n')  # no GitHub lease
+
+    def test_expiring_lists_hosts_ending_soon_with_their_holder(self):
+        self.up(1, 2, 3)
+        self.end(1, 20)
+        self.end(2, 25)
+        self.end(3, 40)
+        self.lock('linuxpool-2', 'lane: x')
+        lines = self.runner('expiring').stdout.splitlines()
+        self.assertEqual(len(lines), 2, lines)
+        self.assertRegex(lines[0], r'^linuxpool-1 lease ends \d\d:\d\d IST \(20m left\) FREE$')
+        self.assertRegex(lines[1], r'^linuxpool-2 lease .*\(25m left\) held by lane: x')
+        self.assertEqual(len(self.runner('expiring', '60').stdout.splitlines()), 3)
+
+    def test_a_dead_host_voids_its_lock_and_the_lane_fails_clearly(self):
+        for why in ('keep saw no job', 'the job end passed'):
+            with self.subTest(why=why):
+                slot = 1 if why == 'keep saw no job' else 2
+                name = f'linuxpool-{slot}'
+                self.lock(name, 'lane: dead one')
+                if slot == 1:
+                    (self.claims / '1.dead').write_text(f'{int(time.time())}\n')
+                else:
+                    self.end(2, -5)
+                self.assertRegex(self.line(name), f'^{name} down DEAD .*was: lane: dead one')
+                for args in (('renew', name, '30'), ('keep', name), ('guard', name, 'p', '1')):
+                    done = self.runner(*args)
+                    self.assertNotEqual(done.returncode, 0, args)
+                    self.assertIn(f'{name} is DEAD', done.stderr, args)
+                # the slot gets a new runner: the old lane is still told, anyone else may use it
+                self.up(slot)
+                self.note(slot, 0, 5)
+                self.assertRegex(self.line(name), f'^{name} up FREE')
+                self.assertEqual(self.runner('renew', name, '30').returncode, 4)
+                self.assertEqual(self.runner('guard', name, 'p', '1').returncode, 3)
+                done = self.runner('guard', name, 'p', '1', T3CODE_THREAD_ID='someone-else')
+                self.assertEqual(done.stdout, 'taken\n', done.stderr)
+                self.up()
+
+    def test_a_tunnel_drop_is_not_dead(self):
+        self.lock('linuxpool-1', 'lane: x')
+        self.end(1, 100)
+        (self.claims / '1.dead').write_text('')  # keep emptied it: the job runs
+        self.assertRegex(self.line('linuxpool-1'), '^linuxpool-1 down held ')
+        self.assertEqual(self.runner('renew', 'linuxpool-1', '30').stdout, 'ok\n')
+
+    def test_board_header_has_each_keep_target_and_queue(self):
+        (self.claims / 'keep.target').write_text('60 5\n')
+        (self.claims / 'keep.pid').write_text(f'{os.getpid()}\n')
+        (self.claims / 'keep.status').write_text('21:00 IST target=60 want=60 fresh=40 queued: default=2(oldest 90m)\n')
+        out = self.runner('board').stdout.splitlines()
+        self.assertEqual(out[0], f'# linuxpool keep: pid {os.getpid()} target 60 | last round 21:00 IST target=60 want=60 '
+                                 'fresh=40 queued: default=2(oldest 90m)')
+        self.assertEqual(out[1:3], ['# macpool keep: NOT RUNNING', '# winpool keep: NOT RUNNING'])
+
+
+class SupervisorTest(Base):
+    def supervisor(self, *args, **extra):
+        return subprocess.run(['bash', str(HERE / 'pools-keep.sh'), *args], env=self.env(**extra), capture_output=True,
+                              text=True, timeout=60)
+
+    def test_start_runs_keep_in_a_unit_that_restarts_it_and_passes_no_tokens(self):
+        done = self.supervisor('start', 'linuxpool', '12', '4', GH_TOKEN='sekrit', POOL_KEEP_IDLE='900')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        call = next(line for line in self.log.read_text().splitlines() if line.startswith('systemd-run'))
+        for part in ('[--unit=pb-keep-linuxpool]', '[--property=Restart=on-failure]', '[--setenv=POOL_KEEP_IDLE=900]',
+                     f'[{HERE}/pools-keep.sh] [run] [linuxpool]', 'pools-keep.sh exited linuxpool'):
+            self.assertIn(part, call)
+        self.assertNotIn('sekrit', call)
+        self.assertEqual((self.claims / 'keep.target').read_text(), '12 4\n')
+
+    def test_an_unsupervised_keep_is_named_and_no_second_one_is_started(self):
+        (self.claims / 'keep.pid').write_text('4242\n')
+        with open(self.claims / 'keep.lock', 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            done = self.supervisor('start', 'linuxpool', '12')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('unsupervised linuxpool keep runs as pid 4242', done.stderr)
+        self.assertNotIn('systemd-run', self.log.read_text())
+
+    def test_why_the_unit_ended_is_logged(self):
+        self.supervisor('exited', 'macpool', SERVICE_RESULT='signal', EXIT_CODE='killed', EXIT_STATUS='KILL')
+        self.assertIn('macpool supervisor: keep ended: result=signal code=killed status=KILL: systemd restarts it',
+                      (self.root / 'keep.log').read_text())
+
+    def test_bad_arguments_are_refused(self):
+        for args in (('start', 'linuxpool'), ('start', 'nopool', '3'), ('start', 'linuxpool', '3', '9'), ('stop', 'x')):
+            with self.subTest(args=args):
+                self.assertNotEqual(self.supervisor(*args).returncode, 0)
+        self.assertNotIn('systemd-run', self.log.read_text())
+
+
+if __name__ == '__main__':
+    unittest.main()

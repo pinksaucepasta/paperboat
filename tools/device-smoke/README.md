@@ -319,44 +319,58 @@ tools/device-smoke/linuxpool.sh stop 1        # hands it back; it stays up for t
 ### Keeping runners warm while work needs them (`keep`, all three pools)
 
 ```sh
-nohup tools/device-smoke/linuxpool.sh keep 10 >/dev/null 2>&1 &   # also: macpool.sh keep N, winpool.sh keep N
-tools/device-smoke/linuxpool.sh keep 14                            # while one runs: only changes its target
-tools/device-smoke/linuxpool.sh keep stop
+tools/device-smoke/pools-keep.sh start linuxpool 10 5   # also: macpool, winpool. While it runs: only changes the target
+tools/device-smoke/pools-keep.sh status
+tools/device-smoke/pools-keep.sh stop linuxpool         # the runners stay up
 ```
 
-There is no timer, cron job or unit: start `keep` when work starts. `keep N [HOURS]` (new leases of HOURS 1-5, default 5)
+Always start it with `pools-keep.sh`, from a checkout that stays and is at current `origin/main`: `keep` then runs as the
+transient user unit `pb-keep-<pool>`, outside the agent or shell that started it. systemd restarts it 30 s after it dies
+(10 times in 15 minutes at most) and logs how it ended; keep itself logs the signal or failed command. `keep stop` and the
+idle exit end the unit. A bare `<pool>.sh keep N` still works but nothing restarts it. There is no timer, cron job or
+installed unit: start it when work starts. `keep N [HOURS]` (new leases of HOURS 1-5, default 5)
 looks every 2 minutes and keeps N runners of the pool up, held ones included; one instance per pool on this controller
 (logic in `pool_keep.sh`, each script gives its slot ranges). It exits on `keep stop`, or when no runner it manages had a
 holder for 20 minutes (counted from its start or the last `keep N`), and the runners then expire on their own. It never
-stops or releases a runner.
+stops or releases a runner. A second `keep N` names the running pid and only changes its target.
 
 - A holder is an unexpired `runner board` lock, or a claim a worktree made with `start` or `adopt` (`release` ends it).
   Claims naming the shared checkout are not: `runner take` writes them and `runner free` leaves them.
-- It starts what is missing from N, counting runners up with more than 30 minutes of lease left and those on their way.
+- It starts what is missing from N, counting runners up with more than 30 minutes of lease left (45 for held ones, whose
+  lanes need time to move) and those on their way. N is raised to the number of held runners when that is higher, so a
+  small target never lets held hosts run out. A GitHub lease cannot be extended: the replacement is another slot.
   A slot that GitHub has an unfinished job for (queued, pending or running, in any runner repository) is never dispatched.
   If any of those repositories, the jump host or the board cannot be read, that round does nothing (after an hour of
   that, `keep` exits with an error).
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
   runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
   this repository 11-15; winpool 1-14).
-- A runner that is down, or still not up 20 minutes after its job began, with no holder, has its run cancelled once it
-  has stayed silent for 3 minutes, and is replaced. A run is cancelled only if every unfinished job in it is like that
-  (otherwise the log says why it stays, and what is missing starts on other slots). If 3 or more runners are silent and
-  they outnumber the answering ones, the jump host or tunnels are suspected and nothing is cancelled or started.
-  A request queued over 20 minutes with no holder is cancelled and replaced only when another range has room and nothing
-  queued, or once it is 60 minutes old; until then it stays and counts, so requests never pile up. A cancelled request with
-  a second one queued behind it on its slot adds nothing. winpool has one range, so its queued requests stay for the 60
-  minutes.
+- Only a request still waiting for a runner is cancelled: never a run with a running job, or with a slot held on the board
+  or claimed by a lane (both are asked again right before the cancel). A runner that is silent while its job runs is left
+  alone and made up for on another slot. If 3 or more runners are silent and they outnumber the answering ones, the jump
+  host or tunnels are suspected and nothing is cancelled or started. A request queued over 20 minutes with no holder is
+  cancelled and replaced only when another range has room and nothing queued, or once it is 60 minutes old; until then it
+  stays and counts, so requests never pile up. A cancelled request with a second one queued behind it on its slot adds
+  nothing. A run is cancelled only if every unfinished job in it is like that (otherwise the log says why it stays).
+  winpool has one range, so its queued requests stay for the 60 minutes.
 - GitHub's API does not return a lease's length: it comes from the run title `(Nh)` (`run-name` in the three workflows,
   once the runner repositories have that copy), else from the note `$CLAIMS/N.lease` that `start` and `keep` write, else 5 h.
-- One log line per action in `~/.local/state/paperboat-dev/pool-keep.log` (all pools, rotated at 1 MB).
+- In `~/.local/state/paperboat-dev/pool-keep.log` (all pools, rotated at 1 MB): one line per action, one status line per
+  round (target, wanted, fresh, coming, held, jobs queued per runner repository) and one line for each runner whose lease
+  is about to end, with its holder.
+- The controller's `runner` tool reads what `keep` leaves in `$CLAIMS`: `N.end` (the lease end read from the job),
+  `N.dead` (the job is over), `keep.status` and `keep.target`. `runner board` starts with each pool keep and the GitHub
+  queue, shows when each host ends and marks a held host that ends within 45 minutes; a host that is down with its job
+  over is `DEAD`, its lock is void and `renew`, `keep` and `guard` fail for it. `runner expiring [min]` (30) lists hosts
+  ending soon with their holder; `runner take --min M` refuses a host with less than M+20 minutes left or an unknown end.
 - It runs the pool's record cleanup (`sweep`) when it starts, when it exits and every 10 minutes between. Records of
   runners that expire after it exited are revoked by the next `keep` of that pool, or by the next start of their slot.
 - The earlier keeper on oracle, the user units `paperboat-runner-pool.timer` and `.service` (never in this repository),
   was disabled and stopped on 2026-11-30. It kept the pools full whether or not anyone was working; do not enable it again.
 - Settings, in seconds: `POOL_KEEP_LEAD` (1800), `POOL_KEEP_IDLE` (1200), `POOL_KEEP_STUCK` (1200), `POOL_KEEP_GRACE` (180),
-  `POOL_KEEP_ABANDON` (3600), `POOL_KEEP_INTERVAL` (120), `POOL_KEEP_SWEEP` (600, 0: off). `POOL_KEEP_SLOTS="3 4 9"` limits it to those slots.
-  Self-test: `python3 test_pool_keep.py`.
+  `POOL_KEEP_HELD_LEAD` (2700), `POOL_KEEP_ABANDON` (3600), `POOL_KEEP_INTERVAL` (120), `POOL_KEEP_SWEEP` (600, 0: off). `POOL_KEEP_SLOTS="3 4 9"` limits it to those slots.
+  Self-test: `python3 test_pool_keep.py` and `python3 test_runner_board.py` (supervisor; the board tool's tests run only
+  where `~/bin/runner` exists).
 
 ### Pool runners revoke their machine records (linuxpool, macpool, winpool)
 

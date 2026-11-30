@@ -179,18 +179,96 @@ class KeepTest(unittest.TestCase):
         self.env.once(self, 1)
         self.assertEqual(self.env.started(), [])
 
-    def test_a_silent_runner_without_a_holder_is_cancelled_and_replaced_elsewhere(self):
-        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, age=30)]}]})
-        self.env.once(self, 1)
-        self.assertEqual(self.env.cancelled(), [7])
-        self.assertEqual(len(self.env.started()), 1)
-        self.assertNotEqual(self.env.started()[0][1], 1)
-
-    def test_a_request_queued_behind_a_dead_runner_takes_over_so_none_is_added(self):
+    def test_a_silent_runner_with_a_running_job_is_never_cancelled_and_is_made_up_elsewhere(self):
         self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, age=30)]},
                                  {'id': 8, 'jobs': [job('linuxpool', 1, 'pending')]}]})
         self.env.once(self, 1)
-        self.assertEqual((self.env.cancelled(), self.env.started()), ([7], []))
+        self.assertEqual((self.env.cancelled(), self.env.started()), ([], [('own', 2)]))
+        self.assertIn('linuxpool-1 is down, its job still runs: not cancelled', self.env.keep_log.read_text())
+
+    def test_a_run_whose_job_started_after_the_round_began_is_not_cancelled(self):
+        # the second look at the run's jobs (right before the cancel) finds it running
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, 'queued', age=25)]}]})
+        (self.env.bin / 'gh').write_text(GH.replace(
+            "    wanted = int", "    seen = os.environ['STUB_GH'] + '.api'\n"
+            "    again = os.path.exists(seen)\n    open(seen, 'a').close()\n    wanted = int").replace(
+            "'|'.join(job)", "'|'.join([job[0], 'in_progress' if again else job[1]] + job[2:])"))
+        self.env.once(self, 1)
+        self.assertEqual(self.env.cancelled(), [])
+        self.assertIn('run=7 not cancelled', self.env.keep_log.read_text())
+
+    def test_a_slot_a_lane_took_after_the_round_began_is_not_cancelled(self):
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, 'queued', age=25)]}]})
+        # free at the first look at the board, held at the one right before the cancel
+        (self.env.bin / 'board').write_text(
+            '#!/bin/bash\n[ ! -e "$STUB_BOARD.seen" ] || echo "linuxpool-1 down held 30m lane: x"\n: > "$STUB_BOARD.seen"\n')
+        self.env.once(self, 1)
+        self.assertEqual(self.env.cancelled(), [])
+        self.assertIn('run=7 not cancelled', self.env.keep_log.read_text())
+
+    def test_held_runners_are_made_up_for_45_minutes_early_even_past_a_small_target(self):
+        self.env.up(1, 2, 3)
+        # 1 is held and ends in 40 min; 2 is free and ends in 40 min; 3 is held and fresh
+        self.env.github({'own': [{'id': n, 'title': 'linuxpool (5h)', 'jobs': [job('linuxpool', n, age=age)]}
+                                 for n, age in ((1, 260), (2, 260), (3, 10))]})
+        self.env.board_file.write_text('linuxpool-1 up held 50m lane: long run | lease ends 21:00 IST (40m left)\n'
+                                       'linuxpool-3 up held 50m lane: other\n')
+        proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1'))
+        self.addCleanup(proc.kill)
+        self.wait_for(lambda: (self.env.claims() / 'keep.status').exists())
+        self.env.run('keep', 'stop')
+        proc.wait(timeout=30)
+        log = self.env.keep_log.read_text()
+        # 2 (fresh for 30 min lead) and 3 count: two are held, so nothing is missing yet
+        self.assertEqual(self.env.started(), [], log)
+        self.assertRegex(log, r'expiring linuxpool-1: lease ends \d\d:\d\d IST, holder: lane: long run\n')
+        self.assertNotIn('expiring linuxpool-2', log)
+        self.assertIn('status target=1 want=2 fresh=2', log)
+        self.env.up(1, 3)
+        self.env.github({'own': [{'id': n, 'title': 'linuxpool (5h)', 'jobs': [job('linuxpool', n, age=age)]}
+                                 for n, age in ((1, 260), (3, 10))]})
+        proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1'))
+        self.addCleanup(proc.kill)
+        self.wait_for(lambda: len(self.env.started()) == 1)
+        self.env.run('keep', 'stop')
+        proc.wait(timeout=30)
+        self.assertEqual(len(self.env.started()), 1)
+
+    def test_lease_end_and_dead_slots_are_left_for_the_runner_board(self):
+        self.env.up(1)
+        self.env.github({'own': [{'id': 1, 'title': 'linuxpool 1 (5h)', 'jobs': [job('linuxpool', 1, age=60)]},
+                                 {'id': 8, 'jobs': [job('linuxpool', 3, 'queued', age=2)]}]})
+        self.env.once(self, 3)
+        claims = self.env.claims()
+        self.assertAlmostEqual(int((claims / '1.end').read_text()), time.time() + 240 * 60, delta=120)
+        self.assertTrue((claims / '4.dead').read_text().strip())  # down, no job, none asked for
+        for alive in (1, 3):
+            self.assertFalse((claims / f'{alive}.dead').exists())
+        status = (claims / 'keep.status').read_text()
+        # with no second account "default" and "own" are one repository: its runs count once, under the first
+        self.assertRegex(status, r'^\d\d:\d\d IST target=3 want=3 fresh=\d+ coming=\d+ held=0 queued: default=1\(oldest 2m\) ')
+        self.assertRegex(status, r' own=0$')
+        self.env.up(1, 4)
+        self.env.once(self, 2)
+        self.assertEqual((claims / '4.dead').read_text(), '')  # it is back
+
+    def test_a_signal_without_keep_stop_and_a_failed_command_are_logged_and_exit_non_zero(self):
+        proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1'))
+        self.addCleanup(proc.kill)
+        self.wait_for(lambda: (self.env.claims() / 'keep.status').exists())
+        proc.send_signal(signal.SIGTERM)
+        self.assertEqual(proc.wait(timeout=30), 1)
+        self.assertIn('keep exited: got SIGTERM without keep stop', self.env.keep_log.read_text())
+        proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1'))
+        self.addCleanup(proc.kill)
+        self.wait_for(lambda: self.env.keep_log.read_text().count('keep started') == 2)
+        (self.env.claims() / 'keep.target').write_text('1 5')  # no newline: `read` fails and errexit ends the shell
+        self.assertNotEqual(proc.wait(timeout=30), 0)
+        self.assertRegex(self.env.keep_log.read_text(), r'keep died: exit status 1, last failed command: pool_keep\.sh:\d+: read ')
 
     def test_a_silent_runner_gets_a_grace_period(self):
         self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, age=30)]}]})
@@ -299,7 +377,8 @@ class KeepTest(unittest.TestCase):
         self.wait_for(lambda: len(self.env.started()) == 1)
         done = self.env.run('keep', '3')
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn('target set to 3', done.stderr)
+        self.assertIn(f'keep already runs as pid {proc.pid} ', done.stderr)
+        self.assertIn('not starting a second one; target set to 3', done.stderr)
         self.wait_for(lambda: len(self.env.started()) == 3)
         done = self.env.run('keep', 'stop')
         self.assertEqual(done.returncode, 0, done.stderr)

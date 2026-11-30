@@ -2,7 +2,7 @@
 # Temporary Windows test machines on GitHub-hosted runners (.github/workflows/winpool.yml), see README.md.
 #
 #   winpool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
-#   winpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5; keep stop ends it): pool_keep.sh
+#   winpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5): start it with pools-keep.sh
 #   winpool.sh list              machines whose tunnel is up, and who started them
 #   winpool.sh ssh N [COMMAND]   SSH into machine N
 #   winpool.sh stop N...           hand machines back (they stay up for the next lane; POOL_END=1 really ends one)
