@@ -300,14 +300,50 @@ tools/device-smoke/linuxpool.sh stop 1        # hands it back; it stays up for t
   the ports it may open: a new slot number needs its port in both.
 - A host is gone after its hours, at `stop`, or when its run is cancelled; nothing on it survives.
 
+### Keeping runners warm while work needs them (`keep`, all three pools)
+
+```sh
+nohup tools/device-smoke/linuxpool.sh keep 10 >/dev/null 2>&1 &   # also: macpool.sh keep N, winpool.sh keep N
+tools/device-smoke/linuxpool.sh keep 14                            # while one runs: only changes its target
+tools/device-smoke/linuxpool.sh keep stop
+```
+
+There is no timer, cron job or unit: start `keep` when work starts. `keep N [HOURS]` (new leases of HOURS 1-5, default 5)
+looks every 2 minutes and keeps N runners of the pool up, held ones included; one instance per pool on this controller
+(logic in `pool_keep.sh`, each script gives its slot ranges). It exits on `keep stop`, or when no runner it manages had a
+holder for 20 minutes (counted from its start or the last `keep N`), and the runners then expire on their own. It never
+stops or releases a runner.
+
+- A holder is an unexpired `runner board` lock, or a claim a worktree made with `start` or `adopt` (`release` ends it).
+  Claims naming the shared checkout are not: `runner take` writes them and `runner free` leaves them.
+- It starts what is missing from N, counting runners up with more than 30 minutes of lease left and those on their way.
+  A slot that GitHub has an unfinished job for (queued, pending or running, in any runner repository) is never dispatched.
+  If a repository cannot be listed its slots are skipped; if the checkout's own repository, the jump host or the board
+  cannot be read, that round does nothing (after an hour of that, `keep` exits with an error).
+- Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
+  runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool 1-8; winpool 1-14).
+- A runner that is down, or still not up 20 minutes after its job began, with no holder, has its run cancelled once it
+  has stayed silent for 3 minutes, and is replaced. A run is cancelled only if every unfinished job in it is like that.
+  A request queued over 20 minutes with no holder is cancelled and replaced only when another range has room and nothing
+  queued, or once it is 60 minutes old; until then it stays and counts, so requests never pile up. A cancelled request with
+  a second one queued behind it on its slot adds nothing. macpool and winpool have one range (GitHub also runs only a few
+  macOS jobs per account at once), so their queued requests stay for the 60 minutes.
+- GitHub's API does not return a lease's length: it comes from the run title `(Nh)` (`run-name` in the three workflows,
+  once the runner repositories have that copy), else from the note `$CLAIMS/N.lease` that `start` and `keep` write, else 5 h.
+- One log line per action in `~/.local/state/paperboat-dev/pool-keep.log` (all pools, rotated at 1 MB). Every 10 minutes
+  it also runs the pool's `sweep`.
+- Settings, in seconds: `POOL_KEEP_LEAD` (1800), `POOL_KEEP_IDLE` (1200), `POOL_KEEP_STUCK` (1200), `POOL_KEEP_GRACE` (180),
+  `POOL_KEEP_ABANDON` (3600), `POOL_KEEP_INTERVAL` (120), `POOL_KEEP_SWEEP` (600, 0: off). `POOL_KEEP_SLOTS="3 4 9"` limits it to those slots.
+  Self-test: `python3 test_pool_keep.py`.
+
 ### Pool runners revoke their machine records (linuxpool, macpool, winpool)
 
 A runner's throwaway machines (`<pool>-<build>-<slot>`) stay "online" on the server until their heartbeat times out after
 the runner ends, which fails the deploy gate's "online before, offline after" check. So the end of a runner revokes its
 records first, by exact machine id, through `cleanup_test_account.py --pool P --slot N` (still only throwaway machines of the
 cleanup accounts, never `cleanup_protected`): `stop`, `release`, and `start` (leftovers of the slots it takes) via
-`pool_revoke.sh`; `sweep` revokes the records of every slot that is no longer up and not still starting, and the pool keeper
-(`paperboat-runner-pool`) runs `linuxpool.sh sweep` on every run. `<pool>.sh record N machine_<id>` remembers an id paired on
+`pool_revoke.sh`; `sweep` revokes the records of every slot that is no longer up and not still starting; a running `keep`
+runs it every 10 minutes. `<pool>.sh record N machine_<id>` remembers an id paired on
 slot N so its revoke is exact even after a rename; the names are looked up on the server as well. A failed revoke still
 stops the runner but exits non-zero. `POOL_REVOKE=0` turns it off. Self-test: `python3 test_pool_revoke.py`.
 

@@ -3,6 +3,7 @@
 # Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22301-22308.
 #
 #   macpool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
+#   macpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5; keep stop ends it): pool_keep.sh
 #   macpool.sh list              machines whose tunnel is up, and who started them
 #   macpool.sh ssh N [COMMAND]   SSH into machine N
 #   macpool.sh stop N...           hand machines back (they stay up for the next lane; POOL_END=1 really ends one)
@@ -15,17 +16,20 @@
 # 22300+N with the key ~/.ssh/winpool_controller. "You" is your worktree (or MACPOOL_OWNER): every worktree starts its
 # machines from this one controller, which is where the start lock and the owner records live.
 set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
 
 JUMP=${WINPOOL_JUMP:-$(python3 "$(dirname "$0")/dev_targets.py" pool_jump)}
 [ -n "$JUMP" ] || { echo 'configure pool_jump in local development targets' >&2; exit 2; }
 MAX=8
 CONF=$HOME/.ssh/macpool.conf
 KNOWN=$HOME/.ssh/macpool_known_hosts
+PORT_BASE=22300
 CLAIMS=$HOME/.ssh/macpool-claims # N: who started machine N
 OWNER=${MACPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 
 POOL=macpool
-. "$(dirname "$0")/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
+. "$HERE/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
+. "$HERE/pool_keep.sh"
 
 die() { echo "macpool: $*" >&2; exit 1; }
 
@@ -60,6 +64,10 @@ pending() { # machine numbers whose GitHub job is still queued or starting: GitH
   done
 }
 
+# keep's slots: one range, in the second account's runner repository when this controller has one.
+pool_ranges() { echo "- 1-$MAX asc"; }
+pool_range_gh() { shift; POOL_GH='' pool_gh "$@"; }
+
 answers() { ssh -o BatchMode=yes -o ConnectTimeout=15 "macpool-$1" true 2>/dev/null </dev/null; }
 
 slot() { [[ ${1:-} =~ ^[1-8]$ ]] || die "machine number must be 1-$MAX"; }
@@ -79,7 +87,7 @@ start() {
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22300 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
   pool_gh workflow run macpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null
   # Dated at the lease's end, so the age check above keeps the slot for its owner until then (stop and release remove it).
-  for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; touch -d "+$hours hours" "$CLAIMS/$n"; done
+  for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; touch -d "+$hours hours" "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
   flock -u 9
   pool_revoke "${free[@]}" || echo "macpool: could not revoke the previous machine records of ${free[*]}; sweep retries" >&2 # leftovers of the runner that held these slots
   echo "started machines ${free[*]} for ${hours} h; waiting for SSH (about 3 minutes)" >&2
@@ -130,7 +138,7 @@ adopt() {
   exec 9>"$CLAIMS/lock"; flock 9
   for n in ${1:-$(up)}; do
     slot "$n"
-    [ -z "$(owner "$n")" ] && answers "$n" || continue
+    [[ $(owner "$n") =~ ^($KEEP_OWNER)?$ ]] && answers "$n" || continue
     echo "$OWNER" > "$CLAIMS/$n"; rm -f "$CLAIMS/$n.machines"; echo "macpool-$n"; return
   done
   die "no running unclaimed machine (macpool.sh list); use macpool.sh start 1"
@@ -162,5 +170,6 @@ case "$command" in
   adopt) configure; adopt "$@" ;;
   record) configure; record "$@" ;;
   sweep) configure; sweep ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  keep) configure; pool_keep "$@" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

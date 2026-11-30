@@ -1,0 +1,342 @@
+"""`<pool>.sh keep N` keeps N runners up without duplicate requests or touching held ones (mocks only)."""
+import json
+import os
+import pathlib
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+# ssh stub: the jump host answers `ss -ltnH` from the file STUB_UP.
+SSH = '''#!/bin/bash
+case "$*" in *"ss -ltnH"*) [ ! -e "$STUB_UP.fail" ] || exit 255; cat "$STUB_UP"; exit 0 ;; esac
+cat > /dev/null 2>&1 || true
+'''
+# gh stub: STUB_GH is a JSON file {"runs": {repository: [run]}, "broken": [repository]}; "own" is the unset GH_REPO.
+GH = '''#!/usr/bin/env python3
+import json, os, re, sys
+state = json.load(open(os.environ['STUB_GH']))
+repo, args = os.environ.get('GH_REPO', 'own'), sys.argv[1:]
+line = ' '.join(args)
+if args[:2] in (['workflow', 'run'], ['run', 'cancel']):
+    open(os.environ['STUB_LOG'], 'a').write(f'{repo} {line}\\n')
+elif repo in state.get('broken', []):
+    sys.exit('HTTP 502')
+elif args[:2] == ['run', 'list']:
+    for run in state['runs'].get(repo, []):
+        print(f"{run['id']}|{run.get('title', 'pool')}")
+elif args[0] == 'api':
+    wanted = int(re.search(r'runs/(\\d+)/jobs', line).group(1))
+    for run in state['runs'].get(repo, []):
+        if run['id'] == wanted:
+            for job in run['jobs']:
+                print('|'.join(job))
+'''
+BOARD = '#!/bin/bash\ncat "$STUB_BOARD"\n'
+CLEANUP = '#!/bin/bash\necho "would revoke 0 machine(s)"\n'
+
+
+def ago(minutes):
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - minutes * 60))
+
+
+def job(pool, slot, status='in_progress', age=1):
+    return [f'{pool}-{slot}', status, ago(age), ago(age) if status == 'in_progress' else '']
+
+
+class Env:
+    def __init__(self, test, named_ranges=True):
+        self.dir = tempfile.TemporaryDirectory()
+        test.addCleanup(self.dir.cleanup)
+        root = pathlib.Path(self.dir.name)
+        self.home, self.bin = root / 'home', root / 'bin'
+        (self.home / '.ssh').mkdir(parents=True)
+        conf = self.home / '.config' / 'paperboat-dev'
+        conf.mkdir(parents=True)
+        (self.home / '.ssh' / 'winpool_controller').write_text('k')
+        if named_ranges:
+            for name, repo, slots in (('winpool-gh', 'b/r', '21-40'), ('linuxpool-org-gh', 'c/r', '41-60')):
+                (conf / f'{name}.repo').write_text(repo)
+                (conf / f'{name}.slots').write_text(slots)
+        self.bin.mkdir()
+        for name, body in (('ssh', SSH), ('gh', GH), ('board', BOARD), ('cleanup', CLEANUP)):
+            (self.bin / name).write_text(body)
+            (self.bin / name).chmod(0o755)
+        self.up_file, self.gh_file, self.board_file = root / 'up', root / 'gh.json', root / 'board.txt'
+        self.log, self.keep_log = root / 'calls', root / 'keep.log'
+        self.log.touch()
+        self.up()
+        self.github({})
+        self.board_file.write_text('')
+
+    def up(self, *slots, base=22400):
+        self.up_file.write_text(''.join(f'127.0.0.1:{base + n} \n' for n in slots))
+
+    def github(self, runs, broken=()):
+        self.gh_file.write_text(json.dumps({'runs': runs, 'broken': list(broken)}))
+
+    def claims(self, pool='linuxpool'):
+        path = self.home / '.ssh' / f'{pool}-claims'
+        path.mkdir(exist_ok=True)
+        return path
+
+    def claim(self, slot, owner, age_min=60, pool='linuxpool'):
+        path = self.claims(pool) / str(slot)
+        path.write_text(owner + '\n')
+        then = time.time() - age_min * 60
+        os.utime(path, (then, then))
+
+    def lease(self, slot, age_min, hours, pool='linuxpool'):
+        (self.claims(pool) / f'{slot}.lease').write_text(f'{int(time.time() - age_min * 60)} {hours}\n')
+
+    def env(self, **extra):
+        base = dict(os.environ, HOME=str(self.home), PATH=f'{self.bin}:{os.environ["PATH"]}', WINPOOL_JUMP='jump',
+                    STUB_UP=str(self.up_file), STUB_GH=str(self.gh_file), STUB_BOARD=str(self.board_file),
+                    STUB_LOG=str(self.log), PB_RUNNER=str(self.bin / 'board'), POOL_KEEP_LOG=str(self.keep_log),
+                    POOL_REVOKE_CMD=str(self.bin / 'cleanup'), POOL_KEEP_SHARED_OWNER='/shared', POOL_KEEP_SWEEP='0',
+                    POOL_KEEP_GRACE='0')
+        base.pop('GH_REPO', None)
+        return {**base, **extra}
+
+    def run(self, *args, pool='linuxpool', **extra):
+        return subprocess.run(['bash', str(HERE / f'{pool}.sh'), *args], env=self.env(**extra), capture_output=True,
+                              text=True, timeout=60)
+
+    def once(self, test, n, pool='linuxpool', **extra):
+        """One round: with no holder and no idle time keep exits after it."""
+        done = self.run('keep', str(n), pool=pool, POOL_KEEP_IDLE='0', **extra)
+        test.assertEqual(done.returncode, 0, done.stderr)
+        test.assertIn('keep exited: no runner had a holder', done.stderr)
+        return done
+
+    def started(self):
+        """(repository, slot) of every dispatch."""
+        return [(c.split()[0], int(c.split('slots=')[1].split()[0])) for c in self.log.read_text().splitlines() if ' workflow run ' in c]
+
+    def cancelled(self):
+        return [int(c.split()[-1]) for c in self.log.read_text().splitlines() if ' run cancel ' in c]
+
+
+class KeepTest(unittest.TestCase):
+    def setUp(self):
+        self.env = Env(self)
+
+    def test_new_runners_are_spread_over_the_ranges_one_run_each(self):
+        self.env.once(self, 4)
+        self.assertEqual(self.env.started(), [('own', 1), ('b/r', 40), ('c/r', 60), ('own', 2)])
+        self.assertEqual((self.env.claims() / '40').read_text().strip(), 'pool-keep')
+        self.assertEqual((self.env.claims() / '40.lease').read_text().split()[1], '5')
+        log = self.env.keep_log.read_text().splitlines()
+        self.assertEqual(sum(' linuxpool start slot=' in line for line in log), 4, log)
+
+    def test_a_slot_github_still_has_a_job_for_is_never_dispatched_and_counts(self):
+        self.env.github({'own': [{'id': 1, 'jobs': [job('linuxpool', 1, 'queued'), job('linuxpool', 2, 'pending')]}],
+                         'b/r': [{'id': 2, 'jobs': [job('linuxpool', 40)]}]})
+        self.env.once(self, 5)
+        slots = [s for _, s in self.env.started()]
+        self.assertEqual(len(slots), 2, slots)
+        self.assertFalse({1, 2, 40} & set(slots), slots)
+
+    def test_a_second_round_does_not_ask_again(self):
+        self.env.once(self, 3)
+        self.env.once(self, 3)  # GitHub lists nothing yet; the dispatch notes stop a second request
+        self.assertEqual(len(self.env.started()), 3)
+
+    def test_only_a_lease_about_to_end_is_replaced(self):
+        self.env.up(1, 2)
+        self.env.github({'own': [{'id': 1, 'jobs': [job('linuxpool', 1, age=280)]},
+                                 {'id': 2, 'jobs': [job('linuxpool', 2, age=200)]}]})
+        self.env.once(self, 2)
+        self.assertEqual(len(self.env.started()), 1)
+        self.assertNotIn(self.env.started()[0][1], (1, 2))
+        self.assertRegex(self.env.keep_log.read_text(), 'linuxpool-1 lease ends in (19|20) min')
+
+    def test_lease_length_comes_from_the_run_title_then_the_dispatch_note(self):
+        self.env.up(1, 2)
+        self.env.lease(2, 40, 1)  # matches the job below: a 1 h lease with 20 min left
+        self.env.github({'own': [{'id': 1, 'title': 'linuxpool 1 (1h)', 'jobs': [job('linuxpool', 1, age=40)]},
+                                 {'id': 2, 'jobs': [job('linuxpool', 2, age=40)]}]})
+        self.env.once(self, 2)
+        self.assertEqual(len(self.env.started()), 2)
+
+    def test_a_replacement_already_queued_behind_a_runner_counts(self):
+        self.env.up(1)
+        self.env.github({'own': [{'id': 1, 'jobs': [job('linuxpool', 1, age=290)]},
+                                 {'id': 2, 'jobs': [job('linuxpool', 1, 'pending')]}]})
+        self.env.once(self, 1)
+        self.assertEqual(self.env.started(), [])
+
+    def test_a_silent_runner_without_a_holder_is_cancelled_and_replaced_elsewhere(self):
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, age=30)]}]})
+        self.env.once(self, 1)
+        self.assertEqual(self.env.cancelled(), [7])
+        self.assertEqual(len(self.env.started()), 1)
+        self.assertNotEqual(self.env.started()[0][1], 1)
+
+    def test_a_request_queued_behind_a_dead_runner_takes_over_so_none_is_added(self):
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, age=30)]},
+                                 {'id': 8, 'jobs': [job('linuxpool', 1, 'pending')]}]})
+        self.env.once(self, 1)
+        self.assertEqual((self.env.cancelled(), self.env.started()), ([7], []))
+
+    def test_a_silent_runner_gets_a_grace_period(self):
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, age=30)]}]})
+        self.env.once(self, 1, POOL_KEEP_GRACE='600')
+        self.assertEqual((self.env.cancelled(), self.env.started()), ([], []))
+
+    def test_a_held_runner_is_never_cancelled(self):
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, age=30)]}]})
+        for held in ('board', 'claim'):
+            with self.subTest(held=held):
+                self.env.board_file.write_text('linuxpool-1 down held 30m lane: x\n' if held == 'board' else '')
+                if held == 'claim':
+                    self.env.claim(1, '/work/a')
+                proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1', POOL_KEEP_IDLE='0'))
+                time.sleep(4)
+                self.assertIsNone(proc.poll(), 'keep exited although a runner had a holder')
+                proc.send_signal(signal.SIGTERM)
+                proc.wait(timeout=30)
+                self.assertEqual(self.env.cancelled(), [])
+                self.assertNotIn(1, [s for _, s in self.env.started()])
+
+    def plain(self, **extra):
+        return self.env.env(**extra)
+
+    def test_a_run_with_a_healthy_sibling_is_not_cancelled(self):
+        self.env.up(2)
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, age=30), job('linuxpool', 2, age=30)]}]})
+        self.env.once(self, 2)
+        self.assertEqual(self.env.cancelled(), [])
+        self.assertEqual(len(self.env.started()), 1)
+
+    def test_a_long_queued_request_moves_to_a_range_with_room(self):
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, 'queued', age=25)]}]})
+        self.env.once(self, 1)
+        self.assertEqual(self.env.cancelled(), [7])
+        self.assertEqual(self.env.started(), [('b/r', 40)])
+
+    def test_a_long_queued_request_stays_when_there_is_nowhere_better(self):
+        env = Env(self, named_ranges=False)
+        env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, 'queued', age=25)]}]})
+        env.once(self, 1)
+        self.assertEqual((env.cancelled(), env.started()), ([], []))
+
+    def test_an_abandoned_request_is_replaced_even_with_nowhere_better(self):
+        env = Env(self, named_ranges=False)
+        env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, 'queued', age=200)]}]})
+        env.once(self, 1)
+        self.assertEqual(env.cancelled(), [7])
+        self.assertEqual(env.started(), [('own', 2)])
+
+    def test_cancelling_the_older_of_two_requests_on_a_slot_adds_none(self):
+        env = Env(self, named_ranges=False)
+        env.github({'own': [{'id': 8, 'jobs': [job('linuxpool', 1, 'pending', age=5)]},
+                            {'id': 7, 'jobs': [job('linuxpool', 1, 'queued', age=200)]}]})
+        env.once(self, 2)  # one counts as on its way; one more is missing
+        self.assertEqual(env.cancelled(), [7])
+        self.assertEqual(env.started(), [('own', 2)])
+
+    def test_claims_of_the_shared_checkout_are_not_holders_and_up_slots_lose_the_keep_claim(self):
+        self.env.up(1, 2)
+        self.env.claim(1, '/shared')
+        self.env.claim(2, 'pool-keep')
+        self.env.once(self, 2)
+        self.assertFalse((self.env.claims() / '2').exists())
+        self.assertEqual((self.env.claims() / '1').read_text().strip(), '/shared')
+        self.assertEqual(self.env.started(), [])
+
+    def test_a_slot_started_by_someone_else_minutes_ago_is_left_alone(self):
+        self.env.claim(1, '/work/a', age_min=5)
+        self.env.once(self, 1)
+        self.assertNotIn(1, [s for _, s in self.env.started()])
+
+    def test_nothing_is_started_when_the_pool_cannot_be_read(self):
+        for what in ('own', 'jump'):
+            with self.subTest(what=what):
+                self.env.github({}, broken=['own'] if what == 'own' else [])
+                if what == 'jump':
+                    pathlib.Path(str(self.env.up_file) + '.fail').touch()
+                proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '2'], stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1', POOL_KEEP_IDLE='0'))
+                time.sleep(3)
+                proc.send_signal(signal.SIGTERM)
+                proc.wait(timeout=30)
+                self.assertEqual(self.env.started(), [])
+        self.assertEqual(self.env.keep_log.read_text().count('cannot read the jump host'), 1)  # said once, not per round
+
+    def test_slots_of_an_unreadable_repository_are_skipped(self):
+        self.env.github({}, broken=['b/r'])
+        self.env.once(self, 4)
+        self.assertEqual([r for r, _ in self.env.started()], ['own', 'c/r', 'own', 'c/r'])
+
+    def test_second_keep_changes_the_target_and_stop_ends_the_first(self):
+        proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1', POOL_KEEP_IDLE='600'))
+        self.addCleanup(proc.kill)
+        self.wait_for(lambda: len(self.env.started()) == 1)
+        done = self.env.run('keep', '3')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('target set to 3', done.stderr)
+        self.wait_for(lambda: len(self.env.started()) == 3)
+        done = self.env.run('keep', 'stop')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(proc.wait(timeout=10), 0)
+        self.assertIn('keep exited: stopped', self.env.keep_log.read_text())
+        self.assertIn('not running', self.env.run('keep', 'stop').stdout)
+
+    def wait_for(self, cond):
+        deadline = time.time() + 20
+        while not cond():
+            self.assertLess(time.time(), deadline)
+            time.sleep(0.2)
+
+    def test_it_exits_by_itself_after_the_idle_time(self):
+        begun = time.time()
+        done = self.env.run('keep', '1', POOL_KEEP_INTERVAL='1', POOL_KEEP_IDLE='3')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertGreaterEqual(time.time() - begun, 2)
+        self.assertIn('keep exited: no runner had a holder', done.stderr)
+        self.assertEqual(len(self.env.started()), 1)
+
+    def test_it_never_stops_or_releases_a_runner_and_slots_can_be_limited(self):
+        self.env.up(5)
+        self.env.claim(5, '/shared')
+        self.env.once(self, 3, POOL_KEEP_SLOTS='7 22')
+        self.assertEqual(sorted(s for _, s in self.env.started()), [7, 22])
+        self.assertIn('short by 1 of 3', self.env.keep_log.read_text())
+        self.assertTrue((self.env.claims() / '5').exists())
+
+    def test_bad_arguments_and_a_lease_shorter_than_the_lead_are_refused(self):
+        for args, extra in ((['keep'], {}), (['keep', '0'], {}), (['keep', '61'], {}), (['keep', '2', '6'], {}),
+                            (['keep', '2', '1'], {'POOL_KEEP_LEAD': '3600'})):
+            with self.subTest(args=args):
+                self.assertNotEqual(self.env.run(*args, **extra).returncode, 0)
+        self.assertEqual(self.env.started(), [])
+
+    def test_adopt_takes_a_runner_keep_started(self):
+        self.env.up(3)
+        self.env.claim(3, 'pool-keep')
+        done = self.env.run('adopt', '3', LINUXPOOL_OWNER='/work/a')
+        self.assertEqual(done.stdout.split(), ['linuxpool-3'], done.stderr)
+
+    def test_mac_and_windows_pools(self):
+        for pool, base, top, repo in (('macpool', 22300, 8, 'own'), ('winpool', 22200, 14, 'b/r')):  # win_gh: winpool-gh
+            with self.subTest(pool=pool):
+                env = Env(self)
+                env.up(1, base=base)
+                env.github({'own': [{'id': 1, 'jobs': [job(pool, 2, 'queued', age=40)]}]})
+                env.once(self, 3, pool=pool)
+                self.assertEqual((env.started(), env.cancelled()), ([(repo, 3)], []))  # one up, one queued: one more
+                self.assertNotEqual(env.run('keep', str(top + 1), pool=pool).returncode, 0)
+
+    def test_windows_runs_go_to_its_own_repository(self):
+        (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('w/r')
+        self.env.once(self, 2, pool='winpool')
+        self.assertEqual(self.env.started(), [('w/r', 1), ('w/r', 2)])
+
+
+if __name__ == '__main__':
+    unittest.main()

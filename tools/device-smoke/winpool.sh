@@ -2,6 +2,7 @@
 # Temporary Windows test machines on GitHub-hosted runners (.github/workflows/winpool.yml), see README.md.
 #
 #   winpool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
+#   winpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5; keep stop ends it): pool_keep.sh
 #   winpool.sh list              machines whose tunnel is up, and who started them
 #   winpool.sh ssh N [COMMAND]   SSH into machine N
 #   winpool.sh stop N...           hand machines back (they stay up for the next lane; POOL_END=1 really ends one)
@@ -13,17 +14,21 @@
 # (and no SMOKE_WINDOWS_PASSWORD). "You" is your worktree (or WINPOOL_OWNER): every worktree starts its machines from this one
 # controller, which is where the start lock and the owner records live.
 set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
 
 JUMP=${WINPOOL_JUMP:-$(python3 "$(dirname "$0")/dev_targets.py" pool_jump)}
 [ -n "$JUMP" ] || { echo 'configure pool_jump in local development targets' >&2; exit 2; }
 SLOTS=(1 2 3 4 5 6 7 8 9 10 11 12 13 14)
+MAX=${#SLOTS[@]}
+PORT_BASE=22200
 CONF=$HOME/.ssh/winpool.conf
 KNOWN=$HOME/.ssh/winpool_known_hosts
 CLAIMS=$HOME/.ssh/winpool-claims # N: who started machine N
 OWNER=${WINPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 
 POOL=winpool
-. "$(dirname "$0")/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
+. "$HERE/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
+. "$HERE/pool_keep.sh"
 
 die() { echo "winpool: $*" >&2; exit 1; }
 
@@ -54,6 +59,10 @@ up() { # machine numbers whose tunnel port listens on the jump host
   grep -oE '127\.0\.0\.1:222(0[1-9]|1[0-4]) ' <<<"$listening" | sed -E 's/.*:222([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
+# keep's slots: one range, in the runner repository win_gh names.
+pool_ranges() { echo "- 1-$MAX asc"; }
+pool_range_gh() { shift; win_gh "$@"; }
+
 answers() { ssh -o BatchMode=yes -o ConnectTimeout=15 "winpool-$1" 'cmd /c exit 0' 2>/dev/null </dev/null; }
 
 slot() { [[ ${1:-} =~ ^([1-9]|1[0-4])$ ]] || die "machine number must be 1-14"; }
@@ -72,7 +81,7 @@ start() {
   free=("${free[@]:0:count}")
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22200 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
   win_gh workflow run winpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null
-  for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; done
+  for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
   flock -u 9
   pool_revoke "${free[@]}" || echo "winpool: could not revoke the previous machine records of ${free[*]}; sweep retries" >&2 # leftovers of the runner that held these slots
   echo "started machines ${free[*]} for ${hours} h; waiting for SSH (about 2 minutes)" >&2
@@ -142,5 +151,6 @@ case "$command" in
   release) configure; release "$@" ;;
   record) configure; record "$@" ;;
   sweep) configure; sweep ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  keep) configure; pool_keep "$@" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

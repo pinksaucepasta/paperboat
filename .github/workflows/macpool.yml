@@ -3,6 +3,8 @@
 # Same design as winpool.yml and the same tunnel secrets. Manual dispatch only, so a fork or pull request can never
 # run it with the tunnel key.
 name: macpool
+# keep reads the lease length from the "(Nh)" here (tools/device-smoke/pool_keep.sh).
+run-name: macpool ${{ inputs.slots }} (${{ inputs.hours }}h)
 
 on:
   workflow_dispatch:

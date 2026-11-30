@@ -1,0 +1,374 @@
+# shellcheck shell=bash
+# Sourced by linuxpool.sh, macpool.sh and winpool.sh: `<pool>.sh keep N [HOURS]` keeps N runners up while work needs them.
+#
+# Each round it counts the runners that are up with more than POOL_KEEP_LEAD (30 min) of lease left, plus the ones on
+# their way, and starts what is missing, one workflow run per slot, spread over the pool's slot ranges. A slot that
+# GitHub still has a job for (queued, pending or running) is never dispatched. A runner that is down, or still not up
+# after POOL_KEEP_STUCK (20 min), and has no holder has its run cancelled and is replaced. keep never stops or releases
+# a runner. It ends on `keep stop` (or TERM), or when no runner it manages had a holder for POOL_KEEP_IDLE (20 min).
+# One instance per pool; `keep N` while it runs only changes the target.
+#
+# A holder is an unexpired runner board lock (`runner board`), or a claim a worktree made with start or adopt. Claims
+# naming the shared checkout are not holders: `runner take` writes them and `runner free` leaves them behind.
+#
+# Other settings (seconds): POOL_KEEP_ABANDON (3600), the age at which a queued request is replaced even with no better
+# range; POOL_KEEP_INTERVAL (120) between rounds, POOL_KEEP_GRACE (180) a silent runner may stay
+# silent before it counts as dead, POOL_KEEP_SWEEP (600) between record sweeps (0: none). POOL_KEEP_SLOTS="3 4 9" limits
+# keep to those slots: it counts, starts and looks for holders only there.
+#
+# The caller defines HERE, POOL, CLAIMS, KNOWN, PORT_BASE, MAX, up(), owner(), die(), sweep() and
+#   pool_ranges            one line per slot range: KEY FIRST-LAST asc|desc (KEY "-" is the default runner repository)
+#   pool_range_gh KEY ...  gh against that range's runner repository
+
+KEEP_OWNER=pool-keep # the claim on a slot keep dispatched, removed once it is up: not a holder
+
+# pool_lease_note SLOT HOURS: when this slot was dispatched and for how long (GitHub does not say how long a lease is).
+pool_lease_note() { echo "$(date +%s) $2" > "$CLAIMS/$1.lease"; }
+
+pool_keep_log() {
+  local line log=${POOL_KEEP_LOG:-$HOME/.local/state/paperboat-dev/pool-keep.log}
+  line="$(date -u +%FT%TZ) $POOL $*"
+  mkdir -p "$(dirname "$log")"
+  [ "$(stat -c %s "$log" 2>/dev/null || echo 0)" -lt 1000000 ] || mv -f "$log" "$log.1"
+  echo "$line" >> "$log"
+  echo "$line" >&2 || true
+}
+
+# pool_keep_say TOPIC MESSAGE: logs a standing condition once, again only when it changes (no line per round).
+pool_keep_say() {
+  [ "${KEEP_SAID[$1]:-}" = "$2" ] || pool_keep_log "$2"
+  KEEP_SAID[$1]=$2
+}
+
+pool_keep_gh() { # KEY args...; "own" is the checkout's repository, where older copies of the scripts dispatch
+  local key=$1; shift
+  if [ "$key" = own ]; then gh "$@"; else pool_range_gh "$key" "$@"; fi
+}
+
+# Fills KEEP_JOBS (slot|status|created|started|run|repository key|run title) with every unfinished job of this pool in
+# every runner repository, and KEEP_BAD with the keys of the repositories that could not be read.
+pool_keep_scan() {
+  local key keys list jobs id title name status created started seen=' '
+  KEEP_JOBS=() KEEP_BAD=' '
+  keys=$(pool_ranges | cut -d' ' -f1)
+  for key in $keys own; do
+    if ! list=$(pool_keep_gh "$key" run list --workflow "$POOL.yml" --limit 200 --json databaseId,status,displayTitle \
+      --jq '.[] | select(.status != "completed") | "\(.databaseId)|\(.displayTitle)"' 2>&1); then
+      case $list in *'not found on the default branch'*) continue ;; esac # no such workflow there: nothing queued
+      KEEP_BAD+="$key "
+      continue
+    fi
+    while IFS='|' read -r id title; do
+      [[ $id =~ ^[0-9]+$ ]] || continue
+      [[ $seen != *" $id "* ]] || continue # two keys can name one repository
+      if ! jobs=$(pool_keep_gh "$key" api "repos/{owner}/{repo}/actions/runs/$id/jobs?per_page=100" \
+        --jq '.jobs[] | select(.status != "completed") | "\(.name)|\(.status)|\(.created_at)|\(.started_at // "")"'); then
+        KEEP_BAD+="$key "
+        continue
+      fi
+      seen+="$id "
+      while IFS='|' read -r name status created started; do
+        [[ $name =~ ^$POOL-([0-9]+)$ ]] || continue
+        KEEP_JOBS+=("${BASH_REMATCH[1]}|$status|$created|$started|$id|$key|$title")
+      done <<<"$jobs"
+    done <<<"$list"
+  done
+}
+
+pool_keep_board() { # slots somebody holds on the runner board (tools/runner-board.sh)
+  local tool=${PB_RUNNER:-$HOME/bin/runner} out
+  [ -x "$tool" ] || return 0
+  out=$("$tool" board) || return 1
+  awk -v p="^$POOL-" '$1 ~ p && $3 == "held" { sub(p, "", $1); print $1 }' <<<"$out"
+}
+
+pool_keep_epoch() { date -d "$1" +%s 2>/dev/null; }
+
+# pool_keep_lease_end SLOT [CREATED STARTED TITLE]: when the lease of the runner now on SLOT ends; nothing if unknown.
+# With its GitHub job: the job's start plus the hours from the run title "(Nh)", else from the dispatch note that
+# matches this job, else 5 (a shorter lease then ends unannounced and is replaced once the runner is down).
+pool_keep_lease_end() {
+  local n=$1 created=${2:-} started=${3:-} title=${4:-} at='' hours='' noted='' began made
+  [ ! -f "$CLAIMS/$n.lease" ] || read -r at noted < "$CLAIMS/$n.lease" || true
+  [[ $at =~ ^[0-9]+$ && $noted =~ ^[1-5]$ ]] || at='' noted=''
+  if [ -z "$started" ]; then
+    [ -z "$at" ] || [ $((at + noted * 3600)) -le "$(date +%s)" ] || echo $((at + noted * 3600))
+    return 0
+  fi
+  began=$(pool_keep_epoch "$started") || return 0
+  if [[ $title =~ \(([1-5])h\) ]]; then hours=${BASH_REMATCH[1]}
+  elif [ -n "$at" ] && made=$(pool_keep_epoch "$created") && [ $((made - at)) -le 180 ] && [ $((at - made)) -le 180 ]; then hours=$noted
+  fi
+  echo $((began + ${hours:-5} * 3600))
+}
+
+pool_keep_recent() { # SLOT: dispatched in the last 3 minutes, which GitHub may not list yet
+  local at='' _
+  [ -f "$CLAIMS/$1.lease" ] && read -r at _ < "$CLAIMS/$1.lease" && [[ $at =~ ^[0-9]+$ ]] && [ $(($(date +%s) - at)) -lt 180 ]
+}
+
+pool_keep_lane_claim() { # SLOT: claimed by a worktree of its own
+  local o
+  o=$(owner "$1")
+  [ -n "$o" ] && [ "$o" != "$KEEP_OWNER" ] && [ "$o" != "$KEEP_SHARED" ]
+}
+
+# One round. Sets KEEP_HELD to the number of managed runners with a holder. Returns 1 if the pool could not be read.
+pool_keep_tick() {
+  local target=$1 hours=$2 ups boarded now
+  ups=$(up) || { pool_keep_say read "cannot read the jump host: nothing done"; return 1; }
+  boarded=$(pool_keep_board) || { pool_keep_say read "cannot read the runner board: nothing done"; return 1; }
+  pool_keep_scan
+  if [[ $KEEP_BAD == *' own '* ]]; then pool_keep_say read "cannot list this repository's runs: nothing done"; return 1; fi
+  KEEP_SAID[read]=''
+  if [ "$KEEP_BAD" = ' ' ]; then KEEP_SAID[repo]=''; else pool_keep_say repo "cannot list runs of:$KEEP_BAD(their slots are not started)"; fi
+
+  exec 9>"$CLAIMS/lock"
+  flock -w 300 9 || { exec 9>&-; pool_keep_say read "the claim lock stayed busy: nothing done"; return 1; }
+  now=$(date +%s)
+
+  local -A kind=() range=() free=() live=() full=() runof=() keyof=() why=() queued=() old=()
+  local -a keys=()
+  local key span order first last n job status created started run jkey title
+  local running waiting rcreated rstarted rtitle rrun rkey wcreated wrun wkey held isup end age made
+  local fresh=0 coming=0
+  KEEP_HELD=0
+  while read -r key span order; do
+    [ -n "$key" ] || continue
+    keys+=("$key"); live[$key]=0; full[$key]=0
+    first=${span%-*} last=${span#*-}
+    if [ "$order" = desc ]; then order=$(seq "$last" -1 "$first"); else order=$(seq "$first" "$last"); fi
+    for n in $order; do
+      if [ -n "${POOL_KEEP_SLOTS:-}" ]; then [[ " $POOL_KEEP_SLOTS " == *" $n "* ]] || continue; fi
+      range[$n]=$key
+      running='' waiting='' rcreated='' rstarted='' rtitle='' rrun='' rkey='' wcreated='' wrun='' wkey=''
+      for job in "${KEEP_JOBS[@]}"; do
+        [[ $job == "$n|"* ]] || continue
+        IFS='|' read -r _ status created started run jkey title <<<"$job"
+        if [ "$status" = in_progress ]; then
+          running=1 rcreated=$created rstarted=$started rtitle=$title rrun=$run rkey=$jkey
+        else
+          waiting=1 queued[$n]=$((${queued[$n]:-0} + 1))
+          [[ -n $wcreated && ! $created < $wcreated ]] || { wcreated=$created wrun=$run wkey=$jkey; } # the oldest request
+          made=$(pool_keep_epoch "$created") && [ $((now - made)) -ge 300 ] && full[$key]=$((full[$key] + 1))
+        fi
+      done
+      isup=''; ! grep -qx "$n" <<<"$ups" || isup=1
+      held=''
+      if grep -qx "$n" <<<"$boarded"; then held=1
+      elif pool_keep_lane_claim "$n" && { [ -n "$isup$running$waiting" ] || pool_keep_recent "$n"; }; then held=1
+      fi
+      [ -z "$held" ] || KEEP_HELD=$((KEEP_HELD + 1))
+
+      if [ -n "$isup" ]; then
+        unset "KEEP_DOWN[$n]"
+        [ "$(owner "$n")" != "$KEEP_OWNER" ] || rm -f "$CLAIMS/$n" # it is up: free for runner take and adopt
+        end=$(pool_keep_lease_end "$n" "$rcreated" "$rstarted" "$rtitle")
+        if [ -z "$end" ] || [ $((end - now)) -gt "$KEEP_LEAD" ]; then kind[$n]=fresh
+        elif [ -n "$waiting" ]; then kind[$n]=coming # its replacement is already queued behind it
+        else kind[$n]=expiring why[$n]="lease ends in $(((end - now) / 60)) min"
+        fi
+      elif [ -n "$running" ]; then
+        age=$((now - $(pool_keep_epoch "${rstarted:-$rcreated}" || echo "$now")))
+        if [ "$age" -lt "$KEEP_STUCK" ]; then kind[$n]=coming; unset "KEEP_DOWN[$n]"
+        else
+          : "${KEEP_DOWN[$n]:=$now}" # one silent round is a tunnel reconnect
+          if [ $((now - KEEP_DOWN[$n])) -lt "$KEEP_GRACE" ]; then kind[$n]=coming
+          elif [ -n "$held" ]; then kind[$n]=lost why[$n]="down, but held"
+          else kind[$n]=dead why[$n]="down" runof[$n]=$rrun keyof[$n]=$rkey
+          fi
+        fi
+      elif [ -n "$waiting" ]; then
+        age=$((now - $(pool_keep_epoch "$wcreated" || echo "$now")))
+        kind[$n]=coming
+        if [ "$age" -ge "$KEEP_STUCK" ] && [ -z "$held" ]; then
+          kind[$n]=stuck why[$n]="queued $((age / 60)) min" runof[$n]=$wrun keyof[$n]=$wkey
+          [ "$age" -lt "$KEEP_ABANDON" ] || old[$n]=1
+        fi
+      elif pool_keep_recent "$n"; then kind[$n]=coming
+      else
+        kind[$n]=empty
+        # Free to dispatch: nobody holds it on the board, and no start of the last 15 minutes claims it.
+        if [ -z "$held" ] && [[ $KEEP_BAD != *" $key "* ]] && { [ "$(owner "$n")" = "$KEEP_OWNER" ] ||
+          [ -z "$(find "$CLAIMS" -maxdepth 1 -name "$n" -mmin -15)" ]; }; then
+          free[$key]+="$n "
+        fi
+      fi
+      case ${kind[$n]} in
+        fresh) fresh=$((fresh + 1)); live[$key]=$((live[$key] + 1)) ;;
+        coming) coming=$((coming + 1)); live[$key]=$((live[$key] + 1)) ;;
+      esac
+    done
+  done < <(pool_ranges)
+
+  # A request that has waited too long is replaced only when another range has room and nothing queued (in the same queue
+  # a new one would just go to the back), or once it is so old (POOL_KEEP_ABANDON) that GitHub will hardly start it.
+  local other movable
+  for n in "${!kind[@]}"; do
+    [ "${kind[$n]}" = stuck ] || continue
+    movable=${old[$n]:-}
+    for other in "${keys[@]}"; do
+      [ "$other" = "${range[$n]}" ] || [ "${full[$other]}" != 0 ] || [ -z "${free[$other]:-}" ] || movable=1
+    done
+    [ -n "$movable" ] || { kind[$n]=coming; coming=$((coming + 1)); }
+  done
+
+  # Cancel only a run whose every unfinished job is dead (or movable, when a runner is missing): a run can hold several
+  # slots, and GitHub cannot cancel one of them.
+  local -A done_run=() kept=()
+  local slots all jrun left
+  for n in "${!runof[@]}"; do
+    run=${runof[$n]}
+    [ -z "${done_run[$run]:-}" ] || continue
+    [ "${kind[$n]}" = dead ] || { [ "${kind[$n]}" = stuck ] && [ $((target - fresh - coming)) -gt 0 ]; } || continue
+    done_run[$run]=1 slots='' all=1
+    for job in "${KEEP_JOBS[@]}"; do
+      IFS='|' read -r other _ _ _ jrun _ <<<"$job"
+      [ "$jrun" = "$run" ] || continue
+      case ${kind[$other]:-} in dead | stuck) slots+="$other " ;; *) all='' ;; esac
+    done
+    [ -n "$all" ] || continue # it stays; what is missing is started on other slots
+    if pool_keep_gh "${keyof[$n]}" run cancel "$run" >/dev/null 2>&1; then
+      pool_keep_log "cancel run=$run slots=${slots% } (${why[$n]}, no holder)"
+      for other in $slots; do
+        unset "KEEP_DOWN[$other]"
+        # A request queued behind the cancelled run takes the slot over: it counts, so none is added.
+        left=${queued[$other]:-0}
+        [ "${kind[$other]}" != stuck ] || left=$((left - 1))
+        [ "$left" -le 0 ] || kept[$other]=1
+      done
+    else
+      pool_keep_log "cancel of run=$run failed (slots ${slots% })"
+      for other in $slots; do [ "${kind[$other]}" != stuck ] || kept[$other]=1; done
+    fi
+  done
+  for n in "${!kept[@]}"; do coming=$((coming + 1)); done
+
+  local best pick missing=$((target - fresh - coming)) started_slots=() reasons=''
+  for n in "${!why[@]}"; do reasons+=" $POOL-$n ${why[$n]};"; done
+  while [ "$missing" -gt 0 ]; do
+    best=''
+    for key in "${keys[@]}"; do # the range with the least queued, then the fewest runners of ours
+      [ -n "${free[$key]:-}" ] || continue
+      if [ -z "$best" ] || [ "${full[$key]}" -lt "${full[$best]}" ] ||
+        { [ "${full[$key]}" -eq "${full[$best]}" ] && [ "${live[$key]}" -lt "${live[$best]}" ]; }; then best=$key; fi
+    done
+    [ -n "$best" ] || break
+    pick=${free[$best]%% *}
+    free[$best]=${free[$best]#* }
+    ssh-keygen -q -R "[127.0.0.1]:$((PORT_BASE + pick))" -f "$KNOWN" >/dev/null 2>&1 || true
+    if ! pool_range_gh "$best" workflow run "$POOL.yml" -f slots="$pick" -f hours="$hours" >/dev/null; then
+      pool_keep_log "start of slot=$pick in range=$best failed"
+      free[$best]=''
+      continue
+    fi
+    echo "$KEEP_OWNER" > "$CLAIMS/$pick"
+    pool_lease_note "$pick" "$hours"
+    live[$best]=$((live[$best] + 1)) missing=$((missing - 1))
+    started_slots+=("$pick")
+    pool_keep_log "start slot=$pick range=$best hours=$hours (target=$target fresh=$fresh coming=$coming${reasons:+;$reasons})"
+    coming=$((coming + 1))
+  done
+  if [ "$missing" -gt 0 ]; then pool_keep_say short "short by $missing of $target: no slot is free to start"; else KEEP_SAID[short]=''; fi
+  exec 9>&-
+  pool_keep_say counts "status target=$target fresh=$fresh coming=$coming held=$KEEP_HELD"
+  if [ ${#started_slots[@]} -gt 0 ]; then # leftovers of the runners that held these slots
+    pool_revoke "${started_slots[@]}" || pool_keep_log "could not revoke the previous machine records of ${started_slots[*]}; sweep retries"
+  fi
+  return 0
+}
+
+pool_keep_stop() {
+  local pid
+  exec 7>>"$CLAIMS/keep.lock"
+  if flock -n 7; then echo "$POOL: keep is not running"; return 0; fi
+  pid=$(cat "$CLAIMS/keep.pid")
+  kill -TERM "$pid"
+  flock -w 600 7 || die "keep (pid $pid) did not exit within 10 minutes"
+  echo "$POOL: keep stopped"
+}
+
+pool_keep() {
+  local count=${1:-} hours=${2:-5}
+  mkdir -p "$CLAIMS"
+  [ "$count" != stop ] || { pool_keep_stop; return; }
+  [[ $count =~ ^[1-9][0-9]?$ ]] && [ "$count" -le "$MAX" ] || die "usage: $POOL.sh keep N [HOURS] (N 1-$MAX) | keep stop"
+  [[ $hours =~ ^[1-5]$ ]] || die "HOURS must be 1-5"
+  KEEP_LEAD=${POOL_KEEP_LEAD:-1800} KEEP_IDLE=${POOL_KEEP_IDLE:-1200} KEEP_STUCK=${POOL_KEEP_STUCK:-1200}
+  KEEP_GRACE=${POOL_KEEP_GRACE:-180} KEEP_INTERVAL=${POOL_KEEP_INTERVAL:-120} KEEP_SWEEP=${POOL_KEEP_SWEEP:-600}
+  KEEP_ABANDON=${POOL_KEEP_ABANDON:-3600}
+  local value
+  for value in "$KEEP_LEAD" "$KEEP_IDLE" "$KEEP_STUCK" "$KEEP_GRACE" "$KEEP_INTERVAL" "$KEEP_SWEEP" "$KEEP_ABANDON"; do
+    [[ $value =~ ^[0-9]+$ ]] || die "POOL_KEEP_* settings are whole seconds"
+  done
+  [ $((hours * 3600)) -gt "$KEEP_LEAD" ] || die "a $hours h lease is not longer than the ${KEEP_LEAD}s replacement lead"
+  KEEP_SHARED=${POOL_KEEP_SHARED_OWNER:-$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")}
+  cd "$HERE" || die "no $HERE" # gh takes "this repository" from the working directory, wherever keep was started
+
+  exec 6>"$CLAIMS/keep.ctl" 7>>"$CLAIMS/keep.lock"
+  flock 6 # target changes and the idle exit never cross
+  echo "$count $hours" > "$CLAIMS/keep.target"
+  if ! flock -n 7; then
+    flock -u 6
+    pool_keep_log "target set to $count ($hours h) for the running keep, pid $(cat "$CLAIMS/keep.pid")"
+    return 0
+  fi
+  echo $$ > "$CLAIMS/keep.pid"
+  flock -u 6
+  pool_keep_loop
+}
+
+pool_keep_loop() {
+  local target hours stamp seen now last_held failing='' swept=0 sleeper='' stopping='' out
+  declare -gA KEEP_DOWN=() KEEP_SAID=()
+  declare -ga KEEP_JOBS=()
+  trap 'stopping=1; [ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null || true' TERM INT HUP
+  trap '' PIPE
+  read -r target hours < "$CLAIMS/keep.target"
+  pool_keep_log "keep started: target=$target hours=$hours pid=$$ lead=${KEEP_LEAD}s idle=${KEEP_IDLE}s${POOL_KEEP_SLOTS:+ slots=$POOL_KEEP_SLOTS}"
+  last_held=$(date +%s)
+  while [ -z "$stopping" ]; do
+    seen=$(stat -c %y "$CLAIMS/keep.target")
+    read -r target hours < "$CLAIMS/keep.target"
+    stamp=$(stat -c %Y "$CLAIMS/keep.target") # a new `keep N` means work is going on
+    [ "$stamp" -le "$last_held" ] || last_held=$stamp
+    if pool_keep_tick "$target" "$hours" 6>&- 7>&-; then # nothing it starts may keep the instance lock
+      failing=''
+      now=$(date +%s)
+      [ "$KEEP_HELD" = 0 ] || last_held=$now
+      if [ "$KEEP_HELD" = 0 ] && [ $((now - last_held)) -ge "$KEEP_IDLE" ]; then
+        flock 6
+        if [ "$(stat -c %y "$CLAIMS/keep.target")" = "$seen" ]; then
+          pool_keep_log "keep exited: no runner had a holder for $(((now - last_held) / 60)) min; they expire on their own"
+          rm -f "$CLAIMS/keep.pid"
+          exec 7>&-
+          flock -u 6
+          return 0
+        fi
+        flock -u 6
+        continue
+      fi
+      if [ "$KEEP_SWEEP" != 0 ] && [ $((now - swept)) -ge "$KEEP_SWEEP" ]; then
+        swept=$now
+        out=$( (sweep) 6>&- 7>&- 2>&1) || true
+        [ -z "$out" ] || pool_keep_log "sweep: $(tr '\n' ' ' <<<"$out" | head -c 600)"
+      fi
+    else
+      now=$(date +%s)
+      : "${failing:=$now}"
+      if [ $((now - failing)) -ge 3600 ]; then
+        pool_keep_log "keep exited: the pool could not be read for an hour"
+        rm -f "$CLAIMS/keep.pid"
+        return 1
+      fi
+    fi
+    [ -z "$stopping" ] || break
+    sleep "$KEEP_INTERVAL" 6>&- 7>&- &
+    sleeper=$!
+    [ -n "$stopping" ] || wait "$sleeper" || true
+    kill "$sleeper" 2>/dev/null || true
+    sleeper=''
+  done
+  pool_keep_log "keep exited: stopped"
+  rm -f "$CLAIMS/keep.pid"
+}

@@ -3,6 +3,7 @@
 # Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22401-22460.
 #
 #   linuxpool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
+#   linuxpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5; keep stop ends it): pool_keep.sh
 #   linuxpool.sh list              machines whose tunnel is up, and who started them
 #   linuxpool.sh ssh N [COMMAND]   SSH into machine N
 #   linuxpool.sh stop N...           hand machines back (they stay up for the next lane; POOL_END=1 really ends one)
@@ -15,6 +16,7 @@
 # 22400+N with the key ~/.ssh/winpool_controller. "You" is your worktree (or LINUXPOOL_OWNER): every worktree starts its
 # machines from this one controller, which is where the start lock and the owner records live.
 set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
 
 JUMP=${WINPOOL_JUMP:-$(python3 "$(dirname "$0")/dev_targets.py" pool_jump)}
 [ -n "$JUMP" ] || { echo 'linuxpool: configure pool_jump in the local development targets' >&2; exit 2; }
@@ -23,11 +25,13 @@ PRIMARY_MAX=20 # the default runner repository's tunnel key serves 1-20; 21-60 s
 SLOT_RE='([1-9]|[1-5][0-9]|60)' # 1-MAX
 CONF=$HOME/.ssh/linuxpool.conf
 KNOWN=$HOME/.ssh/linuxpool_known_hosts
+PORT_BASE=22400
 CLAIMS=$HOME/.ssh/linuxpool-claims # N: who started machine N
 OWNER=${LINUXPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 
 POOL=linuxpool
-. "$(dirname "$0")/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
+. "$HERE/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
+. "$HERE/pool_keep.sh"
 
 die() { echo "linuxpool: $*" >&2; exit 1; }
 
@@ -64,6 +68,20 @@ up() { # machine numbers whose tunnel port listens on the jump host
   grep -oE '127\.0\.0\.1:224(0[1-9]|[1-5][0-9]|60) ' <<<"$listening" | sed -E 's/.*:224([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
+# keep's slot ranges: 1-20 in the default runner repository, and each named one this controller has a range for.
+pool_ranges() {
+  local g conf
+  echo "- 1-$PRIMARY_MAX asc"
+  for g in winpool-gh linuxpool-org-gh; do
+    conf=$HOME/.config/paperboat-dev/$g
+    if [ -s "$conf.repo" ] && [ -s "$conf.slots" ] && [[ $(<"$conf.slots") =~ ^$SLOT_RE-$SLOT_RE$ ]]; then
+      echo "$g $(<"$conf.slots") desc"
+    fi
+  done
+}
+
+pool_range_gh() { local g=$1; shift; [ "$g" != - ] || g=; POOL_GH=$g pool_gh "$@"; }
+
 answers() { ssh -o BatchMode=yes -o ConnectTimeout=15 "linuxpool-$1" true 2>/dev/null </dev/null; }
 
 slot() { [[ ${1:-} =~ ^$SLOT_RE$ ]] || die "machine number must be 1-$MAX"; }
@@ -91,7 +109,7 @@ start() {
   free=("${free[@]:0:count}")
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22400 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
   pool_gh workflow run linuxpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null
-  for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; done
+  for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
   flock -u 9
   pool_revoke "${free[@]}" || echo "linuxpool: could not revoke the previous machine records of ${free[*]}; sweep retries" >&2 # leftovers of the runner that held these slots
   echo "started machines ${free[*]} for ${hours} h; waiting for SSH (about 2 minutes)" >&2
@@ -142,7 +160,7 @@ adopt() {
   exec 9>"$CLAIMS/lock"; flock 9
   for n in ${1:-$(up)}; do
     slot "$n"
-    [ -z "$(owner "$n")" ] && answers "$n" || continue
+    [[ $(owner "$n") =~ ^($KEEP_OWNER)?$ ]] && answers "$n" || continue
     echo "$OWNER" > "$CLAIMS/$n"; rm -f "$CLAIMS/$n.machines"; echo "linuxpool-$n"; return
   done
   die "no running unclaimed machine (linuxpool.sh list); use linuxpool.sh start 1"
@@ -174,5 +192,6 @@ case "$command" in
   adopt) configure; adopt "$@" ;;
   record) configure; record "$@" ;;
   sweep) configure; sweep ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  keep) configure; pool_keep "$@" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
