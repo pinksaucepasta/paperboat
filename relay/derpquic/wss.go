@@ -25,13 +25,13 @@ func (s *Server) WSSHandler() http.Handler {
 		full := s.draining
 		s.mu.Unlock()
 		if full {
-			s.denied.Add(1)
+			s.deny(RefusedDraining)
 			http.Error(w, "relay unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		release, ok := s.admitPreGrant(r.RemoteAddr)
 		if !ok {
-			s.denied.Add(1)
+			s.deny(RefusedAdmission)
 			http.Error(w, "relay unavailable", http.StatusServiceUnavailable)
 			return
 		}

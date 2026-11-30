@@ -23,6 +23,9 @@ func TestAdditiveResourceRequiresFreshReciprocalGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, func() bool { return s.Snapshot().Dropped > 0 })
+	if by := s.Snapshot().DroppedBy; by[DroppedUnauthorized] == 0 {
+		t.Fatalf("drops by reason = %v, want unauthorized", by)
+	}
 	if s.Snapshot().Forwarded != 0 {
 		t.Fatal("old grant authorized newly added resource")
 	}

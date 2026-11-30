@@ -258,6 +258,12 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 					current := server.Snapshot()
 					reporter.ExportDrops(ctx)
 					snapshots := []reporting.Snapshot{{Name: "paperboat_relay_sessions", Kind: "gauge", Value: float64(current.Connections)}, {Name: "paperboat_relay_admissions_total", Kind: "counter", Value: float64(current.Accepted), Labels: map[string]string{"outcome": "success"}}, {Name: "paperboat_relay_admissions_total", Kind: "counter", Value: float64(current.Denied), Labels: map[string]string{"outcome": "rejected"}}, {Name: "paperboat_relay_packets_total", Kind: "counter", Value: float64(current.Forwarded), Labels: map[string]string{"outcome": "forwarded"}}, {Name: "paperboat_relay_packets_total", Kind: "counter", Value: float64(current.Dropped), Labels: map[string]string{"outcome": "dropped"}}}
+					for i, reason := range derpquic.RefusalReasonNames {
+						snapshots = append(snapshots, reporting.Snapshot{Name: "paperboat_relay_refusals_total", Kind: "counter", Value: float64(current.DeniedBy[i]), Labels: map[string]string{"reason": reason}})
+					}
+					for i, reason := range derpquic.DropReasonNames {
+						snapshots = append(snapshots, reporting.Snapshot{Name: "paperboat_relay_drops_total", Kind: "counter", Value: float64(current.DroppedBy[i]), Labels: map[string]string{"reason": reason}})
+					}
 					if peerService != nil {
 						peer := peerService.Snapshot()
 						snapshots = append(snapshots, reporting.Snapshot{Name: "paperboat_peer_relay_allocations", Kind: "gauge", Value: float64(peer.Allocations)}, reporting.Snapshot{Name: "paperboat_peer_relay_admissions_total", Kind: "counter", Value: float64(peer.Admitted), Labels: map[string]string{"outcome": "success"}}, reporting.Snapshot{Name: "paperboat_peer_relay_admissions_total", Kind: "counter", Value: float64(peer.Denied), Labels: map[string]string{"outcome": "rejected"}}, reporting.Snapshot{Name: "paperboat_peer_relay_packets_total", Kind: "counter", Value: float64(peer.AuthorizedPackets)})

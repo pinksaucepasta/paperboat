@@ -5,6 +5,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/relay/nodelifecycle"
+	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -24,6 +25,8 @@ func init() {
 		Classify: classify,
 		Metrics: []reporting.Metric{
 			{Name: "paperboat_relay_sessions", Kind: gauge},
+			{Name: "paperboat_relay_refusals_total_snapshot", Kind: gauge, Labels: map[string][]string{"reason": derpquic.RefusalReasonNames[:]}},
+			{Name: "paperboat_relay_drops_total_snapshot", Kind: gauge, Labels: map[string][]string{"reason": derpquic.DropReasonNames[:]}},
 			{Name: "paperboat_relay_admissions_total_snapshot", Kind: gauge, Labels: outcomes},
 			{Name: "paperboat_relay_packets_total_snapshot", Kind: gauge, Labels: map[string][]string{"outcome": {"forwarded", "dropped"}}},
 			{Name: "paperboat_peer_relay_allocations", Kind: gauge},

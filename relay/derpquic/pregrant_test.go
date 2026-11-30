@@ -97,5 +97,8 @@ func TestWSSPreGrantBoundsUnauthenticatedConnectionsPerSource(t *testing.T) {
 	if s.Snapshot().Denied != 1 {
 		t.Fatalf("denied = %d, want 1", s.Snapshot().Denied)
 	}
+	if by := s.Snapshot().DeniedBy; by[RefusedAdmission] != 1 || RefusalReasonNames[RefusedAdmission] != "admission_limit" {
+		t.Fatalf("refusals by reason = %v, want one admission_limit", by)
+	}
 	connectWSS(t, wss)
 }

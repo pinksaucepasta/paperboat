@@ -155,7 +155,7 @@ func (s *Server) tryControlService(p *peerConn, msg packet) bool {
 	valid := s.serviceAllowedLocked(p)
 	s.mu.Unlock()
 	if !valid {
-		s.dropped.Add(1)
+		s.drop(DroppedService)
 		return true
 	}
 	ctx, cancel := context.WithTimeout(p.context(), 5*time.Second)
@@ -163,7 +163,7 @@ func (s *Server) tryControlService(p *peerConn, msg packet) bool {
 	reply, err := service.handle(ctx, ControlRequest{server: s, source: p, Payload: msg.data, authorization: authorization})
 	cancel()
 	if err != nil || len(reply) == 0 || len(reply) > MaxPacket {
-		s.dropped.Add(1)
+		s.drop(DroppedService)
 		return true
 	}
 	s.mu.Lock()
@@ -174,11 +174,11 @@ func (s *Server) tryControlService(p *peerConn, msg packet) bool {
 		_, validPair = lease.validLocked()
 	}
 	if !s.serviceAllowedLocked(p) || !validPair {
-		s.dropped.Add(1)
+		s.drop(DroppedService)
 		return true
 	}
 	if !p.out.push(queued{packet: packet{peer: service.key, data: reply, control: true}, source: p, service: true, lease: lease}) {
-		s.dropped.Add(1)
+		s.drop(DroppedQueueFull)
 	}
 	return true
 }

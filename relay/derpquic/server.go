@@ -30,6 +30,9 @@ type Stats struct {
 	BytesForwarded uint64
 	Connections    int
 	Draining       bool
+	// DeniedBy and DroppedBy split Denied and Dropped by reason (RefusalReasonNames, DropReasonNames).
+	DeniedBy  [refusalReasons]uint64
+	DroppedBy [dropReasons]uint64
 }
 type Server struct {
 	service                                              *localService
@@ -56,6 +59,8 @@ type Server struct {
 	transport                                            *quic.Transport
 	workers                                              sync.WaitGroup
 	accepted, denied, forwarded, dropped, bytesForwarded atomic.Uint64
+	deniedBy                                             [refusalReasons]atomic.Uint64
+	droppedBy                                            [dropReasons]atomic.Uint64
 	lastRefusalLog                                       atomic.Int64
 	mesh                                                 *Mesh // nil: this relay is not linked to others (SetMesh)
 	// preGrant bounds one source address's connections that have not authenticated yet. It bounds an address,
@@ -228,14 +233,14 @@ func (s *Server) Serve(ctx context.Context, socket net.PacketConn, config *tls.C
 		s.mu.Lock()
 		if s.draining {
 			s.mu.Unlock()
-			s.denied.Add(1)
+			s.deny(RefusedDraining)
 			c.CloseWithError(3, "relay unavailable")
 			continue
 		}
 		s.mu.Unlock()
 		release, ok := s.admitPreGrant(c.RemoteAddr().String())
 		if !ok {
-			s.denied.Add(1)
+			s.deny(RefusedAdmission)
 			c.CloseWithError(3, "relay unavailable")
 			continue
 		}
@@ -243,7 +248,7 @@ func (s *Server) Serve(ctx context.Context, socket net.PacketConn, config *tls.C
 		if s.draining {
 			s.mu.Unlock()
 			release()
-			s.denied.Add(1)
+			s.deny(RefusedDraining)
 			c.CloseWithError(3, "relay unavailable")
 			continue
 		}
@@ -391,7 +396,7 @@ func (s *Server) servePeer(p *peerConn) {
 			}
 			msg.control = false
 			if !s.sendAuthorized(p, msg.peer, now) { // not the account's traffic: no tokens, no demand
-				s.dropped.Add(1)
+				s.drop(DroppedUnauthorized)
 				continue
 			}
 			// Payload over the account's fair-use speed waits for its tokens before the next frame is read, so the sender's TCP slows to
@@ -412,7 +417,7 @@ func (s *Server) servePeer(p *peerConn) {
 	}
 }
 func (s *Server) reject(p *peerConn, err error) {
-	s.denied.Add(1)
+	s.deny(RefusedSession)
 	var e *Error
 	if !errors.As(err, &e) {
 		e = ErrAdmission
@@ -561,12 +566,12 @@ func (s *Server) route(p *peerConn, msg packet) {
 		authorized = authorized || p != nil && q != nil && s.peers[routeKey(p.key, p.namespace)] == p && s.peers[routeKey(q.key, q.namespace)] == q && controlAdmitted(p.grant, q.grant)
 	}
 	if !authorized {
-		s.dropped.Add(1)
+		s.drop(DroppedUnauthorized)
 		return
 	}
 	msg.peer = p.key
 	if !q.out.push(queued{packet: msg, source: p}) {
-		s.dropped.Add(1)
+		s.drop(DroppedQueueFull)
 	}
 }
 
@@ -631,17 +636,17 @@ func (s *Server) readDatagrams(p *peerConn) {
 		account := s.accounts[p.grant.AccountID]
 		s.mu.Unlock()
 		if !p.rate.allow(now, len(b)) || account == nil {
-			s.dropped.Add(1)
+			s.drop(DroppedRateLimited)
 			continue
 		}
 		// A datagram for a peer this one may not reach costs the carrier's budget only: it takes no account tokens and adds no demand.
 		if len(b) >= fragmentHeader && !s.sendAuthorized(p, fragmentPeer(b), now) {
-			s.dropped.Add(1)
+			s.drop(DroppedUnauthorized)
 			continue
 		}
 		delay, ok := account.reserve(now, len(b), shapingMaxDelay)
 		if !ok {
-			s.dropped.Add(1)
+			s.drop(DroppedShaping)
 			continue
 		}
 		if delay == 0 && waiting.Load() == 0 {
@@ -656,7 +661,7 @@ func (s *Server) readDatagrams(p *peerConn) {
 		case queue <- shaped{b, now.Add(delay)}:
 		default:
 			waiting.Add(-1)
-			s.dropped.Add(1)
+			s.drop(DroppedQueueFull)
 		}
 	}
 }
@@ -690,7 +695,7 @@ func (s *Server) writePackets(p *peerConn) {
 			}
 			s.mu.Unlock()
 			if !valid {
-				s.dropped.Add(1)
+				s.drop(DroppedInvalidLease)
 				continue
 			}
 			var err error
@@ -865,8 +870,43 @@ func (s *Server) closeDrained() {
 func (s *Server) Snapshot() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Stats{s.accepted.Load(), s.denied.Load(), s.forwarded.Load(), s.dropped.Load(), s.bytesForwarded.Load(), len(s.connections) + len(s.wssConnections), s.draining}
+	stats := Stats{Accepted: s.accepted.Load(), Denied: s.denied.Load(), Forwarded: s.forwarded.Load(), Dropped: s.dropped.Load(), BytesForwarded: s.bytesForwarded.Load(), Connections: len(s.connections) + len(s.wssConnections), Draining: s.draining}
+	for i := range s.deniedBy {
+		stats.DeniedBy[i] = s.deniedBy[i].Load()
+	}
+	for i := range s.droppedBy {
+		stats.DroppedBy[i] = s.droppedBy[i].Load()
+	}
+	return stats
 }
+
+// Refusal reasons: why a carrier was refused (Stats.DeniedBy).
+const (
+	RefusedDraining = iota
+	RefusedAdmission
+	RefusedSession
+	refusalReasons
+)
+
+// Drop reasons: why a packet was not forwarded (Stats.DroppedBy).
+const (
+	DroppedUnauthorized = iota
+	DroppedQueueFull
+	DroppedRateLimited
+	DroppedShaping
+	DroppedInvalidLease
+	DroppedService
+	dropReasons
+)
+
+// RefusalReasonNames and DropReasonNames are the fixed metric label values, indexed by reason.
+var (
+	RefusalReasonNames = [refusalReasons]string{"draining", "admission_limit", "session_rejected"}
+	DropReasonNames    = [dropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease", "service"}
+)
+
+func (s *Server) deny(reason int) { s.denied.Add(1); s.deniedBy[reason].Add(1) }
+func (s *Server) drop(reason int) { s.dropped.Add(1); s.droppedBy[reason].Add(1) }
 
 // DrainBeforeServe starts the server already drained to deadline (the start lease carried the operator's drain): Serve
 // still runs, but it admits no client from its first accept, and the drain timer ends nothing it never admitted.
