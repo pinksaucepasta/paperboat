@@ -4,11 +4,12 @@
 //
 // The caller never waits for reporting: a forwarded record is read into a small content-free event, put on a bounded
 // queue without blocking, and sent from one background goroutine. A full queue drops the record and counts it.
-// Repeats of one message from one source line are limited (reporting.FloodGuard), and the reporter applies its own
-// limits behind that.
+// Repeats from one source line are limited (reporting.FloodGuard), and the reporter applies its own limits behind
+// that.
 //
-// A failure the code already reported explicitly is not sent again when its record is logged with a context from
-// reporting.MarkReported.
+// An event carries no text of the record: see reporting.LogEvent. A failure the code already reported explicitly is
+// not sent again when its record is logged with a context from reporting.MarkReported, and a record that reporting
+// itself logs (from the reporting, logging or sentry packages, or from inside a sink) never becomes an event.
 //
 // Prior art: Tailscale's types/logger RateLimitedFn (limit per format string, report what was held back) and its
 // logtail's bounded, lossy upload buffer; sentry-go's sentryslog handler forwards every attribute and sends on the
@@ -20,7 +21,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"runtime"
-	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +60,8 @@ type Bridge struct {
 	stopOnce sync.Once
 	dropped  atomic.Uint64
 	flood    *reporting.FloodGuard
+	// delivering is true while the worker is inside the sink.
+	delivering atomic.Bool
 	// reportedDrops is the part of dropped already carried by a sent event; only the worker uses it.
 	reportedDrops uint64
 }
@@ -181,21 +184,89 @@ func (b *Bridge) send(next item) {
 	// A broken sink must never take the process down from a goroutine nobody can recover.
 	defer func() { _ = recover() }()
 	event := next.event
-	event.Message = reporting.SafeLogMessage(event.Message)
 	if next.pc != 0 {
 		frame, _ := runtime.CallersFrames([]uintptr{next.pc}).Next()
+		if reportingItself(frame.Function) {
+			return
+		}
 		if frame.File != "" {
 			event.SourceFile, event.SourceFunction, event.SourceLine = filepath.Base(frame.File), reporting.SafeSourceFunction(frame.Function), frame.Line
 		}
 	}
-	admitted, suppressed := b.flood.Admit(event.SourceFile + ":" + strconv.Itoa(event.SourceLine) + "/" + event.Message)
+	// One limit per call site before the sink does any work for the record (the sink applies the same limit again,
+	// across restarts where it keeps state).
+	admitted, suppressed := b.flood.AdmitLog(reporting.LogSource(event), 0)
 	if !admitted {
 		return
 	}
 	dropped := b.dropped.Load()
 	event.Suppressed = uint64(suppressed) + dropped - b.reportedDrops
 	b.reportedDrops = dropped
-	next.sink.CaptureLog(event)
+	b.deliver(next.sink, event)
+}
+
+// deliver calls the sink. It is a frame of its own so that insideDelivery can recognise a record logged under it.
+//
+//go:noinline
+func (b *Bridge) deliver(sink reporting.LogSink, event reporting.LogEvent) {
+	b.delivering.Store(true)
+	defer b.delivering.Store(false)
+	sink.CaptureLog(event)
+}
+
+// deliverFrame ends the name of Bridge.deliver as a stack frame.
+const deliverFrame = "/shared/logging.(*Bridge).deliver"
+
+// insideDelivery reports whether the calling goroutine is the worker inside a sink.
+func insideDelivery() bool {
+	var callers [128]uintptr
+	frames := runtime.CallersFrames(callers[:runtime.Callers(2, callers[:])])
+	for {
+		frame, more := frames.Next()
+		if strings.HasSuffix(frame.Function, deliverFrame) {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
+}
+
+// reportingPackages are the code that reports: an event about what it logs could only repeat its own failure.
+var reportingPackages = []string{
+	"github.com/pinksaucepasta/paperboat/shared/reporting.",
+	"github.com/pinksaucepasta/paperboat/shared/logging.",
+	"github.com/getsentry/sentry-go.",
+	"github.com/getsentry/sentry-go/",
+}
+
+func reportingItself(function string) bool {
+	for _, prefix := range reportingPackages {
+		if strings.HasPrefix(function, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// Failure reports a failure that writes no log line of its own through the process bridge, as an Error logged where
+// Failure was called; skip moves that place up the stack, so a helper names its caller. Nothing is read from err but
+// its Projection. It is as cheap and non-blocking as a log call, and it honours reporting.MarkReported.
+func Failure(ctx context.Context, skip int, err error, reference string) {
+	b := process.Load()
+	if b == nil || b.stopped.Load() || b.sink.Load() == nil {
+		return
+	}
+	var caller [1]uintptr
+	runtime.Callers(2+skip, caller[:])
+	record := slog.NewRecord(time.Now(), slog.LevelError, "", caller[0])
+	if err != nil {
+		record.AddAttrs(slog.Any("error", err))
+	}
+	if reference != "" {
+		record.AddAttrs(slog.String("reference", reference))
+	}
+	(&handler{bridge: b}).forward(ctx, record)
 }
 
 type handler struct {
@@ -275,6 +346,9 @@ func (h *handler) forward(ctx context.Context, record slog.Record) {
 	if reporting.Reported(ctx) || !box.sink.LogReporting() {
 		return
 	}
+	if b.delivering.Load() && insideDelivery() {
+		return
+	}
 	// Under a flood the queue is full: count the loss before spending anything on the record.
 	if len(b.queue) == cap(b.queue) {
 		b.dropped.Add(1)
@@ -327,10 +401,6 @@ func (b *Bridge) read(ctx context.Context, record slog.Record, values preset) (i
 	if reference == "" {
 		reference = values.reference
 	}
-	message := record.Message
-	if len(message) > 1024 {
-		message = message[:1024]
-	}
-	event := reporting.LogEvent{At: record.Time, Message: message, SupportReference: reference, Projection: projection}
+	event := reporting.LogEvent{At: record.Time, SupportReference: reference, Projection: projection}
 	return item{event: event, pc: record.PC}, true
 }

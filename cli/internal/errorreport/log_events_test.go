@@ -7,10 +7,13 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/logging"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -25,7 +28,7 @@ func TestCLIErrorLogBecomesOneEventWithoutItsText(t *testing.T) {
 		logger.Error("upload to https://user:hunter2@files.example.com failed", "error", &fs.PathError{Op: "open", Path: "/home/person/secret", Err: fs.ErrPermission}, "token", "pbt_abc123")
 	}
 	bridge.Flush(context.Background())
-	// The reporter admits three events a minute and three of one fault at once.
+	// One source line sends three events at once.
 	if len(transport.events) != 3 {
 		t.Fatalf("events=%d", len(transport.events))
 	}
@@ -35,7 +38,7 @@ func TestCLIErrorLogBecomesOneEventWithoutItsText(t *testing.T) {
 			t.Errorf("tag %s=%q want %q", key, event.Tags[key], want)
 		}
 	}
-	if event.Message != "" || len(event.Exception) != 1 || event.Exception[0].Type != "error_log" || len(event.Fingerprint) != 7 {
+	if !strings.HasPrefix(event.Message, "log_events_test.go:") || !strings.HasSuffix(event.Message, "TestCLIErrorLogBecomesOneEventWithoutItsText: permission_denied (errorString)") || len(event.Exception) != 1 || event.Exception[0].Type != "error_log" || event.Exception[0].Value != event.Message || len(event.Fingerprint) != 7 || event.Fingerprint[0] != "paperboat-error-log" {
 		t.Fatalf("event=%+v", event)
 	}
 	encoded, err := json.Marshal(transport.events)
@@ -46,6 +49,41 @@ func TestCLIErrorLogBecomesOneEventWithoutItsText(t *testing.T) {
 		if strings.Contains(string(encoded), leaked) {
 			t.Errorf("exported events carry %q", leaked)
 		}
+	}
+}
+
+func TestCLILogBurstNeverCrowdsOutAnExplicitReport(t *testing.T) {
+	transport := &recordingTransport{}
+	reporter := newReporter("https://public@example.invalid/1", "paperboat-test", transport)
+	sink := reporter.LogSink("paperboatd", supportref.New())
+	for line := 1; line <= 100; line++ {
+		sink.CaptureLog(reporting.LogEvent{At: time.Now(), SourceFile: "main.go", SourceFunction: "main.serve", SourceLine: line})
+	}
+	logged := len(transport.events)
+	if logged != reporting.LogEventBurst {
+		t.Fatalf("log events=%d want %d", logged, reporting.LogEventBurst)
+	}
+	for _, classification := range []string{"command_failed", "daemon_failed", "update_failed"} {
+		reporter.Capture(context.Background(), "paperboat-daemon", classification)
+	}
+	if explicit := len(transport.events) - logged; explicit != maximumPerMinute {
+		t.Fatalf("explicit reports=%d of %d after a burst of log errors", explicit, maximumPerMinute)
+	}
+}
+
+// A daemon restarted every few seconds, failing at a new place each time, gets no fresh log allowance.
+func TestCrashLoopingProcessesShareTheLogLimit(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "sentry-flood.json")
+	transport := &recordingTransport{}
+	for process := range 40 {
+		r := newReporter("https://public@example.invalid/1", "paperboat-test", transport)
+		r.PersistFloodState(state)
+		r.LogSink("paperboatd", "").CaptureLog(reporting.LogEvent{At: time.Now(), SourceFile: "main.go", SourceFunction: "main.serve", SourceLine: process + 1})
+		r.Flush(context.Background())
+	}
+	// 40 restarts take well under the 12 minutes that would refill one event.
+	if len(transport.events) != reporting.LogEventBurst {
+		t.Fatalf("%d events from 40 restarts, want %d", len(transport.events), reporting.LogEventBurst)
 	}
 }
 

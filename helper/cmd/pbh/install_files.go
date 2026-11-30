@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // The service runs with ProtectHome=true, so operator files under /home cannot
@@ -140,7 +141,7 @@ func discardFreshInstall(dir string) error {
 			errs = append(errs, err)
 		}
 	}
-	for _, name := range []string{"selfhost.json", "images.json", "tls.crt", "tls.key", ".selfhost.lock"} {
+	for _, name := range []string{"selfhost.json", "images.json", "tls.crt", "tls.key", ".selfhost.lock", reporting.FloodStateFile} {
 		remove(filepath.Join(dir, name))
 	}
 	entries, err := os.ReadDir(dir)

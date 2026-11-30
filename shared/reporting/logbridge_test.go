@@ -8,6 +8,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,10 +71,11 @@ func TestErrorLogReachesTheReporterAsOneFilteredEvent(t *testing.T) {
 		t.Fatalf("events=%d want the burst of 3", len(events))
 	}
 	event := events[0]
-	if event.Message != "usage upload failed for [redacted]" || event.Level != sentry.LevelError || event.Release != "release" {
+	title := regexp.MustCompile(`^logbridge_test\.go:\d+ reporting_test\.TestErrorLogReachesTheReporterAsOneFilteredEvent: internal \(errorString\)$`)
+	if !title.MatchString(event.Message) || event.Level != sentry.LevelError || event.Release != "release" {
 		t.Fatalf("event=%+v", event)
 	}
-	for key, want := range map[string]string{"component": "paperboat-edge", "code": "error_log", "stage": "log", "name": "edge_error_log", "error_type": "errorString", "support_reference": reference, "log_message": event.Message, "source_file": "logbridge_test.go"} {
+	for key, want := range map[string]string{"component": "paperboat-edge", "code": "error_log", "stage": "log", "name": "edge_error_log", "error_type": "errorString", "support_reference": reference, "source_file": "logbridge_test.go"} {
 		if event.Tags[key] != want {
 			t.Errorf("tag %s=%q want %q", key, event.Tags[key], want)
 		}
@@ -80,14 +83,15 @@ func TestErrorLogReachesTheReporterAsOneFilteredEvent(t *testing.T) {
 	if len(event.Exception) != 1 || event.Exception[0].Type != "error_log" || event.Exception[0].Value != event.Message {
 		t.Fatalf("exception=%+v", event.Exception)
 	}
-	if len(event.Fingerprint) == 0 || event.Fingerprint[len(event.Fingerprint)-1] != event.Message {
+	want := []string{"paperboat-error-log", "paperboat-edge", "logbridge_test.go", event.Tags["source_function"], event.Tags["source_line"], "internal", "errorString"}
+	if !slices.Equal(event.Fingerprint, want) {
 		t.Fatalf("fingerprint=%v", event.Fingerprint)
 	}
 	encoded, err := json.Marshal(events)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leaked := range []string{secret, "abc123", "glitchtip", "Bearer", "session="} {
+	for _, leaked := range []string{secret, "usage upload", "abc123", "glitchtip", "Bearer", "session="} {
 		if strings.Contains(string(encoded), leaked) {
 			t.Errorf("exported events carry %q", leaked)
 		}
@@ -127,7 +131,7 @@ func TestDisabledReporterSendsNothing(t *testing.T) {
 	if reporter.LogReporting() {
 		t.Fatal("a disabled reporter asks for log records")
 	}
-	reporter.CaptureLog(reporting.LogEvent{Message: "ignored"})
+	reporter.CaptureLog(reporting.LogEvent{SourceLine: 1})
 }
 
 func TestClosedReporterStopsTakingRecords(t *testing.T) {

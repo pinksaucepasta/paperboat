@@ -72,17 +72,17 @@ func TestServerErrorLogBecomesOneFilteredEvent(t *testing.T) {
 		t.Fatalf("events=%d want the burst of 3", len(events))
 	}
 	event := events[0]
-	if event.Message != "break-glass worker" || event.Tags["code"] != "error_log" || event.Tags["cause"] != "postgres_unique_violation" || event.Tags["component"] != "paperboat-server" || event.Tags["source_file"] != "log_events_test.go" || !ValidReference(event.Tags["support_reference"]) {
+	if !strings.HasPrefix(event.Message, "log_events_test.go:") || !strings.HasSuffix(event.Message, "TestServerErrorLogBecomesOneFilteredEvent: postgres_unique_violation (logSQLError)") || event.Tags["code"] != "error_log" || event.Tags["cause"] != "postgres_unique_violation" || event.Tags["component"] != "paperboat-server" || event.Tags["source_file"] != "log_events_test.go" || !ValidReference(event.Tags["support_reference"]) {
 		t.Fatalf("event=%+v", event)
 	}
-	if len(event.Exception) != 1 || event.Exception[0].Type != "error_log" || event.Exception[0].Value != "break-glass worker" || len(event.Fingerprint) == 0 || event.Fingerprint[0] != "paperboat-error-log" {
+	if len(event.Exception) != 1 || event.Exception[0].Type != "error_log" || event.Exception[0].Value != event.Message || len(event.Fingerprint) != 7 || event.Fingerprint[0] != "paperboat-error-log" {
 		t.Fatalf("grouping=%+v %v", event.Exception, event.Fingerprint)
 	}
 	encoded, err := json.Marshal(events)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leaked := range []string{"person@example.com", "duplicate key"} {
+	for _, leaked := range []string{"person@example.com", "duplicate key", "break-glass"} {
 		if strings.Contains(string(encoded), leaked) {
 			t.Errorf("exported events carry %q", leaked)
 		}
@@ -113,8 +113,49 @@ func TestUncapturedFaultLoggedAtErrorIsReported(t *testing.T) {
 	fault := ProjectFault(context.Background(), "paperboat-server", "worker_reporting_storage", "service_error", "support_storage_failed", errors.New("save failed"))
 	service.LogFault(context.Background(), slog.LevelError, "support report persistence failed", fault)
 	events := drain(t, service, transport, bridge)
-	if len(events) != 1 || events[0].Message != "support report persistence failed" {
+	// The event names the line that logged through the reporter, not the reporter's own helper.
+	if len(events) != 1 || events[0].Tags["source_file"] != "log_events_test.go" || !strings.HasSuffix(events[0].Tags["source_function"], "TestUncapturedFaultLoggedAtErrorIsReported") {
 		t.Fatalf("events=%+v", events)
+	}
+}
+
+// Without a reporter bound to its context, CaptureFromContext logs through the default logger: each caller's line
+// is its own event group and limit.
+func TestFaultsLoggedForACallerAreGroupedByItsLine(t *testing.T) {
+	service, transport, bridge, logger := loggedService(t)
+	previous := slog.Default()
+	slog.SetDefault(logger)
+	defer slog.SetDefault(previous)
+	failure := errors.New("save failed")
+	CaptureFromContext(context.Background(), "paperboat-server", "worker_certificates", "service_error", "service_failed", failure)
+	CaptureFromContext(context.Background(), "paperboat-server", "worker_certificates", "service_error", "service_failed", failure)
+	events := drain(t, service, transport, bridge)
+	if len(events) != 2 || events[0].Tags["source_file"] != "log_events_test.go" || events[0].Tags["source_line"] == events[1].Tags["source_line"] {
+		for _, event := range events {
+			t.Log(event.Tags)
+		}
+		t.Fatalf("events=%d want one per calling line", len(events))
+	}
+}
+
+func TestServerLogBurstNeverCrowdsOutACapturedFault(t *testing.T) {
+	service, transport, bridge, _ := loggedService(t)
+	for line := 1; line <= 200; line++ {
+		service.CaptureLog(reporting.LogEvent{At: time.Now(), SourceFile: "main.go", SourceFunction: "main.serve", SourceLine: line,
+			Projection: reporting.Projection{Cause: "internal", ErrorType: "error"}})
+	}
+	ctx := service.Context(context.Background(), NewReference())
+	service.CaptureFailure(ctx, "paperboat-server", "worker_certificates", "worker_exit", "worker_failed", errors.New("worker stopped"))
+	logged, captured := 0, 0
+	for _, event := range drain(t, service, transport, bridge) {
+		if event.Tags["code"] == "error_log" {
+			logged++
+		} else {
+			captured++
+		}
+	}
+	if logged != reporting.LogEventBurst || captured != 1 {
+		t.Fatalf("logged=%d captured=%d, want %d and 1", logged, captured, reporting.LogEventBurst)
 	}
 }
 
@@ -127,5 +168,5 @@ func TestDisabledServerReporterIgnoresLogRecords(t *testing.T) {
 	if service.LogReporting() || (*Service)(nil).LogReporting() {
 		t.Fatal("a disabled reporter asks for log records")
 	}
-	service.CaptureLog(reporting.LogEvent{Message: "ignored"})
+	service.CaptureLog(reporting.LogEvent{SourceLine: 1})
 }

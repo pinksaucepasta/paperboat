@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -133,5 +135,97 @@ func TestFloodGuardCountsWhatItHeldBack(t *testing.T) {
 	var none *FloodGuard
 	if none.Suppressed() != 0 {
 		t.Fatal("a missing guard held events back")
+	}
+}
+
+// A device stuck in an error loop, restarted every few seconds by its service manager and failing at many places,
+// sends no more than the hourly allowances in any hour.
+func TestStuckDeviceSendsAtMostTheHourlyCapInAnyHour(t *testing.T) {
+	const hours, step = 3, 2 // simulated hours, seconds between loop turns
+	path := filepath.Join(t.TempDir(), "flood.json")
+	now := time.Unix(1_000_000, 0)
+	var logSent, faultSent []int64
+	g := testGuard(path, &now)
+	for turn := 0; turn < hours*3600/step; turn++ {
+		if turn%5 == 0 {
+			g = testGuard(path, &now) // a new process
+		}
+		// One call site fails every turn, and the rest rotate through more places than the guard remembers.
+		for _, key := range []string{"loop.go:1", "loop.go:" + strconv.Itoa(2+turn%(2*floodKeys))} {
+			if ok, _ := g.AdmitLog(key, 0); ok {
+				logSent = append(logSent, now.Unix())
+			}
+		}
+		for _, key := range []string{"fault", "fault-" + strconv.Itoa(turn%(2*floodKeys))} {
+			if ok, _ := g.Admit(key); ok {
+				faultSent = append(faultSent, now.Unix())
+			}
+		}
+		now = now.Add(step * time.Second)
+	}
+	mostInAnHour := func(sent []int64) (most int) {
+		first := 0
+		for last := range sent {
+			for sent[last]-sent[first] >= 3600 {
+				first++
+			}
+			most = max(most, last-first+1)
+		}
+		return most
+	}
+	all := append(append([]int64(nil), logSent...), faultSent...)
+	slices.Sort(all)
+	for name, check := range map[string]struct {
+		sent []int64
+		cap  int
+	}{"log events": {logSent, logHourlyEvents}, "explicit reports": {faultSent, explicitHourlyEvents}, "all events": {all, floodHourlyEvents}} {
+		most := mostInAnHour(check.sent)
+		t.Logf("%s: %d in %d hours, at most %d in one hour (cap %d)", name, len(check.sent), hours, most, check.cap)
+		if most > check.cap {
+			t.Errorf("%s: %d in one hour, cap %d", name, most, check.cap)
+		}
+		if len(check.sent) < check.cap {
+			t.Errorf("%s: only %d sent in %d hours: the limit blocks reporting", name, len(check.sent), hours)
+		}
+	}
+}
+
+// One call site gets Tailscale's burst and refill, and the count of what was held back with the next event.
+func TestLogCallSiteGetsABurstThenOneInTenMinutesWithTheCountHeldBack(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	g := testGuard("", &now)
+	var at []int
+	calls, accounted := 0, 0
+	for second := 0; second < 3600; second++ {
+		ok, held := g.AdmitLog("server.go:42", 0)
+		calls++
+		if ok {
+			at = append(at, second)
+			accounted += 1 + int(held)
+			if accounted != calls {
+				t.Fatalf("at %ds: %d calls, %d sent or counted as held back", second, calls, accounted)
+			}
+		}
+		now = now.Add(time.Second)
+	}
+	// The burst, then one each ten minutes (a second of float rounding aside).
+	want := []int{0, 1, 2, 600, 1200, 1800, 2400, 3000}
+	if !slices.EqualFunc(at, want, func(got, want int) bool { return got >= want && got <= want+8 }) {
+		t.Fatalf("sent at %v seconds, want %v", at, want)
+	}
+}
+
+func TestRecordsHeldBackEarlierJoinTheCount(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	g := testGuard("", &now)
+	for range floodBurst {
+		g.AdmitLog("a", 0)
+	}
+	if ok, _ := g.AdmitLog("a", 7); ok {
+		t.Fatal("the burst was exceeded")
+	}
+	now = now.Add(10 * time.Minute)
+	if ok, held := g.AdmitLog("a", 2); !ok || held != 7+1+2 {
+		t.Fatalf("ok=%v held=%d want 10", ok, held)
 	}
 }

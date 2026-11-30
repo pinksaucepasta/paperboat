@@ -6,6 +6,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 const backupFaultMarker = "paperboat.backup_fault.v1"
@@ -17,7 +18,7 @@ func (m *Monitor) ObserveFailure(code string, err error) supportreport.Fault {
 	if err == nil {
 		return fault
 	}
-	m.logFailure(code, fault)
+	m.logFailure(context.Background(), code, fault)
 	return fault
 }
 
@@ -31,12 +32,12 @@ func (m *Monitor) projectFailure(stage string, err error) (supportreport.Fault, 
 	return fault, stack
 }
 
-func (m *Monitor) logFailure(code string, fault supportreport.Fault) {
+func (m *Monitor) logFailure(ctx context.Context, code string, fault supportreport.Fault) {
 	logger := slog.Default()
 	if m != nil && m.logger != nil {
 		logger = m.logger
 	}
-	logger.Log(context.Background(), faultLevel(fault), "backup operation failed", append(fault.LogAttrs(), "backup_failure_code", safeBackupFailureCode(code))...)
+	logger.Log(ctx, faultLevel(fault), "backup operation failed", append(fault.LogAttrs(), "backup_failure_code", safeBackupFailureCode(code))...)
 }
 
 // CaptureFailure is the command's final error owner. It always emits local
@@ -52,13 +53,19 @@ func (m *Monitor) CaptureFailure(code string, err error) supportreport.Fault {
 func (m *Monitor) CaptureFailureAt(stage, code string, err error) supportreport.Fault {
 	stage = safeBackupFaultStage(stage, code)
 	fault, stack := m.projectFailure(stage, err)
-	if err != nil {
-		m.logFailure(code, fault)
-	}
-	if m == nil || m.client == nil || err == nil || fault.Severity != "error" || fault.Outcome != "failed" {
+	if err == nil {
 		return fault
 	}
-	event := supportreport.NewFaultEvent(fault, stack)
+	var event *sentry.Event
+	if m != nil && m.client != nil && fault.Severity == "error" && fault.Outcome == "failed" {
+		event = supportreport.NewFaultEvent(fault, stack)
+	}
+	logContext := context.Background()
+	if event != nil {
+		// This call sends the event itself: its log record must not send a second one.
+		logContext = reporting.MarkReported(logContext)
+	}
+	m.logFailure(logContext, code, fault)
 	if event == nil {
 		return fault
 	}
@@ -97,7 +104,7 @@ func backupFaultStage(code string) string {
 }
 
 func cleanBackupEvent(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
-	if event == nil || safeBackupFailureCode(event.Tags[backupFaultMarker]) != event.Tags[backupFaultMarker] {
+	if event == nil || event.Tags["code"] != "error_log" && safeBackupFailureCode(event.Tags[backupFaultMarker]) != event.Tags[backupFaultMarker] {
 		return nil
 	}
 	return supportreport.SanitizeFaultEvent(event)

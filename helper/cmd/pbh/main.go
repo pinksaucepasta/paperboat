@@ -53,6 +53,9 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
+	// The error limits survive a restart beside the installation's state (in memory only when that directory is
+	// missing or not writable), so a crash-looping service gets no fresh allowance.
+	reporter.PersistFloodState(filepath.Join(defaultState, reporting.FloodStateFile))
 	// Error records become events too; the log output itself is unchanged.
 	logging.SetDefault()
 	stopLogReports := logging.Start(reporter)

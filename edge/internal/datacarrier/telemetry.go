@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
@@ -382,6 +383,9 @@ func (p *CarrierTelemetry) recordOpenFailure(info StreamInfo, name, message stri
 		outcome, severity = sharedtelemetry.OutcomeCanceled, sharedtelemetry.SeverityInfo
 	}
 	p.emit(p.now(), name, severity, outcome, message, info)
+	if severity == sharedtelemetry.SeverityError {
+		logging.Failure(ctx, 0, err, info.CorrelationID)
+	}
 	if (outcome == sharedtelemetry.OutcomeCanceled || carrierHasDeadline(err)) && p.metrics != nil {
 		reason := contextCancellationReason(ctx)
 		if reason == "" {
@@ -601,6 +605,13 @@ func (p *CarrierTelemetry) finishStream(stream *TelemetryStream, reason string, 
 	p.emit(p.now(), carrierStreamClosed, severity, outcome, carrierMessageClosed, stream.info)
 	if outcome == sharedtelemetry.OutcomeFailed && !stream.info.VisitorOwned {
 		logCarrierStreamFailure(stream, reason, closeErr)
+	}
+	if severity == sharedtelemetry.SeverityError {
+		failure := closeErr
+		if failure == nil {
+			failure = context.DeadlineExceeded // failed with no error only by a timeout
+		}
+		logging.Failure(stream.ctx, 0, failure, stream.info.CorrelationID)
 	}
 	if p.observe != nil {
 		observed, code := string(outcome), "ok"

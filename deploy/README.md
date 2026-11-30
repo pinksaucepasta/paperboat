@@ -178,6 +178,20 @@ A count of 0 means the container started before the file existed: `pbh restart r
 at a time. Neither component sends an event at startup, so a quiet Sentry project does not show that
 reporting works; this check does.
 
+**Error logs become events.** Every Error-level log record of the server, edge, relay, `pbh`, `paperboat-backup`,
+`paperboat-watchdog` and `pb` becomes an error event (`shared/logging`), as do the edge's failed requests and data
+carrier streams, unless the code already reported that failure itself. The same off switch as other error reports
+turns these off. An event carries no text of the log record: not its message, no attribute value and no error text.
+It is titled and grouped by source file, line and function, plus the error's cause and type names. One source line
+sends 3 events at once and then one per 10 minutes, with the number held back (`suppressed_events`) on the next one.
+All log events together are at most 10 in any hour and explicit failure reports at most 20, so 30 error events in
+all. `pb`, edge, relay and `pbh` keep these limits across restarts in `sentry-flood.json` beside their state; the
+server, `paperboat-backup` and `paperboat-watchdog` keep them for the life of the process.
+
+Events from one process can be linked to each other. A `pb` log event without a support reference of its own carries
+the process's support reference (the one that process prints), and server, edge and relay records logged under a
+request or service reference carry that one.
+
 ## Deploy procedure for any worktree (server and edges)
 
 Any worktree may deploy its own server or edge change with this procedure. The order is fixed; skip

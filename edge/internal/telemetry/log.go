@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"time"
 )
 
@@ -35,5 +36,17 @@ func Log(ctx context.Context, severity sharedtelemetry.EventSeverity, name strin
 	}
 	args := append([]any{"schema", sharedtelemetry.EventSchemaV1, "at", time.Now().UTC(), "severity", string(severity),
 		"component", "paperboat-edge", "operation", name, "name", name, "code", name, "outcome", string(outcome)}, attrs...)
-	eventLog.Log(ctx, level, name, args...)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	handler := eventLog.Handler()
+	if !handler.Enabled(ctx, level) {
+		return
+	}
+	// The record names Log's caller, not this line: an error event is titled, grouped and limited by it.
+	var caller [1]uintptr
+	runtime.Callers(2, caller[:])
+	record := slog.NewRecord(time.Now(), level, name, caller[0])
+	record.Add(args...)
+	_ = handler.Handle(ctx, record)
 }

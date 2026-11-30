@@ -1,7 +1,8 @@
 package supportreport
 
 // The server's side of the log bridge (shared/logging): an Error log record that no explicit capture reported
-// becomes one Sentry event. Nothing is stored: support references resolve through the explicit fault records.
+// becomes one Sentry event, with nothing of the record's text (see reporting.LogEvent). Nothing is stored: support
+// references resolve through the explicit fault records.
 
 import (
 	"strconv"
@@ -23,7 +24,8 @@ func (s *Service) LogReporting() bool {
 	return s != nil && s.client != nil && !s.closed.Load()
 }
 
-// CaptureLog implements reporting.LogSink, under the same repeated-fault and hourly limits as captured faults.
+// CaptureLog implements reporting.LogSink, limited per source file and line under the log events' own hourly
+// allowance, apart from captured faults.
 func (s *Service) CaptureLog(entry reporting.LogEvent) {
 	if !s.beginAdmission() {
 		return
@@ -32,7 +34,27 @@ func (s *Service) CaptureLog(entry reporting.LogEvent) {
 	if s.client == nil {
 		return
 	}
-	message := reporting.SafeLogMessage(entry.Message)
+	// suppressed includes what entry.Suppressed already counted.
+	admitted, suppressed := s.flood.AdmitLog(logCode+"/"+reporting.LogSource(entry), entry.Suppressed)
+	if !admitted {
+		s.sdkSubmissionsDropped.Add(1)
+		return
+	}
+	event := NewLogEvent(entry, suppressed)
+	if event == nil {
+		s.sdkSubmissionsDropped.Add(1)
+		return
+	}
+	event.Release = s.release
+	if s.client.CaptureEvent(event, nil, nil) == nil {
+		s.sdkSubmissionsDropped.Add(1)
+	}
+}
+
+// NewLogEvent is the error event of one log record, built as a fault event is; suppressed counts the records held
+// back before it. The client's export boundary must be SanitizeFaultEvent or the service's own. It is nil for a
+// record no event can be built from.
+func NewLogEvent(entry reporting.LogEvent, suppressed uint32) *sentry.Event {
 	fault := Fault{
 		Component: "paperboat-server", Operation: "service_lifecycle", Stage: "service_error", Code: logCode,
 		Cause: entry.Projection.Cause, ErrorType: safeErrorTypeValue(entry.Projection.ErrorType),
@@ -58,28 +80,19 @@ func (s *Service) CaptureLog(entry reporting.LogEvent) {
 	if entry.Warning {
 		fault.Severity = "warning"
 	}
-	admitted, suppressed := s.flood.Admit(logCode + "/" + fault.SourceFile + ":" + strconv.Itoa(fault.SourceLine) + "/" + message)
-	if !admitted {
-		s.sdkSubmissionsDropped.Add(1)
-		return
-	}
 	event := NewFaultEvent(fault, nil)
 	if event == nil {
-		s.sdkSubmissionsDropped.Add(1)
-		return
+		return nil
 	}
 	// NewFaultEvent rebuilt the event from the fault alone; add what makes it a log event, and let the export
-	// boundary (BeforeSend, sanitize) filter it again.
-	event.Tags["log_message"] = message
+	// boundary filter it again.
 	if entry.Warning {
 		event.Tags["log_level"] = "warning"
 	}
-	if total := entry.Suppressed + uint64(suppressed); total > 0 {
-		event.Tags["suppressed_events"] = strconv.FormatUint(min(total, uint64(1<<32-1)), 10)
+	if suppressed > 0 {
+		event.Tags["suppressed_events"] = strconv.FormatUint(uint64(suppressed), 10)
 	}
 	reporting.FinishLogEvent(event, event)
-	event.EventID, event.Timestamp, event.Release = sentry.EventID(strings.ReplaceAll(uuid.NewString(), "-", "")), entry.At, s.release
-	if s.client.CaptureEvent(event, nil, nil) == nil {
-		s.sdkSubmissionsDropped.Add(1)
-	}
+	event.EventID, event.Timestamp = sentry.EventID(strings.ReplaceAll(uuid.NewString(), "-", "")), entry.At
+	return event
 }

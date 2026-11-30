@@ -3,9 +3,10 @@ package reporting
 // Error log records as events. shared/logging turns an Error record (or a Warn record that asks for it) into a
 // LogEvent and hands it to the component's reporter, so a failure that is only logged still reaches Sentry.
 //
-// A LogEvent follows the reporter's own privacy rules: no attribute value and no error text is ever exported. An
-// error attribute contributes only its Projection (cause and type names), a support reference only when it is
-// well formed, and the record's message only what SafeLogMessage keeps of it.
+// A LogEvent carries no text of the record: not its message, which a program may format with names, addresses or
+// tokens, and no attribute value or error text. An event is where it was logged (file, function, line), what the
+// record's error attribute says through its Projection (cause and type names), and a well formed support reference.
+// Its title and grouping are built from those at the export boundary (FinishLogEvent).
 
 import (
 	"context"
@@ -19,21 +20,13 @@ import (
 const (
 	logCode  = "error_log"
 	logStage = "log"
-
-	maxLogMessageInput = 512
-	maxLogMessage      = 160
-	maxLogWord         = 64
-	maxLogWordSegment  = 20
-	redactedWord       = "[redacted]"
 )
 
 // LogEvent is the content-free reading of one log record.
 type LogEvent struct {
 	At time.Time
 	// Warning marks a record below Error that asked to be reported.
-	Warning bool
-	// Message is SafeLogMessage of the record's message; sinks apply it again.
-	Message          string
+	Warning          bool
 	SupportReference string
 	SourceFile       string
 	SourceFunction   string
@@ -42,6 +35,20 @@ type LogEvent struct {
 	Projection Projection
 	// Suppressed counts records held back (repeated, over the limit or dropped from a full queue) before this one.
 	Suppressed uint64
+}
+
+// LogSource is what log events are limited by: the source file and line that logged them.
+func LogSource(entry LogEvent) string {
+	return entry.SourceFile + ":" + strconv.Itoa(entry.SourceLine)
+}
+
+// LogTitle is a log event's title, from labels the export boundary has validated.
+func LogTitle(file, function, line, cause, errorType string) string {
+	source := "unknown source"
+	if file != "" && function != "" && line != "" {
+		source = file + ":" + line + " " + function
+	}
+	return source + ": " + cause + " (" + errorType + ")"
 }
 
 // LogSink receives the log records that become events.
@@ -75,103 +82,26 @@ func Reported(ctx context.Context) bool {
 // ValidReference reports whether value is a well formed support reference.
 func ValidReference(value string) bool { return validReference(value) }
 
-// SafeLogMessage reduces a log message to its plain words: a message is written by the program, but a formatted one
-// may carry data. A word is kept only when it is made of letters (with _ - ' joining short parts) or is a number of
-// at most three digits, such as an HTTP status. Anything else — an address, email, URL, DSN, path, host name,
-// key=value pair, identifier or token — becomes "[redacted]". The result is bounded and applying it again changes
-// nothing.
-func SafeLogMessage(message string) string {
-	if len(message) > maxLogMessageInput {
-		// The cut word may be a fragment of a token; drop it.
-		message = message[:maxLogMessageInput]
-		if cut := strings.LastIndexAny(message, " \t\r\n"); cut >= 0 {
-			message = message[:cut]
-		} else {
-			message = redactedWord
-		}
-	}
-	var out strings.Builder
-	previousRedacted := false
-	for _, word := range strings.Fields(message) {
-		safe, redacted := safeLogWord(word)
-		if redacted && previousRedacted {
-			continue
-		}
-		previousRedacted = redacted
-		separator := 0
-		if out.Len() > 0 {
-			separator = 1
-		}
-		if out.Len()+separator+len(safe) > maxLogMessage {
-			break
-		}
-		if separator == 1 {
-			out.WriteByte(' ')
-		}
-		out.WriteString(safe)
-	}
-	return out.String()
-}
-
-func safeLogWord(word string) (string, bool) {
-	if word == redactedWord {
-		return word, true
-	}
-	core := strings.TrimRight(strings.TrimLeft(word, `("'`), `.,;:!?)"'`)
-	if core == "" {
-		// Bare punctuation, such as a dash between two clauses.
-		if len(word) <= 2 && strings.Trim(word, `-.,;:!?()"'`) == "" {
-			return word, false
-		}
-		return redactedWord, true
-	}
-	if len(core) > maxLogWord {
-		return redactedWord, true
-	}
-	letters, digits, segment := 0, 0, 0
-	for i := 0; i < len(core); i++ {
-		switch c := core[i]; {
-		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
-			letters++
-			segment++
-		case c >= '0' && c <= '9':
-			digits++
-			segment++
-		case c == '_' || c == '-' || c == '\'':
-			segment = 0
-		default:
-			return redactedWord, true
-		}
-		if segment > maxLogWordSegment {
-			return redactedWord, true
-		}
-	}
-	if digits > 0 && (letters > 0 || digits != len(core) || digits > 3) {
-		return redactedWord, true
-	}
-	return word, false
-}
-
 // LogReporting implements LogSink.
 func (r *Reporter) LogReporting() bool {
 	return r != nil && r.enabled && r.client != nil && !r.fence.Closed()
 }
 
-// CaptureLog implements LogSink: one error event, under the same per-fault and hourly limits as CaptureFailure,
-// grouped by message and source line.
+// CaptureLog implements LogSink: one error event. Log events have their own hourly and per-minute allowances, apart
+// from explicit failure reports, and are limited per source file and line.
 func (r *Reporter) CaptureLog(entry LogEvent) {
 	if !r.beginSubmit() {
 		return
 	}
 	defer r.fence.End()
-	message := SafeLogMessage(entry.Message)
 	line := strconv.Itoa(entry.SourceLine)
-	admitted, suppressed := r.flood.Admit(r.component + "/" + logCode + "/" + entry.SourceFile + ":" + line + "/" + message)
+	// suppressed includes what entry.Suppressed already counted.
+	admitted, suppressed := r.flood.AdmitLog(r.component+"/"+logCode+"/"+LogSource(entry), entry.Suppressed)
 	if !admitted {
 		r.droppedErrors.Add(1)
 		return
 	}
-	if !r.permit(&r.sent, &r.droppedErrors, maxEvents) {
+	if !r.permit(&r.logEventsSent, &r.droppedErrors, maxLogEvents) {
 		return
 	}
 	reference := entry.SupportReference
@@ -187,7 +117,7 @@ func (r *Reporter) CaptureLog(entry LogEvent) {
 	}
 	tags := map[string]string{
 		"operation": "service_lifecycle", "stage": logStage, "code": logCode, "cause": cause, "error_type": errorType,
-		"outcome": "failed", "support_reference": reference, "correlation_id": reference, "log_message": message,
+		"outcome": "failed", "support_reference": reference, "correlation_id": reference,
 	}
 	if entry.Warning {
 		tags["log_level"] = "warning"
@@ -204,25 +134,23 @@ func (r *Reporter) CaptureLog(entry LogEvent) {
 	if file, function := safeSourceFile(entry.SourceFile), safeSourceFunction(entry.SourceFunction); file != "" && function != "" && entry.SourceLine > 0 {
 		tags["source_file"], tags["source_function"], tags["source_line"] = file, function, line
 	}
-	if total := entry.Suppressed + uint64(suppressed); total > 0 {
-		tags["suppressed_events"] = strconv.FormatUint(min(total, uint64(1<<32-1)), 10)
+	if suppressed > 0 {
+		tags["suppressed_events"] = strconv.FormatUint(uint64(suppressed), 10)
 	}
 	r.client.CaptureEvent(&sentry.Event{
-		Level: sentry.LevelError, Timestamp: entry.At, Message: message, Tags: tags,
-		Exception: []sentry.Exception{{Type: logCode, Value: message}},
+		Level: sentry.LevelError, Timestamp: entry.At, Tags: tags,
+		Exception: []sentry.Exception{{Type: logCode, Value: cause}},
 	}, nil, nil)
 }
 
-// FinishLogEvent restores what a log event adds to the sanitized fault event: its message as the title, its level,
-// and grouping by message and source line (a fault groups by its classification instead). The message is filtered
-// again here, at the export boundary.
+// FinishLogEvent restores what a log event adds to the sanitized fault event: its title, its level, and grouping by
+// source file, function, line, cause and error type (a fault groups by its classification instead). clean must hold
+// the validated component, cause, error type and source tags; nothing else of event's text is used.
 func FinishLogEvent(clean, event *sentry.Event) {
-	message := SafeLogMessage(event.Tags["log_message"])
-	if message == "" {
-		message = "error log"
-	}
-	clean.Message = message
-	clean.Tags["log_message"] = message
+	file, function, line := clean.Tags["source_file"], clean.Tags["source_function"], clean.Tags["source_line"]
+	cause, errorType := clean.Tags["cause"], clean.Tags["error_type"]
+	title := LogTitle(file, function, line, cause, errorType)
+	clean.Message = title
 	if event.Tags["log_level"] == "warning" {
 		clean.Level = sentry.LevelWarning
 		clean.Tags["log_level"] = "warning"
@@ -230,6 +158,6 @@ func FinishLogEvent(clean, event *sentry.Event) {
 	if suppressed := event.Tags["suppressed_events"]; validErrno(suppressed) {
 		clean.Tags["suppressed_events"] = suppressed
 	}
-	clean.Exception = []sentry.Exception{{Type: logCode, Value: message}}
-	clean.Fingerprint = []string{"paperboat-error-log", clean.Tags["component"], clean.Tags["source_file"], clean.Tags["source_function"], message}
+	clean.Exception = []sentry.Exception{{Type: logCode, Value: title}}
+	clean.Fingerprint = []string{"paperboat-error-log", clean.Tags["component"], file, function, line, cause, errorType}
 }

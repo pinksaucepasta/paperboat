@@ -1,9 +1,9 @@
 package errorreport
 
-// The CLI's side of the log bridge (shared/logging): an Error log record becomes one error event. A CLI or daemon
-// record's message and attributes may carry upstream URLs, credentials or payloads, so neither is exported: the event
-// is its source line and, for an error attribute, the error's cause and type names. The local diagnostic record is the
-// log handler's own.
+// The CLI's side of the log bridge (shared/logging): an Error log record becomes one error event. A record's message
+// and attributes may carry upstream URLs, names, credentials or payloads, so neither is exported: the event is its
+// source line and, for an error attribute, the error's cause and type names (see reporting.LogEvent). The local
+// diagnostic record is the log handler's own.
 
 import (
 	"context"
@@ -24,7 +24,9 @@ type logSink struct {
 }
 
 // LogSink reports a process's Error log records as component; reference is the process's own support reference,
-// used when a record carries none.
+// used when a record carries none. Every such event of one process then carries the same reference, so events from
+// one process can be linked to each other (and to the reference that process printed); deploy/README's telemetry
+// section says so.
 func (r *Reporter) LogSink(component, reference string) reporting.LogSink {
 	return logSink{reporter: r, component: Component(component), reference: reference}
 }
@@ -38,8 +40,9 @@ func (s logSink) CaptureLog(entry reporting.LogEvent) {
 	}
 	defer r.fence.End()
 	line := strconv.Itoa(entry.SourceLine)
-	admitted, suppressed := r.flood.Admit(s.component + "/" + logCode + "/" + entry.SourceFile + ":" + line)
-	if !admitted || !r.admit(time.Now()) {
+	// suppressed includes what entry.Suppressed already counted.
+	admitted, suppressed := r.flood.AdmitLog(s.component+"/"+logCode+"/"+reporting.LogSource(entry), entry.Suppressed)
+	if !admitted || !r.admitLog(time.Now()) {
 		return
 	}
 	cause, errorType := entry.Projection.Cause, entry.Projection.ErrorType
@@ -69,8 +72,11 @@ func (s logSink) CaptureLog(entry reporting.LogEvent) {
 	if status := entry.Projection.HTTPStatus; status >= 400 && status <= 599 {
 		tags["http_status"] = strconv.Itoa(status)
 	}
-	if total := entry.Suppressed + uint64(suppressed); total > 0 {
-		tags["suppressed_events"] = strconv.FormatUint(min(total, uint64(1<<32-1)), 10)
+	if suppressed > 0 {
+		tags["suppressed_events"] = strconv.FormatUint(uint64(suppressed), 10)
+	}
+	if entry.Warning {
+		tags["log_level"] = "warning"
 	}
 	event := sentry.NewEvent()
 	event.Level, event.Timestamp, event.Tags = sentry.LevelError, entry.At, tags

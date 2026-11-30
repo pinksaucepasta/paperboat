@@ -73,7 +73,7 @@ func TestErrorRecordBecomesExactlyOneEvent(t *testing.T) {
 		t.Fatalf("events=%d %+v", len(events), events)
 	}
 	event := events[0]
-	if event.Message != "relay mesh directory could not be cleared" || event.Warning || event.Projection.Cause != "permission_denied" {
+	if event.Warning || event.Projection.Cause != "permission_denied" {
 		t.Fatalf("event=%+v", event)
 	}
 	if event.SourceFile != "bridge_test.go" || event.SourceLine == 0 || !strings.Contains(event.SourceFunction, "TestErrorRecordBecomesExactlyOneEvent") {
@@ -90,16 +90,16 @@ func TestWarnIsReportedOnlyWithTheExplicitAttribute(t *testing.T) {
 	logger.Info("info never reports", logging.Report())
 	flush(t, bridge)
 	events := sink.all()
-	if len(events) != 2 || !events[0].Warning || events[0].Message != "opted in on the record" || events[1].Message != "opted in on the logger" {
+	if len(events) != 2 || !events[0].Warning || !events[1].Warning || events[0].SourceLine == events[1].SourceLine {
 		t.Fatalf("events=%+v", events)
 	}
 }
 
-func TestRepeatedRecordsAreLimitedByMessageAndSource(t *testing.T) {
+func TestRepeatedRecordsAreLimitedBySourceLine(t *testing.T) {
 	sink := &fakeSink{}
 	bridge, logger := newBridge(t, sink)
 	for i := 0; i < 50; i++ {
-		logger.Error("the same failure")
+		logger.Error(fmt.Sprintf("a message that differs every time: %d", i))
 		if i%16 == 0 {
 			flush(t, bridge)
 		}
@@ -111,8 +111,8 @@ func TestRepeatedRecordsAreLimitedByMessageAndSource(t *testing.T) {
 	logger.Error("another failure")
 	flush(t, bridge)
 	events := sink.all()
-	if len(events) != 4 || events[3].Message != "another failure" {
-		t.Fatalf("a different message was held back: %+v", events)
+	if len(events) != 4 || events[3].SourceLine == events[0].SourceLine {
+		t.Fatalf("another source line was held back: %+v", events)
 	}
 }
 
@@ -201,9 +201,6 @@ func TestNoAttributeValueOrSensitiveTextReachesTheEvent(t *testing.T) {
 	}
 	if resolved.Load() {
 		t.Error("the bridge resolved a LogValuer")
-	}
-	if want := "sign in failed for [redacted] using [redacted] at [redacted] reading [redacted]"; events[0].Message != want {
-		t.Errorf("message=%q want %q", events[0].Message, want)
 	}
 }
 
@@ -352,15 +349,81 @@ func TestSetDefaultKeepsTheBuiltInLine(t *testing.T) {
 	if builtIn != wrapped {
 		t.Fatalf("output changed:\n--- built in\n%s--- wrapped\n%s", builtIn, wrapped)
 	}
-	var messages []string
-	for _, event := range sink.all() {
-		messages = append(messages, event.Message)
-	}
-	if want := "[with error value grouped]"; fmt.Sprint(messages) != want {
-		t.Fatalf("reported %v want %s", messages, want)
+	// The two Error lines, each at its own source line in this test.
+	events := sink.all()
+	if len(events) != 2 || events[0].SourceLine == events[1].SourceLine || !strings.Contains(events[0].SourceFunction, "TestSetDefaultKeepsTheBuiltInLine") {
+		t.Fatalf("reported %+v", events)
 	}
 	if after := emit(); after != builtIn {
 		t.Fatalf("restore changed the output:\n%s", after)
+	}
+}
+
+// reportFailureOf stands for a helper that reports for its caller.
+func reportFailureOf(ctx context.Context, err error, reference string) {
+	logging.Failure(ctx, 1, err, reference)
+}
+
+func TestFailureIsAnEventOfItsCallersLine(t *testing.T) {
+	logging.Failure(context.Background(), 0, io.ErrUnexpectedEOF, "") // no process bridge: nothing happens
+	sink := &fakeSink{}
+	stop := logging.Start(sink)
+	defer stop()
+	reference := reporting.Reference()
+	logging.Failure(context.Background(), 0, fmt.Errorf("open /home/person/secret: %w", fs.ErrPermission), reference)
+	reportFailureOf(context.Background(), io.ErrUnexpectedEOF, "not a reference")
+	reportFailureOf(nil, nil, "")
+	logging.Failure(reporting.MarkReported(context.Background()), 0, io.ErrUnexpectedEOF, "")
+	logging.Failure(context.Background(), 0, context.Canceled, "")
+	logging.Flush(context.Background())
+	events := sink.all()
+	if len(events) != 3 {
+		t.Fatalf("events=%+v", events)
+	}
+	lines := map[int]bool{}
+	for _, event := range events {
+		lines[event.SourceLine] = true
+		if event.SourceFile != "bridge_test.go" || !strings.HasSuffix(event.SourceFunction, "TestFailureIsAnEventOfItsCallersLine") {
+			t.Fatalf("source=%q %q %d", event.SourceFile, event.SourceFunction, event.SourceLine)
+		}
+	}
+	if len(lines) != 3 || events[0].SupportReference != reference || events[0].Projection.Cause != "permission_denied" || events[1].SupportReference != "" {
+		t.Fatalf("events=%+v", events)
+	}
+}
+
+// loggingSink logs an Error about its own work from inside CaptureLog, as a failing sink would.
+type loggingSink struct {
+	fakeSink
+	logger *slog.Logger
+	// entered receives one value per call, and each call then waits for release.
+	entered, release chan struct{}
+}
+
+func (s *loggingSink) CaptureLog(event reporting.LogEvent) {
+	s.fakeSink.CaptureLog(event)
+	s.logger.Error("the sink could not send", "error", io.ErrClosedPipe)
+	if s.entered != nil {
+		s.entered <- struct{}{}
+		<-s.release
+	}
+}
+
+func TestRecordsLoggedInsideTheSinkAreNotEvents(t *testing.T) {
+	sink := &loggingSink{entered: make(chan struct{}, 8), release: make(chan struct{})}
+	bridge := logging.New(sink, logging.Options{})
+	t.Cleanup(bridge.Close)
+	sink.logger = slog.New(bridge.Handler(slog.NewTextHandler(io.Discard, nil)))
+	sink.logger.Error("first failure")
+	<-sink.entered
+	// Another goroutine's failure while the sink is busy is still an event.
+	sink.logger.Error("second failure, from elsewhere")
+	close(sink.release)
+	flush(t, bridge)
+	flush(t, bridge)
+	events := sink.all()
+	if len(events) != 2 {
+		t.Fatalf("events=%d, want the two failures and nothing about the sink: %+v", len(events), events)
 	}
 }
 

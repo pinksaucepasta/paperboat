@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 )
 
 type target struct {
@@ -35,6 +36,9 @@ func (e runError) Error() string { return e.message }
 func (e runError) Unwrap() error { return e.cause }
 
 func main() {
+	// Error records become events too (see run); the log output itself is unchanged. This comes before any monitor,
+	// which keeps the default logger.
+	logging.SetDefault()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
@@ -75,6 +79,9 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	if decodeErr != nil {
 		return runError{message: "invalid watchdog configuration", cause: decodeErr}
 	}
+	logSink := jobmonitor.LogsFromEnv()
+	defer logSink.Close()
+	defer logging.Start(logSink)() // sends what is queued before the sink closes
 	monitors := make([]*jobmonitor.Monitor, 0, len(cfg.Targets))
 	defer func() {
 		for _, m := range monitors {

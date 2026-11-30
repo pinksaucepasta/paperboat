@@ -181,6 +181,8 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	if len(reporters) > 0 {
 		reporter = reporters[0]
 	}
+	// The error limits survive a restart beside the edge's durable state, so a crash loop gets no fresh allowance.
+	reporter.PersistFloodState(filepath.Join(filepath.Dir(cfg.StatePath), reporting.FloodStateFile))
 	// An install hands over (edge/internal/handover): the new process inherits the serving
 	// process's sockets and epoch, and serves with the same stable carrier certificate.
 	handoverDir := filepath.Dir(cfg.DeploymentPath)
@@ -1169,7 +1171,9 @@ func (l *telemetryLifecycle) routeSink(core route.RouteTelemetrySink) route.Rout
 		// The private in-memory record keeps its resource correlation and IDs.
 		// Export only producer-owned lifecycle labels and the invocation reference.
 		level := slog.LevelInfo
-		if input.Severity == sharedtelemetry.SeverityWarn {
+		if input.Severity == sharedtelemetry.SeverityError {
+			level = slog.LevelError
+		} else if input.Severity == sharedtelemetry.SeverityWarn {
 			level = slog.LevelWarn
 		} else if input.Severity == sharedtelemetry.SeverityDebug {
 			level = slog.LevelDebug

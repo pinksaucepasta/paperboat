@@ -27,7 +27,9 @@ import (
 
 const (
 	maxEvents = 8
-	maxTraces = 128
+	// maxLogEvents per minute: the log bridge's events, counted apart from explicit failure reports (maxEvents).
+	maxLogEvents = LogEventBurst
+	maxTraces    = 128
 	// maxLogs per minute: edge and relay log every failure and observation once they carry a DSN.
 	maxLogs = 30
 	// The pinned SDK metric queue holds 100 items. Reserve 64 cumulative
@@ -61,6 +63,7 @@ type Reporter struct {
 	flood                 *FloodGuard
 	quotaMu               sync.Mutex
 	sent                  atomic.Uint32
+	logEventsSent         atomic.Uint32
 	logsSent              atomic.Uint32
 	metricsSent           atomic.Uint32
 	snapshotCursor        atomic.Uint64
@@ -142,7 +145,8 @@ func New(component string) (*Reporter, error) {
 	}
 	node := nodeFromEnvironment()
 	transport := sentry.NewHTTPTransport()
-	transport.BufferSize = maxEvents
+	// Room for both allowances, so queued log events never crowd an explicit report out of the SDK's queue.
+	transport.BufferSize = maxEvents + maxLogEvents
 	transport.Timeout = flushTimeout
 	config := options(component, release, dsn, transport)
 	config.BeforeSend = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
@@ -623,6 +627,7 @@ func (r *Reporter) permitCount(counter *atomic.Uint32, dropped *atomic.Uint64, l
 	if r.window.Load() != minute {
 		r.window.Store(minute)
 		r.sent.Store(0)
+		r.logEventsSent.Store(0)
 		r.logsSent.Store(0)
 		r.metricsSent.Store(0)
 		r.tracesSent.Store(0)

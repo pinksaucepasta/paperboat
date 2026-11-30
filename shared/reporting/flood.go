@@ -11,21 +11,42 @@ import (
 	"time"
 )
 
+// FloodStateFile is the name of a flood guard's state file in a binary's durable state directory.
+const FloodStateFile = "sentry-flood.json"
+
 // Flood limits. Sentry's free plan holds 5,000 errors a month (about seven an hour for the whole fleet); on
 // 2026-11-05 one crash-looping daemon (systemd RestartSec=5s, a new process every 5 s, so no per-process counter
 // ever filled) sent 4,135 identical events and blocked every error for the rest of the month.
+//
+// One process, or every process sharing a state file, sends at most floodHourlyEvents error events in any hour. That
+// is split into two allowances that never borrow from each other: explicit failure reports (Admit) and the log
+// bridge's events (AdmitLog), so a burst of logged errors cannot hold back a crash or fault report. Each allowance
+// is a token bucket that holds half of it and refills the other half over an hour, so no hour can pass more than
+// the whole of it.
 const (
-	floodBurst  = 3        // the same fault is sent this many times at once, then once an hour,
-	floodBudget = 30       // with a count of what was held back; errors of every kind per hour
-	floodKeys   = 64       // distinct faults remembered; the least recently used is forgotten first
-	floodMaxLen = 64 << 10 // a state file larger than this is ignored
+	floodHourlyEvents    = 30 // errors of every kind in any hour:
+	logHourlyEvents      = 10 // the log bridge's events,
+	explicitHourlyEvents = floodHourlyEvents - logHourlyEvents
+
+	floodBurst   = 3                        // one key is sent this many times at once, then:
+	faultPerHour = 1                        // an explicit fault once an hour,
+	logPerHour   = 6                        // a log call site once in 10 minutes
+	floodBudget  = explicitHourlyEvents / 2 // distinct faults at once
+	// LogEventBurst is the most log events that can pass at once.
+	LogEventBurst = logHourlyEvents / 2
+	floodKeys     = 64       // distinct keys remembered per allowance; the least recently used is forgotten first
+	floodMaxLen   = 64 << 10 // a state file larger than this is ignored
 )
 
-// FloodGuard decides whether an error event may be sent. It is a token bucket per fault key plus one bucket for all
-// of them, the shape of Tailscale's types/logger RateLimitedFn (a bucket per format string, a bounded LRU of
-// buckets, the number of suppressed messages reported on the next one that passes). With a state file the buckets
-// survive a restart, which is what stops a crash-loop; without one (or when the file cannot be written, for example
-// on a read-only file system) they live for the process.
+// FloodGuard decides whether an error event may be sent. Its per-key limit follows Tailscale's RateLimitedFnWithClock
+// (github.com/tailscale/tailscale, types/logger/logger.go): a token bucket with a burst and a refill rate per key
+// (their format string; here a fault, or the source file and line of a log call), a bounded LRU of those buckets,
+// and a count of what was held back, reported once the key passes again. Here that summary is a tag on the next
+// event that passes, not a separate "[RATELIMIT]" line, which would spend quota; their wait for two tokens before
+// unblocking, which keeps those lines from alternating with messages, is therefore not needed. One more bucket
+// for all keys together is the hourly cap. With a state file the buckets survive a restart, which is what stops a
+// crash-loop; without one (or when the file cannot be written, for example on a read-only file system) they live
+// for the process.
 type FloodGuard struct {
 	mu     sync.Mutex
 	path   string
@@ -59,11 +80,14 @@ type floodBucket struct {
 type floodState struct {
 	Budget floodBucket             `json:"budget"`
 	Keys   map[string]*floodBucket `json:"keys"`
+	// The log bridge's own allowance (AdmitLog), in the same file so it survives a restart too.
+	LogBudget floodBucket             `json:"log_budget"`
+	LogKeys   map[string]*floodBucket `json:"log_keys,omitempty"`
 }
 
 // NewFloodGuard returns a guard; path "" keeps the state in memory only.
 func NewFloodGuard(path string) *FloodGuard {
-	return &FloodGuard{path: path, now: time.Now, limits: floodLimits{floodBurst, 1, floodBudget, floodBudget, floodKeys}}
+	return &FloodGuard{path: path, now: time.Now, limits: floodLimits{floodBurst, faultPerHour, floodBudget, floodBudget, floodKeys}}
 }
 
 // SetPath makes the guard persist its state in path ("" stops persisting).
@@ -76,56 +100,73 @@ func (g *FloodGuard) SetPath(path string) {
 // Admit reports whether the event for key may be sent and, when it may, how many events for that key were held
 // back since the last one that was sent.
 func (g *FloodGuard) Admit(key string) (ok bool, suppressed uint32) {
+	return g.admit(key, false, 0)
+}
+
+// AdmitLog is Admit for a log event, from the log bridge's allowance, which it shares with no explicit report. held
+// counts records an earlier stage already held back before this one; they join the key's count, so the number
+// reported with the next event that passes includes them.
+func (g *FloodGuard) AdmitLog(key string, held uint64) (ok bool, suppressed uint32) {
+	return g.admit(key, true, held)
+}
+
+func (g *FloodGuard) admit(key string, logs bool, held uint64) (ok bool, suppressed uint32) {
 	if g == nil {
-		return true, 0
+		return true, saturate(held)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now().Unix()
 	g.load()
-	if g.state.Keys == nil {
-		g.state.Keys = map[string]*floodBucket{}
+	limits, keys, budget := g.limits, &g.state.Keys, &g.state.Budget
+	if logs {
+		limits.perHour, limits.budget, limits.budgetPerHour = logPerHour, LogEventBurst, LogEventBurst
+		keys, budget = &g.state.LogKeys, &g.state.LogBudget
 	}
-	bucket := g.state.Keys[key]
+	if *keys == nil {
+		*keys = map[string]*floodBucket{}
+	}
+	bucket := (*keys)[key]
 	if bucket == nil {
-		bucket = &floodBucket{Tokens: g.limits.burst, At: now}
-		g.evict()
-		g.state.Keys[key] = bucket
+		bucket = &floodBucket{Tokens: limits.burst, At: now}
+		evict(*keys, limits.keys)
+		(*keys)[key] = bucket
 	}
-	refill(bucket, now, g.limits.burst, g.limits.perHour)
-	if g.state.Budget.At == 0 {
-		g.state.Budget = floodBucket{Tokens: g.limits.budget, At: now}
+	refill(bucket, now, limits.burst, limits.perHour)
+	if budget.At == 0 {
+		*budget = floodBucket{Tokens: limits.budget, At: now}
 	}
-	refill(&g.state.Budget, now, g.limits.budget, g.limits.budgetPerHour)
+	refill(budget, now, limits.budget, limits.budgetPerHour)
 	defer g.save()
-	if bucket.Tokens < 1 || g.state.Budget.Tokens < 1 {
-		bucket.Suppressed = min(bucket.Suppressed, math.MaxUint32-1) + 1
+	if bucket.Tokens < 1 || budget.Tokens < 1 {
+		bucket.Suppressed = saturate(uint64(bucket.Suppressed) + uint64(saturate(held)) + 1)
 		g.held.Add(1)
 		return false, 0
 	}
 	bucket.Tokens--
-	g.state.Budget.Tokens--
-	suppressed, bucket.Suppressed = bucket.Suppressed, 0
+	budget.Tokens--
+	suppressed, bucket.Suppressed = saturate(uint64(bucket.Suppressed)+uint64(saturate(held))), 0
 	return true, suppressed
 }
 
+func saturate(count uint64) uint32 { return uint32(min(count, math.MaxUint32)) }
+
 // refill adds perHour tokens an hour, up to capacity. A clock that moved backwards adds nothing.
 func refill(b *floodBucket, now int64, capacity, perHour float64) {
-	if elapsed := now - b.At; elapsed > 0 {
-		b.Tokens = min(capacity, b.Tokens+float64(elapsed)*perHour/3600)
-	}
+	b.Tokens = min(capacity, b.Tokens+float64(max(now-b.At, 0))*perHour/3600)
 	b.At = max(b.At, now)
 }
 
-func (g *FloodGuard) evict() {
-	for len(g.state.Keys) >= g.limits.keys {
+// evict makes room for one more key under bound.
+func evict(keys map[string]*floodBucket, bound int) {
+	for len(keys) >= bound {
 		oldestKey, oldest := "", int64(math.MaxInt64)
-		for key, bucket := range g.state.Keys {
+		for key, bucket := range keys {
 			if bucket.At < oldest {
 				oldestKey, oldest = key, bucket.At
 			}
 		}
-		delete(g.state.Keys, oldestKey)
+		delete(keys, oldestKey)
 	}
 }
 
@@ -141,12 +182,14 @@ func (g *FloodGuard) load() {
 	}
 	defer file.Close()
 	var state floodState
-	if json.NewDecoder(io.LimitReader(file, floodMaxLen)).Decode(&state) != nil || len(state.Keys) > g.limits.keys {
+	if json.NewDecoder(io.LimitReader(file, floodMaxLen)).Decode(&state) != nil || len(state.Keys) > g.limits.keys || len(state.LogKeys) > g.limits.keys {
 		return
 	}
-	for _, bucket := range state.Keys {
-		if bucket == nil || math.IsNaN(bucket.Tokens) || math.IsNaN(state.Budget.Tokens) {
-			return
+	for _, keys := range []map[string]*floodBucket{state.Keys, state.LogKeys} {
+		for _, bucket := range keys {
+			if bucket == nil || math.IsNaN(bucket.Tokens) || math.IsNaN(state.Budget.Tokens) || math.IsNaN(state.LogBudget.Tokens) {
+				return
+			}
 		}
 	}
 	g.state = state

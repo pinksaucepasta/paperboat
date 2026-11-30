@@ -17,6 +17,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 var ErrConfig = errors.New("invalid scheduled monitoring configuration")
@@ -27,6 +28,8 @@ type Config struct {
 	Enabled                         bool
 	DSN, Release, Environment, Slug string
 	Logger                          *slog.Logger
+	// LogsOnly is a monitor with no scheduled job: it has no slug, sends no check-in and only reports error logs.
+	LogsOnly bool
 }
 type Monitor struct {
 	client             *sentry.Client
@@ -38,6 +41,7 @@ type Monitor struct {
 	deliveryMu         sync.Mutex
 	deliveryFailed     bool
 	deliveryClass      string
+	logLimit           *reporting.FloodGuard
 }
 
 const (
@@ -76,12 +80,16 @@ func New(c Config) (*Monitor, error) {
 	if !c.Enabled {
 		return &Monitor{logger: logger}, nil
 	}
-	if c.DSN == "" || !slug.MatchString(c.Slug) || !label.MatchString(c.Release) || !label.MatchString(c.Environment) {
+	if c.LogsOnly {
+		c.Slug = ""
+	}
+	if c.DSN == "" || !c.LogsOnly && !slug.MatchString(c.Slug) || !label.MatchString(c.Release) || !label.MatchString(c.Environment) {
 		return nil, ErrConfig
 	}
-	m := &Monitor{slug: c.Slug, logger: logger}
+	m := &Monitor{slug: c.Slug, logger: logger, logLimit: reporting.NewFloodGuard("")}
 	transport := sentry.NewHTTPTransport()
-	transport.BufferSize, transport.Timeout = 4, 2*time.Second
+	// Room for the check-ins and the failure event beside a full burst of log events.
+	transport.BufferSize, transport.Timeout = 4+reporting.LogEventBurst, 2*time.Second
 	//paperboat:allow-source-policy default-http owner=jobmonitor reason=sdk_http_client_timeout_2s
 	client, err := sentry.NewClient(sentry.ClientOptions{Dsn: c.DSN, Release: c.Release, Environment: c.Environment, Transport: transport, HTTPTransport: deliveryTransport{monitor: m, base: http.DefaultTransport}, MaxBreadcrumbs: -1,
 		Integrations: func([]sentry.Integration) []sentry.Integration { return nil },
@@ -104,10 +112,39 @@ func FromEnv(monitorVariable string) (*Monitor, error) {
 	return New(Config{Enabled: enabled == "true", DSN: os.Getenv("PAPERBOAT_SENTRY_DSN"), Release: os.Getenv("PAPERBOAT_SENTRY_RELEASE"), Environment: os.Getenv("PAPERBOAT_SENTRY_ENVIRONMENT"), Slug: os.Getenv(monitorVariable)})
 }
 
+// LogsFromEnv is a monitor that only reports error log records, for a process or command with no scheduled job. It
+// is disabled, never an error, when reporting is off or not configured: logging must not stop a command.
+func LogsFromEnv() *Monitor {
+	m, err := New(Config{Enabled: os.Getenv("PAPERBOAT_SENTRY_ENABLED") == "true", LogsOnly: true, DSN: os.Getenv("PAPERBOAT_SENTRY_DSN"), Release: os.Getenv("PAPERBOAT_SENTRY_RELEASE"), Environment: os.Getenv("PAPERBOAT_SENTRY_ENVIRONMENT")})
+	if err != nil {
+		return &Monitor{logger: slog.Default()}
+	}
+	return m
+}
+
+// LogReporting implements reporting.LogSink.
+func (m *Monitor) LogReporting() bool { return m != nil && m.client != nil }
+
+// CaptureLog implements reporting.LogSink: one error event of a log record, limited as the server's are.
+func (m *Monitor) CaptureLog(entry reporting.LogEvent) {
+	if !m.LogReporting() {
+		return
+	}
+	admitted, suppressed := m.logLimit.AdmitLog(reporting.LogSource(entry), entry.Suppressed)
+	if !admitted {
+		m.submissionsDropped.Add(1)
+		return
+	}
+	event := supportreport.NewLogEvent(entry, suppressed)
+	if event == nil || m.client.CaptureEvent(event, nil, nil) == nil {
+		m.submissionsDropped.Add(1)
+	}
+}
+
 // Start returns an idempotent completion function. A successful flush only means
 // the local SDK drained; remote receipt is verified through the admin API.
 func (m *Monitor) Start() func(bool) {
-	if m == nil || m.client == nil {
+	if m == nil || m.client == nil || m.slug == "" {
 		return func(bool) {}
 	}
 	started := time.Now()
@@ -136,8 +173,10 @@ func (m *Monitor) Start() func(bool) {
 func (m *Monitor) Close() {
 	if m != nil && m.client != nil {
 		m.flush(true)
-		status := m.FlushStatus()
-		m.logger.Log(context.Background(), slog.LevelInfo, "Sentry job monitor shutdown complete", "component", "paperboat-server", "operation", "service_watchdog", "stage", "service_shutdown", "flush_status", status, "sdk_http_failures", m.httpFailures.Load(), "sdk_submissions_dropped", m.submissionsDropped.Load(), "delivery", "unconfirmed")
+		if m.slug != "" {
+			status := m.FlushStatus()
+			m.logger.Log(context.Background(), slog.LevelInfo, "Sentry job monitor shutdown complete", "component", "paperboat-server", "operation", "service_watchdog", "stage", "service_shutdown", "flush_status", status, "sdk_http_failures", m.httpFailures.Load(), "sdk_submissions_dropped", m.submissionsDropped.Load(), "delivery", "unconfirmed")
+		}
 		m.client.Close()
 	}
 }
@@ -188,7 +227,8 @@ func (m *Monitor) observeDeliveryFailure(status int, err error) {
 	m.deliveryFailed, m.deliveryClass = true, class
 	m.deliveryMu.Unlock()
 	if changed {
-		m.logger.Log(context.Background(), faultLevel(fault), "Sentry job monitor delivery failed", fault.LogAttrs()...)
+		// Never an event: it would be about this monitor's own delivery, which just failed.
+		m.logger.Log(reporting.MarkReported(context.Background()), faultLevel(fault), "Sentry job monitor delivery failed", fault.LogAttrs()...)
 	}
 }
 
@@ -205,7 +245,7 @@ func faultLevel(fault supportreport.Fault) slog.Level {
 
 func (m *Monitor) logDeliveryFailure(err error) {
 	fault := supportreport.ProjectFault(context.Background(), "paperboat-server", "service_watchdog", "service_error", "sentry_delivery_failed", err)
-	m.logger.Log(context.Background(), slog.LevelError, "Sentry job monitor submission failed", fault.LogAttrs()...)
+	m.logger.Log(reporting.MarkReported(context.Background()), slog.LevelError, "Sentry job monitor submission failed", fault.LogAttrs()...)
 }
 
 func (m *Monitor) observeDeliverySuccess() {

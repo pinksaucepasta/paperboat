@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -310,7 +311,7 @@ func (s *Service) SetLogger(logger *slog.Logger) {
 
 // LogFault emits the same bounded fault projection returned by CaptureFailure.
 func (s *Service) LogFault(ctx context.Context, level slog.Level, message string, fault Fault) {
-	s.logFault(ctx, level, message, fault)
+	s.logFaultFrom(1, ctx, level, message, fault)
 }
 
 // CaptureFailure projects the original wrapped error once, records only its
@@ -336,11 +337,11 @@ func CaptureFromContext(ctx context.Context, component, operation, stage, code s
 	}
 	if sc, ok := ctx.Value(signalContextKey{}).(signalContext); ok && sc.service != nil {
 		fault := sc.service.CaptureFailureWithStack(ctx, component, operation, stage, code, err, sentry.NewStacktrace())
-		sc.service.logFault(ctx, faultLogLevel(fault), "operation failed", fault)
+		sc.service.logFaultFrom(1, ctx, faultLogLevel(fault), "operation failed", fault)
 		return fault
 	}
 	fault := ProjectFaultWithStack(ctx, component, operation, stage, code, err, sentry.NewStacktrace())
-	slog.Default().Log(ctx, faultLogLevel(fault), "operation failed", fault.LogAttrs()...)
+	logAt(ctx, slog.Default(), faultLogLevel(fault), 1, "operation failed", fault.LogAttrs()...)
 	return fault
 }
 
@@ -356,12 +357,12 @@ func ObserveFromContext(ctx context.Context, component, operation, stage, code s
 	httpaccess.MarkReported(ctx)
 	if sc, ok := ctx.Value(signalContextKey{}).(signalContext); ok && sc.service != nil {
 		fault := sc.service.ObserveFailureWithStack(ctx, component, operation, stage, code, err, sentry.NewStacktrace())
-		sc.service.logFault(ctx, faultLogLevel(fault), "operation partially failed", fault)
+		sc.service.logFaultFrom(1, ctx, faultLogLevel(fault), "operation partially failed", fault)
 		return fault
 	}
 	fault := ProjectFaultWithStack(ctx, component, operation, stage, code, err, sentry.NewStacktrace())
 	fault = observedFault(fault)
-	slog.Default().Log(ctx, faultLogLevel(fault), "operation partially failed", fault.LogAttrs()...)
+	logAt(ctx, slog.Default(), faultLogLevel(fault), 1, "operation partially failed", fault.LogAttrs()...)
 	return fault
 }
 
@@ -747,10 +748,29 @@ func (s *Service) observeStoreRecovery(ctx context.Context, record Record) {
 }
 
 func (s *Service) logFault(ctx context.Context, level slog.Level, message string, fault Fault) {
+	s.logFaultFrom(1, ctx, level, message, fault)
+}
+
+// logFaultFrom is logFault for a helper: the record names the line skip frames above logFaultFrom's caller.
+func (s *Service) logFaultFrom(skip int, ctx context.Context, level slog.Level, message string, fault Fault) {
 	if s == nil || s.logger == nil {
 		return
 	}
-	s.logger.Log(fault.LogContext(ctx), level, message, fault.LogAttrs()...)
+	logAt(fault.LogContext(ctx), s.logger, level, skip+1, message, fault.LogAttrs()...)
+}
+
+// logAt logs as logger.Log does, naming the line skip frames above logAt's caller. An error record that becomes an
+// event is titled, grouped and limited by its source line, which must be the failure's, not a shared helper's.
+func logAt(ctx context.Context, logger *slog.Logger, level slog.Level, skip int, message string, args ...any) {
+	handler := logger.Handler()
+	if !handler.Enabled(ctx, level) {
+		return
+	}
+	var caller [1]uintptr
+	runtime.Callers(2+skip, caller[:])
+	record := slog.NewRecord(time.Now(), level, message, caller[0])
+	record.Add(args...)
+	_ = handler.Handle(ctx, record)
 }
 
 func faultTags(fault Fault) map[string]string {

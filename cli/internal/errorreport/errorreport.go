@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	queueCapacity    = 8
-	maximumPerMinute = 3
+	maximumPerMinute = 3 // explicit failure reports; log events are counted apart (reporting.LogEventBurst)
+	queueCapacity    = maximumPerMinute + reporting.LogEventBurst
 	flushLimit       = 2 * time.Second
 )
 
@@ -44,6 +44,8 @@ type Reporter struct {
 	mu                       sync.Mutex
 	window                   time.Time
 	count                    int
+	logWindow                time.Time
+	logCount                 int
 	logs, metrics            bool
 	rate                     float64
 	limits                   [3]signalLimit
@@ -302,14 +304,28 @@ func safeRelease(value string) bool {
 func (r *Reporter) admit(now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.window.IsZero() || now.Sub(r.window) >= time.Minute {
-		r.window, r.count = now, 0
-	}
-	if r.count >= maximumPerMinute {
+	if !admitMinute(&r.window, &r.count, maximumPerMinute, now) {
 		r.errorsLimited.Add(1)
 		return false
 	}
-	r.count++
+	return true
+}
+
+// admitLog is admit for log events, which never use up the explicit reports' allowance.
+func (r *Reporter) admitLog(now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return admitMinute(&r.logWindow, &r.logCount, reporting.LogEventBurst, now)
+}
+
+func admitMinute(window *time.Time, count *int, limit int, now time.Time) bool {
+	if window.IsZero() || now.Sub(*window) >= time.Minute {
+		*window, *count = now, 0
+	}
+	if *count >= limit {
+		return false
+	}
+	*count++
 	return true
 }
 
@@ -398,10 +414,6 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	var fingerprint []string
 	if tags["stage"] != "" && tags["code"] != "" && tags["cause"] != "" {
 		fingerprint = []string{"{{ default }}", tags["component"], tags["stage"], tags["code"], tags["cause"]}
-		// A log event has no stack of its own: its source line is what tells two of them apart.
-		if tags["code"] == logCode {
-			fingerprint = append(fingerprint, tags["source_file"], tags["source_function"])
-		}
 	}
 	var frames []sentry.Frame
 	if stack := event.Exception[0].Stacktrace; stack != nil {
@@ -409,7 +421,12 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			frames = append(frames, sentry.Frame{Function: frame.Function, Filename: filepath.Base(frame.Filename), Lineno: frame.Lineno, InApp: true})
 		}
 	}
-	return &sentry.Event{EventID: event.EventID, Timestamp: event.Timestamp, Level: sentry.LevelError, Release: event.Release, Environment: event.Environment, Contexts: safeTraceContext(event.Contexts), Platform: "go", Tags: tags, Fingerprint: fingerprint, Exception: []sentry.Exception{{Type: event.Exception[0].Type, Value: cause, Stacktrace: &sentry.Stacktrace{Frames: frames}}}}
+	clean := &sentry.Event{EventID: event.EventID, Timestamp: event.Timestamp, Level: sentry.LevelError, Release: event.Release, Environment: event.Environment, Contexts: safeTraceContext(event.Contexts), Platform: "go", Tags: tags, Fingerprint: fingerprint, Exception: []sentry.Exception{{Type: event.Exception[0].Type, Value: cause, Stacktrace: &sentry.Stacktrace{Frames: frames}}}}
+	// A log event has no stack of its own: it is titled and grouped by its source line, cause and error type.
+	if tags["code"] == logCode {
+		reporting.FinishLogEvent(clean, event)
+	}
+	return clean
 }
 
 func signalFlag(name string, defaultValue bool) (bool, bool) {

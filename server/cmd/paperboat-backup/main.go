@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/backupreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 )
 
 type backupCommandError struct {
@@ -39,6 +40,9 @@ func backupCommandFailure(code string, causes ...error) error {
 }
 
 func main() {
+	// Error records become events too (see run); the log output itself is unchanged. This comes before any monitor,
+	// which keeps the default logger.
+	logging.SetDefault()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
@@ -87,6 +91,12 @@ func run(ctx context.Context, args []string, output io.Writer) (runErr error) {
 		finish = monitor.Start()
 	}
 	defer monitor.Close()
+	logSink := monitor
+	if logSink == nil { // cleanup and report-retry have no scheduled monitor
+		logSink = jobmonitor.LogsFromEnv()
+		defer logSink.Close()
+	}
+	defer logging.Start(logSink)() // sends what is queued before the monitor closes
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			monitor.CaptureFailureAt(commandFailureStage(command), "unknown", supportreport.ErrPanic)

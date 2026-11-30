@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -96,6 +97,10 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	}
 	if fs.NArg() != 0 {
 		return errors.New("unexpected relay arguments")
+	}
+	if *nodeState != "" {
+		// The error limits survive a restart beside the relay's durable state, so a crash loop gets no fresh allowance.
+		reporter.PersistFloodState(filepath.Join(filepath.Dir(*nodeState), reporting.FloodStateFile))
 	}
 	if *listen == "" || *wssListen == "" || *keys == "" {
 		return errors.New("DERP/QUIC and WSS listen addresses and trusted JWKS are required")

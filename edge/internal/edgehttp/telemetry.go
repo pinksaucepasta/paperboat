@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -144,6 +146,7 @@ func (p *RequestTelemetry) Handler(next http.Handler) http.Handler {
 			next.ServeHTTP(writer, request)
 			return
 		}
+		request = request.WithContext(withFailureReport(request.Context()))
 		info := p.infoFor(request.Context())
 		ctx, visit := withVisitorStream(request.Context())
 		request = request.WithContext(ctx)
@@ -215,6 +218,7 @@ func (t requestRoundTripper) RoundTrip(request *http.Request) (*http.Response, e
 	if t.producer == nil {
 		return t.next.RoundTrip(request)
 	}
+	request = request.WithContext(withFailureReport(request.Context()))
 	info := t.producer.infoFor(request.Context())
 	protocol := requestProtocol(request)
 	ctx, visit := withVisitorStream(request.Context())
@@ -385,6 +389,9 @@ func (p *RequestTelemetry) recordOriginFailure(ctx context.Context, info Request
 		}
 	}
 	p.emitOrigin(p.now(), originEventFailed, severity, eventOutcome, originMessageFailed, info)
+	if severity == sharedtelemetry.SeverityError && firstFailureOfRequest(ctx) {
+		logging.Failure(ctx, 0, err, info.CorrelationID)
+	}
 }
 
 func (p *RequestTelemetry) recordProtocolUpgrade(request *http.Request, response *http.Response, from, to string) {
@@ -499,6 +506,7 @@ func (l *requestLifecycle) finishWith(cause error) {
 		name := requestEventCompleted
 		severity := sharedtelemetry.SeverityDebug
 		message := requestMessageComplete
+		var failure error
 		if requestCanceled(l.ctx, cause) {
 			outcome = sharedtelemetry.OutcomeCanceled
 			name = requestEventCanceled
@@ -509,6 +517,9 @@ func (l *requestLifecycle) finishWith(cause error) {
 			name = requestEventFailed
 			severity = sharedtelemetry.SeverityError
 			message = requestMessageFailed
+			if failure = cause; failure == nil {
+				failure = context.DeadlineExceeded
+			}
 		} else if status := int(l.status.Load()); status >= http.StatusBadRequest && status < http.StatusInternalServerError {
 			outcome = sharedtelemetry.OutcomeRejected
 			name = requestEventRejected
@@ -519,6 +530,7 @@ func (l *requestLifecycle) finishWith(cause error) {
 			name = requestEventFailed
 			severity = sharedtelemetry.SeverityError
 			message = requestMessageFailed
+			failure = failedStatus(status)
 		}
 		if l.producer != nil {
 			if l.producer.metrics != nil {
@@ -537,11 +549,54 @@ func (l *requestLifecycle) finishWith(cause error) {
 				}
 			}
 			l.producer.emit(l.producer.now(), name, severity, outcome, message, l.info)
+			if severity == sharedtelemetry.SeverityError {
+				l.reportFailure(failure)
+			}
 		}
 		if outcome == sharedtelemetry.OutcomeFailed {
 			l.logFailure(cause)
 		}
 	})
+}
+
+// failedStatus is a request that failed with nothing but its 5xx response status.
+type failedStatus int
+
+func (s failedStatus) Error() string         { return "request failed with status " + strconv.Itoa(int(s)) }
+func (s failedStatus) DiagnosticStatus() int { return int(s) }
+
+// reportFailure sends a failed request as an error event. The two calls are two source lines, so each kind has its own
+// event group and limit: an application answering 500 cannot use up the limit of the edge's own forwarding failures.
+func (l *requestLifecycle) reportFailure(failure error) {
+	if !firstFailureOfRequest(l.ctx) {
+		return
+	}
+	if status, ok := failure.(failedStatus); ok {
+		logging.Failure(l.ctx, 0, status, l.info.CorrelationID) // a 5xx answer
+		return
+	}
+	logging.Failure(l.ctx, 0, failure, l.info.CorrelationID) // the edge's own forwarding failure
+}
+
+type failureReportedKey struct{}
+
+// withFailureReport gives one inbound request a place to record that its failure was reported, shared by the request
+// and the origin round trips made for it.
+func withFailureReport(ctx context.Context) context.Context {
+	if ctx.Value(failureReportedKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, failureReportedKey{}, new(atomic.Bool))
+}
+
+// firstFailureOfRequest reports whether no failure of this request was reported yet, and marks one as reported: one
+// failed forward is seen by the origin round trip and again by the request around it, and is one event.
+func firstFailureOfRequest(ctx context.Context) bool {
+	if ctx == nil {
+		return true
+	}
+	reported, ok := ctx.Value(failureReportedKey{}).(*atomic.Bool)
+	return !ok || reported.CompareAndSwap(false, true)
 }
 
 func (l *requestLifecycle) durationSeconds() float64 {
