@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"io"
 	"os"
 	"path/filepath"
@@ -86,7 +87,7 @@ func openProtectedPinDirectory(path string) (int, error) {
 			unix.Close(fd)
 			return -1, err
 		}
-		if stat.Uid != 0 || stat.Mode&0022 != 0 {
+		if !usermode.TrustedOwner(stat.Uid) || stat.Mode&0022 != 0 {
 			unix.Close(fd)
 			return -1, ErrInvalidRequest
 		}
@@ -150,7 +151,7 @@ func pruneUnixSessionOwnerPin(ctx context.Context, directory int, digest string)
 	if err := unix.Fstat(directory, &stat); err != nil {
 		return false, err
 	}
-	if stat.Uid != 0 || stat.Mode&0022 != 0 {
+	if !usermode.TrustedOwner(stat.Uid) || stat.Mode&0022 != 0 {
 		return false, nil
 	}
 	fd, err := unix.Openat(directory, "pb", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
@@ -165,7 +166,7 @@ func pruneUnixSessionOwnerPin(ctx context.Context, directory int, digest string)
 	if err := unix.Fstat(fd, &stat); err != nil {
 		return false, err
 	}
-	if stat.Uid != 0 || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0022 != 0 || stat.Mode&0111 == 0 || stat.Size <= 0 || stat.Size > installsource.MaxBytes {
+	if !usermode.TrustedOwner(stat.Uid) || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0022 != 0 || stat.Mode&0111 == 0 || stat.Size <= 0 || stat.Size > installsource.MaxBytes {
 		return false, nil
 	}
 	hash := sha256.New()
