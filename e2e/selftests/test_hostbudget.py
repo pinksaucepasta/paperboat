@@ -13,6 +13,7 @@ from unittest import mock
 
 from e2e.core import context, meta, platforms as P, verdict as V
 from e2e.fixtures import hostbudget, pool
+from e2e.fixtures.browser import BrowserHost as RealBrowserHost  # before any fake of it
 from e2e.selftests import test_mac_last as fake
 
 NEED = hostbudget.linux_need
@@ -26,13 +27,17 @@ def carry_on(self, what, independent=False):
         yield
 
 
+BIG_HOST = 'MemTotal:       16374000 kB\n'
+
+
 def world_of(case, board=None):
     patches = [mock.patch.object(fake, 'BOARD', board)] if board else []
     for patch in patches:
         patch.start()
         case.addCleanup(patch.stop)
     world = fake.World(case)
-    host = mock.MagicMock(**{'probe.return_value': True, 'run.return_value.code': 0})
+    host = mock.MagicMock(**{'probe.return_value': True, 'run.return_value.code': 0,
+                             'run.return_value.output': BIG_HOST})
     one_at_a_time, tool = threading.Lock(), world.tool
 
     def atomic(*arguments, **how):  # the real runner tool locks atomically
@@ -176,7 +181,7 @@ class Reservation(unittest.TestCase):
         self.t.runner_wait = context.RunnerWait(queue_seconds=0)
 
     def reserve(self, count, prepare=lambda name: None):
-        return hostbudget.reserve(self.t, count, 100, 'golden G-12 self test', prepare)
+        return hostbudget.reserve(self.t, count, 100, 'golden G-12 self test', lambda claim: prepare(claim.name))
 
     def held(self):
         return sorted(path.name for path in self.world.locks.glob('*') if (path / 'owner').exists())
@@ -270,6 +275,187 @@ class Reservation(unittest.TestCase):
             wait.queued(30)
         self.assertEqual((flagged, wait.waiting, wait.left, wait.queue_left), ([True], False, 100, 60))
         self.assertGreaterEqual(context.QUEUE_WAIT, 6 * 3600)
+
+
+def browser_row(devices=0, name='G-12'):
+    needs = ['browser'] + ([f'devices:{devices}'] if devices else [])
+    return meta.golden(name, title='t', platforms=(P.LINUX,), asserts=['a'], timeout=60, needs=needs,
+                       breaks={'x': 'break x'})(lambda t: None).golden
+
+
+class BrowserSlots(unittest.TestCase):
+    """One browser host serves several cells."""
+
+    def setUp(self):
+        self.world = world_of(self, THREE_HOSTS)
+        self.calls = []
+        tool = pool.run_tool
+
+        def recording(command, *arguments, **how):
+            self.calls.append((command, arguments[0] if arguments else '', how.get('session')))
+            return tool(command, *arguments, **how)
+        for patch in (mock.patch.object(pool, 'run_tool', recording),
+                      mock.patch.dict('os.environ', {'E2E_BROWSER_SLOTS': '4'})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.slots, self.cells = [], 0
+
+    def held(self):
+        return sorted(path.name for path in self.world.locks.glob('*') if (path / 'owner').exists())
+
+    def cell(self, count=1, need=100, rejected=None, memory_kb=16_374_000):
+        self.cells += 1
+        claims = hostbudget.take_all(f'cell-{self.cells}', count, need, f'golden cell {self.cells}',
+                                     rejected or {}, browser=True)
+        if claims:
+            self.slots.append(claims[0])
+            self.addCleanup(claims[0]._stop.set)
+            if getattr(claims[0], 'first', False):
+                claims[0].set_memory(memory_kb)  # as the cell that opens a host does while preparing it
+        return claims
+
+    def hosts(self):
+        with hostbudget.state() as found:
+            return {name: len(entry['users']) for name, entry in found['browsers'].items()}
+
+    def test_four_cells_share_one_host_and_the_fifth_opens_another(self):
+        names = [self.cell()[0].name for _ in range(5)]
+        self.assertEqual((len(set(names[:4])), len(set(names))), (1, 2))
+        self.assertEqual(sorted(self.hosts().values()), [1, 4])
+        self.assertEqual(self.held(), sorted(set(names)))
+        self.assertEqual([slot.first for slot in self.slots], [True, False, False, False, True])
+
+    def test_a_host_under_8_gb_or_of_unknown_size_serves_two_cells(self):
+        for memory_kb, expected in ((3_949_024, 2), (None, 2), (8_071_648, 4)):
+            with self.subTest(memory_kb=memory_kb):
+                names = [self.cell(memory_kb=memory_kb)[0].name for _ in range(expected + 1)]
+                self.assertEqual((len(set(names[:expected])), len(set(names))), (1, 2))
+                hostbudget.release(self.slots)
+                self.slots.clear()
+                self.assertEqual(self.held(), [])
+        with mock.patch.dict('os.environ', {'E2E_BROWSER_SLOTS': '3'}):
+            self.assertEqual([hostbudget.host_slots(kb) for kb in (3_949_024, 8_071_648)], [2, 3])
+
+    def test_only_the_last_user_frees_the_host_and_under_the_session_that_locked_it(self):
+        slots = [self.cell()[0] for _ in range(3)]
+        for slot in slots[:2]:
+            slot.release()
+            self.assertEqual(self.held(), [slot.name])
+        slots[0].release()  # twice is harmless
+        self.assertEqual(self.held(), [slots[0].name])
+        slots[2].release()
+        self.assertEqual((self.held(), self.hosts()), ([], {}))
+        self.assertEqual({session for command, _, session in self.calls if command in ('take', 'renew', 'free')},
+                         {hostbudget.SLOT_SESSION})
+        self.assertEqual([command for command, _, _ in self.calls if command == 'free'], ['free'])
+
+    def test_a_live_user_renews_the_hosts_lock(self):
+        slot = self.cell()[0]
+        self.assertTrue(slot.renew())
+        self.assertIn(('renew', slot.name, hostbudget.SLOT_SESSION), self.calls)
+        (self.world.locks / slot.name / 'owner').write_text('another lane\n')  # it expired and was taken
+        self.assertFalse(slot.renew())
+        self.assertTrue(slot.lost)
+        slot.release()
+        self.assertEqual(self.held(), [slot.name], 'a lock that is not ours any more is left alone')
+
+    def test_the_slots_of_dead_cells_expire_and_the_last_one_frees_the_host(self):
+        first, second = self.cell()[0], self.cell()[0]
+        gone = subprocess.Popen(['true'])
+        gone.wait()
+        with hostbudget.state() as found:
+            found['browsers'][first.name]['users'][second.ticket] = gone.pid
+        first.release()  # the only other user crashed
+        self.assertEqual((self.held(), self.hosts()), ([], {}))
+        third = self.cell()[0]
+        with hostbudget.state() as found:
+            found['browsers'][third.name]['users'][third.ticket] = gone.pid
+        with hostbudget.state() as found:
+            hostbudget.settle(found['browsers'], third.name)
+        self.assertEqual(self.held(), [], 'a host whose every user died is freed by whoever looks next')
+
+    def test_a_lease_too_short_for_a_new_cell_stops_new_slots(self):
+        first = self.cell(need=100)[0]
+        first.set_lease(time.time() + 500)
+        self.assertEqual(self.cell(need=400)[0].name, first.name)
+        self.assertNotEqual(self.cell(need=600)[0].name, first.name)
+
+    def test_a_browser_host_is_never_a_device_and_a_slot_costs_no_host(self):
+        one = self.cell(count=3)  # a browser and two devices
+        self.assertEqual([isinstance(claim, hostbudget.Slot) for claim in one], [True, False, False])
+        self.assertEqual(len(self.held()), 3)
+        browser = one[0].name
+        self.assertNotIn(browser, [claim.name for claim in one[1:]])
+        self.assertNotIn(browser, pool.candidates(hostbudget.LINUX, 100, {}), 'devices and builders see it held')
+        two = self.cell(count=1)  # a browser only: no free host left, and it needs none
+        self.assertEqual([claim.name for claim in two], [browser])
+        self.assertIsNone(self.cell(count=2), 'its device finds no free host')
+        self.assertEqual(self.hosts(), {browser: 2}, 'all or nothing: the third cell took no slot')
+        hostbudget.release(one + two)
+        self.assertEqual(self.held(), [])
+
+    def test_a_new_host_is_given_back_when_the_devices_are_not_all_there(self):
+        with mock.patch.object(pool, 'try_claim', return_value=None):
+            self.assertIsNone(self.cell(count=2))
+        self.assertEqual((self.held(), self.hosts()), ([], {}))
+
+    def test_one_slot_per_host_is_a_host_per_cell(self):
+        with mock.patch.dict('os.environ', {'E2E_BROWSER_SLOTS': '1'}):
+            claims = self.cell(count=2)
+        self.assertEqual([type(claim) for claim in claims], [pool.Claim, pool.Claim])
+        hostbudget.release(claims)
+
+    def test_cells_on_one_host_get_no_device_of_it_so_no_evidence_of_each_other(self):
+        host = mock.MagicMock(**{'probe.return_value': True, 'run.return_value.code': 0,
+                                 'run.return_value.output': BIG_HOST})
+        cleaned = []
+        patches = [mock.patch.object(pool, 'golden_host', lambda name: host),
+                   mock.patch.object(fake.devices, 'ensure_clean', lambda t, device: cleaned.append(device.label))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        cells = [self.world.cell(browser_row(), P.LINUX) for _ in range(4)]
+        for t in cells:
+            t.device('browser', platform=P.LINUX)
+        self.assertEqual([t.devices for t in cells], [[]] * 4, 'no cell collects the shared host\'s logs')
+        self.assertEqual(len(cleaned), 1, 'only the cell that opened it cleans it, before anyone has a directory there')
+        self.assertEqual(len(self.held()), 1)
+        for index, t in enumerate(cells):
+            self.assertNotIn('more Linux hosts', (t.dir / 'transcript.log').read_text())
+            t.run_cleanups()
+            self.assertEqual(len(self.held()), 0 if index == 3 else 1)
+        for device in self.world.devices:
+            device.collect.assert_not_called()
+            device.cleanup.assert_not_called()
+            device.uninstall.assert_not_called()
+
+    def test_each_cells_evidence_and_cleanup_stay_in_its_own_directory(self):
+        """The real directory scripts of two cells on one host, run by bash with a throwaway directory as its HOME."""
+        home = self.world.directory / 'host-home'
+        home.mkdir()
+
+        def on_the_host(host, script, input=None, timeout=60):
+            data = input.encode() if isinstance(input, str) else input
+            done = subprocess.run(['bash', '-c', script], input=data or b'', capture_output=True, timeout=60,
+                                  env={'HOME': str(home), 'PATH': '/usr/bin:/bin'})
+            return done.returncode, done.stdout.decode(), done.stderr.decode()
+        hosts, cells = [], [self.world.cell(browser_row(), P.LINUX) for _ in range(2)]
+        with mock.patch.object(RealBrowserHost, 'ssh', on_the_host), \
+                mock.patch.object(RealBrowserHost, 'engine', lambda self, engine: None):
+            for index, t in enumerate(cells):
+                host = RealBrowserHost(t, mock.Mock(ssh_alias='linuxpool-1'))
+                host.prepare()
+                hosts.append(host)
+                for name in ('out/shot.png', 'accounts/identity.json'):
+                    (Path(host.root) / name).write_text(f'secret of cell {index}')
+            self.assertNotEqual(hosts[0].root, hosts[1].root)
+            evidence = self.world.directory / 'evidence-0'
+            hosts[0].pull(evidence)
+            kept = {str(path.relative_to(evidence)): path.read_text() for path in evidence.rglob('*') if path.is_file()}
+            self.assertEqual(kept, {'browser/out/shot.png': 'secret of cell 0'})
+            hosts[0]._remove()
+        self.assertFalse(Path(hosts[0].root).exists())
+        self.assertEqual((Path(hosts[1].root) / 'accounts/identity.json').read_text(), 'secret of cell 1')
 
 
 if __name__ == '__main__':

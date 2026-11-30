@@ -190,6 +190,12 @@ and compares). It queues up to 6 h holding nothing (`E2E_QUEUE_WAIT`), outside i
 SETUP-FAIL; waits made while already holding hosts keep the 40 min. Queue file: `E2E_HOST_BUDGET`. Every parent on
 the machine must run this code: an older harness still claims one host at a time.
 
+A browser host serves up to `E2E_BROWSER_SLOTS` cells (default 4; 1 = a host per cell), and a reservation counts a
+slot. A host with under 8 GB of RAM (`hostbudget.FULL_SLOTS_MEMORY_KB`) serves at most 2, as does any host until the
+cell that opened it has read its size. One runner lock per host, taken, renewed and freed under the harness's own
+runner session (`hostbudget.SLOT_SESSION`), freed by the last user (dead pids expire). A cell on a shared host owns
+only its private directory: the host gets no device cleanup, uninstall check or host logs from it.
+
 `t.account(role='owner') -> Account`: a fresh, verified throwaway account (never `test-NNNN-*`, `fwd-*` or
 `+tags`), deleted afterwards. `Account`: `role`, `email` (registered secret);
 `api(method, path, body=None) -> (status, json)` with the account's own console session, `path` under

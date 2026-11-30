@@ -1,5 +1,6 @@
 """t.device and t.machine: a freshly claimed, clean machine per role, and the build under test paired on it."""
 import os
+import re
 import secrets
 import time
 
@@ -51,7 +52,7 @@ def acquire(t, role, platform):
     need = durations.lease_need(t.test, t.platform)  # every runner of the cell, the browser's too
     lease_ends = {}  # name -> epoch its lease ends; None for a static host
 
-    def prepare(name, role=role, platform=platform):
+    def prepare(name, role=role, platform=platform, clean=True):
         label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
         host = pool.golden_host(name)  # refused names run nothing at all
         if platform == P.WINDOWS:
@@ -69,24 +70,38 @@ def acquire(t, role, platform):
             check = host.run(f'{device.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
                 raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
-        else:
+        elif clean:
             ensure_clean(t, device)
         return device
 
-    def reservable(name):
-        """What this cell asks of any Linux host it reserves: a clean one, with docker when it runs containers."""
-        device = prepare(name, 'reserve', P.LINUX)
-        if t.platform in P.CONTAINERS:
+    def reservable(claim):
+        """What this cell asks of any Linux host it reserves: a clean one, with docker when it runs containers. A shared
+        browser host is cleaned only by the cell that opened it: nothing is removed under another cell's feet."""
+        slot = isinstance(claim, hostbudget.Slot)
+        device = prepare(claim.name, 'reserve', P.LINUX, clean=not slot or claim.first)
+        if slot:
+            claim.set_lease(lease_ends[claim.name])
+            if claim.first:
+                claim.set_memory(memory_kb(device.host))
+        if t.platform in P.CONTAINERS and not slot:
             check = device.host.run(f'{ContainerDevice.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
                 raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
 
     reserve_linux(t, need, reservable)  # before the first host of any platform: nothing is held while it queues
     linux = pool.POOLS[platform] == hostbudget.LINUX
-    if linux and t.linux_hosts:
-        claim = t.linux_hosts.pop(0)
+    shared = False  # a slot on a browser host that other cells use too
+    reserved = t.linux_hosts or []
+    # a slot is the browser's alone; with a host per cell (E2E_BROWSER_SLOTS=1) the browser takes a reserved host
+    slots = [claim for claim in reserved if isinstance(claim, hostbudget.Slot)]
+    hosts = [claim for claim in reserved if claim not in slots]
+    wanted = next(iter(slots if role == 'browser' and slots else hosts), None)
+    if linux and wanted:
+        claim = wanted
+        reserved.remove(claim)
+        shared = isinstance(claim, hostbudget.Slot)
         try:
-            device = prepare(claim.name)
+            device = prepare(claim.name, clean=not shared)
         except BaseException:
             claim.release()  # it passed when reserved: the cell ends here and frees the rest, never waits holding them
             raise
@@ -103,6 +118,8 @@ def acquire(t, role, platform):
     t.watch_runner(watch)
 
     def release():
+        if shared:  # nothing of the host is this cell's but its directory (fixtures/browser.py removes it first)
+            return claim.release()
         try:
             uninstall.check(t, device, watch)  # first: on the machine as the test left it
         finally:
@@ -117,14 +134,22 @@ def acquire(t, role, platform):
         t.note(f'{what} on {device.label}', f'{path.name}: {text[:700]}')
 
     device.record_problem = record_problem
-    t.devices.append(device)
-    t.cleanup(release, f'clean and free {device.label}')
+    if not shared:  # a shared host's logs and processes are other cells' too: no evidence of the host is taken
+        t.devices.append(device)
+    t.cleanup(release, f'leave the shared browser host {claim.name}' if shared else f'clean and free {device.label}')
     if platform == P.MACOS or paid:
         what = f'the Blacksmith VM {claim.name}' if paid else f'the Mac {claim.name}'
         t.hold_last(what, device, release, claim if paid else None)
     if os.environ.get('E2E_BUILD'):
         t.note('build_sha', build.info()['commit'])
     return device
+
+
+def memory_kb(host):
+    """The host's MemTotal in kB, or None when it cannot be read."""
+    done = host.run('grep MemTotal: /proc/meminfo', timeout=60)
+    found = re.search(r'^MemTotal:\s+(\d+) kB', str(done.output), re.MULTILINE)
+    return int(found.group(1)) if done.code == 0 and found else None
 
 
 def reserve_linux(t, need, prepare):
@@ -137,7 +162,7 @@ def reserve_linux(t, need, prepare):
         t.linux_hosts = []
         return
     purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} linux x{count}'
-    claims = list(hostbudget.reserve(t, count, need, purpose, prepare))
+    claims = list(hostbudget.reserve(t, count, need, purpose, prepare, browser=hostbudget.wants_browser(t.test)))
     t.linux_hosts = claims
     t.cleanup(lambda: hostbudget.release(claims, t.log), 'free reserved Linux hosts the cell never used')
 

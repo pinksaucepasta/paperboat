@@ -10,22 +10,56 @@ The state file (E2E_HOST_BUDGET) holds only the queue, so a cell needing many ho
 cells needing one: once it has waited PRIORITY_AFTER, younger cells take hosts only if enough stay free for it. That
 claim to hosts is ignored while it needs more than are free or held by golden cells (the rest being other lanes'). An
 entry whose process is gone, or that stopped asking, is dropped.
+
+Browser hosts are shared: one serves up to E2E_BROWSER_SLOTS cells (1: a host per cell, as devices are), each in its own
+private directory (fixtures/browser.py). The host has one runner lock, so nobody else gets it as a device or builder;
+the state file lists its users. A cell's reservation counts a slot: it joins a host with a free one, and takes a new
+host only when there is none. The lock is renewed while any user lives and freed by the last to leave, by whoever
+finds that every other one died. `runner free` obeys only the session that locked the host, and the cells of one host
+may come from different parents and agent sessions: so these locks, and no others, are taken, renewed and freed under
+one session of the harness's own (SLOT_SESSION). A host takes no new cell once its lease is too short for it.
 """
 import contextlib
 import fcntl
 import json
 import os
 from pathlib import Path
+import secrets
+import threading
 import time
 
 from e2e.core import platforms as P, verdict as V
 from e2e.fixtures import pool
+from e2e.platforms import guard
 
 LINUX = 'linuxpool'
 POLL = 30
 PRIORITY_AFTER = 600
 STALE = 600             # a queue entry nobody has refreshed (its cell is stuck or its pid was reused)
 FORGET_REJECTED = 900   # a host that did not answer is tried again after this
+SLOT_SESSION = 'e2e-golden-browser-slots'
+BROWSER_SLOTS = 4
+SMALL_HOST_SLOTS = 2
+FULL_SLOTS_MEMORY_KB = 7_500_000  # MemTotal: an "8 GB" VM reports about 8,070,000 kB, a "4 GB" one 3,950,000
+
+
+def browser_slots():
+    return max(1, int(os.environ.get('E2E_BROWSER_SLOTS') or BROWSER_SLOTS))
+
+
+def host_slots(memory_kb):
+    """How many cells a browser host with this MemTotal serves. None, not known yet or unreadable, counts as small."""
+    if memory_kb is not None and memory_kb >= FULL_SLOTS_MEMORY_KB:
+        return browser_slots()
+    return min(browser_slots(), SMALL_HOST_SLOTS)
+
+
+def wants_browser(test):
+    return any(need == 'browser' or need.startswith('account') for need in test.needs)
+
+
+def slot_tool(*arguments):
+    return pool.run_tool(*arguments, session=SLOT_SESSION)
 
 
 def linux_need(test, platform):
@@ -36,8 +70,7 @@ def linux_need(test, platform):
     devices = sum(int(need.partition(':')[2]) for need in test.needs if need.startswith('devices:'))
     if platform in (P.MACOS, P.WINDOWS):
         devices = max(devices - 1, 0)
-    browser = any(need == 'browser' or need.startswith('account') for need in test.needs)
-    return devices + int(browser)
+    return devices + int(wants_browser(test))
 
 
 def state_path():
@@ -45,22 +78,116 @@ def state_path():
 
 
 @contextlib.contextmanager
-def queue():
-    """{ticket: entry}, under the lock every cell on this machine takes hosts under; what is left in it is saved."""
+def state():
+    """{'waiting': {ticket: entry}, 'browsers': {host: {'purpose', 'lease_end', 'slots', 'users': {ticket: pid}}}},
+    under the lock every cell on this machine takes hosts under; what is left in it is saved."""
     path = state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(f'{path}.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            waiting = dict(json.loads(path.read_text())['waiting'])
-        except (OSError, ValueError, KeyError, TypeError):
-            waiting = {}
+            saved = json.loads(path.read_text())
+            found = {'waiting': dict(saved.get('waiting') or {}), 'browsers': dict(saved.get('browsers') or {})}
+        except (OSError, ValueError, TypeError, AttributeError):
+            found = {'waiting': {}, 'browsers': {}}
         try:
-            yield waiting
+            yield found
         finally:
             temporary = path.with_name(f'{path.name}.{os.getpid()}.tmp')
-            temporary.write_text(json.dumps({'waiting': waiting}))
+            temporary.write_text(json.dumps(found))
             temporary.replace(path)
+
+
+@contextlib.contextmanager
+def queue():
+    with state() as found:
+        yield found['waiting']
+
+
+def locked_by(name, purpose):
+    try:
+        return (pool.LOCKS / name / 'owner').read_text().strip() == purpose
+    except OSError:
+        return False
+
+
+def settle(browsers, name, log=lambda text: None):
+    """Drop `name`'s dead users; free its lock when none is left. -> what went wrong freeing it, or None."""
+    entry = browsers[name]
+    entry['users'] = {ticket: pid for ticket, pid in entry['users'].items() if alive(pid)}
+    if not locked_by(name, entry['purpose']):
+        del browsers[name]  # the lock expired or is another's by now: not ours to free
+        return None
+    if entry['users']:
+        return None
+    del browsers[name]
+    done = slot_tool('free', name)
+    if done.returncode:
+        log(f'could not free the browser host {name}: {done.stderr[-300:]}')
+        return done.stderr[-300:] or f'exit {done.returncode}'
+    return None
+
+
+class Slot:
+    """One cell's place on a shared browser host; the claim interface (name, release) the harness uses for any host."""
+
+    def __init__(self, name, purpose, ticket, first, log=lambda text: None):
+        self.name, self.purpose, self.ticket, self.first, self.log = name, purpose, ticket, first, log
+        self.lost = False
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._renew, daemon=True)
+        self._thread.start()
+
+    def _renew(self):
+        while not self._stop.wait(pool.RENEW_SECONDS):
+            if not self.renew():
+                return
+
+    def renew(self):
+        with state() as found:
+            entry = found['browsers'].get(self.name)
+            if not entry or self.ticket not in entry['users'] or not locked_by(self.name, entry['purpose']):
+                self.lost = True
+                self.log(f'the browser host lock on {self.name} is no longer ours: not renewing')
+                return False
+            done = slot_tool('renew', self.name, str(pool.HOLD_MINUTES))
+        if done.returncode:
+            self.log(f'could not renew {self.name}: {done.stderr[-300:]}')
+        return True
+
+    def set_lease(self, end):
+        """The epoch the host's lease ends (None: it has none), for the cells that ask to join."""
+        with state() as found:
+            if self.name in found['browsers']:
+                found['browsers'][self.name]['lease_end'] = end
+
+    def set_memory(self, memory_kb):
+        """The host's MemTotal in kB (None: unreadable), which decides how many cells may join it."""
+        slots = host_slots(memory_kb)
+        with state() as found:
+            if self.name in found['browsers']:
+                found['browsers'][self.name]['slots'] = slots
+        self.log(f'browser host {self.name}: MemTotal {memory_kb or "unknown"} kB, up to {slots} cell(s)')
+
+    def release(self):
+        self._stop.set()
+        with state() as found:
+            entry = found['browsers'].get(self.name)
+            if not entry or entry['users'].pop(self.ticket, None) is None:
+                return
+            problem = settle(found['browsers'], self.name, self.log)
+        if problem:
+            raise AssertionError(f'runner free {self.name} failed: {problem}')
+
+
+def joinable(browsers, need, rejected):
+    """The browser host to join: the fullest one with room whose lease covers `need`, so hosts empty out and free."""
+    now = time.time()
+    names = [name for name, entry in browsers.items()
+             if name not in rejected
+             and len(entry['users']) < min(browser_slots(), entry.get('slots') or host_slots(None))
+             and (entry.get('lease_end') is None or entry['lease_end'] - now >= need)]
+    return max(sorted(names), key=lambda name: len(browsers[name]['users']), default=None)
 
 
 def alive(pid):
@@ -93,37 +220,69 @@ def release(claims, log=lambda text: None):
             log(f'could not free {claim.name}: {problem}')
 
 
-def take_all(ticket, count, need, purpose, rejected, log=lambda text: None):
-    """`count` claims, or None with nothing held."""
-    with queue() as waiting:
-        now = time.time()
+def open_browser_host(browsers, name, ticket, log):
+    """A Slot on a newly locked browser host, or None when another lane got it first."""
+    guard.require_golden(name, pool.ssh_alias(name))
+    purpose = f'golden browser slots {secrets.token_hex(4)}'
+    done = slot_tool('take', name, str(pool.HOLD_MINUTES), purpose)
+    if done.returncode or done.stdout.split()[:1] != [name]:
+        return None
+    users = {ticket: os.getpid()}
+    browsers[name] = {'purpose': purpose, 'lease_end': None, 'slots': host_slots(None), 'users': users}
+    return Slot(name, purpose, ticket, True, log)
+
+
+def take_all(ticket, count, need, purpose, rejected, log=lambda text: None, browser=False):
+    """The claims for `count` Linux hosts, or None with nothing held. With `browser` and shared browser hosts, one of
+    the `count` is a Slot (first in the list): a free place on a running browser host, else a new host opened for it."""
+    shared = browser and browser_slots() > 1
+    with state() as found:
+        waiting, browsers, now = found['waiting'], found['browsers'], time.time()
         for other, entry in list(waiting.items()):
             if not alive(entry['pid']) or now - entry['seen'] > STALE:
                 del waiting[other]
-        mine = waiting.setdefault(ticket, {'pid': os.getpid(), 'hosts': count, 'since': now})
-        mine['seen'] = now
-        free = pool.candidates(LINUX, need, rejected, log)
-        usable = len(free) + held_by_golden_cells(pool.board())
+        for name in list(browsers):
+            settle(browsers, name, log)
+        join = joinable(browsers, need, rejected) if shared else None
+        hosts = count - 1 if join else count  # hosts to lock now
+        mine = waiting.setdefault(ticket, {'pid': os.getpid(), 'since': now})
+        mine.update(hosts=hosts, seen=now)
+        free = pool.candidates(LINUX, need, rejected, log) if hosts else []
+        usable = len(free) + held_by_golden_cells(pool.board()) if hosts else 0
         kept_for_others = sum(
             entry['hosts'] for other, entry in waiting.items()
             if (entry['since'], other) < (mine['since'], ticket) and now - entry['since'] >= PRIORITY_AFTER
             and entry['hosts'] <= usable)
-        if len(free) - kept_for_others < count:
+        if hosts and len(free) - kept_for_others < hosts:
             return None
-        claims = []
+        claims, done = [], False
         try:
             for name in free:
-                claim = pool.try_claim(name, purpose, log)
+                if len(claims) == hosts:
+                    break
+                if shared and not join and not claims:
+                    claim = open_browser_host(browsers, name, ticket, log)
+                else:
+                    claim = pool.try_claim(name, purpose, log)
                 if claim:
                     claims.append(claim)
-                if len(claims) == count:
-                    del waiting[ticket]
-                    return claims
-        except BaseException:
-            release(claims, log)
-            raise
-        release(claims, log)  # another lane took some between the board and the take
-        return None
+            if len(claims) < hosts:
+                return None  # another lane took some between the board and the take
+            if join:
+                browsers[join]['users'][ticket] = os.getpid()
+                claims.insert(0, Slot(join, browsers[join]['purpose'], ticket, False, log))
+            del waiting[ticket]
+            done = True
+            return claims
+        finally:
+            if not done:
+                for claim in claims:
+                    if isinstance(claim, Slot):  # the state is already locked here
+                        claim._stop.set()
+                        browsers[claim.name]['users'].pop(ticket, None)
+                        settle(browsers, claim.name, log)
+                    else:
+                        release([claim], log)
 
 
 def leave(ticket):
@@ -131,23 +290,24 @@ def leave(ticket):
         waiting.pop(ticket, None)
 
 
-def reserve(t, count, need, purpose, prepare):
-    """`count` Linux claims, each accepted by prepare(name) (SetupError rejects a host). All or nothing: while any is
-    missing or rejected, the cell holds none and waits in the queue, out of its queue budget (t.runner_wait), which
-    counts against neither its setup nor its test time. SetupError when that budget is used up."""
+def reserve(t, count, need, purpose, prepare, browser=False):
+    """`count` Linux claims, each accepted by prepare(claim) (SetupError rejects its host; `browser`: see take_all).
+    All or nothing: while any is missing or rejected, the cell holds none and waits in the queue, out of its queue
+    budget (t.runner_wait), which counts against neither its setup nor its test time. SetupError when that budget is
+    used up."""
     ticket = f'{os.getpid()}-{t.tag}'
     rejected, since, last, said = {}, {}, 'not enough free hosts', False
     try:
         while True:
             for name in [name for name, when in since.items() if time.monotonic() - when > FORGET_REJECTED]:
                 del since[name], rejected[name]
-            claims = take_all(ticket, count, need, purpose, rejected, t.log)
+            claims = take_all(ticket, count, need, purpose, rejected, t.log, browser)
             if claims:
                 accepted = False
                 try:
                     for claim in claims:
                         try:
-                            prepare(claim.name)
+                            prepare(claim)
                         except V.SetupError as problem:
                             last = rejected[claim.name] = f'{claim.name}: {problem}'[:600]
                             since[claim.name] = time.monotonic()

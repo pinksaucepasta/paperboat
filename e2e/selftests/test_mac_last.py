@@ -190,9 +190,9 @@ class EveryMacRow(unittest.TestCase):
                     self.assertEqual(world.events[first_free], ('free', takes[-1]), f'{test_id}: the Mac is freed first')
 
 
-def synthetic(body):
+def synthetic(body, needs=()):
     return meta.golden('G-12', title='t', platforms=(P.MACOS,), asserts=['a'], timeout=60,
-                       breaks={'x': 'break x'})(body).golden
+                       breaks={'x': 'break x'}, needs=needs)(body).golden
 
 
 class Refused(unittest.TestCase):
@@ -257,7 +257,8 @@ class FreedFirst(unittest.TestCase):
             t.cleanup(lambda: world.events.append(('row cleanup', 'on the Mac')), 'a row cleanup')
             t.collector('after the Mac', lambda path: world.events.append(('collect', 'row, needs the Mac')))
             t.check(not fail, 'the product failed')
-        record = world.cell(synthetic(body)).execute()
+        # declared as a real row declares them: only a declared browser is a slot on a shared host
+        record = world.cell(synthetic(body, needs=('account', 'devices:2'))).execute()
         names = {name.split('-')[0]: name for name in world.takes()}
         return world, record, names
 
@@ -274,7 +275,8 @@ class FreedFirst(unittest.TestCase):
         freed = world.events.index(('free', names['macpool']))
         collected = [e[1] for e in world.events if e[0] == 'collect']
         self.assertEqual([e[1] for e in world.events[:freed] if e[0] == 'collect'], [P.MACOS, 'row, needs the Mac'])
-        self.assertEqual(collected[2:], [P.LINUX, P.LINUX, 'browser', 'server logs'])
+        # the peer's logs; none of the shared browser host's, only this cell's own browser files
+        self.assertEqual(collected[2:], [P.LINUX, 'browser', 'server logs'])
         self.assertLess(world.events.index(('row cleanup', 'on the Mac')), freed)
         self.assertEqual(len([e for e in world.events if e[0] == 'free']), 3)
         self.assertEqual(record['leftovers'], [])

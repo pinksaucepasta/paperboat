@@ -41,9 +41,11 @@ HOLD_MINUTES = 20   # a dead cell's runner is free again after this long
 RENEW_SECONDS = 240
 
 
-def run_tool(*arguments, timeout=150):
+def run_tool(*arguments, timeout=150, session=None):
+    """`session`: the runner tool's lock owner for this call (it reads T3CODE_THREAD_ID first); None is the caller's."""
     return subprocess.run([str(TOOL), *arguments], capture_output=True, text=True, timeout=timeout, check=False,
-                          stdin=subprocess.DEVNULL)
+                          stdin=subprocess.DEVNULL,
+                          env=dict(os.environ, T3CODE_THREAD_ID=session) if session else None)
 
 
 def parse_board(text, pool):
