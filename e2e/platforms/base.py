@@ -182,6 +182,14 @@ class Device(abc.ABC):
     def daemon_restart(self):
         self.service('restart')
 
+    def clean_stop(self, then=None):
+        """The stop a user does: `pb service stop`. then(stopped_at) runs the moment it returns, so a bound measured
+        from the stop is real. daemon_start() brings it back."""
+        self.daemon_stop()
+        self.stopped_at = time.monotonic()
+        if then:
+            then(self.stopped_at)
+
     # ---- switched off
     def go_offline(self, timeout=45, then=None):
         """Every Paperboat service, unit and process on this machine stops, as on a machine that is switched off (the

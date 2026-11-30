@@ -1,4 +1,7 @@
-"""G-09: a machine is listed Online with its facts, and turns Offline at once when it is cleanly stopped."""
+"""G-09: a machine is listed Online with its facts, and turns Offline at once when it is cleanly stopped.
+
+The clean stop is what a user does, `pb service stop`. On Windows the row then brings the machine back and stops it
+a second way, as the OS does (Stop-Service -Force on every Paperboat service), with the same bound."""
 import json
 import re
 import shlex
@@ -17,8 +20,10 @@ OS_SHOWN = {P.MACOS: 'macOS', P.WINDOWS: 'Windows'}
         asserts=['pb machine list shows the machine Online with its OS and pb version',
                  'console /machines shows it Online with OS and version; its overview says Last seen: Connected',
                  'pb status on another machine agrees',
-                 f'within {lifecycle.CLEAN_OFFLINE_BOUND} s of the clean stop returning, the account, pb machine list, pb status and the '
-                 'already open console machine list say Offline'],
+                 f'within {lifecycle.CLEAN_OFFLINE_BOUND} s of `pb service stop` returning, the account, pb machine list, pb '
+                 'status and the already open console machine list say Offline',
+                 f'Windows: back Online after `pb service start`, the same within {lifecycle.CLEAN_OFFLINE_BOUND} s of an '
+                 'OS stop (Stop-Service -Force) returning'],
         timeout=900, needs=['account', 'devices:2', 'browser'],
         breaks={'offline-target': 'the machine is already switched off and Offline when the Online facts are read'})
 def run(t):
@@ -59,42 +64,74 @@ def run(t):
             return state
         t.wait_until(ready, 90, f'pb status {name} ready', interval=5)
 
+    surfaces = Surfaces(t, account, observer, name)
+
     with t.setup('an open machine list watching the machine'):
-        watcher = ConsoleWatch(t, console, record['id'], name, version, shown)
+        watcher = ConsoleWatch(t, console, record['id'], name, version, shown, 'clean_stop')
 
-    with t.step(f'after the clean stop every surface says Offline within {lifecycle.CLEAN_OFFLINE_BOUND} s'):
-        def listed_offline():
-            item = lifecycle.listed(t, account, name)
-            assert item and item.get('online') is False, f'account list: online={item and item.get("online")}'
-            return True
+    with t.step(f'after the clean stop (pb service stop) every surface says Offline within '
+                f'{lifecycle.CLEAN_OFFLINE_BOUND} s', independent=True):
+        surfaces.offline_after(observed.clean_stop, watcher, 'clean_stop', 'the clean stop (pb service stop)')
 
-        def cli_list_offline():
-            item = lifecycle.cli_machine(t, observer, name)
-            assert item and item.get('online') is False, f'pb machine list: online={item and item.get("online")}'
-            return True
-
-        def status_offline():
-            state = machine_status(t, observer, name).get('runtime_state')
-            assert state in ('offline', 'stopped', 'failed'), f'pb status: runtime_state {state!r}'
-            return True
-
-        observed.go_offline(then=lambda stopped_at: lifecycle.clean_offline(
-            t, stopped_at, {'account': listed_offline, 'cli_list': cli_list_offline, 'cli_status': status_offline,
-                            'console': watcher.probe(stopped_at)}))
-
-    with t.step("the console's list and overview of the offline machine"):
+    with t.step("the console's list and overview of the offline machine", independent=True):
         console.run('console_machines', args={'id': record['id'], 'name': name, 'version': version, 'os': shown,
                                               'online': False, 'timeout_ms': lifecycle.CLEAN_OFFLINE_BOUND * 1000},
                     timeout=300)
+
+    if not observed.is_windows:
+        return
+
+    with t.step('back Online after pb service start'):
+        observed.daemon_start()
+        lifecycle.wait_online(t, account, name)
+
+    with t.setup('an open machine list watching the machine again'):
+        watcher = ConsoleWatch(t, console, record['id'], name, version, shown, 'os_stop')
+
+    with t.step(f'OS stop: after Stop-Service -Force every surface says Offline within '
+                f'{lifecycle.CLEAN_OFFLINE_BOUND} s', independent=True):
+        surfaces.offline_after(observed.go_offline, watcher, 'os_stop', 'the OS stop (Stop-Service -Force)')
+
+
+class Surfaces:
+    """Everywhere that shows the machine's presence, judged after one stop."""
+
+    def __init__(self, t, account, observer, name):
+        self.t, self.account, self.observer, self.name = t, account, observer, name
+
+    def account_list(self):
+        item = lifecycle.listed(self.t, self.account, self.name)
+        assert item and item.get('online') is False, f'account list: online={item and item.get("online")}'
+        return True
+
+    def cli_list(self):
+        item = lifecycle.cli_machine(self.t, self.observer, self.name)
+        assert item and item.get('online') is False, f'pb machine list: online={item and item.get("online")}'
+        return True
+
+    def cli_status(self):
+        state = machine_status(self.t, self.observer, self.name).get('runtime_state')
+        assert state in ('offline', 'stopped', 'failed'), f'pb status: runtime_state {state!r}'
+        return True
+
+    def offline_after(self, stop, watcher, kind, what):
+        """stop(then=...) stops the machine; every surface is judged from the moment it returns."""
+        try:
+            stop(then=lambda stopped_at: lifecycle.clean_offline(
+                self.t, stopped_at, {'account': self.account_list, 'cli_list': self.cli_list,
+                                     'cli_status': self.cli_status, 'console': watcher.probe(stopped_at)},
+                kind=kind, what=what))
+        finally:
+            watcher.finish()  # its driver must be gone before the same browser session runs again
 
 
 class ConsoleWatch:
     """The browser driver holding the machine list open from before the stop; it reports when the row's status dot
     changed. Returns once the page is watching."""
 
-    def __init__(self, t, console, machine_id, name, version, shown):
+    def __init__(self, t, console, machine_id, name, version, shown, kind):
         self.result, self.error = None, None
-        ready = f'{console.out}/watching-{t.tag}'
+        ready = f'{console.out}/watching-{t.tag}-{kind}'  # one per watch: an earlier file would answer too soon
         args = {'id': machine_id, 'name': name, 'version': version, 'os': shown, 'online': True, 'watch_offline': True,
                 'ready_file': ready, 'watch_ms': (lifecycle.OFFLINE_BOUND + 60) * 1000}
 
@@ -119,6 +156,10 @@ class ConsoleWatch:
         if code:
             raise V.SetupError('could not read the browser runner\'s clock')
         self.skew = int(out.strip()) / 1000 - (before + time.time()) / 2
+
+    def finish(self):
+        """Wait for the watching driver to end: it does when the row changes, or at its own time limit."""
+        self.thread.join(lifecycle.OFFLINE_BOUND + 200)
 
     def probe(self, stopped_at):
         stopped_wall = time.time() - (time.monotonic() - stopped_at)

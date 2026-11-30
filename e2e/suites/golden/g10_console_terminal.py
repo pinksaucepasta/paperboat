@@ -20,7 +20,7 @@ def run(t):
     account = t.account()
     machine = t.machine(account, 'host')
     session = t.browser(account, name='terminal')
-    # `pb service stop` is not enough to break this: by design it leaves the host services, so terminals, running
+    # the sabotage switches the whole machine off: it must not depend on what `pb service stop` leaves running
     broken = t.broken('machine-offline')
     for engine in ENGINES:
         args = {'machineId': machine.machine_id, 'windows': machine.is_windows, 'tag': f'{t.tag}{engine[0]}'}

@@ -119,12 +119,14 @@ PowerShell on windows); `pb(*args, timeout=60, input=None, env=None) -> Result`;
 `pb exec` (sh -c on POSIX, the PowerShell equivalent is written by the test as `powershell(...)` when the
 syntax differs: use `device.is_windows`); `echo(text)`, `exit_with(code)`; `workdir`, `path(*parts)`,
 `write(path, bytes)`, `read(path)`, `exists(path)`, `sha256(path)`; `serve_http(body) -> port` and
-`stop_http(port)`; `daemon_stop()`, `daemon_start()`, `daemon_restart()`; `install_build(manifest)`,
+`stop_http(port)`; `daemon_stop()`, `daemon_start()`, `daemon_restart()`; `clean_stop(then=None)`, the user's
+`pb service stop` with `then(stopped_at)` run the moment it returns; `install_build(manifest)`,
 `pair(name, token) -> Result`; `collect(directory, since)`; `cleanup()`.
 `go_offline(timeout=45, then=None)` switches every Paperboat service of the machine off, `come_online()` brings them
 back. `then(stopped_at)` runs the moment the stop command returns. After a clean stop a row asserts Offline with
 `lifecycle.clean_offline(t, stopped_at, {surface: probe})`: every surface within `lifecycle.CLEAN_OFFLINE_BOUND`
-(10 s), each measured time recorded as the note `offline_seconds_<surface>`. `lifecycle.wait_offline` (120 s) is only
+(10 s), each measured time recorded as the note `offline_seconds_<surface>` (`offline_seconds_<kind>_<surface>`
+with `kind=`, for a row that measures two stops; `what=` names the stop in the failure). `lifecycle.wait_offline` (120 s) is only
 for an unplanned loss, or to set up a sabotage.
 
 `t.account(role='owner') -> Account`: a fresh, verified throwaway account (never `test-NNNN-*`, `fwd-*` or

@@ -11,8 +11,8 @@ HEALTHY_TIMEOUT = 90
 # The server marks a machine Offline 90 s after its last heartbeat (server config OfflineAfter); 30 s covers the
 # heartbeat in flight and the reader's own refresh.
 OFFLINE_BOUND = 120  # unplanned loss only (host killed, network cut), and waits that merely set up a sabotage
-# After a CLEAN stop (pb service stop, go_offline stopping the units, pb uninstall) every surface that shows presence
-# says Offline within this, measured from the return of the stop command. A miss is the product's FAIL.
+# After a CLEAN stop (pb service stop, pb uninstall; on Windows also an OS stop of the services) every surface that
+# shows presence says Offline within this, measured from the return of the stop command. A miss is the product's FAIL.
 CLEAN_OFFLINE_BOUND = 10
 
 
@@ -96,12 +96,14 @@ def wait_offline(t, account, name, timeout=OFFLINE_BOUND, gone_ok=False):
     return item
 
 
-def clean_offline(t, stopped_at, surfaces, bound=None, give_up=OFFLINE_BOUND):
+def clean_offline(t, stopped_at, surfaces, bound=None, give_up=OFFLINE_BOUND, kind='', what='a clean stop'):
     """Every surface says Offline within CLEAN_OFFLINE_BOUND of `stopped_at` (time.monotonic()). surfaces: {label:
     probe}, polled together about once a second. A probe returns True (it says Offline now: counted from when that probe
     was started), a number (the seconds after the stop at which the surface changed, measured by the probe), or raises
     AssertionError / returns False while it does not. A late surface is still watched up to `give_up` s so the failure
-    says how late it was; every surface is reported, not only the first that missed."""
+    says how late it was; every surface is reported, not only the first that missed. The measured seconds are notes
+    `offline_seconds_<label>`; a row that measures more than one stop names each with `kind`
+    (`offline_seconds_<kind>_<label>`) and says which stop it was in `what`."""
     bound = CLEAN_OFFLINE_BOUND if bound is None else bound
     seen, errors = {}, {}
 
@@ -136,7 +138,7 @@ def clean_offline(t, stopped_at, surfaces, bound=None, give_up=OFFLINE_BOUND):
     for label in surfaces:
         if label in seen:
             took = seen[label][0]
-            t.note(f'offline_seconds_{label}', f'not within {give_up}s' if took is None else round(took, 1))
+            t.note(f'offline_seconds_{kind + "_" if kind else ""}{label}', f'not within {give_up}s' if took is None else round(took, 1))
     for problem in errors.values():
         raise problem
     late = []
@@ -146,7 +148,7 @@ def clean_offline(t, stopped_at, surfaces, bound=None, give_up=OFFLINE_BOUND):
             late.append(f'{label}: still not Offline after {give_up}s ({last})')
         elif took > bound:
             late.append(f'{label}: Offline only after {took:.1f}s')
-    t.check(not late, f'after a clean stop, Offline must show within {bound}s: ' + '; '.join(late))
+    t.check(not late, f'after {what}, Offline must show within {bound}s: ' + '; '.join(late))
 
 
 def cli_machine(t, observer, name):
