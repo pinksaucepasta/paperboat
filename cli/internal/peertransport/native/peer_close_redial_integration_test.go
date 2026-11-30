@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
@@ -130,14 +131,22 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession bool) {
 	// wait is for the connection itself, not a sleep a loaded runner can outlast.
 	waitDERPConnected(t, derp, machine.WireGuardPublicKey, true)
 
+	// Each dial step is recorded, so a slow redial shows which attempt and step took the time.
+	recorder := diagnostics.NewMemoryRecorder()
+	traced := diagnostics.WithReconnect(diagnostics.WithRecorder(ctx, recorder), "attempt-redial", "supervise", "held")
 	started := time.Now()
-	session, err := clientOwner.Dial(ctx, descriptor, "machine_test", peerquic.ClassInteractive)
+	session, err := clientOwner.Dial(traced, descriptor, "machine_test", peerquic.ClassInteractive)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer session.Close()
 	elapsed := time.Since(started)
 	t.Logf("redial after peer close took %v", elapsed)
+	for _, event := range recorder.Recent() {
+		if event.Fields["state"] != "started" {
+			t.Logf("  +%dms %s %s %sms", event.At.Sub(started).Milliseconds(), event.Fields["step"], event.Fields["state"], event.Fields["duration_ms"])
+		}
+	}
 	if elapsed > 500*time.Millisecond {
 		t.Fatalf("redial took %v: the first handshake flight went out on the restarted peer's dead WireGuard keys", elapsed)
 	}
