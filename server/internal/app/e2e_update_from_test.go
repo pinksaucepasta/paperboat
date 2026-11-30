@@ -11,15 +11,16 @@ import (
 	"time"
 )
 
-// updateFromRollback drives the real `pb update --from` on an enrolled systemd machine with three candidate builds:
-// one whose hostd exits at once, one whose hostd keeps running but never serves (both made only with the test-only
+// updateFromRollback drives the real `pb update --from` on an enrolled systemd machine with four candidate builds:
+// one whose hostd exits at once, one whose hostd keeps running but never serves, one that serves and dies 6 s
+// later (all three made only with the test-only
 // pbe2efault tag), and a healthy one. The broken ones must fail with ok:false, leave the version and the serving
 // hostd generation as they were, and keep the machine reachable; the healthy one must commit. Regression: a
 // candidate whose hostd died was committed ok:true because the old hostd answered /healthz during the handover.
 func (e *e2eCore) updateFromRollback() {
 	machine, peer := e.machines[0], e.machines[1]
 	e.step("update --from: build candidates", e.buildUpdateCandidates)
-	for _, fault := range []string{"exit", "degraded"} {
+	for _, fault := range []string{"exit", "degraded", "late"} {
 		e.step("update --from: "+fault+" candidate rolls back", func() error { return e.updateFromBroken(machine, peer, fault) })
 	}
 	e.step("update --from: healthy candidate commits", func() error { return e.updateFromHealthy(machine, peer) })
@@ -31,7 +32,7 @@ func (e *e2eCore) buildUpdateCandidates() error {
 	p := "github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	hook := "github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd.e2eHostdFaultMode"
 	url := e.serverURL()
-	for _, fault := range []string{"exit", "degraded", "ok"} {
+	for _, fault := range []string{"exit", "degraded", "late", "ok"} {
 		flags := fmt.Sprintf("-X %[1]s.Version=%[2]s -X %[1]s.Commit=e2e -X %[1]s.ProtocolVersion=1 -X %[1]s.DefaultServerURL=%[3]s -X %[1]s.DefaultReleaseURL=%[3]s", p, candidateVersion(fault), url)
 		args := []string{"build", "-trimpath"}
 		if fault != "ok" {
@@ -154,7 +155,8 @@ func (e *e2eCore) updateFromHealthy(machine, peer string) error {
 		return fmt.Errorf("healthy candidate refused: %v", result)
 	}
 	want := candidateVersion("ok")
-	if v, _ := result["version"].(string); v != want {
+	data, _ := result["data"].(map[string]any)
+	if v, _ := data["version"].(string); v != want {
 		return fmt.Errorf("healthy candidate result %v, want version %q", result, want)
 	}
 	return waitFor(30*time.Second, func() error {
