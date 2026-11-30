@@ -304,7 +304,7 @@ class ConsoleSkew(unittest.TestCase):
         self.assertEqual(sorted(d for d in seen if not covered(d)), [])
 
 
-class ConsoleSkew(unittest.TestCase):
+class ConsoleSkewRecorded(unittest.TestCase):
     def check(self, setting):
         from e2e.fixtures import browser
         t = mock.Mock(notes={})
