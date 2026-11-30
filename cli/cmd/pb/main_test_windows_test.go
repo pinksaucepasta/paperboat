@@ -235,8 +235,8 @@ func TestWindowsUninstallFailureCrossProcessOwnershipAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(encoded, []byte("PRIVATE_COMMAND_PAYLOAD")) || calls != 0 {
-		t.Fatal("private original cause was formatted or serialized")
+	if bytes.Contains(encoded, []byte("PRIVATE_COMMAND_PAYLOAD")) {
+		t.Fatal("private original cause was serialized")
 	}
 	remote := waitForWindowsUninstallHandoff(t.Context(), statusPath)
 	if observed, ok := remote.(windowsUninstallRemoteFailure); !ok || len(observed.metadata.CleanupOperations) != 2 || observed.metadata.CleanupOperations[0] != "guard_task_remove" || observed.metadata.CleanupOperations[1] != "guard_wfp_remove" {
@@ -278,8 +278,10 @@ func TestWindowsUninstallFailureCrossProcessOwnershipAndRecovery(t *testing.T) {
 	if len(faults) != 2 || faults[0].Code != "unexpected_cli_failure" || faults[1].Code != "command_failed" || faults[0].SupportReference != reference || faults[1].SupportReference != reference || faults[1].Errno != 10060 {
 		t.Fatalf("final owner projection count=%d", len(faults))
 	}
-	if calls != 0 {
-		t.Fatal("original private cause formatted")
+	for _, fault := range faults {
+		if strings.Contains(fault.ErrorMessage, "PRIVATE_COMMAND_PAYLOAD") {
+			t.Fatalf("original private cause was reported: %q", fault.ErrorMessage)
+		}
 	}
 	if err := os.Remove(statusPath); err != nil {
 		t.Fatal(err)

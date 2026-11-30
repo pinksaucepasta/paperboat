@@ -15,11 +15,9 @@ import (
 
 type privateDiagnosticError struct {
 	cause error
-	calls int
 }
 
 func (e *privateDiagnosticError) Error() string {
-	e.calls++
 	return "SECRET diagnostic text"
 }
 func (e *privateDiagnosticError) Unwrap() error { return e.cause }
@@ -48,13 +46,13 @@ type joinedDiagnosticError struct{ children []error }
 func (e joinedDiagnosticError) Error() string   { return "SECRET joined text" }
 func (e joinedDiagnosticError) Unwrap() []error { return e.children }
 
-func TestProjectFaultPreservesBoundedCauseWithoutFormattingErrors(t *testing.T) {
+func TestProjectFaultPreservesBoundedCauseWithoutPrivateText(t *testing.T) {
 	wrapped := &privateDiagnosticError{cause: syscall.ETIMEDOUT}
 	ctx := serverdiagnostics.WithCorrelationID(context.Background(), "request_123")
 	ctx = WithFailureIdentity(ctx, "user_a", "request_123", NewReference())
 	fault := ProjectFault(ctx, "paperboat-server", "http_billing", "http_handler", "billing_unavailable", WithDiagnosticStatus(503, wrapped))
-	if wrapped.calls != 0 {
-		t.Fatalf("projector formatted a private error %d times", wrapped.calls)
+	if fault.ErrorMessage != "HTTP response failed: <redacted> diagnostic text: connection timed out" {
+		t.Fatalf("projector did not name the cause without its values: %q", fault.ErrorMessage)
 	}
 	if fault.Cause != "network_timeout" || fault.ErrorType != "Errno" || fault.Errno != int(syscall.ETIMEDOUT) {
 		t.Fatalf("underlying cause was not preserved: %+v", fault)

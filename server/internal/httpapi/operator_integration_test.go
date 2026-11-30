@@ -96,8 +96,13 @@ func TestOperatorAuthenticationDatabaseOutageReachesFinalHTTPReporter(t *testing
 			if status, ok := event["http_status"].(float64); !ok || status != http.StatusServiceUnavailable {
 				t.Fatalf("fault event status = %#v, want 503", event["http_status"])
 			}
-			if event["error_type"] == "" || strings.Contains(logs.String(), sessionCanary) || strings.Contains(logs.String(), "database is closed") {
-				t.Fatalf("fault event lost its cause or exposed private text: %s", logs.String())
+			// The fault event names the driver's cause; the public response, checked above, does not.
+			message, _ := event["error_message"].(string)
+			if event["error_type"] == "" || !strings.Contains(message, "database is closed") {
+				t.Fatalf("fault event lost its cause: %s", logs.String())
+			}
+			if strings.Contains(logs.String(), sessionCanary) || strings.Contains(logs.String(), "PRIVATE_CSRF_CANARY") {
+				t.Fatalf("fault event exposed private text: %s", logs.String())
 			}
 		})
 	}
