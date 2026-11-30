@@ -212,6 +212,20 @@ class KeepTest(unittest.TestCase):
         self.assertEqual(self.env.cancelled(), [])
         self.assertEqual(len(self.env.started()), 1)
 
+    def test_many_silent_runners_at_once_change_nothing(self):
+        self.env.github({'own': [{'id': 7 + n, 'jobs': [job('linuxpool', n, age=30)]} for n in (1, 2, 3)]})
+        self.env.once(self, 5)
+        self.assertEqual((self.env.cancelled(), self.env.started()), ([], []))
+        self.assertIn('3 runners are silent and only 0 answer', self.env.keep_log.read_text())
+
+    def test_a_run_shared_with_an_unmanaged_slot_stays_says_why_and_is_made_up_elsewhere(self):
+        self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 5, 'queued', age=200),
+                                                    job('linuxpool', 17, 'queued', age=200)]}]})
+        self.env.once(self, 1, POOL_KEEP_SLOTS='17 18')
+        self.assertEqual(self.env.cancelled(), [])
+        self.assertEqual(self.env.started(), [('own', 18)])
+        self.assertRegex(self.env.keep_log.read_text(), r'run=7 stays \(slot 17 queued .*its slots 5 are')
+
     def test_a_long_queued_request_moves_to_a_range_with_room(self):
         self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, 'queued', age=25)]}]})
         self.env.once(self, 1)

@@ -10,6 +10,7 @@
 #
 # A holder is an unexpired runner board lock (`runner board`), or a claim a worktree made with start or adopt. Claims
 # naming the shared checkout are not holders: `runner take` writes them and `runner free` leaves them behind.
+# When 3 or more managed runners are silent and they outnumber the answering ones, a round changes nothing.
 #
 # Other settings (seconds): POOL_KEEP_ABANDON (3600), the age at which a queued request is replaced even with no better
 # range; POOL_KEEP_INTERVAL (120) between rounds, POOL_KEEP_GRACE (180) a silent runner may stay
@@ -201,6 +202,20 @@ pool_keep_tick() {
     done
   done < <(pool_ranges)
 
+  # Many silent runners at once, outnumbering the ones that answer, is the jump host or tunnel side failing, not the
+  # runners: cancelling would end healthy ones, and new ones would go silent the same way.
+  local silent=0 answering=0
+  for n in "${!kind[@]}"; do
+    case ${kind[$n]} in dead | lost) silent=$((silent + 1)) ;; esac
+    ! grep -qx "$n" <<<"$ups" || answering=$((answering + 1))
+  done
+  if [ "$silent" -ge 3 ] && [ "$silent" -gt "$answering" ]; then
+    exec 9>&-
+    pool_keep_say mass "$silent runners are silent and only $answering answer: check the jump host and tunnels; nothing cancelled or started"
+    return 0
+  fi
+  KEEP_SAID[mass]=''
+
   # A request that has waited too long is replaced only when another range has room and nothing queued (in the same queue
   # a new one would just go to the back), or once it is so old (POOL_KEEP_ABANDON) that GitHub will hardly start it.
   local other movable
@@ -216,18 +231,21 @@ pool_keep_tick() {
   # Cancel only a run whose every unfinished job is dead (or movable, when a runner is missing): a run can hold several
   # slots, and GitHub cannot cancel one of them.
   local -A done_run=() kept=()
-  local slots all jrun left
+  local slots blockers jrun left
   for n in "${!runof[@]}"; do
     run=${runof[$n]}
     [ -z "${done_run[$run]:-}" ] || continue
     [ "${kind[$n]}" = dead ] || { [ "${kind[$n]}" = stuck ] && [ $((target - fresh - coming)) -gt 0 ]; } || continue
-    done_run[$run]=1 slots='' all=1
+    done_run[$run]=1 slots='' blockers=''
     for job in "${KEEP_JOBS[@]}"; do
       IFS='|' read -r other _ _ _ jrun _ <<<"$job"
       [ "$jrun" = "$run" ] || continue
-      case ${kind[$other]:-} in dead | stuck) slots+="$other " ;; *) all='' ;; esac
+      case ${kind[$other]:-} in dead | stuck) slots+="$other " ;; *) blockers+="$other " ;; esac
     done
-    [ -n "$all" ] || continue # it stays; what is missing is started on other slots
+    if [ -n "$blockers" ]; then # it stays; what is missing is started on other slots
+      pool_keep_say "run-$run" "run=$run stays (slot $n ${why[$n]}): GitHub cannot cancel one slot of a run, and its slots ${blockers% } are in use, still waiting or not managed here"
+      continue
+    fi
     if pool_keep_gh "${keyof[$n]}" run cancel "$run" >/dev/null 2>&1; then
       pool_keep_log "cancel run=$run slots=${slots% } (${why[$n]}, no holder)"
       for other in $slots; do
