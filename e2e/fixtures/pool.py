@@ -9,6 +9,9 @@ STATIC_HOSTS, `name ssh-alias linux|macos|windows` (spaces or tabs, # comments).
 and `runner board` lists; a linux one serves what linuxpool serves, and so on. They are tried before pool runners and
 have no lease end. A machine the runner tool does not list cannot be locked, so it is never used. Without the file
 nothing changes.
+
+Only pool runners and az-* machines are ever claimed (platforms/guard.py): any other entry in the list, or an az-
+entry that leads to a lane host, is refused by name and never locked.
 """
 import os
 from pathlib import Path
@@ -21,6 +24,8 @@ import time
 from typing import NamedTuple
 
 from e2e.core import platforms as P, verdict as V
+from e2e.platforms import guard
+from e2e.platforms.ssh import SshHost
 
 TOOL = Path(os.environ.get('E2E_RUNNER_TOOL') or Path.home() / 'bin' / 'runner')
 LOCKS = Path(os.environ.get('E2E_RUNNER_LOCKS') or Path.home() / 'paperboat-private' / 'locks-1122')
@@ -83,6 +88,28 @@ def ssh_alias(name):
     """The ssh alias of a claimed machine: a pool runner's is its name."""
     host = static_hosts().get(name)
     return host.alias if host else name
+
+
+def golden_host(name):
+    """The SshHost of a claimed machine, only for a golden one."""
+    alias = ssh_alias(name)
+    guard.require_golden(name, alias)
+    return SshHost(alias, claimed_as=name)
+
+
+def offered(names, rejected, log=lambda text: None):
+    """The golden ones of `names`; each other is refused once, into `rejected` and the log."""
+    golden = []
+    for name in names:
+        if name in rejected:
+            continue
+        try:
+            guard.require_golden(name, ssh_alias(name))
+            golden.append(name)
+        except V.SetupError as problem:
+            rejected[name] = f'{name}: {problem}'[:600]
+            log(f'not usable: {rejected[name]}')
+    return golden
 
 
 def lease_left(name, now=None):
@@ -196,7 +223,9 @@ class Claim:
 
 
 def try_claim(name, purpose, log=lambda text: None):
-    """The Claim, or None when another lane got there first (or the machine went down)."""
+    """The Claim, or None when another lane got there first (or the machine went down). A machine that is not golden
+    is never locked (SetupError)."""
+    guard.require_golden(name, ssh_alias(name))
     done = run_tool('take', name, str(HOLD_MINUTES), purpose)
     if done.returncode == 0 and done.stdout.split() and done.stdout.split()[0] == name:
         return Claim(name, purpose, log)
@@ -217,10 +246,11 @@ def free_machines(pool, text=None):
 UNLISTED = 'the runner tool does not list this static host, so it cannot be locked'
 
 
-def static_candidates(pool, text):
-    """(free, unlisted): the static hosts serving `pool` that the board shows up and FREE, and those it does not list
-    at all (the runner tool cannot lock them)."""
-    names = [host.name for host in static_hosts().values() if host.platform == STATIC_PLATFORMS.get(pool)]
+def static_candidates(pool, text, rejected, log=lambda text: None):
+    """(free, unlisted): the golden static hosts serving `pool` that the board shows up and FREE, and those it does
+    not list at all (the runner tool cannot lock them)."""
+    names = offered([host.name for host in static_hosts().values() if host.platform == STATIC_PLATFORMS.get(pool)],
+                    rejected, log)
     lines = {parts[0]: parts[1:3] for parts in (line.split() for line in text.splitlines()) if len(parts) >= 3}
     return ([name for name in names if lines.get(name) == ['up', 'FREE']],
             [name for name in names if name not in lines])
@@ -228,18 +258,17 @@ def static_candidates(pool, text):
 
 def candidates(pool, need, rejected, log=lambda text: None):
     """Machines to try now, in order: free static hosts first (they leave the pool runners to others and never end),
-    then free pool runners."""
+    then free pool runners. Only golden ones."""
     if not static_hosts():
-        return order([name for name in free_machines(pool) if name not in rejected], need)
+        return order(offered(free_machines(pool), rejected, log), need)
     text = board()
-    own, unlisted = static_candidates(pool, text)
+    own, unlisted = static_candidates(pool, text, rejected, log)
     for name in unlisted:
-        if name not in rejected:
-            rejected[name] = f'{name}: {UNLISTED}'
-            log(f'not usable: {rejected[name]}')
+        rejected[name] = f'{name}: {UNLISTED}'
+        log(f'not usable: {rejected[name]}')
     random.shuffle(own)
     return ([name for name in own if name not in rejected]
-            + order([name for name in free_machines(pool, text) if name not in rejected], need))
+            + order(offered(free_machines(pool, text), rejected, log), need))
 
 
 def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None):
@@ -265,7 +294,7 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
             return claim, value
         if patience.left <= 0 if patience else time.monotonic() >= deadline:
             spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
-            unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED))
+            unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED) or 'refusing ' in why)
             raise V.SetupError(f'no usable {pool} runner: {spent} (need {need}s of lease); last: {last}; '
                                f'rejected {len(rejected)}{unlisted}')
         if patience:

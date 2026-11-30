@@ -1,0 +1,97 @@
+"""Which machines the harness may claim and wipe. Fails closed: anything not proven golden is refused.
+
+pbvm*, hermes, apple, oracle and anvit run live installations: cleaning, uninstalling or purging one destroys real
+state. Golden devices are only
+  * pool runners, claimed and reached under exactly `linuxpool-N`, `macpool-N` or `winpool-N`, and
+  * our dedicated test machines, whose board name starts `az-` and which call themselves `az-...`.
+A refusal is a SetupError naming the machine, and nothing is executed on it. Three layers, none of which a caller can
+leave out:
+  1. no claim, and no SshHost at all for a lane host's alias (the one transport every device command goes through);
+  2. every Device subclass's uninstall, purge and cleanup, and ensure_clean, first demand a host claimed as golden;
+  3. an `az-` entry cannot disguise a lane host: not by its ssh alias, not by the HostName ssh would connect to
+     (`ssh -G`, which runs nothing remote), and not by an address: before anything else the machine must itself
+     answer `hostname` with an az- name.
+"""
+import functools
+import re
+import subprocess
+
+from e2e.core import verdict as V
+
+POOL_RUNNER = re.compile(r'(?:linux|mac|win)pool-[0-9]+')
+OWN_PREFIX = 'az-'
+LANE_HOST = re.compile(r'(?:pbvm|hermes|apple|oracle|anvit)', re.IGNORECASE)  # matched at the start of a host name
+DESTRUCTIVE = ('uninstall', 'purge', 'cleanup')
+RULE = 'only pool runners and az-* test machines may be golden devices'
+
+
+def refuse(machine, why):
+    raise V.SetupError(f'refusing {machine}: {why} ({RULE})')
+
+
+def _short(host):
+    """The first label of `user@host.domain`'s host part."""
+    return host.rsplit('@', 1)[-1].strip().rstrip('.').split('.')[0]
+
+
+def refuse_lane_alias(alias):
+    if not isinstance(alias, str) or not alias or alias.startswith('-'):
+        refuse(repr(alias)[:80], 'that is not an ssh alias')
+    if LANE_HOST.match(_short(alias)):
+        refuse(alias, 'it is a lane host with a live installation')
+
+
+def configured_hostname(alias):
+    """The HostName ssh would connect to for `alias`, from the local ssh configuration. Connects nowhere."""
+    try:
+        done = subprocess.run(['ssh', '-G', alias], capture_output=True, text=True, timeout=30, check=False,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as problem:
+        refuse(alias, f'its ssh configuration cannot be read: {type(problem).__name__}')
+    for line in done.stdout.splitlines():
+        key, _, value = line.partition(' ')
+        if key == 'hostname' and value and not done.returncode:
+            return value
+    refuse(alias, 'its ssh configuration cannot be read')
+
+
+def require_golden(name, alias):
+    """Local checks only (nothing runs on the machine): `name` as claimed, reached as `alias`."""
+    if not isinstance(name, str) or not name:
+        refuse(repr(alias)[:80], 'it was not claimed as a golden device')
+    if POOL_RUNNER.fullmatch(name):
+        if alias != name:
+            refuse(name, 'a pool runner is reached only under its own name')
+        return
+    if not name.startswith(OWN_PREFIX):
+        refuse(name, 'it is neither a pool runner nor an az-* machine')
+    refuse_lane_alias(alias)
+    hostname = configured_hostname(alias)
+    if LANE_HOST.match(_short(hostname)):
+        refuse(name, 'its ssh alias leads to a lane host with a live installation')
+
+
+def require_wipeable(host):
+    """Before anything that changes or destroys state: `host` (an SshHost) was claimed as a golden device, and one of
+    our own machines has said that it is one."""
+    name = getattr(host, 'claimed_as', None)
+    require_golden(name, getattr(host, 'alias', None))
+    if POOL_RUNNER.fullmatch(name) or getattr(host, 'identity_confirmed', False) is True:
+        return
+    answer = host.run('hostname', timeout=40)
+    lines = answer.stdout.strip().splitlines()
+    reported = lines[-1].strip() if lines else ''
+    if answer.code or not reported.lower().startswith(OWN_PREFIX) or LANE_HOST.match(_short(reported)):
+        refuse(name, f'the machine behind {host.alias} did not answer `hostname` with an az- name '
+                     f'(exit {answer.code}, {reported[:60]!r})')
+    host.identity_confirmed = True
+
+
+def wipes(method):
+    """A Device method that destroys state: refused unless the device's host is a golden one."""
+    @functools.wraps(method)
+    def guarded(device, *args, **kwargs):
+        require_wipeable(getattr(device, 'host', None))
+        return method(device, *args, **kwargs)
+    guarded.wipe_guarded = True
+    return guarded

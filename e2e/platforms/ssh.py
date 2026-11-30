@@ -6,6 +6,7 @@ import threading
 import time
 
 from e2e.core import verdict as V
+from e2e.platforms import guard
 from e2e.platforms.base import Proc, Result
 
 # What sshd's pam_nologin answers a login with while the machine is shutting down. Only this exact refusal, with ssh's
@@ -17,7 +18,11 @@ OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveI
 
 
 class SshHost:
-    def __init__(self, alias, options=()):
+    def __init__(self, alias, options=(), claimed_as=None):
+        """claimed_as: the golden machine this host was claimed as (fixtures/pool.golden_host). Without it nothing
+        destructive runs here; and a lane host cannot be addressed at all."""
+        guard.refuse_lane_alias(alias)
+        self.claimed_as, self.identity_confirmed = claimed_as, False
         self.alias = alias
         self.options = [*OPTIONS, *options]
 

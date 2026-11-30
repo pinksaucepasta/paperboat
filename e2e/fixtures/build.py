@@ -13,7 +13,7 @@ import time
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import pool
-from e2e.platforms.ssh import SshHost
+from e2e.platforms import guard
 
 CACHE = Path(os.environ.get('E2E_BUILD_CACHE') or Path.home() / 'e2e-builds')
 DSN_FILE = Path(os.environ.get('PB_DEV_SENTRY_DSN_FILE') or '~/.config/paperboat-dev/glitchtip-dsn-go').expanduser()
@@ -109,7 +109,8 @@ def build(commit):
         raise V.SetupError(f'test builds must report to the error tracker: {DSN_FILE} is missing')
 
     def prepare(name):
-        host = SshHost(pool.ssh_alias(name))
+        host = pool.golden_host(name)
+        guard.require_wipeable(host)
         pool.require_lease(host, name, BUILD_SECONDS + 600, say)
         check = host.run('ls -d "$HOME"/hostedtoolcache/go/1.27.*/*/bin /opt/hostedtoolcache/go/1.27.*/*/bin '
                          '"$HOME"/.local/go1.27*/bin 2>/dev/null; command -v go && go version', timeout=90)

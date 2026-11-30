@@ -11,7 +11,7 @@ from unittest import mock
 
 from e2e.core import verdict as V
 from e2e.fixtures import build, devices, pool
-from e2e.platforms import base
+from e2e.platforms import base, guard
 
 BOARD = '''linuxpool-1 up held 59m another lane
 linuxpool-2 down FREE
@@ -22,8 +22,14 @@ pbvm2 up held 10m other
 '''
 
 
+REAL_CONFIGURED_HOSTNAME = guard.configured_hostname
+
+
 def setUpModule():
-    """No selftest reads this machine's real static host list."""
+    """No selftest reads this machine's real static host list or ssh configuration."""
+    resolved = mock.patch.object(guard, 'configured_hostname', lambda alias: alias.rsplit('@', 1)[-1])
+    resolved.start()
+    unittest.addModuleCleanup(resolved.stop)
     directory = tempfile.TemporaryDirectory()
     unittest.addModuleCleanup(directory.cleanup)
     patcher = mock.patch.object(pool, 'STATIC_HOSTS', Path(directory.name) / 'static-hosts.tsv')
@@ -114,8 +120,8 @@ class Board(unittest.TestCase):
 
 
 class StaticPool(unittest.TestCase):
-    OWN = '# our machines\n\npbvm1\tubuntu@pbvm1\tlinux\nhermes hermes-alias linux\napple apple macos\npbvm9 pbvm9 linux\n'
-    BOARD = BOARD + 'hermes up FREE\napple up FREE\npbvm1 up held 3m other\n'
+    OWN = '# our machines\n\naz-1\trunner@az-1\tlinux\naz-2 az-2-alias linux\naz-mac az-mac macos\naz-9 az-9 linux\n'
+    BOARD = BOARD + 'az-2 up FREE\naz-mac up FREE\naz-1 up held 3m other\n'
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -129,18 +135,20 @@ class StaticPool(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def test_the_list_gives_each_machine_its_alias_and_platform(self):
-        self.assertEqual(pool.static_hosts()['pbvm1'], ('pbvm1', 'ubuntu@pbvm1', 'linux'))
-        self.assertEqual((pool.ssh_alias('hermes'), pool.ssh_alias('linuxpool-3')), ('hermes-alias', 'linuxpool-3'))
+        self.assertEqual(pool.static_hosts()['az-1'], ('az-1', 'runner@az-1', 'linux'))
+        self.assertEqual((pool.ssh_alias('az-2'), pool.ssh_alias('linuxpool-3')), ('az-2-alias', 'linuxpool-3'))
+        host = pool.golden_host('az-2')
+        self.assertEqual((host.alias, host.claimed_as), ('az-2-alias', 'az-2'))
 
     def test_free_static_hosts_of_the_platform_come_first_and_unknown_ones_are_named_once(self):
         rejected, logged = {}, []
         names = pool.candidates('linuxpool', 60, rejected, logged.append)
-        self.assertEqual(names[0], 'hermes')  # pbvm1 is held, pbvm9 unknown to the tool, apple is a mac
+        self.assertEqual(names[0], 'az-2')  # az-1 is held, az-9 unknown to the tool, az-mac is a mac
         self.assertEqual(sorted(names[1:]), ['linuxpool-3', 'linuxpool-41'])
         pool.candidates('linuxpool', 60, rejected, logged.append)
-        self.assertEqual([line for line in logged if 'pbvm9' in line], logged)
+        self.assertEqual([line for line in logged if 'az-9' in line], logged)
         self.assertEqual(len(logged), 1)
-        self.assertEqual(pool.candidates('macpool', 60, {}), ['apple', 'macpool-5'])
+        self.assertEqual(pool.candidates('macpool', 60, {}), ['az-mac', 'macpool-5'])
         self.assertEqual(pool.candidates('winpool', 60, {}), [])
 
     def test_a_static_host_is_claimed_through_the_same_lock_and_has_no_lease_end(self):
@@ -152,13 +160,13 @@ class StaticPool(unittest.TestCase):
         with mock.patch.object(pool, 'run_tool', side_effect=tool):
             claim, value = pool.claim_prepared('linuxpool', 60, 'golden mine', lambda name: pool.ssh_alias(name), wait=0)
         claim._stop.set()
-        self.assertEqual((claim.name, value), ('hermes', 'hermes-alias'))
-        self.assertIn(('take', 'hermes', str(pool.HOLD_MINUTES), 'golden mine'), took)
-        self.assertIsNone(pool.require_lease(mock.Mock(run=mock.Mock(side_effect=AssertionError)), 'hermes', 10 ** 9))
+        self.assertEqual((claim.name, value), ('az-2', 'az-2-alias'))
+        self.assertIn(('take', 'az-2', str(pool.HOLD_MINUTES), 'golden mine'), took)
+        self.assertIsNone(pool.require_lease(mock.Mock(run=mock.Mock(side_effect=AssertionError)), 'az-2', 10 ** 9))
 
     def test_only_unlockable_machines_is_setup_error_naming_them(self):
-        self.path.write_text('pbvm9 pbvm9 windows\n')
-        with mock.patch.object(pool.time, 'sleep'), self.assertRaisesRegex(V.SetupError, 'pbvm9: .*cannot be locked'):
+        self.path.write_text('az-9 az-9 windows\n')
+        with mock.patch.object(pool.time, 'sleep'), self.assertRaisesRegex(V.SetupError, 'az-9: .*cannot be locked'):
             pool.claim_prepared('winpool', 60, 'p', lambda name: name, wait=0)
 
     def test_without_a_list_or_with_an_empty_one_only_pool_runners_are_offered(self):
@@ -167,10 +175,10 @@ class StaticPool(unittest.TestCase):
             if text is not None:
                 self.path.write_text(text)
             self.assertEqual(sorted(pool.candidates('linuxpool', 60, {})), ['linuxpool-3', 'linuxpool-41'])
-            self.assertEqual(pool.ssh_alias('hermes'), 'hermes')
-            with self.assertRaises(V.SetupError):  # hermes is no static host now: its lease must be established
+            self.assertEqual(pool.ssh_alias('az-2'), 'az-2')
+            with self.assertRaises(V.SetupError):  # az-2 is no static host now: its lease must be established
                 with mock.patch.object(pool, 'lease_left', lambda name, now=None: None):
-                    pool.require_lease(mock.Mock(**{'run.return_value.stdout': ''}), 'hermes', 60)
+                    pool.require_lease(mock.Mock(**{'run.return_value.stdout': ''}), 'az-2', 60)
 
     def test_a_line_that_cannot_be_read_is_setup_error_without_quoting_it(self):
         for line in ('pbvm1 pbvm1', 'pbvm1 pbvm1 debian', 'linuxpool-3 x linux', 'a -oProxyCommand=x linux',
@@ -180,6 +188,188 @@ class StaticPool(unittest.TestCase):
                 pool.static_hosts()
             self.assertRegex(str(caught.exception), 'line [12]:')
             self.assertNotIn('ProxyCommand', str(caught.exception))
+
+
+class Recorder:
+    """An SshHost stand-in that records every command; `hostname` is what the machine calls itself."""
+
+    def __init__(self, claimed_as, alias, hostname='az-1', code=0):
+        self.claimed_as, self.alias, self.hostname, self.code, self.commands = claimed_as, alias, hostname, code, []
+
+    def run(self, command, timeout=60, input=None):
+        self.commands.append(command)
+        return base.Result(self.code if command == 'hostname' else 0,
+                           self.hostname + '\r\n' if command == 'hostname' else '', '')
+
+    def argv(self, command, tty=False):
+        raise AssertionError('a process was started on a refused host')
+
+
+class DestructiveGuard(unittest.TestCase):
+    """pbvm*, hermes and apple carry live installations: nothing here may ever claim, address or wipe them."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.list = Path(directory.name) / 'hosts.tsv'
+        patcher = mock.patch.object(pool, 'STATIC_HOSTS', self.list)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def drivers(self):
+        from e2e.platforms import container, linux, macos, windows
+        return [(linux.LinuxDevice, 'linux'), (macos.MacDevice, 'macos'), (windows.WindowsDevice, 'windows'),
+                (container.ContainerDevice, 'debian')]
+
+    def test_pool_runners_and_az_machines_are_golden(self):
+        for name in ('linuxpool-1', 'linuxpool-60', 'macpool-5', 'winpool-12'):
+            guard.require_golden(name, name)
+            self.assertEqual(pool.golden_host(name).claimed_as, name)
+        for alias in ('az-1', 'runner@az-1', 'runner@az-1.eastus.cloudapp.azure.com', 'runner@20.1.2.3'):
+            guard.require_golden('az-1', alias)
+
+    def test_every_other_name_is_refused_and_named(self):
+        for name in ('pbvm1', 'pbvm2', 'pbvm3', 'pbvm4', 'hermes', 'apple', 'oracle', 'anvit', 'myhost', 'linuxpool',
+                     'linuxpool-', 'linuxpool-3x', 'linuxpool-3 ', 'xlinuxpool-3', 'AZ-1', 'az1', 'my-az-1'):
+            with self.assertRaisesRegex(V.SetupError, 'refusing ' + name.strip()):
+                guard.require_golden(name, name)
+        for name in ('', None, mock.Mock()):
+            with self.assertRaisesRegex(V.SetupError, 'not claimed'):
+                guard.require_golden(name, 'linuxpool-3')
+
+    def test_an_az_entry_cannot_disguise_a_lane_host_by_its_alias(self):
+        for alias in ('pbvm2', 'ubuntu@pbvm3', 'runner@pbvm4.tail0000.ts.net', 'PBVM2', 'pbvm2-azure', 'hermes',
+                      'runner@hermes', 'apple', 'ubuntu@anvit', 'oracle', '-oProxyCommand=x', ''):
+            with self.assertRaisesRegex(V.SetupError, 'refusing'):
+                guard.require_golden('az-1', alias)
+        with self.assertRaisesRegex(V.SetupError, 'refusing linuxpool-3: a pool runner is reached only'):
+            guard.require_golden('linuxpool-3', 'pbvm2')
+
+    def test_an_ssh_config_alias_that_leads_to_a_lane_host_is_refused(self):
+        with mock.patch.object(guard, 'configured_hostname', lambda alias: 'pbvm2.tail0000.ts.net'), \
+                self.assertRaisesRegex(V.SetupError, 'refusing az-1: its ssh alias leads to a lane host'):
+            guard.require_golden('az-1', 'az-1')
+
+    def test_ssh_dash_g_is_read_without_connecting_and_failing_to_read_it_refuses(self):
+        original = REAL_CONFIGURED_HOSTNAME
+        done = subprocess.CompletedProcess([], 0, 'user runner\nhostname 20.1.2.3\nport 22\n', '')
+        with mock.patch.object(guard.subprocess, 'run', return_value=done) as run:
+            self.assertEqual(original('az-1'), '20.1.2.3')
+            self.assertEqual(run.call_args.args[0], ['ssh', '-G', 'az-1'])
+        for broken in (subprocess.CompletedProcess([], 255, 'hostname x\n', ''),
+                       subprocess.CompletedProcess([], 0, 'user runner\n', '')):
+            with mock.patch.object(guard.subprocess, 'run', return_value=broken), \
+                    self.assertRaisesRegex(V.SetupError, 'refusing az-1'):
+                original('az-1')
+        with mock.patch.object(guard.subprocess, 'run', side_effect=OSError('no ssh')), \
+                self.assertRaises(V.SetupError):
+            original('az-1')
+
+    def test_no_lane_host_can_even_be_addressed(self):
+        from e2e.platforms.ssh import SshHost
+        for alias in ('pbvm2', 'ubuntu@pbvm3', 'pbvm4', 'hermes', 'apple'):
+            with self.assertRaisesRegex(V.SetupError, 'refusing'):
+                SshHost(alias)
+            with self.assertRaises(V.SetupError):
+                SshHost(alias, claimed_as='az-1')
+
+    def test_a_refused_list_entry_is_never_locked_prepared_or_contacted(self):
+        self.list.write_text('pbvm2 pbvm2 linux\npbvm3 ubuntu@pbvm3 linux\nhermes hermes linux\n'
+                             'apple apple macos\naz-7 ubuntu@pbvm4 linux\naz-8 hermes linux\n')
+        board = 'pbvm2 up FREE\npbvm3 up FREE\nhermes up FREE\napple up FREE\naz-7 up FREE\naz-8 up FREE\n'
+        calls, prepared = [], []
+
+        def tool(*arguments, **_):
+            calls.append(arguments)
+            return Done(stdout=board)
+        for pool_name, count in (('linuxpool', 5), ('macpool', 1)):
+            logged = []
+            with mock.patch.object(pool, 'run_tool', side_effect=tool), mock.patch.object(pool.time, 'sleep'), \
+                    mock.patch.object(subprocess, 'run', side_effect=AssertionError('a process ran')), \
+                    mock.patch.object(subprocess, 'Popen', side_effect=AssertionError('a process ran')):
+                with self.assertRaises(V.SetupError) as caught:
+                    pool.claim_prepared(pool_name, 60, 'p', prepared.append, wait=0, log=logged.append)
+            self.assertEqual(len(logged), count)
+            self.assertIn('refusing', str(caught.exception))
+        self.assertEqual((prepared, set(calls)), ([], {('board',)}))
+
+    def test_a_lock_is_never_taken_on_a_refused_name(self):
+        self.list.write_text('az-7 pbvm2 linux\n')
+        for name in ('pbvm2', 'hermes', 'apple', 'az-7'):
+            with mock.patch.object(pool, 'run_tool') as tool:
+                for attempt in (lambda: pool.try_claim(name, 'p'), lambda: pool.golden_host(name)):
+                    with self.assertRaisesRegex(V.SetupError, 'refusing ' + ('az-7|pbvm2' if name == 'az-7' else name)):
+                        attempt()
+                tool.assert_not_called()
+
+    def test_no_destructive_call_reaches_a_host_that_is_not_golden(self):
+        for claimed_as, alias in (('pbvm2', 'pbvm2'), ('hermes', 'hermes'), ('apple', 'apple'), (None, 'linuxpool-3'),
+                                  ('az-1', 'ubuntu@pbvm3'), ('linuxpool-3', 'pbvm4'), ('myhost', 'myhost')):
+            for driver, platform in self.drivers():
+                host = Recorder(claimed_as, alias)
+                device = driver('x', platform, host)
+                killed = []
+                device._procs = [mock.Mock(kill=lambda: killed.append(1))]
+                device._offline = ['system paperboat-hostd.service']
+                if hasattr(device, 'created'):
+                    device.created = True
+                for method in guard.DESTRUCTIVE:
+                    if hasattr(device, method):
+                        with self.assertRaisesRegex(V.SetupError, 'refusing', msg=(driver, method, claimed_as)):
+                            getattr(device, method)()
+                with self.assertRaisesRegex(V.SetupError, 'refusing'):
+                    devices.ensure_clean(mock.Mock(), device)
+                self.assertEqual((host.commands, killed), ([], []), (driver, claimed_as, alias))
+
+    def test_ensure_clean_does_not_even_look_at_a_refused_host(self):
+        device = mock.Mock(host=Recorder('pbvm2', 'pbvm2'))
+        with self.assertRaisesRegex(V.SetupError, 'refusing pbvm2'):
+            devices.ensure_clean(mock.Mock(), device)
+        self.assertEqual(device.method_calls, [])
+
+    def test_an_az_address_that_is_really_a_lane_host_only_ever_hears_hostname(self):
+        for hostname, code in (('pbvm2', 0), ('hermes', 0), ('Apple.local', 0), ('ubuntu', 0), ('', 0), ('az-1', 255),
+                               ('az-1.pbvm', 1)):
+            for driver, platform in self.drivers():
+                host = Recorder('az-1', 'runner@10.0.0.2', hostname, code)
+                device = driver('x', platform, host)
+                for method in guard.DESTRUCTIVE:
+                    if hasattr(device, method):
+                        with self.assertRaisesRegex(V.SetupError, 'refusing az-1'):
+                            getattr(device, method)()
+                self.assertEqual(set(host.commands), {'hostname'}, (driver, hostname))
+
+    def test_a_real_az_machine_is_asked_its_name_once_and_then_wiped(self):
+        host = Recorder('az-1', 'runner@10.0.0.2', 'az-1')
+        device = self.drivers()[0][0]('x', 'linux', host)
+        device.purge()
+        device.purge()
+        self.assertEqual(host.commands.count('hostname'), 1)
+        self.assertEqual(host.commands[0], 'hostname')
+        self.assertGreater(len(host.commands), 2)
+
+    def test_every_driver_and_any_new_one_has_every_destructive_method_guarded(self):
+        self.drivers()  # imports every platform
+
+        class Later(base.PosixDevice):
+            def uninstall(self):
+                raise AssertionError('ran')
+
+            def purge(self):
+                raise AssertionError('ran')
+
+            def cleanup(self):
+                raise AssertionError('ran')
+        seen, todo = set(), [base.Device]
+        while todo:
+            cls = todo.pop()
+            todo += cls.__subclasses__()
+            for method in guard.DESTRUCTIVE:
+                found = getattr(cls, method, None)
+                if found and not getattr(found, '__isabstractmethod__', False):
+                    self.assertTrue(getattr(found, 'wipe_guarded', False), (cls, method))
+                    seen.add(cls)
+        self.assertGreaterEqual(len(seen), 5)
 
 
 class SharedRunnerWait(unittest.TestCase):
@@ -384,6 +574,7 @@ class ContainerEvidence(unittest.TestCase):
 
 class FakeDevice:
     label = 'machine-fake'
+    host = Recorder('linuxpool-3', 'linuxpool-3')
 
     def __init__(self, states):
         self.states, self.calls = list(states), []

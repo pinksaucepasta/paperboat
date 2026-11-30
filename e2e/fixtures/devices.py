@@ -4,10 +4,10 @@ import secrets
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import build, pool
+from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.macos import MacDevice
-from e2e.platforms.ssh import SshHost
 from e2e.platforms.windows import WindowsDevice
 
 HOST_DRIVERS = {P.LINUX: LinuxDevice, P.MACOS: MacDevice, P.WINDOWS: WindowsDevice}
@@ -24,7 +24,8 @@ def make(platform, label, host, log):
 
 def ensure_clean(t, device):
     """A fresh device has no pb and no state. What a finished lane left on a runner nobody holds is removed
-    (`pb uninstall`, then by hand) and recorded; a machine that stays dirty is rejected."""
+    (`pb uninstall`, then by hand) and recorded; a machine that stays dirty is rejected. Only on a golden host."""
+    guard.require_wipeable(getattr(device, 'host', None))
     found = device.leftovers()
     if not found:
         return
@@ -45,7 +46,7 @@ def acquire(t, role, platform):
 
     def prepare(name):
         label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
-        host = SshHost(pool.ssh_alias(name))
+        host = pool.golden_host(name)  # refused names run nothing at all
         if platform == P.WINDOWS:
             device = make(platform, label, host, lambda result: t.command(label, result))
             if not device.probe():
@@ -54,6 +55,7 @@ def acquire(t, role, platform):
             if not host.probe():
                 raise V.SetupError('does not answer over ssh')
             device = make(platform, label, host, lambda result: t.command(label, result))
+        guard.require_wipeable(host)  # an az- machine says who it is before anything else touches it
         pool.require_lease(host, name, need, t.log)
         if platform in P.CONTAINERS:
             check = host.run(f'{device.docker} info --format {{{{.ServerVersion}}}}', timeout=90)

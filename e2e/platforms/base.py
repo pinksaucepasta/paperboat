@@ -15,6 +15,7 @@ import shlex
 import time
 
 from e2e.core import verdict as V
+from e2e.platforms import guard
 
 LIMIT = 2_000_000  # bytes kept per collected stream: the newest ones
 MACHINE_ID = re.compile(r'machine_[0-9a-f-]{36}')
@@ -95,6 +96,14 @@ class Device(abc.ABC):
     label = ''         # role-host: what the transcript and the evidence files call it
     name = ''          # the pb machine name once paired
     machine_id = ''
+
+    def __init_subclass__(cls, **kwargs):
+        """Every platform's uninstall, purge and cleanup is guarded where it is defined: none can be left out."""
+        super().__init_subclass__(**kwargs)
+        for name in guard.DESTRUCTIVE:
+            method = cls.__dict__.get(name)
+            if method and not getattr(method, '__isabstractmethod__', False):
+                setattr(cls, name, guard.wipes(method))
 
     def __init__(self, label, platform, log=lambda result: None):
         self.label, self.platform, self._log = label, platform, log
