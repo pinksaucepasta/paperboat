@@ -75,7 +75,7 @@ pending() { # machine numbers whose GitHub job is still queued or starting: GitH
 # Slot ranges, 5 per owner (GitHub's macOS limit per owner). KEY "-": the second account's runner repository when this
 # controller has one (else this repository); winpool-gh: the third owner, only with its .repo file; own: this repository.
 pool_ranges() {
-  echo "- 1-5 asc"
+  pool_off linuxpool-gh || echo "- 1-5 asc"
   [ ! -s "$HOME/.config/paperboat-dev/winpool-gh.repo" ] || echo "winpool-gh 6-10 asc"
   echo "own 11-15 asc"
 }
@@ -119,7 +119,7 @@ start() {
     for n in "${free[@]}"; do [ "$n" -lt "${span%-*}" ] || [ "$n" -gt "${span#*-}" ] || batch+=("$n"); done
     [ ${#batch[@]} -gt 0 ] || continue
     # bounded: a hung GitHub call must not hold the start lock forever
-    HERE="$HERE" POOL=macpool timeout 60 bash -c "$(declare -f pool_gh pool_range_gh); pool_range_gh \"\$@\"" _ "$key" workflow run macpool.yml -f slots="$(IFS=,; echo "${batch[*]}")" -f hours="$hours" >/dev/null ||
+    HERE="$HERE" POOL=macpool timeout 60 bash -c "$(declare -f pool_off pool_gh pool_range_gh); pool_range_gh \"\$@\"" _ "$key" workflow run macpool.yml -f slots="$(IFS=,; echo "${batch[*]}")" -f hours="$hours" >/dev/null ||
       die "GitHub did not take the workflow dispatch for slots ${batch[*]} within 60 s (or it failed); already started: ${started[*]:-none}. gh run list --workflow macpool.yml"
     # Dated at the lease's end, so the age check above keeps the slot for its owner until then (stop and release remove it).
     for n in "${batch[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; touch -d "+$hours hours" "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done

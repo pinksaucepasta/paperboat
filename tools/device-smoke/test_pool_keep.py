@@ -20,6 +20,7 @@ GH = '''#!/usr/bin/env python3
 import json, os, re, sys
 state = json.load(open(os.environ['STUB_GH']))
 repo, args = os.environ.get('GH_REPO', 'own'), sys.argv[1:]
+open(os.environ['STUB_LOG'] + '.repos', 'a').write(repo + '\\n')  # every repository asked anything
 line = ' '.join(args)
 if args[:2] in (['workflow', 'run'], ['run', 'cancel']):
     open(os.environ['STUB_LOG'], 'a').write(f'{repo} {line}\\n')
@@ -175,6 +176,43 @@ class KeepTest(unittest.TestCase):
         self.assertEqual(len(self.env.started()), 1)
         self.assertNotIn(self.env.started()[0][1], (1, 2))
         self.assertRegex(self.env.keep_log.read_text(), 'linuxpool-1 lease ends in (19|20) min')
+
+    def switch_off_the_default_account(self):
+        conf = self.env.home / '.config' / 'paperboat-dev'
+        (conf / 'linuxpool-gh.repo').write_text('x/gone')
+        (conf / 'linuxpool-gh.token').write_text('t')
+        (conf / 'linuxpool-gh.off').write_text('')
+
+    def asked(self):
+        return set(pathlib.Path(str(self.env.log) + '.repos').read_text().split())
+
+    def test_a_switched_off_account_is_never_asked_and_never_stops_a_round(self):
+        self.switch_off_the_default_account()
+        for pool, top in (('linuxpool', 20), ('macpool', 5)):
+            with self.subTest(pool=pool):
+                self.env.log.write_text('')
+                self.env.github({}, broken=['x/gone'])  # it would answer 404
+                self.env.once(self, 3, pool=pool, POOL_KEEP_SWEEP='600')  # macpool's cleanup lists queued runs too
+                self.assertEqual(len(self.env.started()), 3, self.env.keep_log.read_text())
+                self.assertFalse([s for _, s in self.env.started() if s <= top], self.env.started())
+        self.assertNotIn('x/gone', self.asked())
+        done = self.env.run('start', '1', '1')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('switched off', done.stderr)
+        self.assertNotIn('x/gone', self.asked())
+        self.assertNotIn(('own', 1), self.env.started())  # no other repository stands in for it
+
+    def test_a_capped_range_gets_no_more_than_its_jobs(self):
+        (self.env.home / '.config' / 'paperboat-dev' / 'linuxpool.caps').write_text('winpool-gh 2')  # no newline
+        self.env.github({'b/r': [{'id': 5, 'jobs': [job('linuxpool', 40, 'queued', age=2)]}]})
+        self.env.once(self, 8)
+        self.assertEqual(len(self.on_main(('b/r',))), 1, self.env.started())  # one waits already
+        self.assertEqual(len(self.env.started()), 7)
+
+    def test_windows_can_be_capped_by_its_own_range(self):
+        (self.env.home / '.config' / 'paperboat-dev' / 'winpool.caps').write_text('- 4\n')
+        self.env.once(self, 14, pool='winpool')
+        self.assertEqual(len(self.env.started()), 4)
 
     def test_a_runner_with_under_an_hour_left_does_not_count(self):
         self.env.up(1, 2)  # 50 and 65 minutes left: only the second can still take a golden cell
@@ -511,21 +549,21 @@ class KeepTest(unittest.TestCase):
     def usage(self):
         return (self.env.home / '.ssh' / 'main-owner.usage').read_text()
 
-    def test_the_main_owner_keeps_ten_jobs_free_across_its_repositories(self):
-        # "own" and c/r belong to the main owner: 5 CI jobs in one, 4 in the other, leave room for one runner
+    def test_the_main_owner_is_filled_but_not_past_its_limit_across_its_repositories(self):
+        # "own" and c/r belong to the main owner: 10 CI jobs in one, 9 in the other, leave room for one runner
         (self.env.home / '.config' / 'paperboat-dev' / 'linuxpool-org-gh.repo').write_text('c/r')
-        self.env.github({'own': [self.ci(5)], 'c/r': [self.ci(4, status='in_progress', run=101)]}, owners={'c/r': 'main'})
+        self.env.github({'own': [self.ci(10)], 'c/r': [self.ci(9, status='in_progress', run=101)]}, owners={'c/r': 'main'})
         self.env.once(self, 6)
         self.assertEqual(len(self.on_main(('own', 'c/r'))), 1, self.env.started())
         self.assertEqual(len(self.env.started()), 6)  # the rest goes to the other owner
-        self.assertRegex(self.usage(), r'^main owner 10/20 jobs, 0/5 macOS \(as of \d\d:\d\d IST\)$')
+        self.assertRegex(self.usage(), r'^main owner 20/20 jobs, 0/5 macOS \(as of \d\d:\d\d IST\)$')
 
     def test_a_full_main_owner_gets_no_request_and_the_pool_is_short(self):
         env = Env(self, named_ranges=False)
-        env.github({'own': [self.ci(10)]})
+        env.github({'own': [self.ci(20)]})
         env.once(self, 2)
         self.assertEqual(env.started(), [])
-        self.assertIn('main owner 10/20 jobs, 0/5 macOS', env.keep_log.read_text())
+        self.assertIn('main owner 20/20 jobs, 0/5 macOS', env.keep_log.read_text())
 
     def test_the_main_owner_keeps_two_macs_free_and_self_hosted_jobs_do_not_count(self):
         self.three_mac_owners()
@@ -535,19 +573,19 @@ class KeepTest(unittest.TestCase):
         self.assertIn('main owner 3/20 jobs, 3/5 macOS', self.usage())
 
     def test_a_request_github_does_not_list_yet_counts_for_the_other_keeps(self):
-        self.env.github({'own': [self.ci(9)]}, owners={'b/r': 'main'})
+        self.env.github({'own': [self.ci(19)]}, owners={'b/r': 'main'})
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('b/r')
         self.env.once(self, 1)
         self.assertEqual(self.env.started(), [('own', 1)])
         self.env.once(self, 1, pool='winpool', POOL_KEEP_MAIN_TTL='600')  # its runs go to b/r, also the main owner's
         self.assertEqual(self.env.started(), [('own', 1)])
-        self.assertIn('main owner 10/20 jobs', self.usage())
+        self.assertIn('main owner 20/20 jobs', self.usage())
 
     def test_a_queued_request_is_not_moved_to_a_main_owner_without_room(self):
         self.env.up(1, base=22300)
         self.three_mac_owners()
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').unlink()
-        self.env.github({'own': [self.ci(17)], 'a/r': [{'id': 1, 'jobs': [job('macpool', 2, 'queued', age=40)]}]})
+        self.env.github({'own': [self.ci(20)], 'a/r': [{'id': 1, 'jobs': [job('macpool', 2, 'queued', age=40)]}]})
         self.env.once(self, 3, pool='macpool', POOL_KEEP_SLOTS='1 2 11 12')  # one short, and only the main owner has room
         self.assertEqual((self.env.cancelled(), self.env.started()), ([], []))
 

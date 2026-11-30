@@ -162,9 +162,9 @@ pool_keep_queue() {
 }
 
 # The main owner, this repository's, also runs CI and releases. GitHub gives an owner 20 jobs at once, 5 of them macOS,
-# whatever the repository: keep requests a runner there only while that leaves 10 jobs, and for a Mac 2 macOS, free for
-# builds and releases.
-KEEP_MAIN_JOBS=20 KEEP_MAIN_MACS=5 KEEP_MAIN_SPARE=10 KEEP_MAIN_MAC_SPARE=2
+# whatever the repository: keep requests a runner there only while a job is free, and for a Mac only while that leaves
+# 2 macOS free for builds and releases.
+KEEP_MAIN_JOBS=20 KEEP_MAIN_MACS=5 KEEP_MAIN_SPARE=0 KEEP_MAIN_MAC_SPARE=${POOL_KEEP_MAIN_MAC_SPARE:-2}
 
 pool_keep_conf_gh() { # NAME args...: gh against the runner repository <NAME>.repo of the local configuration
   local name=$1
@@ -195,7 +195,7 @@ pool_keep_main_list() {
   for conf in own linuxpool-gh winpool-gh linuxpool-org-gh; do
     if [ "$conf" = own ]; then name=own command=(gh)
     else
-      [ -s "$HOME/.config/paperboat-dev/$conf.repo" ] || continue
+      [ -s "$HOME/.config/paperboat-dev/$conf.repo" ] && ! pool_off "$conf" || continue
       name=conf:$conf command=(pool_keep_conf_gh "$conf")
     fi
     pool_keep_repo "$name" "${command[@]}" || return 1
@@ -263,6 +263,16 @@ pool_keep_main_room() { # sets KEEP_MAIN_ROOM: how many more runners of this poo
   [ "$room" -le 0 ] || KEEP_MAIN_ROOM=$room
 }
 
+# pool_keep_cap KEY: how many jobs, running or waiting, keep may have in this slot range's repository: a line
+# "KEY N" of <pool>.caps in the local configuration, read every round; nothing: no limit of keep's own.
+pool_keep_cap() {
+  local file=$HOME/.config/paperboat-dev/$POOL.caps key n
+  [ -f "$file" ] || return 0
+  while read -r key n _ || [ -n "$key" ]; do
+    if [ "$key" = "$1" ] && [[ $n =~ ^[0-9]+$ ]]; then echo "$n"; return 0; fi
+  done < "$file"
+}
+
 # One round. Sets KEEP_HELD to the number of managed runners with a holder. Returns 1 if the pool could not be read.
 pool_keep_tick() {
   local target=$1 hours=$2 ups boarded boarded_slots holder now
@@ -290,6 +300,7 @@ pool_keep_tick() {
 
   local -A kind=() range=() free=() live=() full=() runof=() keyof=() why=() queued=() old=()
   local -a keys=()
+  local -A unlisted=() caproom=()
   local key span order first last n job status created started run jkey title
   local running waiting rcreated rstarted rtitle wcreated wrun wkey held isup end age made lead want
   local fresh=0 coming=0
@@ -366,7 +377,7 @@ pool_keep_tick() {
           kind[$n]=stuck why[$n]="queued $((age / 60)) min" runof[$n]=$wrun keyof[$n]=$wkey
           [ "$age" -lt "$KEEP_ABANDON" ] || old[$n]=1
         fi
-      elif pool_keep_recent "$n"; then kind[$n]=coming
+      elif pool_keep_recent "$n"; then kind[$n]=coming unlisted[$key]=$((${unlisted[$key]:-0} + 1))
       else
         kind[$n]=empty
         # Free to dispatch: nobody holds it on the board, and no start of the last 15 minutes claims it.
@@ -394,6 +405,19 @@ pool_keep_tick() {
     pool_keep_is_main "$key" || continue
     ismain[$key]=1
     [ "$KEEP_MAIN_ROOM" -gt 0 ] || free[$key]=''
+  done
+  # A capped range that has its number of jobs has no free slot either.
+  local cap used jkey_of
+  for key in "${keys[@]}"; do
+    cap=$(pool_keep_cap "$key")
+    [ -n "$cap" ] || continue
+    used=${unlisted[$key]:-0}
+    for job in "${KEEP_JOBS[@]}"; do
+      IFS='|' read -r _ _ _ _ _ jkey_of _ <<<"$job"
+      [ "$jkey_of" != "$key" ] || used=$((used + 1))
+    done
+    caproom[$key]=$((cap - used))
+    [ "${caproom[$key]}" -gt 0 ] || free[$key]=''
   done
 
   # Many silent runners at once, outnumbering the ones that answer, is the jump host or tunnel side failing, not the
@@ -470,6 +494,7 @@ pool_keep_tick() {
     done
     [ -n "$best" ] || break
     if [ -n "${ismain[$best]:-}" ] && [ "$KEEP_MAIN_ROOM" -le 0 ]; then free[$best]=''; continue; fi
+    if [ -n "${caproom[$best]:-}" ] && [ "${caproom[$best]}" -le 0 ]; then free[$best]=''; continue; fi
     pick=${free[$best]%% *}
     free[$best]=${free[$best]#* }
     ssh-keygen -q -R "[127.0.0.1]:$((PORT_BASE + pick))" -f "$KNOWN" >/dev/null 2>&1 || true
@@ -486,6 +511,7 @@ pool_keep_tick() {
       [ "$POOL" != macpool ] || KEEP_MAIN_MAC=$((KEEP_MAIN_MAC + 1))
     fi
     live[$best]=$((live[$best] + 1)) missing=$((missing - 1))
+    [ -z "${caproom[$best]:-}" ] || caproom[$best]=$((caproom[$best] - 1))
     started_slots+=("$pick")
     pool_keep_log "start slot=$pick range=$best hours=$hours (target=$target fresh=$fresh coming=$coming${reasons:+;$reasons})"
     coming=$((coming + 1))

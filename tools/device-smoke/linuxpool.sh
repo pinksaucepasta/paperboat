@@ -71,7 +71,7 @@ up() { # machine numbers whose tunnel port listens on the jump host
 # keep's slot ranges: 1-20 in the default runner repository, and each named one this controller has a range for.
 pool_ranges() {
   local g conf
-  echo "- 1-$PRIMARY_MAX asc"
+  pool_off linuxpool-gh || echo "- 1-$PRIMARY_MAX asc"
   for g in winpool-gh linuxpool-org-gh; do
     conf=$HOME/.config/paperboat-dev/$g
     if [ -s "$conf.repo" ] && [ -s "$conf.slots" ] && [[ $(<"$conf.slots") =~ ^$SLOT_RE-$SLOT_RE$ ]]; then
@@ -112,7 +112,7 @@ start() {
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22400 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
   echo "linuxpool: dispatching the GitHub workflow for slots ${free[*]} (holding the start lock)…" >&2
   # bounded: a hung GitHub call must not hold the start lock forever
-  POOL_GH="${POOL_GH:-}" POOL=linuxpool timeout 60 bash -c "$(declare -f pool_gh); pool_gh \"\$@\"" _ workflow run linuxpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null || die "GitHub did not take the workflow dispatch within 60 s (or it failed): gh run list --workflow linuxpool.yml"
+  POOL_GH="${POOL_GH:-}" POOL=linuxpool timeout 60 bash -c "$(declare -f pool_off pool_gh); pool_gh \"\$@\"" _ workflow run linuxpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null || die "GitHub did not take the workflow dispatch within 60 s (or it failed): gh run list --workflow linuxpool.yml"
   for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
   flock -u 9
   pool_revoke "${free[@]}" || echo "linuxpool: could not revoke the previous machine records of ${free[*]}; sweep retries" >&2 # leftovers of the runner that held these slots

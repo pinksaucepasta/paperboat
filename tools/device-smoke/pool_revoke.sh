@@ -52,8 +52,16 @@ pool_revoke() {
 
 # Runners start in the second account's runner repository when this controller has one (owner/name and token files): its job
 # limit is its own, so the Linux and macOS hosts leave the main account's slots to Windows and CI.
+# <NAME>.off next to a runner repository's configuration switches its account off: nothing is asked of it, and no other
+# repository stands in for it. keep and macpool.sh leave its slots out of their ranges.
+pool_off() { [ -e "$HOME/.config/paperboat-dev/$1.off" ]; }
+
 pool_gh() {
   local conf=$HOME/.config/paperboat-dev/${POOL_GH:-linuxpool-gh}
+  if pool_off "${POOL_GH:-linuxpool-gh}"; then
+    echo "$POOL: the runner account of ${POOL_GH:-linuxpool-gh} is switched off (${POOL_GH:-linuxpool-gh}.off): nothing is asked of it" >&2
+    return 1
+  fi
   if [ -n "${POOL_GH:-}" ]; then # a named runner repository: never fall back to the checkout's own repository
     [ -s "$conf.repo" ] || { echo "$POOL: no $conf.repo" >&2; return 1; }
     if [ -s "$conf.token" ]; then GH_REPO=$(cat "$conf.repo") GH_TOKEN=$(cat "$conf.token") gh "$@"; else GH_REPO=$(cat "$conf.repo") gh "$@"; fi
