@@ -192,7 +192,8 @@ server, `paperboat-backup` and `paperboat-watchdog` keep them for the life of th
 text with its values replaced (`shared/redact.ErrorText`), for example `sync durable: lease conflict` or
 `dial tcp 203.0.113.7:443: connection refused`, at most 200 bytes. **IP addresses are kept**, as in Tailscale's logs.
 So are Paperboat's own record IDs (a listed kind such as `machine_`, `preview_`, `route_` or `support_` and a UUID),
-the programs' error codes and Go package and function names. Otherwise only words of the programs' own error wording
+the programs' error codes and Go package and function names (a short `package.function` of another module only in a
+stack frame or as an error's prefix, and never with a host name's ending such as `.lan`). Otherwise only words of the programs' own error wording
 are kept (`shared/redact/errorwords.txt`). The excerpt of a refused edge control request goes through the same
 redactor. Credentials and
 tokens, email addresses and the user name in a home directory path (`/home/<user>`, `/Users/<user>`,

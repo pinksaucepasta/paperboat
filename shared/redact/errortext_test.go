@@ -104,6 +104,46 @@ func TestErrorTextNeverEatsOurIDsErrorCodesOrGoNames(t *testing.T) {
 	}
 }
 
+// A short function name is kept when its package is the programs' own, or where only Go writes one. A host name that
+// looks like it is redacted wherever it stands.
+func TestErrorTextKeepsShortGoNamesButNoHostNames(t *testing.T) {
+	for _, input := range []string{
+		"datacarrier.open: lease conflict",
+		"failed datacarrier.open with EOF",
+		"sync datacarrier.open.func1 failed",
+		"yamux.dial: connection refused",
+		"serve: yamux.dial: connection refused",
+		"yamux.dial() failed",
+		"yamux.dial(...) failed",
+		"created by yamux.dial",
+	} {
+		if got := ErrorText(input); got != input {
+			t.Errorf("ErrorText(%q) = %q", input, got)
+		}
+	}
+	for input, want := range map[string]string{
+		"foo.lan":                                "<host>",
+		"foo.lan: connection refused":            "<host>: connection refused",
+		"dial tcp: foo.lan: connection refused":  "dial tcp: <host>: connection refused",
+		"dial tcp: lookup foo.lan: no such host": "dial tcp: lookup <host>: no such host",
+		"lookup foo.lan on 10.0.0.1:53":          "lookup <host> on 10.0.0.1:53",
+		"created by foo.lan":                     "created by <host>",
+		"foo.lan() failed":                       "<redacted>) failed",
+		// A host name that starts like one of the programs' packages.
+		"datacarrier.lan: connection refused": "<host>: connection refused",
+		"lookup api.local failed":             "lookup <host> failed",
+		"nas.marta.lan: EOF":                  "<host>: EOF",
+		// Elsewhere in the text an unknown package's name reads as a host's.
+		"lookup yamux.dial failed": "lookup <host> failed",
+		// What a frame was called with is redacted like any other words.
+		"yamux.dial(0xc000123456, marta) failed": "yamux.dial(<id>, <redacted>) failed",
+	} {
+		if got := ErrorText(input); got != want {
+			t.Errorf("ErrorText(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestResponseTextKeepsTheCodeOfAJSONAnswerAndNoValue(t *testing.T) {
 	for input, want := range map[string]string{
 		`{"code":"invalid_request"}`: "{code: invalid_request}",
@@ -159,6 +199,7 @@ func FuzzErrorText(f *testing.F) {
 	for _, seed := range []string{
 		"dial tcp 10.0.0.1:1: connection refused", `x "y" 'z' ` + "`w`", "a=b->c:(d) <url> marta@x.org", "[::1]:80 ::: fe80::1%",
 		"https://1.2.3.4/", "https://[::1]", "/home/", `C:\Users\`, "token=", "Bearer ", "fe80::1%", "\"10.0.0.1",
+		"a.b(0x1, ", "created by a.b", "a: a.b:",
 	} {
 		f.Add(seed)
 	}
@@ -188,7 +229,9 @@ func FuzzErrorText(f *testing.F) {
 func withoutGoNames(text string) string {
 	var out []string
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" :,;=[]{}", r) }) {
-		if !goName(strings.TrimRight(strings.TrimLeft(word, openingPunct), closingPunct)) {
+		name := strings.TrimRight(strings.TrimLeft(word, openingPunct), closingPunct)
+		// "pkg.work" is also kept in a stack frame and as an error's prefix.
+		if !goName(name) && (name == "" || shortSymbol.FindString(name) != name) {
 			out = append(out, word)
 		}
 	}

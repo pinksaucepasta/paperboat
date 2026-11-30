@@ -42,15 +42,68 @@ var errorWordList string
 //go:embed gopackages.txt
 var goPackageList string
 
-// goPackages holds the import paths; goPackageNames their last elements, as in "context.Canceled".
-var goPackages, goPackageNames = func() (map[string]bool, map[string]bool) {
-	paths, names := make(map[string]bool, 512), make(map[string]bool, 512)
+// goPackages holds the import paths; goPackageNames their last elements, as in "context.Canceled"; ownPackageNames
+// the last elements of the programs' own packages.
+var goPackages, goPackageNames, ownPackageNames = func() (map[string]bool, map[string]bool, map[string]bool) {
+	paths, names, own := make(map[string]bool, 512), make(map[string]bool, 512), make(map[string]bool, 512)
 	for _, path := range strings.Fields(goPackageList) {
-		paths[path] = true
-		names[path[strings.LastIndexByte(path, '/')+1:]] = true
+		name := path[strings.LastIndexByte(path, '/')+1:]
+		paths[path], names[name] = true, true
+		if strings.HasPrefix(path, "github.com/pinksaucepasta/paperboat/") {
+			own[name] = true
+		}
 	}
-	return paths, names
+	return paths, names, own
 }()
+
+// hostSuffixes are endings host names are written with: those of local networks and common top-level domains. Every
+// two-letter ending is one too (countries). A word that ends in one is never read as "package.function".
+var hostSuffixes = wordSet("arpa box corp example fritz home internal intranet invalid lan local localdomain localhost" +
+	" mshome onion private test wlan app biz blog cloud club com dev edu fun gov host icu info int live mil name net" +
+	" online org pro shop site space store tech top vip website work xyz")
+
+// shortSymbol is "package.function", with the numbers of its closures, at the start of a word.
+var shortSymbol = regexp.MustCompile(`^([a-z][a-z0-9]*)\.([A-Za-z_][A-Za-z0-9_]*)(?:\.(?:func)?[0-9]+)*`)
+
+func hostSuffix(word string) bool {
+	word = strings.ToLower(word)
+	return len(word) == 2 || hostSuffixes[word]
+}
+
+// ownSymbol reports a function of one of the programs' own packages by its short name, as in "datacarrier.open".
+func ownSymbol(word string) bool {
+	parts := shortSymbol.FindStringSubmatch(word)
+	return parts != nil && len(parts[0]) == len(word) && ownPackageNames[parts[1]] && !hostSuffix(parts[2])
+}
+
+// symbolField reads a field that is "package.function" where only Go writes one, whatever the package: before the
+// arguments of a stack frame ("pkg.work(0xc000)"), after a trace's "created by", or as an error's prefix
+// ("pkg.work: ...", first in the text or after another prefix). It gives what to keep of the field.
+func symbolField(field string, before []string) (string, bool) {
+	name := strings.TrimLeft(field, openingPunct)
+	lead := field[:len(field)-len(name)]
+	parts := shortSymbol.FindStringSubmatch(name)
+	if parts == nil || len(name) > maxErrorWord || hostSuffix(parts[2]) {
+		return "", false
+	}
+	symbol, rest := parts[0], name[len(parts[0]):]
+	created := len(before) > 1 && before[len(before)-2] == "created" && before[len(before)-1] == "by"
+	switch {
+	// "(<" is a first argument already replaced.
+	case strings.HasPrefix(rest, "()") || strings.HasPrefix(rest, "(...") || strings.HasPrefix(rest, "(0x") || strings.HasPrefix(rest, "(<"):
+		// The arguments are redacted like any other words.
+		tail := rest[1:]
+		if strings.Trim(tail, closingPunct) != "" {
+			tail = redactField(tail)
+		}
+		return asciiPunct(lead) + symbol + "(" + tail, true
+	case created && strings.Trim(rest, closingPunct) == "":
+	case rest == ":" && (len(before) == 0 || strings.HasSuffix(before[len(before)-1], ":")):
+	default:
+		return "", false
+	}
+	return asciiPunct(lead) + symbol + asciiPunct(rest), true
+}
 
 const uuidPattern = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 
@@ -84,7 +137,7 @@ func goName(word string) bool {
 	if full && !goPackages[pkg] || !full && !goPackageNames[pkg] {
 		return false
 	}
-	if pkg == "main" && (symbol == "main" || symbol == "run" || symbol == "init") {
+	if pkg == "main" && (symbol == "main" || symbol == "run" || symbol == "init") || ownSymbol(word) {
 		return true
 	}
 	method := false
@@ -199,8 +252,12 @@ func reduceText(text string) string {
 	text = singleQuot.ReplaceAllString(text, "${1}"+quotedValue)
 	var out strings.Builder
 	previous, credential := "", false
-	for _, field := range strings.Fields(text) {
-		word := redactField(field)
+	fields := strings.Fields(text)
+	for i, field := range fields {
+		word, symbol := symbolField(field, fields[:i])
+		if !symbol {
+			word = redactField(field)
+		}
 		// What follows the "Bearer" of an authorization header is the credential.
 		if credential {
 			word = redactedWord
