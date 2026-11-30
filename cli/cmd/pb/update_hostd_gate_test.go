@@ -22,7 +22,8 @@ import (
 func TestUpdateFromGateFailureIsNotOK(t *testing.T) {
 	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
 		deps.install = func(context.Context, string, installsource.Source, string, bool, string, string) (string, error) {
-			return "", hostinstall.UpdateNotReady(errors.New("the new version's hostd did not keep running"))
+			// What the privileged step's exit 79 becomes in the CLI (the gate failed and the previous version is back).
+			return "", &hostinstall.UpdateNotReadyError{Step: "hostd"}
 		}
 	})
 	bundle := filepath.Join(t.TempDir(), "release.pb-update")
@@ -33,13 +34,13 @@ func TestUpdateFromGateFailureIsNotOK(t *testing.T) {
 	command.Flags().Bool("json", true, "")
 	var output bytes.Buffer
 	command.SetOut(&output)
-	err := installStagedUpdateSource(command, ctx, bundle, false)
+	// force skips the open-connections refusal, which would answer before the install runs.
+	err := installStagedUpdateSource(command, ctx, bundle, true)
 	if err == nil || output.Len() != 0 {
 		t.Fatalf("err=%v output=%q", err, output.String())
 	}
 	encoded := classifyCLIJSONFailure(err, classifyCommandFailure(err))
-	var notReady *hostinstall.UpdateNotReadyError
-	if encoded.Code == "" || !errors.As(err, &notReady) || encoded.StateChanged == true {
+	if encoded.Code == "" || encoded.Code == "operation_failed" || !errors.Is(err, hostinstall.ErrUpdateNotReady) || encoded.StateChanged == true {
 		t.Fatalf("code = %q state_changed=%v err=%v", encoded.Code, encoded.StateChanged, err)
 	}
 }
