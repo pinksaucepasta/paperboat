@@ -119,10 +119,16 @@ def build_on(host, commit, api):
     with tempfile.TemporaryDirectory(prefix='e2e-src-') as temporary:
         bare = Path(temporary) / 'src.git'
         subprocess.run(['git', 'init', '--quiet', '--bare', str(bare)], check=True, timeout=60)
-        # depth 1: only this commit's tree travels, under its real SHA
-        done = subprocess.run(['git', '-C', str(bare), 'fetch', '--quiet', '--depth', '1', '--no-tags',
-                               f'file://{config.REPO}', 'refs/remotes/origin/main:refs/heads/build'],
-                              capture_output=True, text=True, timeout=600, check=False)
+        # depth 1: only this commit's tree travels, under its real SHA. It is exported through a ref of its own:
+        # origin/main may move (a push, another run's fetch) between choosing the commit and exporting it.
+        pin = f'refs/e2e-build/{commit}-{os.getpid()}'
+        git('update-ref', pin, commit)
+        try:
+            done = subprocess.run(['git', '-C', str(bare), 'fetch', '--quiet', '--depth', '1', '--no-tags',
+                                   f'file://{config.REPO}', f'{pin}:refs/heads/build'],
+                                  capture_output=True, text=True, timeout=600, check=False)
+        finally:
+            git('update-ref', '-d', pin, check=False)
         got = subprocess.run(['git', '-C', str(bare), 'rev-parse', 'refs/heads/build'], capture_output=True, text=True,
                              timeout=60, check=False).stdout.strip()
         if done.returncode or got != commit:
