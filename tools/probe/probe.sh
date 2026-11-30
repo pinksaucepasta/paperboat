@@ -20,23 +20,30 @@
 #   CANARY_EDGES         every managed edge address (space separated); each must serve the canary tunnel
 #                        directly, so an edge that dropped out of DNS or was null-routed still fails a step.
 #                        The preview step also fetches that run's own new preview through each address and reports
-#                        one step per address, edge_<address> (a fixed preview URL would make one lost preview read as every edge down)
+#                        one step per address, edge_<address> (a fixed preview URL would make one lost preview read as every edge down).
+#                        Then it holds one WebSocket per address to the echo on that preview's origin (ws_origin.py): a
+#                        message every 10 s for 90 s, one step per address, ws_<address>; any drop or missed echo fails it,
+#                        with no reconnect (probe_ws.py; CANARY_WS_HOLD, CANARY_WS_INTERVAL, CANARY_WS_ECHO_TIMEOUT).
+#                        The holds run while the other steps do, so they are reported last and the preview is stopped after them
 #   PREVIEW_ON           A (default) or B: the machine that makes the preview (database test host's vantage point has only B); each preview gets its own short-lived origin
 set -uo pipefail
 a=${CANARY_A:?} b=${CANARY_B:?} tunnel=${CANARY_TUNNEL_URL:-} port=${CANARY_PORT:-18099}
 pb=${PB:-.local/bin/pb} limit=${PROBE_STEP_TIMEOUT:-45}
 : "${RUN_A:?}" "${RUN_B:?}"
 here=$(cd "$(dirname "$0")" && pwd)
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+ws_hold=${CANARY_WS_HOLD:-90}
+declare -A ws_pid # edge address -> its WebSocket hold's process; unset when none was started
+tmp=$(mktemp -d); trap 'kill ${ws_pid[@]-} 2>/dev/null; rm -rf "$tmp"' EXIT
 marker="canary-$(date +%s)-$$"
 failed=0
 
 # on A|B <script>: runs the script on that machine under a remote timeout (local timeout as the backstop).
 on() { local run=$RUN_A; [ "$1" = B ] && run=$RUN_B; printf 'cd; %s\n' "$2" | timeout $((limit + 10)) $run timeout "$limit" sh -s; }
 
+wanted() { [ -z "${PROBE_STEPS:-}" ] || [[ " $PROBE_STEPS " == *" $1 "* ]]; }
 step() { # name function: the function's stdout/stderr land in $tmp/out, $tmp/err
   local name=$1 start=$SECONDS; shift
-  [ -z "${PROBE_STEPS:-}" ] || [[ " $PROBE_STEPS " == *" $name "* ]] || return 0
+  wanted "$name" || return 0
   local rc=0
   rm -f "$tmp/evidence" "$tmp/recovered"
   "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
@@ -169,20 +176,41 @@ visit() {
 }
 preview() { # a new preview of its own origin, fetched from here without credentials (and through each edge address), then stopped
   local side=${PREVIEW_ON:-A} p # its own short-lived origin in a private directory: concurrent probes never share a marker file
+  local ip ws_ips= life=90 ttl=2m
+  for ip in ${CANARY_EDGES:-}; do ! wanted "ws_$ip" || ws_ips="$ws_ips $ip"; done
+  [ -z "$ws_ips" ] || { life=$((${ws_hold%.*} + 150)); ttl=$(((life + 59) / 60))m; } # both outlive the visit and the hold
   # The kernel picks the port (a guessed one can be taken, leaving no origin); the preview is made only once it listens.
   p=$(on "$side" "d=\$(mktemp -d) && mkdir \$d/www && echo $marker >\$d/www/index.html || exit 1
-(setsid sh -c \"timeout 90 python3 -u -m http.server 0 --bind 127.0.0.1 --directory \$d/www >\$d/log 2>&1; rm -rf \$d\" >/dev/null 2>&1 &)
+cat >\$d/origin.py <<'WS_ORIGIN'
+$(cat "$here/ws_origin.py")
+WS_ORIGIN
+(setsid sh -c \"timeout $life python3 -u \$d/origin.py \$d/www >\$d/log 2>&1; rm -rf \$d\" >/dev/null 2>&1 &)
 for _ in \$(seq 50); do p=\$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/\\1/p' \$d/log 2>/dev/null); [ -n \"\$p\" ] && break; sleep 0.1; done
 [ -n \"\$p\" ] && echo \$p || { echo \"preview origin did not start: \$(tail -c 200 \$d/log)\" >&2; exit 1; }") || return 1
-  on "$side" "$pb preview $p --background --ttl 2m --json" >"$tmp/preview.json" || { head -c 600 "$tmp/preview.json" >&2; return 1; }
+  on "$side" "$pb preview $p --background --ttl $ttl --json" >"$tmp/preview.json" || { head -c 600 "$tmp/preview.json" >&2; return 1; }
   local id url
   id=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d["id"])' "$tmp/preview.json") &&
     url=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d.get("url") or d["endpoint"])' "$tmp/preview.json") ||
     { echo "unexpected preview answer: $(head -c 200 "$tmp/preview.json")" >&2; return 1; }
   local rc=0
   visit "$url" || rc=$?
-  on "$side" "$pb preview stop $id --json" >/dev/null 2>&1
+  # The holds start after the visit, so they cannot be any address's first request.
+  for ip in $ws_ips; do
+    python3 "$here/probe_ws.py" "$ip" "$url" "$marker" >"$tmp/ws.$ip.ev" 2>"$tmp/ws.$ip.err" & ws_pid[$ip]=$!
+  done
+  held_side=$side held_id=$id
+  [ -n "$ws_ips" ] || preview_stop
   return $rc
+}
+held_side= held_id= # the preview still to be stopped
+preview_stop() {
+  [ -z "$held_id" ] || on "$held_side" "$pb preview stop $held_id --json" >/dev/null 2>&1
+  held_id=
+}
+ws_result() {
+  wait "${ws_pid[$1]}" && return 0
+  cat "$tmp/ws.$1.ev" >>"$tmp/evidence"
+  cat "$tmp/ws.$1.err" >&2; return 1
 }
 edge_result() {
   [ -n "${edge_err[$1]}" ] || return 0
@@ -198,6 +226,9 @@ edges() { # fetch_all only sees the addresses in DNS; a dead edge leaves DNS wit
 }
 
 step origin origin
+# Early, so the WebSocket holds it starts overlap the steps below instead of adding to the run.
+step preview preview
+for ip in ${CANARY_EDGES:-}; do [ -z "${edge_err[$ip]+set}" ] || step "edge_$ip" edge_result "$ip"; done
 step exec_a_to_b exec_ab
 step exec_b_to_a exec_ba
 step ssh_a_to_b ssh_ab
@@ -205,8 +236,6 @@ step env_exec env_exec
 [ -z "${CANARY_TEAM_MACHINE:-}" ] || step team_exec team_exec
 step api_auth_a api_auth A "$b"
 step send_a_to_b send_ab
-step preview preview
-for ip in ${CANARY_EDGES:-}; do [ -z "${edge_err[$ip]+set}" ] || step "edge_$ip" edge_result "$ip"; done
 step tunnel tunnel
 [ -z "${CANARY_EDGES:-}" ] || step edges edges
 # Steps driven from machine B for a second vantage point (the host that runs B): run only when PROBE_STEPS names them.
@@ -214,4 +243,6 @@ optional() { [[ " ${PROBE_STEPS:-} " == *" $1 "* ]] && step "$@"; return 0; }
 optional ssh_b_to_a ssh_ba
 optional send_b_to_a send_ba
 optional api_auth_b api_auth B "$a"
+for ip in ${CANARY_EDGES:-}; do [ -z "${ws_pid[$ip]+set}" ] || step "ws_$ip" ws_result "$ip"; done
+preview_stop
 exit $failed

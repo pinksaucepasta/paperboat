@@ -8,9 +8,10 @@ State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
   alerts.log     every alert and recovery line, also sent to the coordinator thread (CANARY_ALERT_THREAD)
   failures.jsonl every failed step with its evidence (status, headers, body, support reference, edge, UTC time; no
                  credentials), newest last, at most FAILURES_MAX; kept after history.jsonl has moved on
-A preview step (preview, edge_<address>) alerts on its first failure: it judges the first visit of a fresh preview, so
-a repeat is not needed to believe it. Every other access step alerts when it fails in two runs in a row (they drive a
-second host over ssh, or fetch the standing tunnel, which one dropped connection or an edge switch can fail once).
+A preview step (preview, edge_<address>, ws_<address>) alerts on its first failure: it judges the first visit of a
+fresh preview, or one WebSocket held on it, so a repeat is not needed to believe it. Every other access step alerts
+when it fails in two runs in a row (they drive a second host over ssh, or fetch the standing tunnel, which one dropped
+connection or an edge switch can fail once).
 Either alerts once; the step's first pass afterwards sends one recovery line.
 The probe's environment (RUN_A, CANARY_A, ...) comes from the unit's EnvironmentFile.
 """
@@ -53,7 +54,7 @@ def parse(stdout, rc):
 
 
 def alert_after(name):
-    return 1 if name in ACCOUNT_STEPS or name == "preview" or name.startswith("edge_") else ALERT_AFTER
+    return 1 if name in ACCOUNT_STEPS or name == "preview" or name.startswith(("edge_", "ws_")) else ALERT_AFTER
 
 
 def trace(step):

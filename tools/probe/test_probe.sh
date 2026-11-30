@@ -41,8 +41,22 @@ grep -q '"step":"team_exec","ok":true' <<<"$out" || { echo "team step missing: $
 if out=$(FAKE_TEAM_FAIL=1 CANARY_TEAM=t CANARY_TEAM_MACHINE=c "$here/probe.sh"); then echo "broken team exec passed: $out"; exit 1; fi
 grep -q '"step":"team_exec","ok":false,"seconds":[0-9]*,"error":"team machine unreachable"' <<<"$out" && [ "$(grep -c '"ok":false' <<<"$out")" = 1 ] || { echo "team_exec: $out"; exit 1; }
 # Every configured edge is fetched directly; one that does not answer fails the edges step only.
-out=$(CANARY_EDGES="127.0.0.1" "$here/probe.sh") || { echo "edges run failed: $out"; exit 1; }
+out=$(CANARY_WS_HOLD=2 CANARY_WS_INTERVAL=1 CANARY_EDGES="127.0.0.1" "$here/probe.sh") || { echo "edges run failed: $out"; exit 1; }
 grep -q '"step":"edges","ok":true' <<<"$out" || { echo "edges step missing: $out"; exit 1; }
+# With an edge configured, a WebSocket is held through it to the preview's echo; its verdict comes last.
+grep -q '"step":"ws_127.0.0.1","ok":true' <<<"$(tail -n 1 <<<"$out")" || { echo "ws step missing: $out"; exit 1; }
+# One step per edge address: an edge that does not answer fails its own hold only, with the evidence.
+start=$SECONDS
+out=$(CANARY_WS_HOLD=2 CANARY_WS_INTERVAL=1 PROBE_STEPS="preview ws_127.0.0.1 ws_127.0.0.2" FAKE_PREVIEW_HOST=edge.test CANARY_EDGES="127.0.0.1 127.0.0.2" "$here/probe.sh") && { echo "dead ws edge passed: $out"; exit 1; }
+python3 - "$out" <<'CHECK' || { echo "per-edge ws: $out"; exit 1; }
+import json, sys
+steps = {s["step"]: s for s in map(json.loads, sys.argv[1].splitlines())}
+assert steps["ws_127.0.0.1"]["ok"] and not steps["ws_127.0.0.2"]["ok"], steps
+bad = steps["ws_127.0.0.2"]
+assert "recovered" not in bad and "ws-connect-failed close_code=none" in bad["error"] and "last_echo=never" in bad["error"], bad
+[e] = bad["evidence"]
+assert e["edge"] == "127.0.0.2" and e["utc"].endswith("Z") and (e["close_code"], e["last_echo_utc"], e["reference"]) == (None, None, ""), e
+CHECK
 # Each edge address must serve this run's own preview, one step per address: here edge.test reaches the origin through 127.0.0.1
 # but 127.0.0.2 refuses, so only that edge fails; the preview step itself fails too because edge.test is not in DNS.
 out=$(PROBE_STEPS="preview edge_127.0.0.1 edge_127.0.0.2" FAKE_PREVIEW_HOST=edge.test CANARY_EDGES="127.0.0.1 127.0.0.2" "$here/probe.sh") && { echo "dead edge passed: $out"; exit 1; }
@@ -113,6 +127,48 @@ CHECK
 flaky 1000
 out=$(FAKE_EDGE_PORT=$edge_port PROBE_STEPS="preview edge_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "dead preview passed: $out"; exit 1; }
 grep -q 'still failing after' <<<"$out" && ! grep -q '"recovered"\|SECRET' <<<"$out" && [ "$(grep -c '"ok":false' <<<"$out")" = 2 ] || { echo "dead preview: $out"; exit 1; }
+# A hold that is dropped part way fails its ws step with the close code, support reference and last echo time. The edge
+# here relays to the real preview origin and ends the WebSocket after the first echo.
+cat >"$d/cut.py" <<'CUT'
+import socket, struct, sys, threading
+port, state = int(sys.argv[1]), sys.argv[2]
+def serve(c):
+    request = c.recv(65536)
+    o = socket.create_connection(("127.0.0.1", int(open(state + "/origin-port").read())))
+    o.sendall(request)
+    ws = b"GET /ws " in request
+    def up():
+        try:
+            while data := c.recv(65536): o.sendall(data)
+        except OSError: pass
+    threading.Thread(target=up, daemon=True).start()
+    seen = b""
+    while data := o.recv(65536):
+        if ws and b"\r\n\r\n" not in seen:
+            data = data.replace(b"\r\n\r\n", b"\r\nX-Paperboat-Reference: support_11111111-2222-4333-8444-555555555555\r\n\r\n", 1)
+        c.sendall(data); seen += data
+        if ws and seen.partition(b"\r\n\r\n")[2]:
+            reason = struct.pack("!H", 1001) + b"going away"
+            c.sendall(bytes([0x88, len(reason)]) + reason); break
+    c.close(); o.close()
+s = socket.create_server(("127.0.0.1", port))
+while True:
+    threading.Thread(target=serve, args=(s.accept()[0],), daemon=True).start()
+CUT
+kill "$edge"; wait "$edge" 2>/dev/null || true
+python3 "$d/cut.py" "$edge_port" "$d" & edge=$!
+for _ in $(seq 50); do (exec 3<>"/dev/tcp/127.0.0.1/$edge_port") 2>/dev/null && break; sleep 0.1; done
+out=$(CANARY_WS_HOLD=3 CANARY_WS_INTERVAL=1 FAKE_EDGE_PORT=$edge_port PROBE_STEPS="preview edge_127.0.0.1 ws_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "dropped ws passed: $out"; exit 1; }
+python3 - "$out" <<'CHECK' || { echo "dropped ws: $out"; exit 1; }
+import json, re, sys
+steps = [json.loads(l) for l in sys.argv[1].splitlines()]
+assert [(s["step"], s["ok"]) for s in steps] == [("preview", True), ("edge_127.0.0.1", True), ("ws_127.0.0.1", False)], steps
+s, ref = steps[-1], "support_11111111-2222-4333-8444-555555555555"
+assert re.search(r"edge 127\.0\.0\.1: ws-close-1001 close_code=1001 .*echoed 1/1, last_echo=\S+Z ref=" + ref, s["error"]), s["error"]
+[e] = s["evidence"]
+assert (e["edge"], e["close_code"], e["reference"], e["echoed"], e["body"]) == ("127.0.0.1", 1001, ref, 1, "going away"), e
+assert e["utc"].endswith("Z") and e["last_echo_utc"].endswith("Z") and s["references"] == [ref]
+CHECK
 # A failed pb command keeps its support reference even when later output pushes it out of the kept tail.
 cat >"$d/bin/pb-ref" <<'REF'
 #!/usr/bin/env bash

@@ -102,6 +102,7 @@ class Record(unittest.TestCase):
     def test_preview_steps_alert_on_one_failure_with_the_trace_and_keep_the_evidence(self):
         evidence = {"utc": "2026-11-30T10:00:00.000Z", "edge": "10.0.0.1", "result": "404", "reference": "support_x",
                     "headers": ["HTTP/2 404"], "body": "Page not found"}
+        self.assertEqual(canary.alert_after("ws_10.0.0.1"), 1)
         for name in ("preview", "edge_10.0.0.1"):
             with self.subTest(step=name):
                 canary.STATE = Path(self.dir.name) / name

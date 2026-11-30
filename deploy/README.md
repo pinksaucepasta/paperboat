@@ -319,6 +319,12 @@ origin) and `canary-b` (container `pb-canary-b` on database-test-host). build-ho
 the gate reads the canary's state locally, and it is not the control-plane host, so a server outage cannot
 take the prober down with it. Results: `~/.local/state/paperboat-canary/` (`history.jsonl`, the last 1440
 runs; `status.json`; `alerts.log`), shown as the first card on the progress page and at its `/canary.json`.
+After the preview's visit, the canary holds one WebSocket through each `CANARY_EDGES` address to a small echo on that
+preview's origin (`tools/probe/ws_origin.py`, `probe_ws.py`): a message every 10 s for 90 s, no reconnect. Step
+`ws_<address>` fails on any drop or on an echo that takes over 10 s; its evidence has the UTC time, edge address, close
+code, support reference and last echo time, and it alerts on one failure. The holds run beside the other steps, but a
+run now lasts at least about 100 s, so with the minutely timer a run starts about every two minutes. An edge switch
+that ends open visitor streams fails a hold that is running across it.
 With `CANARY_EDGES` (every managed edge address, space separated, in the same env file) the `edges` step also
 fetches the canary tunnel at each edge's own address, so an edge that DNS already dropped (heartbeat lost,
 provider null-route) still turns the canary red. With `CANARY_TEAM`/`CANARY_TEAM_MACHINE` the `team_exec` step runs
@@ -329,7 +335,7 @@ A preview visit is judged by its first request to each edge address: a retry tha
 `edge_<address>` step (`first_attempt=404, ok after 2.1 s`). Every failed step is kept with its evidence (status,
 response headers without Authorization/Cookie/Set-Cookie and other secret-looking ones, first 512 body bytes, support
 reference, edge address, UTC time) in `history.jsonl` and `failures.jsonl`. The status page gets such a recovered visit
-as a pass. `preview` and `edge_<address>` alert on one failure; for every other access step, a step that fails two runs in a row sends one line to the coordinator thread (`t3 thread send`,
+as a pass. `preview`, `edge_<address>` and `ws_<address>` alert on one failure; for every other access step, a step that fails two runs in a row sends one line to the coordinator thread (`t3 thread send`,
 `CANARY_ALERT_THREAD` in the mode-0600 `~/.config/paperboat-canary.env`) and its first pass sends one
 recovery line; both also go to `alerts.log`. Set the machines up with `tools/probe/canary-setup.sh`; keep
 all four canary containers (`canary-a`, `canary-b`, `canary-t` and the account probe's pair host `pb-canary-pair`) on the same `main` build, upgraded together (copy the binary to
