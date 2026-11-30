@@ -8,6 +8,7 @@ const sections: [string, string][] = [
   ["cannot-see", "What we cannot see"],
   ["collect", "What we hold"],
   ["analytics", "Analytics and cookies"],
+  ["reports", "Automatic error reports"],
   ["share", "Sharing"],
   ["retention", "Retention"],
   ["deletion", "Deleting your account"],
@@ -26,7 +27,8 @@ const held = [
   ["ENV", "Variable names and recipients; values only as ciphertext", "Deliver values to your machines", "Contract"],
   ["Usage", "Bytes through our relays and edges", "Limits, fair use, billing", "Contract"],
   ["Billing", "Plan, seats, Stripe ids; never card numbers", "Charge and meet tax law", "Contract; legal obligation"],
-  ["Support", "Error reports and diagnostics you send, with secrets removed", "Fix your problem", "Legitimate interest"],
+  ["Error reports", "Crash and failure reports sent by default (see below)", "Find and fix failures", "Legitimate interest"],
+  ["Support", "Bundles you send with pb bugreport, with secrets removed", "Fix your problem", "Legitimate interest"],
   ["Abuse reports", "Reported address, reason, details, optional email; no network address", "Stop abuse", "Legitimate interest"],
 ]
 ---
@@ -88,6 +90,28 @@ const held = [
     </div>
   </section>
 
+  <section id="reports">
+    <h2>Automatic error reports</h2>
+    <div class="prose">
+      <p>
+        By default, the Paperboat app (pb, on your machines) sends crash and error reports, and anonymous failure counts, to our self-hosted
+        error tracker. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
+        trace, failure counts by reason, and may include an anonymous device ID.
+      </p>
+      <p>
+        Reports never contain your account email, hostname, IP address, file contents, keys, tokens, or the traffic of your previews and
+        tunnels. Secrets are removed before anything is sent.
+      </p>
+      <p>
+        To turn reports off, set <code>PB_TELEMETRY=0</code> or run <code>pb config set telemetry off</code>. Local logs keep working. Support
+        is best-effort without reports. Reports you choose to send with <code>pb bugreport</code> are separate and go only when you run it.
+      </p>
+      <p>
+        Legal basis: our legitimate interest in finding and fixing failures (GDPR Art. 6(1)(f)). We keep reports for 90 days, then delete them.
+      </p>
+    </div>
+  </section>
+
   <section id="share">
     <h2>Sharing</h2>
     <div class="prose">
@@ -109,6 +133,7 @@ const held = [
         <li>Ended sessions, stopped previews and tunnels: 30 days. Edge refusals and tunnel logs: 7 days.</li>
         <li>Recordings index: 90 days. Team recordings: 60 days by default.</li>
         <li>Abuse reports: 180 days. Stripe events: 30 days. Invoices: as tax law requires.</li>
+        <li>Automatic error reports: 90 days, then deleted.</li>
       </ul>
     </div>
   </section>
