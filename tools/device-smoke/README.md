@@ -356,7 +356,8 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
 - Blacksmith (paid by the minute): with `linuxpool-gh` switched off and a `bs N` line in `macpool.caps` or
   `linuxpool.caps`, `keep` also has range `bs` (at most N jobs), which runs this repository's workflow with
   `-f runner=blacksmith-6vcpu-macos-26` (Macs, slots 1-8; `winpool-gh` then has 9-10) or `blacksmith-4vcpu-ubuntu-2404`
-  (Linux, slots 1-20). These jobs take none of the main owner's jobs or macOS slots. No `bs` line: nothing paid is ever
+  (Linux, slots 1-20) or `blacksmith-4vcpu-windows-2025` (Windows, slots 1-3 and 6-12; `winpool-gh` then has 4-5 and
+  this repository's GitHub runners 13-14; it needs no switched-off account). These jobs take none of the main owner's jobs or macOS slots. No `bs` line: nothing paid is ever
   requested, and `start` never requests it. `keep` leaves idle runners to expire, so they are billed to the end of their
   lease: remove the `bs` line to stop new requests, `POOL_END=1 <pool>.sh stop N` ends one.
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest

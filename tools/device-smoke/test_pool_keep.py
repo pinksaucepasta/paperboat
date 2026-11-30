@@ -692,6 +692,23 @@ class KeepTest(unittest.TestCase):
         self.assertEqual([('runner=' in c) for c in self.dispatch_lines()], [True], self.dispatch_lines())
         self.assertIn('main owner 0/20 jobs, 0/5 macOS', self.usage())
 
+    def test_windows_blacksmith_fills_its_two_spans_to_the_cap_with_a_full_main_owner(self):
+        (self.env.home / '.config' / 'paperboat-dev' / 'winpool.caps').write_text('bs 10\n- 0\n')
+        self.env.github({'own': [self.ci(20)]})
+        self.env.once(self, 14, pool='winpool')
+        lines = self.dispatch_lines()
+        self.assertTrue(all(c.endswith(' -f runner=blacksmith-4vcpu-windows-2025') for c in lines), lines)
+        self.assertEqual(sorted(s for _, s in self.env.started()), [1, 2, 3, 6, 7, 8, 9, 10, 11, 12])
+
+    def test_blacksmith_jobs_in_both_windows_spans_count_for_one_cap(self):
+        (self.env.home / '.config' / 'paperboat-dev' / 'winpool.caps').write_text('bs 3\n- 0\n')
+        self.env.up(1, 6, base=22200)
+        self.env.github({'own': [self.ci(20)] + [
+            {'id': n, 'labels': 'blacksmith-4vcpu-windows-2025', 'title': f'winpool {n} (5h)',
+             'jobs': [job('winpool', n, age=10)]} for n in (1, 6)]})
+        self.env.once(self, 14, pool='winpool')
+        self.assertEqual(len(self.dispatch_lines()), 1, self.env.keep_log.read_text())
+
     def test_mac_start_never_asks_for_a_paid_runner(self):
         self.blacksmith('macpool', 'bs 6\n')
         done = self.env.run('start', '2', '1', pool='macpool', MACPOOL_OWNER='/work/a')
@@ -699,7 +716,7 @@ class KeepTest(unittest.TestCase):
         self.assertEqual(self.dispatched(), [('b/r', '9,10')])
 
     def test_pool_workflows_take_the_blacksmith_label_and_default_to_github(self):
-        for pool, default in (('macpool', 'macos-latest'), ('linuxpool', 'ubuntu-latest')):
+        for pool, default in (('macpool', 'macos-latest'), ('linuxpool', 'ubuntu-latest'), ('winpool', 'windows-latest')):
             text = (HERE.parents[1] / '.github' / 'workflows' / f'{pool}.yml').read_text()
             label = re.search(r'^BLACKSMITH_LABEL=(\S+)', (HERE / f'{pool}.sh').read_text(), re.M).group(1)
             self.assertIn(f'options: ["{default}", "{label}"]', text)

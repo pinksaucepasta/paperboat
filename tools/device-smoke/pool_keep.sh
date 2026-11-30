@@ -334,7 +334,7 @@ pool_keep_tick() {
   KEEP_HELD=0
   while read -r key span order; do
     [ -n "$key" ] || continue
-    keys+=("$key"); live[$key]=0; full[$key]=0
+    [ -n "${live[$key]:-}" ] || { keys+=("$key"); live[$key]=0; full[$key]=0; } # a key may have several spans
     first=${span%-*} last=${span#*-}
     if [ "$order" = desc ]; then order=$(seq "$last" -1 "$first"); else order=$(seq "$first" "$last"); fi
     for n in $order; do

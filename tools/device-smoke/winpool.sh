@@ -60,12 +60,21 @@ up() { # machine numbers whose tunnel port listens on the jump host
 }
 
 # keep's slot ranges: 1-5 in the runner repository win_gh names, 6-14 in this repository (own). start still sends any free
-# slot to win_gh's.
-pool_ranges() { echo "- 1-5 asc"; echo "own 6-$MAX asc"; }
+# slot to win_gh's. With a "bs N" line in winpool.caps, keep (never start) has paid Blacksmith runners from this
+# repository on 1-3 and 6-12, and win_gh keeps 4-5, this repository's GitHub runners 13-14.
+BLACKSMITH_LABEL=blacksmith-4vcpu-windows-2025 # GitHub's windows-latest has 4 vCPUs
+pool_ranges() {
+  if ! pool_bs_on; then echo "- 1-5 asc"; echo "own 6-$MAX asc"; return; fi
+  printf '%s\n' "bs 1-3 asc" "- 4-5 asc" "bs 6-12 asc" "own 13-$MAX asc"
+}
 pool_range_gh() { # KEY ARGS...
   local key=$1
   shift
-  if [ "$key" = own ]; then (cd "$HERE" && gh "$@"); else win_gh "$@"; fi # gh takes "this repository" from the working directory
+  case $key in
+    bs) pool_bs_gh "$BLACKSMITH_LABEL" "$@" ;;
+    own) (cd "$HERE" && gh "$@") ;; # gh takes "this repository" from the working directory
+    *) win_gh "$@" ;;
+  esac
 }
 
 answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "winpool-$1" 'cmd /c exit 0' 2>/dev/null </dev/null; }

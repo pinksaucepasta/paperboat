@@ -17,13 +17,18 @@ on:
         type: choice
         options: ["1", "2", "3", "4", "5"]
         default: "2"
+      runner:
+        description: The runner image; a blacksmith label is paid by the minute (winpool.sh keep sets it)
+        type: choice
+        options: ["windows-latest", "blacksmith-4vcpu-windows-2025"]
+        default: windows-latest
 
 permissions: {} # no checkout, no token use
 
 jobs:
   machine:
     name: winpool-${{ matrix.slot }}
-    runs-on: windows-latest
+    runs-on: ${{ inputs.runner || 'windows-latest' }}
     timeout-minutes: ${{ fromJSON('{"1":75,"2":135,"3":195,"4":255,"5":315}')[inputs.hours] }} # hours + 15 min
     concurrency: winpool-${{ matrix.slot }} # one machine per tunnel port
     strategy:
