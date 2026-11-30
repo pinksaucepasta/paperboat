@@ -173,6 +173,9 @@ G-25 ends with a rollback check: `pb update --from` a candidate whose hostd exit
 need `broken-candidate` makes `run` also build it (`fixtures/broken_candidate.py`: one local commit on the builder on
 top of the commit under test, built by `build_devices.py`), cached apart under `~/e2e-builds/<sha>/sabotage-*` with a
 manifest every other path refuses, exported as `E2E_BUILD_BROKEN`, never published, copied only to that row's machine.
+The installed pb runs the update and its rollback, so the whole row judges the latest published release.
+`E2E_G25_ROLLBACK_ONLY=build` installs the build under test instead (published or not) and runs only the rollback
+step; its result carries the note `g25_mode` and is no proof of updating from a release.
 
 `t.account(role='owner') -> Account`: a fresh, verified throwaway account (never `test-NNNN-*`, `fwd-*` or
 `+tags`), deleted afterwards. `Account`: `role`, `email` (registered secret);

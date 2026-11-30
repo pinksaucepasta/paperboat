@@ -210,6 +210,60 @@ class Machine:
         return {'pid': pid, 'detail': f'pid={pid}'}
 
 
+class BuildMode(unittest.TestCase):
+    def run_row(self, mode):
+        events = []
+        directory = temporary(self)
+        test = meta.Test('G-25', 'self test', ('linux',), ('x',), 60, (), {'x': 'x'}, False, __name__, g25.run)
+        t = T(test, 'linux', 'selftest', 1, directory / 'cell')
+
+        class Device:
+            os, is_windows, name, machine_id = 'linux', False, '', ''
+
+            def install_build(self, manifest):
+                events.append(f'install {manifest}')
+                return base.Result(0, '', '')
+
+            def pair(self, name, token):
+                events.append('pair')
+                return base.Result(0, '', '')
+
+            def echo(self, text):
+                return ['echo', text]
+        peer = mock.Mock(pb=lambda *a, **k: events.append('exec') or base.Result(0, 'ready\n', ''))
+        account = mock.Mock(**{'enrollment_token.return_value': 'enrollment-token-of-the-selftest'})
+        t.account, t.machine, t.device = lambda *a: account, lambda *a, **k: peer, lambda *a, **k: Device()
+        released = AssertionError('the build mode must not touch published releases')
+        with mock.patch.dict(os.environ, {g25.ROLLBACK_ONLY: mode}), \
+                mock.patch.object(build, 'broken', return_value='broken-manifest'), \
+                mock.patch.object(build, 'manifest', return_value='build-manifest'), \
+                mock.patch.object(build, 'check_published', side_effect=released), \
+                mock.patch.object(build, 'release_before', side_effect=released), \
+                mock.patch.object(g25, 'manifest_version', return_value='dev-aaaaaaaaa'), \
+                mock.patch.object(g25.devices, 'published_install', side_effect=released), \
+                mock.patch.object(g25.devices, 'published_paired_install', side_effect=released), \
+                mock.patch.object(g25.devices, 'wait_online', return_value={'id': 'machine_1'}), \
+                mock.patch.object(g25.common, 'sign_in'), \
+                mock.patch.object(g25.lifecycle, 'expect_version', lambda t, d, v: events.append(f'version {v}')), \
+                mock.patch.object(g25.lifecycle, 'hostd_up', lambda t, d, **k: events.append('hostd up')), \
+                mock.patch.object(g25, 'broken_update_rolls_back',
+                                  lambda t, p, d, name, version, manifest: events.append(f'rollback {version} {manifest}')):
+            g25.run(t)
+        return events, t
+
+    def test_it_installs_the_build_proves_it_healthy_and_runs_only_the_rollback(self):
+        events, t = self.run_row('build')
+        self.assertEqual(events, ['install build-manifest', 'pair', 'version dev-aaaaaaaaa', 'hostd up', 'exec',
+                                  'rollback dev-aaaaaaaaa broken-manifest'])
+        self.assertIn('NOT run', t.notes['g25_mode'])
+
+    def test_any_other_value_is_refused_and_unset_runs_the_whole_row(self):
+        with self.assertRaisesRegex(V.SetupError, 'the only value is "build"'):
+            self.run_row('1')
+        with self.assertRaisesRegex(AssertionError, 'must not touch published releases'):
+            self.run_row('')
+
+
 class Step(unittest.TestCase):
     EXEC, HOSTD, VERSION, UPDATE = 'pb exec works', 'old hostd is running', 'version is unchanged', 'says it rolled back'
 

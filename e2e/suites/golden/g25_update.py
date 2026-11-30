@@ -8,18 +8,27 @@ Then the rollback: `pb update --from` a candidate of the build under test whose 
 (fixtures/broken_candidate.py; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
 update_rolled_back and leave the machine on the release it had, its old hostd running and reachable.
 
+Which pb is judged: `pb update --from` and its rollback are run by the pb already installed (it starts the privileged
+install, rollback and commit steps from its own executable and waits for the new version itself:
+cli/internal/hostruntimecmd install_running_unix.go and _windows.go). Here that is the latest published release.
+E2E_G25_ROLLBACK_ONLY=build judges the build under test instead, published or not: it installs that build (the
+harness's install_build), pairs it, proves hostd and exec work, and runs only the rollback with its four checks. A pass
+in that mode says nothing about updating from a release; the result's note g25_mode says which ran.
+
 On Windows the installer is run as the console's Add-machine command runs it, with the enrollment token, so it pairs
 by itself; browser approval of a bare one-liner is G-03's and G-10's.
 """
 import json
+import os
 import secrets
 import shlex
 import time
 
-from e2e.core import platforms as P
+from e2e.core import platforms as P, verdict as V
 from e2e.core.meta import golden
 from e2e.core import config
 from e2e.fixtures import build, devices
+from e2e.platforms.linux import manifest_version
 from e2e.platforms.windows import ps_quote
 from e2e.suites.golden import common, lifecycle
 
@@ -27,6 +36,7 @@ TICKS = 45  # two seconds each: the exec outlives the download and the switch
 UPDATE_TIMEOUT = 900
 BACK_BOUND = 180
 HEALTH_CHECK_BOUND = 720  # "up to 10 minutes" (cli update messages) plus 2
+ROLLBACK_ONLY = 'E2E_G25_ROLLBACK_ONLY'
 ROLLBACK_EXEC_BOUND = 30  # from the moment the failed update returns until pb exec works again
 ROLLED_BACK = 'update_rolled_back'  # pb --json: the new version did not start and the previous one was restored
 
@@ -48,6 +58,9 @@ def update_status(t, device):
         timeout=3000, needs=['account', 'devices:2', 'published-release', 'broken-candidate'],
         breaks={'daemon-stopped-after-update': 'the daemon is stopped right after the update installed'})
 def run(t):
+    mode = os.environ.get(ROLLBACK_ONLY, '').strip()
+    if mode:
+        return rollback_on_the_build(t, mode)
     with t.setup('the published releases'):
         latest = build.check_published(t)
         previous = build.release_before(latest)
@@ -146,6 +159,40 @@ def run(t):
             lifecycle.clean_doctor(t, device, 'pb doctor after the update finished', timeout=120)
 
     broken_update_rolls_back(t, peer, device, name, latest, broken)
+
+
+def rollback_on_the_build(t, mode):
+    """The rollback step alone, with the build under test as the installed pb: what judges a fix before it is released."""
+    with t.setup(f'the {ROLLBACK_ONLY} mode'):
+        if mode != 'build':
+            raise V.SetupError(f'{ROLLBACK_ONLY}={mode!r}: the only value is "build" (unset runs the whole row)')
+        t.note('g25_mode', 'ROLLBACK ONLY on the build under test: updating from a published release was NOT run')
+    with t.setup('the build under test and its broken update candidate'):
+        broken = build.broken()
+        version = manifest_version(build.manifest())
+    account = t.account()
+    peer = t.machine(account, 'peer', platform=P.LINUX)
+    with t.setup('pb login on the peer'):
+        common.sign_in(t, peer, account)
+    device = t.device('machine')
+    name = t.unique('g25')
+    with t.setup('install the build under test on the machine and pair it, hostd running'):
+        t.note('install', 'build')
+        if device.os == 'container':
+            device.hostname = name
+        device.install_build(build.manifest()).ok()
+        device.pair(name, t.secret(account.enrollment_token())).ok()
+        online = devices.wait_online(t, account, name)
+        device.machine_id = device.machine_id or online.get('id', '')
+        lifecycle.expect_version(t, device, version)
+        lifecycle.hostd_up(t, device, timeout=BACK_BOUND)
+    with t.setup('pb exec works before the broken update'):
+        def ready():
+            answer = peer.pb('exec', name, '--timeout', '30s', '--', *device.echo('ready'), timeout=60)
+            assert answer.code == 0 and 'ready' in answer.stdout, answer.output[-600:]
+            return True
+        t.wait_until(ready, 90, 'pb exec to the freshly paired machine', interval=5)
+    broken_update_rolls_back(t, peer, device, name, version, broken)
 
 
 def broken_update_rolls_back(t, peer, device, name, latest, manifest):
