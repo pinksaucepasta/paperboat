@@ -569,8 +569,10 @@ func (m *LifecycleManager) rollbackKeeping(ctx context.Context, journal lifecycl
 			joined = errors.Join(joined, fmt.Errorf("restore %s: %w", component.ID(), ErrLifecycleUncertain), err)
 		}
 	}
-	if journal.Operation == lifecycleReplace {
-		joined = errors.Join(joined, m.keepRestoredRunning(ctx, journal, components, self))
+	// Only a restore that finished is proven running: after a failed one (the rollback already fails loudly, or the
+	// recovering process ended with its own service) restarting the other roles would act on a state nobody owns.
+	if journal.Operation == lifecycleReplace && joined == nil {
+		joined = m.keepRestoredRunning(ctx, journal, components, self)
 	}
 	return finishSelf, joined
 }
