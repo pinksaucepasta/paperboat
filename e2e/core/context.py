@@ -6,6 +6,7 @@ and the evidence taken when the cell does not pass. Everything written to disk g
 import contextlib
 import dataclasses
 import json
+import os
 import re
 import secrets
 import threading
@@ -18,15 +19,19 @@ from e2e.core.redact import Redactor
 # the reference every user-facing failure prints (shared/supportref): the key into GlitchTip and the server logs
 SUPPORT_REF = re.compile(r'support_[0-9a-f]{8}-[0-9a-f-]{27}')
 
-RUNNER_WAIT = 2400  # seconds one cell may spend waiting for free runners, shared by all its claims
+RUNNER_WAIT = 2400  # seconds one cell may spend waiting for free runners, shared by all claims made while it holds any
+# Seconds a cell may queue, holding nothing, for all its Linux hosts at once (fixtures/hostbudget.py). A run of some 200
+# cells on a dozen hosts keeps its last cells waiting for hours, so this is not the 40 minutes above.
+QUEUE_WAIT = int(os.environ.get('E2E_QUEUE_WAIT') or 6 * 3600)
 
 
 class RunnerWait:
     """A cell that needs several runners waits for them out of one budget. Waiting is neither setup nor test time, and
     when the budget ends before the cell has every runner it is SETUP-FAIL and frees what it holds."""
 
-    def __init__(self, seconds=RUNNER_WAIT):
+    def __init__(self, seconds=RUNNER_WAIT, queue_seconds=None):
         self.left = seconds
+        self.queue_budget = self.queue_left = QUEUE_WAIT if queue_seconds is None else queue_seconds
         self.waiting = False
 
     def idle(self, seconds):
@@ -36,6 +41,15 @@ class RunnerWait:
         finally:
             self.waiting = False
             self.left -= seconds
+
+    def queued(self, seconds):
+        """Waiting in the Linux host queue, holding nothing: it has its own budget."""
+        self.waiting = True
+        try:
+            time.sleep(seconds)
+        finally:
+            self.waiting = False
+            self.queue_left -= seconds
 
     @contextlib.contextmanager
     def spending(self):
@@ -67,6 +81,7 @@ class T:
         self.started = time.time()
         self.devices = []
         self.runner_wait = RunnerWait()
+        self.linux_hosts = None  # reserved claims not yet used; None until the cell reserves (fixtures/hostbudget.py)
         self.notes = {}
         self.support_refs = []
         self.leftovers = []

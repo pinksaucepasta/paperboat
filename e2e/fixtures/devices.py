@@ -4,7 +4,7 @@ import secrets
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import blacksmith, build, durations, pool, uninstall
+from e2e.fixtures import blacksmith, build, durations, hostbudget, pool, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -51,7 +51,7 @@ def acquire(t, role, platform):
     need = durations.lease_need(t.test, t.platform)  # every runner of the cell, the browser's too
     lease_ends = {}  # name -> epoch its lease ends; None for a static host
 
-    def prepare(name):
+    def prepare(name, role=role, platform=platform):
         label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
         host = pool.golden_host(name)  # refused names run nothing at all
         if platform == P.WINDOWS:
@@ -73,9 +73,29 @@ def acquire(t, role, platform):
             ensure_clean(t, device)
         return device
 
-    on_demand = blacksmith.OnDemand(t, platform, need, purpose) if platform in blacksmith.KIND else None
-    claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log,
-                                        patience=t.runner_wait, on_demand=on_demand)
+    def reservable(name):
+        """What this cell asks of any Linux host it reserves: a clean one, with docker when it runs containers."""
+        device = prepare(name, 'reserve', P.LINUX)
+        if t.platform in P.CONTAINERS:
+            check = device.host.run(f'{ContainerDevice.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
+            if check.code:
+                raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
+
+    reserve_linux(t, need, reservable)  # before the first host of any platform: nothing is held while it queues
+    linux = pool.POOLS[platform] == hostbudget.LINUX
+    if linux and t.linux_hosts:
+        claim = t.linux_hosts.pop(0)
+        try:
+            device = prepare(claim.name)
+        except BaseException:
+            claim.release()  # it passed when reserved: the cell ends here and frees the rest, never waits holding them
+            raise
+    else:
+        if linux and hostbudget.linux_need(t.test, t.platform):
+            t.log(f'harness bug: {t.test.id} claims more Linux hosts than its needs declare ({role})')
+        on_demand = blacksmith.OnDemand(t, platform, need, purpose) if platform in blacksmith.KIND else None
+        claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log,
+                                            patience=t.runner_wait, on_demand=on_demand)
     t.log(f'claimed {claim.name} as {device.label}')
     paid = isinstance(claim, blacksmith.VM)
     answers = device.probe if platform == P.WINDOWS else device.host.probe
@@ -105,6 +125,21 @@ def acquire(t, role, platform):
     if os.environ.get('E2E_BUILD'):
         t.note('build_sha', build.info()['commit'])
     return device
+
+
+def reserve_linux(t, need, prepare):
+    """Once per cell: all its Linux hosts, taken together (fixtures/hostbudget.py). Those it never uses are freed by
+    its first cleanup, which runs last."""
+    if t.linux_hosts is not None:
+        return
+    count = hostbudget.linux_need(t.test, t.platform)
+    if not count:
+        t.linux_hosts = []
+        return
+    purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} linux x{count}'
+    claims = list(hostbudget.reserve(t, count, need, purpose, prepare))
+    t.linux_hosts = claims
+    t.cleanup(lambda: hostbudget.release(claims, t.log), 'free reserved Linux hosts the cell never used')
 
 
 def published():

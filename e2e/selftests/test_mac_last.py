@@ -238,8 +238,10 @@ class Refused(unittest.TestCase):
         callers = {str(path.relative_to(E2E)) for path in E2E.rglob('*.py')
                    if 'selftests' not in path.parts
                    and re.search(r'(?<!def )\b(claim_prepared|try_claim)\(', path.read_text(encoding='utf-8'))}
-        # pool.py is the claim loop itself; build.py takes a linux builder before any cell starts
-        self.assertEqual(callers, {'fixtures/devices.py', 'fixtures/pool.py', 'fixtures/build.py'})
+        # pool.py is the claim loop itself; build.py takes a linux builder before any cell starts; hostbudget.py takes
+        # the cell's Linux hosts together, before its first claim in devices.py
+        self.assertEqual(callers, {'fixtures/devices.py', 'fixtures/pool.py', 'fixtures/build.py',
+                                   'fixtures/hostbudget.py'})
 
 
 class FreedFirst(unittest.TestCase):

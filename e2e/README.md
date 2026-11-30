@@ -183,6 +183,13 @@ The installed pb runs the update and its rollback, so the whole row judges the l
 `E2E_G25_ROLLBACK_ONLY=build` installs the build under test instead (published or not) and runs only the rollback
 step; its result carries the note `g25_mode` and is no proof of updating from a release.
 
+Linux hosts are reserved whole (`fixtures/hostbudget.py`): before its first claim a cell takes all it will need
+(devices on Linux, containers each on its own host, one browser runner) in one go or none, so no cell waits for a Linux
+host while holding one. The count comes from the row's `needs` (`devices:N` must be exact; a selftest runs every row
+and compares). It queues up to 6 h holding nothing (`E2E_QUEUE_WAIT`), outside its setup and test clocks, then
+SETUP-FAIL; waits made while already holding hosts keep the 40 min. Queue file: `E2E_HOST_BUDGET`. Every parent on
+the machine must run this code: an older harness still claims one host at a time.
+
 `t.account(role='owner') -> Account`: a fresh, verified throwaway account (never `test-NNNN-*`, `fwd-*` or
 `+tags`), deleted afterwards. `Account`: `role`, `email` (registered secret);
 `api(method, path, body=None) -> (status, json)` with the account's own console session, `path` under

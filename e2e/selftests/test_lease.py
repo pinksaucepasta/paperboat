@@ -17,7 +17,7 @@ DATA = {'cells': {'G-25/linux': {'p95': 1000}}, 'tests': {'G-25': {'p95': 1100},
 
 
 def row(test_id, timeout):
-    return types.SimpleNamespace(id=test_id, timeout=timeout)
+    return types.SimpleNamespace(needs=(), id=test_id, timeout=timeout)
 
 
 class Need(unittest.TestCase):
@@ -60,7 +60,9 @@ class Claiming(unittest.TestCase):
             asked.append(need)
             return claim, prepare('linuxpool-3')
 
-        t = mock.Mock(platform='windows', copy=1, tag='abc', devices=[], last_host=None, test=row('G-25', 2400))
+        # no reservation left: the claim itself is what asks here (test_hostbudget.py has the reservation)
+        t = mock.Mock(platform='windows', copy=1, tag='abc', devices=[], last_host=None, linux_hosts=[],
+                      test=row('G-25', 2400))
         t.watch_runner.side_effect = watched.append
         with mock.patch.object(pool, 'claim_prepared', claim_prepared), \
                 mock.patch.object(pool, 'golden_host', return_value=host), \
