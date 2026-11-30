@@ -339,6 +339,7 @@ func (p *CarrierTelemetry) infoFor(supplied StreamInfo) StreamInfo {
 	if supplied.CancellationReason != "" {
 		info.CancellationReason = supplied.CancellationReason
 	}
+	info.VisitorOwned = supplied.VisitorOwned
 	info.IDs = safeCarrierIDs(info.IDs)
 	if _, ok := carrierRouteKinds[info.RouteKind]; !ok {
 		info.RouteKind = ""

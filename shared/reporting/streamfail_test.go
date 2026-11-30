@@ -39,6 +39,10 @@ func TestStreamFailureLogLimitsEachRouteAndCountsWhatItHeld(t *testing.T) {
 	if got := fmt.Sprint(attrs); got != "[stream visitor_http route_id route_a reason timeout bytes_in 3 bytes_out 5 duration_ms 1500 suppressed 7]" {
 		t.Fatalf("attrs = %s", got)
 	}
+	attrs, ok = log.Attrs(StreamFailure{Stream: "peer_quic", Reason: "idle_timeout"})
+	if got := fmt.Sprint(attrs); !ok || got != "[stream peer_quic reason idle_timeout bytes_in 0 bytes_out 0 duration_ms 0]" {
+		t.Fatalf("attrs without a route = %s", got)
+	}
 }
 
 func TestStreamFailureLogBoundsAllRoutesAndRememberedKeys(t *testing.T) {

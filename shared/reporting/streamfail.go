@@ -21,7 +21,8 @@ const (
 type StreamFailure struct {
 	// Stream is the fixed stream type, for example visitor_http or relay_peer.
 	Stream string
-	// Route identifies what the rate limit is per: the route, or the nearest stable owner when there is no route.
+	// Route identifies what the rate limit is per: the route, or the nearest stable owner when there is no route. An
+	// unknown one is left off the line and shares one limit per stream type.
 	Route      string
 	RouteKey   string // the attribute name of Route; "" means route_id
 	Reason     string
@@ -56,10 +57,12 @@ func (l *StreamFailureLog) Attrs(failure StreamFailure, extra ...any) ([]any, bo
 	if routeKey == "" {
 		routeKey = "route_id"
 	}
-	attrs := []any{
-		"stream", failure.Stream, routeKey, failure.Route, "reason", failure.Reason,
-		"bytes_in", failure.BytesIn, "bytes_out", failure.BytesOut, "duration_ms", max(failure.Duration, 0).Milliseconds(),
+	attrs := []any{"stream", failure.Stream}
+	if failure.Route != "" {
+		attrs = append(attrs, routeKey, failure.Route)
 	}
+	attrs = append(attrs, "reason", failure.Reason,
+		"bytes_in", failure.BytesIn, "bytes_out", failure.BytesOut, "duration_ms", max(failure.Duration, 0).Milliseconds())
 	if failure.SupportRef != "" {
 		attrs = append(attrs, "support_ref", failure.SupportRef)
 	}

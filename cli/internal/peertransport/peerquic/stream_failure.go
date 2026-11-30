@@ -29,7 +29,7 @@ func (r *StreamRouter) logFailure(err error) {
 	if r.session != nil && r.session.pto != nil {
 		traceID = r.session.pto.id
 	}
-	attrs, ok := routerFailures.Attrs(reporting.StreamFailure{Stream: "peer_quic", Route: failure.Reason, RouteKey: "class", Reason: failure.Reason, Duration: time.Since(r.started)}, "trace_id", traceID)
+	attrs, ok := routerFailures.Attrs(reporting.StreamFailure{Stream: "peer_quic", Reason: failure.Reason, Duration: time.Since(r.started)}, "trace_id", traceID)
 	if !ok {
 		return
 	}
