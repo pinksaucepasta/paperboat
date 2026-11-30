@@ -269,6 +269,41 @@ class PublishedInstaller(unittest.TestCase):
                          [('installer_sha256_root', 'ab' * 32), ('installer_sha256_user', 'ab' * 32)])
 
 
+class ContainerEvidence(unittest.TestCase):
+    def commands(self, owner):
+        from e2e.platforms import container
+        seen = []
+
+        class Host:
+            alias = 'linuxpool-0'
+
+            def run(self, command, timeout=60, input=None):
+                seen.append(command)
+                return base.Result(0, '', '')
+        box = container.ContainerDevice('box-debian', 'debian', Host())
+        box.created, box.owner = True, owner
+        if owner:
+            box.pb_path = f'/home/{owner}/.local/bin/pb'
+        with tempfile.TemporaryDirectory() as directory:
+            box.collect(directory, 0)
+        self.assertIsNone(box.user)
+        return [command for command in seen if ' exec ' in command]
+
+    def test_a_non_root_box_is_read_as_its_own_user_with_its_home_and_path(self):
+        commands = self.commands('pbuser')
+        self.assertEqual(len(commands), 4)
+        for command in commands:
+            self.assertIn('-u pbuser -e HOME=/home/pbuser', command)
+            self.assertIn('$HOME/.local/bin:$PATH', command)
+        self.assertTrue(any('/home/pbuser/.local/bin/pb doctor' in command for command in commands))
+        self.assertFalse(any('/root' in command for command in commands))
+
+    def test_a_root_box_is_read_as_root(self):
+        for command in self.commands(None):
+            self.assertIn('-e HOME=/root', command)
+            self.assertNotIn(' -u ', command.split(' sh -c ')[0])
+
+
 class FakeDevice:
     label = 'machine-fake'
 

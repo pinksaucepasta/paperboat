@@ -35,23 +35,26 @@ def not_run(t, part, why):
                  'pb send from another machine puts the same bytes in the inbox',
                  'after docker restart, pb daemon --foreground without a token serves again as the same machine, '
                  'and exec works',
-                 'non-root: an ordinary user can install (the published installer, without a terminal, says to run pb '
-                 'login from a terminal); pb daemon --foreground run by that user is refused at once saying it must '
-                 'start as root; pb login run by that user, approved in the browser, makes the account list the machine '
-                 'Online; from another machine pb exec answers as that user and pb ssh works as that user; from the '
-                 'user\'s side pb exec reaches the other machine'],
-        timeout=2400, needs=['account', 'devices:3'],  # long enough for every part to run when several fail
+                 'non-root: an ordinary user can install (the published installer, without a terminal, names pb login); '
+                 'pb login run by that user, approved in the browser, alone makes the account list the machine Online; '
+                 'pb exec and pb ssh work from the user to another machine, and from that machine to the user\'s, as '
+                 'that user',
+                 'non-root: in a fresh container, pb daemon --foreground run by an ordinary user with the one-shot token '
+                 'brings the machine Online'],
+        timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart'})
 def run(t):
     account = t.account()
     peer = t.machine(account, 'peer', platform=P.LINUX)
     box = t.device('box')
     user_box = t.device('userbox')
+    foreground_box = t.device('userfg')
     with t.setup('sign in the other machine'):
         common.sign_in(t, peer, account)
-    # one run checks both: nothing of the non-root part builds on the root part
+    # one run checks all three: no part builds on another
     root(t, account, peer, box)
     non_root(t, account, peer, user_box)
+    non_root_foreground(t, account, foreground_box)
 
 
 def root(t, account, peer, box):
@@ -135,22 +138,47 @@ def root(t, account, peer, box):
         not_run(t, 'root_file_after_restart', 'no file was received to look for after the restart')
 
 
+def install_as_user(t, box):
+    if devices.published():
+        done = devices.published_install(t, box, config.install_url(), user=USER)  # no terminal: must not wait
+    else:
+        done = box.install_build_as_user(build.manifest(), USER)
+    t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
+    binary = box.sh(f'ls /home/{USER}/.local/bin/pb', timeout=60)
+    t.equal(binary.code, 0, f'pb is not in the user\'s ~/.local/bin: {done.output[-800:]}')
+    box.pb_path = binary.stdout.strip()
+    return done
+
+
+def added_online(account, before):
+    """The machine the account lists now that it did not list `before`, once it is Online."""
+    new = [m for m in account.machines() if m.get('id') not in before]
+    online = [m for m in new if m.get('online') is True]
+    assert online, f'machines added: {[(m.get("alias"), m.get("online"), m.get("state")) for m in new]}'
+    return online[0]
+
+
+def ssh_works(t, client, target, user=None):
+    """pb ssh from client to target returns the command's output and exit code (and runs as `user` when given)."""
+    g13_ssh.first_connect(t, client, target)
+    marker = t.unique('ssh')
+    answer = g13_ssh.remote_ssh(client, target, f'echo {marker}; id -un; exit 37')
+    t.equal(answer.code, 37, f'pb ssh exit code ({(answer.stderr or answer.stdout)[-600:]})')
+    lines = answer.stdout.split()
+    t.check(marker in lines, f'pb ssh output: {answer.stdout[-600:]!r}')
+    if user:
+        t.equal(lines[-1], user, 'the account pb ssh runs as')
+
+
 def non_root(t, account, peer, box):
-    """What an ordinary user in a stock container gets: their own install and, as the installer says, `pb login` from a
-    terminal (`pb pair` changes nothing without systemd, and `pb daemon --foreground` is root's way only)."""
+    """What an ordinary user in a stock container without systemd gets from their own install: `pb login` alone makes
+    the machine one of theirs, reachable and able to reach."""
     name = t.unique('g07user')
     with t.setup('name the second container'):
         box.hostname = name
 
     with checked(t, 'non-root: an ordinary user installs') as installed:
-        if devices.published():
-            done = devices.published_install(t, box, config.install_url(), user=USER)  # no terminal: must not wait
-        else:
-            done = box.install_build_as_user(build.manifest(), USER)
-        t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
-        binary = box.sh(f'ls /home/{USER}/.local/bin/pb', timeout=60)
-        t.equal(binary.code, 0, f'pb is not in the user\'s ~/.local/bin: {done.output[-800:]}')
-        user_pb = binary.stdout.strip()
+        done = install_as_user(t, box)
     if not installed.passed:
         return not_run(t, 'non_root', 'everything after the non-root install: it failed')
 
@@ -159,29 +187,18 @@ def non_root(t, account, peer, box):
             t.check(re.search(r'pb login\b', done.output),
                     f'the installer does not tell a user without a terminal to run pb login: {done.output[-1500:]!r}')
 
+    sshsetup.ensure_sshd(t, box)  # a stock image has neither: what any machine pb ssh reaches, or runs from, has
+    sshsetup.ensure_client_tools(t, box)
     before = {m.get('id') for m in account.machines()}
-    token = t.secret(account.enrollment_token())
-    with t.step('non-root: pb daemon --foreground as the user is refused with the reason', independent=True):
-        refused = box.sh(f'timeout -k 5 60 {user_pb} daemon --foreground', timeout=90,
-                         env={'PAPERBOAT_ENROLLMENT_CREDENTIAL': token}, user=USER)
-        t.check(refused.code not in (0, 124), f'neither refused nor serving in time: exit {refused.code}')
-        t.check(re.search(r'(?i)\broot\b', refused.output), f'the refusal does not say it needs root: {refused.output[-800:]!r}')
-
-    sshsetup.ensure_sshd(t, box)  # a stock image serves no SSH: what any machine reachable by pb ssh has
-    box.pb_path = user_pb
     with box.as_user(USER):
         with checked(t, 'non-root: pb login as the user, approved in the browser, signs them in') as signed_in:
             common.sign_in(t, box, account)
         if not signed_in.passed:
-            return not_run(t, 'non_root', 'the non-root machine Online, exec both ways and ssh: pb login failed')
+            return not_run(t, 'non_root', 'the non-root machine Online, and exec and ssh both ways: pb login failed')
 
-        with checked(t, 'non-root: the account lists the user\'s machine Online') as listed:
-            def added():
-                new = [m for m in account.machines() if m.get('id') not in before]
-                assert any(m.get('online') is True for m in new), \
-                    f'machines added by the sign-in: {[(m.get("alias"), m.get("online"), m.get("state")) for m in new]}'
-                return next(m for m in new if m.get('online') is True)
-            item = t.wait_until(added, devices.ONLINE_TIMEOUT, 'a new Online machine after pb login', interval=3)
+        with checked(t, 'non-root: pb login alone brings the machine Online') as listed:
+            item = t.wait_until(lambda: added_online(account, before), devices.ONLINE_TIMEOUT,
+                                'a new Online machine after pb login', interval=3)
             box.name, box.machine_id = item.get('alias') or item.get('name'), item.get('id')
 
         with t.step('non-root: pb exec from the user reaches another machine of the account', independent=True):
@@ -190,6 +207,9 @@ def non_root(t, account, peer, box):
                 assert result.code == 7 and result.stdout.strip() == 'hi', f'exit {result.code}: {result.output[-800:]}'
                 return True
             t.wait_until(reply, 90, 'pb exec from the ordinary user: hi and exit 7', interval=5)
+
+        with t.step('non-root: pb ssh from the user reaches another machine of the account', independent=True):
+            ssh_works(t, box, peer)
 
         if not listed.passed:
             return not_run(t, 'non_root_inbound', 'pb exec and pb ssh to the user\'s machine: it is not listed Online')
@@ -201,9 +221,25 @@ def non_root(t, account, peer, box):
                 return True
             t.wait_until(as_the_user, 90, 'pb exec to the user\'s machine: the user\'s name and exit 7', interval=5)
 
-        # last: its known refusal on a non-root machine without systemd takes the longest wait
         with t.step('non-root: pb ssh from another machine works as the user', independent=True):
-            g13_ssh.first_connect(t, peer, box)
-            answer = g13_ssh.remote_ssh(peer, box, 'id -un; exit 37')
-            t.equal(answer.code, 37, f'pb ssh exit code ({(answer.stderr or answer.stdout)[-600:]})')
-            t.equal(answer.stdout.strip(), USER, 'the account pb ssh runs as')
+            ssh_works(t, peer, box, user=USER)
+
+
+def non_root_foreground(t, account, box):
+    """The other non-root way in: a fresh container whose command is `pb daemon --foreground`, run by an ordinary user
+    (docker exec -u here, as the root part starts its daemon)."""
+    with t.setup('name the third container'):
+        box.hostname = t.unique('g07fg')
+
+    with t.step('non-root: pb daemon --foreground as an ordinary user brings a fresh machine Online', independent=True):
+        install_as_user(t, box)
+        before = {m.get('id') for m in account.machines()}
+        box.launch_user_foreground(USER, t.secret(account.enrollment_token()))
+
+        def serving():
+            code = box.foreground_exit()
+            assert code is None, f'pb daemon --foreground ended with {code}: {box.daemon_log(60)[-1500:]}'
+            return added_online(account, before)
+        item = t.wait_until(serving, devices.ONLINE_TIMEOUT, 'the foreground machine Online', interval=3)
+        box.name, box.machine_id = item.get('alias') or item.get('name'), item.get('id')
+        t.check(box.foreground_exit() is None, f'pb daemon --foreground stopped: {box.daemon_log(60)[-1500:]}')

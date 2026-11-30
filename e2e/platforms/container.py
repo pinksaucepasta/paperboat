@@ -123,6 +123,7 @@ class ContainerDevice(PosixDevice):
         self.container = f'pbe2e-{platform}-{secrets.token_hex(4)}'
         self.pb_path = 'pb'  # resolved on PATH until an install says where it is
         self.user = None  # the account commands run as; None is root, as in `docker run -it`
+        self.owner = None  # the account this box's pb was installed for, whose evidence collect() gathers
         self.hostname = self.container
         self.created = False
         self.installed = False
@@ -249,6 +250,7 @@ class ContainerDevice(PosixDevice):
         """The same, run by an ordinary user: the installer's non-root layout, ~/.local/bin."""
         self._copy_build(manifest)
         self.add_user(user)
+        self.owner, self.pb_path = user, f'/home/{user}/.local/bin/pb'
         done = self.sh('/tmp/pb-new install --install-dir "$HOME/.local/bin" --json', timeout=300, user=user)
         self.sh('rm -f /tmp/pb-new', timeout=60)
         if done.code == 0:
@@ -264,6 +266,7 @@ class ContainerDevice(PosixDevice):
         self._packages(PACKAGES if user else PUBLISHED_PACKAGES)
         if user:
             self.add_user(user)
+            self.owner = user
         result = self.piped_installer(url, options, environment, user=user)
         if result.code == 0:
             found = self.sh('command -v pb', timeout=60, user=user).stdout.strip()
@@ -371,6 +374,23 @@ class ContainerDevice(PosixDevice):
         self.sh('for p in /proc/[0-9]*; do case "$(cat "$p/comm" 2>/dev/null)" in pb|paperboat*) kill -9 "${p#/proc/}";; esac; done; true',
                 timeout=60)
 
+    def launch_user_foreground(self, user, token):
+        """`pb daemon --foreground` run by an ordinary user, as in a container started with --user: detached, its output
+        in the daemon log. The caller decides whether it serves (the account's view); foreground_exit() says if it left."""
+        token_file = f'/home/{user}/.pbe2e-enrollment-{secrets.token_hex(4)}'
+        self.sh(f'umask 077; cat > {token_file}', input=token, timeout=60, user=user).ok()
+        self.sh(f'rm -f {DAEMON_EXIT} && chmod 0777 /var/log/pbe2e && chmod 0666 {DAEMON_LOG}', timeout=30).ok()
+        script = (f'PAPERBOAT_ENROLLMENT_CREDENTIAL=$(cat {token_file}); export PAPERBOAT_ENROLLMENT_CREDENTIAL; '
+                  f'rm -f {token_file}; {self.pb_path} daemon --foreground >> {DAEMON_LOG} 2>&1; echo $? > {DAEMON_EXIT}')
+        launch = self._docker(f'exec -d {self._flags(user)} {self.container} sh -c {shlex.quote(script)}', timeout=60)
+        if launch.code:
+            raise V.SetupError(f'docker exec -d failed in {self.container}: {launch.stderr[-500:]}')
+
+    def foreground_exit(self):
+        """The exit code of a launched foreground daemon that has stopped; None while it runs."""
+        text = self.sh(f'cat {DAEMON_EXIT} 2>/dev/null; true', timeout=30).stdout.strip()
+        return int(text) if text.isdigit() else None
+
     def daemon_start(self):
         self.start_daemon().ok()
 
@@ -393,14 +413,19 @@ class ContainerDevice(PosixDevice):
         directory = Path(directory)
         logs = self._docker(f'logs --timestamps --since {int(since)} {self.container} 2>&1', timeout=120)
         (directory / f'{self.label.replace(":", "-")}.docker.log').write_text(logs.stdout[-LIMIT:], errors='replace')
-        self._collect(directory, {
-            'daemon': f'tail -c {LIMIT} {DAEMON_LOG} 2>&1; echo; echo "exit: $(cat {DAEMON_EXIT} 2>/dev/null)"',
-            'diagnostics': 'for f in /var/lib/paperboat/diagnostics/*; do [ -f "$f" ] && { echo "== $f"; tail -c 200000 "$f"; }; done; true',
-            'doctor': 'pb doctor --json 2>&1; true',
-            'state': 'cat /etc/os-release; echo; ps -o pid,ppid,user,args 2>/dev/null || ps 2>/dev/null; '
-                     'for p in /proc/[0-9]*; do printf "%s " "${p#/proc/}"; tr "\\0" " " < "$p/cmdline"; echo; done 2>/dev/null; '
-                     'ls -la /var/lib/paperboat /run/paperboat-hostd /root/.local/bin 2>&1; true',
-        })
+        # as the box's own user, with that user's HOME and PATH: root's view says nothing about a non-root install
+        with self.as_user(self.owner):
+            self._collect(directory, {
+                'daemon': f'tail -c {LIMIT} {DAEMON_LOG} 2>&1; echo; echo "exit: $(cat {DAEMON_EXIT} 2>/dev/null)"',
+                'diagnostics': 'for f in /var/lib/paperboat/diagnostics/* "$HOME"/.local/state/paperboat*/diagnostics/*; do '
+                               '[ -f "$f" ] && { echo "== $f"; tail -c 200000 "$f"; }; done; true',
+                'doctor': f'{self.pb_path} doctor --json 2>&1; true',
+                'state': 'cat /etc/os-release; echo; id; echo "HOME=$HOME PATH=$PATH"; '
+                         'ps -o pid,ppid,user,args 2>/dev/null || ps 2>/dev/null; '
+                         'for p in /proc/[0-9]*; do printf "%s " "${p#/proc/}"; tr "\\0" " " < "$p/cmdline"; echo; done 2>/dev/null; '
+                         'ls -la /var/lib/paperboat /run/paperboat-hostd "$HOME/.local/bin" "$HOME/.local/state" '
+                         '"$HOME/.local/state/paperboat-container" "$HOME/.config/paperboat" 2>&1; true',
+            })
 
     def leftovers(self):
         if not self.created:
