@@ -21,6 +21,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 const maxUserTrustReceiptBytes = 1 << 20
@@ -740,7 +742,7 @@ func nssLocalRoot(ctx context.Context, database string, certificate *x509.Certif
 	listing, err := run(ctx, "-L", "-d", "sql:"+database)
 	if err != nil {
 		if recoveryErr != nil {
-			return false, fmt.Errorf("roll back an interrupted NSS write: %w (then listing failed: %v)", recoveryErr, err)
+			return false, reporting.WithHiddenCause(fmt.Errorf("roll back an interrupted NSS write: %w (then listing failed: %v)", recoveryErr, err), err)
 		}
 		return false, fmt.Errorf("list NSS certificates: %w", err)
 	}

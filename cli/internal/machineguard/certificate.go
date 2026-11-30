@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 type cachedCertificate struct {
@@ -324,7 +326,7 @@ func prepareInstalledLocalCA(ctx context.Context, cfg Config) error {
 	defer cancel()
 	err = g.prepareLocalCA(trustCtx)
 	if err != nil && ctx.Err() != nil { // the caller's own deadline or cancellation is a failure, never pending
-		err = fmt.Errorf("%v: %w", err, ctx.Err()) // %v drops ErrTrustPending
+		err = reporting.WithHiddenCause(fmt.Errorf("%v: %w", err, ctx.Err()), err) // %v drops ErrTrustPending; telemetry still sees it
 	} else if isTrustPending(err) {
 		return err
 	}

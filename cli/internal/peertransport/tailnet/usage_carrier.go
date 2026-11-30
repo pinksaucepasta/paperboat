@@ -143,8 +143,14 @@ func (c *usageObservedCarrier) SendControl(peer key.NodePublic, data []byte) err
 type relayRefusedRead struct{ cause error }
 
 func (e relayRefusedRead) Error() string {
+	if e.cause == nil {
+		return "the relay refused this machine's grant; waiting for a fresh grant"
+	}
 	return "the relay refused this machine's grant; waiting for a fresh grant: " + e.cause.Error()
 }
+
+// DiagnosticHiddenCause shows the refusal to telemetry (reporting.Project) without exposing it to errors.Is/As.
+func (e relayRefusedRead) DiagnosticHiddenCause() error { return e.cause }
 
 func (c *usageObservedCarrier) RecvDetail() (derp.ReceivedMessage, int, error) {
 	message, generation, err := c.DERPCarrier.RecvDetail()

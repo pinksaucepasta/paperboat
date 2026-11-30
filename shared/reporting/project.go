@@ -108,6 +108,10 @@ func Project(err error, opts Options) (p Projection) {
 		if rank > operationalPriority && cause != "context_canceled" && !(status >= 400 && status < 500) {
 			operationalCause, operationalErrno, operationalType, operationalPriority = cause, errno, name, rank
 		}
+		// A diagnostics-only cause (hidden from errors.Is/As on purpose) is still evidence for the report.
+		if hidden, ok := current.(HiddenCauser); ok {
+			remaining = append(remaining, hidden.DiagnosticHiddenCause())
+		}
 		switch wrapped := current.(type) {
 		case interface{ Unwrap() []error }:
 			children := wrapped.Unwrap()

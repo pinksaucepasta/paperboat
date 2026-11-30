@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"golang.org/x/sys/windows"
 )
 
@@ -189,7 +190,7 @@ func ensureDPAPIDirectoryWithCreate(path, sddl string, create dpapiDirectoryCrea
 		}
 	}
 	if err := applyDPAPIObjectSecurityHandle(handle, ownerSID, sddl); err != nil {
-		return fmt.Errorf("%w: secure credential directory: %v", ErrCredentialStoreUnavailable, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: secure credential directory: %v", ErrCredentialStoreUnavailable, err), err)
 	}
 	if !dpapiHandlePrivate(handle, ownerSID, sddl) {
 		return fmt.Errorf("%w: credential directory owner or ACL is invalid", ErrCredentialStoreUnavailable)
@@ -582,7 +583,7 @@ func repairAdminOwnedDPAPIObject(path, sddl string) error {
 		return fmt.Errorf("%w: refusing to change a foreign-owned credential object", ErrCredentialStoreUnavailable)
 	}
 	if err := applyDPAPIObjectSecurityHandle(handle, ownerSID, sddl); err != nil {
-		return fmt.Errorf("%w: repair credential owner and DACL: %v", ErrCredentialStoreUnavailable, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: repair credential owner and DACL: %v", ErrCredentialStoreUnavailable, err), err)
 	}
 	return nil
 }
@@ -672,7 +673,7 @@ func unprotectKeyringDPAPIV2(ref string, protected []byte) (string, error) {
 	}
 	plain, err := dpapiTransformBounded(protected[len(outerHeader):], keyringDPAPIV2Entropy(ref), false, 0, keyringDPAPIMaxBytes(ref)-keyringDPAPIV2FixedHeaderSize)
 	if err != nil {
-		return "", fmt.Errorf("%w: decrypt machine-scope DPAPI credential: %v", ErrCredentialStoreUnavailable, err)
+		return "", reporting.WithHiddenCause(fmt.Errorf("%w: decrypt machine-scope DPAPI credential: %v", ErrCredentialStoreUnavailable, err), err)
 	}
 	defer clear(plain)
 	innerHeader := keyringDPAPIV2Header(ref, true)
@@ -712,14 +713,14 @@ func setDPAPISecret(ref, value string) error {
 	}
 	defer clear(protected)
 	if err := atomicfile.Write(path, protected, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, SecurityDescriptor: sddl}); err != nil {
-		return fmt.Errorf("%w: write DPAPI credential: %v", ErrCredentialStoreUnavailable, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: write DPAPI credential: %v", ErrCredentialStoreUnavailable, err), err)
 	}
 	ownerSID, err := currentUserSID()
 	if err != nil {
 		return err
 	}
 	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, ownerSID, nil, nil, nil); err != nil {
-		return fmt.Errorf("%w: set DPAPI credential owner: %v", ErrCredentialStoreUnavailable, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: set DPAPI credential owner: %v", ErrCredentialStoreUnavailable, err), err)
 	}
 	if !credentialFilePrivate(path) {
 		return fmt.Errorf("%w: written DPAPI credential owner or ACL is invalid", ErrCredentialStoreUnavailable)
@@ -786,7 +787,7 @@ func getDPAPISecret(ref string) (string, error) {
 	closeErr := file.Close()
 	err = errors.Join(err, closeErr)
 	if err != nil || len(protected) == 0 || len(protected) > keyringDPAPIMaxBytes(ref) {
-		return "", fmt.Errorf("%w: read DPAPI credential: %v", ErrCredentialStoreUnavailable, err)
+		return "", reporting.WithHiddenCause(fmt.Errorf("%w: read DPAPI credential: %v", ErrCredentialStoreUnavailable, err), err)
 	}
 	defer clear(protected)
 	if !bytes.HasPrefix(protected, keyringDPAPIV2Magic) {

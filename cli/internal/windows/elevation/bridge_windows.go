@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"golang.org/x/sys/windows"
 )
 
@@ -137,7 +138,7 @@ func LaunchDetached(ctx context.Context, executable string, arguments []string) 
 	}
 	validated, handle, err := pinExecutable(executable)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrElevationUnavailable, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationUnavailable, err), err)
 	}
 	defer windows.CloseHandle(handle)
 	quoted := make([]string, len(arguments))
@@ -203,7 +204,7 @@ func runOperation(ctx context.Context, executable, operation, action string, pay
 	if payload != nil {
 		encoded, err = json.Marshal(payload)
 		if err != nil {
-			return fmt.Errorf("%w: encode request payload: %v", ErrElevationProtocol, err)
+			return reporting.WithHiddenCause(fmt.Errorf("%w: encode request payload: %v", ErrElevationProtocol, err), err)
 		}
 		if len(encoded) == 0 || len(encoded) > MaxRequestBytes || !json.Valid(encoded) {
 			return fmt.Errorf("%w: request payload is too large or invalid", ErrElevationProtocol)
@@ -212,11 +213,11 @@ func runOperation(ctx context.Context, executable, operation, action string, pay
 
 	ownerSID, err := currentOwnerSID()
 	if err != nil {
-		return fmt.Errorf("%w: resolve current Windows user: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: resolve current Windows user: %v", ErrElevationProtocol, err), err)
 	}
 	validatedExecutable, executableHandle, err := pinExecutable(executable)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrElevationUnavailable, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationUnavailable, err), err)
 	}
 	defer func() {
 		if executableHandle != 0 {
@@ -238,7 +239,7 @@ func runOperation(ctx context.Context, executable, operation, action string, pay
 
 	paths, cleanup, err := newBridgeFiles(ownerSID)
 	if err != nil {
-		return fmt.Errorf("%w: create protected request files: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: create protected request files: %v", ErrElevationProtocol, err), err)
 	}
 	cleanupNow := true
 	defer func() {
@@ -281,11 +282,11 @@ func runOperation(ctx context.Context, executable, operation, action string, pay
 	}
 	if err := validateRequest(request); err != nil {
 		cleanup()
-		return fmt.Errorf("%w: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationProtocol, err), err)
 	}
 	if err := writeProtectedJSON(paths.request, request, ownerSID); err != nil {
 		cleanup()
-		return fmt.Errorf("%w: write protected request: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: write protected request: %v", ErrElevationProtocol, err), err)
 	}
 
 	parameters := bridgeParameters(paths)
@@ -349,12 +350,12 @@ func runOperation(ctx context.Context, executable, operation, action string, pay
 			cleanupNow, helperTransferred = false, true
 			go finishCanceledBridgeHelper(launched.handle, helper, cleanup)
 		}
-		return fmt.Errorf("%w: wait for elevated helper: %v", ErrElevationProtocol, waitErr)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: wait for elevated helper: %v", ErrElevationProtocol, waitErr), waitErr)
 	}
 
 	result, err := readProtectedResult(paths, ownerSID, request.RequestID)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationProtocol, err), err)
 	}
 	switch result.Status {
 	case statusOK:
@@ -382,20 +383,20 @@ func Execute(ctx context.Context, requestPath, resultPath, cancelPath string, ha
 	}
 	paths, err := validateBridgePaths(requestPath, resultPath, cancelPath)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationProtocol, err), err)
 	}
 	handles, err := openBridgeHandles(paths)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationProtocol, err), err)
 	}
 	defer handles.close()
 	var request Request
 	err = readBoundedJSONHandle(handles.request, MaxRequestBytes, &request)
 	if err != nil {
-		return fmt.Errorf("%w: read protected request: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: read protected request: %v", ErrElevationProtocol, err), err)
 	}
 	if err := validateRequest(request); err != nil {
-		return fmt.Errorf("%w: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationProtocol, err), err)
 	}
 	requestCancelPath, requestPathErr := expectedBridgePath(request.CancelPath)
 	pathsCancelPath, pathsCancelErr := expectedBridgePath(paths.cancel)
@@ -403,13 +404,13 @@ func Execute(ctx context.Context, requestPath, resultPath, cancelPath string, ha
 		return fmt.Errorf("%w: cancellation path does not match request", ErrElevationProtocol)
 	}
 	if err := validateSID(request.OwnerSID); err != nil {
-		return fmt.Errorf("%w: invalid owner SID: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: invalid owner SID: %v", ErrElevationProtocol, err), err)
 	}
 	if err := handles.verify(request.OwnerSID); err != nil {
-		return fmt.Errorf("%w: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationProtocol, err), err)
 	}
 	if err := handles.verifyOwner(request.OwnerSID); err != nil {
-		return fmt.Errorf("%w: %v", ErrElevationProtocol, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationProtocol, err), err)
 	}
 	if !IsCurrentProcessElevated() {
 		writeErr := writeResultHandle(handles.result, request, Result{Schema: SchemaV1, RequestID: request.RequestID, Status: statusError, ErrorCode: "not_elevated", ErrorMessage: ErrNotElevated.Error()})
@@ -516,11 +517,11 @@ func classifyLaunchError(err error) error {
 		return err
 	}
 	if errors.Is(err, windows.ERROR_CANCELLED) || errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_ELEVATION_REQUIRED) {
-		return fmt.Errorf("%w: %v", ErrElevationDenied, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationDenied, err), err)
 	}
 	// Any other launch failure (no file, or no desktop to show the prompt on: ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION)
 	// means Windows could not start the helper elevated; it never ran, so it is no helper protocol fault.
-	return fmt.Errorf("%w: %v", ErrElevationUnavailable, err)
+	return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationUnavailable, err), err)
 }
 
 // currentOwnerSID is the user the calling thread acts as (an impersonated thread's, else the process's).
@@ -1667,7 +1668,7 @@ var bridgeTestMutex sync.Mutex
 // only when this process is in a job; otherwise the denial has another cause (an ACL, AppLocker) and stays as is.
 func launchDeniedError(err error, inJob func() bool) error {
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) && inJob() {
-		return fmt.Errorf("%w: %v", ErrElevationRestrictedJob, err)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationRestrictedJob, err), err)
 	}
 	return err
 }

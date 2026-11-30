@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"golang.org/x/sys/windows"
 )
 
@@ -29,7 +30,7 @@ func collectNativeLoopbackListeners(port uint16) ([]ListenerRecord, error) {
 	for _, family := range []uint32{windows.AF_INET, windows.AF_INET6} {
 		table, err := nativeListenerTable(family)
 		if err != nil {
-			return nil, fmt.Errorf("%w: TCP listener table: %v", ErrServiceUnhealthy, err)
+			return nil, reporting.WithHiddenCause(fmt.Errorf("%w: TCP listener table: %v", ErrServiceUnhealthy, err), err)
 		}
 		rows, err := decodeNativeListenerTable(table, family, port)
 		if err != nil {
@@ -55,13 +56,13 @@ func collectNativeLoopbackListeners(port uint16) ([]ListenerRecord, error) {
 		}
 		handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, listener.ProcessID)
 		if err != nil {
-			return nil, fmt.Errorf("%w: listener process query: %v", ErrServiceUnhealthy, err)
+			return nil, reporting.WithHiddenCause(fmt.Errorf("%w: listener process query: %v", ErrServiceUnhealthy, err), err)
 		}
 		handles[listener.ProcessID] = handle
 		buffer := make([]uint16, 32768)
 		size := uint32(len(buffer))
 		if err := windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size); err != nil || size == 0 || size > uint32(len(buffer)) {
-			return nil, fmt.Errorf("%w: listener image query: %v", ErrServiceUnhealthy, err)
+			return nil, reporting.WithHiddenCause(fmt.Errorf("%w: listener image query: %v", ErrServiceUnhealthy, err), err)
 		}
 		images[listener.ProcessID] = windows.UTF16ToString(buffer[:size])
 	}
@@ -160,12 +161,12 @@ func decodeNativeListenerTable(table []byte, family uint32, port uint16) ([]List
 func nativeListenerParents(wanted map[uint32]windows.Handle) (map[uint32]uint32, error) {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return nil, fmt.Errorf("%w: process snapshot: %v", ErrServiceUnhealthy, err)
+		return nil, reporting.WithHiddenCause(fmt.Errorf("%w: process snapshot: %v", ErrServiceUnhealthy, err), err)
 	}
 	defer windows.CloseHandle(snapshot)
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	if err := windows.Process32First(snapshot, &entry); err != nil {
-		return nil, fmt.Errorf("%w: process snapshot entry: %v", ErrServiceUnhealthy, err)
+		return nil, reporting.WithHiddenCause(fmt.Errorf("%w: process snapshot entry: %v", ErrServiceUnhealthy, err), err)
 	}
 	parents := make(map[uint32]uint32, len(wanted))
 	for count := 0; count < 65536; count++ {
@@ -177,7 +178,7 @@ func nativeListenerParents(wanted map[uint32]windows.Handle) (map[uint32]uint32,
 			return parents, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: process snapshot entry: %v", ErrServiceUnhealthy, err)
+			return nil, reporting.WithHiddenCause(fmt.Errorf("%w: process snapshot entry: %v", ErrServiceUnhealthy, err), err)
 		}
 	}
 	return nil, fmt.Errorf("%w: process snapshot exceeds bound", ErrServiceUnhealthy)

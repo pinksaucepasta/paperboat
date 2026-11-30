@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // ErrTrustPending reports that the machine guard is installed, running and ready,
@@ -24,7 +26,7 @@ func trustPending(ctx context.Context, cause error) error {
 	if err := ctx.Err(); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	return fmt.Errorf("%w: %v", ErrTrustPending, cause)
+	return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrTrustPending, cause), cause)
 }
 
 func isTrustPending(err error) bool { return errors.Is(err, ErrTrustPending) }

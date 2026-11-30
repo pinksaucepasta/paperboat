@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"golang.org/x/sys/windows"
 )
 
@@ -69,14 +70,14 @@ func protectHostKeyFileWithSDDL(path, expectedSDDL string) error {
 	}
 	info, statErr := os.Lstat(path)
 	if statErr != nil {
-		return fmt.Errorf("%w: host key path %s: %v", ErrUntrustedBinary, path, statErr)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: host key path %s: %v", ErrUntrustedBinary, path, statErr), statErr)
 	}
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%w: host key path %s is not a regular non-symlink file", ErrUntrustedBinary, path)
 	}
 	attributes, attrErr := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
 	if attrErr != nil {
-		return fmt.Errorf("%w: host key attributes %s: %v", ErrUntrustedBinary, path, attrErr)
+		return reporting.WithHiddenCause(fmt.Errorf("%w: host key attributes %s: %v", ErrUntrustedBinary, path, attrErr), attrErr)
 	}
 	if attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
 		return fmt.Errorf("%w: host key path %s is a reparse point", ErrUntrustedBinary, path)
