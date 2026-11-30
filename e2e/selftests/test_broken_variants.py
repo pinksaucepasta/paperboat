@@ -97,9 +97,11 @@ class Patches(unittest.TestCase):
         for revision in REVISIONS:
             with self.subTest(revision=revision):
                 out = candidate.patched(source(revision, candidate.HEALTH_FILE), 'hostd-old-version', OLD)
-                ours = out.index(f'writer.Header().Set("X-Paperboat-Version", "{OLD}")')
-                self.assertEqual(out.rfind('writer.Header().Set('), ours)
-                self.assertLess(ours, out.index(candidate.HEALTH_ANCHOR))
+                handler = out[out.index('func hostLivenessHandler('):]
+                handler = handler[:handler.index('\n}\n')]
+                ours = handler.index(f'writer.Header().Set("X-Paperboat-Version", "{OLD}")')
+                self.assertEqual(handler.rfind('writer.Header().Set('), ours)  # no later Set can undo it
+                self.assertLess(ours, handler.index(candidate.HEALTH_ANCHOR.strip()))
 
     def test_it_takes_only_a_dev_version_and_a_known_name(self):
         for version in ('', 'dev-', 'dev-xyz1234', '2026.11.30.2', 'dev-0123456"); os.Exit(1); ("'):
