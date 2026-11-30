@@ -84,10 +84,21 @@ func providerHTTPClient(provider string, timeout time.Duration) *http.Client {
 // helperHTTPClient carries the server's own requests to machines: runtime hosts are dialed at an edge
 // that can serve them now (runtimeattachment.EdgeDialer), so an edge restart does not fail them.
 func helperHTTPClient(store *db.DB, timeout time.Duration) *http.Client {
+	client, _ := helperHTTPClientWithDialer(store, timeout)
+	return client
+}
+
+// helperHTTPClientWithDialer also returns the dialer, whose Prune drops pooled connections to an edge
+// that no longer serves a runtime host. Pooled connections are health-checked: a frozen edge (its
+// process paused, its kernel still ACKing) is detected within a few seconds and the connection closed,
+// instead of every later request to the machine queueing behind it.
+func helperHTTPClientWithDialer(store *db.DB, timeout time.Duration) (*http.Client, runtimeattachment.EdgeDialer) {
 	//paperboat:allow-source-policy default-http owner=server-runtime reason=instrument-standard-transport-behind-configured-timeout
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = runtimeattachment.EdgeDialer{DB: store, Dial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, Wait: 5 * time.Second}.DialContext
-	return &http.Client{Timeout: timeout, Transport: serverdiagnostics.InstrumentProviderTransport("helper", transport)}
+	dialer := runtimeattachment.EdgeDialer{DB: store, Dial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, Wait: 5 * time.Second, Conns: &runtimeattachment.EdgeConns{}}
+	transport.DialContext = dialer.DialContext
+	runtimeattachment.ConfigureEdgeHealth(transport)
+	return &http.Client{Timeout: timeout, Transport: serverdiagnostics.InstrumentProviderTransport("helper", transport)}, dialer
 }
 
 func publicURLSecure(raw string) bool {

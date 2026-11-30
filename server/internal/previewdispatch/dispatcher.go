@@ -41,6 +41,10 @@ const (
 	maximumTimeout = 30 * time.Second
 	maxResponse    = 32 << 10
 	maxRequest     = 32 << 10
+	// DefaultAttemptTimeout bounds one delivery attempt, so a frozen edge costs one attempt and the
+	// next attempt goes to another edge of the route within the dispatch timeout.
+	DefaultAttemptTimeout = 5 * time.Second
+	maxAttempts           = 3
 	// answerReserve ends a dispatch before its caller's own deadline, so there is time left to record the
 	// outcome and answer with the dispatch's own timeout code. The API request deadline equals the dispatch
 	// timeout and starts first; without this the request timeout answers instead.
@@ -122,22 +126,30 @@ type Config struct {
 	Timeout  time.Duration
 	Now      func() time.Time
 	NewJTI   func() (string, error)
+	// AttemptTimeout bounds one attempt; zero uses DefaultAttemptTimeout. Attempts stop at Timeout.
+	AttemptTimeout time.Duration
+	// Prune, when set, closes pooled connections to edges that no longer serve the runtime host
+	// before each attempt (runtimeattachment.EdgeDialer.Prune).
+	Prune func(context.Context, string) (int, error)
 	// Logger receives one line per failed or slow dispatch; nil uses slog.Default.
 	Logger *slog.Logger
 }
 
 type Dispatcher struct {
-	resolver MachineRouteResolver
-	signer   *mint.Provider
-	issuer   string
-	client   *http.Client
-	timeout  time.Duration
-	now      func() time.Time
-	newJTI   func() (string, error)
-	logger   *slog.Logger
-	slow     time.Duration
-	edgesMu  sync.Mutex
-	edges    map[string]string // edge address to node ID, as last looked up
+	resolver       MachineRouteResolver
+	signer         *mint.Provider
+	issuer         string
+	client         *http.Client
+	timeout        time.Duration
+	now            func() time.Time
+	newJTI         func() (string, error)
+	logger         *slog.Logger
+	slow           time.Duration
+	prune          func(context.Context, string) (int, error)
+	attemptTimeout time.Duration
+	maxAttempts    int
+	edgesMu        sync.Mutex
+	edges          map[string]string // edge address to node ID, as last looked up
 }
 
 func New(config Config) (*Dispatcher, error) {
@@ -150,6 +162,13 @@ func New(config Config) (*Dispatcher, error) {
 	}
 	if timeout > maximumTimeout {
 		return nil, ErrInvalidConfiguration
+	}
+	attemptTimeout := config.AttemptTimeout
+	if attemptTimeout <= 0 {
+		attemptTimeout = DefaultAttemptTimeout
+	}
+	if attemptTimeout > timeout {
+		attemptTimeout = timeout
 	}
 	now := config.Now
 	if now == nil {
@@ -173,7 +192,7 @@ func New(config Config) (*Dispatcher, error) {
 	transportClient.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return errors.New("preview dispatch redirect rejected")
 	}
-	return &Dispatcher{resolver: config.Resolver, signer: config.Signer, issuer: strings.TrimSpace(config.Issuer), client: &transportClient, timeout: timeout, now: now, newJTI: newJTI, logger: config.Logger, slow: slowDispatch}, nil
+	return &Dispatcher{resolver: config.Resolver, signer: config.Signer, issuer: strings.TrimSpace(config.Issuer), client: &transportClient, timeout: timeout, now: now, newJTI: newJTI, logger: config.Logger, slow: slowDispatch, prune: config.Prune, attemptTimeout: attemptTimeout, maxAttempts: maxAttempts}, nil
 }
 
 // Dispatch validates the canonical projection, resolves the selected
@@ -233,9 +252,76 @@ func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchReq
 	if !expiresAt.After(now) {
 		return previewv1.DispatchOutcome{}, &DispatchError{Code: "lease_expired", Retryable: false, Cause: errLeaseExpired}
 	}
+	payload, err := json.Marshal(request)
+	if err != nil || len(payload) > maxRequest {
+		return previewv1.DispatchOutcome{}, &DispatchError{Code: "request_encoding_failed", Retryable: false, Cause: err}
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, d.timeout)
+	defer cancel()
+	// Each attempt has its own bound and its own connection outcome. An attempt that timed out or
+	// failed before any answer closes its connection (a frozen edge must never be reused) and the next
+	// attempt prefers another edge of the route, within the dispatch's overall budget. Redelivery is
+	// safe: the machine binds a launch to its operation and idempotency key, and each attempt carries
+	// a fresh one-shot credential.
+	var avoid []string
+	var uncertain error
+	for attempt := 1; ; attempt++ {
+		if d.prune != nil {
+			if host, hostErr := dispatchHost(endpoint); hostErr == nil {
+				_, _ = d.prune(requestCtx, host)
+			}
+		}
+		result := d.attempt(requestCtx, timing, request, route, endpoint, now, expiresAt, payload, avoid)
+		timing.tryDone(result.edgeIP, result.reused, dispatchErrorClass(result.err, result.outcome), result.spent)
+		if result.err == nil {
+			return result.outcome, nil
+		}
+		var dispatchErr *DispatchError
+		if uncertain == nil && errors.As(result.err, &dispatchErr) && dispatchErr.Uncertain {
+			uncertain = result.err
+		}
+		if !result.retry || attempt >= d.maxAttempts || requestCtx.Err() != nil {
+			if uncertain != nil && errors.As(result.err, &dispatchErr) && !dispatchErr.Uncertain {
+				// An earlier attempt may have reached the machine: the outcome is not certain.
+				return previewv1.DispatchOutcome{}, uncertain
+			}
+			return previewv1.DispatchOutcome{}, result.err
+		}
+		if result.edgeIP != "" {
+			avoid = append(avoid, result.edgeIP)
+		}
+	}
+}
+
+type attemptResult struct {
+	outcome previewv1.DispatchOutcome
+	err     error
+	retry   bool // no answer came back and another edge may take the request
+	edgeIP  string
+	reused  bool
+	spent   time.Duration
+}
+
+// attempt makes one bounded request with a fresh credential. Its connection is closed when the
+// attempt ends without a complete answer.
+func (d *Dispatcher) attempt(requestCtx context.Context, timing *dispatchTiming, request previewv1.DispatchRequest, route MachineRoute, endpoint string, now, expiresAt time.Time, payload []byte, avoid []string) (result attemptResult) {
+	started := time.Now()
+	var connMu sync.Mutex
+	var conn net.Conn
+	defer func() {
+		result.spent = time.Since(started)
+		connMu.Lock()
+		if conn != nil && conn.RemoteAddr() != nil {
+			result.edgeIP = hostOnly(conn.RemoteAddr().String())
+		}
+		if result.err != nil && conn != nil {
+			_ = conn.Close()
+		}
+		connMu.Unlock()
+	}()
 	jti, err := d.newJTI()
 	if err != nil || strings.TrimSpace(jti) == "" {
-		return previewv1.DispatchOutcome{}, &DispatchError{Code: "credential_mint_failed", Uncertain: false, Retryable: true, Cause: err}
+		return attemptResult{err: &DispatchError{Code: "credential_mint_failed", Uncertain: false, Retryable: true, Cause: err}}
 	}
 	userDeadline := utcTime(request.UserDeadline)
 	token, err := admission.Sign(d.signer, mint.CredentialInput{
@@ -252,17 +338,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchReq
 		LastRenewedAt: request.LastRenewedAt, ExpectedGeneration: request.ExpectedGeneration, RequestHash: request.RequestHash,
 	})
 	if err != nil {
-		return previewv1.DispatchOutcome{}, &DispatchError{Code: "credential_mint_failed", Retryable: false, Cause: err}
+		return attemptResult{err: &DispatchError{Code: "credential_mint_failed", Retryable: false, Cause: err}}
 	}
-	payload, err := json.Marshal(request)
-	if err != nil || len(payload) > maxRequest {
-		return previewv1.DispatchOutcome{}, &DispatchError{Code: "request_encoding_failed", Retryable: false, Cause: err}
-	}
-	requestCtx, cancel := context.WithTimeout(ctx, d.timeout)
-	defer cancel()
-	httpRequest, err := http.NewRequestWithContext(timing.trace(requestCtx), http.MethodPost, endpoint, strings.NewReader(string(payload)))
+	attemptCtx, cancelAttempt := context.WithTimeout(requestCtx, d.attemptTimeout)
+	defer cancelAttempt()
+	attemptCtx = runtimeattachment.WithAvoidEdges(attemptCtx, avoid)
+	httpRequest, err := http.NewRequestWithContext(timing.trace(attemptCtx), http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return previewv1.DispatchOutcome{}, &DispatchError{Code: "request_encoding_failed", Retryable: false, Cause: err}
+		return attemptResult{err: &DispatchError{Code: "request_encoding_failed", Retryable: false, Cause: err}}
 	}
 	httpRequest.Header.Set("Authorization", "Bearer "+token)
 	httpRequest.Header.Set("Content-Type", "application/json")
@@ -282,24 +365,39 @@ func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchReq
 		TLSHandshakeStart: func() { tlsStarted.Store(true) },
 		WroteHeaderField:  func(string, []string) { wroteRequest.Store(true) },
 		WroteHeaders:      func() { wroteRequest.Store(true) },
+		GotConn: func(info httptrace.GotConnInfo) {
+			connMu.Lock()
+			conn, result.reused = info.Conn, info.Reused
+			connMu.Unlock()
+		},
 	}))
 	timing.sending()
 	response, err := d.client.Do(httpRequest)
 	if err != nil {
+		// The request context ending is the caller's (or the whole budget's) end: no retry then.
+		retry := requestCtx.Err() == nil
 		if !wroteRequest.Load() && requestCtx.Err() == nil && networkUnreached(err, tlsStarted.Load()) {
-			return previewv1.DispatchOutcome{}, &DispatchError{Code: "machine_unreachable", Retryable: true, Cause: err, TargetHost: httpRequest.URL.Hostname()}
+			return attemptResult{err: &DispatchError{Code: "machine_unreachable", Retryable: true, Cause: err, TargetHost: httpRequest.URL.Hostname()}, retry: retry}
 		}
-		return previewv1.DispatchOutcome{}, classifyTransportError(requestCtx, err)
+		return attemptResult{err: classifyTransportError(attemptCtx, err), retry: retry}
 	}
 	outcome, decodeErr := decodeOutcome(response.Body, request, response.StatusCode)
 	closeErr := response.Body.Close()
 	if closeErr != nil {
-		return previewv1.DispatchOutcome{}, uncertainDispatchError("remote_response_close_failed", errors.Join(decodeErr, closeErr))
+		return attemptResult{err: uncertainDispatchError("remote_response_close_failed", errors.Join(decodeErr, closeErr))}
 	}
 	if decodeErr != nil {
-		return previewv1.DispatchOutcome{}, decodeErr
+		return attemptResult{err: decodeErr}
 	}
-	return outcome, nil
+	return attemptResult{outcome: outcome}
+}
+
+func dispatchHost(endpoint string) (string, error) {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	return parsed.Hostname(), nil
 }
 
 func pureRouteUnavailable(err error) (unavailable bool) {

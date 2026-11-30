@@ -24,6 +24,8 @@ type EdgeDialer struct {
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 	// Wait bounds how long a runtime host without a usable edge is re-checked before ErrRouteMoving.
 	Wait time.Duration
+	// Conns, when set, tracks the connections dialed to runtime hosts for Prune.
+	Conns *EdgeConns
 }
 
 const edgeDialerPoll = 250 * time.Millisecond
@@ -67,10 +69,14 @@ func (d EdgeDialer) DialContext(ctx context.Context, network, addr string) (net.
 			return d.Dial(ctx, network, addr)
 		}
 		var failures error
-		for _, edge := range edges {
+		for _, edge := range OrderAvoided(ctx, edges) {
 			conn, err := d.Dial(ctx, network, net.JoinHostPort(edge.Address, port))
 			if err == nil {
-				return conn, nil
+				tracked := &edgeConn{Conn: conn, host: host, edge: edge.Address, owner: d.Conns}
+				if d.Conns != nil {
+					d.Conns.add(tracked)
+				}
+				return tracked, nil
 			}
 			failures = errors.Join(failures, err)
 		}

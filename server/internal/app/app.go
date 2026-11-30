@@ -260,11 +260,13 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	previewClient, previewDialer := helperHTTPClientWithDialer(store, opts.Config.HTTP.RequestTimeout)
 	previewDispatcher, err := previewdispatch.New(previewdispatch.Config{
 		Resolver: previewdispatch.DBMachineRouteResolver{DB: store},
 		Signer:   mintKeys,
 		Issuer:   normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
-		Client:   helperHTTPClient(store, opts.Config.HTTP.RequestTimeout),
+		Client:   previewClient,
+		Prune:    previewDialer.Prune,
 		Timeout:  opts.Config.HTTP.RequestTimeout,
 		Logger:   opts.Logger,
 	})

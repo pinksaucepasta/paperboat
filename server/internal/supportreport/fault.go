@@ -223,7 +223,7 @@ var dispatchTagKeys = []string{
 	"dispatch_machine_id", "dispatch_edge_node_id", "dispatch_edge_ip", "dispatch_attempts", "dispatch_edge_lookups",
 	"dispatch_conn_reused", "dispatch_conn_was_idle", "dispatch_conn_idle_ms", "dispatch_get_conn_ms", "dispatch_stage", "dispatch_error_class", "dispatch_budget_ms",
 	"dispatch_route_resolve_ms", "dispatch_edge_lookup_ms", "dispatch_dns_ms", "dispatch_connect_ms",
-	"dispatch_tls_ms", "dispatch_write_ms", "dispatch_first_byte_ms", "dispatch_total_ms",
+	"dispatch_tls_ms", "dispatch_write_ms", "dispatch_first_byte_ms", "dispatch_total_ms", "dispatch_tries",
 }
 
 func safeDispatchTags(tags map[string]string) map[string]string {

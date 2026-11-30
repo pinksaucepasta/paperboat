@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http/httptrace"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,6 +73,23 @@ type dispatchTiming struct {
 	attempts, lookups                               int
 	edgeIP                                          string
 	nodes                                           map[string]string // edge address to node ID
+	tries                                           []string          // per attempt: edge IP, new or reused, outcome class, milliseconds
+}
+
+// tryDone records how one delivery attempt ended. A dispatch makes at most maxAttempts.
+func (t *dispatchTiming) tryDone(edgeIP string, reused bool, class string, spent time.Duration) {
+	connection := "new"
+	if reused {
+		connection = "reused"
+	}
+	if edgeIP == "" {
+		edgeIP = "none"
+	}
+	t.update(func(time.Time) {
+		if len(t.tries) < maxAttempts {
+			t.tries = append(t.tries, edgeIP+":"+connection+":"+class+":"+strconv.FormatInt(spent.Milliseconds(), 10))
+		}
+	})
 }
 
 func newDispatchTiming(ctx context.Context) *dispatchTiming {
@@ -262,11 +280,12 @@ func (d *Dispatcher) report(ctx context.Context, request previewv1.DispatchReque
 		"support_reference", supportreport.ReferenceFromContext(ctx), "correlation_id", request.CorrelationID,
 		"machine_id", request.OwnerMachineID, "operation_id", request.OperationID,
 		"edge_node_id", node, "edge_ip", timing.edgeIP, "conn_reused", timing.reused, "conn_was_idle", timing.wasIdle,
-		"stage", stage, "error_class", class,
+		"stage", stage, "error_class", class, "tries", strings.Join(timing.tries, " "),
 	}
 	tags := map[string]string{
 		"dispatch_machine_id": request.OwnerMachineID, "dispatch_edge_node_id": node, "dispatch_edge_ip": timing.edgeIP,
 		"dispatch_conn_reused": strconv.FormatBool(timing.reused), "dispatch_conn_was_idle": strconv.FormatBool(timing.wasIdle), "dispatch_stage": stage, "dispatch_error_class": class,
+		"dispatch_tries": strings.Join(timing.tries, "-"),
 	}
 	for _, number := range numbers {
 		attrs = append(attrs, number.name, number.value)
