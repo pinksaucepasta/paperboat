@@ -31,9 +31,10 @@ def run(t):
         creator = t.machine(account, 'creator', platform=P.LINUX)  # the platform is the second machine
     else:
         creator = t.machine(account, 'creator')
-    consumer = t.device('consumer')
-    with t.setup('sign the creator in, install pb on the second machine'):
+    with t.setup('sign the creator in'):
         common.sign_in(t, creator, account)
+    consumer = t.device('consumer')
+    with t.setup('install pb on the second machine'):
         from e2e.fixtures import build
         consumer.install_build(build.manifest()).ok()
     name = t.unique('tok')

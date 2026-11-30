@@ -322,6 +322,11 @@ class BrowserSession:
         runner.must(f'umask 077; mkdir -p {shlex.quote(self.directory)} {shlex.quote(self.out)}{copy}',
                     'make the session directory')
 
+    def prepare(self, *engines):
+        """Install engines now, as setup, instead of at their first run: a row does this before it claims a Mac."""
+        for engine in engines:
+            self.runner.engine(engine)
+
     def run(self, script, args=None, env=None, timeout=300):
         """suites/golden/browser/<script>.mjs in this session. env E2E_ENGINE=webkit runs it in WebKit."""
         return self.runner.node(script, args=args, env=env, state=self.state_path, out=self.out, timeout=timeout)

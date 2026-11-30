@@ -4,6 +4,7 @@ It owns the phase (setup or test), the transcript, the cleanup stack, the device
 and the evidence taken when the cell does not pass. Everything written to disk goes through the redactor.
 """
 import contextlib
+import dataclasses
 import json
 import re
 import secrets
@@ -37,6 +38,15 @@ class RunnerWait:
             self.left -= seconds
 
 
+@dataclasses.dataclass
+class MacHold:
+    name: str              # the runner
+    device: object
+    release: object        # its entry on the cleanup stack
+    collectors: int        # how many collectors there were when it was claimed: later ones may need the Mac
+    freed: bool = False
+
+
 class T:
     def __init__(self, test, platform, run_id, copy, directory, broken=''):
         self.test, self.platform, self.run_id, self.copy = test, platform, run_id, copy
@@ -58,6 +68,8 @@ class T:
         self._cleanups = []
         self._collectors = []
         self._runners = []
+        self.mac = None  # the MacHold once the cell has its Mac: no host is claimed after it (fixtures/devices.acquire)
+        self._before_mac_free = lambda: None
         self._lock = threading.Lock()
         self._transcript = open(self.dir / 'transcript.log', 'a', encoding='utf-8', buffering=1)
         # short, lowercase, unique per cell: used in machine names, account aliases and URLs
@@ -225,32 +237,55 @@ class T:
         self.log(f'verdict FAIL -> SETUP-FAIL, runner gone: {why}')
         self._write(record)
 
+    # ---- the cell's Mac: scarce, so claimed last and freed first
+    def hold_mac(self, name, device, release):
+        self.mac = MacHold(name, device, release, len(self._collectors))
+
+    def free_mac(self):
+        """Run the cleanups down to and including the Mac's release. They are the newest ones, so the order of the
+        stack does not change; the cell's other hosts stay held."""
+        while self.mac and not self.mac.freed and self._cleanups:
+            what, action = self._cleanups.pop()
+            self.mac.freed = action is self.mac.release
+            self._clean(what, action)
+
     # ---- cleanup and evidence
     def cleanup(self, action, what):
         self._cleanups.append((what, action))
 
     def collector(self, what, action):
-        """action(directory) writes extra evidence when the cell does not pass; runs before any cleanup."""
+        """action(directory) writes extra evidence when the cell does not pass; runs before any cleanup, except that
+        in a cell with a Mac one registered before the Mac was claimed runs after the Mac is freed."""
         self._collectors.append((what, action))
 
     def evidence(self):
         directory = self.dir / 'evidence'
         directory.mkdir(exist_ok=True)
-        jobs = [(f'device {device.label}', lambda path, device=device: device.collect(path, self.started))
-                for device in self.devices]
-        jobs += self._collectors
+        def of(device):
+            return f'device {device.label}', lambda path: device.collect(path, self.started)
+
+        mac = self.mac
+        if mac:  # what needs the Mac first, then free it: nothing else here needs it held
+            self._gather([of(mac.device)] + self._collectors[mac.collectors:], directory)
+            self._before_mac_free()
+            self.free_mac()
+        jobs = [of(device) for device in self.devices if not mac or device is not mac.device]
+        jobs += self._collectors[:mac.collectors] if mac else self._collectors
         try:
             from e2e.fixtures import serverlogs
             jobs.append(('server, edge and relay logs',
                          lambda path: serverlogs.collect(self, path, self.started, time.time())))
         except ImportError as problem:
             self.log(f'evidence: no server log collector: {problem}')
+        self._gather(jobs, directory)
+        self.scrub(directory)
+
+    def _gather(self, jobs, directory):
         for what, action in jobs:
             try:
                 action(directory)
             except Exception as problem:  # evidence must never hide the verdict
                 self.log(f'evidence: {what} failed: {type(problem).__name__}: {problem}')
-        self.scrub(directory)
 
     def scrub(self, directory):
         """Redact every text file a collector wrote, whatever wrote it."""
@@ -261,12 +296,14 @@ class T:
 
     def run_cleanups(self):
         while self._cleanups:
-            what, action = self._cleanups.pop()
-            try:
-                action()
-            except Exception as problem:
-                self.leftovers.append(self.redact(f'{what}: {type(problem).__name__}: {problem}'[:600]))
-                self.log(f'LEFT BEHIND {what}: {problem}')
+            self._clean(*self._cleanups.pop())
+
+    def _clean(self, what, action):
+        try:
+            action()
+        except Exception as problem:
+            self.leftovers.append(self.redact(f'{what}: {type(problem).__name__}: {problem}'[:600]))
+            self.log(f'LEFT BEHIND {what}: {problem}')
 
     # ---- the one run
     def execute(self):
@@ -297,6 +334,8 @@ class T:
         self._write(record)  # a verdict survives even if evidence or cleanup hangs
         self._blame_lost_runner(record, failed_at)
         if record['verdict'] != V.PASS:
+            # a dead Mac has to be asked about while it is still locked: once freed, the board forgets it
+            self._before_mac_free = lambda: self._blame_lost_runner(record, failed_at)
             self.evidence()
             self._blame_lost_runner(record, failed_at)  # again, before cleanup frees them: the board may have lagged
         self.run_cleanups()

@@ -39,10 +39,11 @@ def run(t):
         t.note('update_from_to', f'{previous} -> {latest}')
     account = t.account()
     peer = t.machine(account, 'peer', platform=P.LINUX)
+    with t.setup('pb login on the peer'):
+        common.sign_in(t, peer, account)
     device = t.device('machine')
     name = t.unique('g25')
     with t.setup(f'install release {previous} with the published installer and pair it'):
-        common.sign_in(t, peer, account)
         t.note('install', f'published {previous}')
         if device.is_windows:
             # the address users are given, as is: it redirects by client; an appended /install.ps1 is a 404

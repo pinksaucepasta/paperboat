@@ -24,13 +24,13 @@ from e2e.suites.golden import common
         breaks={'invitation-revoked': 'the owner cancels the invitation before the invitee uses its link'})
 def run(t):
     owner = t.account('owner')
-    machine = common.single(t, owner)
     with t.setup('the invitee: an inbox, no account yet'):
         member = accounts.pending(t, 'member')
         teams.leave_first(t, member)
         inbox = member.runner.node('account_inbox', args={'identity': member.identity_path}, timeout=180)
         address = t.secret(inbox['email'])
     team = teams.slug(t)
+    machine = common.single(t, owner)  # last: on macOS it is the Mac, and the team commands run on it
 
     with t.step('pb team create, paid in the Stripe sandbox'):
         order = common.pb_json(t, machine, 'team', 'create', team, '--seats', '2', '--interval', 'month',

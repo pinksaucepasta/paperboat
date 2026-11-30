@@ -55,18 +55,20 @@ def decide(t, receiver, action, request):
 def run(t):
     owner = t.account('owner')
     member = t.account('member')
-    receiver = t.machine(owner, 'receiver')
     other = P.LINUX if t.platform in (P.MACOS, P.WINDOWS) else None
     own = t.machine(owner, 'own-sender', platform=other)
     teammate = t.machine(member, 'teammate', platform=other)
-    with t.setup('pb login on all three machines and a team with the member in it'):
-        for machine, account in ((receiver, owner), (own, owner), (teammate, member)):
+    with t.setup('pb login on both senders and a team with the member in it'):
+        for machine, account in ((own, owner), (teammate, member)):
             common.sign_in(t, machine, account)
         from e2e.fixtures import teams
         team = teams.create_with_member(t, owner, member)
         member_id = common.pb_json(t, teammate, 'auth', 'status', '--json')['account']['id']
-        inbox = inbox_path(t, receiver)
         folder = own.workdir
+    receiver = t.machine(owner, 'receiver')  # last: on macOS it is the Mac
+    with t.setup('pb login on the receiver'):
+        common.sign_in(t, receiver, owner)
+        inbox = inbox_path(t, receiver)
 
     if t.broken('receiver-offline'):
         receiver.go_offline()

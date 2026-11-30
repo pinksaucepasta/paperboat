@@ -25,12 +25,14 @@ def confirmed(t, machine, *args):
         breaks={'origin-down': 'the local server is stopped before the owner opens the links'})
 def run(t):
     account = t.account()
+    stranger = t.browser(name='stranger')
+    owner = t.browser(account, name='owner')
+    with t.setup('the browser engines'):
+        owner.prepare(*ENGINES)
     machine = common.single(t, account)
     marker = f'PB_GATE_{t.unique("body")}'
     with t.setup('a local web server on the machine'):
         port = machine.serve_http(marker)
-    stranger = t.browser(name='stranger')
-    owner = t.browser(account, name='owner')
 
     with t.step('publish a preview and a tunnel'):
         preview = common.pb_json(t, machine, 'preview', str(port), '--background', '--ttl', '30m', '--json', timeout=180)

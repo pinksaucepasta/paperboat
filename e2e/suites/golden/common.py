@@ -106,14 +106,16 @@ def pairs(t, account):
     """Two signed-in machines and the directions to assert between them: [(client, target)].
 
     Linux and containers: two fresh machines of the platform, one direction. macOS and Windows: one runner of the
-    platform and a Linux peer, both directions, so the platform is exercised as the CLI and as the daemon."""
+    platform and a Linux peer, both directions, so the platform is exercised as the CLI and as the daemon. The peer is
+    set up whole before the platform's runner is claimed (a Mac is claimed last)."""
     from e2e.core import platforms as P
     if t.platform in (P.MACOS, P.WINDOWS):
-        subject = t.machine(account, 'subject')
         peer = t.machine(account, 'peer', platform=P.LINUX)
-        with t.setup('pb login on both machines'):
-            sign_in(t, subject, account)
+        with t.setup('pb login on the peer'):
             sign_in(t, peer, account)
+        subject = t.machine(account, 'subject')
+        with t.setup('pb login on the machine under test'):
+            sign_in(t, subject, account)
         return [(subject, peer), (peer, subject)]
     source = t.machine(account, 'source')
     target = t.machine(account, 'target')

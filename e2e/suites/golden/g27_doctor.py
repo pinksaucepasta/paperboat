@@ -31,6 +31,8 @@ STOPPED = re.compile(r'(?i)(service|daemon)[^.]*\b(not running|stopped|isn.t run
 def run(t):
     account = t.account()
     peer = t.machine(account, 'peer', platform=P.LINUX)
+    with t.setup('pb login on the peer'):
+        common.sign_in(t, peer, account)
     machine = t.device('machine')
     name = t.unique('g27')
     with t.setup('install, pair and sign in the machine under test'):
@@ -43,7 +45,6 @@ def run(t):
         devices.wait_online(t, account, name)
         machine.name = name
         common.sign_in(t, machine, account)
-        common.sign_in(t, peer, account)
     marker = t.secret(f'g27out{t.tag}Zk9Qm2')
     env_marker = t.secret(f'g27env{t.tag}Vh4Lp7')
     with t.setup('traffic whose content must not reach a bug report'):

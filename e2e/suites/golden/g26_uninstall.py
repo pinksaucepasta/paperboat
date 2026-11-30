@@ -23,10 +23,11 @@ def residue(device):
 def run(t):
     account = t.account()
     peer = t.machine(account, 'peer', platform=P.LINUX)
+    with t.setup('pb login on the peer'):
+        common.sign_in(t, peer, account)
     device = t.machine(account, 'machine')
     name = device.name
-    with t.setup('a signed-in peer and a file of the user in the inbox'):
-        common.sign_in(t, peer, account)
+    with t.setup('a file of the user in the inbox'):
         inbox = inbox_directory(t, device)
         t.check(inbox, 'pb inbox path names no directory')
         sentinel = device.path(inbox, f'g26-keep-{t.tag}.txt')

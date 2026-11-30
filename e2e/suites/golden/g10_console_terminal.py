@@ -18,8 +18,10 @@ ENGINES = ('chromium', 'webkit')
         breaks={'machine-offline': 'every Paperboat service of the machine is stopped before the session is reopened'})
 def run(t):
     account = t.account()
-    machine = t.machine(account, 'host')
     session = t.browser(account, name='terminal')
+    with t.setup('the browser engines'):
+        session.prepare(*ENGINES)
+    machine = t.machine(account, 'host')
     # the sabotage switches the whole machine off: it must not depend on what `pb service stop` leaves running
     broken = t.broken('machine-offline')
     for engine in ENGINES:

@@ -38,6 +38,12 @@ def ensure_clean(t, device):
 
 
 def acquire(t, role, platform):
+    """The one place a cell claims a machine, Macs included. A Mac is scarce and is never held while the cell waits for
+    another host: every other host (the browser runner, peers) is claimed before it, and nothing is claimed after it,
+    a second Mac included. A cell that asks anyway is a harness bug and gets nothing."""
+    if t.mac:
+        raise V.SetupError(f'harness bug: {t.test.id} asks for a {platform} machine ({role}) while it holds the Mac '
+                           f'{t.mac.name}: claim every other host first and the Mac last')
     if platform not in pool.POOLS:
         raise V.SetupError(f'no device pool for platform {platform!r}')
     purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} {role} {platform}'  # the cell, then this machine
@@ -86,6 +92,8 @@ def acquire(t, role, platform):
     device.record_problem = record_problem
     t.devices.append(device)
     t.cleanup(release, f'clean and free {device.label}')
+    if platform == P.MACOS:
+        t.hold_mac(claim.name, device, release)
     if os.environ.get('E2E_BUILD'):
         t.note('build_sha', build.info()['commit'])
     return device

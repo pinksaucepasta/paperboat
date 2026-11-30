@@ -19,18 +19,22 @@ REFUSAL = re.compile(r'(?i)already (been )?(used|claimed)')
 def run(t):
     account = t.account()
     name = t.unique('g08')
-    device = t.device('target')
-    # macOS and Windows runners are scarce: the second machine that reuses their token is a Linux one.
-    second_platform = P.LINUX if t.platform in (P.MACOS, P.WINDOWS) else t.platform
-    second = t.device('second', platform=second_platform)
     second_name = t.unique('g08two')
-    with t.setup('install the build under test on both machines'):
-        t.note('install', 'build')
-        for machine, wanted in ((device, name), (second, second_name)):
+    console = t.browser(account, 'console')
+
+    def installed(role, wanted, platform=None):
+        machine = t.device(role, platform=platform)
+        with t.setup(f'install the build under test on the {role} machine'):
+            t.note('install', 'build')
             if machine.os == 'container':
                 machine.hostname = wanted
             machine.install_build(build.manifest()).ok()
-        console = t.browser(account, 'console')
+        return machine
+
+    # macOS and Windows runners are scarce: the second machine that reuses their token is a Linux one. It is ready
+    # before the machine under test is claimed (a Mac is claimed last).
+    second = installed('second', second_name, P.LINUX if t.platform in (P.MACOS, P.WINDOWS) else t.platform)
+    device = installed('target', name)
 
     with t.step('Console: Add machine hands out a one-shot token'):
         shell = 'powershell' if device.is_windows else 'posix'
