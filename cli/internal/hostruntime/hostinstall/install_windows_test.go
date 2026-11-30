@@ -651,7 +651,8 @@ func TestWindowsActivationWiring(t *testing.T) {
 		return nil
 	}
 	ops.startRoles = func(context.Context, Request, service.Layout, string) error { note("roles"); return nil }
-	ops.awaitHostd = func(_ context.Context, socket, tokenFile, ownerSID string) error {
+	ops.awaitHostd = func(_ context.Context, config WindowsRuntimeConfig) error {
+		socket, tokenFile, ownerSID := config.HostdSocket, config.TokenFile, config.OwnerSID
 		// the new generation's own pipe and token, not the handover source's, and the pipe owner the client pins
 		if socket == "" || socket != configuredSocket || tokenFile != `C:\root\token` || ownerSID != "S-1-5-21-111-222-333-1001" {
 			t.Errorf("awaited socket %q token %q owner %q, want the configured socket %q, C:\\root\\token and the request's owner", socket, tokenFile, ownerSID, configuredSocket)

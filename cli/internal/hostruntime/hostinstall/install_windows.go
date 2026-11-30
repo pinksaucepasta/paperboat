@@ -789,7 +789,7 @@ var windowsActivationOps = struct {
 	switchCarrier  func(context.Context, *carrierUpgrade) error
 	writeConfig    func(WindowsRuntimeConfig, string) error
 	startRoles     func(ctx context.Context, request Request, layout service.Layout, upgradeMode string) error
-	awaitHostd     func(ctx context.Context, socket, tokenFile, ownerSID string) error
+	awaitHostd     func(ctx context.Context, config WindowsRuntimeConfig) error
 }{
 	prepareOwner:   prepareSessionOwner,
 	carrierPresent: windowsCarrierPresentForSSH,
@@ -909,7 +909,7 @@ func newWindowsActivation(request Request, layout service.Layout, instanceRoot, 
 			// serve (design: the new hostd serves, then the network switches). Moving the network while the
 			// handed-over worker port was still unbound left the new carrier unreachable (a Windows test VM r5).
 			return runWindowsInstallPhase(ctx, "wait for the new hostd generation to serve", func() error {
-				return ops.awaitHostd(ctx, config.HostdSocket, config.TokenFile, config.OwnerSID)
+				return ops.awaitHostd(ctx, config)
 			})
 		},
 	}, finish
@@ -1879,20 +1879,32 @@ func EnsureCommittedWindowsHostdReady(ctx context.Context, request Request) erro
 // restart delay, so a hostd that crashes and is restarted is not caught between runs and counted as healthy.
 var windowsHostdStableWindow = 12 * time.Second
 
-// awaitWindowsHostdServing waits, for at most a minute, until socket's hostd reports an active worker with a
-// heartbeat (windowsHostdServing).
-func awaitWindowsHostdServing(ctx context.Context, socket, tokenFile, ownerSID string) error {
+// awaitWindowsHostdServing waits, for at most a minute, until the new hostd generation serves: its worker reports
+// active with a heartbeat (windowsHostdServing), it keeps doing so for windowsHostdStableWindow, and the local health
+// endpoint is answered by the installed version (the previous generation answers it during the handover).
+func awaitWindowsHostdServing(ctx context.Context, config WindowsRuntimeConfig) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	probe, err := service.NewHTTPVersionReadinessProbe("http://"+config.ListenAddress+"/healthz", config.Source.Version)
+	if err != nil {
+		return hostInstallFailure("the new hostd generation did not start serving", err)
+	}
+	var healthySince time.Time
 	for {
-		err := windowsHostdServing(socket, tokenFile, ownerSID)
+		err := errors.Join(windowsHostdServing(config.HostdSocket, config.TokenFile, config.OwnerSID), probe(ctx))
 		if err == nil {
-			return nil
+			if healthySince.IsZero() {
+				healthySince = time.Now()
+			} else if time.Since(healthySince) >= windowsHostdStableWindow {
+				return nil
+			}
+		} else {
+			healthySince = time.Time{}
 		}
 		select {
 		case <-ctx.Done():
 			return hostInstallFailure("the new hostd generation did not start serving", err, ctx.Err())
-		case <-time.After(50 * time.Millisecond):
+		case <-time.After(250 * time.Millisecond):
 		}
 	}
 }
