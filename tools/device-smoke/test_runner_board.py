@@ -147,6 +147,11 @@ class BoardTest(Base):
         self.assertRegex(self.line('linuxpool-1'), '^linuxpool-1 down held ')
         self.assertEqual(self.runner('renew', 'linuxpool-1', '30').stdout, 'ok\n')
 
+    def test_board_header_shows_the_main_owner_usage(self):
+        self.assertEqual(self.runner('board').stdout.splitlines()[3], '# main owner usage unknown: no keep has counted it yet')
+        (self.home / '.ssh' / 'main-owner.usage').write_text('main owner 18/20 jobs, 1/5 macOS (as of 22:05 IST)\n')
+        self.assertEqual(self.runner('board').stdout.splitlines()[3], '# main owner 18/20 jobs, 1/5 macOS (as of 22:05 IST)')
+
     def test_board_header_has_each_keep_target_and_queue(self):
         (self.claims / 'keep.target').write_text('60 5\n')
         (self.claims / 'keep.pid').write_text(f'{os.getpid()}\n')

@@ -14,7 +14,8 @@ SSH = '''#!/bin/bash
 case "$*" in *"ss -ltnH"*) [ ! -e "$STUB_UP.fail" ] || exit 255; cat "$STUB_UP"; exit 0 ;; esac
 cat > /dev/null 2>&1 || true
 '''
-# gh stub: STUB_GH is a JSON file {"runs": {repository: [run]}, "broken": [repository]}; "own" is the unset GH_REPO.
+# gh stub: STUB_GH is a JSON file {"runs": {repository: [run]}, "broken": [repository], "owners": {repository: owner}};
+# "own" is the unset GH_REPO, its owner "main"; another repository's owner is the part before its slash unless given.
 GH = '''#!/usr/bin/env python3
 import json, os, re, sys
 state = json.load(open(os.environ['STUB_GH']))
@@ -28,6 +29,17 @@ elif args[:2] == ['run', 'list']:
     for run in state['runs'].get(repo, []):
         # with --status the caller asks for bare ids (macpool.sh pending)
         print(run['id'] if '--status' in args else f"{run['id']}|{run.get('title', 'pool')}")
+elif args[:2] == ['api', 'repos/{owner}/{repo}']:
+    owner = state.get('owners', {}).get(repo, 'main' if repo == 'own' else repo.split('/')[0])
+    print(f'{owner} {owner}/{repo.replace("/", "-")}')
+elif args[0] == 'api' and 'labels' in line:  # the main owner's running and queued jobs
+    wanted = int(re.search(r'runs/(\d+)/jobs', line).group(1))
+    for run in state['runs'].get(repo, []):
+        if run['id'] == wanted:
+            for job in run['jobs']:
+                if job[1] in ('in_progress', 'queued'):
+                    labels = run.get('labels', 'macos-15' if job[0].startswith('macpool') else 'ubuntu-latest')
+                    print('|'.join([job[0], job[1], labels]))
 elif args[0] == 'api':
     wanted = int(re.search(r'runs/(\\d+)/jobs', line).group(1))
     for run in state['runs'].get(repo, []):
@@ -75,8 +87,8 @@ class Env:
     def up(self, *slots, base=22400):
         self.up_file.write_text(''.join(f'127.0.0.1:{base + n} \n' for n in slots))
 
-    def github(self, runs, broken=()):
-        self.gh_file.write_text(json.dumps({'runs': runs, 'broken': list(broken)}))
+    def github(self, runs, broken=(), owners=None):
+        self.gh_file.write_text(json.dumps({'runs': runs, 'broken': list(broken), 'owners': owners or {}}))
 
     def claims(self, pool='linuxpool'):
         path = self.home / '.ssh' / f'{pool}-claims'
@@ -97,7 +109,7 @@ class Env:
                     STUB_UP=str(self.up_file), STUB_GH=str(self.gh_file), STUB_BOARD=str(self.board_file),
                     STUB_LOG=str(self.log), PB_RUNNER=str(self.bin / 'board'), POOL_KEEP_LOG=str(self.keep_log),
                     POOL_REVOKE_CMD=str(self.bin / 'cleanup'), POOL_KEEP_SHARED_OWNER='/shared', POOL_KEEP_SWEEP='0',
-                    POOL_KEEP_GRACE='0')
+                    POOL_KEEP_GRACE='0', POOL_KEEP_MAIN_TTL='0')
         base.pop('GH_REPO', None)
         return {**base, **extra}
 
@@ -473,12 +485,63 @@ class KeepTest(unittest.TestCase):
 
     def test_fifteen_macs_are_five_on_each_of_three_owners(self):
         self.three_mac_owners()
-        self.env.once(self, 15, pool='macpool')
+        self.env.once(self, 15, pool='macpool')  # the third is the main owner: it keeps 2 of its 5 free
         owners = {}
         for repo, slot in self.env.started():
             owners.setdefault(repo, []).append(slot)
         self.assertEqual({r: sorted(s) for r, s in owners.items()},
-                         {'a/r': [1, 2, 3, 4, 5], 'b/r': [6, 7, 8, 9, 10], 'own': [11, 12, 13, 14, 15]})
+                         {'a/r': [1, 2, 3, 4, 5], 'b/r': [6, 7, 8, 9, 10], 'own': [11, 12, 13]})
+        self.assertIn('short by 2 of 15: no slot is free to start (nothing more is requested on the main owner',
+                      self.env.keep_log.read_text())
+
+    def ci(self, count, labels='ubuntu-latest', status='queued', run=100):
+        return {'id': run, 'labels': labels, 'jobs': [[f'ci-{run}-{n}', status, ago(1), ''] for n in range(count)]}
+
+    def on_main(self, repos=('own',)):
+        return [slot for repo, slot in self.env.started() if repo in repos]
+
+    def usage(self):
+        return (self.env.home / '.ssh' / 'main-owner.usage').read_text()
+
+    def test_the_main_owner_keeps_three_jobs_free_across_its_repositories(self):
+        # "own" and c/r belong to the main owner: 10 CI jobs in one, 6 in the other, leave room for one runner
+        (self.env.home / '.config' / 'paperboat-dev' / 'linuxpool-org-gh.repo').write_text('c/r')
+        self.env.github({'own': [self.ci(10)], 'c/r': [self.ci(6, status='in_progress', run=101)]}, owners={'c/r': 'main'})
+        self.env.once(self, 6)
+        self.assertEqual(len(self.on_main(('own', 'c/r'))), 1, self.env.started())
+        self.assertEqual(len(self.env.started()), 6)  # the rest goes to the other owner
+        self.assertRegex(self.usage(), r'^main owner 17/20 jobs, 0/5 macOS \(as of \d\d:\d\d IST\)$')
+
+    def test_a_full_main_owner_gets_no_request_and_the_pool_is_short(self):
+        env = Env(self, named_ranges=False)
+        env.github({'own': [self.ci(18)]})
+        env.once(self, 2)
+        self.assertEqual(env.started(), [])
+        self.assertIn('main owner 18/20 jobs, 0/5 macOS', env.keep_log.read_text())
+
+    def test_the_main_owner_keeps_two_macs_free_and_self_hosted_jobs_do_not_count(self):
+        self.three_mac_owners()
+        self.env.github({'own': [self.ci(2, 'macos-latest'), self.ci(30, 'self-hosted,linux', run=101)]})
+        self.env.once(self, 15, pool='macpool')
+        self.assertEqual(len(self.on_main()), 1, self.env.started())
+        self.assertIn('main owner 3/20 jobs, 3/5 macOS', self.usage())
+
+    def test_a_request_github_does_not_list_yet_counts_for_the_other_keeps(self):
+        self.env.github({'own': [self.ci(16)]}, owners={'b/r': 'main'})
+        (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('b/r')
+        self.env.once(self, 1)
+        self.assertEqual(self.env.started(), [('own', 1)])
+        self.env.once(self, 1, pool='winpool', POOL_KEEP_MAIN_TTL='600')  # its runs go to b/r, also the main owner's
+        self.assertEqual(self.env.started(), [('own', 1)])
+        self.assertIn('main owner 17/20 jobs', self.usage())
+
+    def test_a_queued_request_is_not_moved_to_a_main_owner_without_room(self):
+        self.env.up(1, base=22300)
+        self.three_mac_owners()
+        (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').unlink()
+        self.env.github({'own': [self.ci(17)], 'a/r': [{'id': 1, 'jobs': [job('macpool', 2, 'queued', age=40)]}]})
+        self.env.once(self, 3, pool='macpool', POOL_KEEP_SLOTS='1 2 11 12')  # one short, and only the main owner has room
+        self.assertEqual((self.env.cancelled(), self.env.started()), ([], []))
 
     def test_mac_start_dispatches_each_slot_to_its_owner(self):
         self.three_mac_owners()

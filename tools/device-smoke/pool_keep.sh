@@ -161,6 +161,107 @@ pool_keep_queue() {
   echo "${out% }"
 }
 
+# The main owner, this repository's, also runs CI and releases. GitHub gives an owner 20 jobs at once, 5 of them macOS,
+# whatever the repository: keep requests a runner there only while that leaves 3 jobs, and for a Mac 2 macOS, free.
+KEEP_MAIN_JOBS=20 KEEP_MAIN_MACS=5 KEEP_MAIN_SPARE=3 KEEP_MAIN_MAC_SPARE=2
+
+pool_keep_conf_gh() { # NAME args...: gh against the runner repository <NAME>.repo of the local configuration
+  local name=$1
+  shift
+  POOL_GH=$name pool_gh "$@"
+}
+
+pool_keep_repo() { # NAME GH...: sets KEEP_REPO[NAME]="OWNER OWNER/REPOSITORY" for the repository GH... talks to
+  local name=$1 out
+  shift
+  [ -z "${KEEP_REPO[$name]:-}" ] || return 0
+  out=$("$@" api 'repos/{owner}/{repo}' --jq '"\(.owner.login) \(.full_name)"' </dev/null) && [[ $out == *' '* ]] || return 1
+  KEEP_REPO[$name]=$out
+}
+
+pool_keep_is_main() { # KEY: the runners of this slot range are the main owner's jobs; unknown counts as yes
+  pool_keep_repo own gh && pool_keep_repo "range:$1" pool_keep_gh "$1" || return 0
+  [ "${KEEP_REPO[range:$1]%% *}" = "${KEEP_REPO[own]%% *}" ]
+}
+
+# "NAME|STATUS|LABELS" of every job running or queued in the main owner's repositories: this one and any configured
+# runner repository of the same owner, all workflows.
+pool_keep_main_list() {
+  local conf name main full ids id seen=' '
+  local -a command
+  pool_keep_repo own gh || return 1
+  main=${KEEP_REPO[own]%% *}
+  for conf in own linuxpool-gh winpool-gh linuxpool-org-gh; do
+    if [ "$conf" = own ]; then name=own command=(gh)
+    else
+      [ -s "$HOME/.config/paperboat-dev/$conf.repo" ] || continue
+      name=conf:$conf command=(pool_keep_conf_gh "$conf")
+    fi
+    pool_keep_repo "$name" "${command[@]}" || return 1
+    [ "${KEEP_REPO[$name]%% *}" = "$main" ] || continue
+    full=${KEEP_REPO[$name]#* }
+    [[ $seen != *" $full "* ]] || continue
+    seen+="$full "
+    ids=$("${command[@]}" run list --limit 200 --json databaseId,status \
+      --jq '.[] | select(.status != "completed") | "\(.databaseId)|"' </dev/null) || return 1
+    while IFS='|' read -r id _; do
+      [[ $id =~ ^[0-9]+$ ]] || continue
+      "${command[@]}" api "repos/{owner}/{repo}/actions/runs/$id/jobs?per_page=100" \
+        --jq '.jobs[] | select(.status == "in_progress" or .status == "queued") | "\(.name)|\(.status)|\(.labels | join(","))"' </dev/null || return 1
+    done <<<"$ids"
+  done
+}
+
+# Sets KEEP_MAIN_USED and KEEP_MAIN_MAC, both empty if unknown. The list is shared by the pools' keeps for
+# KEEP_MAIN_TTL (it costs a request per run); requests they made that it may not show yet are noted in $KEEP_MAIN.sent
+# and counted for 3 minutes. The caller holds $KEEP_MAIN.lock.
+pool_keep_main_count() {
+  local now=$1 cache=$KEEP_MAIN.jobs jobs name labels at used=0 mac=0 sent=''
+  KEEP_MAIN_USED='' KEEP_MAIN_MAC=''
+  if [ -f "$cache" ] && [ $((now - $(stat -c %Y "$cache"))) -lt "$KEEP_MAIN_TTL" ]; then jobs=$(<"$cache")
+  else
+    jobs=$(pool_keep_main_list) || return 0
+    printf '%s' "$jobs" > "$cache"
+  fi
+  while IFS='|' read -r name _ labels; do
+    [ -n "$name" ] && [[ $labels != *self-hosted* ]] || continue
+    used=$((used + 1))
+    [[ ${labels,,} != *macos* ]] || mac=$((mac + 1))
+  done <<<"$jobs"
+  if [ -f "$KEEP_MAIN.sent" ]; then
+    while read -r at name; do
+      [[ $at =~ ^[0-9]+$ ]] && [ $((now - at)) -lt 180 ] || continue
+      sent+="$at $name"$'\n'
+      [[ $'\n'$jobs != *$'\n'"$name|"* ]] || continue
+      used=$((used + 1))
+      [[ $name != macpool-* ]] || mac=$((mac + 1))
+    done < "$KEEP_MAIN.sent"
+    printf '%s' "$sent" > "$KEEP_MAIN.sent"
+  fi
+  KEEP_MAIN_USED=$used KEEP_MAIN_MAC=$mac
+}
+
+pool_keep_main_text() {
+  if [ -z "$KEEP_MAIN_USED" ]; then echo "main owner usage unknown"
+  else echo "main owner $KEEP_MAIN_USED/$KEEP_MAIN_JOBS jobs, $KEEP_MAIN_MAC/$KEEP_MAIN_MACS macOS"
+  fi
+}
+
+# `runner board` shows this line.
+pool_keep_main_note() { echo "$(pool_keep_main_text) (as of $(pool_keep_ist "$1") IST)" > "$KEEP_MAIN.usage"; }
+
+pool_keep_main_room() { # sets KEEP_MAIN_ROOM: how many more runners of this pool the main owner can take
+  local room macs
+  KEEP_MAIN_ROOM=0
+  [ -n "$KEEP_MAIN_USED" ] || return 0
+  room=$((KEEP_MAIN_JOBS - KEEP_MAIN_SPARE - KEEP_MAIN_USED))
+  if [ "$POOL" = macpool ]; then
+    macs=$((KEEP_MAIN_MACS - KEEP_MAIN_MAC_SPARE - KEEP_MAIN_MAC))
+    [ "$macs" -ge "$room" ] || room=$macs
+  fi
+  [ "$room" -le 0 ] || KEEP_MAIN_ROOM=$room
+}
+
 # One round. Sets KEEP_HELD to the number of managed runners with a holder. Returns 1 if the pool could not be read.
 pool_keep_tick() {
   local target=$1 hours=$2 ups boarded boarded_slots holder now
@@ -176,8 +277,14 @@ pool_keep_tick() {
   KEEP_SAID[read]=''
   boarded_slots=$(cut -d' ' -f1 <<<"$boarded")
 
+  # The pools' keeps share the main owner's jobs: they count and request one at a time. The count takes a request per
+  # run (about half a minute when busy), so it is made before the claim lock, which `start` waits only 60 s for.
+  exec 5>>"$KEEP_MAIN.lock"
+  flock -w 300 5 || { exec 5>&-; pool_keep_say read "the main owner lock stayed busy: nothing done"; return 1; }
+  pool_keep_main_count "$(date +%s)"
+
   exec 9>"$CLAIMS/lock"
-  flock -w 300 9 || { exec 9>&-; pool_keep_say read "the claim lock stayed busy: nothing done"; return 1; }
+  flock -w 300 9 || { exec 5>&- 9>&-; pool_keep_say read "the claim lock stayed busy: nothing done"; return 1; }
   now=$(date +%s)
 
   local -A kind=() range=() free=() live=() full=() runof=() keyof=() why=() queued=() old=()
@@ -279,6 +386,15 @@ pool_keep_tick() {
   [ "$KEEP_HELD" -le "$want" ] || want=$KEEP_HELD
   [ "$want" -le "$MAX" ] || want=$MAX
 
+  # A range on the main owner without room has no free slot: nothing is requested there, nor moved there.
+  local -A ismain=()
+  pool_keep_main_room
+  for key in "${keys[@]}"; do
+    pool_keep_is_main "$key" || continue
+    ismain[$key]=1
+    [ "$KEEP_MAIN_ROOM" -gt 0 ] || free[$key]=''
+  done
+
   # Many silent runners at once, outnumbering the ones that answer, is the jump host or tunnel side failing, not the
   # runners: cancelling would end healthy ones, and new ones would go silent the same way.
   local silent=0 answering=0
@@ -287,7 +403,8 @@ pool_keep_tick() {
     ! grep -qx "$n" <<<"$ups" || answering=$((answering + 1))
   done
   if [ "$silent" -ge 3 ] && [ "$silent" -gt "$answering" ]; then
-    exec 9>&-
+    pool_keep_main_note "$now"
+    exec 5>&- 9>&-
     pool_keep_say mass "$silent runners are silent and only $answering answer: check the jump host and tunnels; nothing cancelled or started"
     return 0
   fi
@@ -351,6 +468,7 @@ pool_keep_tick() {
         { [ "${full[$key]}" -eq "${full[$best]}" ] && [ "${live[$key]}" -lt "${live[$best]}" ]; }; then best=$key; fi
     done
     [ -n "$best" ] || break
+    if [ -n "${ismain[$best]:-}" ] && [ "$KEEP_MAIN_ROOM" -le 0 ]; then free[$best]=''; continue; fi
     pick=${free[$best]%% *}
     free[$best]=${free[$best]#* }
     ssh-keygen -q -R "[127.0.0.1]:$((PORT_BASE + pick))" -f "$KNOWN" >/dev/null 2>&1 || true
@@ -361,16 +479,24 @@ pool_keep_tick() {
     fi
     echo "$KEEP_OWNER" > "$CLAIMS/$pick"
     pool_lease_note "$pick" "$hours"
+    if [ -n "${ismain[$best]:-}" ]; then
+      echo "$(date +%s) $POOL-$pick" >> "$KEEP_MAIN.sent"
+      KEEP_MAIN_ROOM=$((KEEP_MAIN_ROOM - 1)) KEEP_MAIN_USED=$((KEEP_MAIN_USED + 1))
+      [ "$POOL" != macpool ] || KEEP_MAIN_MAC=$((KEEP_MAIN_MAC + 1))
+    fi
     live[$best]=$((live[$best] + 1)) missing=$((missing - 1))
     started_slots+=("$pick")
     pool_keep_log "start slot=$pick range=$best hours=$hours (target=$target fresh=$fresh coming=$coming${reasons:+;$reasons})"
     coming=$((coming + 1))
   done
-  if [ "$missing" -gt 0 ]; then pool_keep_say short "short by $missing of $want: no slot is free to start"; else KEEP_SAID[short]=''; fi
-  exec 9>&-
+  local limited=''
+  [ ${#ismain[@]} = 0 ] || [ "$KEEP_MAIN_ROOM" -gt 0 ] || limited=" (nothing more is requested on the main owner: $KEEP_MAIN_SPARE jobs and $KEEP_MAIN_MAC_SPARE macOS stay free there)"
+  if [ "$missing" -gt 0 ]; then pool_keep_say short "short by $missing of $want: no slot is free to start$limited"; else KEEP_SAID[short]=''; fi
+  pool_keep_main_note "$now"
+  exec 5>&- 9>&-
   local summary
   summary="target=$target want=$want fresh=$fresh coming=$coming held=$KEEP_HELD queued: $(pool_keep_queue "$now" "${keys[@]}" own)"
-  pool_keep_log "status $summary" # every round, so a target too small for what is held shows
+  pool_keep_log "status $summary; $(pool_keep_main_text)" # every round, so a target too small for what is held shows
   echo "$(pool_keep_ist "$now") IST $summary" > "$CLAIMS/keep.status" # the header of `runner board`
   if [ ${#started_slots[@]} -gt 0 ]; then # leftovers of the runners that held these slots
     pool_revoke "${started_slots[@]}" || pool_keep_log "could not revoke the previous machine records of ${started_slots[*]}; sweep retries"
@@ -413,6 +539,8 @@ pool_keep() {
     [[ $value =~ ^[0-9]+$ ]] || die "POOL_KEEP_* settings are whole seconds"
   done
   [ $((hours * 3600)) -gt "$KEEP_LEAD" ] || die "a $hours h lease is not longer than the ${KEEP_LEAD}s replacement lead"
+  KEEP_MAIN=${POOL_KEEP_MAIN_STATE:-$HOME/.ssh/main-owner} KEEP_MAIN_TTL=${POOL_KEEP_MAIN_TTL:-90}
+  [[ $KEEP_MAIN_TTL =~ ^[0-9]+$ ]] || die "POOL_KEEP_* settings are whole seconds"
   KEEP_SHARED=${POOL_KEEP_SHARED_OWNER:-$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")}
   cd "$HERE" || die "no $HERE" # gh takes "this repository" from the working directory, wherever keep was started
 
@@ -443,7 +571,7 @@ pool_keep_loop() {
   trap 'KEEP_FAILED="${BASH_SOURCE[0]##*/}:$LINENO: $BASH_COMMAND"' ERR
   trap 'pool_keep_died $?' EXIT
   local target hours stamp seen now last_held failing='' swept sleeper='' stopping=''
-  declare -gA KEEP_DOWN=() KEEP_SAID=()
+  declare -gA KEEP_DOWN=() KEEP_SAID=() KEEP_REPO=()
   declare -ga KEEP_JOBS=()
   local sig
   for sig in TERM INT HUP; do

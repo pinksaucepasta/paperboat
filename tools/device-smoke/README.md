@@ -342,6 +342,12 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   A slot that GitHub has an unfinished job for (queued, pending or running, in any runner repository) is never dispatched.
   If any of those repositories, the jump host or the board cannot be read, that round does nothing (after an hour of
   that, `keep` exits with an error).
+- The main owner (this repository's) also runs CI and releases. GitHub gives an owner 20 jobs at once, 5 of them macOS,
+  across its repositories, so `keep` requests a runner on it only while 3 jobs and, for a Mac, 2 macOS stay free. It counts
+  every running and queued job, all workflows, in this repository and in configured runner repositories of the same owner
+  (shared by the pools' keeps for `POOL_KEEP_MAIN_TTL`, 90 s, plus their own requests GitHub may not list yet); unknown
+  counts as full, and queued requests are not moved there either. `runner board` shows it: `main owner 18/20 jobs, 1/5
+  macOS`. `<pool>.sh start` is not limited.
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
   runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
   this repository 11-15; winpool 1-14).
