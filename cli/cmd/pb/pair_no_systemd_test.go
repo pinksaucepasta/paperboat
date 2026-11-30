@@ -48,6 +48,7 @@ func TestPairWithoutSystemdAsNonRootReachesTheBootstrap(t *testing.T) {
 	t.Cleanup(func() { hostruntimecmd.NoSystemd, pairEUID = old, oldEUID })
 	reached := false
 	command := pairCommand()
+	command.PersistentFlags().String("server", "", "") // the root command's flag
 	command.SetContext(withAuthDependencies(t.Context(), func(d *authDependencies) {
 		d.pairBootstrap = func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
 			reached = true

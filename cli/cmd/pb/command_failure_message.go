@@ -77,7 +77,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if message := sshFailureMessage(err); message != "" {
 		return message
 	}
-	if boundedErrorWalk(err, func(leaf error) bool { return leaf == localapi.ErrTransportUnavailable }) {
+	if !localDaemonStopped(err) && boundedErrorWalk(err, func(leaf error) bool { return leaf == localapi.ErrTransportUnavailable }) {
 		// The command never left this computer: its own Paperboat service is not answering (G-07: a non-root
 		// container login that started none). Say that instead of the generic line.
 		return localServiceUnavailableMessage
