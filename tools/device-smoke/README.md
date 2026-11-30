@@ -353,11 +353,16 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   account off; its slot ranges are left out and nothing, `start` and the main-owner count included, asks GitHub about it.
   `<pool>.caps`, lines `KEY N` (`winpool-gh 4`; winpool's own range is `-`), caps the jobs, running or waiting, `keep` may
   have in that range's repository; read every round.
-- Blacksmith (paid by the minute): with `linuxpool-gh` switched off and a `bs N` line in `macpool.caps` or
-  `linuxpool.caps`, `keep` also has range `bs` (at most N jobs), which runs this repository's workflow with
-  `-f runner=blacksmith-6vcpu-macos-26` (Macs, slots 1-8; `winpool-gh` then has 9-10) or `blacksmith-4vcpu-ubuntu-2404`
-  (Linux, slots 1-20) or `blacksmith-4vcpu-windows-2025` (Windows, slots 1-3 and 6-12; `winpool-gh` then has 4-5 and
-  this repository's GitHub runners 13-14; it needs no switched-off account). These jobs take none of the main owner's jobs or macOS slots. No `bs` line: nothing paid is ever
+- Blacksmith Macs are never kept: they are on demand (the user's rule, their minutes are few). `runner take
+  --blacksmith macos "lane: purpose"` (`--min M` for a longer run, lease 2 h, at most 3) requests one in slots 1-5 with
+  `macpool.sh ondemand`, is up in about a minute and locks it; `take macpool` never hands one out. `runner free NAME`
+  cancels its GitHub run (`macpool.sh destroy N`), which destroys the VM; another lane's is refused without
+  `PB_BOARD_HELD=1`. A job on a Blacksmith label also ends by itself after 20 min without an SSH session; `renew` and a
+  running test's `keep` log in to it, so a held and used one stays.
+- Blacksmith (paid by the minute) in `keep`: with a `bs N` line in `linuxpool.caps` (`linuxpool-gh` switched off) or
+  `winpool.caps`, `keep` also has range `bs` (at most N jobs), which runs this repository's workflow with
+  `-f runner=blacksmith-4vcpu-ubuntu-2404` (Linux, slots 1-20) or `blacksmith-4vcpu-windows-2025` (Windows, slots 1-3
+  and 6-12; `winpool-gh` then has 4-5 and this repository's GitHub runners 13-14). These jobs take none of the main owner's jobs or macOS slots. No `bs` line: nothing paid is ever
   requested, and `start` never requests it. `keep` leaves idle runners to expire, so they are billed to the end of their
   lease: remove the `bs` line to stop new requests, `POOL_END=1 <pool>.sh stop N` ends one.
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest

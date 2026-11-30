@@ -367,5 +367,94 @@ class SupervisorTest(Base):
         self.assertNotIn('systemd-run', self.log.read_text())
 
 
+# macpool.sh as the board calls it: logs the call; `ondemand` names $STUB_ONDEMAND, or fails without it.
+MACPOOL = '''#!/bin/bash
+echo "macpool $* owner=$MACPOOL_OWNER" >> "$STUB_LOG"
+case $1 in
+ondemand) [ -n "${STUB_ONDEMAND:-}" ] || exit 1; echo "$STUB_ONDEMAND" ;;
+destroy) [ -z "${STUB_DESTROY_FAILS:-}" ] ;;
+esac
+'''
+
+
+@unittest.skipUnless(RUNNER.exists(), f'no {RUNNER}')
+class BlacksmithTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.mac = self.home / '.ssh' / 'macpool-claims'
+        self.mac.mkdir()
+        (self.root / 'pool').mkdir()
+        (self.root / 'pool' / 'macpool.sh').write_text(MACPOOL)
+        self.up_file.write_text(''.join(f'127.0.0.1:{22300 + n} \n' for n in (2, 7)))
+
+    def runner(self, *args, **extra):
+        return subprocess.run(['bash', str(RUNNER), *args], capture_output=True, text=True, timeout=60,
+                              env=self.env(RUNNER_POOL_DIR=str(self.root / 'pool'), STUB_ONDEMAND=extra.pop('mac', 'macpool-2'),
+                                           **extra))
+
+    def calls(self):
+        return [line for line in self.log.read_text().splitlines() if line.startswith('macpool ')]
+
+    def mark(self, slot):
+        (self.mac / f'{slot}.ondemand').write_text(f'{int(time.time()) + 3600}\n')
+
+    def test_take_blacksmith_requests_one_and_locks_it(self):
+        done = self.runner('take', '--blacksmith', 'macos', 'golden: G-25 mac')
+        self.assertEqual((done.returncode, done.stdout), (0, 'macpool-2\n'), done.stderr)
+        self.assertEqual(self.calls(), ['macpool ondemand 2 owner=/home/ubuntu/paperboat'])
+        self.assertEqual((self.locks / 'macpool-2' / 'owner').read_text().strip(), 'golden: G-25 mac')
+        self.assertEqual((self.locks / 'macpool-2' / 'session').read_text().strip(), 'me')
+        self.assertRegex(self.runner('board').stdout, r'(?m)^macpool-2 up held (59|60)m golden: G-25 mac')
+
+    def test_take_blacksmith_sizes_the_lease_from_min_and_never_past_three_hours(self):
+        for minutes, hours in (('30', '2'), ('100', '3')):
+            with self.subTest(minutes=minutes):
+                self.log.write_text('')
+                self.runner('take', '--min', minutes, '--blacksmith', 'macos', 'lane')
+                self.assertEqual(self.calls(), [f'macpool ondemand {hours} owner=/home/ubuntu/paperboat'])
+        self.log.write_text('')
+        for args in (('take', '--min', '200', '--blacksmith', 'macos', 'lane'), ('take', '--blacksmith', 'linux', 'lane'),
+                     ('take', '--blacksmith', 'macos')):
+            self.assertEqual(self.runner(*args).returncode, 2, args)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_failed_request_holds_nothing(self):
+        done = self.runner('take', '--blacksmith', 'macos', 'lane', mac='')
+        self.assertEqual(done.returncode, 3)
+        self.assertFalse(list(self.locks.iterdir()))
+
+    def test_take_macpool_never_hands_out_an_on_demand_mac(self):
+        self.mark(2)  # asked for and not locked yet
+        done = self.runner('take', 'macpool', '30', 'other lane')
+        self.assertEqual(done.stdout, 'macpool-7\n', done.stderr)
+        self.assertEqual(self.runner('take', 'macpool-2', '30', 'other lane').returncode, 3)
+        (self.mac / '2.ondemand').write_text('')  # destroyed: the slot is a slot again
+        self.assertEqual(self.runner('take', 'macpool-2', '30', 'other lane').returncode, 0)
+
+    def test_free_destroys_the_blacksmith_vm_and_says_when_it_could_not(self):
+        self.runner('take', '--blacksmith', 'macos', 'lane')
+        self.log.write_text('')
+        done = self.runner('free', 'macpool-2')
+        self.assertEqual((done.returncode, done.stdout), (0, 'macpool-2 free\n'), done.stderr)
+        self.assertEqual(self.calls(), ['macpool destroy 2 owner=/home/ubuntu/paperboat'])
+        done = self.runner('free', 'macpool-2', STUB_DESTROY_FAILS='1')
+        self.assertEqual(done.returncode, 7)
+        self.assertIn('may still run', done.stderr)
+
+    def test_free_of_another_lanes_blacksmith_mac_is_refused(self):
+        self.runner('take', '--blacksmith', 'macos', 'lane a')
+        self.log.write_text('')
+        done = self.runner('free', 'macpool-2', T3CODE_THREAD_ID='someone else')
+        self.assertEqual(done.returncode, 3)
+        self.assertEqual(self.calls(), [])
+        self.assertTrue((self.locks / 'macpool-2').is_dir())
+        self.assertEqual(self.runner('free', 'macpool-2', T3CODE_THREAD_ID='someone else', PB_BOARD_HELD='1').returncode, 0)
+
+    def test_free_of_other_hosts_asks_nothing(self):
+        for name in ('macpool-7', 'linuxpool-2', 'macpool-12'):
+            self.assertEqual(self.runner('free', name).returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+
 if __name__ == '__main__':
     unittest.main()

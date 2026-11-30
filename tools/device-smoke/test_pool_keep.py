@@ -13,6 +13,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 # ssh stub: the jump host answers `ss -ltnH` from the file STUB_UP.
 SSH = '''#!/bin/bash
 case "$*" in *"ss -ltnH"*) [ ! -e "$STUB_UP.fail" ] || exit 255; cat "$STUB_UP"; exit 0 ;; esac
+case "$*" in *" true") [ -z "${STUB_SSH_DEAD:-}" ] || exit 255 ;; esac
 cat > /dev/null 2>&1 || true
 '''
 # gh stub: STUB_GH is a JSON file {"runs": {repository: [run]}, "broken": [repository], "owners": {repository: owner}};
@@ -654,43 +655,106 @@ class KeepTest(unittest.TestCase):
     def dispatch_lines(self):
         return [c for c in self.env.log.read_text().splitlines() if ' workflow run ' in c]
 
+    def test_keep_never_asks_for_a_blacksmith_mac_even_with_a_cap(self):
+        self.blacksmith('macpool', 'bs 6\n')
+        self.env.once(self, 15, pool='macpool')
+        self.assertTrue(self.dispatch_lines())
+        self.assertFalse([c for c in self.dispatch_lines() if 'runner=' in c], self.dispatch_lines())
+
+    def ondemand(self, *args, **extra):
+        return self.env.run('ondemand', *args, pool='macpool', MACPOOL_OWNER='/work/a', **extra)
+
+    def test_an_on_demand_mac_takes_a_free_slot_for_two_hours_and_is_marked(self):
+        self.switch_off_the_default_account()
+        self.env.up(1, base=22300)
+        self.env.github({'own': [{'id': 4, 'jobs': [['macpool-2']]}]})  # one on its way there
+        done = self.ondemand()
+        self.assertEqual((done.returncode, done.stdout), (0, 'macpool-3\n'), done.stderr)
+        self.assertEqual(self.dispatch_lines(),
+                         ['own workflow run macpool.yml -f slots=3 -f hours=2 -f runner=blacksmith-6vcpu-macos-26'])
+        claims = self.env.claims('macpool')
+        self.assertEqual((claims / '3').read_text().strip(), '/work/a')
+        self.assertEqual((claims / '3.lease').read_text().split()[1], '2')
+        self.assertAlmostEqual(int((claims / '3.ondemand').read_text()) - time.time(), 7200, delta=60)
+
+    def test_on_demand_refuses_long_leases_and_a_switched_on_slot_owner(self):
+        self.assertNotEqual(self.ondemand().returncode, 0)  # slots 1-5 are the linuxpool-gh account's
+        self.switch_off_the_default_account()
+        for hours in ('4', '5', '0'):
+            self.assertNotEqual(self.ondemand(hours).returncode, 0)
+        self.assertEqual(self.dispatch_lines(), [])
+
+    def mac_run(self, run, slot, labels='blacksmith-6vcpu-macos-26', *more):
+        return {'id': run, 'labels': labels, 'jobs': [job('macpool', s) for s in (slot, *more)]}
+
+    def test_an_on_demand_mac_that_never_answers_is_cancelled(self):
+        self.switch_off_the_default_account()
+        self.env.github({'own': [self.mac_run(11, 1)]})
+        done = self.ondemand(POOL_ONDEMAND_WAIT='0', STUB_SSH_DEAD='1')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, '')
+        self.assertIn('did not answer', done.stderr)
+        self.assertEqual(self.env.cancelled(), [11])
+        self.assertEqual((self.env.claims('macpool') / '1.ondemand').read_text(), '')
+
+    def test_destroy_cancels_only_the_blacksmith_run_of_that_slot(self):
+        self.switch_off_the_default_account()
+        self.env.github({'own': [self.mac_run(11, 1), self.mac_run(12, 2), self.mac_run(13, 1, 'macos-latest'),
+                                 self.mac_run(14, 1, 'blacksmith-6vcpu-macos-26', 3)]})
+        self.env.claim(1, '/work/a', age_min=0, pool='macpool')
+        done = self.env.run('destroy', '1', pool='macpool')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.env.cancelled(), [11])
+        claim = self.env.claims('macpool') / '1'
+        self.assertEqual(claim.read_text(), '')
+        self.assertGreater(time.time() - claim.stat().st_mtime, 15 * 60)  # free for the next request
+
+    def test_destroy_says_when_github_cannot_be_asked(self):
+        self.switch_off_the_default_account()
+        self.env.github({}, broken=['own'])
+        done = self.env.run('destroy', '1', pool='macpool')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('may still be running', done.stderr)
+
+    def test_a_blacksmith_mac_job_ends_when_idle(self):
+        text = (HERE.parents[1] / '.github' / 'workflows' / 'macpool.yml').read_text()
+        self.assertIn("IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}", text)
+        self.assertIn('touch "$(dirname "$0")/last-ssh"', text)  # every login counts
+        self.assertIn('&& ! idle; }', text)
+
     def test_blacksmith_needs_a_cap_and_is_never_asked_for_without_one(self):
         self.switch_off_the_default_account()
-        for cap in (None, 'bs 0\n'):
+        for cap in (None, 'bs 0\n'):  # Linux, as an example of a pool keep may use it for
             with self.subTest(cap=cap):
                 self.env.log.write_text('')
                 if cap:
-                    (self.env.home / '.config' / 'paperboat-dev' / 'macpool.caps').write_text(cap)
-                self.env.once(self, 15, pool='macpool')
+                    (self.env.home / '.config' / 'paperboat-dev' / 'linuxpool.caps').write_text(cap)
+                self.env.once(self, 25)
                 self.assertTrue(self.dispatch_lines())
                 self.assertFalse([c for c in self.dispatch_lines() if 'runner=' in c], self.dispatch_lines())
-                for path in self.env.claims('macpool').glob('*.lease'):
+                for path in self.env.claims().glob('*.lease'):
                     path.unlink()
 
     def test_blacksmith_runners_take_none_of_the_main_owners_jobs_and_stop_at_their_cap(self):
-        for pool, label, top in (('macpool', 'blacksmith-6vcpu-macos-26', 8), ('linuxpool', 'blacksmith-4vcpu-ubuntu-2404', 20)):
-            with self.subTest(pool=pool):
-                self.env = Env(self, named_ranges=False)
-                self.blacksmith(pool, 'bs 6\n')
-                (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').unlink(missing_ok=True)
-                self.env.github({'own': [self.ci(20)]})  # the main owner is full
-                self.env.once(self, 8, pool=pool)
-                lines = self.dispatch_lines()
-                self.assertEqual(len(lines), 6, self.env.keep_log.read_text())
-                for line in lines:
-                    self.assertTrue(line.startswith('own ') and line.endswith(f' -f runner={label}'), line)
-                self.assertFalse([s for _, s in self.env.started() if s > top], self.env.started())
-                self.assertIn('main owner 20/20 jobs', self.usage())
+        self.env = Env(self, named_ranges=False)
+        self.blacksmith('linuxpool', 'bs 6\n')
+        self.env.github({'own': [self.ci(20)]})  # the main owner is full
+        self.env.once(self, 8)
+        lines = self.dispatch_lines()
+        self.assertEqual(len(lines), 6, self.env.keep_log.read_text())
+        for line in lines:
+            self.assertTrue(line.startswith('own ') and line.endswith(' -f runner=blacksmith-4vcpu-ubuntu-2404'), line)
+        self.assertFalse([s for _, s in self.env.started() if s > 20], self.env.started())
+        self.assertIn('main owner 20/20 jobs', self.usage())
 
     def test_running_blacksmith_jobs_count_for_their_cap_not_for_the_main_owner(self):
-        self.blacksmith('macpool', 'bs 3\nwinpool-gh 0\n')
-        self.env.up(1, 2, base=22300)
-        runs = [{'id': n, 'labels': 'blacksmith-6vcpu-macos-26', 'title': f'macpool {n} (5h)',
-                 'jobs': [job('macpool', n, age=10)]} for n in (1, 2)]
-        self.env.github({'own': runs})
-        self.env.once(self, 4, pool='macpool', POOL_KEEP_MAIN_MAC_SPARE='5')  # no GitHub Mac may be requested
+        self.blacksmith('linuxpool', 'bs 3\nwinpool-gh 0\nlinuxpool-org-gh 0\n')
+        self.env.up(1, 2)
+        self.env.github({'own': [{'id': n, 'labels': 'blacksmith-4vcpu-ubuntu-2404', 'title': f'linuxpool {n} (5h)',
+                                  'jobs': [job('linuxpool', n, age=10)]} for n in (1, 2)]})
+        self.env.once(self, 4)
         self.assertEqual([('runner=' in c) for c in self.dispatch_lines()], [True], self.dispatch_lines())
-        self.assertIn('main owner 0/20 jobs, 0/5 macOS', self.usage())
+        self.assertIn('main owner 0/20 jobs', self.usage())
 
     def test_windows_blacksmith_fills_its_two_spans_to_the_cap_with_a_full_main_owner(self):
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool.caps').write_text('bs 10\n- 0\n')
@@ -708,12 +772,6 @@ class KeepTest(unittest.TestCase):
              'jobs': [job('winpool', n, age=10)]} for n in (1, 6)]})
         self.env.once(self, 14, pool='winpool')
         self.assertEqual(len(self.dispatch_lines()), 1, self.env.keep_log.read_text())
-
-    def test_mac_start_never_asks_for_a_paid_runner(self):
-        self.blacksmith('macpool', 'bs 6\n')
-        done = self.env.run('start', '2', '1', pool='macpool', MACPOOL_OWNER='/work/a')
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.dispatched(), [('b/r', '9,10')])
 
     def test_pool_workflows_take_the_blacksmith_label_and_default_to_github(self):
         for pool, default in (('macpool', 'macos-latest'), ('linuxpool', 'ubuntu-latest'), ('winpool', 'windows-latest')):
