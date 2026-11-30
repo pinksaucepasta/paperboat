@@ -153,7 +153,7 @@ func (r *RuntimeOwnerSessionRegistry) OwnerSessionDone(accountID, machineID, own
 // exact origin target before the server dispatch is accepted.
 func (r *RuntimeOwnerSessionRegistry) OwnerSessionDoneForTarget(accountID, machineID, ownerSessionID, ownerSessionKind string, target LeaseTarget) (<-chan struct{}, error) {
 	if err := validateLeaseTarget(target); err != nil {
-		return nil, fmt.Errorf("%w: target: %v", ErrOwnerSessionBinding, err)
+		return nil, fmt.Errorf("%w: target: %w", ErrOwnerSessionBinding, err)
 	}
 	accountID = strings.TrimSpace(accountID)
 	machineID = strings.TrimSpace(machineID)
@@ -208,7 +208,7 @@ func (r *RuntimeOwnerSessionRegistry) RegisterMachineOwnerSession(machineID, own
 		return nil, "", ErrOwnerSessionRegistryInvalid
 	}
 	if err := validateLeaseTarget(target); err != nil {
-		return nil, "", fmt.Errorf("%w: target: %v", ErrOwnerSessionBinding, err)
+		return nil, "", fmt.Errorf("%w: target: %w", ErrOwnerSessionBinding, err)
 	}
 	machineID = strings.TrimSpace(machineID)
 	ownerSessionID = strings.TrimSpace(ownerSessionID)

@@ -467,7 +467,7 @@ func (s *MachineAttachmentSessionSource) prepareCarrier(accountID, hostID, machi
 		ProcessGeneration: processGeneration, Generation: configGeneration,
 	}
 	if err := validatePreviewCarrierIdentity(liveIdentity); err != nil {
-		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, fmt.Errorf("%w: live identity: %v", ErrMachineAttachmentSessionInvalid, err)
+		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, fmt.Errorf("%w: live identity: %w", ErrMachineAttachmentSessionInvalid, err)
 	}
 	carrierURN, err := connectorprotocol.CarrierIdentityURN(connectorprotocol.CarrierIdentityBinding{
 		AccountID: liveIdentity.AccountID, HostID: liveIdentity.HostID, TunnelID: liveIdentity.TunnelID,
@@ -476,7 +476,7 @@ func (s *MachineAttachmentSessionSource) prepareCarrier(accountID, hostID, machi
 		EdgeProcessEpoch: edgeProcessEpoch,
 	})
 	if err != nil {
-		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, fmt.Errorf("%w: carrier identity URI: %v", ErrMachineAttachmentSessionInvalid, err)
+		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, fmt.Errorf("%w: carrier identity URI: %w", ErrMachineAttachmentSessionInvalid, err)
 	}
 	leaf, err := store.CurrentTLSCertificateWithURIs(now, lifetime, []*url.URL{carrierURN})
 	if err != nil {
@@ -502,7 +502,7 @@ func (s *MachineAttachmentSessionSource) prepareCarrier(accountID, hostID, machi
 		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, ErrMachineAttachmentSessionInvalid
 	}
 	if err := poolConfig.Validate(); err != nil {
-		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, fmt.Errorf("%w: carrier config: %v", ErrMachineAttachmentSessionInvalid, err)
+		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, fmt.Errorf("%w: carrier config: %w", ErrMachineAttachmentSessionInvalid, err)
 	}
 	keyValue := machineAttachmentSessionKey{
 		accountID: accountID, hostID: hostID, tunnelID: tunnelID, connectorID: connectorID,
@@ -524,7 +524,7 @@ func (s *MachineAttachmentSessionSource) endpointConfigsValues(edgeEndpoints []s
 	for _, raw := range edgeEndpoints {
 		scheme, address, serverName, err := normalizeCarrierEndpoint(raw)
 		if err != nil {
-			return connector.NetworkDialerConfig{}, false, false, fmt.Errorf("%w: edge endpoint: %v", ErrMachineAttachmentSessionInvalid, err)
+			return connector.NetworkDialerConfig{}, false, false, fmt.Errorf("%w: edge endpoint: %w", ErrMachineAttachmentSessionInvalid, err)
 		}
 		transport := connector.HTTP2
 		if scheme == "h3" {
