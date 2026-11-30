@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,6 +160,42 @@ func TestPaidTeamCreationRequiresAuthoritativePayment(t *testing.T) {
 	var seats, members int
 	if err = store.SQL().QueryRowContext(ctx, `SELECT t.owner_account,w.quantity,(SELECT count(*) FROM paperboat.team_members m WHERE m.team_id=t.team_id AND m.account_id=t.owner_account AND m.active) FROM paperboat.teams t JOIN paperboat.billing_workspaces w USING(team_id) WHERE t.team_id=$1 AND w.provider_subscription_id=$2 AND w.provider_customer_id=$3`, team, subscription, customer).Scan(&owner, &seats, &members); err != nil || owner != actor || seats != 3 || members != 1 {
 		t.Fatalf("atomic materialization owner/seats/member=%s/%d/%d err=%v", owner, seats, members, err)
+	}
+	// G-23: the console loads the new team's billing page several times while Stripe's subscription events for it
+	// are still being delivered. None of them may fail; each Overview opens the team's first usage window.
+	{
+		raceEvent := event
+		raceEvent.ID = "evt_race_" + suffix
+		raceEvent.Type = "customer.subscription.updated"
+		raceEvent.Data.Object.Object = "subscription"
+		raceEvent.Data.Object.ID = subscription
+		var wg sync.WaitGroup
+		raceErrs := make(chan error, 12)
+		start := make(chan struct{})
+		for i := range 12 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if i%4 == 0 {
+					e := raceEvent
+					e.ID = fmt.Sprintf("%s_%d", raceEvent.ID, i)
+					if _, err := s.HandleWebhook(ctx, e); err != nil {
+						raceErrs <- fmt.Errorf("webhook: %w", err)
+					}
+					return
+				}
+				if _, err := s.Overview(ctx, actor, team); err != nil {
+					raceErrs <- fmt.Errorf("overview: %w", err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(raceErrs)
+		for err := range raceErrs {
+			t.Errorf("concurrent first load of a new team: %v", err)
+		}
 	}
 	// A subscription event that arrived too early converges after paid materialization.
 	event.ID = "evt_early_" + suffix

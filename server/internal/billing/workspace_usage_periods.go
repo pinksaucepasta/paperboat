@@ -176,8 +176,17 @@ FROM billing_workspace_usage_periods WHERE workspace_id=$1 AND period_start<=$2 
 	if policy.included != nil {
 		out.included = sql.NullInt64{Int64: *policy.included, Valid: true}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO billing_workspace_usage_periods(workspace_id,period_start,period_end,included_bytes,paid,budget_start) VALUES($1,$2,$3,$4,$5,$6)`, id, out.start, out.end, out.included, out.paid, out.budget)
+	// G-23: the console GET right after Checkout and the Stripe webhook both open the first window. A plain INSERT
+	// lost that race with 23505 (503 billing_unavailable). ON CONFLICT DO NOTHING makes the loser converge: a
+	// conflicting row this snapshot cannot see aborts with 40001, which InTx retries and the retry then reads the row;
+	// a visible one is read back here. Only the creator sends the reset notice.
+	tag, err := tx.Exec(ctx, `INSERT INTO billing_workspace_usage_periods(workspace_id,period_start,period_end,included_bytes,paid,budget_start) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, id, out.start, out.end, out.included, out.paid, out.budget)
 	if err != nil {
+		return out, err
+	}
+	if tag.RowsAffected() == 0 {
+		err = tx.QueryRow(ctx, `SELECT period_start,period_end,coalesce(budget_start,period_start),paid,included_bytes
+FROM billing_workspace_usage_periods WHERE workspace_id=$1 AND period_start=$2 AND period_end=$3 FOR UPDATE`, id, out.start, out.end).Scan(&out.start, &out.end, &out.budget, &out.paid, &out.included)
 		return out, err
 	}
 	return out, noticeBandwidthResetTx(ctx, tx, id, out)

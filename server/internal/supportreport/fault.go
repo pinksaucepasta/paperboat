@@ -5,6 +5,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"regexp"
+
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"net"
 	"path/filepath"
@@ -38,9 +41,13 @@ type Fault struct {
 	CorrelationID    string   `json:"correlation_id,omitempty"`
 	ErrorChain       []string `json:"error_chain,omitempty"`
 	Errno            int      `json:"errno,omitempty"`
-	HTTPStatus       int      `json:"http_status,omitempty"`
-	Outcome          string   `json:"outcome"`
-	Severity         string   `json:"severity"`
+	// PGConstraint and PGTable name the schema object a PostgreSQL error hit (a unique violation's index). They are
+	// identifiers, not data, so one failure says which insert raced (G-23); anything not identifier-shaped is dropped.
+	PGConstraint string `json:"pg_constraint,omitempty"`
+	PGTable      string `json:"pg_table,omitempty"`
+	HTTPStatus   int    `json:"http_status,omitempty"`
+	Outcome      string `json:"outcome"`
+	Severity     string `json:"severity"`
 	// Dispatch says where a failed preview dispatch spent its time (see dispatchTagKeys).
 	Dispatch map[string]string `json:"dispatch,omitempty"`
 	// captured is set when the failure was queued as an exception event, so its log record must not make another.
@@ -72,6 +79,9 @@ func (f Fault) LogAttrs() []any {
 		"source_line", f.SourceLine,
 		"error_chain", append([]string(nil), f.ErrorChain...),
 		"errno", f.Errno,
+	}
+	if f.PGConstraint != "" || f.PGTable != "" {
+		attrs = append(attrs, "pg_constraint", f.PGConstraint, "pg_table", f.PGTable)
 	}
 	if f.HTTPStatus >= 400 && f.HTTPStatus <= 599 {
 		attrs = append(attrs, "http_status", f.HTTPStatus)
@@ -212,7 +222,9 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 	}
 	correlation := serverdiagnostics.NormalizeRequestID(serverdiagnostics.CorrelationID(ctx))
 	sourceFile, sourceFunction, sourceLine := sourceCaller(1)
+	pgConstraint, pgTable := postgresObject(err)
 	return Fault{
+		PGConstraint: pgConstraint, PGTable: pgTable,
 		Component: component, Operation: operation, Stage: stage, Code: code,
 		Cause: cause, ErrorType: errorType, ErrorMessage: reporting.ErrorMessage(err), SourceFile: sourceFile, SourceFunction: sourceFunction, SourceLine: sourceLine, SupportReference: reference,
 		CorrelationID: correlation, ErrorChain: chain, Errno: errno,
@@ -452,4 +464,50 @@ func serverCause(err error) (string, int, int) {
 		}
 	}
 	return "", 0, 0
+}
+
+var postgresIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]{0,62}$`)
+
+// postgresObject is the constraint and table a PostgreSQL error names, each kept only when it is a plain identifier.
+func postgresObject(err error) (constraint, table string) {
+	pgErr := findPgError(err, 0)
+	if pgErr == nil {
+		return "", ""
+	}
+	if postgresIdentifier.MatchString(pgErr.ConstraintName) {
+		constraint = pgErr.ConstraintName
+	}
+	if postgresIdentifier.MatchString(pgErr.TableName) {
+		table = pgErr.TableName
+	}
+	return constraint, table
+}
+
+// findPgError walks a bounded number of wrap levels: errors.As loops forever on a cyclic chain, which the
+// projection must survive (TestProjectFaultBoundsCyclesAndUnknownDimensions).
+func findPgError(err error, depth int) *pgconn.PgError {
+	if err == nil || depth > 16 {
+		return nil
+	}
+	// A typed nil wrapper (a nil *T in an error interface) must not be unwrapped.
+	if value := reflect.ValueOf(err); value.Kind() == reflect.Pointer && value.IsNil() {
+		return nil
+	}
+	if pgErr, ok := err.(*pgconn.PgError); ok {
+		return pgErr
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() error }:
+		return findPgError(wrapped.Unwrap(), depth+1)
+	case interface{ Unwrap() []error }:
+		for i, next := range wrapped.Unwrap() {
+			if i >= 8 {
+				break
+			}
+			if found := findPgError(next, depth+1); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
 }
