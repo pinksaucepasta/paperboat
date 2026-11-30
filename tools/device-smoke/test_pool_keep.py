@@ -503,21 +503,21 @@ class KeepTest(unittest.TestCase):
     def usage(self):
         return (self.env.home / '.ssh' / 'main-owner.usage').read_text()
 
-    def test_the_main_owner_keeps_three_jobs_free_across_its_repositories(self):
-        # "own" and c/r belong to the main owner: 10 CI jobs in one, 6 in the other, leave room for one runner
+    def test_the_main_owner_keeps_ten_jobs_free_across_its_repositories(self):
+        # "own" and c/r belong to the main owner: 5 CI jobs in one, 4 in the other, leave room for one runner
         (self.env.home / '.config' / 'paperboat-dev' / 'linuxpool-org-gh.repo').write_text('c/r')
-        self.env.github({'own': [self.ci(10)], 'c/r': [self.ci(6, status='in_progress', run=101)]}, owners={'c/r': 'main'})
+        self.env.github({'own': [self.ci(5)], 'c/r': [self.ci(4, status='in_progress', run=101)]}, owners={'c/r': 'main'})
         self.env.once(self, 6)
         self.assertEqual(len(self.on_main(('own', 'c/r'))), 1, self.env.started())
         self.assertEqual(len(self.env.started()), 6)  # the rest goes to the other owner
-        self.assertRegex(self.usage(), r'^main owner 17/20 jobs, 0/5 macOS \(as of \d\d:\d\d IST\)$')
+        self.assertRegex(self.usage(), r'^main owner 10/20 jobs, 0/5 macOS \(as of \d\d:\d\d IST\)$')
 
     def test_a_full_main_owner_gets_no_request_and_the_pool_is_short(self):
         env = Env(self, named_ranges=False)
-        env.github({'own': [self.ci(18)]})
+        env.github({'own': [self.ci(10)]})
         env.once(self, 2)
         self.assertEqual(env.started(), [])
-        self.assertIn('main owner 18/20 jobs, 0/5 macOS', env.keep_log.read_text())
+        self.assertIn('main owner 10/20 jobs, 0/5 macOS', env.keep_log.read_text())
 
     def test_the_main_owner_keeps_two_macs_free_and_self_hosted_jobs_do_not_count(self):
         self.three_mac_owners()
@@ -527,13 +527,13 @@ class KeepTest(unittest.TestCase):
         self.assertIn('main owner 3/20 jobs, 3/5 macOS', self.usage())
 
     def test_a_request_github_does_not_list_yet_counts_for_the_other_keeps(self):
-        self.env.github({'own': [self.ci(16)]}, owners={'b/r': 'main'})
+        self.env.github({'own': [self.ci(9)]}, owners={'b/r': 'main'})
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('b/r')
         self.env.once(self, 1)
         self.assertEqual(self.env.started(), [('own', 1)])
         self.env.once(self, 1, pool='winpool', POOL_KEEP_MAIN_TTL='600')  # its runs go to b/r, also the main owner's
         self.assertEqual(self.env.started(), [('own', 1)])
-        self.assertIn('main owner 17/20 jobs', self.usage())
+        self.assertIn('main owner 10/20 jobs', self.usage())
 
     def test_a_queued_request_is_not_moved_to_a_main_owner_without_room(self):
         self.env.up(1, base=22300)

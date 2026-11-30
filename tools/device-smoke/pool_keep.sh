@@ -162,8 +162,9 @@ pool_keep_queue() {
 }
 
 # The main owner, this repository's, also runs CI and releases. GitHub gives an owner 20 jobs at once, 5 of them macOS,
-# whatever the repository: keep requests a runner there only while that leaves 3 jobs, and for a Mac 2 macOS, free.
-KEEP_MAIN_JOBS=20 KEEP_MAIN_MACS=5 KEEP_MAIN_SPARE=3 KEEP_MAIN_MAC_SPARE=2
+# whatever the repository: keep requests a runner there only while that leaves 10 jobs, and for a Mac 2 macOS, free for
+# builds and releases.
+KEEP_MAIN_JOBS=20 KEEP_MAIN_MACS=5 KEEP_MAIN_SPARE=10 KEEP_MAIN_MAC_SPARE=2
 
 pool_keep_conf_gh() { # NAME args...: gh against the runner repository <NAME>.repo of the local configuration
   local name=$1

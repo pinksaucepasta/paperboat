@@ -343,7 +343,7 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   If any of those repositories, the jump host or the board cannot be read, that round does nothing (after an hour of
   that, `keep` exits with an error).
 - The main owner (this repository's) also runs CI and releases. GitHub gives an owner 20 jobs at once, 5 of them macOS,
-  across its repositories, so `keep` requests a runner on it only while 3 jobs and, for a Mac, 2 macOS stay free. It counts
+  across its repositories, so `keep` requests a runner on it only while 10 jobs and, for a Mac, 2 macOS stay free for builds and releases. It counts
   every running and queued job, all workflows, in this repository and in configured runner repositories of the same owner
   (shared by the pools' keeps for `POOL_KEEP_MAIN_TTL`, 90 s, plus their own requests GitHub may not list yet); unknown
   counts as full, and queued requests are not moved there either. `runner board` shows it: `main owner 18/20 jobs, 1/5
