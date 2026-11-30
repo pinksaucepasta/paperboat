@@ -172,6 +172,61 @@ def require_lease(host, name, need, log=lambda text: None):
     return int(left)
 
 
+PROBE_AGAIN = 10  # a runner that did not answer is asked once more after this
+
+
+def board_down(name, text):
+    """The board's own words when it shows `name` down (a DEAD one is down too), else None."""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == name and parts[1] == 'down':
+            return 'DEAD' if parts[2:3] == ['DEAD'] else 'down'
+    return None
+
+
+class RunnerWatch:
+    """Whether one claimed runner is gone, for the verdict of a failed cell. Proof is both: it does not answer over
+    ssh, and the board shows it down or DEAD or its lease is past. A runner that answered when the cell failed was
+    alive then, whatever happens to it later."""
+
+    def __init__(self, name, lease_end, answers, log=lambda text: None):
+        self.name, self.lease_end, self.answers, self.log = name, lease_end, answers, log
+        self.alive = False
+
+    def _answers(self):
+        try:
+            return bool(self.answers())
+        except Exception as problem:  # a refused login of a machine shutting down, a hung ssh
+            self.log(f'runner {self.name} could not be asked: {type(problem).__name__}: {problem}')
+            return False
+
+    def gone(self, failed_at):
+        """Why the runner is gone, or None without proof. May be asked again: the board can lag behind a death."""
+        if self.alive:
+            return None
+        if self._answers():
+            self.alive = True
+            return None
+        time.sleep(PROBE_AGAIN)
+        if self._answers():
+            self.alive = True
+            return None
+        proof = []
+        if self.lease_end is not None and failed_at >= self.lease_end:
+            proof.append(f'its lease ended {int(failed_at - self.lease_end)}s before the cell failed')
+        try:
+            state = board_down(self.name, board())
+        except Exception as problem:
+            self.log(f'no board to ask about {self.name}: {type(problem).__name__}: {problem}')
+            state = None
+        if state:
+            proof.append(f'the runner board shows it {state}')
+        if not proof:
+            self.log(f'runner {self.name} does not answer, but nothing proves it gone')
+            return None
+        return f'{self.name} does not answer over ssh and ' + ' and '.join(proof)
+
+
 def order(names, need, now=None):
     """Candidates in the order to try them: those whose dispatch note covers `need` first (shuffled, so parallel cells
     spread out), then those with no usable note (require_lease decides from the runner itself); one whose note says it

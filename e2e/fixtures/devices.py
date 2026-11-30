@@ -1,9 +1,10 @@
 """t.device and t.machine: a freshly claimed, clean machine per role, and the build under test paired on it."""
 import os
 import secrets
+import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import build, pool
+from e2e.fixtures import build, durations, pool
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -11,8 +12,6 @@ from e2e.platforms.macos import MacDevice
 from e2e.platforms.windows import WindowsDevice
 
 HOST_DRIVERS = {P.LINUX: LinuxDevice, P.MACOS: MacDevice, P.WINDOWS: WindowsDevice}
-LEASE_MARGIN = 1200      # the runner's lease must cover setup, the cell and 20 minutes more
-SETUP_SECONDS = 900      # claim, install, sign-up and pairing before the test's own clock matters
 ONLINE_TIMEOUT = 150     # a freshly paired machine shows Online (heartbeat; offline-after is 90 s)
 
 
@@ -42,7 +41,8 @@ def acquire(t, role, platform):
     if platform not in pool.POOLS:
         raise V.SetupError(f'no device pool for platform {platform!r}')
     purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} {role} {platform}'  # the cell, then this machine
-    need = SETUP_SECONDS + t.test.timeout + LEASE_MARGIN
+    need = durations.lease_need(t.test, t.platform)  # every runner of the cell, the browser's too
+    lease_ends = {}  # name -> epoch its lease ends; None for a static host
 
     def prepare(name):
         label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
@@ -56,7 +56,8 @@ def acquire(t, role, platform):
                 raise V.SetupError('does not answer over ssh')
             device = make(platform, label, host, lambda result: t.command(label, result))
         guard.require_wipeable(host)  # an az- machine says who it is before anything else touches it
-        pool.require_lease(host, name, need, t.log)
+        left = pool.require_lease(host, name, need, t.log)
+        lease_ends[name] = None if left is None else time.time() + left
         if platform in P.CONTAINERS:
             check = host.run(f'{device.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
@@ -68,6 +69,8 @@ def acquire(t, role, platform):
     claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log,
                                         patience=t.runner_wait)
     t.log(f'claimed {claim.name} as {device.label}')
+    answers = device.probe if platform == P.WINDOWS else device.host.probe
+    t.watch_runner(pool.RunnerWatch(claim.name, lease_ends[claim.name], answers, t.log))
 
     def release():
         try:

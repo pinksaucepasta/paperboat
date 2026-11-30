@@ -57,6 +57,7 @@ class T:
         self.failed_steps = []
         self._cleanups = []
         self._collectors = []
+        self._runners = []
         self._lock = threading.Lock()
         self._transcript = open(self.dir / 'transcript.log', 'a', encoding='utf-8', buffering=1)
         # short, lowercase, unique per cell: used in machine names, account aliases and URLs
@@ -195,6 +196,35 @@ class T:
             session = browser.open_session(self, account, name)
         return session
 
+    # ---- the cell's runners
+    def watch_runner(self, watch):
+        """watch.gone(failed_at) -> why a claimed runner is gone, or None (fixtures/pool.RunnerWatch)."""
+        self._runners.append(watch)
+
+    def lost_runner(self, failed_at):
+        """Why one of the cell's claimed runners is provably gone, or None."""
+        for watch in self._runners:
+            try:
+                why = watch.gone(failed_at)
+            except Exception as problem:  # no proof: the verdict stands
+                self.log(f'could not check a runner: {type(problem).__name__}: {problem}')
+                continue
+            if why:
+                return why
+        return None
+
+    def _blame_lost_runner(self, record, failed_at):
+        """FAIL becomes SETUP-FAIL only on proof that a claimed runner is gone: the cell then had no fair chance. The
+        original failure stays in the reason and in failed_steps."""
+        why = self.lost_runner(failed_at) if record['verdict'] == V.FAIL else None
+        if not why:
+            return
+        why = self.redact(why)
+        record.update(verdict=V.SETUP_FAIL, runner_gone=why,
+                      reason=f'runner gone: {why}. The failure the cell had: {record["reason"]}')
+        self.log(f'verdict FAIL -> SETUP-FAIL, runner gone: {why}')
+        self._write(record)
+
     # ---- cleanup and evidence
     def cleanup(self, action, what):
         self._cleanups.append((what, action))
@@ -249,6 +279,7 @@ class T:
         except BaseException as caught:  # includes the timeout signal
             error = caught
             self.log('traceback:\n' + ''.join(traceback.format_exception(caught))[-8000:])
+        failed_at = time.time()
         outcome = V.classify(error, self._failed_in_setup)
         reason = '' if error is None else self.redact(f'{type(error).__name__}: {error}'[:2000])
         if self.failed_steps:  # a product assertion failed, whatever happened afterwards
@@ -264,8 +295,10 @@ class T:
             'reason': reason, 'failed_steps': self.failed_steps,
         }
         self._write(record)  # a verdict survives even if evidence or cleanup hangs
-        if outcome != V.PASS:
+        self._blame_lost_runner(record, failed_at)
+        if record['verdict'] != V.PASS:
             self.evidence()
+            self._blame_lost_runner(record, failed_at)  # again, before cleanup frees them: the board may have lagged
         self.run_cleanups()
         record.update(seconds=round(time.time() - self.started, 1), started=int(self.started), notes=self.notes,
                       support_refs=self.support_refs, leftovers=self.leftovers, directory=str(self.dir),

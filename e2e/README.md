@@ -25,7 +25,13 @@ Every cell ends as exactly one of:
 - **PASS** every assertion held.
 - **FAIL** the product did not do what the row says. An unexplained exception in the test phase is FAIL.
 - **SETUP-FAIL** the cell never got a fair chance: anything raised inside `t.setup(...)` (claiming runners,
-  install-as-fixture, sign-up) or an explicit `SetupError`.
+  install-as-fixture, sign-up) or an explicit `SetupError`. A cell that would be FAIL is SETUP-FAIL when one of its
+  claimed runners is provably gone: it does not answer over ssh, and the runner board shows it down or DEAD or its
+  lease is past (`runner_gone` in result.json; the original failure stays in the reason).
+
+A runner is claimed only with enough lease left: `900 + min(timeout, 1.5 x p95) + 600` seconds, p95 being the measured
+time PASS cells of the test held runners (`fixtures/durations.json`; without data the timeout takes its place).
+Refresh it with `python3 -m e2e.tools.measure_durations <run root>`.
 
 There is no skip, retry or rerun. A group (test x platform) passes only when every copy passes (`3/3`).
 
