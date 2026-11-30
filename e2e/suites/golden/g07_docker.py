@@ -47,6 +47,9 @@ def not_run(t, part, why):
                  'pb send from another machine puts the same bytes in the inbox',
                  'after docker restart, pb daemon --foreground without a token serves again as the same machine, '
                  'and exec works',
+                 'pb ssh from another machine into the stock container returns output and exit code 37, through the '
+                 'sshd pb daemon --foreground sets up; after docker restart it does so with the host identity trusted '
+                 'before',
                  'non-root: an ordinary user can install (the published installer, without a terminal, names pb login); '
                  'pb login run by that user, approved in the browser, alone makes the account list the machine Online; '
                  'pb exec and pb ssh work from the user to another machine, and from that machine to the user\'s, as '
@@ -61,6 +64,7 @@ def not_run(t, part, why):
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart',
                 'service-send-altered': 'stock container: the file paperboat sent is changed in the receiving inbox',
+                'ssh-daemon-stopped': 'stock container: the daemon is stopped when pb ssh first connects',
                 'root-inbox-foreign': 'stock container: a third user owns the inbox when root asks for its path',
                 'userrun-inbox-foreign': '--user container: a third user owns the inbox its own user asks about',
                 'root-login-accepted': 'stock container: no refusal (pb auth status runs in place of root\'s pb login)',
@@ -119,6 +123,17 @@ def root(t, account, peer, box):
     with t.step('pb exec', independent=True):
         exec_works('pb exec: hi and exit 7')
 
+    # the sshd is the one pb daemon --foreground sets up in the stock image: nothing here installs or starts one
+    with t.step('pb ssh', independent=True):
+        sabotaged = t.broken('ssh-daemon-stopped')
+        if sabotaged:
+            box.daemon_stop()
+        try:
+            ssh_works(t, peer, box)
+        finally:
+            if sabotaged:
+                box.daemon_start()  # only this step is sabotaged
+
     with checked(t, 'pb send') as sending:
         filename = f'{t.unique("g07file")}.bin'
         source = peer.path(peer.workdir, filename)
@@ -155,6 +170,8 @@ def root(t, account, peer, box):
                     'machines of the account after the restart')
         with t.step('pb exec after the restart', independent=True):
             exec_works('pb exec after the restart')
+        with t.step('pb ssh after the restart', independent=True):
+            ssh_still_works(t, peer, box)
     else:
         not_run(t, 'root_after_restart', 'the machine list and pb exec after the restart: the daemon did not come back')
 
@@ -408,6 +425,19 @@ def ssh_works(t, client, target, user=None):
     t.check(marker in lines, f'pb ssh output: {answer.stdout[-600:]!r}')
     if user:
         t.equal(lines[-1], user, 'the account pb ssh runs as')
+
+
+def ssh_still_works(t, client, target):
+    """pb ssh answers with the host identity the client already trusts: nothing is trusted here, so a host key that
+    the restart changed fails."""
+    marker = t.unique('ssh')
+
+    def reply():
+        answer = g13_ssh.remote_ssh(client, target, f'echo {marker}; exit 37')
+        assert answer.code == 37 and marker in answer.stdout.split(), \
+            f'exit {answer.code}: {(answer.stderr or answer.stdout)[-600:]}'
+        return True
+    t.wait_until(reply, g13_ssh.KEY_BOUND, 'pb ssh: the output and exit 37, trusting nothing new', interval=5)
 
 
 def non_root(t, account, peer, box):
