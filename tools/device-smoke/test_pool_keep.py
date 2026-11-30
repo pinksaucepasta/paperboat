@@ -22,6 +22,8 @@ GH = '''#!/usr/bin/env python3
 import json, os, re, sys
 state = json.load(open(os.environ['STUB_GH']))
 repo, args = os.environ.get('GH_REPO', 'own'), sys.argv[1:]
+if repo == 'own' and not os.getcwd().startswith(os.environ['STUB_CHECKOUT']):
+    sys.exit('failed to run git: fatal: not a git repository')
 open(os.environ['STUB_LOG'] + '.repos', 'a').write(repo + '\\n')  # every repository asked anything
 line = ' '.join(args)
 dispatched = ' workflow run ' in open(os.environ['STUB_LOG']).read()
@@ -115,14 +117,15 @@ class Env:
         base = dict(os.environ, HOME=str(self.home), PATH=f'{self.bin}:{os.environ["PATH"]}', WINPOOL_JUMP='jump',
                     STUB_UP=str(self.up_file), STUB_GH=str(self.gh_file), STUB_BOARD=str(self.board_file),
                     STUB_LOG=str(self.log), PB_RUNNER=str(self.bin / 'board'), POOL_KEEP_LOG=str(self.keep_log),
+                    STUB_CHECKOUT=str(HERE.parents[1]),
                     POOL_REVOKE_CMD=str(self.bin / 'cleanup'), POOL_KEEP_SHARED_OWNER='/shared', POOL_KEEP_SWEEP='0',
                     POOL_KEEP_GRACE='0', POOL_KEEP_MAIN_TTL='0')
         base.pop('GH_REPO', None)
         return {**base, **extra}
 
-    def run(self, *args, pool='linuxpool', **extra):
+    def run(self, *args, pool='linuxpool', cwd=None, **extra):
         return subprocess.run(['bash', str(HERE / f'{pool}.sh'), *args], env=self.env(**extra), capture_output=True,
-                              text=True, timeout=60)
+                              text=True, timeout=60, cwd=cwd)
 
     def once(self, test, n, pool='linuxpool', **extra):
         """One round: with no holder and no idle time keep exits after it."""
@@ -818,6 +821,19 @@ class KeepTest(unittest.TestCase):
         self.assertEqual(len(self.env.started()), 2, self.env.keep_log.read_text())  # held, yet not made up for
         self.assertNotIn(6, [s for _, s in self.env.started()])
         self.assertNotIn('expiring winpool-6', self.env.keep_log.read_text())
+
+    def test_on_demand_and_destroy_work_from_outside_any_checkout(self):
+        self.switch_off_the_default_account()
+        for pool, slot in (('macpool', '1'), ('winpool', '13')):
+            with self.subTest(pool=pool):
+                outside = str(self.env.home)
+                done = self.env.run('ondemand', pool=pool, cwd=outside)
+                self.assertEqual((done.returncode, done.stdout), (0, f'{pool}-{slot}\n'), done.stderr)
+                self.env.github({'own': [{'id': 11, 'labels': 'blacksmith-x', 'jobs': [job(pool, int(slot))]}]})
+                done = self.env.run('destroy', slot, pool=pool, cwd=outside)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn('cancelled run 11', done.stdout)
+                self.env.github({})
 
     def test_a_blacksmith_windows_job_ends_when_idle(self):
         text = (HERE.parents[1] / '.github' / 'workflows' / 'winpool.yml').read_text()

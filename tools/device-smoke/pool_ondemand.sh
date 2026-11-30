@@ -17,6 +17,7 @@ run_jobs() {
 destroy() {
   local n=${1:-} ids id jobs line mine other found='' rc=0
   slot "$n"
+  cd "$HERE" || die "no $HERE" # gh takes "this repository" from the working directory, wherever the caller is
   ids=$(pool_bs_gh "$BLACKSMITH_LABEL" run list --workflow "$POOL.yml" --limit 100 --json databaseId,status \
     --jq '.[] | select(.status != "completed") | "\(.databaseId)|"' </dev/null) || die "cannot list the runs: $POOL-$n may still be running"
   while IFS='|' read -r id _ <&3; do
@@ -48,6 +49,7 @@ ondemand() {
   local hours=${1:-2} wait=${POOL_ONDEMAND_WAIT:-240} ups claimed jobs n pick='' deadline
   [[ $hours =~ ^[1-3]$ ]] || die "usage: $POOL.sh ondemand [HOURS] (1-3)"
   ondemand_check
+  cd "$HERE" || die "no $HERE" # gh takes "this repository" from the working directory, wherever the caller is
   mkdir -p "$CLAIMS"
   exec 9>"$CLAIMS/lock"
   flock -w 60 9 || die "start lock held by another start for >60s"
