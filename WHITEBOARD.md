@@ -619,6 +619,3 @@ Open items from `research/` and the repo-root planning files that were not yet o
 - Pangolin adopt: bound labels, suppress transient-failure logs [research/pangolin-design-20261130.md:175]
 - Pangolin adopt: key auth limits by credential ID [research/pangolin-design-20261130.md:178]
 - Pangolin adopt: drain device sockets in stages on restart [research/pangolin-design-20261130.md:183]
-- Desktop app: deferred [PLAN.md:217]
-- Inspector capture/replay ships only if it works [PLAN.md:218]
-- Windows device qualification deferred after launch [CHECKLIST.md:5]
