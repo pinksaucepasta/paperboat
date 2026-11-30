@@ -39,6 +39,9 @@ type LazyAuthority interface {
 type BrowserAccess struct {
 	Authority     BrowserAuthority
 	LazyAuthority LazyAuthority
+	// NavigationGated reports a Free plan public link (set from Config.NavigationGated): its sign-in refusals say the
+	// free-plan rule, since the link is no secret.
+	NavigationGated func(host string) bool
 }
 type browserDecisionKey struct{}
 
@@ -161,6 +164,11 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	session, err := b.Authority.Redeem(ctx, transaction, nonce, r.PostForm.Get("handoff"), host, r.Header.Get("Origin"))
 	clearBrowserHandoff(w)
+	if errors.Is(err, control.ErrBrowserDenied) && b.NavigationGated != nil && b.NavigationGated(host) {
+		// A signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
+		b.switchAccountPage(r.Context(), w, host, http.StatusForbidden, freeNotListedMessage)
+		return
+	}
 	if errors.Is(err, control.ErrBrowserDenied) {
 		b.notFoundPage(r.Context(), w, host)
 		return

@@ -145,6 +145,9 @@ func New(config Config, next http.Handler) (*Policy, error) {
 	if next == nil || (!config.SelfHosted || config.BrowserAccess != nil) && (config.PreviewBaseDomain == "" || config.TunnelBaseDomain == "" || config.RuntimeBaseDomain == "") || config.MaxHeaderBytes < 1024 || config.MaxBodyBytes < 1 {
 		return nil, http.ErrNotSupported
 	}
+	if config.BrowserAccess != nil && config.BrowserAccess.NavigationGated == nil {
+		config.BrowserAccess.NavigationGated = config.NavigationGated
+	}
 	trusted := make([]net.IPNet, 0, len(config.TrustedProxies))
 	for _, network := range config.TrustedProxies {
 		if network == nil {

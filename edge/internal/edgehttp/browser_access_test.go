@@ -294,6 +294,23 @@ func TestBrowserCallbackDeniedAnswers404WithSwitchAccountLink(t *testing.T) {
 	}
 }
 
+// Seen 11-30 (support_1bd3db66…): a signed-in stranger on a Free plan public link got "Page not found" at the
+// sign-in callback. The link is no secret (APIs reach it), so the callback says the free-plan rule, with the switch
+// link; a private name keeps the 404 above.
+func TestBrowserCallbackDeniedOnAFreePublicLinkSaysTheRule(t *testing.T) {
+	b := BrowserAccess{Authority: &browserAuthorityTest{}, NavigationGated: func(h string) bool { return h == "app.example.test" }}
+	r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
+	r.Header.Set("Origin", "https://login.example.test")
+	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	b.callback(w, r)
+	body := w.Body.String()
+	if w.Code != 403 || !strings.Contains(body, "free plan") || strings.Contains(body, notFoundMessage) || !strings.Contains(body, "switch=1&amp;transaction_id=bat_test") {
+		t.Fatalf("status=%d body=%s", w.Code, body)
+	}
+}
+
 func TestBrowserUnauthenticatedBeginStillRedirectsToSignIn(t *testing.T) {
 	b := BrowserAccess{Authority: &browserAuthorityTest{}}
 	r := httptest.NewRequest("GET", "https://app.example.test/x", nil)
