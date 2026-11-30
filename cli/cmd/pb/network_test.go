@@ -1,12 +1,16 @@
 package main
 
 import (
+	"github.com/adrg/xdg"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+// testPrivateRoot is the per-process directory TestMain points every user state path at.
+var testPrivateRoot string
 
 func TestMain(m *testing.M) {
 	startStagedCleanup = func(string) {} // the real one runs os.Executable(): the test binary itself
@@ -29,6 +33,10 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
+	// adrg/xdg read the environment when the package loaded, before this ran: without a reload macOS kept the real
+	// ~/Library/Application Support, and a Mac with Paperboat installed failed sign-in tests on its own identity store.
+	xdg.Reload()
+	testPrivateRoot = private
 	// Windows has no XDG seam: the test-only local root replaces LocalAppData and salts both per-user pipe names.
 	cleanup, err := localtestroot.Isolate()
 	if err != nil {
