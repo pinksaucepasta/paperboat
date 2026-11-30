@@ -34,7 +34,7 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 	request.OperationID = newExecOperationID()
 	fail := func(code int, errorCode string, changed, uncertain bool, err error) error {
 		if !jsonOutput {
-			return err
+			return execCommandFailure{cause: err, code: code}
 		}
 		if encodeErr := writeExecJSONFailure(c.Writer, request.OperationID, errorCode, safeExecError(err), changed, uncertain); encodeErr != nil {
 			return encodeErr

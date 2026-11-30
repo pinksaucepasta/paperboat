@@ -300,6 +300,9 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 		// failure.supportReference is set only when a remote answer carried the reference.
 		fmt.Fprintln(stderr, "pb:", withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference)))
 	}
+	if failure.execCount == 1 && failure.execCode > 0 && failure.execCode <= 255 {
+		return presentedCommandExitCode(failure)
+	}
 	return 1
 }
 

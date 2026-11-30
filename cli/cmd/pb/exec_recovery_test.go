@@ -280,8 +280,9 @@ func TestExecOfflineTargetReportsCertainFailureWithoutOpeningStream(t *testing.T
 			}
 			args = append(args, "--", "fixture-command")
 			code := run(blip, args, &stdout, &stderr)
-			if code == 0 {
-				t.Fatal("offline execution reported success")
+			// 255 is the reserved "nothing ran" code, in human and JSON mode alike.
+			if code != 255 {
+				t.Fatalf("offline exit code=%d, want 255", code)
 			}
 			if jsonOutput {
 				var event struct {
