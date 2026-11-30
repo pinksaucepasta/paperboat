@@ -97,7 +97,7 @@ func TestMalformedSourceOrGenerationRefusedWithoutPanic(t *testing.T) {
 		if _, _, err := installersWithMaintenance(request, paths, true, false, nil); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("installers with SHA-256 %q: %v", digest, err)
 		}
-		if err := startBaselineHostd(context.Background(), generationRequest("b"), &request.Source); !errors.Is(err, ErrInvalidRequest) {
+		if err := startBaselineHostd(context.Background(), generationRequest("b"), paths, &request.Source); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("baseline hostd with SHA-256 %q: %v", digest, err)
 		}
 	}

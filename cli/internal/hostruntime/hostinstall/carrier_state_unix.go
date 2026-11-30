@@ -204,6 +204,9 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 		if err := s.restoreLegacy(ctx, baseline.Legacy); err != nil {
 			return err
 		}
+		if err := startBaselineHostd(ctx, s.request, s.paths, baseline.Worker); err != nil {
+			return err
+		}
 		return s.finishFileRollback()
 	}
 	if baseline.CarrierOnly {
@@ -251,7 +254,7 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 	if err := s.restoreLegacy(ctx, baseline.Legacy); err != nil {
 		return err
 	}
-	if err := startBaselineHostd(ctx, s.request, baseline.Worker); err != nil {
+	if err := startBaselineHostd(ctx, s.request, s.paths, baseline.Worker); err != nil {
 		return err
 	}
 	return s.finishFileRollback()
@@ -291,27 +294,164 @@ func (s unixCarrierInstallation) finishFileRollback() error {
 	return removeJournal(s.paths.journal)
 }
 
-// startBaselineHostd restarts the previous hostd generation if it handed its
-// listeners over and exited; a still serving one is left alone.
-func startBaselineHostd(ctx context.Context, request Request, source *installsource.Source) error {
-	if source == nil || source.SHA256 == request.Source.SHA256 {
+// baselineHostd is the native view of the baseline hostd generation a rollback restores.
+type baselineHostd interface {
+	// Inspect reports whether the generation's job is registered and running.
+	Inspect(context.Context) (service.NativeControllerStatus, error)
+	// Register writes the generation's definition and registers it with the service manager.
+	Register(context.Context) error
+	Start(context.Context) error
+}
+
+type nativeBaselineHostd struct {
+	native     service.NativeLifecycleController
+	definition string
+	component  *service.NativeTransactionalComponent
+}
+
+func (b nativeBaselineHostd) Inspect(ctx context.Context) (service.NativeControllerStatus, error) {
+	return b.native.Inspect(ctx, b.definition)
+}
+func (b nativeBaselineHostd) Register(ctx context.Context) error { return b.component.Install(ctx) }
+func (b nativeBaselineHostd) Start(ctx context.Context) error {
+	return b.native.Start(ctx, b.definition)
+}
+
+// newBaselineHostd builds the baseline generation's hostd from its own source and the restored worker path.
+var newBaselineHostd = func(request Request, paths installPaths, source installsource.Source, generation string) (baselineHostd, error) {
+	controller, err := service.HostdController(request.Platform, generation, request.UID, service.ExecRunner{})
+	if err != nil {
+		return nil, err
+	}
+	native, ok := controller.(service.NativeLifecycleController)
+	if !ok {
+		return nil, service.ErrLifecycleInvalid
+	}
+	baseline := request
+	baseline.Source = source
+	installer, _, err := installersWithMaintenance(baseline, paths, false, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	component, err := installer.NativeComponent(nil)
+	if err != nil {
+		return nil, err
+	}
+	return nativeBaselineHostd{native: native, definition: hostdGenerationDefinition(request.Platform, request.UID, generation), component: component}, nil
+}
+
+// Bounds on bringing the baseline hostd back; overridden in tests.
+var (
+	baselineHostdAttempts = 3
+	baselineHostdWait     = 20 * time.Second
+	baselineHostdPoll     = 500 * time.Millisecond
+	// A baseline that handed its listeners over may still show as running while it exits (G-25: it died 2.4 s
+	// after the rollback saw it running, and its clean exit kept launchd from restarting it).
+	baselineHostdSettle = 5 * time.Second
+)
+
+// stayedRunning reports whether hostd keeps running for the settle window.
+func stayedRunning(ctx context.Context, hostd baselineHostd) bool {
+	deadline := time.Now().Add(baselineHostdSettle)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(baselineHostdPoll):
+		}
+		status, err := hostd.Inspect(ctx)
+		if err != nil || !status.Running {
+			return false
+		}
+	}
+	return true
+}
+
+// errBaselineHostdDown keeps a rollback unfinished (its journal stays for the next start to retry) while the
+// baseline hostd does not run: a rollback that ends with no hostd leaves the machine unreachable.
+var errBaselineHostdDown = errors.New("baseline hostd did not start after rollback")
+
+// startBaselineHostd brings the baseline hostd generation back and returns nil only once it runs. A job the
+// cutover booted out is re-registered from the baseline's definition; a stopped one is started; a same-source
+// rollback restarts the generation the candidate step stopped. A baseline without a worker had no hostd.
+func startBaselineHostd(ctx context.Context, request Request, paths installPaths, source *installsource.Source) error {
+	if source == nil {
 		return nil
 	}
 	generation, err := sourceGeneration(*source)
 	if err != nil {
 		return err
 	}
-	controller, err := service.HostdController(request.Platform, generation, request.UID, service.ExecRunner{})
+	hostd, err := newBaselineHostd(request, paths, *source, generation)
 	if err != nil {
 		return err
 	}
-	native := controller.(service.NativeLifecycleController)
-	definition := hostdGenerationDefinition(request.Platform, request.UID, generation)
-	status, err := native.Inspect(ctx, definition)
-	if err != nil || !status.Registered || status.Running {
+	var lastErr error
+	for attempt := 0; attempt < baselineHostdAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(errBaselineHostdDown, err)
+		}
+		status, err := hostd.Inspect(ctx)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if status.Running {
+			if stayedRunning(ctx, hostd) {
+				return nil
+			}
+			continue
+		}
+		if !status.Registered {
+			if err := hostd.Register(ctx); err != nil {
+				lastErr = err
+				continue
+			}
+		}
+		if err := hostd.Start(ctx); err != nil {
+			lastErr = err
+		}
+		deadline := time.Now().Add(baselineHostdWait)
+		for {
+			status, err := hostd.Inspect(ctx)
+			if err == nil && status.Running && stayedRunning(ctx, hostd) {
+				return nil
+			}
+			if err != nil {
+				lastErr = err
+			}
+			if !time.Now().Before(deadline) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return errors.Join(errBaselineHostdDown, ctx.Err())
+			case <-time.After(baselineHostdPoll):
+			}
+		}
+	}
+	return errors.Join(errBaselineHostdDown, lastErr)
+}
+
+// installedHostdBound bounds one self-heal attempt while the reconcile pass holds the update lock.
+var installedHostdBound = 45 * time.Second
+
+// ensureInstalledHostd starts (re-registering if needed) the installed generation's hostd when it is not running.
+func ensureInstalledHostd(ctx context.Context, request Request, paths installPaths) error {
+	generation, err := sourceGeneration(request.Source)
+	if err != nil {
 		return err
 	}
-	return native.Start(ctx, definition)
+	hostd, err := newBaselineHostd(request, paths, request.Source, generation)
+	if err != nil {
+		return err
+	}
+	if status, err := hostd.Inspect(ctx); err == nil && status.Running {
+		return nil
+	}
+	healCtx, cancel := context.WithTimeout(ctx, installedHostdBound)
+	defer cancel()
+	return startBaselineHostd(healCtx, request, paths, &request.Source)
 }
 
 // Stage the verified replacement while the current runtime can still serve.
@@ -475,7 +615,10 @@ func reconcileInstalledCarrier(ctx context.Context, instance string, _ ...func(c
 	if err := EnsureExistingCarrier(ensureCtx, active); err != nil {
 		return err
 	}
-	err = sweepGenerations(ctx, request, active.Generation, false)
+	// Self-heal: whatever left the installed hostd stopped or booted out (G-25: a rollback ended with none), this
+	// pass brings it back instead of leaving the machine unreachable until the next update.
+	healErr := ensureInstalledHostd(ctx, request, paths)
+	err = errors.Join(healErr, sweepGenerations(ctx, request, active.Generation, false))
 	// Pins go last in the same pass: a generation's pin outlives it until nothing names it any more (a test VM F14-04:
 	// the replaced build's pin stayed after its drain, once the install's own inventory had run).
 	catalog, _, catalogErr := sessionOwnerCatalog(request)

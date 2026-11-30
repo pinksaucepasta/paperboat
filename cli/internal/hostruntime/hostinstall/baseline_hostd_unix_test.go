@@ -1,0 +1,129 @@
+//go:build darwin || linux
+
+package hostinstall
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+)
+
+type fakeBaselineHostd struct {
+	registered, running bool
+	startsRun           bool
+	registers, starts   int
+	exitAfter           int // inspections before a running hostd exits (0 = never)
+	inspects            int
+}
+
+func (f *fakeBaselineHostd) Inspect(context.Context) (service.NativeControllerStatus, error) {
+	f.inspects++
+	if f.exitAfter > 0 && f.inspects >= f.exitAfter {
+		f.running, f.exitAfter = false, 0
+	}
+	return service.NativeControllerStatus{Registered: f.registered, Running: f.running}, nil
+}
+func (f *fakeBaselineHostd) Register(context.Context) error {
+	f.registers++
+	f.registered = true
+	return nil
+}
+func (f *fakeBaselineHostd) Start(context.Context) error {
+	f.starts++
+	if !f.registered {
+		return errors.New("job not registered")
+	}
+	f.running = f.startsRun
+	return nil
+}
+
+func withFakeBaselineHostd(t *testing.T, fake *fakeBaselineHostd) {
+	t.Helper()
+	oldNew, oldAttempts, oldWait, oldPoll, oldSettle := newBaselineHostd, baselineHostdAttempts, baselineHostdWait, baselineHostdPoll, baselineHostdSettle
+	newBaselineHostd = func(Request, installPaths, installsource.Source, string) (baselineHostd, error) { return fake, nil }
+	baselineHostdAttempts, baselineHostdWait, baselineHostdPoll, baselineHostdSettle = 2, 10*time.Millisecond, time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() {
+		newBaselineHostd, baselineHostdAttempts, baselineHostdWait, baselineHostdPoll, baselineHostdSettle = oldNew, oldAttempts, oldWait, oldPoll, oldSettle
+	})
+}
+
+// G-25: launchd booted the baseline hostd out during the cutover; the rollback must re-register and start it,
+// not return nil with no hostd running.
+func TestRollbackReRegistersBootedOutBaselineHostd(t *testing.T) {
+	fake := &fakeBaselineHostd{startsRun: true}
+	withFakeBaselineHostd(t, fake)
+	request := generationRequest("a")
+	baseline := generationRequest("b").Source
+	if err := startBaselineHostd(context.Background(), request, platformPaths(request.UID), &baseline); err != nil {
+		t.Fatal(err)
+	}
+	if fake.registers != 1 || !fake.running {
+		t.Fatalf("registers=%d running=%v", fake.registers, fake.running)
+	}
+}
+
+// A same-source rollback restarts the generation the candidate step stopped.
+func TestRollbackSameSourceRestartsStoppedHostd(t *testing.T) {
+	fake := &fakeBaselineHostd{registered: true, startsRun: true}
+	withFakeBaselineHostd(t, fake)
+	request := generationRequest("a")
+	if err := startBaselineHostd(context.Background(), request, platformPaths(request.UID), &request.Source); err != nil {
+		t.Fatal(err)
+	}
+	if fake.starts != 1 || !fake.running {
+		t.Fatalf("starts=%d running=%v", fake.starts, fake.running)
+	}
+}
+
+// A hostd that never comes up fails the rollback loudly so its journal stays for a retry.
+func TestRollbackFailsWhileBaselineHostdStaysDown(t *testing.T) {
+	fake := &fakeBaselineHostd{registered: true}
+	withFakeBaselineHostd(t, fake)
+	request := generationRequest("a")
+	baseline := generationRequest("b").Source
+	err := startBaselineHostd(context.Background(), request, platformPaths(request.UID), &baseline)
+	if !errors.Is(err, errBaselineHostdDown) {
+		t.Fatalf("err = %v", err)
+	}
+	if fake.starts != 2 {
+		t.Fatalf("starts=%d, want a retry per attempt", fake.starts)
+	}
+}
+
+// G-25: the baseline still showed as running when the rollback checked, then exited after its handover;
+// the rollback must notice and start it again.
+func TestRollbackRestartsBaselineHostdThatExitsAfterCheck(t *testing.T) {
+	fake := &fakeBaselineHostd{registered: true, running: true, startsRun: true, exitAfter: 2}
+	withFakeBaselineHostd(t, fake)
+	request := generationRequest("a")
+	baseline := generationRequest("b").Source
+	if err := startBaselineHostd(context.Background(), request, platformPaths(request.UID), &baseline); err != nil {
+		t.Fatal(err)
+	}
+	if fake.starts != 1 || !fake.running {
+		t.Fatalf("starts=%d running=%v", fake.starts, fake.running)
+	}
+}
+
+// The periodic reconcile restarts a stopped or booted-out installed hostd and leaves a running one alone.
+func TestEnsureInstalledHostdRestartsStoppedHostd(t *testing.T) {
+	request := generationRequest("a")
+	for _, fake := range []*fakeBaselineHostd{{startsRun: true}, {registered: true, startsRun: true}} {
+		withFakeBaselineHostd(t, fake)
+		if err := ensureInstalledHostd(context.Background(), request, platformPaths(request.UID)); err != nil {
+			t.Fatal(err)
+		}
+		if !fake.running || fake.starts != 1 {
+			t.Fatalf("running=%v starts=%d", fake.running, fake.starts)
+		}
+	}
+	running := &fakeBaselineHostd{registered: true, running: true}
+	withFakeBaselineHostd(t, running)
+	if err := ensureInstalledHostd(context.Background(), request, platformPaths(request.UID)); err != nil || running.starts != 0 {
+		t.Fatalf("err=%v starts=%d", err, running.starts)
+	}
+}
