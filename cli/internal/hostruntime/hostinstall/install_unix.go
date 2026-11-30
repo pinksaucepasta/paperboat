@@ -261,7 +261,10 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 					return err
 				}
 			}
-			return carrierUpgrade.confirmServing(ctx, carrierServingWait)
+			if err := carrierUpgrade.confirmServing(ctx, carrierServingWait); err != nil {
+				return err
+			}
+			return confirmCandidateHostd(ctx, request, paths)
 		}
 		if intent == unixPreparedUpdate {
 			return commitValidatedPreparedUpdate(ctx, request, paths, validate)
