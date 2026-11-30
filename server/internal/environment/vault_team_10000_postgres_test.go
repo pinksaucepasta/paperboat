@@ -108,8 +108,10 @@ func TestPostgresVaultTeamTenThousandMembers(t *testing.T) {
 	if _, err := service.CreateVaultTeam(ctx, owner, create); err != nil {
 		t.Fatal(err)
 	}
-	// Admins hold team ENV write through the default policy's role rule.
 	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) SELECT $1,id,1,'admin',true FROM unnest($2::text[]) id`, team, members)
+	// Give every admin the owner's team ENV rules (compiled policy rows; one policy write per member
+	// would dominate the fixture). A later policy refresh recompiles from source, which is fine here.
+	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT r.policy_id,r.rule+100000,r.deny,'role','admin',r.target_kind,r.target_id,r.action,r.ports FROM workspace_policy_rules r JOIN workspace_policies p ON p.id=r.policy_id WHERE p.team_id=$1 AND r.target_kind='env' AND r.target_id=$1 AND NOT r.deny`, team)
 	exec(`UPDATE teams SET generation=generation+1 WHERE team_id=$1`, team)
 	state, err := service.GetVaultTeam(ctx, owner, team)
 	if err != nil {
