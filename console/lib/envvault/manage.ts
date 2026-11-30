@@ -22,9 +22,9 @@ import {
  */
 
 /** Team ENV vault operations carry at most this many members (server code vault_team_too_large). */
-export const MAXIMUM_VAULT_TEAM_MEMBERS = 128
+export const MAXIMUM_VAULT_TEAM_MEMBERS = 10_000
 export const VAULT_TEAM_TOO_LARGE =
-  "Team ENV supports teams of up to 128 members; this team has more, so its ENV keys cannot be rotated or shared yet. Nothing was changed."
+  "Team ENV supports teams of up to 10,000 members; this team has more, so its ENV keys cannot be rotated or shared. Nothing was changed."
 
 export type VaultTeam = Data<"/v1/environment/teams/{team_id}">
 export type TeamMember = VaultTeam["members"][number]

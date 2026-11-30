@@ -15,8 +15,8 @@ func TestTeamLimitsExistOnlyOnTheTeamPlan(t *testing.T) {
 	}
 	for _, p := range []Plan{Free, Pro, Team} {
 		l := ForPlan(p)
-		if l.TeamsPerAccount != 128 || l.PendingInvites != 128 || l.VaultMembers != 128 || l.VaultRotate != 128 || l.Variables != 128 || l.ActiveCredentials != 128 {
-			t.Fatalf("%s = %+v, want 128 for teams per account, pending invites, vault, variables, credentials", p, l)
+		if l.TeamsPerAccount != 128 || l.PendingInvites != 128 || l.VaultMembers != 10000 || l.VaultRotate != 10000 || l.Variables != 128 || l.ActiveCredentials != 128 {
+			t.Fatalf("%s = %+v, want 128 for teams per account, pending invites, variables, credentials and 10,000 for vault", p, l)
 		}
 	}
 	if ForPlan("unknown") != ForPlan(Free) {

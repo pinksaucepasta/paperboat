@@ -59,6 +59,12 @@ disk.
 Removing a machine and rotating keys stops it from reading anything new. It cannot make that machine
 forget values it already had: change those secrets at their source too.
 
+Removing a team member, a member leaving, or taking away their ENV access does not re-key the team. The
+server revokes their access and deletes their copy of the team key in the same step, at any team size, and
+refuses them on every ENV read from then on. A removed member who saved the team key earlier could still
+decrypt values they already had. If that matters, an Owner or Admin replaces the team key manually
+(`pb env team rotate <team>`, or New key in the dashboard), and you change the secrets at their source.
+
 ## Access and revocation
 
 Every action on a machine is checked against the workspace's policy before it is allowed. For a stolen

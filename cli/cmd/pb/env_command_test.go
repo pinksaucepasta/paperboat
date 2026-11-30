@@ -446,7 +446,7 @@ func TestSafeEnvironmentVariableCommandErrorUsesCurrentVaultRecoveryActions(t *t
 	}{
 		{code: "vault_conflict", want: "unlock the current vault"},
 		{code: "rotation_required", want: "pb env rotate"},
-		{code: "vault_team_too_large", want: "up to 128 members"},
+		{code: "vault_team_too_large", want: "up to 10,000 members"},
 		{code: "key_authorization_required", want: "pb env grants sync"},
 		{code: "forbidden", want: "do not have write access"},
 	} {

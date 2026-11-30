@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"net/http"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 )
@@ -98,13 +99,20 @@ func vaultScopePrincipal(w http.ResponseWriter, r *http.Request) (string, bool) 
 	}
 	return p.User.ID, true
 }
+
+// vaultTeamRotateReadTime bounds reading one team rotate body (~60 MiB at 2 Mbit/s fits).
+const vaultTeamRotateReadTime = 5 * time.Minute
+
+// vaultTeamRotateSlot admits one team rotate decode per server process at a time.
+var vaultTeamRotateSlot = make(chan struct{}, 1)
+
 func writeVaultScopeResult(w http.ResponseWriter, r *http.Request, result any, err error) {
 	if expectedHTTPErrorOnly(err, environment.ErrTeamEntitlementRequired) {
 		writeError(w, r, http.StatusForbidden, "team_entitlement_required", "Activate this team's subscription in Billing before using team ENV scopes.")
 		return
 	}
 	if expectedHTTPErrorOnly(err, environment.ErrVaultTeamTooLarge) {
-		writeError(w, r, http.StatusConflict, "vault_team_too_large", "Team ENV supports teams of up to 128 members; this team has more, so its ENV keys cannot be rotated or shared yet. Nothing was changed.")
+		writeError(w, r, http.StatusConflict, "vault_team_too_large", "Team ENV supports teams of up to 10,000 members; this request names more. Nothing was changed.")
 		return
 	}
 	if expectedHTTPErrorOnly(err, environment.ErrVaultRotationRequired) {
@@ -211,7 +219,16 @@ func environmentVaultTeamHandler(service environmentVaultScopesAPI, operation st
 			if !requireTeamWorkspaceTarget(w, r, team) {
 				return
 			}
-			limitEnvironmentJSON(w, r, 1500<<10)
+			// A 10,000-member rotate is up to ~60 MiB: give this route its own body bound and read time
+			// (the server-wide ReadTimeout is 15s), and admit one at a time to bound decode memory.
+			limitEnvironmentJSON(w, r, int64(environment.MaximumVaultTeamRotateBodyBytes()))
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(vaultTeamRotateReadTime))
+			select {
+			case vaultTeamRotateSlot <- struct{}{}:
+				defer func() { <-vaultTeamRotateSlot }()
+			case <-r.Context().Done():
+				return
+			}
 			var req environment.VaultTeamRotate
 			if !decodeStrictJSON(w, r, &req) {
 				return
