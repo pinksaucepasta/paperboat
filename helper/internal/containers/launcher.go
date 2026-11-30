@@ -166,6 +166,10 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 			return ctx.Err()
 		case <-ticker.C:
 			running, err := containerRunning(ctx, name, owner)
+			if ctx.Err() != nil {
+				// A stop during the poll kills its docker command: report the stop, not that failure.
+				return ctx.Err()
+			}
 			if err != nil {
 				return err
 			}
