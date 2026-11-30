@@ -60,8 +60,7 @@ func TestCutoverCommitsOnlyThroughTheUpdateGate(t *testing.T) {
 					if !errors.Is(err, candidate.wantError) {
 						t.Fatalf("committed or failed for another reason: %v", err)
 					}
-					var notReady *UpdateNotReadyError
-					if intent == unixSuppliedInstall && !errors.As(err, &notReady) {
+					if intent == unixSuppliedInstall && !errors.Is(err, ErrUpdateNotReady) {
 						t.Fatalf("supplied update failure is not reported as not ready: %v", err)
 					}
 					if !bytes.Equal(metadata, []byte("previous installation")) {
