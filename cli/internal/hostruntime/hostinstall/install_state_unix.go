@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"io"
 	"os"
 	"os/user"
@@ -681,7 +682,7 @@ func secureRootDirectory(path string, mode os.FileMode) error {
 	if err != nil {
 		return hostInstallFailure("inspecting installation state failed", ErrInvalidRequest, err)
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || ownerUID(info) != 0 {
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || ownerUID(info) < 0 || !usermode.TrustedOwner(uint32(ownerUID(info))) {
 		return ErrInvalidRequest
 	}
 	return os.Chmod(path, mode)
