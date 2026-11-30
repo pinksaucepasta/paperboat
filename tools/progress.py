@@ -91,6 +91,11 @@ def canary_line(state, now=None):
     else:
         steps = run.get("steps", [])
         text, ok = f"green: {len(steps)}/{len(steps)} checks, last run {started:%H:%M} IST", True
+    if (status or {}).get("browser_red"):  # beside, not instead: the deploy gate reads "red", the browser has its own
+        failing = ", ".join(sorted(n for n in status.get("consecutive_failures", {}) if n.startswith("browser")))
+        since = ist(status.get("browser_red_since"))
+        text += f" · browser RED{f' since {since:%H:%M} IST' if since else ''}: {failing}"
+        ok = False
     cells = "".join(
         f'<i class="{"d" if r.get("ok") else "r"}" title="{html.escape(r.get("started", ""))}'
         f'{"" if r.get("ok") else ": " + html.escape(", ".join(s["step"] for s in r.get("steps", []) if not s.get("ok")))}"></i>'

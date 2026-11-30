@@ -1523,6 +1523,10 @@ for text in sys.argv[1].splitlines():
     else record "$id" FAIL "${secs:-0}" "${detail:-no receipt from $script}"; fi
   done
 }
+# Browser rows (browser_links.py, CHECKLIST F9-10): real Chromium and WebKit, which meet the Free plan sign-in gate that
+# curl and scripts never do. One run of a throwaway Free account's tunnel and preview through every edge serves all five.
+BROWSER_LINK_CHECKS="browser-tunnel-signed-out browser-tunnel-owner browser-preview-signed-out browser-preview-owner browser-console-status"
+browser_links_run() { harness_checks_run browser_links.py "$BROWSER_LINK_CHECKS" ""; }
 recipe_checks_run() { harness_checks_run recipe_checks.py "$RECIPE_CHECKS" "$RECIPE_MACHINE_CHECKS"; }
 account_rows_run() { harness_checks_run account_rows.py "$ACCOUNT_CHECKS" "$ACCOUNT_MACHINE_CHECKS"; }
 
@@ -1532,7 +1536,7 @@ CONSOLE_PAGE_CHECKS="console-public console-account console-account-delete conso
 
 # ---------------------------------------------------------------- run
 # Preflight: every operator fixture of the checks about to run exists, or nothing starts (preflight_fixtures.py names what is missing).
-fixture_ids=$(for id in config-team-default free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules preview-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup staging-edge-outage staging-edge-idle $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS; do skipped "$id" || printf '%s,' "$id"; done)
+fixture_ids=$(for id in config-team-default free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules preview-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup staging-edge-outage staging-edge-idle $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS; do skipped "$id" || printf '%s,' "$id"; done)
 [ -z "$fixture_ids" ] || python3 "$HERE/preflight_fixtures.py" --checks "${fixture_ids%,}" || exit 2
 IFS=, read -r -a TLIST <<<"$TARGETS"
 echo "Paperboat device smoke  run=$RUN_ID  expect=$EXPECT_VERSION  targets=$TARGETS"
@@ -1646,6 +1650,7 @@ fixture_check console-signout-switch
 fixture_check console-invite-mail
 fixture_check console-recording-replay
 for id in $CONSOLE_PAGE_CHECKS; do fixture_check "$id"; done
+browser_links_run
 recipe_checks_run
 account_rows_run
 fixture_check billing-console

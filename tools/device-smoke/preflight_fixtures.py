@@ -45,6 +45,9 @@ NEEDS = {
     'console-terminal-fleet': ['console_tools', 'operator_session'],
     'staging-edge-outage': ['staging_stack'],
     'staging-edge-idle': ['staging_stack'],
+    # browser_links.py: a throwaway Free account and container; the browsers run on the fixture host through every edge
+    **{check: ['console_tools', 'fixture_host', 'edge_addresses'] for check in ('browser-tunnel-signed-out', 'browser-tunnel-owner',
+       'browser-preview-signed-out', 'browser-preview-owner', 'browser-console-status')},
     # recipe_checks.py: throwaway console accounts and containers; the clean real machines are optional (their rows are NOT RUN without)
     **{check: ['console_tools', 'fixture_host'] for check in recipe_checks.CHECKS + account_rows.CHECKS},
     'billing-console': ['console_tools', 'workspace_db'],
@@ -244,6 +247,11 @@ def console_tools():
     return None
 
 
+def edge_addresses():
+    return None if setting('SMOKE_EDGE_ADDRESSES') else ('SMOKE_EDGE_ADDRESSES is not set: name every managed edge IPv4 address, space separated '
+                                                        '(the browser rows open each link through each one; DNS alone would test whichever answered)')
+
+
 def operator_api():
     return None if setting('SMOKE_OPERATOR_API').startswith('https://') else 'set SMOKE_OPERATOR_API (the https origin of the server API, which receives the Stripe webhooks)'
 
@@ -289,7 +297,7 @@ def observer_host():
     return None
 
 
-VERIFIERS = {f.__name__: f for f in (operator_api, stripe_sandbox_key,observer_host,workspace_db, team_plan, operator_session, free_session, free_plan, config_repo, team_admin, team_members,
+VERIFIERS = {f.__name__: f for f in (edge_addresses, operator_api, stripe_sandbox_key,observer_host,workspace_db, team_plan, operator_session, free_session, free_plan, config_repo, team_admin, team_members,
                                       s3_keys, fixture_host, windows_rsync, console_tools, operator_password, staging_stack)}
 
 

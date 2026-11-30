@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Paperboat browser canary every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=5s
+# A run that outlives the 5 minutes is skipped, not stacked: the oneshot service cannot start twice.
+
+[Install]
+WantedBy=timers.target

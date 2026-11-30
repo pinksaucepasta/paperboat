@@ -362,6 +362,29 @@ through the console session, which also removes what a killed run left) and the 
 failure. Unit environment: `ACCOUNT_RUN` (command prefix running its arguments as the pair host's pb user), `ACCOUNT_SERVER`,
 `ACCOUNT_ORIGIN`, `ACCOUNT_EMAIL`, `ACCOUNT_PASSWORD_FILE` (read by the browser script, never printed), `PW_MODULE`, `PW_CHROMIUM`.
 
+**Browser canary** (`tools/probe/browser_canary.py`, CHECKLIST F9-10): the access canary fetches with curl, which the
+Free plan sign-in gate never meets, so a link that failed for its own owner in a browser stayed green. A user unit on the
+browser host (`deploy/paperboat-browser-canary.{service,timer}`, every 5 minutes; a host with Docker and the canary
+machine `pb-canary-b`, never the build host) opens the canary tunnel and a fresh preview in Chromium and WebKit through
+each `CANARY_EDGES` address (one container per edge, its hosts file pinning the link hosts), signed out (must end on the
+sign-in page) and as the owner (must end on the app), then checks that the console API does not call a link "Live" or
+"Healthy" while its visitors got a 5xx, including the canary machines' other previews. Steps `browser_*`; a failed visit
+keeps its hop chain, status, support reference and a screenshot (`shots/`, the newest 60). The owner's session is kept
+between runs; a password sign-in happens only when it is gone, at most one in 30 minutes.
+Install on the browser host, under `~/paperboat-browser-canary`: `tools/probe/{browser_canary.py,browser_canary.mjs,canary.py}`,
+`deploy/health_report.py` and `pw/node_modules/playwright-core` (the version of the image in `browser_canary.py`); the two
+units in `~/.config/systemd/user/`; and, in `~/.config/paperboat-browser-canary/` (mode 700), the files `email` and
+`password` (mode 600: the canary account's, `ACCOUNT_EMAIL`/`ACCOUNT_PASSWORD_FILE` above) and `env` with
+`CANARY_TUNNEL_URL`, `CANARY_EDGES`, `CANARY_STATE`, `BROWSER_CANARY_CONSOLE` (the console links sign visitors in at),
+`BROWSER_CANARY_SECRETS`, `BROWSER_CANARY_RUN` (like `RUN_B`, without ssh) and `BROWSER_CANARY_PW`; then
+`systemctl --user enable --now paperboat-browser-canary.timer` (user lingering on). `pb-canary-b` is upgraded with the
+other canary containers; after a change to these files, copy them again.
+**Alerting:** set `BROWSER_CANARY_SSH=<browser host ssh target>` in the build host's `~/.config/paperboat-canary.env`. Each
+access run then collects the newest browser run into the canary state (`browser-history.jsonl`, `status.json`,
+`alerts.log`, the alert thread, the admin panel, the progress page); a `browser_*` step alerts on one failure, and no run
+for 20 minutes alerts as step `browser`. Browser failures set `browser_red`, not `red`: the deploy gate reads only `red`,
+because a browser result that is minutes old would refuse or roll back the deploy that fixes it.
+
 Not covered yet: the browser terminal attach (needs a signed-in browser), a machine behind NAT or forced
 onto the relay (both canaries are on public cloud hosts and usually connect directly), macOS and Windows
 canaries.

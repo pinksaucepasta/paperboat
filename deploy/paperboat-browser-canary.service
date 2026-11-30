@@ -1,0 +1,14 @@
+[Unit]
+Description=Paperboat browser canary (the canary tunnel and a fresh preview in Chromium and WebKit through every edge)
+
+[Service]
+Type=oneshot
+# User unit on a host with docker that is not the build host (deploy/README.md "Browser canary"). The mode-0600
+# EnvironmentFile holds the settings tools/probe/browser_canary.py names; the account's email and password are the
+# mode-0600 files in BROWSER_CANARY_SECRETS.
+EnvironmentFile=%h/.config/paperboat-browser-canary/env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/paperboat-browser-canary/tools/probe/browser_canary.py
+TimeoutStartSec=900
+Nice=10
+UMask=0077

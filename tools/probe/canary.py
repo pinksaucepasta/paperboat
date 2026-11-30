@@ -4,6 +4,7 @@
 State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
   history.jsonl  access runs only, newest last, at most HISTORY_MAX runs (24 h at one run a minute)
   account-history.jsonl  independently bounded account runs; they never replace access deploy evidence
+  browser-history.jsonl  independently bounded browser runs (browser_canary.py, run on another host)
   status.json    the last run, consecutive failures per step, red/green, and the steps already alerted
   alerts.log     every alert and recovery line, also sent to the coordinator thread (CANARY_ALERT_THREAD)
   failures.jsonl every failed step with its evidence (status, headers, body, support reference, edge, UTC time; no
@@ -13,6 +14,11 @@ fresh preview, or one WebSocket held on it, so a repeat is not needed to believe
 when it fails in two runs in a row (they drive a second host over ssh, or fetch the standing tunnel, which one dropped
 connection or an edge switch can fail once).
 Either alerts once; the step's first pass afterwards sends one recovery line.
+The browser canary (browser_canary.py) runs on its own host. With BROWSER_CANARY_SSH set (an ssh target), each access
+run collects that host's newest run into this state as group "browser": its steps (browser_*) alert on one failure; no
+run for BROWSER_STALE seconds, or an unreadable one for two collections in a row, alerts as step "browser". Browser
+failures set "browser_red", never "red": "red" is what the deploy gate (deploy/gated-deploy.py) reads, and a browser
+result that is minutes old would refuse, or roll back, the very deploy that fixes it.
 The probe's environment (RUN_A, CANARY_A, ...) comes from the unit's EnvironmentFile.
 """
 import fcntl, json, os, subprocess, sys, time
@@ -29,6 +35,17 @@ ALERT_AFTER = 2
 # (deploy/paperboat-canary-account.timer): WorkOS rate-limits sign-ins and mails new-device alerts, and a 2-minute run must not delay the
 # one-minute probes. It runs once per interval, so its steps alert on the first failure.
 ACCOUNT_STEPS = {"signin", "pair", "login", "cleanup", "signout", "account"}
+BROWSER_STALE = 1200  # four missed 5-minute runs
+BROWSER_HISTORY = ".local/state/paperboat-browser-canary/browser-history.jsonl"  # relative to the browser host's home
+HISTORIES = {"access": "history.jsonl", "account": "account-history.jsonl", "browser": "browser-history.jsonl"}
+RUNNERS = {"access": "probe", "account": "account", "browser": "browser"}
+
+
+def unit(name):
+    """Which unit's step this is: a run only recovers or retires its own unit's steps."""
+    if name == "browser" or name.startswith("browser_"):
+        return "browser"
+    return "account" if name in ACCOUNT_STEPS else "access"
 
 
 def now():
@@ -54,7 +71,7 @@ def parse(stdout, rc):
 
 
 def alert_after(name):
-    return 1 if name in ACCOUNT_STEPS or name == "preview" or name.startswith(("edge_", "ws_")) else ALERT_AFTER
+    return 1 if name in ACCOUNT_STEPS or name == "preview" or name.startswith(("edge_", "ws_", "browser_")) else ALERT_AFTER
 
 
 def trace(step):
@@ -71,7 +88,8 @@ def advance(status, run):
     counts = dict(status.get("consecutive_failures", {}))
     alerted = set(status.get("alerted", []))
     lines = []
-    runner = "account" if run.get("group") == "account" else "probe"
+    group = run.get("group", "access")
+    runner = RUNNERS[group]
     steps = run["steps"]
     # A completed run recovers its unit's synthetic runner failure. Other units cannot clear it.
     if runner not in {step["step"] for step in steps}:
@@ -91,19 +109,26 @@ def advance(status, run):
                 lines.append(f"canary RED: {name} failed {times} "
                              f"(last {run['started']}): {s.get('error', '')[:200]}{trace(s)}")
     # A step this unit no longer runs (a retired edge) would otherwise keep its counter and hold red forever. Only this
-    # unit's own steps are dropped; the other unit's failures stay until that unit passes.
+    # unit's own steps are dropped; the other units' failures stay until that unit passes. A collection that found no
+    # browser run says nothing about the browser steps, so it drops none.
     ran = {step["step"] for step in steps}
-    mine = (lambda name: name in ACCOUNT_STEPS) if run.get("group") == "account" else (lambda name: name not in ACCOUNT_STEPS)
+    mine = (lambda name: False) if run.get("collector") else (lambda name: unit(name) == group)
     for name in [n for n in counts if mine(n) and n not in ran]:
         del counts[name]
     alerted = {n for n in alerted if n in ran or not mine(n)}
-    red = bool(counts)
-    since = status.get("red_since") if red and status.get("red") else (run["started"] if red else None)
-    account = run.get("group") == "account"
-    new = {"updated": status.get("updated") if account else run["finished"],
-           "last": status.get("last") if account else run,
-           "account_last": run if account else status.get("account_last"),
-           "red": red, "red_since": since,
+    red = any(unit(n) != "browser" for n in counts)
+    browser_red = any(unit(n) == "browser" for n in counts)
+
+    def since(key, flag, now_red):
+        return status.get(key) if now_red and status.get(flag) else (run["started"] if now_red else None)
+
+    access = group == "access"
+    new = {"updated": run["finished"] if access else status.get("updated"),
+           "last": run if access else status.get("last"),
+           "account_last": run if group == "account" else status.get("account_last"),
+           "browser_last": run if group == "browser" and not run.get("collector") else status.get("browser_last"),
+           "red": red, "red_since": since("red_since", "red", red),
+           "browser_red": browser_red, "browser_red_since": since("browser_red_since", "browser_red", browser_red),
            "consecutive_failures": counts, "alerted": sorted(alerted)}
     return new, lines
 
@@ -130,8 +155,7 @@ def record_lock():
 def record(run, alert):
     STATE.mkdir(parents=True, exist_ok=True)
     with record_lock():
-        account = run.get("group") == "account"
-        history = STATE / ("account-history.jsonl" if account else "history.jsonl")
+        history = STATE / HISTORIES[run.get("group", "access")]
         lines = history.read_text().splitlines() if history.exists() else []
         lines = (lines + [json.dumps(run)])[-HISTORY_MAX:]
         write(history, "\n".join(lines) + "\n")
@@ -187,7 +211,8 @@ def health_payload(status):
     def last(run):
         return run and {"started": run["started"], "finished": run["finished"], "ok": run["ok"],
                         "steps": [{"step": s["step"], "ok": s["ok"], "error": s.get("error", "")[:200]} for s in run["steps"]]}
-    return {"red": status["red"], "red_since": status["red_since"], "failing": status["consecutive_failures"],
+    return {"red": status["red"] or status.get("browser_red", False),
+            "red_since": status["red_since"] or status.get("browser_red_since"), "failing": status["consecutive_failures"],
             "last": last(status.get("last")), "account_last": last(status.get("account_last")), "stale_after_seconds": 300}
 
 
@@ -203,6 +228,50 @@ def account_steps():
         if step["step"] == "probe":
             step["step"] = "account"
     return steps
+
+
+def collected_browser_run(target, seen, now_epoch=None):
+    """The browser host's newest run, None when this state already has it, or the "browser" step's failure when it
+    cannot be read or is too old. `seen` is the start of the last browser run recorded here."""
+    def lost(why):
+        stamp = now()
+        return {"started": stamp, "finished": stamp, "seconds": 0, "ok": False, "group": "browser", "collector": True,
+                "steps": [{"step": "browser", "ok": False, "seconds": 0, "error": why}]}
+    command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", target, f"tail -n 1 {BROWSER_HISTORY}"]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return lost(f"the browser canary host did not answer: {type(error).__name__}")
+    if done.returncode:
+        return lost(f"the browser canary history could not be read (exit {done.returncode}): {done.stderr.strip()[-150:]}")
+    try:
+        run = json.loads(done.stdout)
+        at = datetime.strptime(run["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        if run["group"] != "browser" or not run["steps"] or not all(
+                isinstance(s["step"], str) and unit(s["step"]) == "browser" and isinstance(s["ok"], bool) for s in run["steps"]):
+            raise ValueError("not a browser run")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return lost("the browser canary history has no readable run")
+    age = (now_epoch if now_epoch is not None else time.time()) - at
+    if age > BROWSER_STALE:
+        return lost(f"no browser canary run since {run['started']}")
+    return None if run["started"] == seen else run
+
+
+def collect_browser(alert):
+    target = os.environ.get("BROWSER_CANARY_SSH")
+    if not target:
+        return
+    try:
+        try:
+            seen = (json.loads((STATE / "status.json").read_text()).get("browser_last") or {}).get("started")
+        except (OSError, ValueError):
+            seen = None
+        run = collected_browser_run(target, seen)
+        if run:
+            record(run, alert)
+    except Exception as error:  # the access run is already recorded; collecting must never fail it
+        print(f"browser canary collection failed: {error}", file=sys.stderr)
 
 
 def status_report(run):
@@ -235,6 +304,7 @@ def main():
     record(run, send_alert)
     if run["group"] == "access":
         status_report(run)
+        collect_browser(send_alert)
     print(json.dumps(run))
     return 0 if run["ok"] else 1
 

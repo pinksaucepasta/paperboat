@@ -86,6 +86,22 @@ methods; `stripe_pay.mjs` picks "Card" there.
 When a console session has expired, preflight says which one: sign it in again with `console_session.mjs` (operator) or
 with the credentials in `free-account/account.json` (Free account).
 
+
+## Browser rows
+
+Real Chromium and WebKit, which meet the Free plan sign-in gate that curl and scripts never do (CHECKLIST F9-10,
+`browser_links.py`). One run serves all five rows: a throwaway Free account and a throwaway machine with the build under
+test (`SMOKE_FIXTURE_HOST`) make a public tunnel and a fresh preview; the browsers run on that host in the Playwright
+image of the controller's `playwright-core` version (`PW_REAL_MODULE` or `SMOKE_PW_REAL_MODULE`; never on the
+controller). `SMOKE_EDGE_ADDRESSES` (every managed edge IPv4 address, space separated) is required: each link is
+opened through each address. It runs the browser canary's own code (`tools/probe/browser_canary.py --no-record`).
+
+| Row | Passes when, through every edge in both engines |
+| --- | --- |
+| `browser-tunnel-signed-out`, `browser-preview-signed-out` | the visit ends on the sign-in page, with no Paperboat error page and no 5xx |
+| `browser-tunnel-owner`, `browser-preview-owner` | the signed-in owner ends on the app (the run's marker), HTTP 200 |
+| `browser-console-status` | the console calls no link "Live"/"Healthy" while its visitors get a 5xx |
+
 ## Sign-in preflight
 
 Before the first check, `windows_checks.py` and `smoke.sh` ask the server through every CLI profile the selected rows use
