@@ -20,6 +20,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -48,21 +49,51 @@ type Reporter struct {
 	limits                   [3]signalLimit
 	fence                    reporting.Fence
 	httpFailures             atomic.Uint64
+	failures                 failureTally
 	flood                    *reporting.FloodGuard
 }
 
-func FromEnvironment() *Reporter {
-	enabled := buildinfo.DefaultSentryDSN != ""
-	switch os.Getenv("PB_SENTRY_ENABLED") {
+// DefaultReportingOn is whether a build with an embedded DSN reports when the user made no choice.
+// Flip it to false to make automatic reporting opt-in.
+const DefaultReportingOn = true
+
+// ReportingChoice says whether automatic reporting is on and where that choice came from:
+// "env" (PB_TELEMETRY, or its older alias PB_SENTRY_ENABLED), "config" (pb config set telemetry),
+// "default", or "unavailable" (this build has no reporting address: dev and test builds).
+// An unrecognised env value turns it off.
+func ReportingChoice() (on bool, source string) {
+	switch os.Getenv("PB_TELEMETRY") {
+	case "1", "true", "on":
+		return true, "env"
+	case "0", "false", "off":
+		return false, "env"
 	case "":
-	case "true":
-		enabled = true
-	case "false":
-		enabled = false
 	default:
-		return &Reporter{}
+		return false, "env"
 	}
-	if !enabled {
+	switch os.Getenv("PB_SENTRY_ENABLED") {
+	case "true":
+		return true, "env"
+	case "false":
+		return false, "env"
+	case "":
+	default:
+		return false, "env"
+	}
+	switch config.TelemetrySetting("") {
+	case "on":
+		return buildinfo.DefaultSentryDSN != "" || os.Getenv("PB_SENTRY_DSN") != "", "config"
+	case "off":
+		return false, "config"
+	}
+	if buildinfo.DefaultSentryDSN == "" {
+		return false, "unavailable"
+	}
+	return DefaultReportingOn, "default"
+}
+
+func FromEnvironment() *Reporter {
+	if enabled, _ := ReportingChoice(); !enabled {
 		return &Reporter{}
 	}
 	logs, logsOK := signalFlag("PB_SENTRY_LOGS_ENABLED", true)

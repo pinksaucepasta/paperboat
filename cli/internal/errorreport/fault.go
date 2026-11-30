@@ -174,6 +174,7 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Faul
 		copy.ErrorChain = append([]string(nil), f.ErrorChain...)
 		observer.observe(ctx, copy)
 	}
+	r.tallyFailure(f)
 	if !r.beginSubmit(false) {
 		return f
 	}

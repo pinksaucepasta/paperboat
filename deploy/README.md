@@ -589,3 +589,27 @@ new access run. Account results live in `account-history.jsonl` and `account_las
 one-minute access history and the access timestamp used by the deploy gate. Prior art:
 Tailscale `ipn/store/stores.go` serializes read/modify/write with a lock and writes through
 `atomicfile/atomicfile.go`; the two Python processes use a bounded `flock` for the same ownership.
+
+## Failures by reason (automatic, from every machine)
+
+Every `pb` daemon and CLI built with a reporting address counts its failures by reason and, every
+5 minutes and on shutdown, sends the increase since the last upload to GlitchTip as the counter
+metric `paperboat.failure.count`. Labels: `component`, `operation`, `stage`, `code`, `cause`,
+`outcome` (failed/rejected/canceled), `os`, plus the client's `release` and `environment`. All are
+fixed catalog codes (cli/internal/errorreport/fault.go); no email, hostname, path, IP or content.
+Health states are sent alongside as the existing `paperboat_runtime_health*` gauges. On by default
+in release builds (dev/test builds have no address and send nothing). Users turn crash reports and
+counters off together with `pb config set telemetry off` (or `PB_TELEMETRY=0`; the older
+`PB_SENTRY_ENABLED=false` still works); `pb status` and `pb doctor` show the current choice. Flip the default in `errorreport.DefaultReportingOn`.
+
+Failures by reason per release in the last hour (GlitchTip → Metrics / Explore, or its API):
+
+- metric `paperboat.failure.count`, aggregation `sum`, time range `1h`
+- group by `release`, `operation`, `stage`, `code`, `cause`
+- filter `environment:production` (add `os:windows` etc. to split by platform)
+
+Edges and relays send their `/metrics` counters (edge/docs/metrics.json) every 5 minutes as
+`*_total_snapshot` gauges tagged `region`/`instance`. These are cumulative per process: for the last
+hour take `max - min` per `instance`, grouped by `dimension.reason`, e.g.
+`paperboat_edge_route_errors_total_snapshot` (visitor 404/5xx by reason),
+`paperboat_edge_stream_cancellations_total_snapshot`, `paperboat_edge_connector_disconnects_total_snapshot`.

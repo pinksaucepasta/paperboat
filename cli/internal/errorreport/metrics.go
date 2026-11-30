@@ -152,8 +152,10 @@ func (r *Reporter) runMetrics() {
 		select {
 		case <-ticker.C:
 			r.sampleMetrics()
+			r.failureTick(false)
 		case <-r.samplerStop:
 			r.sampleMetrics()
+			r.failureTick(true)
 			return
 		}
 	}

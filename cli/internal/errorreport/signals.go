@@ -443,7 +443,9 @@ func (r *Reporter) sanitizeMetric(m *sentry.Metric) *sentry.Metric {
 		return nil
 	}
 	attrs := cleanAttributes(m.Attributes, true)
-	if m.Name != "paperboat.operation.count" && m.Name != "paperboat.operation.duration" {
+	if m.Name == FailureMetric {
+		failureAttributes(m.Attributes, attrs)
+	} else if m.Name != "paperboat.operation.count" && m.Name != "paperboat.operation.duration" {
 		r.mu.Lock()
 		schema, ok := r.metricSchema[m.Name]
 		if !ok {

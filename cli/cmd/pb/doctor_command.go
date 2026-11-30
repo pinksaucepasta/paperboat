@@ -265,6 +265,7 @@ func doctorCommandV1() *cobra.Command {
 				}
 			} else {
 				writeDoctorReport(command.OutOrStdout(), report)
+				writeDoctorTelemetry(command.OutOrStdout())
 			}
 			if report.Overall != "healthy" {
 				return exitCodeError{code: 1}

@@ -72,8 +72,12 @@ func configSet(c *command.Context) error {
 			return localArgumentError("ssh-target-port must be between 1 and 65535")
 		}
 		return configSetSSHTargetPort(c, uint16(port))
+	case "telemetry":
+		if err := configSetTelemetry(cfg, c.Args().Get(1)); err != nil {
+			return err
+		}
 	default:
-		return localArgumentError("usage: pb config set server <url> or pb config set ssh-target-port <1-65535>")
+		return localArgumentError("usage: pb config set server <url>, pb config set ssh-target-port <1-65535> or pb config set telemetry on|off|default")
 	}
 	if err := cfg.Save(); err != nil {
 		return err
@@ -139,5 +143,6 @@ func configShow(c *command.Context) error {
 	fmt.Fprintf(c.Writer, "status_bar.fullscreen: %s\n", d.cfg.StatusBar.Fullscreen)
 	fmt.Fprintf(c.Writer, "status_bar.theme: %s\n", d.cfg.StatusBar.Theme)
 	fmt.Fprintf(c.Writer, "local_access.domain: %s\n", orNone(localAccessDomain(c.Context)))
+	fmt.Fprintf(c.Writer, "telemetry: %s\n", orNone(d.cfg.Diagnostics.Telemetry))
 	return nil
 }

@@ -44,6 +44,7 @@ func statusCommand() *cobra.Command {
 				return writeStatusJSON(command.OutOrStdout(), snapshot)
 			}
 			writeStatus(command.OutOrStdout(), snapshot, len(args) == 1)
+			writeTelemetryLine(command.OutOrStdout())
 			return nil
 		},
 	}

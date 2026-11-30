@@ -109,6 +109,23 @@ type DiagnosticsConfig struct {
 	DisableEventLog bool `json:"disable_event_log,omitempty"`
 	// MaxEventLogBytes bounds the local JSONL file before it is truncated.
 	MaxEventLogBytes int64 `json:"max_event_log_bytes,omitempty"`
+	// Telemetry is "on", "off" or empty (the build default). Off stops every automatic upload:
+	// crash/error reports and the anonymous failure counters. Set with `pb config set telemetry`.
+	Telemetry string `json:"telemetry,omitempty"`
+}
+
+// TelemetrySetting returns the stored telemetry choice ("on", "off" or "") from the config at
+// path (DefaultPath when empty). Any read or parse failure returns "" so the caller uses its default.
+func TelemetrySetting(path string) string {
+	cfg, err := Load(path)
+	if err != nil {
+		return ""
+	}
+	switch cfg.Diagnostics.Telemetry {
+	case "on", "off":
+		return cfg.Diagnostics.Telemetry
+	}
+	return ""
 }
 
 type AuthConfig struct {
