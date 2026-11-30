@@ -2,6 +2,7 @@ package hostruntimecmd
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"testing"
 
@@ -114,5 +115,28 @@ func TestOwnerSpawnAttributesByAccount(t *testing.T) {
 	other := ownerSpawnAttributes(os.Geteuid()+1, os.Getegid())
 	if other == nil || other.Credential == nil || int(other.Credential.Uid) != os.Geteuid()+1 {
 		t.Fatalf("other account got %+v; want a credential switch", other)
+	}
+}
+
+// The session owner inherits user mode, or it checks system custody against the user's own directories.
+func TestOwnerEnvironmentCarriesUserMode(t *testing.T) {
+	account := &user.User{Username: "u"}
+	has := func(environment []string) bool {
+		for _, entry := range environment {
+			if entry == usermode.Env+"=1" {
+				return true
+			}
+		}
+		return false
+	}
+	t.Setenv(usermode.Env, "")
+	if has(ownerEnvironment(account, nil)) {
+		t.Fatal("system mode passed user mode to the owner")
+	}
+	if os.Geteuid() != 0 {
+		t.Setenv(usermode.Env, "1")
+		if !has(ownerEnvironment(account, nil)) {
+			t.Fatal("user mode not passed to the owner")
+		}
 	}
 }

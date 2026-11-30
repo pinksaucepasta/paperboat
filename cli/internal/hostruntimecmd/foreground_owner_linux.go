@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"io"
 	"os"
 	"os/exec"
@@ -108,6 +109,10 @@ func ownerEnvironment(account *user.User, owner map[string]string) []string {
 		path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	}
 	environment := []string{"PATH=" + path, "HOME=" + foregroundWorkspace, "USER=" + account.Username, "LOGNAME=" + account.Username}
+	if usermode.Enabled() {
+		// The owner checks the same custody as the supervisor: in user mode its directories are the user's own.
+		environment = append(environment, usermode.Env+"=1")
+	}
 	for key, value := range owner {
 		environment = append(environment, key+"="+value)
 	}
