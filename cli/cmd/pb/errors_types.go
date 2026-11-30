@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
@@ -88,7 +90,16 @@ func (e uninstallCleanupError) Error() string {
 	if len(steps) == 0 {
 		return "Paperboat local removal was incomplete. Retry `pb uninstall`."
 	}
-	return "Paperboat local removal was incomplete after attempting every step. Failed: " + strings.Join(steps, ", ") + "." + purgeIncompleteDetail(e.err) + " Retry `pb uninstall`."
+	return "Paperboat local removal was incomplete after attempting every step. Failed: " + strings.Join(steps, ", ") + "." + purgeIncompleteDetail(e.err) + uninstallRetryHint(steps)
+}
+
+// uninstallRetryHint: when the system runtime was not removed, user state is kept for the retry, and that retry needs
+// root on macOS and Linux, so it says so.
+func uninstallRetryHint(steps []string) string {
+	if runtime.GOOS != "windows" && slices.Contains(steps, uninstallSystemRuntimeStep) {
+		return " Run `sudo pb uninstall` to finish removing Paperboat."
+	}
+	return " Retry `pb uninstall`."
 }
 
 // purgeIncompleteDetail names the privileged cleanup's failed stages and what it

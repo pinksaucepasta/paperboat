@@ -131,7 +131,7 @@ func uninstallCommand() *cobra.Command {
 					}
 					return errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(os.Geteuid())), managedssh.UninstallManagedCertificates(home, uint32(os.Geteuid())))
 				}},
-				{name: "remove system Paperboat runtime", run: func() error {
+				{name: uninstallSystemRuntimeStep, run: func() error {
 					removed, err := purgePlatformRuntime(command)
 					removedByName = removed
 					runtimePurged = err == nil
@@ -229,6 +229,8 @@ func performUninstallCleanup(steps []uninstallCleanupStep) error {
 	}
 	return result
 }
+
+const uninstallSystemRuntimeStep = "remove system Paperboat runtime"
 
 // removeUserStateAfterSystemPurge keeps credentials and state while a service
 // may still run or the root purge did not confirm removal. A retry can then
