@@ -12,7 +12,7 @@ from e2e.core.meta import golden
                  '/docs shows the Quickstart with a command; /status reaches the status page',
                  'every legal page and report-abuse renders; an unknown address shows the 404 page with status 404',
                  'every link on those pages answers (a third party refusing bots is recorded, not passed over '
-                 'silently); no placeholder text; no 5xx'],
+                 'silently; a third party\'s 5xx is SETUP-FAIL); no placeholder text; no 5xx'],
         timeout=600, needs=['browser'],
         breaks={'docs-gone': 'the docs page answers 404'})
 def run(t):

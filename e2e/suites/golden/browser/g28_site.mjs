@@ -1,6 +1,6 @@
 // G-28: the marketing site, as a stranger. args {marketing, breakDocs}. Every check runs; the failure lists all.
 import { randomUUID } from "node:crypto"
-import { check, drive, equal, fail, see, textOf, until, where } from "./lib.mjs"
+import { HarnessError, check, drive, equal, fail, see, textOf, until, where } from "./lib.mjs"
 
 const LEGAL = ["terms", "privacy", "acceptable-use", "refunds", "subprocessors", "dpa"]
 const PLACEHOLDER = /\b(TODO|TBD|FIXME|XXX|lorem ipsum|coming soon|placeholder text)\b|\{\{[^}]*\}\}|\[(?:insert|your|company|date)[^\]]*\]/i
@@ -11,6 +11,7 @@ await drive(async (h) => {
   // sabotage: the docs page is gone
   if (h.args.breakDocs) await h.main.route(/\/docs\/?(\?.*)?$/, (route) => route.fulfill({ status: 404, contentType: "text/html", body: "<html><title>Not found</title><body>Not found</body></html>" }))
   const problems = []
+  const thirdPartyDown = [] // someone else's server failing: the link is unchecked, which is neither PASS nor FAIL
   const links = new Map() // absolute url without fragment -> {from, fragments}
   const section = async (name, body) => {
     h.step(name)
@@ -128,6 +129,7 @@ await drive(async (h) => {
           if (ours(url) && new URL(url).origin === new URL(site).origin)
             for (const fragment of fragments) if (text && !new RegExp(`\\sid=["']?${fragment.replace(/[^\w-]/g, ".")}["'\\s>]`).test(text)) broken.push(`${url}#${fragment} (from ${from}): no such anchor`)
         } else if (!ours(url) && [401, 403, 429, 999].includes(status)) unverified.push(`${url} ${status}`)
+        else if (!ours(url) && status >= 500 && status < 600) thirdPartyDown.push(`${url} (from ${from}): ${status}`)
         else broken.push(`${url} (from ${from}): ${status || text}`)
       }
     }
@@ -137,5 +139,6 @@ await drive(async (h) => {
   })
 
   if (problems.length) fail(`${problems.length} site checks failed: ${problems.join(" || ")}`)
+  if (thirdPartyDown.length) throw new HarnessError(`a third party's server failed, so its links are unchecked: ${thirdPartyDown.slice(0, 5).join(" ; ")}`)
   return { links: links.size, unverified: h.unverified ?? [] }
 })
