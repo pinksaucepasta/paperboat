@@ -22,7 +22,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 func main() {
@@ -250,7 +253,11 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 		return errors.New("PAPERBOAT_WORKOS_CLIENT_ID and PAPERBOAT_WORKOS_API_KEY are required to serve")
 	}
 
-	handler := slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo})
+	// Error records become Sentry events through the log bridge; the reporter is attached once app.New built it.
+	logBridge := logging.New(nil, logging.Options{Classify: []reporting.NodeClassifier{supportreport.ClassifyLogError}})
+	defer logging.Install(logBridge)()
+	defer logBridge.Close()
+	handler := logging.Wrap(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -271,6 +278,7 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	logBridge.Attach(server.LogSink())
 	if err := server.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}

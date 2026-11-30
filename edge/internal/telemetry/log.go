@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"log/slog"
@@ -9,13 +10,13 @@ import (
 	"time"
 )
 
-var eventLog = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+var eventLog = logging.JSON(os.Stderr)
 
 // CaptureLog sends event lines to w instead of stderr and returns the restore function. For tests that assert on what
 // the edge logged; not safe to call concurrently with Log.
 func CaptureLog(w io.Writer) (restore func()) {
 	previous := eventLog
-	eventLog = slog.New(slog.NewJSONHandler(w, nil))
+	eventLog = logging.JSON(w)
 	return func() { eventLog = previous }
 }
 

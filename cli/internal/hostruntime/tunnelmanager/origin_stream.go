@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -800,7 +801,7 @@ func (r *originHeaderReader) Read(payload []byte) (int, error) {
 // origins, credentials and the original error text never enter the log.
 // originDiagnosticLogger emits only fixed categories; the CLI deliberately discards global transport logs.
 // Every line logged with a stream's context names that visitor request's support reference.
-var originDiagnosticLogger = slog.New(supportReferenceHandler{slog.NewTextHandler(os.Stderr, nil)})
+var originDiagnosticLogger = slog.New(supportReferenceHandler{logging.Wrap(slog.NewTextHandler(os.Stderr, nil))})
 
 // supportReferenceHandler adds the context's support reference (validated, so never visitor text) to each record.
 type supportReferenceHandler struct{ slog.Handler }

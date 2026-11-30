@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
 )
@@ -58,7 +59,7 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		recorder = diagnostics.NewMemoryRecorder()
 	}
 	ctx = diagnostics.WithRecorder(ctx, recorder)
-	restoreLogger := configureProcessLogging(args, recorder, supportref.FromContext(ctx))
+	restoreLogger := configureProcessLogging(args, recorder, supportref.FromContext(ctx), reporter)
 	role := "pb"
 	if command != nil {
 		role = command.Name()
@@ -81,6 +82,7 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		defer restoreFaultObserver()
 		exportCtx, stopExport := context.WithTimeout(context.Background(), exportShutdownLimit)
 		queueErr := diagnosticlog.Flush(exportCtx)
+		logging.Flush(exportCtx)
 		reporter.Flush(exportCtx)
 		stopExport()
 		// A drained SDK queue is evidence of finished attempts, not receipt.
@@ -161,10 +163,19 @@ func registerDiagnosticMetrics(reporter *errorreport.Reporter, recorder *diagnos
 // configureProcessLogging preserves interactive and machine output while
 // retaining bounded source evidence for library logs. Authored semantic faults
 // use CaptureFailure/ObserveFailure to retain their specific code and cause.
-func configureProcessLogging(args []string, recorder *diagnostics.Recorder, reference string) func() {
+// Error records also become error events through the log bridge, without their
+// message or attribute values.
+func configureProcessLogging(args []string, recorder *diagnostics.Recorder, reference string, reporter *errorreport.Reporter) func() {
 	previous := slog.Default()
-	slog.SetDefault(slog.New(processDiagnosticHandler{recorder: recorder, component: errorreport.Component(processComponent(args)), reference: reference}))
-	return func() { slog.SetDefault(previous) }
+	component := errorreport.Component(processComponent(args))
+	bridge := logging.New(reporter.LogSink(component, reference), logging.Options{})
+	restoreBridge := logging.Install(bridge)
+	slog.SetDefault(slog.New(bridge.Handler(processDiagnosticHandler{recorder: recorder, component: component, reference: reference})))
+	return func() {
+		slog.SetDefault(previous)
+		bridge.Close()
+		restoreBridge()
+	}
 }
 
 type processDiagnosticHandler struct {

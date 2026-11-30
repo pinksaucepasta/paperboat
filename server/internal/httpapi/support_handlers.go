@@ -141,7 +141,7 @@ func captureSupportFault(r *http.Request, status int, code string, stack *sentry
 		} else if fault.Severity == "info" {
 			level = slog.LevelInfo
 		}
-		requestLogger(r.Context(), sc.logger, fault.SupportReference).Log(r.Context(), level, "HTTP operation failed", append(fault.LogAttrs(), attrs...)...)
+		requestLogger(r.Context(), sc.logger, fault.SupportReference).Log(fault.LogContext(r.Context()), level, "HTTP operation failed", append(fault.LogAttrs(), attrs...)...)
 	}
 }
 

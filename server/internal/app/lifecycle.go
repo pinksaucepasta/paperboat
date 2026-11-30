@@ -20,7 +20,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"log/slog"
 	"net"
@@ -283,6 +285,10 @@ func (a *App) Run(ctx context.Context) error {
 	if runErr == nil || supportreport.ProjectFault(ctx, "paperboat-server", "service_lifecycle", "service_error", "service_failed", runErr).Cause == "context_canceled" {
 		a.updateServiceTelemetry(health.StatusNotApplicable, "stopped", "Control-plane service stopped.", "", health.RetryNone, time.Time{})
 	}
+	// Error records still queued on the log bridge reach the reporter before it closes.
+	flushLogs, cancelLogFlush := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	logging.Flush(flushLogs)
+	cancelLogFlush()
 	stopReportingAfterTelemetryDrain(telemetryEvents, stopReporting)
 	databaseCloseErr := a.db.Close()
 	if runtimeCloseErr != nil {
@@ -304,6 +310,9 @@ func (a *App) beginShutdown() {
 		a.machineEvents.Drain()
 	}
 }
+
+// LogSink is where the process's log bridge (shared/logging) sends Error records.
+func (a *App) LogSink() reporting.LogSink { return a.supportReports }
 
 func stopReportingAfterTelemetryDrain(events *sharedtelemetry.EventLog, stopReporting func()) {
 	if events != nil {

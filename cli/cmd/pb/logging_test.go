@@ -42,7 +42,7 @@ func TestConfigureProcessLoggingSuppressesInteractiveTransportLogs(t *testing.T)
 	var output bytes.Buffer
 	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
 	recorder := diagnostics.NewMemoryRecorder()
-	defer configureProcessLogging([]string{"win-target"}, recorder, supportref.New())()
+	defer configureProcessLogging([]string{"win-target"}, recorder, supportref.New(), nil)()
 	slog.Info("peer transport detail")
 	if output.Len() != 0 {
 		t.Fatalf("interactive transport log reached process output: %q", output.String())
@@ -58,7 +58,7 @@ func TestConfigureProcessLoggingSuppressesSSHProxyLogs(t *testing.T) {
 
 	var output bytes.Buffer
 	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
-	defer configureProcessLogging([]string{"__ssh-proxy"}, diagnostics.NewMemoryRecorder(), supportref.New())()
+	defer configureProcessLogging([]string{"__ssh-proxy"}, diagnostics.NewMemoryRecorder(), supportref.New(), nil)()
 	slog.Info("proxy transport detail")
 	if output.Len() != 0 {
 		t.Fatalf("SSH proxy log reached process output: %q", output.String())
@@ -74,7 +74,7 @@ func (v forbiddenDiagnosticValue) LogValue() slog.Value {
 
 func TestProcessLoggerNeverFormatsPrivateMessagesOrAttributes(t *testing.T) {
 	recorder := diagnostics.NewMemoryRecorder()
-	defer configureProcessLogging([]string{"daemon"}, recorder, supportref.New())()
+	defer configureProcessLogging([]string{"daemon"}, recorder, supportref.New(), nil)()
 	called := false
 	slog.Default().With("credential", forbiddenDiagnosticValue{called: &called}).WithGroup("private").Error("secret payload example", "error", errors.New("private error contents"))
 	events := recorder.Recent()

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
@@ -64,8 +65,12 @@ func main() {
 		os.Exit(reporter.ReportTest(ctx, os.Stderr))
 	}
 	reportGoroutinePanics(ctx, reporter)
+	// Error records become events too; the log output itself is unchanged.
+	logging.SetDefault()
+	stopLogReports := logging.Start(reporter)
 	code := executeContext(ctx, reporter, os.Args[1:])
 	safego.Hold() // a goroutine's panic is being reported with this reporter, and ends the process
+	stopLogReports()
 	reporter.Close()
 	if len(os.Args) < 2 || os.Args[1] != "version" && os.Args[1] != "--version" {
 		logReportingShutdown(ctx, reporter)
@@ -1169,7 +1174,7 @@ func (l *telemetryLifecycle) routeSink(core route.RouteTelemetrySink) route.Rout
 		} else if input.Severity == sharedtelemetry.SeverityDebug {
 			level = slog.LevelDebug
 		}
-		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Log(ctx, level, "route_lifecycle",
+		logging.JSON(os.Stderr).Log(ctx, level, "route_lifecycle",
 			"schema", sharedtelemetry.EventSchemaV1, "at", record.At, "severity", string(input.Severity),
 			"component", "paperboat-edge", "operation", "route_lifecycle", "name", input.Name,
 			"code", input.Code, "outcome", string(input.Outcome), "retry", string(input.Retry),
@@ -1375,7 +1380,7 @@ func logReportingShutdown(ctx context.Context, reporter *reporting.Reporter) {
 		severity = "warning"
 	}
 	reference := reporting.SupportReference(ctx)
-	slog.New(slog.NewJSONHandler(os.Stderr, nil)).Log(ctx, level, "reporting_shutdown",
+	logging.JSON(os.Stderr).Log(ctx, level, "reporting_shutdown",
 		"schema", sharedtelemetry.EventSchemaV1, "at", time.Now().UTC(), "severity", severity, "name", "reporting_shutdown", "outcome", "state_change", "component", "paperboat-edge",
 		"operation", "service_lifecycle", "stage", "shutdown", "code", "telemetry_shutdown",
 		"support_reference", reference, "correlation_id", reference,
@@ -1401,7 +1406,7 @@ func serviceEvent(ctx context.Context, reporter *reporting.Reporter, code string
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	slog.New(slog.NewJSONHandler(os.Stderr, nil)).InfoContext(ctx, "edge_service_lifecycle",
+	logging.JSON(os.Stderr).InfoContext(ctx, "edge_service_lifecycle",
 		"schema", sharedtelemetry.EventSchemaV1, "at", time.Now().UTC(), "severity", "info",
 		"component", "paperboat-edge", "operation", "service_lifecycle", "stage", "serve",
 		"name", "edge_service_lifecycle", "code", code, "outcome", "success",

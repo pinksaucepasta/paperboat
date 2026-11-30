@@ -945,5 +945,8 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 		}
 		clean.Exception = []sentry.Exception{{Type: code, Value: cause, Stacktrace: trace}}
 	}
+	if code == logCode {
+		FinishLogEvent(clean, event)
+	}
 	return clean
 }

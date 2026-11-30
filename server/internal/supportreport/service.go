@@ -413,7 +413,8 @@ func (s *Service) CaptureFailureWithStack(ctx context.Context, component, operat
 	if s == nil || !ValidReference(fault.SupportReference) {
 		return fault
 	}
-	return s.enqueueFault(ctx, fault, stack, fault.Severity == "error" && fault.Outcome == "failed")
+	fault.captured = fault.Severity == "error" && fault.Outcome == "failed"
+	return s.enqueueFault(ctx, fault, stack, fault.captured)
 }
 
 // ObserveFailure records a classified attempt locally without creating an
@@ -749,7 +750,7 @@ func (s *Service) logFault(ctx context.Context, level slog.Level, message string
 	if s == nil || s.logger == nil {
 		return
 	}
-	s.logger.Log(ctx, level, message, fault.LogAttrs()...)
+	s.logger.Log(fault.LogContext(ctx), level, message, fault.LogAttrs()...)
 }
 
 func faultTags(fault Fault) map[string]string {
@@ -873,6 +874,9 @@ func sanitize(e *sentry.Event) *sentry.Event {
 			break
 		}
 		out.Exception = append(out.Exception, sentry.Exception{Type: e.Tags["error_type"], Value: e.Tags["cause"], Stacktrace: cleanStack(ex.Stacktrace)})
+	}
+	if out.Tags["code"] == logCode {
+		reporting.FinishLogEvent(out, e)
 	}
 	return out
 }

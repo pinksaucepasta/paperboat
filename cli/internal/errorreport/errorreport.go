@@ -398,6 +398,10 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	var fingerprint []string
 	if tags["stage"] != "" && tags["code"] != "" && tags["cause"] != "" {
 		fingerprint = []string{"{{ default }}", tags["component"], tags["stage"], tags["code"], tags["cause"]}
+		// A log event has no stack of its own: its source line is what tells two of them apart.
+		if tags["code"] == logCode {
+			fingerprint = append(fingerprint, tags["source_file"], tags["source_function"])
+		}
 	}
 	var frames []sentry.Frame
 	if stack := event.Exception[0].Stacktrace; stack != nil {

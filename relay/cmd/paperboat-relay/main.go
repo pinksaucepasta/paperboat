@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -385,8 +386,12 @@ func main() {
 		os.Exit(reporter.ReportTest(ctx, os.Stderr))
 	}
 	reportGoroutinePanics(ctx, reporter)
+	// Error records become events too; the log output itself is unchanged.
+	logging.SetDefault()
+	stopLogReports := logging.Start(reporter)
 	code := executeContext(ctx, reporter)
 	safego.Hold() // a goroutine's panic is being reported with this reporter, and ends the process
+	stopLogReports()
 	reporter.Close()
 	if len(os.Args) < 2 || os.Args[1] != "version" && os.Args[1] != "--version" {
 		logReportingShutdown(ctx, reporter)
@@ -464,7 +469,7 @@ func logReportingShutdown(ctx context.Context, reporter *reporting.Reporter) {
 		severity = "warning"
 	}
 	reference := reporting.SupportReference(ctx)
-	slog.New(slog.NewJSONHandler(os.Stderr, nil)).Log(ctx, level, "reporting_shutdown",
+	logging.JSON(os.Stderr).Log(ctx, level, "reporting_shutdown",
 		"schema", "paperboat.edge_event.v1", "at", time.Now().UTC(), "severity", severity, "name", "reporting_shutdown", "outcome", "state_change", "component", "paperboat-relay",
 		"operation", "service_lifecycle", "stage", "shutdown", "code", "telemetry_shutdown",
 		"support_reference", reference, "correlation_id", reference,
@@ -481,7 +486,7 @@ func serviceEvent(ctx context.Context, reporter *reporting.Reporter, code string
 	if reference == "" {
 		reference = reporting.Reference()
 	}
-	slog.New(slog.NewJSONHandler(os.Stderr, nil)).InfoContext(ctx, "relay_service_lifecycle",
+	logging.JSON(os.Stderr).InfoContext(ctx, "relay_service_lifecycle",
 		"schema", "paperboat.edge_event.v1", "at", time.Now().UTC(), "severity", "info",
 		"component", "paperboat-relay", "operation", "service_lifecycle", "stage", "serve",
 		"name", "relay_service_lifecycle", "code", code, "outcome", "success",

@@ -22,6 +22,7 @@ import (
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -52,8 +53,12 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
+	// Error records become events too; the log output itself is unchanged.
+	logging.SetDefault()
+	stopLogReports := logging.Start(reporter)
 	code := execute(ctx, reporter, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
+	stopLogReports()
 	reporter.Close()
 	os.Exit(code)
 }
