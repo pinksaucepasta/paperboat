@@ -632,3 +632,4 @@ Open items from `research/` and the repo-root planning files that were not yet o
 - Pangolin adopt: key auth limits by credential ID [research/pangolin-design-20261130.md:178]
 - Pangolin adopt: drain device sockets in stages on restart [research/pangolin-design-20261130.md:183]
 - Config conflict compare removed for launch (11-30, user): server endpoint POST /v1/config-sync/environments/{id}/conflicts/{rev}/connection, its admission table, the config_compare peer scope and the host reader are unreachable (no client calls them); remove them with openapi + generated api-schema.d.ts after launch.
+- Container send as the enrolled machine (Tailscale/NetBird model): server route authenticating the machine credential + permission rule (initiator, team machines, audit), hostd send endpoint, CLI routing. Post-launch; user decision 12-01.
