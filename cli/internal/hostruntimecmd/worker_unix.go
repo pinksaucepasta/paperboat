@@ -46,6 +46,9 @@ func runHostd(ctx context.Context, args []string, output io.Writer) error {
 	if len(args) != 0 {
 		return errors.New("hostd does not accept arguments")
 	}
+	if faulted, err := e2eHostdFault(ctx); faulted {
+		return err
+	}
 	err := runHostdWith(ctx, output,
 		func(ctx context.Context, version string, environ func(string) string) (hostdHost, error) {
 			return hostruntime.NewProductionOwner(ctx, version, environ)

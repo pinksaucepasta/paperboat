@@ -47,7 +47,7 @@ jobs:
     name: End-to-end core
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     services:
       postgres:
         image: postgres:17
@@ -80,7 +80,7 @@ jobs:
       - working-directory: server
         run: |
           set -o pipefail
-          python3 ../tools/testwrapper.py go test -count=1 -timeout 35m -v -run '^TestE2ECore$' ./internal/app | tee "$RUNNER_TEMP/core.log"
+          python3 ../tools/testwrapper.py go test -count=1 -timeout 45m -v -run '^TestE2ECore$' ./internal/app | tee "$RUNNER_TEMP/core.log"
           grep -q -- '^--- PASS: TestE2ECore ' "$RUNNER_TEMP/core.log"
 
   # F21-57 / F21-55: three server instances behind one proxy, one SIGKILLed mid-run. Not a required check, and

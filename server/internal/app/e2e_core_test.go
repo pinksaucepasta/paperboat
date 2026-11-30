@@ -109,6 +109,9 @@ func TestE2ECore(t *testing.T) {
 	}
 	e.setupTeam()
 	e.assertAll("first run")
+	if e.previous == "" && os.Getenv("PAPERBOAT_E2E_SKIP_UPDATE_FROM") == "" {
+		e.updateFromRollback()
+	}
 	// Relayed before any restart too: a relay restart must not hide a broken relayed pair (c3c381c35: a team-owned
 	// host's scopes at two generations, every relayed packet dropped).
 	e.step("block the direct path (before the restarts)", e.blockDirect)
