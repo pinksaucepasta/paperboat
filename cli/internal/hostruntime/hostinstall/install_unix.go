@@ -256,15 +256,9 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 		}
 
 		validate := func(ctx context.Context) error {
-			if hooks.Validate != nil {
-				if err := hooks.Validate(ctx); err != nil {
-					return err
-				}
-			}
-			if err := carrierUpgrade.confirmServing(ctx, carrierServingWait); err != nil {
-				return err
-			}
-			return confirmCandidateHostd(ctx, request, paths)
+			return unixInstallGate(ctx, request, paths, hooks.Validate, func(ctx context.Context) error {
+				return carrierUpgrade.confirmServing(ctx, carrierServingWait)
+			})
 		}
 		if intent == unixPreparedUpdate {
 			return commitValidatedPreparedUpdate(ctx, request, paths, validate)
@@ -278,6 +272,9 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 			if err := validate(ctx); err != nil {
 				return UpdateNotReady(err)
 			}
+		} else if err := confirmCandidateHostd(ctx, request, paths); err != nil {
+			// Every other install (enrollment, installer re-run) commits only with its own hostd running too.
+			return err
 		}
 		return commitPreparedInstallationLocked(ctx, request, paths, true)
 	})
@@ -329,4 +326,19 @@ func notReadyIfSupplied(intent unixInstallIntent, err error) error {
 		return UpdateNotReady(err)
 	}
 	return err
+}
+
+// unixInstallGate is what an update must pass before it commits, on every Unix path (pb update, pb update --from,
+// the scheduled updater, the installer re-run): the caller's own checks (the daemon), the new carrier serving, and
+// the new hostd generation running and answered by its own version (confirmCandidateHostd).
+func unixInstallGate(ctx context.Context, request Request, paths installPaths, validate, confirmServing func(context.Context) error) error {
+	if validate != nil {
+		if err := validate(ctx); err != nil {
+			return err
+		}
+	}
+	if err := confirmServing(ctx); err != nil {
+		return err
+	}
+	return confirmCandidateHostd(ctx, request, paths)
 }

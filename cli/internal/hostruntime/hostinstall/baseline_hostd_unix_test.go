@@ -189,3 +189,23 @@ func TestUpdateGateNeedsLocalEndpoint(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// The gate every Unix update commits through (installWithIntent's validate) refuses a candidate whose hostd does not
+// run, even when the daemon check and the carrier pass: dropping confirmCandidateHostd from it fails this test.
+func TestUnixInstallGateRefusesStoppedCandidateHostd(t *testing.T) {
+	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true})
+	withShortCandidateGate(t, nil)
+	request := generationRequest("a")
+	ok := func(context.Context) error { return nil }
+	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), ok, ok); !errors.Is(err, errCandidateHostdDown) {
+		t.Fatalf("err = %v", err)
+	}
+	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true})
+	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), nil, ok); err != nil {
+		t.Fatalf("healthy candidate: %v", err)
+	}
+	carrierDown := errors.New("carrier not serving")
+	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), nil, func(context.Context) error { return carrierDown }); !errors.Is(err, carrierDown) {
+		t.Fatalf("carrier: %v", err)
+	}
+}
