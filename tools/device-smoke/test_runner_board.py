@@ -409,6 +409,13 @@ class BlacksmithTest(Base):
         self.assertEqual((self.locks / 'macpool-2' / 'session').read_text().strip(), 'me')
         self.assertRegex(self.runner('board').stdout, r'(?m)^macpool-2 up held (59|60)m golden: G-25 mac')
 
+    def test_a_new_blacksmith_runner_shows_up_at_once_despite_the_shared_probe(self):
+        self.up_file.write_text(f'127.0.0.1:{22300 + 7} \n')
+        self.assertEqual(self.runner('board', RUNNER_UP_TTL='600').returncode, 0)  # probed before it existed
+        self.up_file.write_text(''.join(f'127.0.0.1:{22300 + n} \n' for n in (2, 7)))
+        self.assertEqual(self.runner('take', '--blacksmith', 'macos', 'lane', RUNNER_UP_TTL='600').returncode, 0)
+        self.assertRegex(self.runner('board', RUNNER_UP_TTL='600').stdout, r'(?m)^macpool-2 up held')
+
     def test_take_blacksmith_sizes_the_lease_from_min_and_never_past_three_hours(self):
         for minutes, hours in (('30', '2'), ('100', '3')):
             with self.subTest(minutes=minutes):
