@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"reflect"
 	"sort"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -163,10 +167,27 @@ func (s *runtimeObservationSender) machineServicesChanged(ctx context.Context) b
 func (s *runtimeObservationSender) applyMachineServicesPolicy(body []byte) {
 	var response struct {
 		Data struct {
-			Policy api.MachineServicesPolicy `json:"machine_services_policy"`
+			Policy     api.MachineServicesPolicy `json:"machine_services_policy"`
+			Rejections []struct {
+				Observation string `json:"observation"`
+				Code        string `json:"code"`
+				Message     string `json:"message"`
+			} `json:"auxiliary_rejections"`
 		} `json:"data"`
 	}
 	decodeErr := json.Unmarshal(body, &response)
+	limitMessage := ""
+	for _, rejection := range response.Data.Rejections {
+		if rejection.Observation == "machine_services" && rejection.Code == "machine_service_limit_reached" {
+			limitMessage = "This machine's services are not shared: machine_service_limit_reached."
+			if m := strings.TrimSpace(rejection.Message); m != "" && len(m) <= 200 && utf8.ValidString(m) {
+				limitMessage = "This machine's services are not shared: " + m
+			}
+		}
+	}
+	if body != nil { // a failed exchange (nil body) neither starts nor ends an episode
+		s.noteMachineServicesLimit(limitMessage)
+	}
 	policy := response.Data.Policy
 	if decodeErr != nil || policy.Generation < 1 || len(policy.ExplicitPorts) > machineservices.MaximumExplicitServices {
 		policy = api.MachineServicesPolicy{}
@@ -180,6 +201,23 @@ func (s *runtimeObservationSender) applyMachineServicesPolicy(body []byte) {
 	s.machineServicesMu.Lock()
 	s.machineServicesPolicy = policy
 	s.machineServicesMu.Unlock()
+}
+
+// noteMachineServicesLimit prints the server's service-limit refusal once per episode (not on every
+// observation retry); an empty message ends the episode.
+func (s *runtimeObservationSender) noteMachineServicesLimit(message string) {
+	s.machineServicesMu.Lock()
+	shown := s.machineServicesLimitShown
+	s.machineServicesLimitShown = message != ""
+	s.machineServicesMu.Unlock()
+	if message == "" || shown {
+		return
+	}
+	out := s.machineServicesLimitOut
+	if out == nil {
+		out = os.Stderr
+	}
+	fmt.Fprintln(out, message)
 }
 
 // Discovery and explicit probing have independent bounded failure episodes.

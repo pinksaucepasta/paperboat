@@ -61,6 +61,7 @@ type machineServicesRepository interface {
 type runtimeAuxiliaryRejection struct {
 	Observation string `json:"observation"`
 	Code        string `json:"code"`
+	Message     string `json:"message,omitempty"`
 }
 
 func runtimeObservation(repo runtimeObservationRepository, identities runtimeIdentityVerifier, _ int, observationSinks ...any) http.HandlerFunc {
@@ -240,20 +241,24 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 		// A snapshot projects the runtime policy while it is recorded; the response reuses it instead of a second
 		// locked projection.
 		var servicesPolicy *wire.RuntimePolicy
+		servicesLimitRefused := false
 		if req.MachineServices != nil {
 			if machineServices == nil {
 				writeError(w, r, http.StatusServiceUnavailable, "machine_services_unavailable", "Machine service observation storage is unavailable.")
 				return
 			}
 			policy, err := machineServices.RecordMachineServices(r.Context(), req.EnvironmentID, req.ResourceID, *req.MachineServices, req.SampledAt)
+			if expectedHTTPErrorOnly(err, machineservices.ErrLimit) {
+				// Only the service announcement is refused: the observation below is still stored, so the machine
+				// stays online and metered, and the response carries the refusal for the machine to show.
+				servicesLimitRefused, err = true, nil
+			}
 			if err != nil {
 				switch {
 				case expectedHTTPErrorOnly(err, wire.ErrInvalid):
 					writeError(w, r, 400, "invalid_request", "Machine service snapshot is invalid.")
 				case expectedHTTPErrorOnly(err, machineservices.ErrDenied):
 					writeError(w, r, 403, "machine_services_denied", "Machine service policy changed; refresh policy before announcing ports.")
-				case expectedHTTPErrorOnly(err, machineservices.ErrLimit):
-					writeError(w, r, http.StatusConflict, "machine_service_limit_reached", fmt.Sprintf("You can share services from up to %d machines.", machineservices.MaxMachines()))
 				case expectedHTTPErrorOnly(err, machineservices.ErrConflict):
 					writeError(w, r, 409, "machine_services_conflict", "Machine service generation is stale; restart with the current installation identity.")
 				default:
@@ -290,6 +295,9 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 		// Runtime presence is durable at this point. Optional observation storage
 		// can be temporarily unavailable without making the heartbeat retry.
 		auxiliaryRejections := make([]runtimeAuxiliaryRejection, 0, 3)
+		if servicesLimitRefused {
+			auxiliaryRejections = append(auxiliaryRejections, runtimeAuxiliaryRejection{Observation: "machine_services", Code: "machine_service_limit_reached", Message: fmt.Sprintf("You can share services from up to %d machines.", machineservices.MaxMachines())})
+		}
 		if req.Availability != nil {
 			if availability == nil {
 				auxiliaryRejections = append(auxiliaryRejections, runtimeAuxiliaryRejection{Observation: "availability", Code: "availability_observation_unavailable"})

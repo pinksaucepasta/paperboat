@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -212,6 +213,37 @@ func TestMachineServiceObservationRejectedSnapshotIsNotStoredOrMetered(t *testin
 	}
 }
 
+// An over-cap machine is refused only its service announcement: the runtime observation (which drives
+// Online and metering) is stored, the request succeeds, and the response carries the refusal.
+func TestMachineServiceLimitRefusesOnlyTheServicesPart(t *testing.T) {
+	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.MachinesPerService = 2 })
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	snapshot := wire.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-012345678901", StartedAt: now, Generation: 1, Services: []wire.Port{{Port: 5432, AddressFamily: "ipv4"}}}
+	sink := &fakeMachineServicesRepository{recordErr: machineservices.ErrLimit, policy: wire.RuntimePolicy{Generation: 3, AutomaticDiscoveryEnabled: true}}
+	repo := &fakeRuntimeObservationRepository{}
+	r := httptest.NewRequest(http.MethodPost, "/v1/runtime-observations", strings.NewReader(machineServiceObservationBody(t, now, snapshot)))
+	r.Header.Set("Authorization", "Bearer runtime")
+	addRuntimeProof(r)
+	w := httptest.NewRecorder()
+	runtimeObservation(repo, &fakeRuntimeIdentity{}, 10, sink).ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted || repo.recorded == nil {
+		t.Fatalf("over-cap machine must stay online: status=%d recorded=%v body=%s", w.Code, repo.recorded != nil, w.Body.String())
+	}
+	var response struct {
+		Data struct {
+			Policy     wire.RuntimePolicy          `json:"machine_services_policy"`
+			Rejections []runtimeAuxiliaryRejection `json:"auxiliary_rejections"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	want := runtimeAuxiliaryRejection{Observation: "machine_services", Code: "machine_service_limit_reached", Message: "You can share services from up to 2 machines."}
+	if len(response.Data.Rejections) != 1 || response.Data.Rejections[0] != want || response.Data.Policy.Generation != 3 {
+		t.Fatalf("response = %s", w.Body.String())
+	}
+}
+
 func TestMachineServiceObservationMixedFailureRetainsCauseAtHTTPBoundary(t *testing.T) {
 	store := &supportTestStore{}
 	reports, err := supportreport.New(store, supportreport.Config{})
@@ -275,7 +307,7 @@ type fakeMachineServicesRepository struct {
 
 func (f *fakeMachineServicesRepository) RecordMachineServices(_ context.Context, environment, machine string, snapshot wire.Snapshot, observedAt time.Time) (wire.RuntimePolicy, error) {
 	if f.recordErr != nil {
-		return wire.RuntimePolicy{}, f.recordErr
+		return f.policy, f.recordErr // the real service projects the policy before it can refuse the limit
 	}
 	f.environment, f.machine, f.observedAt = environment, machine, observedAt
 	f.recorded = &snapshot
