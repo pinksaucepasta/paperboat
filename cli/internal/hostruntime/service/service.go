@@ -736,6 +736,11 @@ func renderSystemd(config Config) ([]byte, error) {
 		// open "/" (EACCES), which left config sync pending forever.
 		privateTmp = "false"
 	}
+	if config.Kind == SessionOwnerKind {
+		// The session owner hosts the user's shells and exec processes: they see the machine's real /tmp, as over
+		// ssh, tmux or Tailscale SSH (a file made in /tmp over ssh was invisible in a pb shell and vice versa).
+		privateTmp = "false"
+	}
 	options = append(options, unit.NewUnitOption("Service", "PrivateTmp", privateTmp))
 	wantedBy := "multi-user.target"
 	if (config.Kind == ConfigKind || config.Kind == DaemonKind) && userUnit(config) {
