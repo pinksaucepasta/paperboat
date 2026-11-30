@@ -330,12 +330,12 @@ func requestIDFromContext(ctx context.Context) string {
 
 func newRequestID() string { return "request_" + uuid.NewString() }
 
-// markResendable tells proof verification that HTTP may send this request again (it carries an
-// Idempotency-Key), so a repeated proof nonce is not a replay (F21-13).
+// markResendable gives proof verification the request's Idempotency-Key: a repeated proof nonce is
+// accepted only with the same key it was first used with (F21-13).
 func markResendable(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Idempotency-Key") != "" {
-			r = r.WithContext(db.WithResendableRequest(r.Context()))
+		if key := r.Header.Get("Idempotency-Key"); key != "" {
+			r = r.WithContext(db.WithResendableRequest(r.Context(), key))
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// F21-13 (#16): a proof nonce is used once until the proof expires; requests HTTP may send
-// again (GET/HEAD, Idempotency-Key) are not reserved, and a proof without a nonce is refused.
+// F21-13 (#16): a proof nonce is used once until the proof expires; GET/HEAD are not reserved;
+// a keyed re-send is accepted only with the same Idempotency-Key, and a proof without a nonce is refused.
 func TestProofNonceIsUsedOnce(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
@@ -28,21 +28,31 @@ func TestProofNonceIsUsedOnce(t *testing.T) {
 	if err := s.reserveProofNonce(ctx, signer+"_other", nonce, http.MethodPost, expires); err != nil {
 		t.Fatalf("same nonce, other signer: %v", err)
 	}
-	for name, try := range map[string]func() error{
-		"GET": func() error { return s.reserveProofNonce(ctx, signer, nonce, http.MethodGet, expires) },
-		"Idempotency-Key": func() error {
-			return s.reserveProofNonce(db.WithResendableRequest(ctx), signer, nonce, http.MethodPost, expires)
-		},
-	} {
-		if err := try(); err != nil {
-			t.Fatalf("%s re-send refused: %v", name, err)
+	if err := s.reserveProofNonce(ctx, signer, nonce, http.MethodGet, expires); err != nil {
+		t.Fatalf("GET re-send refused: %v", err)
+	}
+	// The proof does not sign the Idempotency-Key: adding a key to a used proof is still a replay.
+	if err := s.reserveProofNonce(db.WithResendableRequest(ctx, "fresh-key-1"), signer, nonce, http.MethodPost, expires); !errors.Is(err, ErrHelperProof) {
+		t.Fatalf("replay with a new Idempotency-Key: %v", err)
+	}
+	keyed := "keyed-n0nce-abcdefghij"
+	withKey := db.WithResendableRequest(ctx, "retry-key-A")
+	if err := s.reserveProofNonce(withKey, signer, keyed, http.MethodPost, expires); err != nil {
+		t.Fatalf("first keyed use: %v", err)
+	}
+	if err := s.reserveProofNonce(withKey, signer, keyed, http.MethodPost, expires); err != nil {
+		t.Fatalf("re-send with the same Idempotency-Key refused: %v", err)
+	}
+	for name, c := range map[string]context.Context{"other key": db.WithResendableRequest(ctx, "retry-key-B"), "no key": ctx} {
+		if err := s.reserveProofNonce(c, signer, keyed, http.MethodPost, expires); !errors.Is(err, ErrHelperProof) {
+			t.Fatalf("keyed proof replayed with %s: %v", name, err)
 		}
 	}
 	if err := s.reserveProofNonce(ctx, signer, "short", http.MethodPost, expires); !errors.Is(err, ErrHelperProof) {
 		t.Fatalf("malformed nonce: %v", err)
 	}
 	for _, method := range []string{http.MethodPost, http.MethodGet} {
-		if err := s.reserveProofNonce(db.WithResendableRequest(ctx), signer, "", method, expires); ProofRejectionReason(err) != "proof_nonce_missing" || !errors.Is(err, ErrHelperProof) {
+		if err := s.reserveProofNonce(db.WithResendableRequest(ctx, "k"), signer, "", method, expires); ProofRejectionReason(err) != "proof_nonce_missing" || !errors.Is(err, ErrHelperProof) {
 			t.Fatalf("%s proof without a nonce: %v", method, err)
 		}
 	}
