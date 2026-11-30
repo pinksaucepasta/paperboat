@@ -18,10 +18,10 @@ USER = 'pbuser'
                  'pb send from another machine puts the same bytes in the inbox',
                  'after docker restart, pb daemon --foreground without a token serves again as the same machine, '
                  'and exec works',
-                 'non-root: an ordinary user can install (the published installer, without a terminal, names pb login and '
-                 'pb pair --enrollment-token-file as the next step); pb daemon --foreground run by that user is refused '
-                 'at once saying it must start as root; pb pair --enrollment-token-file run by that user brings the '
-                 'machine Online with the user\'s own daemon, and pb exec works'],
+                 'non-root: an ordinary user can install (the published installer, without a terminal, says to run pb '
+                 'login from a terminal); pb daemon --foreground run by that user is refused at once saying it must '
+                 'start as root; pb login run by that user, approved in the browser, signs them in, and from there pb '
+                 'exec reaches another machine of the account'],
         timeout=1500, needs=['account', 'devices:3'],
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart'})
 def run(t):
@@ -100,8 +100,8 @@ def run(t):
 
 
 def non_root(t, account, peer, box):
-    """What an ordinary user in a stock container gets: their own install and, paired as the installer says, a daemon
-    of their own without systemd. `pb daemon --foreground` is root's way only."""
+    """What an ordinary user in a stock container gets: their own install and, as the installer says, `pb login` from a
+    terminal (`pb pair` changes nothing without systemd, and `pb daemon --foreground` is root's way only)."""
     name = t.unique('g07user')
     with t.setup('name the second container'):
         box.hostname = name
@@ -110,8 +110,8 @@ def non_root(t, account, peer, box):
         if devices.published():
             done = box.install_published(config.install_url(), user=USER)  # no terminal: it must not wait on a link
             t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
-            t.check(re.search(r'pb login\b|/pb login\b', done.output) and 'pair --enrollment-token-file' in done.output,
-                    f'the installer names no next step for a user without a terminal: {done.output[-1500:]!r}')
+            t.check(re.search(r'pb login\b', done.output),
+                    f'the installer does not tell a user without a terminal to run pb login: {done.output[-1500:]!r}')
         else:
             done = box.install_build_as_user(build.manifest(), USER)
             t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
@@ -126,17 +126,16 @@ def non_root(t, account, peer, box):
         t.check(refused.code not in (0, 124), f'neither refused nor serving in time: exit {refused.code}')
         t.check(re.search(r'(?i)\broot\b', refused.output), f'the refusal does not say it needs root: {refused.output[-800:]!r}')
 
-    with t.step('non-root: pb pair --enrollment-token-file as the user brings the machine online'):
-        box.set_hostname(name)
-        box.sh('umask 077; cat > "$HOME/.pbe2e-token"', input=token, timeout=60, user=USER).ok()
-        paired = box.sh(f'f="$HOME/.pbe2e-token"; trap \'rm -f "$f"\' EXIT; {user_pb} pair --name {name} '
-                        '--enrollment-token-file "$f" --json', timeout=330, user=USER)
-        t.equal(paired.code, 0, f'pb pair as an ordinary user ({paired.output[-2000:]})')
-        lifecycle.wait_online(t, account, name)
-
-    with t.step('non-root: pb exec reaches the user\'s machine'):
-        def reply():
-            result = peer.pb('exec', name, '--timeout', '60s', '--', 'sh', '-c', 'id -un; exit 7', timeout=120)
-            assert result.code == 7 and result.stdout.strip() == USER, f'exit {result.code}: {result.output[-800:]}'
-            return True
-        t.wait_until(reply, 90, 'pb exec as the ordinary user: exit 7', interval=5)
+    box.pb_path = user_pb
+    with box.as_user(USER):
+        with t.step('non-root: pb login as the user, approved in the browser, signs them in'):
+            common.sign_in(t, box, account)
+        with t.step('non-root: pb exec from the user reaches another machine of the account'):
+            def reply():
+                result = box.pb('exec', peer.name, '--timeout', '60s', '--', 'sh', '-c', 'echo hi; exit 7', timeout=120)
+                assert result.code == 7 and result.stdout.strip() == 'hi', f'exit {result.code}: {result.output[-800:]}'
+                return True
+            t.wait_until(reply, 90, 'pb exec from the ordinary user: hi and exit 7', interval=5)
+        # recorded, not asserted: whether this computer itself is listed after a sign-in without systemd
+        listed = sorted(m.get('alias') or '' for m in account.machines())
+        t.note('non_root_machines_after_login', ' '.join(listed))

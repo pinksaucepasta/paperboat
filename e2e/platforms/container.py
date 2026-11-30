@@ -9,6 +9,7 @@ On a machine without systemd pb's own instruction is to run `pb daemon --foregro
 PAPERBOAT_ENROLLMENT_CREDENTIAL on its first start, so that is how this driver pairs. Nothing else is assumed to
 exist in the image or added to it.
 """
+import contextlib
 import json
 from pathlib import Path
 import re
@@ -121,6 +122,7 @@ class ContainerDevice(PosixDevice):
         self.image = P.CONTAINER_IMAGES[platform]
         self.container = f'pbe2e-{platform}-{secrets.token_hex(4)}'
         self.pb_path = 'pb'  # resolved on PATH until an install says where it is
+        self.user = None  # the account commands run as; None is root, as in `docker run -it`
         self.hostname = self.container
         self.created = False
         self.installed = False
@@ -136,9 +138,19 @@ class ContainerDevice(PosixDevice):
         # Where pb is installed. A `docker exec` shell has no login profile that would add it.
         return 'PATH="$HOME/.local/bin:$PATH"; export PATH\n'
 
+    @contextlib.contextmanager
+    def as_user(self, user):
+        """Every command and pb process inside the block is that account's, as in `docker exec -it -u user`."""
+        before, self.user = self.user, user
+        try:
+            yield self
+        finally:
+            self.user = before
+
     def sh(self, script, timeout=60, input=None, env=None, user=None):
         """As root, as in `docker run -it`; `user` runs it as that account instead. env values travel on stdin, never
         on a command line (they may be secrets)."""
+        user = user or self.user
         body = self._prelude() + script
         data = input.encode() if isinstance(input, str) else input
         if env:
@@ -161,7 +173,7 @@ class ContainerDevice(PosixDevice):
         arguments = ''.join(' ' + shlex.quote(str(arg)) for arg in args)
         inner = f'{self._prelude()}echo $$ > {pidfile}\nexec {self.pb_path}{arguments}'
         flags = '-it' if pty else '-i'
-        remote = f'{self.docker} exec {flags} {self._flags()} -e TERM=xterm {self.container} sh -c {shlex.quote(inner)}'
+        remote = f'{self.docker} exec {flags} {self._flags(self.user)} -e TERM=xterm {self.container} sh -c {shlex.quote(inner)}'
         # The pty is docker's, over ssh's own (-tt), so the image needs no tool to make one.
         process = ContainerProc(self, self.host.argv(remote, tty=pty), pidfile, 'pb' + arguments, self._log)
         self._procs.append(process)
