@@ -2,6 +2,7 @@ package usermode
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -50,5 +51,24 @@ func TestSSHTargetByMode(t *testing.T) {
 	euid = func() int { return 1000 }
 	if SSHPort() != UserSSHPort || SSHHostKeyDir() != "/home/u/keys" {
 		t.Fatalf("user mode: %d %s", SSHPort(), SSHHostKeyDir())
+	}
+}
+
+func TestRuntimeDirByMode(t *testing.T) {
+	old := euid
+	t.Cleanup(func() { euid = old })
+	euid = func() int { return 0 }
+	t.Setenv(Env, "1")
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	if RuntimeDir() != "/run" {
+		t.Fatalf("root: %s", RuntimeDir())
+	}
+	euid = func() int { return 1000 }
+	if RuntimeDir() != "/run/user/1000" {
+		t.Fatalf("user mode with XDG_RUNTIME_DIR: %s", RuntimeDir())
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	if dir := RuntimeDir(); dir != filepath.Join(os.TempDir(), "paperboat-1000") {
+		t.Fatalf("user mode without XDG_RUNTIME_DIR: %s", dir)
 	}
 }

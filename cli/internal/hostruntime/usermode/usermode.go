@@ -35,6 +35,18 @@ func SSHHostKeyDir() string {
 	return "/etc/ssh"
 }
 
+// RuntimeDir is the parent of short-lived sockets: /run, or in user mode XDG_RUNTIME_DIR, else /tmp/paperboat-<uid>
+// (a non-root user cannot write /run). Socket paths stay short: a Unix socket path is limited to 108 bytes.
+func RuntimeDir() string {
+	if !Enabled() {
+		return "/run"
+	}
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(dir) {
+		return filepath.Clean(dir)
+	}
+	return filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(euid()))
+}
+
 // Env is set to "1" by pb daemon --foreground in user mode for itself and every child it starts.
 const Env = "PAPERBOAT_USER_MODE"
 

@@ -86,7 +86,12 @@ func nativeSessionOwnerConfigAt(ctx context.Context, request Request, paths inst
 	if err != nil {
 		return c, sessionowner.Descriptor{}, err
 	}
-	endpointRoot := filepath.Join("/run", "paperboat-session-owner-"+instance+"-"+generation)
+	endpointRoot := filepath.Join(usermode.RuntimeDir(), "paperboat-session-owner-"+instance+"-"+generation)
+	if usermode.Enabled() {
+		if err := os.MkdirAll(usermode.RuntimeDir(), 0o700); err != nil {
+			return c, sessionowner.Descriptor{}, err
+		}
+	}
 	if runtime.GOOS == "darwin" {
 		ipcParent := filepath.Join("/Library/Application Support/Paperboat", "ipc")
 		if err := secureRootDirectory(ipcParent, 0755); err != nil {
