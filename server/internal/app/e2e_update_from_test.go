@@ -82,11 +82,13 @@ func (e *e2eCore) pbVersion(machine string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var v struct{ Version string }
-	if err := json.Unmarshal([]byte(lastLines(strings.TrimSpace(out), 1)), &v); err != nil {
-		return "", fmt.Errorf("pb version --json: %w: %q", err, lastBytes(out, 300))
+	var v struct {
+		Data struct{ Version string } `json:"data"`
 	}
-	return v.Version, nil
+	if err := json.Unmarshal([]byte(lastLines(strings.TrimSpace(out), 1)), &v); err != nil || v.Data.Version == "" {
+		return "", fmt.Errorf("pb version --json: no version (%v): %q", err, lastBytes(out, 300))
+	}
+	return v.Data.Version, nil
 }
 
 // updateFrom runs pb update --from with a bound past the gate's (start wait + stable + answer wait, then rollback).
