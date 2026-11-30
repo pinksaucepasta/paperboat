@@ -286,7 +286,7 @@ func TestExecPersistenceFailureHasSafeTextAndPreservesCause(t *testing.T) {
 		t.Fatalf("fault=%+v", fault)
 	}
 	encoded, err := json.Marshal(fault)
-	if err != nil || strings.Contains(string(encoded), "operation_private_storage_label") || strings.Contains(string(encoded), "database is closed") {
+	if err != nil || strings.Contains(string(encoded), "operation_private_storage_label") {
 		t.Fatalf("raw persistence details leaked: fault=%s err=%v", encoded, err)
 	}
 }

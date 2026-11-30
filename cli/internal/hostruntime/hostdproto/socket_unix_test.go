@@ -270,7 +270,10 @@ func (panickingUnwrapError) Error() string { return "private worker failure" }
 func (panickingUnwrapError) Unwrap() error { panic("private unwrap detail") }
 
 func TestSocketReportsAuthenticatedOperationalFailureOnceAndRecovers(t *testing.T) {
-	const privateDetail = "private worker path /var/lib/paperboat/worker"
+	// The fault names the cause in the programs' own words (redact.ErrorText keeps "/var/lib/paperboat"); the part
+	// only this machine knows, a name of its own, must not reach it.
+	const privateName = "customer-acme-ledger"
+	const privateDetail = "private worker path /var/lib/paperboat/" + privateName
 	failure := fmt.Errorf("%s: %w", privateDetail, syscall.EIO)
 	config := testSocketConfig(t)
 	config.WorkerControl = failingWorkerControl{err: failure}
@@ -291,7 +294,7 @@ func TestSocketReportsAuthenticatedOperationalFailureOnceAndRecovers(t *testing.
 	if fault.Component != "paperboat-daemon" || fault.Operation != "machine_control" || fault.Stage != "control_request" || fault.Code != "control_request_failed" || fault.Cause != "system_error" || fault.Errno != int(syscall.EIO) || !supportref.Valid(fault.SupportReference) {
 		t.Fatalf("fault lost safe classification or request reference: %+v", fault)
 	}
-	if strings.Contains(fmt.Sprintf("%+v", fault), privateDetail) {
+	if strings.Contains(fmt.Sprintf("%+v", fault), privateName) {
 		t.Fatal("fault exposed the worker's private path")
 	}
 	select {
