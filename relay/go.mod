@@ -32,7 +32,7 @@ require (
 	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
 )
 
-replace tailscale.com => github.com/pinksaucepasta/tailscale v1.103.0-pre.0.20261126050016-15c228d4760a
+replace tailscale.com => github.com/pinksaucepasta/tailscale v1.103.0-pre.0.20261130063455-e734a71659bd
 
 replace github.com/pinksaucepasta/paperboat/shared => ../shared
 

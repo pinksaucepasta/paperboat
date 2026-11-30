@@ -2,7 +2,7 @@ module github.com/pinksaucepasta/paperboat/cli
 
 go 1.27.4
 
-replace tailscale.com => github.com/pinksaucepasta/tailscale v1.103.0-pre.0.20261126050016-15c228d4760a
+replace tailscale.com => github.com/pinksaucepasta/tailscale v1.103.0-pre.0.20261130063455-e734a71659bd
 
 require (
 	charm.land/bubbles/v2 v2.2.1
