@@ -120,10 +120,8 @@ func (e *e2eCore) updateFromBroken(machine, peer, fault string) error {
 	if ok, _ := result["ok"].(bool); ok || result["ok"] == nil {
 		return fmt.Errorf("broken candidate (%s) reported %v, want ok:false", fault, result)
 	}
-	reason, _ := result["code"].(string)
-	if reason == "" {
-		reason, _ = result["message"].(string)
-	}
+	failure, _ := result["error"].(map[string]any)
+	reason, _ := failure["code"].(string)
 	if reason == "" {
 		return fmt.Errorf("broken candidate (%s): ok:false without a reason: %v", fault, result)
 	}
