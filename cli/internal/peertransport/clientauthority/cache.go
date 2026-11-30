@@ -60,8 +60,7 @@ func (c *Cache) Resolve(ctx context.Context, request Request) (Authority, error)
 	key := cacheKey{account: request.AccountID, client: request.CLIClientSessionID, machine: request.MachineID, generation: request.MachineGeneration}
 	now := request.Now.UTC()
 	c.mu.Lock()
-	if cached, ok := c.entries[key]; ok && !now.Before(cached.refreshedAt) &&
-		now.Sub(cached.refreshedAt) < trustRefreshInterval &&
+	if cached, ok := c.entries[key]; ok && cacheAge(now, cached.refreshedAt) < trustRefreshInterval &&
 		cached.authority.MachineCertificate.Claims.ExpiresAt.After(now.Add(time.Second)) &&
 		cached.authority.LocalCertificate.Claims.ExpiresAt.After(now.Add(time.Second)) {
 		clone := cloneAuthority(cached.authority)
@@ -92,9 +91,9 @@ func (c *Cache) ResolveLocal(ctx context.Context, request Request) (Authority, e
 	key := cacheKey{account: request.AccountID, client: request.CLIClientSessionID}
 	now := request.Now.UTC()
 	c.mu.Lock()
-	if cached, ok := c.entries[key]; ok && !now.Before(cached.refreshedAt) &&
+	if cached, ok := c.entries[key]; ok &&
 		cached.authority.LocalCertificate.Claims.ExpiresAt.After(now.Add(time.Second)) {
-		age := now.Sub(cached.refreshedAt)
+		age := cacheAge(now, cached.refreshedAt)
 		if age < trustRefreshInterval || cached.authority.LocalCertificate.Claims.ExpiresAt.After(now.Add(localCertificateMargin)) {
 			if age >= trustRefreshInterval && !c.refreshing[key] {
 				c.refreshing[key] = true
@@ -240,4 +239,15 @@ func cloneKeys(value config.PeerIdentityKeys) config.PeerIdentityKeys {
 	value.RootPrivate = append([]byte(nil), value.RootPrivate...)
 	value.QUICPrivate = append([]byte(nil), value.QUICPrivate...)
 	return value
+}
+
+// cacheAge is how long ago an entry was refreshed. A refresh stamped after now (the server-adjusted clock moved
+// between two reads, or a background refresh read it later than this caller) counts as just refreshed: such an
+// entry is the newest there is, and treating it as missing sent the caller to the server and failed it when the
+// server did not answer.
+func cacheAge(now, refreshedAt time.Time) time.Duration {
+	if age := now.Sub(refreshedAt); age > 0 {
+		return age
+	}
+	return 0
 }
