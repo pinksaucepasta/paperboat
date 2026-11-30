@@ -277,7 +277,8 @@ to the build's, like a normal install (`PAPERBOAT_CONTROL_URL` overrides it, htt
 `/var/lib/paperboat` and `/workspace` persistent and attached only to this container, and run
 with an init process (`docker run --init`) so orphaned processes are reaped. Without systemd,
 `pb install` copies the binary (`/usr/local/bin/pb` as root) and `pb pair` prints this command;
-neither changes anything else.
+neither changes anything else. Run commands with `docker exec -u paperboat <container> pb ...`
+(or `-u N` for a container started with `--user N`); root can also run `pb send` and `pb inbox`.
 
 There is no in-container updater: a new version is a new image or binary and a container
 restart, which is supervisor-class maintenance. A start with a new `pb` retires the replaced

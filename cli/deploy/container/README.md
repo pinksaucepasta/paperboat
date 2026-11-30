@@ -31,6 +31,14 @@ workspace volumes plus tmpfs `/run` and `/tmp` are writable. The supervisor pins
 (a deployment cannot select a socket, token or state path) and rejects unexpected ownership,
 symlinks and a malformed capability token.
 
+## Running pb commands in the container
+
+The container enrolls its machine; `pb send` and `pb inbox` work as root through that enrollment
+(`docker exec <container> pb send ...`). Anything that signs a user in runs as the service user:
+`docker exec -u paperboat <container> pb login`. In a container started with `--user N` the service
+runs as that user and every `pb` command runs as it too: `docker exec -u N <container> pb ...`.
+Root's `pb` says so and names the user instead of failing later.
+
 ## Building the image
 
 From the repository root (the cli builds next to the relay and shared modules):
