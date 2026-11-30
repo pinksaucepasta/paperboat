@@ -269,6 +269,13 @@ class WindowsDevice(Device):
                 services[parts[0]] = {'state': parts[1], 'pid': int(parts[2] or 0), 'start': parts[3]}
         return services
 
+    def hostd_state(self):
+        # a service of its own (PaperboatHostd-<instance>-<generation>), not a child of the daemon
+        services = {name: value for name, value in self.service_manager_state().items() if name.startswith('PaperboatHostd-')}
+        pid = next((v['pid'] for v in services.values() if v['state'] == 'Running' and v['pid'] > 0), 0)
+        said = '; '.join(f'{name} {v["state"]} pid={v["pid"]}' for name, v in sorted(services.items()))
+        return {'pid': pid, 'detail': said or 'there is no PaperboatHostd service'}
+
     # ---- switched off: Windows services
     def _services(self):
         out = self.sh("Get-Service -Name 'Paperboat*' -ErrorAction SilentlyContinue | Where-Object { $_.Status -ne 'Stopped' } | "

@@ -253,6 +253,13 @@ class Device(abc.ABC):
             raise V.SetupError(f'{self.label}: still running after switching everything off: {remaining}')
         self._log(Result(0, 'offline: stopped ' + ', '.join(services), '', 0.0, 'go_offline'))
 
+    def hostd_state(self) -> dict:
+        """hostd itself as the service manager (in a container, the process table) sees it:
+        {'pid': its live process, 0 when it does not run; 'detail': what was read}. `pb service status` cannot say this:
+        its `status` asks the daemon only, and discovery's G-25 macOS copy 2 said running with host_services_running
+        true while the hostd launchd job had no process."""
+        raise NotImplementedError
+
     def come_online(self, timeout=90):
         """Start what go_offline() stopped; CheckFailed when it does not come back."""
         if self._offline is None:

@@ -215,6 +215,20 @@ class LinuxDevice(PosixDevice):
                 '[ "$(sudo -n readlink /proc/$p/ns/pid 2>/dev/null)" = "$mine" ] && sudo -n kill -9 "$p"; done; true',
                 timeout=90).ok()
 
+    # hostd is a system unit of its own, one per user and generation; paperboatd.service (the daemon) is the user's
+    HOSTD = ('echo "uid=$(id -u)"; units=$(systemctl list-units --type=service --all --no-legend --plain '
+             '"paperboat-hostd-u$(id -u)-*.service") || exit 1; for u in $(printf "%s\\n" "$units" | awk \'{print $1}\'); do '
+             'systemctl show "$u" -p Id -p ActiveState -p SubState -p MainPID | tr "\\n" " "; echo; done')
+
+    def hostd_state(self):
+        out = self.sh(self.HOSTD, timeout=60).ok().stdout
+        units = [dict(word.split('=', 1) for word in line.split() if '=' in word)
+                 for line in out.splitlines() if line.startswith(('Id=', 'ActiveState=', 'MainPID=', 'SubState='))]
+        live = [int(u.get('MainPID') or 0) for u in units
+                if u.get('ActiveState') == 'active' and u.get('SubState') == 'running']
+        said = '; '.join(f'{u.get("Id")} {u.get("ActiveState")}/{u.get("SubState")} MainPID={u.get("MainPID")}' for u in units)
+        return {'pid': next((pid for pid in live if pid > 0), 0), 'detail': said or 'no paperboat-hostd unit is loaded'}
+
     def service_manager_state(self):
         """What systemd says about the daemon: dict with ActiveState, SubState, MainPID, FragmentPath."""
         out = self.sh('systemctl --user show paperboatd.service -p ActiveState -p SubState -p MainPID -p FragmentPath '

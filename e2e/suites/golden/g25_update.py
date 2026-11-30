@@ -27,7 +27,8 @@ def update_status(t, device):
         platforms=P.HOSTS,
         asserts=['pb update check reports the newer release as available and verified',
                  'pb update download then install succeed', 'pb --version is the new release',
-                 'the daemon is back: doctor clean (containers: serving again) and the account sees the machine Online',
+                 'the daemon and hostd itself are back (one hostd process that stays) and the account sees the machine Online; '
+                 'doctor clean at the end (containers: serving again)',
                  'an exec that was running during the update finishes completely, or ends and a new one works within 90 s',
                  'pb update status agrees: current version is the new one and nothing is pending'],
         timeout=2400, needs=['account', 'devices:2', 'published-release'],
@@ -100,6 +101,7 @@ def run(t):
                 assert data.get('status') in ('running', 'active'), str(data)
                 return True
             t.wait_until(serving, BACK_BOUND, 'pb service status says running again', interval=5)
+        lifecycle.hostd_up(t, device, 'hostd running again after the update', timeout=BACK_BOUND)
         lifecycle.wait_online(t, account, name, timeout=BACK_BOUND)
 
     with t.step('the running exec survived, or exec reconnects', independent=True):

@@ -84,6 +84,7 @@ def run(t):
         paired = device.pair(again, t.secret(account.enrollment_token()))
         t.equal(paired.code, 0, f'pair after reinstall ({paired.output[-1500:]})')
         lifecycle.wait_online(t, account, again)
+        lifecycle.hostd_up(t, device)
         if device.os != 'container':
             lifecycle.clean_doctor(t, device, 'pb doctor after the reinstall', timeout=180)
 

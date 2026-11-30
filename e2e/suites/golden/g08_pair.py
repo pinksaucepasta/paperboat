@@ -51,6 +51,7 @@ def run(t):
         item = lifecycle.wait_online(t, account, name)
         if device.os != 'container':
             t.equal(item.get('id'), device.machine_id, 'the listed machine is the one pb pair returned')
+        lifecycle.hostd_up(t, device)
 
     with t.step('the reused token is refused'):
         reused = second.pair(second_name, token)

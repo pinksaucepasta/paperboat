@@ -71,6 +71,7 @@ class Flow(unittest.TestCase):
                 mock.patch.object(lifecycle, 'cli_machine', return_value=record), \
                 mock.patch.object(lifecycle, 'clean_offline', judge), \
                 mock.patch.object(lifecycle, 'wait_online', back), \
+                mock.patch.object(lifecycle, 'hostd_up', lambda t, device: events.append('hostd up')), \
                 mock.patch.object(g09, 'machine_status', return_value={'runtime_state': 'ready', 'id': 'm1'}), \
                 mock.patch.object(g09, 'ConsoleWatch', Watch):
             problem = None
@@ -93,7 +94,7 @@ class Flow(unittest.TestCase):
     def test_windows_comes_back_online_between_pb_service_stop_and_the_os_stop(self):
         events, t, problem = self.run_row('windows')
         self.assertEqual(events, ['watch clean_stop', 'pb service stop', f'judge clean_stop: {self.SURFACES}',
-                                  'watch done', 'console online=False', 'pb service start', 'Online again',
+                                  'watch done', 'console online=False', 'pb service start', 'Online again', 'hostd up',
                                   'watch os_stop', 'OS stop', f'judge os_stop: {self.SURFACES}', 'watch done'])
         self.assertEqual((problem, t.failed_steps), (None, []))
 

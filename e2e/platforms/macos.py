@@ -28,6 +28,21 @@ class MacDevice(LinuxDevice):
             state['label'] = self.AGENT
         return state
 
+    # hostd is a system-domain job of its own; `launchctl list` prints "PID status label", PID "-" without a process
+    HOSTD = ('echo "uid=$(id -u)"; jobs=$(sudo -n launchctl list) || exit 1; '
+             'printf "%s\\n" "$jobs" | grep -F com.pinksaucepasta.paperboat; true')
+    HOSTD_LABEL = 'com.pinksaucepasta.paperboat.hostd'
+
+    def hostd_state(self):
+        lines = self.sh(self.HOSTD, timeout=60).ok().stdout.splitlines()
+        uid = next((line[4:].strip() for line in lines if line.startswith('uid=')), '')
+        own = f'{self.HOSTD_LABEL}.u{uid}.'
+        jobs = [fields for fields in (line.split() for line in lines)
+                if len(fields) == 3 and (fields[2] == self.HOSTD_LABEL or fields[2].startswith(own))]
+        pid = next((int(fields[0]) for fields in jobs if fields[0].isdigit() and int(fields[0]) > 0), 0)
+        said = '; '.join(f'{label} pid={at} last exit={status}' for at, status, label in jobs)
+        return {'pid': pid, 'detail': said or f'no {self.HOSTD_LABEL} job of user {uid} is loaded in the system domain'}
+
     # ---- switched off: launchd jobs, as "domain label plist"
     JOBS = r"""
 uid=$(id -u)

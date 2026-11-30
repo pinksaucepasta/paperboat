@@ -82,6 +82,7 @@ def root(t, account, peer, box):
         t.equal(started.code, 0, f'pb daemon --foreground ({started.output[-2000:]})')
         machine_id = lifecycle.wait_online(t, account, name).get('id')
         box.name, box.machine_id = name, machine_id
+        lifecycle.hostd_up(t, box)
     if not online.passed:
         return not_run(t, 'root', 'root exec, send and docker restart: the machine never came online')
 
@@ -120,6 +121,7 @@ def root(t, account, peer, box):
         t.equal(again.code, 0, f'pb daemon --foreground after the restart, without a token ({again.output[-2000:]})')
         item = lifecycle.wait_online(t, account, name)
         t.equal(item.get('id'), machine_id, 'the same machine after the restart')
+        lifecycle.hostd_up(t, box)
 
     if restarted.passed:
         with t.step('the account lists the same machines after the restart', independent=True):
@@ -243,3 +245,4 @@ def non_root_foreground(t, account, box):
         item = t.wait_until(serving, devices.ONLINE_TIMEOUT, 'the foreground machine Online', interval=3)
         box.name, box.machine_id = item.get('alias') or item.get('name'), item.get('id')
         t.check(box.foreground_exit() is None, f'pb daemon --foreground stopped: {box.daemon_log(60)[-1500:]}')
+        lifecycle.hostd_up(t, box)

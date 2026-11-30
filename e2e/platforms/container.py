@@ -352,6 +352,17 @@ class ContainerDevice(PosixDevice):
         own command line decides). A pid file naming anything else is dropped."""
         return self.sh(RUNNING_SCRIPT, timeout=30).code == 0
 
+    # `pb daemon --foreground` runs hostd as its own child, `pb daemon __runtime-hostd` (root and --user alike).
+    # argv[1] and argv[2] are compared, so the shell running this script never matches itself.
+    HOSTD = ('for p in /proc/[0-9]*; do [ "$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | sed -n "2,3p" | tr "\\n" " ")" '
+             '= "daemon __runtime-hostd " ] && echo "${p#/proc/}"; done; true')
+
+    def hostd_state(self):
+        pids = [int(word) for word in self.sh(self.HOSTD, timeout=30).ok().stdout.split() if word.isdigit()]
+        return {'pid': min(pids, default=0),
+                'detail': f'hostd processes in the container: {pids}' if pids
+                else 'no `pb daemon __runtime-hostd` process in the container'}
+
     def daemon_stop(self):
         """What Ctrl+C / SIGTERM does to the foreground daemon."""
         self.sh(kill_script(DAEMON_PID) + f' && rm -f {DAEMON_PID}', timeout=90).ok()

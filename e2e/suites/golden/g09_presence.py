@@ -84,6 +84,7 @@ def run(t):
     with t.step('back Online after pb service start'):
         observed.daemon_start()
         lifecycle.wait_online(t, account, name)
+        lifecycle.hostd_up(t, observed)
 
     with t.setup('an open machine list watching the machine again'):
         watcher = ConsoleWatch(t, console, record['id'], name, version, shown, 'os_stop')
