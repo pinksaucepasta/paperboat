@@ -665,14 +665,29 @@ func configureWindowsServiceRecovery(service *mgr.Service, name string) error {
 	if !windowsServiceUsesSID(name) {
 		return nil
 	}
-	if err := service.SetRecoveryActions([]mgr.RecoveryAction{
-		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: time.Minute},
-	}, WindowsRecoveryResetSeconds); err != nil {
+	if err := service.SetRecoveryActions(windowsRecoveryActions(name), WindowsRecoveryResetSeconds); err != nil {
 		return err
 	}
 	return service.SetRecoveryActionsOnNonCrashFailures(true)
+}
+
+// windowsRecoveryActions is the SCM restart ladder. hostd exits on purpose to switch modes for `pb service stop` and
+// `pb service start` (a stop and a start within the reset window are two "failures"), so its first two restarts are
+// 1 s instead of 5 s; a crash loop still backs off to 15 s, then a minute.
+func windowsRecoveryActions(name string) []mgr.RecoveryAction {
+	if windowsServiceBaseNameFromName(name) == "PaperboatHostd" {
+		return []mgr.RecoveryAction{
+			{Type: mgr.ServiceRestart, Delay: time.Second},
+			{Type: mgr.ServiceRestart, Delay: time.Second},
+			{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
+			{Type: mgr.ServiceRestart, Delay: time.Minute},
+		}
+	}
+	return []mgr.RecoveryAction{
+		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: time.Minute},
+	}
 }
 
 // WindowsRecoveryResetSeconds is how long a Paperboat service must run without failing before SCM starts its

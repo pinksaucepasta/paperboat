@@ -1452,8 +1452,12 @@ func assertNativeWindowsServiceConfiguration(t *testing.T, name string, installe
 	}(); err != nil || reset != WindowsRecoveryResetSeconds {
 		t.Fatalf("service %q recovery reset=%d err=%v, want %d", name, reset, err, WindowsRecoveryResetSeconds)
 	}
+	want := windowsRecoveryActions(name)
+	if len(actions) != len(want) {
+		t.Fatalf("service %q recovery actions=%+v, want %+v", name, actions, want)
+	}
 	for index, action := range actions {
-		wantDelay := []time.Duration{5 * time.Second, 15 * time.Second, time.Minute}[index]
+		wantDelay := want[index].Delay
 		if action.Type != mgr.ServiceRestart || action.Delay != wantDelay {
 			t.Fatalf("service %q recovery action %d=%+v", name, index, action)
 		}
