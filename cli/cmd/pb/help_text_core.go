@@ -3,15 +3,15 @@ package main
 var coreHelpTexts = map[string]helpText{
 	"pb config set": {
 		Long: `Set one local configuration key of this CLI installation. The keys are server (the
-Paperboat server URL: absolute http or https, without credentials, query or fragment) and
-ssh-target-port (1-65535, the port registered for this machine's managed SSH target), and
+Paperboat server URL: absolute http or https, without credentials, query or fragment),
+ssh-target-port (1-65535, the port registered for this machine's managed SSH target) and
 telemetry (on, off or default; on in release builds). Telemetry sends crash reports and anonymous
 failure counts (fixed failure codes per release and OS; never your email, machine names, paths,
 addresses or content) so failures are fixed without you reporting them. Off sends nothing, for this
 CLI and the daemon (after its next restart); local logs keep working and support is best-effort.
 PB_TELEMETRY=0 (or the older PB_SENTRY_ENABLED=false) does the same for one process; the
-environment wins over the config (PB_TELEMETRY first). error-reporting is an alias of telemetry. pb status and pb doctor
-show the current choice. Check the effective value afterwards with pb config show; pb config unset
+environment wins over the config (PB_TELEMETRY first). error-reporting is an alias of telemetry.
+pb status and pb doctor show the current choice. Check the effective value afterwards with pb config show; pb config unset
 server removes the setting.`,
 		Example: `
   pb config set server https://api.example.test
