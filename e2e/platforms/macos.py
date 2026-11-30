@@ -91,7 +91,17 @@ true
                            'sudo -n find "$d" \\( -path "*diagnostics*" -o -name "*.log" \\) -type f -not -name "*.zip" 2>/dev/null; done '
                            '| head -30 | while read -r f; do echo "== $f"; sudo -n tail -c 150000 "$f"; done; true',
             'processes': 'ps -axo pid,ppid,user,lstart,command | grep -iE "paperboat|[ /]pb( |$)" | grep -v grep; true',
-        }, timeout=240)
+            # every launchd job's state and the files it logs to (daemon, hostd, updated), wherever they are
+            'launchd': 'for p in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat* /Library/LaunchDaemons/*paperboat*; do '
+                       '[ -e "$p" ] || continue; l=$(basename "$p" .plist); case "$p" in /Library/LaunchDaemons/*) d=system;; *) d=gui/$(id -u);; esac; '
+                       'echo "=== $d/$l ($p)"; sudo -n launchctl print "$d/$l" 2>&1 | grep -E "state =|pid =|runs =|last exit|reason|StandardOut|StandardErr|stdout path|stderr path" ; '
+                       'for k in StandardOutPath StandardErrorPath; do f=$(sudo -n /usr/libexec/PlistBuddy -c "Print :$k" "$p" 2>/dev/null); '
+                       '[ -n "$f" ] && { echo "== $k $f"; sudo -n tail -c 200000 "$f" 2>&1; }; done; done; true',
+            'daemon-logs': 'sudo -n find /var/log /var/lib/paperboat /usr/local/var/log "/Library/Application Support/Paperboat" /Library/Logs/Paperboat "$HOME/Library/Logs/Paperboat" '
+                           '-type f \\( -name "*paperboat*.log" -o -name "*paperboat*.err" -o -path "*aperboat*" -name "*.log" -o -path "*aperboat*" -name "*.ndjson" \\) 2>/dev/null '
+                           '| head -40 | while read -r f; do echo "== $f"; sudo -n tail -c 400000 "$f"; done; true',
+            'launchd-system-log': f'/usr/bin/log show --start {start} --style compact --info --predicate \'process == "launchd" AND eventMessage CONTAINS[c] "paperboat"\' 2>&1 | tail -c {LIMIT}',
+        }, timeout=480)
 
     LEFTOVERS = r'''
 for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /opt/homebrew/bin/pb; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
