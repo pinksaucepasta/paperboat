@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"io"
 	"os"
 	"os/user"
@@ -166,19 +167,22 @@ func signedUpdateAvailable(installed, latest string) (bool, error) {
 }
 
 type updateStatusResult struct {
-	OwnerMaintenance  *autoupdate.OwnerMaintenanceNotice `json:"owner_maintenance,omitempty"`
-	Settings          *autoupdate.Preferences            `json:"settings,omitempty"`
-	NextMaintenance   time.Time                          `json:"next_maintenance_at,omitempty"`
-	LatestVersion     string                             `json:"latest_version,omitempty"`
-	UpdateAvailable   bool                               `json:"update_available"`
-	BlockedReason     string                             `json:"blocked_reason,omitempty"`
-	RequiredVersion   string                             `json:"required_version,omitempty"`
-	CLIVersion        string                             `json:"cli_version"`
-	RuntimeVersion    string                             `json:"runtime_version"`
-	RuntimeAvailable  bool                               `json:"runtime_available"`
-	RuntimeState      string                             `json:"runtime_state,omitempty"`
-	ActivationPending bool                               `json:"activation_pending"`
-	ActivationFailure string                             `json:"activation_failure,omitempty"`
+	OwnerMaintenance *autoupdate.OwnerMaintenanceNotice `json:"owner_maintenance,omitempty"`
+	Settings         *autoupdate.Preferences            `json:"settings,omitempty"`
+	NextMaintenance  time.Time                          `json:"next_maintenance_at,omitempty"`
+	LatestVersion    string                             `json:"latest_version,omitempty"`
+	UpdateAvailable  bool                               `json:"update_available"`
+	BlockedReason    string                             `json:"blocked_reason,omitempty"`
+	RequiredVersion  string                             `json:"required_version,omitempty"`
+	CLIVersion       string                             `json:"cli_version"`
+	RuntimeVersion   string                             `json:"runtime_version"`
+	RuntimeAvailable bool                               `json:"runtime_available"`
+	RuntimeState     string                             `json:"runtime_state,omitempty"`
+	// HostService is whether the native host service (hostd) answers: the daemon reports itself ready without it,
+	// and exec, files and terminals all go through it (a test Mac 12-01: a failed update left no hostd while status said ready).
+	HostService       string `json:"host_service,omitempty"`
+	ActivationPending bool   `json:"activation_pending"`
+	ActivationFailure string `json:"activation_failure,omitempty"`
 	// FailedUpdate is the last update that was rolled back, with where it failed and when.
 	FailedUpdate   *failedUpdate `json:"failed_update,omitempty"`
 	HealthDeadline time.Time     `json:"health_deadline,omitempty"`
@@ -206,6 +210,7 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 			snapshot = &daemonSnapshot
 		}
 		result := updateStatusCommandResult(buildinfo.Version, response, snapshot)
+		result.HostService = updateHostServiceState(ctx)
 		return writeUpdateStatusResult(command, result)
 	}
 	if updaterRestarting(ctx, err) {
@@ -318,6 +323,9 @@ func writeUpdateStatusResult(command *cobra.Command, result updateStatusResult) 
 	}
 	if result.RuntimeState != "" {
 		fmt.Fprintf(command.OutOrStdout(), "Runtime state: %s\n", result.RuntimeState)
+	}
+	if result.HostService == "not_running" {
+		fmt.Fprintln(command.OutOrStdout(), "Host service: not running; exec, files and terminals are unavailable. Run `pb doctor`.")
 	}
 	if result.UpdateAvailable && (result.Candidate == nil || result.Candidate.ID == "") && !result.ActivationPending {
 		fmt.Fprintf(command.OutOrStdout(), "Paperboat %s is available. Run `pb update` to download and review it.\n", result.LatestVersion)
@@ -687,4 +695,19 @@ func (f *failedUpdate) text(failure string) string {
 		step = f.Step + " (" + f.Reason + ")"
 	}
 	return fmt.Sprintf("Last update to %s failed at %s and was rolled back at %s; run `pb update` to retry.", f.Version, step, f.RolledBackAt.Local().Format(time.RFC3339))
+}
+
+// updateHostServiceState runs the doctor's hostd probe: "running", "not_running", or "" where it does not apply or
+// could not be checked.
+var updateHostServiceState = func(ctx context.Context) string {
+	for _, probe := range doctorHostdProbes() {
+		check := probe.Run(ctx)
+		switch {
+		case check.Status == doctorpkg.StatusPass && check.Summary == hostdAnswersSummary:
+			return "running"
+		case check.Status == doctorpkg.StatusFail:
+			return "not_running"
+		}
+	}
+	return ""
 }
