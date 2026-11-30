@@ -11,12 +11,40 @@ import os
 import sys
 
 
+class Printer:
+    """Prints -json events as plain `go test` would (tools/testwrapper.py uses it too)."""
+
+    def __init__(self, verbose=False):
+        self.verbose = verbose
+        self.buffers = {}
+
+    def event(self, event):
+        output, test = event.get('Output', ''), event.get('Test')
+        if not test:
+            if event.get('Action') == 'fail':
+                # A timeout or crash ends the package without a fail event for the running test: print the
+                # output of every unfinished test, or the cause (the panic and its stack) would be hidden.
+                for key in [key for key in self.buffers if key[0] == event.get('Package')]:
+                    sys.stdout.write(''.join(self.buffers.pop(key)))
+            sys.stdout.write(output)  # package lines: ok, FAIL, panics outside a test
+        elif self.verbose:
+            sys.stdout.write(output)
+        else:
+            key = (event.get('Package'), test)
+            self.buffers.setdefault(key, []).append(output)
+            if event.get('Action') == 'fail':
+                sys.stdout.write(''.join(self.buffers.pop(key)))
+            elif event.get('Action') in ('pass', 'skip'):
+                self.buffers.pop(key, None)
+        sys.stdout.flush()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--save', required=True)
     parser.add_argument('--verbose', action='store_true')
     args = parser.parse_args()
-    buffers = {}
+    printer = Printer(args.verbose)
     # A step that runs after an earlier failure can be the first writer: create the events directory here.
     os.makedirs(os.path.dirname(os.path.abspath(args.save)), exist_ok=True)
     with open(args.save, 'a') as saved:
@@ -27,24 +55,7 @@ def main():
             except ValueError:
                 sys.stdout.write(line)  # build errors and other non-JSON output pass through
                 continue
-            output, test = event.get('Output', ''), event.get('Test')
-            if not test:
-                if event.get('Action') == 'fail':
-                    # A timeout or crash ends the package without a fail event for the running test: print the
-                    # output of every unfinished test, or the cause (the panic and its stack) would be hidden.
-                    for key in [key for key in buffers if key[0] == event.get('Package')]:
-                        sys.stdout.write(''.join(buffers.pop(key)))
-                sys.stdout.write(output)  # package lines: ok, FAIL, panics outside a test
-            elif args.verbose:
-                sys.stdout.write(output)
-            else:
-                key = (event.get('Package'), test)
-                buffers.setdefault(key, []).append(output)
-                if event.get('Action') == 'fail':
-                    sys.stdout.write(''.join(buffers.pop(key)))
-                elif event.get('Action') in ('pass', 'skip'):
-                    buffers.pop(key, None)
-            sys.stdout.flush()
+            printer.event(event)
 
 
 if __name__ == '__main__':

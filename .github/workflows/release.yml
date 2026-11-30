@@ -348,7 +348,7 @@ jobs:
       - name: Installer and pb agree on this machine's host name
         shell: powershell
         run: |
-          & go test ./tools -run TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads -count=1 -v
+          & python ..\tools\testwrapper.py go test ./tools -run TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'The Windows installer would confirm the reset with a host name pb rejects.' }
       - name: Smoke test Windows package
         shell: powershell
@@ -447,7 +447,7 @@ jobs:
       - name: Installer and pb agree on this machine's host name
         shell: powershell
         run: |
-          & go test ./tools -run TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads -count=1 -v
+          & python ..\tools\testwrapper.py go test ./tools -run TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'The Windows installer would confirm the reset with a host name pb rejects.' }
       - name: Smoke test Windows package
         shell: powershell

@@ -144,9 +144,10 @@ jobs:
           set -o pipefail
           mkdir -p "$GOTEST_EVENTS"
           run=(); v=(); [ -z "$RUN" ] || { run=(-run "$RUN"); v=(--verbose); }
-          report() { python3 "$GITHUB_WORKSPACE/tools/gotest-json.py" --save "$GOTEST_EVENTS/$1.jsonl" "${v[@]}"; }
+          # tools/testwrapper.py: a failed test runs once more; the step still fails unless tools/flaky-tests.txt lists it.
           # Every package gets its own empty database (tools/pg-test-exec.sh); every failing package is reported.
-          go test -json -race -count="$COUNT" -timeout 30m -exec "$GITHUB_WORKSPACE/tools/pg-test-exec.sh" "${run[@]}" ./... | report main
+          python3 "$GITHUB_WORKSPACE/tools/testwrapper.py" --save "$GOTEST_EVENTS/main.jsonl" "${v[@]}" \
+            go test -race -count="$COUNT" -timeout 30m -exec "$GITHUB_WORKSPACE/tools/pg-test-exec.sh" "${run[@]}" ./...
       # F21-15: the server behind a real PgBouncer in transaction mode (PlanetScale's pooler), with its own role,
       # because the test stores role defaults (ALTER ROLE ... SET) that must not reach the other packages' role.
       - name: server behind PgBouncer (transaction pooling)
@@ -183,8 +184,8 @@ jobs:
           trap 'tail -20 /tmp/pgbouncer.log' EXIT
           PAPERBOAT_TEST_PGBOUNCER_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:6432/lane_pgbouncer_test?sslmode=disable" \
           PAPERBOAT_TEST_DATABASE_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:5432/lane_pgbouncer_test?sslmode=disable" \
-            go test -json -race -count=1 -run '^TestServerRunsBehindTransactionPoolingPgBouncerOnPostgres$' ./internal/db |
-            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/pgbouncer.jsonl" --verbose
+            python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/pgbouncer.jsonl" --verbose \
+            go test -race -count=1 -run '^TestServerRunsBehindTransactionPoolingPgBouncerOnPostgres$' ./internal/db
       # F21-15: every endpoint in server/internal/perf/budgets.json within its latency and query budget, on its own
       # seeded database (it skipped everywhere before, and its seed had drifted). No -race: it measures latency.
       - name: server performance budgets (seeded PostgreSQL)
@@ -193,14 +194,14 @@ jobs:
           set -o pipefail
           PGPASSWORD=postgres psql -h localhost -U postgres -qc "create database lane_perf_test"
           PAPERBOAT_PERF_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_perf_test?sslmode=disable" \
-            go test -json -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app |
-            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/perf.jsonl" --verbose
+            python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/perf.jsonl" --verbose \
+            go test -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app
       - name: cli tests that need root (under sudo)
         if: matrix.module == 'cli' && !cancelled()
         run: |
-          set -o pipefail
-          run=(); v=(); [ -z "$RUN" ] || { run=(-run "$RUN"); v=(--verbose); }
-          ../tools/cli-root-tests.sh -json "${run[@]}" | python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/root.jsonl" "${v[@]}"
+          mkdir -p "$GOTEST_EVENTS" # before sudo, which would otherwise own it
+          run=(); [ -z "$RUN" ] || run=(-run "$RUN" -v)
+          PB_TESTWRAPPER_SAVE="$GOTEST_EVENTS/root.jsonl" ../tools/cli-root-tests.sh "${run[@]}"
       # Both skipped in every step here before: the installer test pulls images and installs OpenSSH in them, the
       # Windows resource test cross-compiles cmd/pb for two architectures (minutes).
       - name: cli container installs and Windows executable branding
@@ -210,10 +211,12 @@ jobs:
           PB_WINRES_BUILD_CHECK: "1"
         run: |
           set -o pipefail
-          go test -json -count=1 -timeout 30m -run '^TestInstallerInstallsOpenSSHInMinimalContainers$' ./tools |
-            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/container-install.jsonl" --verbose
-          go test -json -count=1 -timeout 30m -run '^TestBuiltWindowsExecutableNamesPaperboat$' ./tools/mkwinres |
-            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/winres.jsonl" --verbose
+          failed=0 # both run even when the first fails
+          python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/container-install.jsonl" --verbose \
+            go test -count=1 -timeout 30m -run '^TestInstallerInstallsOpenSSHInMinimalContainers$' ./tools || failed=1
+          python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/winres.jsonl" --verbose \
+            go test -count=1 -timeout 30m -run '^TestBuiltWindowsExecutableNamesPaperboat$' ./tools/mkwinres || failed=1
+          exit $failed
       # The browser terminal drain check needs the machine side as a compiled test binary (built in cli, a separate
       # module); it skipped in every step here before. terminal-drain.yml runs the same pair on its own trigger.
       - name: browser terminal drain across updates (edge + machine)
@@ -223,8 +226,8 @@ jobs:
         run: |
           set -o pipefail
           (cd ../cli && go test -c -o "$PAPERBOAT_DRAIN_MACHINE_TEST_BINARY" ./cmd/browserterminal-wasm)
-          go test -json -race -count=1 -timeout 10m -run '^TestBrowserTerminalDrainAcrossUpdates$' ./internal/runtime |
-            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/drain.jsonl" --verbose
+          python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/drain.jsonl" --verbose \
+            go test -race -count=1 -timeout 10m -run '^TestBrowserTerminalDrainAcrossUpdates$' ./internal/runtime
       # The Docker edge handover test builds its serving and replacement images from any local /bin/sh image.
       - name: docker edge handover (local fixture image)
         if: matrix.module == 'helper' && !cancelled() && (inputs.run == '' || contains(inputs.run, 'DockerEdge'))
@@ -233,8 +236,8 @@ jobs:
         run: |
           set -o pipefail
           docker pull "$PAPERBOAT_TEST_DOCKER_BASE_IMAGE"
-          go test -json -race -count=1 -timeout 10m -run '^(TestDockerEdgeInstallHandsOverWithoutStoppingTheServingContainer|TestDockerEdgeOnlyUpgradeAdoptsRelayAndHandsOverEdge)$' ./internal/containers |
-            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/docker-handover.jsonl" --verbose
+          python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/docker-handover.jsonl" --verbose \
+            go test -race -count=1 -timeout 10m -run '^(TestDockerEdgeInstallHandsOverWithoutStoppingTheServingContainer|TestDockerEdgeOnlyUpgradeAdoptsRelayAndHandsOverEdge)$' ./internal/containers
       # The predicate-lock pool is a restart-only setting, so these two tests get their own PostgreSQL started with the
       # tiny pool their skip message names (tinyPoolFlags in pred_lock_pool_helpers_postgres_test.go).
       - name: usermachines on a tiny predicate-lock pool
@@ -245,8 +248,8 @@ jobs:
             -c max_pred_locks_per_transaction=10 -c max_connections=60 -c max_wal_senders=0 -c wal_level=minimal -c max_worker_processes=2 -c autovacuum_max_workers=2
           for i in $(seq 60); do docker exec predpool pg_isready -U postgres -d lane_predpool_test >/dev/null 2>&1 && break; sleep 1; done
           PAPERBOAT_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5433/lane_predpool_test?sslmode=disable&statement_timeout=600000" \
-            go test -json -race -count=1 -timeout 15m -run 'PredicateLockPoolIsSmallOnPostgres$' ./internal/usermachines |
-            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/predpool.jsonl" --verbose
+            python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/predpool.jsonl" --verbose \
+            go test -race -count=1 -timeout 15m -run 'PredicateLockPoolIsSmallOnPostgres$' ./internal/usermachines
       - name: migration tests (each on its own empty database)
         if: matrix.module == 'server' && !cancelled()
         run: |
@@ -260,8 +263,8 @@ jobs:
             n=$((n + 1))
             psql -h localhost -U postgres -qc "create database lane_migration_${n}_test"
             PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
-              go test -json -race -count=1 -run "^${t}\$" ./internal/db |
-              python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/migrations.jsonl" || failed=1
+              python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/migrations.jsonl" \
+              go test -race -count=1 -run "^${t}\$" ./internal/db || failed=1
           done
           exit $failed
       - name: keep go test events for the skip audit

@@ -79,7 +79,8 @@ jobs:
       # A skipped test exits 0 (the env line above is the only thing that runs it): the job needs the PASS line.
       - working-directory: server
         run: |
-          go test -count=1 -timeout 35m -v -run '^TestE2ECore$' ./internal/app | tee "$RUNNER_TEMP/core.log"
+          set -o pipefail
+          python3 ../tools/testwrapper.py go test -count=1 -timeout 35m -v -run '^TestE2ECore$' ./internal/app | tee "$RUNNER_TEMP/core.log"
           grep -q -- '^--- PASS: TestE2ECore ' "$RUNNER_TEMP/core.log"
 
   # F21-57 / F21-55: three server instances behind one proxy, one SIGKILLed mid-run. Not a required check, and

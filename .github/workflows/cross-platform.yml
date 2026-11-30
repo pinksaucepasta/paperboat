@@ -106,7 +106,7 @@ jobs:
             PACKAGES=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $PACKAGES)
             [ -n "$PACKAGES" ] || { echo "no test packages for $RUNNER_OS in this shard"; exit 0; }
           fi
-          go test $RACE -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $PACKAGES
+          python3 "$GITHUB_WORKSPACE/tools/testwrapper.py" go test $RACE -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $PACKAGES
       # Every test's result, readable without the log (go test -json lines; tools/gotest-json.py output).
       - name: Test events
         if: ${{ !cancelled() && runner.os == 'Windows' }}

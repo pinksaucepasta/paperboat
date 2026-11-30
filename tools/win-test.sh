@@ -37,13 +37,18 @@ elevated=$listed
 [ -z "$RUN" ] || elevated=$(grep -E -- "${RUN%%/*}" <<<"$listed" || true)
 [ "$(basename "$PWD")" = cli ] || elevated= # the list names cli tests
 
-report() { python3 "$root/tools/gotest-json.py" --save "$EVENTS/$1.jsonl" ${RUN:+--verbose}; }
+# go test through tools/testwrapper.py (flaky handling); its events, reruns included, go to $EVENTS/NAME.jsonl.
+wtest() {
+  local name=$1
+  shift
+  python3 "$root/tools/testwrapper.py" --save "$EVENTS/$name.jsonl" ${RUN:+--verbose} go test "$@"
+}
 status=0
-go test -json $RACE -exec "$exec_dir/win-test-exec.exe" -skip "^($all_elevated)\$" -timeout 15m -count "$COUNT" \
-  ${RUN:+-run "$RUN"} $PACKAGES | report main || status=1
+wtest main $RACE -exec "$exec_dir/win-test-exec.exe" -skip "^($all_elevated)\$" -timeout 15m -count "$COUNT" \
+  ${RUN:+-run "$RUN"} $PACKAGES || status=1
 if [ -n "$elevated" ]; then
-  go test -json $RACE -exec "$exec_dir/win-test-exec.exe -elevated" -run "^($(paste -sd'|' <<<"$elevated"))\$" \
-    -timeout 15m -count "$COUNT" $PACKAGES | report elevated || status=1
+  wtest elevated $RACE -exec "$exec_dir/win-test-exec.exe -elevated" -run "^($(paste -sd'|' <<<"$elevated"))\$" \
+    -timeout 15m -count "$COUNT" $PACKAGES || status=1
   # A renamed or deleted elevated test would make the second pass run nothing and look green.
   if [ -z "$RUN" ] && [ "$PACKAGES" = "./..." ]; then
     while read -r name; do
@@ -55,8 +60,8 @@ fi
 
 native='TestNativeProvisionAndService|TestNativeRepairStoppedService|TestNativeUninstallOwnership|TestNativeFirewallProfiles|TestNativeSCMCrashRecovery'
 if [ -n "${NATIVE:-}" ] && [ "$(basename "$PWD")" = cli ]; then
-  PAPERBOAT_WINDOWS_OPENSSH_NATIVE=1 go test -json $RACE -exec "$exec_dir/win-test-exec.exe -elevated" -run "^($native)\$" \
-    -timeout 45m -count 1 ./internal/windowsopenssh | report native || status=1
+  PAPERBOAT_WINDOWS_OPENSSH_NATIVE=1 wtest native $RACE -exec "$exec_dir/win-test-exec.exe -elevated" -run "^($native)\$" \
+    -timeout 45m -count 1 ./internal/windowsopenssh || status=1
   for name in ${native//|/ }; do
     grep -E '"Action":"(pass|fail)"' "$EVENTS/native.jsonl" | grep -qF "\"Test\":\"$name\"," ||
       { echo "native test $name never ran"; status=1; }

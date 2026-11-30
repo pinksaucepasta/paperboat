@@ -17,6 +17,8 @@ gate, hook, doc or other script names it. Add a row when you add a file.
 | `pr-checks.py`, `test_pr_checks.py` | fast and heavy PR checks | `pr-checks.yml`; the test in `server-ci.yml` |
 | `skip-audit.py`, `skip-allowlist.txt`, `skip-baseline.txt` | a test skipped in every CI step fails the run | `test.yml`, `.github/tests/test_skip_audit.py` |
 | `gotest-json.py` | `go test -json` to JUnit/JSONL for the sharded runs | `test.yml`, `skip-audit.py` |
+| `testwrapper.py`, `flaky-tests.txt`, `test_testwrapper.py` | `go test` that reruns failed tests once; a pass on rerun still fails unless listed | the workflows that run `go test`, `pr-checks.py`, `remote-test.sh`, `win-test.sh`, `cli-root-tests.sh`, `server/Makefile` (`TESTWRAP`); the test in `server-ci.yml` |
+| `nightly.sh` | every fuzz target for a bounded time, and the Docker network-fault topology tests | `nightly.yml`; manual on a pool runner (`--host`) |
 | `cli-root-tests.sh` | cli tests that need root | `test.yml`, `server-ci.yml` |
 | `hooks/pre-push`, `hooks/test_pre_push.py` | builds and vets the pushed modules on a clean checkout | `make hooks` installs it |
 

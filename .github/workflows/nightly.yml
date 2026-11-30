@@ -1,0 +1,58 @@
+name: Nightly
+
+# Checks too slow for every push (tools/nightly.sh, which also runs them on a pool runner): every fuzz target for a
+# bounded time, and the Docker network-fault topology tests. A failure fails its job. Nothing here runs on a push.
+
+on:
+  schedule:
+    - cron: '47 1 * * *'
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: 'Time per fuzz target (go test -fuzztime), for example 60s or 5m'
+        default: '60s'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+
+jobs:
+  fuzz:
+    name: Fuzz targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: cli/go.mod
+          cache: false # saving here would evict the caches the push and PR checks read
+      - env:
+          FUZZTIME: ${{ inputs.fuzztime || '60s' }}
+          NIGHTLY_OUT: ${{ runner.temp }}/nightly
+        run: tools/nightly.sh fuzz
+      # Commit these under the same paths with the fix: go test then runs them on every push.
+      - name: keep failing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fuzz-failing-inputs
+          path: ${{ runner.temp }}/nightly/corpus
+          if-no-files-found: ignore
+          retention-days: 30
+
+  topology:
+    name: Network fault topology
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - env:
+          NIGHTLY_OUT: ${{ runner.temp }}/nightly
+        run: tools/nightly.sh topology

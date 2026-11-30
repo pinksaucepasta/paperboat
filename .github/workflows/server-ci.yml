@@ -53,7 +53,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml python3-cryptography
       - run: sudo apt-get install -y --no-install-recommends ripgrep
       - run: python3 -m unittest discover -s ../.github/tests -p 'test_*.py'
-      - run: make check reproducible-builds binary-size-check static-analysis vulnerability-check license-check
+      - run: make check reproducible-builds binary-size-check static-analysis vulnerability-check license-check TESTWRAP="python3 $GITHUB_WORKSPACE/tools/testwrapper.py"
       # The PostgreSQL suites (revoke, final delete, retention, reconcile ...) run here, each package on its own fresh
       # database (tools/pg-test-exec.sh). `make check` above runs without a DSN, so they skip there and run once, with -race.
       # The packaged-helper enrollment tests run a real pbh (as in test.yml).
@@ -68,8 +68,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p "$GOTEST_EVENTS"
-          make race TESTFLAGS="-json -timeout 30m" |
-            python3 ../tools/gotest-json.py --save "$GOTEST_EVENTS/server.jsonl"
+          make race TESTFLAGS="-timeout 30m" TESTWRAP="python3 $GITHUB_WORKSPACE/tools/testwrapper.py --save $GOTEST_EVENTS/server.jsonl"
       # A skipped PostgreSQL suite must not look green: these two named in the PR that added the service container.
       - name: PostgreSQL suites really ran
         run: |
@@ -111,7 +110,7 @@ jobs:
           PAPERBOAT_TEST_DATABASE_DSN: postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable&statement_timeout=600000
         run: |
           set -o pipefail
-          go test -race -count=1 -v -timeout 10m -run '^(TestRevokeCompletesWhenThePredicateLockPoolIsSmallOnPostgres|TestFinalDeleteOfAMachineWithManySessionsCompletesWhenThePredicateLockPoolIsSmallOnPostgres)$' ./internal/usermachines | tee tiny.log
+          python3 ../tools/testwrapper.py go test -race -count=1 -v -timeout 10m -run '^(TestRevokeCompletesWhenThePredicateLockPoolIsSmallOnPostgres|TestFinalDeleteOfAMachineWithManySessionsCompletesWhenThePredicateLockPoolIsSmallOnPostgres)$' ./internal/usermachines | tee tiny.log
           for t in TestRevokeCompletesWhenThePredicateLockPoolIsSmallOnPostgres TestFinalDeleteOfAMachineWithManySessionsCompletesWhenThePredicateLockPoolIsSmallOnPostgres; do
             grep -q -- "--- PASS: $t " tiny.log || { echo "the tiny-pool test $t skipped or did not run" >&2; exit 1; }
           done
@@ -145,7 +144,7 @@ jobs:
       - run: ../tools/verify-source-policy.sh ${{ matrix.module }}
       - run: ../tools/verify-static-analysis.sh ${{ matrix.module }}
       - run: go vet ./...
-      - run: go test ./...
+      - run: python3 ../tools/testwrapper.py go test ./...
       - name: cli tests that need root (under sudo)
         if: matrix.module == 'cli'
         run: ../tools/cli-root-tests.sh
@@ -158,6 +157,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml python3-cryptography
       - run: python3 -m unittest discover -s tools -p test_pr_checks.py && python3 -m unittest discover -s tools -p test_push.py
+      - run: python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
       - run: python3 tools/check_domains.py && (cd tools && python3 -m unittest test_check_domains)
       - run: python3 tools/check_doc_links.py && (cd tools && python3 -m unittest test_check_doc_links)
       - run: cd tools && python3 -m unittest test_check_server_deployed

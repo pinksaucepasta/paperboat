@@ -68,7 +68,7 @@ jobs:
           PAPERBOAT_DRAIN_MACHINE_TEST_BINARY: ${{ runner.temp }}/drain-machine.test
         run: |
           set -o pipefail
-          go test -count=1 -timeout 10m -run '^TestBrowserTerminalDrainAcrossUpdates$' -v ./internal/runtime | tee "$RUNNER_TEMP/drain.log"
+          python3 ../tools/testwrapper.py go test -count=1 -timeout 10m -run '^TestBrowserTerminalDrainAcrossUpdates$' -v ./internal/runtime | tee "$RUNNER_TEMP/drain.log"
           # A skipped test passes silently: require the check itself to have run on both sides.
           grep -q -- '--- PASS: TestBrowserTerminalDrainAcrossUpdates' "$RUNNER_TEMP/drain.log"
           grep -q -- '--- PASS: TestBrowserTerminalDrainMachine' "$RUNNER_TEMP/drain.log"

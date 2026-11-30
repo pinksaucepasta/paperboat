@@ -9,6 +9,7 @@
 # machine guard already installed is refused: the tests would share its trust path.
 set -eu
 cd "$(dirname "$0")/../cli"
+wrapper=$(cd ../tools && pwd)/testwrapper.py
 packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./internal/hostruntimecmd ./internal/localdaemon
   ./internal/hostruntime/updated ./internal/hostruntime/releaseeligibility ./internal/hostruntime/sessionowner
   ./internal/hostruntime/environmentkey ./internal/machineguard ./internal/machineservices"
@@ -59,4 +60,4 @@ trap 'exit 130' INT TERM
 
 sudo env "PATH=$PATH" GOTOOLCHAIN=local GOCACHE=/tmp/pb-root-gocache GOMODCACHE="$(go env GOMODCACHE)" \
   PB_TWO_USER_UIDS=64001,64002 \
-  go test -count=1 -timeout 30m "$@" $packages
+  python3 "$wrapper" ${PB_TESTWRAPPER_SAVE:+--save "$PB_TESTWRAPPER_SAVE"} go test -count=1 -timeout 30m "$@" $packages

@@ -5,10 +5,11 @@
 # Use a Linux host with Go, gcc, and passwordless sudo for CLI system fixtures. A host with
 # ~/.pb-test-pg-dsn runs PostgreSQL suites in separate databases. Each host runs one job at a time,
 # and a host another lane holds on the runner board is refused (tools/runner-board.sh).
-# Only committed files are synced, and GITHUB_SHA identifies the source revision.
+# Only committed files are synced, and GITHUB_SHA identifies the source revision. Tests run through
+# tools/testwrapper.py: failed tests run once more, and the run still fails unless tools/flaky-tests.txt lists them.
 set -euo pipefail
 
-usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -ge 2 ] || usage
 host=$1 module=$2
 shift 2
@@ -73,9 +74,10 @@ export PATH=$HOME/.local/go1.27.4/bin:$HOME/go-sdk-1.27.4/bin:$PATH GOTOOLCHAIN=
 export GOCACHE=$HOME/.cache/go-build-$worktree
 cd "$HOME/pb-remote-test/$worktree/$module"
 go version
+wrapper=$HOME/pb-remote-test/$worktree/tools/testwrapper.py
 # A host with ~/.pb-test-pg-dsn runs PostgreSQL suites like CI: each package gets its own fresh database.
-case $module in server | edge | helper) ;; *) exec nice go test -p 2 "$@" ;; esac # no database suites elsewhere
-[ -f "$HOME/.pb-test-pg-dsn" ] || exec nice go test -p 2 "$@"
+case $module in server | edge | helper) ;; *) exec nice python3 "$wrapper" go test -p 2 "$@" ;; esac # no database suites elsewhere
+[ -f "$HOME/.pb-test-pg-dsn" ] || exec nice python3 "$wrapper" go test -p 2 "$@"
 # One go test run: tools/pg-test-exec.sh (git archive ships tools/) gives each package a fresh database, packages in parallel.
-PAPERBOAT_TEST_DATABASE_DSN=$(cat "$HOME/.pb-test-pg-dsn") exec nice go test -p 2 -exec "$HOME/pb-remote-test/$worktree/tools/pg-test-exec.sh" "$@"
+PAPERBOAT_TEST_DATABASE_DSN=$(cat "$HOME/.pb-test-pg-dsn") exec nice python3 "$wrapper" go test -p 2 -exec "$HOME/pb-remote-test/$worktree/tools/pg-test-exec.sh" "$@"
 REMOTE
