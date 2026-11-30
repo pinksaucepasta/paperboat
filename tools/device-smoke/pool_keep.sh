@@ -125,6 +125,18 @@ pool_keep_lease_end() {
   echo $((began + ${hours:-5} * 3600))
 }
 
+# pool_keep_note_job SLOT END HOURS: the dispatch note as the runner's GitHub job shows it. The e2e golden claim reads
+# only that note, which is wrong by the time the job queued and may be lost: it then says "lease end unknown" for a
+# runner that is up. A note of the last 3 minutes is a dispatch GitHub may not list yet, and stays.
+pool_keep_note_job() {
+  local at='' noted=''
+  [ ! -f "$CLAIMS/$1.lease" ] || read -r at noted < "$CLAIMS/$1.lease" || true
+  if [[ $at =~ ^[0-9]+$ && $noted =~ ^[1-5]$ ]]; then
+    [ $(($(date +%s) - at)) -ge 180 ] && [ $((at + noted * 3600)) != "$2" ] || return 0
+  fi
+  echo "$(($2 - $3 * 3600)) $3" > "$CLAIMS/$1.lease"
+}
+
 pool_keep_recent() { # SLOT: dispatched in the last 3 minutes, which GitHub may not list yet
   local at='' _
   [ -f "$CLAIMS/$1.lease" ] && read -r at _ < "$CLAIMS/$1.lease" && [[ $at =~ ^[0-9]+$ ]] && [ $(($(date +%s) - at)) -lt 180 ]
@@ -360,7 +372,10 @@ pool_keep_tick() {
         end=$(pool_keep_lease_end "$n" "$rcreated" "$rstarted" "$rtitle")
         # `runner board` shows this reading of the job until a newer dispatch note replaces it. Without the length in the
         # run title it is a guess, and the board goes by the dispatch note.
-        if [ -n "$end" ] && [[ $rtitle =~ \([1-5]h\) ]]; then echo "$end" > "$CLAIMS/$n.end"; fi
+        if [ -n "$end" ] && [[ $rtitle =~ \(([1-5])h\) ]]; then
+          [ -z "$rstarted" ] || pool_keep_note_job "$n" "$end" "${BASH_REMATCH[1]}" # before .end: `runner` reads the newer one
+          echo "$end" > "$CLAIMS/$n.end"
+        fi
         lead=$KEEP_LEAD # a held runner is made up for earlier, so its lane has time to move
         if [ -n "$held" ] && [ "$KEEP_HELD_LEAD" -gt "$lead" ]; then lead=$KEEP_HELD_LEAD; fi
         if [ -n "$end" ] && [ $((end - now)) -le "$lead" ]; then

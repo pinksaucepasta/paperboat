@@ -218,6 +218,26 @@ class KeepTest(unittest.TestCase):
         self.assertEqual(sorted(s for r, s in self.env.started() if r != 'own'), [1, 2, 3, 4])
         self.assertEqual(sorted(s for r, s in self.env.started() if r == 'own'), list(range(6, 15)))
 
+    def note(self, slot):
+        at, hours = (self.env.claims() / f'{slot}.lease').read_text().split()
+        return int(at) + int(hours) * 3600 - time.time(), int(hours)
+
+    def test_the_dispatch_note_of_an_up_runner_follows_its_job(self):
+        self.env.up(1, 2, 3)
+        self.env.lease(1, 310, 5)  # the job queued 280 min: by the note the lease is over
+        (self.env.claims() / '3.lease').write_text(f'{int(time.time()) - 5} 2\n')  # a dispatch just made: kept
+        self.env.github({'own': [{'id': n, 'title': f'linuxpool {n} (5h)', 'jobs': [job('linuxpool', n, age=30)]}
+                                 for n in (1, 2, 3)]})  # slot 2 has no note at all
+        self.env.once(self, 3)
+        for slot in (1, 2):
+            with self.subTest(slot=slot):
+                left, hours = self.note(slot)
+                self.assertEqual(hours, 5)
+                self.assertAlmostEqual(left, 270 * 60, delta=120)
+                claims = self.env.claims()
+                self.assertFalse((claims / f'{slot}.lease').stat().st_mtime_ns > (claims / f'{slot}.end').stat().st_mtime_ns)
+        self.assertEqual(self.note(3)[1], 2)
+
     def test_a_runner_with_under_an_hour_left_does_not_count(self):
         self.env.up(1, 2)  # 50 and 65 minutes left: only the second can still take a golden cell
         self.env.github({'own': [{'id': 1, 'title': 'linuxpool 1 (5h)', 'jobs': [job('linuxpool', 1, age=250)]},

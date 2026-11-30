@@ -376,6 +376,8 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   round (target, wanted, fresh, coming, held, jobs queued per runner repository) and one line for each runner whose lease
   is about to end, with its holder.
 - The controller's `runner` tool reads what `keep` leaves in `$CLAIMS`: `N.end` (the lease end read from the job),
+  `N.lease` (the dispatch note `<epoch> <hours>`, which keep rewrites from the job of every up runner, as job start and
+  hours: the e2e golden claim reads only this),
   `N.dead` (the job is over), `keep.status` and `keep.target`. `runner board` starts with each pool keep and the GitHub
   queue, shows when each host ends and marks a held host that ends within 45 minutes; a host that is down with its job
   over is `DEAD`, its lock is void and `renew`, `keep` and `guard` fail for it. `runner expiring [min]` (30) lists hosts
