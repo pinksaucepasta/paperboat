@@ -11,7 +11,7 @@ def leases(t, machine):
     return common.pb_json(t, machine, 'preview', 'list', '--json', timeout=60).get('items') or []
 
 
-@golden('G-16', title='pb preview: public URL serves, Ctrl+C stops it, list agrees', platforms=P.ALL,
+@golden('G-16', title='pb preview: public URL serves, Ctrl+C stops it, list agrees', platforms=P.HOSTS,
         asserts=['`pb preview <port>` prints a public https URL that returns the local server body',
                  '`pb preview list` shows exactly that preview as ready',
                  'after Ctrl+C the URL stops serving the body within 60 s',

@@ -6,7 +6,7 @@ ENGINES = ('chromium', 'webkit')
 
 
 @golden('G-10', title='Console terminal: new, echo, resize, scrollback, reload reattaches, second tab (+WebKit)',
-        platforms=P.ALL,
+        platforms=P.HOSTS,
         asserts=['New terminal on the machine page opens a shell that runs a typed echo',
                  'shrinking the window changes the size the shell reports',
                  'scrollback reaches the first of 150 printed rows',

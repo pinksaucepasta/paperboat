@@ -1,7 +1,7 @@
 """How a golden test declares itself, and how the suite is collected.
 
     @golden('G-12', title='pb exec returns output and exit code',
-            platforms=ALL, asserts=['stdout and exit code 7 arrive', ...], timeout=600,
+            platforms=P.HOSTS, asserts=['stdout and exit code 7 arrive', ...], timeout=600,
             needs=['account', 'devices:2'], breaks={'daemon-stopped': 'the target daemon is stopped first'})
     def run(t): ...
 

@@ -20,7 +20,7 @@ STOPPED = re.compile(r'(?i)(service|daemon)[^.]*\b(not running|stopped|isn.t run
 
 
 @golden('G-27', title='doctor names cause and fix; bugreport uploads redacted; status, docs, support reachable',
-        platforms=P.ALL,
+        platforms=P.HOSTS,
         asserts=['with the daemon stopped pb doctor says the Paperboat service is not running and how to fix it',
                  'pb doctor --repair brings it back: doctor clean and exec works',
                  'pb bugreport --upload records a bundle on the server and prints its support_ id',

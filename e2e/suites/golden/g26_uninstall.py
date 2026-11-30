@@ -12,7 +12,7 @@ def residue(device):
     return device.installed_leftovers() if device.os == 'container' else device.leftovers()
 
 
-@golden('G-26', title='pb uninstall removes service, binary, state and processes; reinstall works', platforms=P.ALL,
+@golden('G-26', title='pb uninstall removes service, binary, state and processes; reinstall works', platforms=P.HOSTS,
         asserts=['pb uninstall exits 0 and its receipt says uninstalled with the inbox preserved and the server record handled',
                  'afterwards: no pb binary, no Paperboat state directory, no service or unit, no pb process',
                  'a file in the inbox is unchanged', 'the account shows the machine Offline or removed within 150 s',

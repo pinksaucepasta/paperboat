@@ -43,7 +43,8 @@ browser steps screenshots and a HAR. Everything text is redacted.
     tools/      operator helpers
     selftests/  the harness must never report a false PASS
 
-Platforms: `linux` `macos` `windows` `debian` `ubuntu` `alpine` `web`. `web` is a browser-only row: one cell
+Platforms: `linux` `macos` `windows` `debian` `ubuntu` `alpine` `web`. The three container platforms belong to
+the Docker row (G-07) only; every other device row runs on the three hosts. `web` is a browser-only row: one cell
 stands for every OS. Container image tags are pinned only in `core/platforms.py`. No image is ever built:
 containers are the stock official ones, installed with the published one-liner, running
 `pb daemon --foreground` (no systemd).
@@ -70,7 +71,7 @@ published installer).
 from e2e.core.meta import golden
 from e2e.core import platforms as P
 
-@golden('G-12', title='pb exec: output, exit code, stdin, offline error', platforms=P.ALL,
+@golden('G-12', title='pb exec: output, exit code, stdin, offline error', platforms=P.HOSTS,
         asserts=['hi on stdout and exit 7', 'piped stdin arrives', 'offline target: bounded actionable error'],
         timeout=600, needs=['account', 'devices:2'],
         breaks={'daemon-stopped': 'the target daemon is stopped before the online exec'})

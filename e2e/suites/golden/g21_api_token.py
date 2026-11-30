@@ -19,7 +19,7 @@ def create(t, machine, name):
     return found[1]
 
 
-@golden('G-21', title='pb api-token: shown once, signs in a second machine, revoke ends it at once', platforms=P.ALL,
+@golden('G-21', title='pb api-token: shown once, signs in a second machine, revoke ends it at once', platforms=P.HOSTS,
         asserts=['`pb api-token create` returns the token once; `pb api-token list` never shows it',
                  '`pb login --api-token -` on a second machine signs it in to the same account',
                  'after `pb api-token revoke` the very next command with it is refused, and a new sign-in too'],

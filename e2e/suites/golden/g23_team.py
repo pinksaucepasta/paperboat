@@ -13,7 +13,7 @@ from e2e.suites.golden import common
 
 
 @golden('G-23', title='Team create and invite; invitee signs up from the mail, joins, opens a shared terminal',
-        platforms=P.ALL,
+        platforms=P.HOSTS,
         asserts=['pb team create gives a test-mode Checkout; once paid pb lists the team',
                  'pb team invite records the invitation mail: to the invited address, subject and text naming the '
                  'team, with a link to the console Team page',

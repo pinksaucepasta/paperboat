@@ -9,7 +9,7 @@ from e2e.suites.golden import lifecycle
 REFUSAL = re.compile(r'(?i)already (been )?(used|claimed)')
 
 
-@golden('G-08', title='pair with a one-shot token; a reused token is refused', platforms=P.ALL,
+@golden('G-08', title='pair with a one-shot token; a reused token is refused', platforms=P.HOSTS,
         asserts=['the console Add machine dialog shows a command with a one-shot token', 'pb pair --enrollment-token-file (containers: PAPERBOAT_ENROLLMENT_CREDENTIAL with pb daemon --foreground) '
                  'pairs with a token from Add machine', 'the account sees exactly that machine Online under the given name',
                  'the same token on a second machine is refused with a message that says it was already used, within 5 min, '

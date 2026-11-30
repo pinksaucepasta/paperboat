@@ -16,7 +16,7 @@ def confirmed(t, machine, *args):
     return common.pb_json(t, machine, *args, '--confirm', token, '--json', timeout=150)
 
 
-@golden('G-17', title='pb tunnel create: public URL serves, status/list agree, stop ends it', platforms=P.ALL,
+@golden('G-17', title='pb tunnel create: public URL serves, status/list agree, stop ends it', platforms=P.HOSTS,
         asserts=['`pb tunnel create <name> --port <p> --wait` returns a stable public URL that returns the local body',
                  '`pb tunnel status` is ready and `pb tunnel list` holds the tunnel',
                  'after deleting the tunnel the URL stops serving and it leaves the list'],

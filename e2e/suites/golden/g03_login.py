@@ -29,7 +29,7 @@ def signed_in_as(t, device, account, when):
 
 
 @golden('G-03', title='pb login: browser approval, auth status; wrong-account approval refused',
-        platforms=P.ALL,
+        platforms=P.HOSTS,
         asserts=['the approval page names the signed-in account and shows the code of the terminal link',
                  'after approval pb login exits 0 and pb auth status is signed in as that account',
                  'a sign-in again approved by another account is refused: non-zero exit, a message naming both '

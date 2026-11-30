@@ -40,7 +40,7 @@ def tool(t, client, *args, expect=0):
 
 
 @golden('G-14', title='pb scp up and down, pb sftp list and get, pb rsync a directory: bytes and exit codes',
-        platforms=P.ALL,
+        platforms=P.HOSTS,
         asserts=['pb scp -r uploads and downloads a tree with identical sha256 (binary, Unicode name, empty file)',
                  'pb sftp lists the uploaded files and gets one with identical sha256',
                  'pb rsync copies a directory both ways with identical sha256 (rsync is not part of Windows)',

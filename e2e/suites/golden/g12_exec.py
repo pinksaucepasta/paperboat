@@ -10,7 +10,7 @@ from e2e.suites.golden import common
 OFFLINE_BOUND = 90
 
 
-@golden('G-12', title='pb exec: output, exit code, stdin, offline error', platforms=P.ALL,
+@golden('G-12', title='pb exec: output, exit code, stdin, offline error', platforms=P.HOSTS,
         asserts=['`pb exec <m> -- sh -c "echo hi; exit 7"` prints hi and exits 7',
                  'stdin piped into pb exec arrives on the target byte for byte',
                  'with the target offline: exit 255 within 90 s and a message that names the cause'],

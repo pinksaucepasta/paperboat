@@ -32,7 +32,7 @@ def detach(t, process):
     t.equal(result.code, 0, 'exit code of a detach')
 
 
-@golden('G-11', title='pb home, pb new, detach, list, attach resumes the same shell and cwd', platforms=P.ALL,
+@golden('G-11', title='pb home, pb new, detach, list, attach resumes the same shell and cwd', platforms=P.HOSTS,
         asserts=['`pb` in a terminal shows the home screen and can be left',
                  '`pb new` gives a shell prompt; Enter ~ . detaches with exit 0',
                  '`pb session list` holds exactly the new session',

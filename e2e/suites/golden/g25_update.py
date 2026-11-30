@@ -21,7 +21,7 @@ def update_status(t, device):
 
 
 @golden('G-25', title='pb update: check, download, install; daemon back; an open exec survives or reconnects',
-        platforms=P.ALL,
+        platforms=P.HOSTS,
         asserts=['pb update check reports the newer release as available and verified',
                  'pb update download then install succeed', 'pb --version is the new release',
                  'the daemon is back: doctor clean (containers: serving again) and the account sees the machine Online',

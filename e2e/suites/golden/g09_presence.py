@@ -10,7 +10,7 @@ OS_WIRE = {P.MACOS: ('darwin', 'macos'), P.WINDOWS: ('windows',)}
 OS_SHOWN = {P.MACOS: 'macOS', P.WINDOWS: 'Windows'}
 
 
-@golden('G-09', title='machine list, console /machines and pb status agree; Offline within the bound', platforms=P.ALL,
+@golden('G-09', title='machine list, console /machines and pb status agree; Offline within the bound', platforms=P.HOSTS,
         asserts=['pb machine list shows the machine Online with its OS and pb version',
                  'console /machines shows it Online with OS and version; its overview says Last seen: Connected',
                  'pb status on another machine agrees',

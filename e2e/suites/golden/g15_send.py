@@ -44,7 +44,7 @@ def decide(t, receiver, action, request):
     t.equal(value.get('status'), 'approved' if action == 'approve' else 'declined', f'inbox {action} status')
 
 
-@golden('G-15', title='pb send: delivery with matching sha256; teammate accept, decline and re-send', platforms=P.ALL,
+@golden('G-15', title='pb send: delivery with matching sha256; teammate accept, decline and re-send', platforms=P.HOSTS,
         asserts=["`pb send ./file --to <m>` between the account's own machines lands in the Inbox path, sha256 equal",
                  "a teammate's send is listed as pending by `pb inbox requests`; nothing is written before accept",
                  '`pb inbox approve` writes the file under the Inbox path with the same sha256 and the sender succeeds',

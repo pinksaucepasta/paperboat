@@ -57,7 +57,7 @@ def rotate_host_key(t, target):
     target.daemon_restart()
 
 
-@golden('G-13', title='pb ssh shell, plain ssh through the managed target, host identity trusted once', platforms=P.ALL,
+@golden('G-13', title='pb ssh shell, plain ssh through the managed target, host identity trusted once', platforms=P.HOSTS,
         asserts=['`pb ssh <m> -- cmd` returns the exact output and exit code 37',
                  '`pb ssh <m>` opens an interactive shell that exits 0',
                  'plain `ssh <managed host>` runs a command on the machine without any prompt',

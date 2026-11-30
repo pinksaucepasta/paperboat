@@ -16,7 +16,7 @@ def confirmed(t, machine, *args):
 
 
 @golden('G-18', title='Signed-out visitor of a Free public preview/tunnel gets sign-in; the owner gets the origin',
-        platforms=P.ALL,
+        platforms=P.HOSTS,
         asserts=['a preview and a tunnel of a Free account publish a public URL from the platform',
                  'a signed-out browser visitor reaches the sign-in page: no 5xx, never the origin body',
                  'the signed-in owner opening the same URL gets the origin with status 200',

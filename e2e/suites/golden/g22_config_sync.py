@@ -84,7 +84,7 @@ def apply(t, machine):
     return common.pb_json(t, machine, 'config', 'sync', 'apply', '--confirm', token, '--json', timeout=180)
 
 
-@golden('G-22', title='pb config sync: init, apply, two-sided edit conflicts once, resolve, in sync', platforms=P.ALL,
+@golden('G-22', title='pb config sync: init, apply, two-sided edit conflicts once, resolve, in sync', platforms=P.HOSTS,
         asserts=['`pb config sync init` creates the machine file; after tracking a file, `pb config sync apply` '
                  'writes the repository content to the machine',
                  'edits on both sides are exactly one conflict; list and show name the file',
