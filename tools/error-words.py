@@ -14,7 +14,7 @@ import subprocess
 # Fixed wording of errno, io, context, net, TLS, x509, DNS, HTTP, JSON, SQL, QUIC, multiplexer and process errors.
 LIBRARY = """
 a accept accepted access address after alert already an and any application are argument at authentication authority
-available await awaiting bad be because been before begin bind binding blocked body broken buffer busy but by bytes
+available await awaiting bad basic be bearer because been before begin bind binding blocked body broken buffer busy but by bytes
 call can cancel canceled cancelled cannot certificate chain channel check child cipher cleanup client close closed
 closing code commit committed compatible complete completed concurrent condition configuration conflict conn connect
 connected connection connectex constraint content context continue control copy corrupt count create created

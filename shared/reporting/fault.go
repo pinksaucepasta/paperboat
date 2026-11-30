@@ -31,7 +31,7 @@ type Fault struct {
 	Code      string    `json:"code"`
 	Cause     string    `json:"cause"`
 	ErrorType string    `json:"error_type"`
-	// ErrorMessage names the cause: the error's text with every value replaced (see ErrorMessage).
+	// ErrorMessage names the cause: the error's text as the function ErrorMessage reduces it.
 	ErrorMessage     string   `json:"error_message,omitempty"`
 	ErrorChain       []string `json:"error_chain,omitempty"`
 	Outcome          string   `json:"outcome"`

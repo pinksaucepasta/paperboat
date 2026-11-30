@@ -91,7 +91,7 @@ func TestErrorLogReachesTheReporterAsOneFilteredEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := event.Tags["error_message"]; got != "Bearer <id> <email>" {
+	if got := event.Tags["error_message"]; got != "Bearer <redacted> <email>" {
 		t.Errorf("error_message=%q", got)
 	}
 	for _, leaked := range []string{secret, "usage upload", "abc123", "glitchtip", "session="} {

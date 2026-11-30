@@ -189,11 +189,14 @@ all. `pb`, edge, relay and `pbh` keep these limits across restarts in `sentry-fl
 server, `paperboat-backup` and `paperboat-watchdog` keep them for the life of the process.
 
 **Every failure report names its cause.** Error events and failure records carry `error_message`: the error's own
-text with every value replaced (`shared/redact.ErrorText`), for example `sync durable: lease conflict` or
-`dial tcp <ip>: connection refused`, at most 200 bytes. Only words of the programs' own error wording are kept
-(`shared/redact/errorwords.txt`). IP addresses, URLs, email addresses, paths, host names, identifiers, long numbers
-and quoted values become placeholders, and any other word, such as the name of a tunnel, workspace, user or machine,
-becomes `<redacted>`. A name that is itself one of those words cannot be told apart from the wording. After adding
+text with its values replaced (`shared/redact.ErrorText`), for example `sync durable: lease conflict` or
+`dial tcp 203.0.113.7:443: connection refused`, at most 200 bytes. **IP addresses are kept**, as in Tailscale's logs.
+Otherwise only words of the programs' own error wording are kept (`shared/redact/errorwords.txt`). Credentials and
+tokens, email addresses and the user name in a home directory path (`/home/<user>`, `/Users/<user>`,
+`C:\Users\<user>`) are replaced, and so are other file path parts that are not the system's or the programs' own,
+URLs (all but the scheme and an IP host), host names, identifiers, long numbers and quoted values. Any other word,
+such as the name of a tunnel, workspace or machine, becomes `<redacted>`. A name that is itself one of those words
+cannot be told apart from the wording. After adding
 error strings worth reading in reports, run `tools/error-words.py` and review the words it adds.
 
 Events from one process can be linked to each other. A `pb` log event without a support reference of its own carries

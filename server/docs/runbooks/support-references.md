@@ -64,7 +64,8 @@ raw panic values are not logged or reported. The SDK event is reconstructed from
 reference/component/stage/code/release fields and code frame identity, removing absolute
 paths, source context, locals, hostnames, requests, headers, bodies, cookies, URLs, user
 profiles, raw error messages and arbitrary breadcrumbs. The cause is reported as `error_message`: the error's text
-reduced to the programs' own wording, with every value replaced (`shared/redact.ErrorText`). The response explanation remains
+reduced to the programs' own wording and its IP addresses, with credentials, email addresses, home directory user names,
+resource names and other values replaced (`shared/redact.ErrorText`). The response explanation remains
 separate from internal source evidence. Sentry grouping includes the stack, so unrelated
 `internal_error` locations are not merged solely because they share an HTTP error code.
 

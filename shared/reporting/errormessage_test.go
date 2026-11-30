@@ -39,9 +39,9 @@ func TestFailureReportNamesTheWrappedCause(t *testing.T) {
 func TestFailureReportRedactsValuesInTheCause(t *testing.T) {
 	transport := &bridgeTransport{}
 	reporter, bridge, logger := bridged(t, transport)
-	failure := fmt.Errorf("sync durable for marta@example.com on orchid-laptop: %w",
+	failure := fmt.Errorf("read /home/marta/.paperboat/credential with token pbt_9f8e7d6c5b4a for dana@example.com on orchid-laptop: %w",
 		errors.New("dial tcp 203.0.113.7:443: connection refused"))
-	const want = "sync durable for <email> on <redacted>: dial tcp <ip>: connection refused"
+	const want = "read /home/<user>/.paperboat/credential with token <id> for <email> on <redacted>: dial tcp 203.0.113.7:443: connection refused"
 	observed := reporter.ObserveFailure(context.Background(), "control_request", failure)
 	encodedObserved, _ := json.Marshal(observed)
 	reporter.CaptureFailure(context.Background(), "service_run", failure)
@@ -57,7 +57,7 @@ func TestFailureReportRedactsValuesInTheCause(t *testing.T) {
 		}
 	}
 	encoded, _ := json.Marshal(events)
-	for _, leaked := range []string{"marta", "example.com", "orchid", "203.0.113.7"} {
+	for _, leaked := range []string{"marta", "dana", "example.com", "orchid", "pbt_", "9f8e7d6c"} {
 		if strings.Contains(string(encoded)+string(encodedObserved), leaked) {
 			t.Errorf("a report carries %q", leaked)
 		}

@@ -1,11 +1,13 @@
 package redact
 
-// An error's text is the one thing that names a failure's cause, and it is also where programs format addresses,
-// paths, identities and the names customers gave their things. No list of patterns finds a name, so ErrorText works
-// the other way round: a word leaves the machine only when it is part of the programs' own error wording
-// (errorwords.txt, written by tools/error-words.py from the error strings in this repository and the fixed wording of
-// the Go libraries). Everything else is replaced, by a placeholder naming what it was where its shape says so.
-// Quoted text, which is how programs print values (%q), is replaced whole.
+// An error's text is the one thing that names a failure's cause, and it is also where programs format paths,
+// identities, credentials and the names customers gave their things. ErrorText keeps what is needed to debug the
+// failure. IP addresses stay, as they do in Tailscale's logs. No list of patterns finds a name or every token, so
+// other text works the other way round: a word leaves the machine only when it is part of the programs' own error
+// wording (errorwords.txt, written by tools/error-words.py from the error strings in this repository and the fixed
+// wording of the Go libraries). Email addresses, the user name in a home directory path, credentials, URLs (all but
+// the scheme and an IP host), host names, identifiers, long numbers, quoted values (how programs print values, %q) and
+// every other word are replaced, by a placeholder naming what it was where its shape says so.
 //
 // The one thing this cannot hide is a value that is itself a word of that wording: a tunnel called "backup" reads
 // like the word. A longer name made of such words ("billing-api") is not in the list and is replaced.
@@ -13,6 +15,7 @@ package redact
 import (
 	_ "embed"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -46,9 +49,30 @@ const (
 )
 
 var placeholders = map[string]bool{
-	redactedWord: true, quotedValue: true, "<ip>": true, "<url>": true, "<email>": true, "<path>": true, "<host>": true,
+	redactedWord: true, quotedValue: true, "<url>": true, "<email>": true, "<user>": true, "<host>": true,
 	"<id>": true, "<n>": true,
 }
+
+func wordSet(words string) map[string]bool {
+	set := make(map[string]bool)
+	for _, word := range strings.Fields(words) {
+		set[word] = true
+	}
+	return set
+}
+
+var (
+	// urlSchemes are the schemes kept before a URL's IP host.
+	urlSchemes = wordSet("http https ws wss tcp udp ssh quic grpc postgres postgresql")
+	// pathWords and pathExtensions are the parts of a file path that are the system's or the programs' own.
+	pathWords = wordSet("appdata application applications bin cache config dev etc home lib library local opt paperboat" +
+		" private proc programdata roaming root run sbin share srv support sys system system32 systemd tmp user users" +
+		" usr var volumes windows")
+	pathExtensions = wordSet("bak cfg conf crt dat db dll exe go json key lock log pem pid pipe plist service sh sock" +
+		" socket tmp toml txt yaml yml")
+	// secretKeys name the keys of "key=value" whose value is replaced whatever it reads like.
+	secretKeys = []string{"authorization", "cookie", "credential", "key", "passw", "secret", "signature", "token"}
+)
 
 var (
 	// A quoted value, or an opening quote with nothing to close it: the rest of the text is then the value. A single
@@ -59,9 +83,9 @@ var (
 	hostPort   = regexp.MustCompile(`^[A-Za-z0-9_.-]*:[0-9]{1,5}$`)
 )
 
-// ErrorText is the form of an error's text that may be reported: the programs' own wording, with addresses, URLs,
-// email addresses, paths, host names, identifiers, long numbers, quoted values and every unknown word replaced. It is
-// printable ASCII of at most MaxErrorText bytes, and ErrorText of it is itself.
+// ErrorText is the form of an error's text that may be reported: the programs' own wording and IP addresses, with
+// every other value replaced (see the top of this file). It is printable ASCII of at most MaxErrorText bytes, and
+// ErrorText of it is itself.
 func ErrorText(text string) string {
 	if len(text) > maxErrorTextInput {
 		// The cut may split a word; a part of a word is not in the list.
@@ -74,12 +98,17 @@ func ErrorText(text string) string {
 		}
 		return r
 	}, text)
-	text = quoted.ReplaceAllString(text, quotedValue)
+	text = quoted.ReplaceAllStringFunc(text, redactQuoted)
 	text = singleQuot.ReplaceAllString(text, "${1}"+quotedValue)
 	var out strings.Builder
-	previous := ""
+	previous, credential := "", false
 	for _, field := range strings.Fields(text) {
 		word := redactField(field)
+		// What follows the "Bearer" of an authorization header is the credential.
+		if credential {
+			word = redactedWord
+		}
+		credential = strings.TrimLeft(field, openingPunct) == "Bearer"
 		// A run of unknown words says no more than one, and would show how many words a name has.
 		if word == "" || word == redactedWord && strings.HasSuffix(previous, redactedWord) {
 			continue
@@ -105,27 +134,78 @@ const (
 	closingPunct = ".,:;!?)]}"
 )
 
+// redactQuoted replaces a quoted value, unless it is only an address, or a URL whose host is one.
+func redactQuoted(match string) string {
+	if len(match) < 2 || match[len(match)-1] != match[0] {
+		return quotedValue
+	}
+	inner := match[1 : len(match)-1]
+	if kept, ok := address(inner); ok {
+		return kept
+	}
+	if strings.Contains(inner, "://") && !strings.Contains(inner, " ") {
+		if kept := redactURL(inner); kept != "<url>" {
+			return kept
+		}
+	}
+	return quotedValue
+}
+
+// redactURL keeps a URL's scheme and an IP host with its port; user, path, query and any host name go.
+func redactURL(value string) string {
+	if len(value) <= maxErrorTextInput {
+		if parsed, err := url.Parse(value); err == nil && urlSchemes[parsed.Scheme] {
+			if host, ok := address(parsed.Host); ok {
+				return parsed.Scheme + "://" + host
+			}
+		}
+	}
+	return "<url>"
+}
+
+// addressField recognises a field that is an address with punctuation around it, before the address's own brackets
+// and colons can be taken for punctuation.
+func addressField(field string) (string, bool) {
+	rest := strings.TrimLeft(field, "({")
+	if len(rest) > maxErrorWord {
+		return "", false
+	}
+	for end := len(rest); end > 0; end-- {
+		if kept, ok := address(rest[:end]); ok {
+			return asciiPunct(field[:len(field)-len(rest)]) + kept + asciiPunct(rest[end:]), true
+		}
+		if !strings.ContainsRune(".,:;!?)}", rune(rest[end-1])) {
+			break
+		}
+	}
+	return "", false
+}
+
 // redactField redacts one space-free field, keeping the punctuation around it.
 func redactField(field string) string {
-	// A URL or email address goes whole, before a "=" in its query could split it into words.
-	if strings.Contains(field, "://") || strings.Contains(field, "@") {
-		placeholder := "<email>"
-		if strings.Contains(field, "://") {
-			placeholder = "<url>"
-		}
+	// A URL or email address is read whole, before a "=" in its query could split it into words. "]" can end a URL's
+	// IP host, so it is not trimmed from one.
+	if isURL := strings.Contains(field, "://"); isURL || strings.Contains(field, "@") {
 		start := len(field) - len(strings.TrimLeft(field, openingPunct))
-		end := max(len(strings.TrimRight(field, closingPunct)), start)
-		return asciiPunct(field[:start]) + placeholder + asciiPunct(field[end:])
+		end := max(len(strings.TrimRight(field, ".,:;!?)}")), start)
+		replaced := "<email>"
+		if isURL {
+			replaced = redactURL(field[start:end])
+		}
+		return asciiPunct(field[:start]) + replaced + asciiPunct(field[end:])
+	}
+	if kept, ok := addressField(field); ok {
+		return kept
 	}
 	// "10.0.0.1:5->10.0.0.2:443" (net.OpError) and "key=value" are two fields each.
-	for _, separator := range []string{"->", "="} {
-		if left, right, found := strings.Cut(field, separator); found {
-			return redactField(left) + separator + redactField(right)
-		}
+	if left, right, found := strings.Cut(field, "->"); found {
+		return redactField(left) + "->" + redactField(right)
 	}
-	// An address is recognised before its brackets and colons can be taken for punctuation.
-	if trimmed := strings.TrimRight(field, ".,;:!?"); isAddress(trimmed) {
-		return "<ip>" + asciiPunct(field[len(trimmed):])
+	if key, value, found := strings.Cut(field, "="); found {
+		if value != "" && secretKey(key) {
+			return redactField(key) + "=" + redactedWord
+		}
+		return redactField(key) + "=" + redactField(value)
 	}
 	start := len(field) - len(strings.TrimLeft(field, openingPunct))
 	end := len(strings.TrimRight(field, closingPunct))
@@ -139,6 +219,9 @@ func redactCore(core string) string {
 	if placeholders[core] {
 		return core
 	}
+	if kept, ok := address(core); ok {
+		return kept
+	}
 	if !strings.ContainsFunc(core, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
 		return asciiPunct(core)
 	}
@@ -148,8 +231,6 @@ func redactCore(core string) string {
 		return redactedWord
 	case isASCII(core) && errorWords[lower] && !shouted(core):
 		return core
-	case isAddress(core):
-		return "<ip>"
 	case isNumber(core):
 		// Status codes, small counts and exit codes; anything longer may identify something.
 		if len(core) <= 3 {
@@ -157,7 +238,7 @@ func redactCore(core string) string {
 		}
 		return "<n>"
 	case strings.ContainsAny(core, `/\`):
-		return "<path>"
+		return redactPath(core)
 	case hostName.MatchString(core) || hostPort.MatchString(core):
 		return "<host>"
 	}
@@ -185,19 +266,89 @@ func cutAny(value, separators string) (left, right, separator string, found bool
 	return value[:i], value[i+1:], value[i : i+1], true
 }
 
-func isAddress(value string) bool {
-	if _, err := netip.ParseAddrPort(value); err == nil {
-		return true
+func secretKey(key string) bool {
+	key = strings.ToLower(key)
+	for _, name := range secretKeys {
+		if strings.Contains(key, name) {
+			return true
+		}
 	}
-	if len(value) > 2 && value[0] == '[' && value[len(value)-1] == ']' {
-		value = value[1 : len(value)-1]
+	return false
+}
+
+// redactPath keeps the parts of a file path that are the system's or the programs' own. The part after "home" or
+// "Users" is a user's name whatever it reads like.
+func redactPath(path string) string {
+	var out strings.Builder
+	user, start := false, 0
+	for i := 0; i <= len(path); i++ {
+		if i < len(path) && path[i] != '/' && path[i] != '\\' {
+			continue
+		}
+		if part := path[start:i]; part != "" {
+			if user {
+				out.WriteString("<user>")
+			} else {
+				out.WriteString(redactPathPart(part))
+			}
+			user = strings.EqualFold(part, "home") || strings.EqualFold(part, "users")
+		}
+		if i < len(path) {
+			out.WriteByte(path[i])
+		}
+		start = i + 1
+	}
+	return out.String()
+}
+
+func redactPathPart(part string) string {
+	// "." and "..", the user's own "~" and a Windows drive.
+	if placeholders[part] || part == "." || part == ".." || part == "~" || len(part) == 2 && part[1] == ':' && isASCII(part) {
+		return part
+	}
+	name := strings.TrimPrefix(part, ".")
+	if ownPathWord(name) {
+		return part
+	}
+	if dot := strings.LastIndexByte(name, '.'); dot > 0 && pathExtensions[strings.ToLower(name[dot+1:])] && ownPathWord(name[:dot]) {
+		return part
+	}
+	return redactedWord
+}
+
+func ownPathWord(name string) bool {
+	lower := strings.ToLower(name)
+	return isASCII(name) && !shouted(name) && (errorWords[lower] || pathWords[lower])
+}
+
+// address reports an IP address, with or without a port, brackets or prefix length, and gives the form to keep: the
+// text itself, but without an IPv6 zone, which may be any text.
+func address(value string) (string, bool) {
+	if endpoint, err := netip.ParseAddrPort(value); err == nil {
+		if endpoint.Addr().Zone() != "" {
+			return netip.AddrPortFrom(endpoint.Addr().WithZone(""), endpoint.Port()).String(), true
+		}
+		return value, true
 	}
 	if _, err := netip.ParsePrefix(value); err == nil {
-		return true
+		return value, true
 	}
-	address, err := netip.ParseAddr(value)
+	bare, bracketed := value, false
+	if len(value) > 2 && value[0] == '[' && value[len(value)-1] == ']' {
+		bare, bracketed = value[1:len(value)-1], true
+	}
+	ip, err := netip.ParseAddr(bare)
 	// "::" alone is punctuation in an error text.
-	return err == nil && !(address.IsUnspecified() && value == "::")
+	if err != nil || bare == "::" {
+		return "", false
+	}
+	if ip.Zone() == "" {
+		return value, true
+	}
+	if bracketed {
+		return "[" + ip.WithZone("").String() + "]", true
+	}
+	return ip.WithZone("").String(), true
 }
 
 func isNumber(value string) bool {

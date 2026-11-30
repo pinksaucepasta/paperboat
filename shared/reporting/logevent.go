@@ -5,8 +5,8 @@ package reporting
 //
 // A LogEvent carries no text of the record: not its message, which a program may format with names, addresses or
 // tokens, and no attribute value. An event is where it was logged (file, function, line), what the record's error
-// attribute says through its Projection (cause and type names) and through ErrorMessage (its text with every value
-// replaced), and a well formed support reference. Its title and grouping are built from all but ErrorMessage at the
+// attribute says through its Projection (cause and type names) and through ErrorMessage (its text reduced by
+// redact.ErrorText: IP addresses and the programs' own wording), and a well formed support reference. Its title and grouping are built from all but ErrorMessage at the
 // export boundary (FinishLogEvent).
 
 import (

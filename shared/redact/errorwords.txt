@@ -208,8 +208,10 @@ baseline
 baseline_descriptors
 baseline_goroutines
 bash
+basic
 batch
 be
+bearer
 became
 because
 become

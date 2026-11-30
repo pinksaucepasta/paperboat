@@ -17,8 +17,8 @@ import (
 )
 
 // Fault contains only producer-owned classifications and metadata derived from
-// error types, and ErrorMessage, the error's text reduced to the programs' own wording. It never contains an
-// address, path, name or payload.
+// error types, and ErrorMessage, the error's text as redact.ErrorText reduces it: the programs' own wording and IP
+// addresses. It never contains a credential, email address, user or resource name, or payload.
 type Fault struct {
 	Component, Operation, Stage, Code, Cause, ErrorType, SupportReference string
 	ServiceComponent                                                      string
