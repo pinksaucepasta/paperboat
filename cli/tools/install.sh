@@ -317,9 +317,15 @@ elif [ "$setup" = true ]; then
   [ -z "$ssh_port" ] || set -- "$@" --ssh-port "$ssh_port"
   [ -z "$recovery_output" ] || set -- "$@" --recovery-output "$recovery_output"
   "$target" setup "$@"
-elif [ "$join" = true ] && [ "$no_systemd" = true ]; then
-  # No systemd (a container): there is no service for a browser sign-in to start, so waiting on it would only
-  # block until the link expires. The machine joins from the foreground daemon instead.
+elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! (: < /dev/tty) 2>/dev/null; then
+  # Non-root without systemd and without a terminal (docker run without -t, CI): a browser sign-in would wait for
+  # a link nobody can see. Print the step instead of blocking; pb login starts the user daemon when run.
+  echo "Next: run $target login (a browser sign-in adds this machine), or pair it with a machine token:" >&2
+  echo "  $target pair --enrollment-token-file <file>" >&2
+elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" = 0 ]; then
+  # Root without systemd (a container): there is no service for a browser sign-in to start, so waiting on it would
+  # only block until the link expires. The machine joins from the foreground daemon instead. Non-root continues into
+  # pb login below, which starts the user's own detached daemon (no systemd needed).
   echo "Next: create a machine token with pb machine add (on a signed-in computer or the console), then run:" >&2
   echo "  PAPERBOAT_ENROLLMENT_CREDENTIAL=<token> $target daemon --foreground" >&2
 elif [ "$join" = true ]; then

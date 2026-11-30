@@ -88,7 +88,10 @@ func TestShellInstallerSkipsTheServiceResetWithoutSystemd(t *testing.T) {
 	}
 	requireInOrder(t, body, "no_systemd=true", `"$installer_pb" reset`)
 	// Without systemd the default join never waits on a browser sign-in: it prints the foreground steps.
-	requireInOrder(t, body, `elif [ "$join" = true ] && [ "$no_systemd" = true ]; then`, "daemon --foreground", `elif [ "$join" = true ]; then`, `"$target" login`)
+	// Only root takes the foreground path; non-root keeps pb login (its detached user daemon), printing the step
+	// instead when there is no terminal to sign in from.
+	requireInOrder(t, body, `[ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! (: < /dev/tty)`, "login (a browser sign-in",
+		`[ "$no_systemd" = true ] && [ "$(id -u)" = 0 ]; then`, "daemon --foreground", `elif [ "$join" = true ]; then`, `"$target" login`)
 }
 
 // As root the shell installer targets /usr/local/bin (pb install's root layout): the foreground daemon re-executes
