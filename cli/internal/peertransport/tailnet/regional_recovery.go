@@ -938,7 +938,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		}
 		if len(scores) == 0 {
 			r.mu.Lock()
-			r.status = RegionalStatus{Redundancy: RedundancyNone, Reason: "no_mutually_reachable_node", ProbeFailures: failures}
+			r.status = regionalUnscoredStatus(r.status, &selection, time.Now(), "no_mutually_reachable_node", failures)
 			r.mu.Unlock()
 			timer.Reset(regionalProbeDelay())
 			continue
@@ -1005,7 +1005,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			}
 			if err != nil {
 				r.mu.Lock()
-				r.status = RegionalStatus{Redundancy: RedundancyNone, Reason: "promotion_not_acknowledged", ProbeFailures: map[string]string{chosen.node.NodeID: "promotion_failed"}}
+				r.status = regionalUnscoredStatus(r.status, &selection, time.Now(), "promotion_not_acknowledged", map[string]string{chosen.node.NodeID: "promotion_failed"})
 				r.mu.Unlock()
 				timer.Reset(regionalProbeDelay())
 				continue
@@ -1196,4 +1196,17 @@ func (a *Authority) peerRelayDisco(nodeID string, peer NetworkPeer) (key.DiscoPu
 		return key.DiscoPublic{}, ErrAuthority
 	}
 	return disco, nil
+}
+
+// regionalUnscoredStatus is the status after a sweep that proved no replacement. Like Tailscale's sticky home
+// DERP, the selected relay stays reported while regionalSelection still holds it (heard within
+// regionalHeardWindow): one CPU-starved sweep that scores nothing must not report "no relay" for a carrier
+// that is still in use. Traffic is unaffected either way; only authority facts (expired, withdrawn or
+// refused) clear the selection.
+func regionalUnscoredStatus(prev RegionalStatus, selection *regionalSelection, now time.Time, reason string, failures map[string]string) RegionalStatus {
+	if held := selection.current(); held != "" && prev.NodeID == held && now.Sub(selection.lastSeen) < regionalHeardWindow {
+		prev.Reason, prev.ProbeFailures = reason, failures
+		return prev
+	}
+	return RegionalStatus{Redundancy: RedundancyNone, Reason: reason, ProbeFailures: failures}
 }
