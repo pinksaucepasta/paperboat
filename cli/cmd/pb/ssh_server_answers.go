@@ -97,7 +97,7 @@ func doctorSSHServerProbe(c *cobra.Command, machine localapi.MachineStatus) doct
 		check := doctorpkg.Check{Category: "ssh", Code: "ssh_server", Status: doctorpkg.StatusPass, Summary: "The SSH server of " + machine.Alias + " answers."}
 		if err := sshServerAnswers(ctx, c, machine.ID); err != nil {
 			check.Status, check.Summary = doctorpkg.StatusWarning, sshNotAnswering(err)
-			check.Recovery = "Start sshd or Remote Login there, then run `pb ssh doctor " + machine.Alias + "`."
+			check.Recovery, check.Fix = "Start sshd or Remote Login there, then run `pb ssh doctor "+machine.Alias+"`.", "pb ssh doctor "+machine.Alias
 		}
 		return check
 	}}

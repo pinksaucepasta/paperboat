@@ -27,7 +27,7 @@ var stepTitles = map[string]string{
 	StepRecipe:          "Applying this machine's recipe (preview, tunnel, config, ENV)",
 }
 
-const stepRecovery = "Paperboat retries this on its own. If it keeps failing, check this computer's network and that the Paperboat server is reachable, then run `pb doctor` again."
+const stepRecovery = "Paperboat retries this on its own. If it keeps failing, check this computer's network and that the Paperboat server is reachable."
 
 // stepRootCauses are the health items every step depends on: while one is shown, a step failing because of it
 // is not shown again (tailscale Warnable.DependsOn). It also keeps control_plane_unavailable the only item

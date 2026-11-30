@@ -166,7 +166,7 @@ func noPathHealth(alias string, failed time.Time) localapi.HealthItem {
 	at := failed.UTC()
 	return localapi.HealthItem{Code: localapi.NoPathCode, ETag: localapi.NoPathCode, Severity: "error", BrokenSince: &at,
 		Title:    "No path to " + alias + ": the last connection attempt failed",
-		Recovery: "Check that " + alias + " is online and that UDP and HTTPS to the relays are allowed here and there, then run pb doctor " + alias + ". If it persists, run pb bugreport."}
+		Recovery: "Check that " + alias + " is online and that UDP and HTTPS to the relays are allowed here and there. If it persists, run pb bugreport."}
 }
 
 // NetworkDownCode is the health item for this computer's network being down.
@@ -192,7 +192,7 @@ func relayFailoverHealth(status tailnet.RegionalStatus) (localapi.HealthItem, bo
 	case status.NodeID == "" && engineRelayFailure(status.Reason):
 		item.Severity = "warning"
 		item.Title = "No relay is usable: " + relayFailoverReason(status.Reason)
-		item.Recovery = "Direct connections keep working. Paperboat retries the relays automatically; check that UDP and HTTPS to the relays are allowed, then run pb doctor."
+		item.Recovery = "Direct connections keep working. Paperboat retries the relays automatically; check that UDP and HTTPS to the relays are allowed."
 	case status.Reason == "selected_node_unreachable":
 		item.Severity = "info"
 		item.Title = "The relay failed over"

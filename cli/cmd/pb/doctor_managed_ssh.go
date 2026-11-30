@@ -9,17 +9,16 @@ func doctorManagedSSHCheck(enrolled bool, enrolledErr error, serviceState string
 	switch {
 	case enrolledErr != nil || serviceState == "unavailable" || serviceState == "invalid":
 		check.Status, check.Summary = doctorpkg.StatusUnavailable, "Whether Paperboat's managed SSH service is installed could not be checked."
-		check.Recovery = "Run pb doctor again."
 	case !enrolled:
 		check.Status, check.Summary = doctorpkg.StatusPass, "This machine is not enrolled; managed SSH is not needed."
 	case serviceState == "not_installed":
 		check.Status, check.Summary = doctorpkg.StatusFail, "Paperboat's managed SSH service (PaperboatSshd) is missing: SSH to this machine will not work."
-		check.Recovery = "Run pb doctor --repair to install it."
+		check.Recovery, check.Fix = "Run `pb doctor --repair` to install it.", "pb doctor --repair"
 	case serviceState == "active":
 		check.Status, check.Summary = doctorpkg.StatusPass, "Paperboat's managed SSH service is running."
 	default:
 		check.Status, check.Summary = doctorpkg.StatusWarning, "Paperboat's managed SSH service is installed but not running."
-		check.Recovery = "Run pb doctor --repair."
+		check.Recovery, check.Fix = "Run `pb doctor --repair`.", "pb doctor --repair"
 	}
 	return check
 }

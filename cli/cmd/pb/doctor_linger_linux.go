@@ -42,7 +42,6 @@ func doctorLingerCheck(systemdRuntime, lingerDirectory string, name func() (stri
 	account, err := name()
 	if err != nil {
 		check.Status, check.Summary = doctorpkg.StatusUnavailable, "Whether Paperboat keeps running after logout could not be checked."
-		check.Recovery = "Run pb doctor again from your normal account."
 		return check
 	}
 	_, err = os.Lstat(filepath.Join(lingerDirectory, account))
@@ -54,10 +53,10 @@ func doctorLingerCheck(systemdRuntime, lingerDirectory string, name func() (stri
 		check.Status, check.Summary = doctorpkg.StatusPass, "Paperboat keeps running after you log out."
 	case errors.Is(err, os.ErrNotExist):
 		check.Status, check.Summary = doctorpkg.StatusWarning, "Paperboat stops when you log out: lingering is off for "+account+"."
-		check.Recovery = "Run sudo loginctl enable-linger " + account + ", or run pb install again."
+		check.Fix = "sudo loginctl enable-linger " + account
+		check.Recovery = "Run `" + check.Fix + "`."
 	default:
 		check.Status, check.Summary = doctorpkg.StatusUnavailable, "Whether Paperboat keeps running after logout could not be checked."
-		check.Recovery = "Run pb doctor again from your normal account."
 	}
 	return check
 }

@@ -31,14 +31,14 @@ func probeDoctorClock(ctx context.Context, command *cobra.Command) doctorpkg.Che
 	}
 	offset, err := measureServerClock(ctx, serverURL)
 	if err != nil {
-		check.Status, check.Summary = doctorpkg.StatusWarning, clockUnreadableSummary(err)
-		check.Recovery = "Check the connection to Paperboat and run `pb doctor` again."
+		// Not observed is not a fault; authentication reports an unreachable server.
+		check.Status, check.Summary = doctorpkg.StatusUnavailable, clockUnreadableSummary(err)
 		return check
 	}
 	if offset != 0 {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = "This machine's clock is off by " + describeClockOffset(offset) + "; Paperboat corrects for it."
-		check.Recovery = "Turn on automatic time (NTP) for this machine. A clock set back by minutes can keep other machines from connecting to this one until it catches up."
+		check.Recovery = "Turn on automatic time (NTP) for this machine."
 	}
 	return check
 }

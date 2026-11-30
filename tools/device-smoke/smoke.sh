@@ -270,8 +270,8 @@ check_device() { # doctor + version on the device itself
   if has_version "$EXPECT_VERSION" <<<"$out"; then record "version:$d" PASS $(( $(now)-t0 ))
   else record "version:$d" FAIL $(( $(now)-t0 )) "$(tr '\n' ' ' <<<"$out" | tail -c 200)"; fi
   t0=$(now); out=$(pb_on "$d" doctor 2>&1)
-  if grep -q "doctor: healthy" <<<"$out"; then record "doctor:$d" PASS $(( $(now)-t0 ))
-  else record "doctor:$d" FAIL $(( $(now)-t0 )) "$(grep -m3 -iE 'fail|warning|unhealthy|degraded' <<<"$out" | tr '\n' ' ')"; fi
+  if grep -q "Paperboat is healthy" <<<"$out"; then record "doctor:$d" PASS $(( $(now)-t0 ))
+  else record "doctor:$d" FAIL $(( $(now)-t0 )) "$(grep -m3 -E '^(✗|!)|offline|→' <<<"$out" | tr '\n' ' ')"; fi
   [ "$d" != "$WINDOWS_TARGET" ] && ! skipped inventory && check_inventory "$d"
   return 0
 }

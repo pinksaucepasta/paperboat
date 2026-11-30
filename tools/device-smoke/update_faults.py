@@ -62,7 +62,7 @@ class Device:
             doctor = self.sh(f'{PB} doctor 2>&1 | head -n 1', 90)[1]
             marker = 'mac-vm-' + secrets.token_hex(4)
             code, out = run([*SSH, self.peer, f'$HOME/.local/bin/pb exec {self.machine} -- echo {marker}'], 120)
-            if 'doctor: healthy' in doctor and code == 0 and marker in out:
+            if 'Paperboat is healthy' in doctor and code == 0 and marker in out:
                 return True
             time.sleep(5)
         return False

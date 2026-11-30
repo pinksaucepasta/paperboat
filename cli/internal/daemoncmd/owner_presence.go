@@ -42,6 +42,15 @@ func OwnerStopped(ctx context.Context) bool {
 	return err == nil && stopped
 }
 
+// UndoOwnerStop brings the machine service of a machine its owner stopped back, as pb service start does first;
+// the caller then starts the local daemon. A computer without hostd has only the daemon.
+func UndoOwnerStop(ctx context.Context) error {
+	if err := setOwnerStopped(ctx, false); !errors.Is(err, errNoHostd) {
+		return err
+	}
+	return nil
+}
+
 var ownerPollInterval = 500 * time.Millisecond
 
 // setHostdOwnerStopped asks hostd to park (stopped) or serve, then waits until the restarted hostd answers

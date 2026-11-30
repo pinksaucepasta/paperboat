@@ -4,10 +4,23 @@ Check Paperboat connectivity and readiness
 
 ### Synopsis
 
-Check authentication, the local runtime and connectivity for this machine, or for one
-machine you name. Without --repair the command only reports findings and how to recover; --repair
-performs the supported local fixes (on Windows it includes a privileged step). Exit status is 0
-when everything is healthy and 1 otherwise, so scripts should use --json and the exit status.
+Check this computer, or this computer and one machine you name.
+
+pb doctor only looks: it never starts, restarts or changes anything. --repair
+performs the supported local fixes first (it starts the background service if it
+is not running; on Windows it includes a privileged step), then checks.
+
+Problems are listed first, each with the one thing to do about it. -v lists
+every check. Marks: ✓ ok, ! warning, ✗ failed, ? not checked, … in progress.
+
+Exit status:
+  0  healthy: nothing for you to do (a check that could not be run, or an
+     update or service start still finishing, is not a problem)
+  1  a problem was found (a warning or a failure)
+  2  pb doctor could not run, or the arguments are wrong
+
+--json prints one paperboat.doctor/v1 report; needs_action is true when the exit
+status is 1.
 
 JSON output is supported with --json.
 
@@ -19,6 +32,7 @@ pb doctor [machine] [flags]
 
 ```
   pb doctor
+  pb doctor -v
   pb doctor studio --json
   pb doctor --repair
 ```
@@ -26,9 +40,10 @@ pb doctor [machine] [flags]
 ### Options
 
 ```
-  -h, --help     help for doctor
-      --json     print JSON
-      --repair   repair Paperboat-owned local dependencies (Windows) and restart the local daemon, then check
+  -h, --help      help for doctor
+      --json      print JSON
+      --repair    repair Paperboat-owned local dependencies (Windows) and start the local daemon, then check
+  -v, --verbose   list every check
 ```
 
 ### Options inherited from parent commands

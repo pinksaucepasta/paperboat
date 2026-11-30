@@ -25,17 +25,17 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 		if reason := doctorDependenciesOf(ctx).guardStartFailure(); reason != "" {
 			check.Summary = "The machine guard did not start: " + reason
 		}
-		check.Recovery = "Run `pb install` again to reinstall the machine guard, then run `pb doctor` again."
+		check.Recovery, check.Fix = "Run `pb install` to reinstall the machine guard.", "pb install"
 		return check
 	}
 	if !hostinstall.MachineGuardNotOlder(status, buildinfo.Version, machineguard.Revision) {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = "The machine guard runs " + status.Version + ", pb is " + buildinfo.Version + "."
-		check.Recovery = "Run `pb install` again to install the matching machine guard, then run `pb doctor` again."
+		check.Recovery, check.Fix = "Run `pb install` to install the matching machine guard.", "pb install"
 	} else if status.Ready && status.DefaultBrowserDomain != "" && !status.TrustReady {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = "Browser HTTPS trust is pending: browser URLs for local services are not trusted yet."
-		check.Recovery = "Run `pb install` again and approve the operating system certificate prompt (on a Mac, at its screen)."
+		check.Recovery, check.Fix = "Run `pb install` and approve the operating system certificate prompt (on a Mac, at its screen).", "pb install"
 	}
 	return check
 }

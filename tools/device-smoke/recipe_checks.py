@@ -929,8 +929,8 @@ def check_apply(check, platform):
 
 def recipe_step(device):
     """pb doctor's line about applying the recipe (why a section has not applied)."""
-    said = device.pb('doctor', timeout=120).text
-    return next((' '.join(line.split())[:300] for line in said.splitlines() if line.startswith('daemon:recipe:')), 'pb doctor shows no recipe failure')
+    said = device.pb('doctor', '-v', timeout=120).text  # -v names each check's code
+    return next((' '.join(line.split())[:300] for line in said.splitlines() if 'daemon:recipe:' in line), 'pb doctor shows no recipe failure')
 
 
 def config_assignment(device):

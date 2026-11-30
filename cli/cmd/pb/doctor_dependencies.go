@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/spf13/cobra"
 )
@@ -19,9 +21,17 @@ import (
 type doctorDependencies struct {
 	// hostd checks the native host supervisor.
 	hostd func() []doctorpkg.Probe
+	// linger checks that the service outlives a logout; it reads systemd's fixed paths.
+	linger func() []doctorpkg.Probe
 	// privilegedRepair is what --repair does before the checks: nothing on Linux and macOS, the elevated repair of a
 	// paired installation on Windows.
 	privilegedRepair func(context.Context) error
+	// ownerStopped reports whether the owner stopped this machine with pb service stop.
+	ownerStopped func(context.Context) bool
+	// serviceInstalled asks the service manager, without starting anything, whether the local service is registered.
+	serviceInstalled func(context.Context) (bool, error)
+	// undoOwnerStop is what --repair does first on such a machine.
+	undoOwnerStop func(context.Context) error
 	// guardStatus asks the running machine guard for its status (version and code revision).
 	guardStatus func(context.Context) (machineguard.RuntimeStatus, error)
 	// guardStartFailure is the reason the guard last stopped before serving.
@@ -35,7 +45,11 @@ type doctorDependencies struct {
 func defaultDoctorDependencies() doctorDependencies {
 	return doctorDependencies{
 		hostd:             doctorHostdProbes,
+		linger:            doctorLingerProbes,
 		privilegedRepair:  platformDoctorRepair,
+		ownerStopped:      daemoncmd.OwnerStopped,
+		undoOwnerStop:     daemoncmd.UndoOwnerStop,
+		serviceInstalled:  localServiceInstalled,
 		guardStatus:       readRunningMachineGuardStatus,
 		guardStartFailure: machineguard.StartFailure,
 		renewalRefused:    renewalRefusedInState,
@@ -54,6 +68,15 @@ func readRunningMachineGuardStatus(ctx context.Context) (machineguard.RuntimeSta
 	}
 	defer client.Close()
 	return client.Status(ctx)
+}
+
+func localServiceInstalled(ctx context.Context) (bool, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return false, err
+	}
+	state, err := localdaemon.InspectCurrentUserService(ctx, executable)
+	return state.Installed, err
 }
 
 // doctorMachineRecord asks outside any workspace, as the daemon's machine list does: scoped to the selected one,

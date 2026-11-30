@@ -93,7 +93,7 @@ def works(dev, target, tries=36):
             return last.text.strip(), int(time.time() - began)
         time.sleep(5)
     doctor = dev.pb('doctor', target.alias, timeout=120).text
-    failing = [line.strip()[:160] for line in doctor.splitlines() if ': fail:' in line or ': warning:' in line]
+    failing = [line.strip()[:160] for line in doctor.splitlines() if line.startswith(('✗ ', '! ')) or '→' in line]
     raise AssertionError('%s cannot exec %s: %s %s | doctor: %s' % (dev.name, target.alias, last.text[-100:], last.errtext[-250:], failing))
 
 

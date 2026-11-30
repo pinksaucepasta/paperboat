@@ -22,7 +22,7 @@ func doctorHostdProbes() []doctorpkg.Probe {
 	return []doctorpkg.Probe{{Code: "hostd", Run: func(ctx context.Context) doctorpkg.Check {
 		layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
 		if err != nil {
-			return doctorpkg.Check{Category: "local", Code: "hostd", Status: doctorpkg.StatusUnavailable, Summary: "Whether the host service answers could not be checked.", Recovery: "Run pb doctor again."}
+			return doctorpkg.Check{Category: "local", Code: "hostd", Status: doctorpkg.StatusUnavailable, Summary: "Whether the host service answers could not be checked."}
 		}
 		return doctorHostdCheck(ctx, layout.Binary, layout.HostdSocket, dialHostdSocket, doctorHostdWindow, doctorHostdInterval)
 	}}}
@@ -69,9 +69,9 @@ func doctorHostdCheck(ctx context.Context, installed, socket string, dial func(c
 	}
 	if err != nil {
 		check.Status, check.Summary = doctorpkg.StatusFail, "The Paperboat host service is not running, so this computer is offline for exec, files and terminals."
-		check.Recovery = "If an update just finished, run `pb doctor` again in a moment; otherwise run `pb install` to repair it."
+		check.Recovery, check.Fix = "Run `pb install` to repair it.", "pb install"
 		return check
 	}
-	check.Status, check.Summary = doctorpkg.StatusPass, "The Paperboat host service answers."
+	check.Status, check.Summary = doctorpkg.StatusPass, hostdAnswersSummary
 	return check
 }

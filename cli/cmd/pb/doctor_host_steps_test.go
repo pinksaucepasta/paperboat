@@ -49,8 +49,8 @@ func TestDoctorNamesAFailingHostStepUntilItRecovers(t *testing.T) {
 	}
 	report, output := run()
 	// A failed optional component degrades only that item (decided 2026-11-05): a warning, not an unhealthy machine.
-	if report.Overall != "degraded" || !strings.Contains(output, "local_state: warning: The host runtime reports a failing step (edge): Host component peer_transport failed to start: peer registration refused") ||
-		!strings.Contains(output, "Recovery: Paperboat retries this on its own.") {
+	if report.Overall != "degraded" || !strings.Contains(output, "! This computer  The host runtime reports a failing step (edge): Host component peer_transport failed to start: peer registration refused") ||
+		!strings.Contains(output, "→ Paperboat retries this on its own.") {
 		t.Fatalf("failing host step: overall=%s output:\n%s", report.Overall, output)
 	}
 	if err := tracker.Update(typedhealth.HealthUpdate{Dimension: typedhealth.DimensionEdge, Status: typedhealth.StatusReady, Code: "ready", Summary: "Host component peer_transport is running.", RepairAction: "No action is required.", Retry: typedhealth.RetryNone}); err != nil {

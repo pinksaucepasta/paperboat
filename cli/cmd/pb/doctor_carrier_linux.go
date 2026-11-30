@@ -26,7 +26,7 @@ func doctorCarrierProbes() []doctorpkg.Probe {
 		// carrier installed the unit name is unknown to systemd, which passes.
 		generation, err := hostinstall.ActiveCarrierGeneration(ctx, instance)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return doctorpkg.Check{Category: "local", Code: "native_carrier", Status: doctorpkg.StatusUnavailable, Summary: "Whether the native carrier is running could not be checked.", Recovery: "Run pb doctor again."}
+			return doctorpkg.Check{Category: "local", Code: "native_carrier", Status: doctorpkg.StatusUnavailable, Summary: "Whether the native carrier is running could not be checked."}
 		}
 		return doctorCarrierCheck(ctx, doctorSystemdRuntime, "paperboat-carrier-"+instance+"-"+generation+".service", systemdUnitProperties)
 	}}}
@@ -58,7 +58,6 @@ func doctorCarrierCheck(ctx context.Context, systemdRuntime, unit string, proper
 	values, err := properties(ctx, unit)
 	if err != nil {
 		check.Status, check.Summary = doctorpkg.StatusUnavailable, "Whether the native carrier is running could not be checked."
-		check.Recovery = "Run pb doctor again."
 		return check
 	}
 	switch {
@@ -69,7 +68,6 @@ func doctorCarrierCheck(ctx context.Context, systemdRuntime, unit string, proper
 	case values["ActiveState"] == "activating" && values["SubState"] == "start" && values["Result"] == "success":
 		// An ordinary start, as right after an update; a failing carrier shows its failed result between tries.
 		check.Status, check.Summary = doctorpkg.StatusPending, "The native carrier is starting."
-		check.Recovery = "Run `pb doctor` again in a moment."
 	default:
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = "The native carrier keeps failing to start, so private connections to this computer do not work"
@@ -77,7 +75,8 @@ func doctorCarrierCheck(ctx context.Context, systemdRuntime, unit string, proper
 			check.Summary += fmt.Sprintf(" (restarted %d times)", restarts)
 		}
 		check.Summary += "."
-		check.Recovery = "See why with `journalctl -u " + unit + "`. If you installed an older Paperboat over a newer one, run `pb update` to return to the newer version, or run `pb uninstall` and install the older one again."
+		check.Fix = "journalctl -u " + unit
+		check.Recovery = "See why with `" + check.Fix + "`. If you installed an older Paperboat over a newer one, run `pb update` to return to the newer version."
 	}
 	return check
 }

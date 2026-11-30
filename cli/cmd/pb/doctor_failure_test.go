@@ -67,7 +67,7 @@ func TestDoctorDegradationPersistsEachCheckAndReason(t *testing.T) {
 	}
 	defer recorder.Close()
 	ctx := diagnostics.WithRecorder(t.Context(), recorder)
-	report := doctorpkg.Report{Schema: doctorpkg.SchemaV1, CorrelationID: supportref.New(), CheckedAt: time.Now().UTC(), Overall: "degraded", Checks: []doctorpkg.Check{
+	report := doctorpkg.Report{Schema: doctorpkg.SchemaV1, CorrelationID: supportref.New(), CheckedAt: time.Now().UTC(), Overall: "degraded", NeedsAction: true, Checks: []doctorpkg.Check{
 		{Category: "local", Code: "daemon", Status: "warning", Summary: "The local daemon is degraded.", Recovery: "Run pb doctor again."},
 		{Category: "local", Code: "local_state", Status: "pass", Summary: "Local state is healthy."},
 		{Category: "network", Code: "udp_ipv6", Status: "unavailable", Summary: "IPv6 UDP sockets are unavailable."},
@@ -76,7 +76,7 @@ func TestDoctorDegradationPersistsEachCheckAndReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	recordDoctorResult(ctx, report)
-	report.Overall = "healthy"
+	report.Overall, report.NeedsAction = "healthy", false
 	report.Checks = nil
 	recordDoctorResult(ctx, report)
 	if err := recorder.Flush(t.Context()); err != nil {

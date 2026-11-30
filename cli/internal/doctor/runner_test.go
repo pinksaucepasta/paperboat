@@ -76,7 +76,7 @@ func TestRunConvertsDeadlineAndInvalidIdentityToSafeResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Overall != "unhealthy" || report.Checks[0].Code != "identity_check" || report.Checks[0].Status != StatusFail || report.Checks[1].Status != StatusUnavailable || report.Checks[1].Recovery == "" {
+	if report.Overall != "unhealthy" || report.Checks[0].Code != "identity_check" || report.Checks[0].Status != StatusFail || report.Checks[1].Status != StatusUnavailable || !report.NeedsAction {
 		t.Fatalf("report=%#v", report)
 	}
 }

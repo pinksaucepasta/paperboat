@@ -41,6 +41,7 @@ func Run(ctx context.Context, config Config, machine *Machine, probes []Probe) (
 	if !safeIdentifier.MatchString(correlationID) {
 		return Report{}, errors.New("create doctor correlation")
 	}
+	started := time.Now()
 	runCtx, cancel := context.WithTimeout(ctx, config.Timeout)
 	defer cancel()
 	checks := make([]Check, len(probes))
@@ -53,13 +54,13 @@ func Run(ctx context.Context, config Config, machine *Machine, probes []Probe) (
 			defer probeCancel()
 			check := probe.Run(probeCtx)
 			if probeCtx.Err() != nil {
-				check = Check{Category: "diagnostics", Code: probe.Code, Status: StatusUnavailable, Summary: "The check did not complete within its deadline.", Recovery: "Check the Paperboat service and network, then run pb doctor again."}
+				check = Check{Category: "diagnostics", Code: probe.Code, Status: StatusUnavailable, Summary: "The check did not complete within its deadline."}
 			}
 			if check.Code == "" {
 				check.Code = probe.Code
 			}
 			if check.Code != probe.Code {
-				check = Check{Category: "diagnostics", Code: probe.Code, Status: StatusFail, Summary: "The check returned an invalid result.", Recovery: "Update Paperboat and run pb doctor again."}
+				check = Check{Category: "diagnostics", Code: probe.Code, Status: StatusFail, Summary: "The check returned an invalid result.", Recovery: "Run `pb update`.", Fix: "pb update"}
 			}
 			checks[index] = check
 		}(index, probe)
@@ -69,7 +70,8 @@ func Run(ctx context.Context, config Config, machine *Machine, probes []Probe) (
 	if err != nil {
 		return Report{}, fmt.Errorf("validate doctor results: %w", err)
 	}
-	report := Report{Schema: SchemaV1, CorrelationID: correlationID, CheckedAt: config.Clock().UTC(), Overall: overall(checks), Machine: machine, Checks: checks}
+	report := Report{Schema: SchemaV1, CorrelationID: correlationID, CheckedAt: config.Clock().UTC(), Machine: machine, Checks: checks, DurationMS: time.Since(started).Milliseconds()}
+	report.Finish()
 	if err := report.Validate(); err != nil {
 		return Report{}, err
 	}

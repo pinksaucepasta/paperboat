@@ -32,6 +32,9 @@ func doctorWithoutADaemon(t *testing.T, ctx context.Context, goos string, args .
 	configPath := filepath.Join(root, "config.json")
 	writeTestProfile(t, root, configPath, "https://api.example.test")
 	ctx = withHostDependencies(ctx, func(d *hostDependencies) { d.goos = goos })
+	ctx = withDoctorDependencies(ctx, func(d *doctorDependencies) {
+		d.serviceInstalled = func(context.Context) (bool, error) { return true, nil }
+	})
 	ctx = withInstallDependencies(ctx, func(d *installDependencies) {
 		d.installService = func(context.Context, string, string, string) error {
 			return errors.New("the service did not start")
@@ -46,6 +49,11 @@ func doctorWithoutADaemon(t *testing.T, ctx context.Context, goos string, args .
 // said only "Paperboat could not finish the command". Windows cannot restart the service from an ordinary command,
 // so doctor reports it as a failing check with the repair, in the shape Linux reports a stopped host service.
 func TestWindowsDoctorReportsAStoppedLocalServiceWithTheRepair(t *testing.T) {
+	state := filepath.Join(commandRuntimeTestRoot(t), "host-state")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	registerDoctorTestMachine(t, state, state, "https://api.example.test")
 	code, stdout, stderr := doctorWithoutADaemon(t, t.Context(), "windows", "doctor", "--json")
 	var report doctorpkg.Report
 	if err := json.Unmarshal([]byte(stdout), &report); err != nil || code != 1 || stderr != "" {
@@ -54,16 +62,24 @@ func TestWindowsDoctorReportsAStoppedLocalServiceWithTheRepair(t *testing.T) {
 	if err := report.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	// The daemon check, then the update check (an interrupted update is the usual reason the service stopped).
-	if report.Overall != "unhealthy" || len(report.Checks) != 2 || report.Checks[1].Code != "update_activation" {
+	// The daemon check, and what can still be checked without the service (the update check among them: an
+	// interrupted update is the usual reason the service stopped).
+	if report.Overall != "unhealthy" || !report.NeedsAction {
 		t.Fatalf("report=%+v", report)
 	}
-	check := report.Checks[0]
-	if check.Code != "daemon" || check.Status != doctorpkg.StatusFail || !strings.Contains(check.Summary, "not running") || !strings.Contains(check.Recovery, "`pb doctor --repair`") {
+	checks := map[string]doctorpkg.Check{}
+	for _, check := range report.Checks {
+		checks[check.Code] = check
+	}
+	if _, ok := checks["update_activation"]; !ok || len(checks) != 4 {
+		t.Fatalf("checks=%+v", checks)
+	}
+	check := checks["daemon"]
+	if check.Status != doctorpkg.StatusFail || !strings.Contains(check.Summary, "not running") || check.Fix != "pb service start" {
 		t.Fatalf("check=%+v", check)
 	}
 	code, stdout, stderr = doctorWithoutADaemon(t, t.Context(), "windows", "doctor")
-	if code != 1 || !strings.Contains(stdout, "daemon: fail") || !strings.Contains(stdout, "Recovery:") || !strings.Contains(stdout, "pb doctor --repair") || strings.Contains(stdout+stderr, "could not finish") {
+	if code != 1 || !strings.Contains(stdout, "✗ This computer  The Paperboat background service is not running") || !strings.Contains(stdout, "→ fix: pb service start") || strings.Contains(stdout+stderr, "could not finish") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
@@ -91,8 +107,5 @@ func TestTheStoppedServiceWordingIsWindowsOnlyAndNeverHidesAMissingService(t *te
 	}
 	if localDaemonStopped(os.ErrNotExist) {
 		t.Fatal("an unrelated missing file was reported as a stopped service")
-	}
-	if code, stdout, stderr := doctorWithoutADaemon(t, t.Context(), "linux", "doctor", "--json"); code == 0 || !strings.Contains(stdout, `"ok":false`) || strings.Contains(stdout+stderr, "pb doctor --repair") {
-		t.Fatalf("linux: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }

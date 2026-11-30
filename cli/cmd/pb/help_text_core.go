@@ -62,12 +62,26 @@ hostname such as Name.local is shortened to its first label for the machine name
 	"pb reset": {Example: `
   pb reset --confirmation "RESET PAPERBOAT" --hostname "$(hostname)" --enrollment-token-file /root/pb-token`},
 	"pb doctor": {
-		Long: `Check authentication, the local runtime and connectivity for this machine, or for one
-machine you name. Without --repair the command only reports findings and how to recover; --repair
-performs the supported local fixes (on Windows it includes a privileged step). Exit status is 0
-when everything is healthy and 1 otherwise, so scripts should use --json and the exit status.`,
+		Long: `Check this computer, or this computer and one machine you name.
+
+pb doctor only looks: it never starts, restarts or changes anything. --repair
+performs the supported local fixes first (it starts the background service if it
+is not running; on Windows it includes a privileged step), then checks.
+
+Problems are listed first, each with the one thing to do about it. -v lists
+every check. Marks: ✓ ok, ! warning, ✗ failed, ? not checked, … in progress.
+
+Exit status:
+  0  healthy: nothing for you to do (a check that could not be run, or an
+     update or service start still finishing, is not a problem)
+  1  a problem was found (a warning or a failure)
+  2  pb doctor could not run, or the arguments are wrong
+
+--json prints one paperboat.doctor/v1 report; needs_action is true when the exit
+status is 1.`,
 		Example: `
   pb doctor
+  pb doctor -v
   pb doctor studio --json
   pb doctor --repair`},
 	"pb bugreport": {

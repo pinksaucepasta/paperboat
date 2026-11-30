@@ -292,9 +292,14 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 		return 1
 	}
 
+	code := 1
+	// pb doctor keeps 1 for "a problem was found": a run that could not diagnose is 2.
+	if executed != nil && executed.Name() == "doctor" && executed.Parent() == root {
+		code = 2
+	}
 	if jsonOutput {
 		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference)
-		return 1
+		return code
 	}
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
@@ -303,7 +308,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	if failure.execCount == 1 && failure.execCode > 0 && failure.execCode <= 255 {
 		return presentedCommandExitCode(failure)
 	}
-	return 1
+	return code
 }
 
 func newRootCommand() *cobra.Command {

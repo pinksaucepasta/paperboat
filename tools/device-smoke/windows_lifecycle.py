@@ -35,11 +35,17 @@ PEER = smoke_value('SMOKE_PEER_SSH') or smoke_value('SMOKE_LINUX_SSH')
 
 
 def doctor_ok(out):
-    """healthy, or degraded only by the hosted runner's own HTTP.sys holding port 80/443 (the same exact warning pairing_lifecycle tolerates)."""
-    if 'doctor: healthy' in out:
+    """`pb doctor --json` output: healthy, or degraded only by the hosted runner's own HTTP.sys holding port 80/443
+    (the same exact warning pairing_lifecycle tolerates)."""
+    try:
+        report = json.loads(out[out.index('{'):])
+    except ValueError:
+        return False
+    report = report.get('data', report)
+    if report.get('overall') == 'healthy':
         return True
-    problems = re.findall(r'^\S+: (?:fail|warning)[^\n]*', out, re.M)
-    return 'doctor: degraded' in out and bool(problems) and all(pairing_lifecycle.names_http_sys_port(line) for line in problems)
+    problems = [c for c in report.get('checks', []) if c.get('status') in ('fail', 'warning')]
+    return report.get('overall') == 'degraded' and bool(problems) and all(pairing_lifecycle.http_sys_port_warning(c) for c in problems)
 
 
 def home(name):
@@ -159,7 +165,7 @@ def check_install_pair(win, args):
     # Independent: a daemon that was not ready at pair return must not hide the online and doctor readings after it.
     run_all(('ready', ready),
             ('online', lambda: wait_for(lambda: re.search(rf'\sonline\s.*{re.escape(machine_id)}', linux(f'{PB_LINUX} machine list --all')[1]), 30, 'the machine online in the account within 30 s of pairing')),
-            ('doctor', lambda: wait_for(lambda: doctor_ok(win.run('doctor')[1]), max(1, 60 - (time.time() - paired)), 'doctor healthy within 60 s of pairing')))
+            ('doctor', lambda: wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), max(1, 60 - (time.time() - paired)), 'doctor healthy within 60 s of pairing')))
     args.machine = machine_named(machine_id)  # the pair may suffix a taken name
 
 
@@ -190,7 +196,7 @@ def check_pair_firewall_failure(win, args):
     assert code == 0 and receipt.get('ok'), 'the retry without a token failed: ' + json.dumps(receipt.get('error', {}))[:200]
     machine_id = receipt['data']['machine_id']
     wait_for(lambda: re.search(rf'\sonline\s.*{re.escape(machine_id)}', linux(f'{PB_LINUX} machine list --all')[1]), 60, 'the machine online after the retry')
-    wait_for(lambda: doctor_ok(win.run('doctor')[1]), 90, 'doctor healthy after the retry')
+    wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 90, 'doctor healthy after the retry')
     args.machine = machine_named(machine_id)
 
 
@@ -202,7 +208,7 @@ def check_update(win, args):
     assert code == 0 and receipt.get('ok'), 'update failed: ' + json.dumps(receipt.get('error', {}))[:200]
     assert data.get('changed') is True and data.get('version') == args.expect_version, f"update reported {data.get('previous_version')} -> {data.get('version')}"
     check_version(win, args)
-    wait_for(lambda: doctor_ok(win.run('doctor')[1]), 120, 'doctor healthy after the update')
+    wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the update')
     count = "(Get-Service | Where-Object { $_.Name -like 'PaperboatSessionOwner-*' -or $_.Name -like 'PaperboatSshd-*' } | Measure-Object).Count"
     wait_for(lambda: powershell_on_device(count)[1].strip() == '2', 120, 'only the new session-owner and SSH generation left')
 
@@ -215,7 +221,7 @@ def check_update_failures(win, args):
     work = home('pb-update-fail')
 
     def healthy(seconds):
-        wait_for(lambda: doctor_ok(win.run('doctor')[1]), seconds, 'doctor healthy')
+        wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), seconds, 'doctor healthy')
         check_exec(win, args)
     powershell_on_device(f"New-Item -ItemType Directory -Force '{work}' | Out-Null; "
            f"$b = New-Object byte[] 4096; (New-Object Random).NextBytes($b); [IO.File]::WriteAllBytes('{work}\\garbage.exe', $b); "
@@ -287,7 +293,7 @@ def check_update_restart_failure(win, args):
     error = receipt.get('error', {})
     assert receipt.get('ok') is False and error.get('code') == 'update_rolled_back', 'the failed restart was reported as: ' + json.dumps(error)[:300]
     assert 'previous version was restored' in error.get('message', '') and error.get('state_changed') is False, json.dumps(error)[:300]
-    wait_for(lambda: doctor_ok(win.run('doctor')[1]), 240, 'doctor healthy after the failed restart')
+    wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 240, 'doctor healthy after the failed restart')
     check_exec(win, args)
     assert installed_version(win) == original, 'the failed restart changed the installed version'
     sha = powershell_on_device(f"(Get-FileHash '{args.build}' -Algorithm SHA256).Hash.ToLower()")[1].strip()
@@ -295,7 +301,7 @@ def check_update_restart_failure(win, args):
     assert set(versions_dir()) == before, 'the failed version left a directory: ' + ' '.join(set(versions_dir()) - before)
     code, receipt = win.json('update', '--from', args.build, timeout=900)
     assert code == 0 and receipt.get('ok'), 'the retried update failed: ' + json.dumps(receipt.get('error', {}))[:200]
-    wait_for(lambda: doctor_ok(win.run('doctor')[1]), 240, 'doctor healthy after the retried update')
+    wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 240, 'doctor healthy after the retried update')
     assert installed_version(win) == good_version, 'the retried update did not install the build'
 
 
@@ -315,7 +321,7 @@ def check_update_disk_full(win, args):
         error = update_json(out).get('error', {})
         assert error.get('code') == 'insufficient_disk_space' and error.get('state_changed') is False, f'{free_mb} MB free: ' + json.dumps(error)[:300]
         assert 'not enough free disk space' in error.get('message', ''), f'{free_mb} MB free: message ' + error.get('message', '')[:200]
-        wait_for(lambda: doctor_ok(win.run('doctor')[1]), 240, 'doctor healthy after the full disk')
+        wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 240, 'doctor healthy after the full disk')
         check_exec(win, args)
         assert installed_version(win) == original, f'{free_mb} MB free changed the installed version'
         assert not paperboat_temp_leftovers(), f'{free_mb} MB free left temporary copies: ' + ' '.join(paperboat_temp_leftovers())
@@ -344,8 +350,8 @@ def check_version(win, args):
 
 
 def check_doctor(win, args):
-    code, out = win.run('doctor')
-    assert doctor_ok(out), ' '.join(re.findall(r'^\w+: (?:fail|warning)[^\n]*', out, re.M))[:200]
+    out = win.run('doctor', '--json')[1]
+    assert doctor_ok(out), out[-400:]
 
 
 def check_status(win, args):
@@ -381,7 +387,7 @@ def check_crash(win, args):
     assert pid, 'daemon service has no process'
     powershell_on_device(f'Stop-Process -Id {pid} -Force')
     wait_for(lambda: service_pid('PaperboatLocalDaemon')[1] not in (0, pid), 120, 'the daemon service to restart under a new process')
-    wait_for(lambda: doctor_ok(win.run('doctor')[1]), 120, 'doctor healthy after the crash')
+    wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the crash')
 
 
 def check_availability(win, args):
@@ -429,7 +435,7 @@ def check_reset_pair(win, args):
     finally:
         powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue")
     machine_id = receipt['data']['machine_id']
-    wait_for(lambda: doctor_ok(win.run('doctor')[1]), 180, 'doctor healthy after re-pair')
+    wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 180, 'doctor healthy after re-pair')
     wait_for(lambda: re.search(rf'\sonline\s.*{re.escape(machine_id)}', linux(f'{PB_LINUX} machine list')[1]), 120, 'the new machine record online in the account')
     args.machine = machine_named(machine_id)  # the pair may suffix a taken name
     assert machine_id != old_id and machine_named(old_id) is None, 'the old machine record is still in the account after re-pair'

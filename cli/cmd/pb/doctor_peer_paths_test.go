@@ -33,13 +33,13 @@ func TestDoctorReportsNoPathToAPeerAsUnhealthy(t *testing.T) {
 	if check.Status != doctor.StatusFail || !strings.Contains(check.Summary, "No path to macl") || check.Recovery != noPath.Recovery {
 		t.Fatalf("no-path peer check = %+v", check)
 	}
-	report := doctor.Report{Schema: doctor.SchemaV1, CorrelationID: "pb-doctor-0123456789abcdef", CheckedAt: time.Now(), Overall: "unhealthy", Checks: []doctor.Check{check}}
+	report := doctor.Report{Schema: doctor.SchemaV1, CorrelationID: "pb-doctor-0123456789abcdef", CheckedAt: time.Now(), Overall: "unhealthy", NeedsAction: true, Checks: []doctor.Check{check}}
 	if err := report.Validate(); err != nil {
 		t.Fatalf("a peer with no path is not unhealthy: %v", err)
 	}
 	var output bytes.Buffer
 	writeDoctorReport(&output, report)
-	if !strings.Contains(output.String(), "Paperboat doctor: unhealthy") || !strings.Contains(output.String(), "No path to macl") {
+	if !strings.Contains(output.String(), "✗ 1 problem needs your attention") || !strings.Contains(output.String(), "✗ Machines       No path to macl") || !strings.Contains(output.String(), "→ fix: pb doctor macl") {
 		t.Fatalf("doctor output: %s", output.String())
 	}
 	// With a path, it is named and healthy.
@@ -67,7 +67,7 @@ func TestDoctorSelectedPathNamesMixedPaths(t *testing.T) {
 			continue
 		}
 		got := probe.Run(context.Background())
-		if got.Status != doctor.StatusWarning || !strings.Contains(got.Summary, "direct=2, relay/india=1") {
+		if got.Status != doctor.StatusPass || !strings.Contains(got.Summary, "direct=2, relay/india=1") {
 			t.Fatalf("selected_path for mixed paths = %+v", got)
 		}
 		return

@@ -43,7 +43,8 @@ func TestDoctorFailsAMachineWhoseRenewalWasRefused(t *testing.T) {
 	if machineSignInNotice(accepted) != "" {
 		t.Fatal("pb status warns an accepted machine")
 	}
-	if check := probeDoctorCredentials(accepted); check.Status != doctorpkg.StatusPass {
+	// With no record of recent requests there is nothing that shows the server accepts them: unknown, not a pass.
+	if check := probeDoctorCredentials(accepted); check.Status != doctorpkg.StatusUnavailable {
 		t.Fatalf("an accepted machine: %+v", check)
 	}
 }

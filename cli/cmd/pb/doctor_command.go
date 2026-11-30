@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -121,9 +122,11 @@ func doctorPeerPathsCheck(machines []localapi.MachineStatus, now time.Time) doct
 	switch {
 	case len(unreachable) == 1:
 		check.Status, check.Summary, check.Recovery = doctorpkg.StatusFail, "No path to "+unreachable[0]+": the last connection attempt failed.", recovery
+		check.Fix = "pb doctor " + unreachable[0]
 	case len(unreachable) > 1:
 		check.Status, check.Summary = doctorpkg.StatusFail, "No path to "+strings.Join(unreachable, ", ")+": the last connection attempts failed."
-		check.Recovery = "Check that these machines are online and that UDP and HTTPS to the relays are allowed, then run pb doctor <machine>. If it persists, run pb bugreport."
+		check.Recovery = "Check that these machines are online and that UDP and HTTPS to the relays are allowed."
+		check.Fix = "pb doctor " + unreachable[0]
 	case len(paths) == 0:
 		check.Summary = "No connection to another machine is in use."
 	default:
@@ -132,7 +135,8 @@ func doctorPeerPathsCheck(machines []localapi.MachineStatus, now time.Time) doct
 	if example, stale := peersNotReached(machines, now); check.Status == doctorpkg.StatusPass && stale {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = fmt.Sprintf("No online machine was reached in the last %d minutes; the last attempt to %s failed.", config.PeerReachWindowMinutes, example)
-		check.Recovery = "Run pb doctor " + example + " for a live check of that machine, and pb doctor <machine> for any other."
+		check.Recovery = "Run `pb doctor " + example + "` for a live check of that machine."
+		check.Fix = "pb doctor " + example
 	}
 	switch {
 	case len(offline) == 1:
@@ -207,24 +211,57 @@ func doctorCommandV1() *cobra.Command {
 				command.SetContext(supportref.WithContext(command.Context(), supportref.New()))
 			}
 			repair, _ := command.Flags().GetBool("repair")
-			if repair {
-				if len(args) != 0 {
-					return localArgumentError("doctor --repair does not accept a machine")
+			if repair && len(args) != 0 {
+				return localArgumentError("doctor --repair does not accept a machine")
+			}
+			// A machine its owner stopped (pb service stop) is only reported; --repair starts it again.
+			ownerStopped := doctorDependenciesOf(command.Context()).ownerStopped(command.Context())
+			var snapshot localapi.Snapshot
+			var err error
+			startedService := false
+			switch {
+			case repair:
+				// Linux and macOS own no privileged dependency: localDaemonSnapshot reinstalls and restarts a local
+				// service that does not answer. Windows first repairs a paired installation's services.
+				_, probeErr := readDoctorSnapshot(command)
+				_, wasDown := doctorServiceDown(probeErr)
+				if ownerStopped {
+					if err := doctorDependenciesOf(command.Context()).undoOwnerStop(command.Context()); err != nil {
+						return commandPreparationFailure{step: prepareDoctorRepair, cause: err}
+					}
+					wasDown, ownerStopped = true, false
 				}
-				// Linux and macOS own no privileged dependency: reading the snapshot below already reinstalls and
-				// restarts the local daemon service. Windows first repairs a paired installation's services; then
-				// every platform runs the same checks and prints the same report.
 				if err := doctorDependenciesOf(command.Context()).privilegedRepair(command.Context()); err != nil {
 					return commandPreparationFailure{step: prepareDoctorRepair, cause: err}
 				}
+				_, snapshot, err = localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
+				startedService = wasDown && err == nil
+			case ownerStopped:
+			default:
+				snapshot, err = readDoctorSnapshot(command)
 			}
-			_, snapshot, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
 			var machine *localapi.MachineStatus
 			var reportMachine *doctorpkg.Machine
 			var probes []doctorpkg.Probe
 			var homeRelay *doctorpkg.HomeRelay
+			down, serviceDown := doctorServiceDown(err)
+			if serviceDown {
+				down = doctorInstalledService(command.Context(), down)
+			}
+			if ownerStopped {
+				down, serviceDown = doctorOwnerStoppedCheck(), true
+			}
 			switch {
-			case err == nil:
+			// A repair that could not start the service reports why it failed; on Windows the report says the same.
+			case serviceDown && (!repair || localDaemonStopped(err)):
+				// Every machine check reads the local service: its absence is the report, beside what can still be checked
+				// without it (Windows test machine 2026-11-10: doctor on a machine whose services an interrupted update had
+				// stopped said only "could not finish").
+				observeLocalDoctorFailure(command.Context(), err)
+				probes = doctorStoppedProbes(command, down)
+			case err != nil:
+				return fmt.Errorf("read local Paperboat diagnostics: %w", err)
+			default:
 				if snapshot.HomeRelay != nil {
 					homeRelay = &doctorpkg.HomeRelay{Region: snapshot.HomeRelay.Region}
 				}
@@ -237,15 +274,6 @@ func doctorCommandV1() *cobra.Command {
 					reportMachine = &doctorpkg.Machine{ID: selected.ID, Alias: selected.Alias}
 				}
 				probes = doctorProbes(command, snapshot, machine)
-			case localDaemonStopped(err):
-				// Every other check reads the local service: its absence is the report (Windows test machine 2026-11-10: doctor
-				// on a machine whose services an interrupted update had stopped said only "could not finish").
-				observeLocalDoctorFailure(command.Context(), err)
-				probes = []doctorpkg.Probe{{Code: "daemon", Run: func(context.Context) doctorpkg.Check {
-					return doctorpkg.Check{Category: "local", Code: "daemon", Status: doctorpkg.StatusFail, Summary: localDaemonStoppedSummary, Recovery: localDaemonStoppedRecovery}
-				}}, {Code: "update_activation", Run: doctorUpdateActivationCheck}}
-			default:
-				return fmt.Errorf("read local Paperboat diagnostics: %w", err)
 			}
 			report, err := doctorpkg.Run(command.Context(), doctorpkg.Config{
 				Timeout: doctorRunTimeout, ProbeTimeout: doctorProbeTimeout, Clock: time.Now,
@@ -254,7 +282,15 @@ func doctorCommandV1() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			doctorOneCauseEach(report.Checks)
+			report.Finish()
 			report.HomeRelay = homeRelay
+			report.StartedService = startedService
+			report.Version, report.OS, report.Arch = buildinfo.Version, runtime.GOOS, runtime.GOARCH
+			report.Server = doctorServerName(command)
+			if err := report.Validate(); err != nil {
+				return err
+			}
 			recordDoctorResult(command.Context(), report)
 			jsonOutput, _ := command.Flags().GetBool("json")
 			if jsonOutput {
@@ -264,65 +300,64 @@ func doctorCommandV1() *cobra.Command {
 					return err
 				}
 			} else {
-				writeDoctorReport(command.OutOrStdout(), report)
-				writeDoctorTelemetry(command.OutOrStdout())
+				verbose, _ := command.Flags().GetBool("verbose")
+				colour, restore := doctorColour(command.OutOrStdout())
+				defer restore()
+				host, _ := os.Hostname()
+				renderDoctorReport(command.OutOrStdout(), report, doctorRenderOptions{verbose: verbose, colour: colour, host: host})
+				if verbose {
+					writeDoctorTelemetry(command.OutOrStdout())
+				}
 			}
-			if report.Overall != "healthy" {
+			if report.NeedsAction {
 				return exitCodeError{code: 1}
 			}
 			return nil
 		},
 	}
 	command.Flags().Bool("json", false, "print JSON")
-	command.Flags().Bool("repair", false, "repair Paperboat-owned local dependencies (Windows) and restart the local daemon, then check")
+	command.Flags().Bool("repair", false, "repair Paperboat-owned local dependencies (Windows) and start the local daemon, then check")
+	command.Flags().BoolP("verbose", "v", false, "list every check")
 	return command
+}
+
+// doctorServerName is the host of the Paperboat server this command talks to.
+func doctorServerName(command *cobra.Command) string {
+	server, _ := command.Flags().GetString("server")
+	if strings.TrimSpace(server) == "" {
+		cfg, err := config.Load(configPathFlag(command))
+		if err != nil {
+			return ""
+		}
+		server = cfg.ServerURL
+	}
+	parsed, err := url.Parse(strings.TrimSpace(server))
+	if err != nil {
+		return ""
+	}
+	return parsed.Host
+}
+
+// doctorStoppedProbes are the checks that need no local service, beside the check that says it is down.
+func doctorStoppedProbes(command *cobra.Command, daemon doctorpkg.Check) []doctorpkg.Probe {
+	return []doctorpkg.Probe{
+		{Code: "daemon", Run: func(context.Context) doctorpkg.Check { return daemon }},
+		{Code: "authentication", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorAuthentication(ctx, command) }},
+		{Code: "local_state", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorLocalState(ctx) }},
+		{Code: "update_activation", Run: doctorUpdateActivationCheck},
+	}
 }
 
 func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *localapi.MachineStatus) []doctorpkg.Probe {
 	probes := []doctorpkg.Probe{
 		{Code: "authentication", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorAuthentication(ctx, command) }},
-		{Code: "daemon", Run: func(context.Context) doctorpkg.Check {
-			status := doctorpkg.StatusPass
-			recovery := ""
-			if snapshot.DaemonState != "ready" {
-				status = doctorpkg.StatusWarning
-				recovery = "Restart the Paperboat local service and run pb doctor again."
-				if snapshot.DaemonState == "starting" {
-					// Starting is not a fault (right after pb setup, pb pair or a restart): restarting
-					// would only start it again.
-					status = doctorpkg.StatusPending
-					recovery = "Paperboat is still starting; run `pb doctor` again in a moment."
-				}
-				if snapshot.DaemonState == "awaiting_enrollment" {
-					// Waiting to be added again is not a service fault: restarting cannot help.
-					recovery = dashboardEnrollmentGuidance + " Then run `pb doctor` again."
-				}
-			}
-			summary := "The local daemon is " + snapshot.DaemonState + "."
-			// The daemon's own health names what is wrong (for example the local access step that failed or is
-			// retrying); doctor shows it instead of a bare state.
-			for _, item := range snapshot.Health {
-				if item.Severity != "warning" && item.Severity != "error" {
-					continue
-				}
-				summary += " " + strings.TrimSuffix(item.Title, ".") + "."
-				if item.Recovery != "" && snapshot.DaemonState != "starting" {
-					recovery = item.Recovery + "."
-				}
-				if status == doctorpkg.StatusPass {
-					status = doctorpkg.StatusWarning
-				}
-				break
-			}
-			return doctorpkg.Check{Category: "local", Code: "daemon", Status: status, Summary: summary, Recovery: strings.ReplaceAll(recovery, "..", ".")}
-		}},
+		{Code: "daemon", Run: func(context.Context) doctorpkg.Check { return doctorDaemonCheck(snapshot) }},
 		{Code: "local_state", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorLocalState(ctx) }},
 		// The update is this computer's: plain `pb doctor` showed no update check after a rollback (canary-b 2026-11-26).
 		{Code: "update_activation", Run: doctorUpdateActivationCheck},
 		{Code: "clock", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorClock(ctx, command) }},
 		{Code: "machine_guard_version", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorGuardVersion(ctx) }},
 		{Code: "machine_credentials", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorCredentials(ctx) }},
-		{Code: "local_daemon_service_start", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorServiceStart(ctx) }},
 		{Code: "local_names", Run: func(ctx context.Context) doctorpkg.Check {
 			return doctorLocalNamesCheck(ctx, localAccessDomain(ctx), lookupLocalName)
 		}},
@@ -333,8 +368,9 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 			return probeDoctorUDP(ctx, "udp6", "[::]:0", "udp_ipv6", "IPv6")
 		}},
 	}
+	probes = append(probes, doctorServiceStartProbes(hostDependenciesOf(command.Context()).goos)...)
 	probes = append(probes, doctorDaemonHealthProbes(snapshot.Health)...)
-	probes = append(probes, doctorLingerProbes()...)
+	probes = append(probes, doctorDependenciesOf(command.Context()).linger()...)
 	probes = append(probes, doctorCarrierProbes()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
 	probes = append(probes, doctorSSHSourceProbes()...)
@@ -392,6 +428,15 @@ func doctorServerPresence(ctx context.Context, machines []localapi.MachineStatus
 	return current
 }
 
+// doctorCommandIn is the single pb command a recovery names in backticks, or "" when it names none or several.
+func doctorCommandIn(recovery string) string {
+	parts := strings.Split(recovery, "`")
+	if len(parts) != 3 || !strings.HasPrefix(parts[1], "pb ") {
+		return ""
+	}
+	return parts[1]
+}
+
 // doctorDaemonHealthProbes turns every daemon health item at warning or error (a failing or retrying daemon
 // step, an outage, the network) into a check naming it, its cause and the user's action; a healthy daemon adds
 // none. Prior art: tailscale status prints every health warning (cmd/tailscale/cli/status.go).
@@ -406,7 +451,10 @@ func doctorDaemonHealthProbes(items []localapi.HealthItem) []doctorpkg.Probe {
 		default:
 			continue
 		}
-		check := doctorpkg.Check{Category: "daemon", Code: "daemon:" + item.Code, Status: status, Summary: item.Title, Recovery: item.Recovery}
+		check := doctorpkg.Check{Category: "daemon", Code: "daemon:" + item.Code, Status: status, Summary: item.Title, Recovery: item.Recovery, Fix: doctorCommandIn(item.Recovery)}
+		if check.Recovery == "" {
+			check.Recovery, check.Fix = "Run `pb bugreport` to send the details to support.", "pb bugreport"
+		}
 		probes = append(probes, doctorpkg.Probe{Code: check.Code, Run: func(context.Context) doctorpkg.Check { return check }})
 	}
 	return probes
@@ -442,7 +490,7 @@ func doctorPathReachabilityProbes(command *cobra.Command, machineID string) []do
 func doctorNativeReachabilityProbe(parent context.Context, timeout time.Duration, load func(context.Context) (tunnel.NativeProbe, error)) []doctorpkg.Probe {
 	return []doctorpkg.Probe{{Code: "peer_reachability", Run: func(probeCtx context.Context) doctorpkg.Check {
 		if parent == nil || probeCtx == nil || timeout <= 0 || load == nil {
-			return doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusUnavailable, Summary: "Native peer reachability could not be checked.", Recovery: "Check the local Paperboat service and run pb doctor again."}
+			return doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusUnavailable, Summary: "Native peer reachability could not be checked."}
 		}
 		ctx, cancel := context.WithTimeout(probeCtx, timeout)
 		defer cancel()
@@ -468,26 +516,27 @@ func doctorNativeReachabilityProbe(parent context.Context, timeout time.Duration
 				errorreport.Current().ObserveFailure(ctx, "pb", "doctor", "peer_connect", "command_failed", cause)
 			}
 			if errors.Is(stopped, context.DeadlineExceeded) {
-				return doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusUnavailable, Summary: "Native peer reachability check timed out.", Recovery: "Check the selected machine and network, then run pb doctor again."}
+				// Trying for the whole window and not connecting is an observation, not an unknown.
+				return doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusFail, Summary: "Could not connect to the selected machine in time.", Recovery: doctorPeerUnreachableRecovery}
 			}
-			return doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusUnavailable, Summary: "Native peer reachability check was canceled.", Recovery: "Run pb doctor again when the selected machine and network are available."}
+			return doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusUnavailable, Summary: "Native peer reachability check was canceled."}
 		}
 		if err != nil {
 			errorreport.Current().ObserveFailure(ctx, "pb", "doctor", "peer_connect", "command_failed", err)
-			return doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusFail, Summary: "Could not establish an authenticated native connection to the selected machine.", Recovery: "Check the Paperboat service on the selected machine and local network access, then run pb doctor again."}
+			return doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusFail, Summary: "Could not establish an authenticated native connection to the selected machine.", Recovery: doctorPeerUnreachableRecovery}
 		}
 		return doctorPeerCheck(result)
 	}}}
 }
+
+const doctorPeerUnreachableRecovery = "Check that the machine is online and that this network allows UDP and HTTPS to the relays."
 
 func doctorPeerCheck(result tunnel.NativeProbe) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusPass, Summary: "Established an authenticated native connection to the selected machine.", SelectedPath: result.Path}
 	switch result.Path {
 	case "direct":
 	case "peer_relay", "regional_relay":
-		check.Status = doctorpkg.StatusWarning
-		check.Summary = "Established an authenticated native connection through a relay."
-		check.Recovery = "Paperboat will retry direct connectivity automatically; check UDP availability if relay use persists."
+		check.Summary = "Established an authenticated native connection through a relay; Paperboat keeps retrying a direct one."
 	case "unknown":
 		check.Summary = "Established an authenticated native connection; its underlay path is not currently observed."
 	default:
@@ -504,43 +553,47 @@ func doctorCredentialFailure(check doctorpkg.Check, err error) doctorpkg.Check {
 	var signedOut *sessionauth.SignedOutError
 	// The server rejecting the stored credential at refresh is the same fact as a signed-out sign-in.
 	if errors.As(err, &signedOut) || errors.Is(err, api.ErrUnauthenticated) {
-		check.Summary = "This computer is signed out of Paperboat: its sign-in was revoked, for example because the computer was removed from the account."
-		check.Recovery = dashboardEnrollmentGuidance + " That signs in again and adds this computer back. Then run `pb doctor` again."
+		check.Summary = "This computer is signed out: its sign-in was revoked (for example, it was removed from the account)."
+		check.Recovery, check.Fix = dashboardEnrollmentGuidance+" That signs in again and adds this computer back.", "pb login"
 		return check
 	}
 	if errors.Is(err, config.ErrCredentialStoreUnavailable) {
 		check.Summary = "This session cannot read the operating system's credential store."
-		check.Recovery = "On macOS over SSH the login keychain is locked: run `security unlock-keychain`, or run `pb doctor` in the Mac's own Terminal. Then run `pb doctor` again."
+		check.Recovery = "On macOS over SSH the login keychain is locked: run `security unlock-keychain`, or use the Mac's own Terminal."
+		if runtime.GOOS == "darwin" {
+			check.Fix = "security unlock-keychain"
+		}
 		return check
 	}
 	if onlyEnvironmentFailureLeaves(err, func(leaf error) bool {
 		return leaf == config.ErrNoCredentials || leaf == config.ErrSecretNotFound || leaf == api.ErrUnauthenticated
 	}) {
-		check.Recovery = dashboardEnrollmentGuidance + " Then run `pb doctor` again."
+		check.Summary = "This computer is not signed in to Paperboat."
+		check.Recovery, check.Fix = dashboardEnrollmentGuidance, "pb login"
 	}
 	return check
 }
 
 func probeDoctorAuthentication(ctx context.Context, command *cobra.Command) doctorpkg.Check {
-	check := doctorpkg.Check{Category: "control", Code: "authentication", Status: doctorpkg.StatusFail, Summary: "Paperboat authentication is unavailable.", Recovery: "Check local credential storage and the Paperboat service, then run `pb doctor` again."}
+	check := doctorpkg.Check{Category: "control", Code: "authentication", Status: doctorpkg.StatusFail, Summary: "Paperboat authentication is unavailable.", Recovery: "Check that this account can read its credential store."}
 	cfg, err := config.Load(configPathFlag(command))
 	if err != nil {
 		errorreport.Current().ObserveFailure(ctx, "pb", "doctor", "command", "command_failed", err)
 		check.Summary = "The Paperboat configuration could not be loaded."
-		check.Recovery = "Repair the Paperboat configuration and run pb doctor again."
+		check.Recovery = "Repair or remove the Paperboat config file."
 		return check
 	}
 	if server, _ := command.Flags().GetString("server"); strings.TrimSpace(server) != "" {
 		cfg.ServerURL, err = config.NormalizeServerURL(server)
 		if err != nil {
 			check.Summary = "The configured Paperboat server URL is invalid."
-			check.Recovery = "Correct the Paperboat server URL and run pb doctor again."
+			check.Recovery = "Correct the Paperboat server URL."
 			return check
 		}
 	}
 	if strings.TrimSpace(cfg.ServerURL) == "" {
 		check.Summary = "The Paperboat server is not configured."
-		check.Recovery = "Configure the Paperboat server and run pb doctor again."
+		check.Recovery = "Configure the Paperboat server with --server."
 		return check
 	}
 	auth, err := sessionauth.NewSource(cfg)
@@ -573,13 +626,15 @@ func doctorServerFailure(ctx context.Context, serverURL string, check doctorpkg.
 		check.Recovery = diagnosis.Recovery
 	} else if outdated := doctorUnsupportedVersion(err); outdated != nil {
 		check.Summary = "This Paperboat version is no longer supported by the server."
-		check.Recovery = "Run `pb update` to install a supported release, then run pb doctor again."
+		check.Recovery, check.Fix = "Run `pb update` to install a supported release.", "pb update"
+	} else if errors.Is(err, api.ErrUnauthenticated) {
+		return doctorCredentialFailure(check, err)
 	} else if api.CaptivePortal(ctx, serverURL, nil) {
 		check.Summary = api.CaptivePortalMessage + "."
-		check.Recovery = "Complete the network sign-in in a browser, then run pb doctor again."
+		check.Recovery = "Complete the network sign-in in a browser."
 	} else {
 		check.Summary = "The Paperboat server did not accept the authenticated health check."
-		check.Recovery = "Check network access and sign in again if needed, then run pb doctor again."
+		check.Recovery = "Check this computer's network access to the Paperboat server."
 	}
 	return check
 }
@@ -592,18 +647,28 @@ func probeDoctorLocalState(ctx context.Context) doctorpkg.Check {
 		}
 		return doctorpkg.Check{Category: "local", Code: "local_state", Status: doctorpkg.StatusPass, Summary: "Local Paperboat state and identity are valid."}
 	}
-	recovery := "Run pb setup, then run pb doctor again."
+	check := doctorpkg.Check{Category: "local", Code: "local_state", Status: doctorpkg.StatusWarning, Summary: "Local Paperboat runtime state is not fully configured."}
+	action := "run pb setup"
 	if len(state.RecoveryActions) > 0 {
-		recovery = sentence(state.RecoveryActions[0])
+		action = state.RecoveryActions[0]
 	}
-	return doctorpkg.Check{Category: "local", Code: "local_state", Status: doctorpkg.StatusWarning, Summary: "Local Paperboat runtime state is not fully configured.", Recovery: recovery}
+	if state.SetupState == "not_set_up" {
+		check.Summary = "This computer is not set up as a Paperboat machine."
+	}
+	check.Recovery = sentence(action)
+	for _, command := range []string{"pb setup", "pb pair", "pb inbox set <absolute-path>"} {
+		if strings.Contains(action, "run "+command) {
+			check.Fix = command
+		}
+	}
+	return check
 }
 
 func probeDoctorUDP(ctx context.Context, network, address, code, family string) doctorpkg.Check {
 	packet, err := (&net.ListenConfig{}).ListenPacket(ctx, network, address)
 	if err != nil {
 		errorreport.Current().ObserveFailure(ctx, "pb", "doctor", "listener_bind", "command_failed", err)
-		return doctorpkg.Check{Category: "network", Code: code, Status: doctorpkg.StatusWarning, Summary: family + " UDP sockets are unavailable.", Recovery: "Check local firewall and network settings, then run pb doctor again."}
+		return doctorpkg.Check{Category: "network", Code: code, Status: doctorpkg.StatusWarning, Summary: family + " UDP sockets are unavailable.", Recovery: "Check this computer's firewall and network settings."}
 	}
 	return finishDoctorUDP(ctx, packet, code, family)
 }
@@ -611,7 +676,7 @@ func probeDoctorUDP(ctx context.Context, network, address, code, family string) 
 func finishDoctorUDP(ctx context.Context, packet io.Closer, code, family string) doctorpkg.Check {
 	if err := packet.Close(); err != nil {
 		errorreport.Current().ObserveFailure(ctx, "pb", "doctor", "listener_bind", "command_failed", err)
-		return doctorpkg.Check{Category: "network", Code: code, Status: doctorpkg.StatusWarning, Summary: family + " UDP socket cleanup failed.", Recovery: "Check the local Paperboat service, then run pb doctor again."}
+		return doctorpkg.Check{Category: "network", Code: code, Status: doctorpkg.StatusWarning, Summary: family + " UDP socket cleanup failed.", Recovery: "Check this computer's firewall and network settings."}
 	}
 	return doctorpkg.Check{Category: "network", Code: code, Status: doctorpkg.StatusPass, Summary: family + " UDP sockets are available."}
 }
@@ -622,21 +687,21 @@ func doctorMachineProbes(machine localapi.MachineStatus) []doctorpkg.Probe {
 			if machine.Eligible && machine.RuntimeState == "ready" {
 				return doctorpkg.Check{Category: "machine", Code: "machine_runtime", Status: doctorpkg.StatusPass, Summary: "The selected machine runtime is ready."}
 			}
-			return doctorpkg.Check{Category: "machine", Code: "machine_runtime", Status: doctorpkg.StatusFail, Summary: "The selected machine runtime is not ready.", Recovery: "Check the Paperboat service on the selected machine and run pb doctor again."}
+			return doctorpkg.Check{Category: "machine", Code: "machine_runtime", Status: doctorpkg.StatusFail, Summary: "The selected machine runtime is not ready.", Recovery: "On " + machine.Alias + ", run `pb service start`."}
 		}},
 		{Code: "selected_path", Run: func(context.Context) doctorpkg.Check {
 			switch machine.SelectedPath {
 			case "direct":
 				return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusPass, Summary: "The active Paperboat path is direct."}
 			case "relay":
-				return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusWarning, Summary: "The active Paperboat path uses a regional relay.", Recovery: "Direct connectivity is retried automatically; check UDP availability if relay use persists."}
+				return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusPass, Summary: "The active Paperboat path uses a regional relay; direct is retried automatically."}
 			case "wss":
-				return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusWarning, Summary: "The active Paperboat path uses WebSocket fallback.", Recovery: "Check UDP and QUIC access; Paperboat will retry stronger paths automatically."}
+				return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusWarning, Summary: "The active Paperboat path uses WebSocket fallback.", Recovery: "Allow outbound UDP on this network; Paperboat retries stronger paths automatically."}
 			case "mixed": // open connections use different paths (statusPath lists them)
-				return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusWarning, Summary: "The active Paperboat connections use different paths: " + statusPath(machine) + ".", Recovery: "Direct connectivity is retried automatically; check UDP availability if relay use persists."}
+				return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusPass, Summary: "The active Paperboat connections use different paths: " + statusPath(machine) + "."}
 			default:
 				if item, ok := machineNoPath(machine); ok {
-					return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusFail, Summary: item.Title + ".", Recovery: item.Recovery}
+					return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusFail, Summary: item.Title + ".", Recovery: item.Recovery, Fix: doctorCommandIn(item.Recovery)}
 				}
 				return doctorpkg.Check{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusUnavailable, Summary: "No active Paperboat path is currently observed."}
 			}
@@ -654,7 +719,7 @@ func doctorMachineProbes(machine localapi.MachineStatus) []doctorpkg.Probe {
 	if machine.SSHReadiness != "ready" {
 		probes = append(probes, doctorpkg.Probe{Code: "ssh_readiness", Run: func(context.Context) doctorpkg.Check {
 			if machine.SSHReadiness == "degraded" {
-				return doctorpkg.Check{Category: "ssh", Code: "ssh_readiness", Status: doctorpkg.StatusWarning, Summary: "Managed SSH requires attention.", Recovery: "Run pb ssh doctor for the selected machine."}
+				return doctorpkg.Check{Category: "ssh", Code: "ssh_readiness", Status: doctorpkg.StatusWarning, Summary: "Managed SSH requires attention.", Recovery: "Run `pb ssh doctor " + machine.Alias + "`.", Fix: "pb ssh doctor " + machine.Alias}
 			}
 			return doctorpkg.Check{Category: "ssh", Code: "ssh_readiness", Status: doctorpkg.StatusUnavailable, Summary: "Managed SSH readiness is unavailable."}
 		}})
@@ -733,7 +798,7 @@ func doctorUpdateHealthCheck(value string) doctorpkg.Check {
 	case "recovery_required":
 		check.Status = doctorpkg.StatusFail
 		check.Summary = "Signed update recovery requires attention."
-		check.Recovery = "Run `pb update` to install the current signed release. If the updater cannot be reached, restart the Paperboat services, then run `pb update`; `pb uninstall` removes Paperboat."
+		check.Recovery, check.Fix = "Run `pb update` to install the current signed release.", "pb update"
 	default:
 		check.Status = doctorpkg.StatusUnavailable
 		check.Summary = "Signed update health is unavailable."
@@ -744,7 +809,7 @@ func doctorUpdateHealthCheck(value string) doctorpkg.Check {
 // doctorUpdateActivationCheck reports an activation in its stability window (canary update 11-26: doctor
 // said nothing while transfers and status looked stuck for 10 minutes).
 func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
-	check := doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusPass, Summary: "No update is being activated."}
+	check := doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusUnavailable, Summary: "The updater could not be asked about updates."}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	client, err := newUpdateControlClient(ctx, 5*time.Second)
@@ -752,10 +817,14 @@ func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
 		return check
 	}
 	response, err := client.Status(ctx)
-	if err == nil && response.Pending {
-		return doctorUpdateActivationPending(response.Transaction.HealthDeadline, time.Now())
+	if err != nil {
+		return check
 	}
-	if err == nil && response.ActivationFailure != "" && response.Transaction.FailedVersion != "" {
+	check.Status, check.Summary = doctorpkg.StatusPass, noUpdateSummary
+	if response.Pending {
+		return doctorUpdateActivationPending(response.Transaction.CandidateVersion, response.Transaction.HealthDeadline, time.Now())
+	}
+	if response.ActivationFailure != "" && response.Transaction.FailedVersion != "" {
 		return doctorUpdateRolledBack(response.ActivationFailure, response.Transaction)
 	}
 	return check
@@ -763,12 +832,16 @@ func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
 
 func doctorUpdateRolledBack(failure string, state workerupdate.TransactionState) doctorpkg.Check {
 	failed := failedUpdate{Version: state.FailedVersion, Step: state.FailedStep, Reason: state.FailedReason, RolledBackAt: state.UpdatedAt}
-	return doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusWarning, Summary: failed.text(failure), Recovery: "Run `pb update` to retry."}
+	return doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusWarning, Summary: failed.text(failure), Recovery: "Run `pb update` to retry.", Fix: "pb update"}
 }
 
-func doctorUpdateActivationPending(deadline, now time.Time) doctorpkg.Check {
+func doctorUpdateActivationPending(version string, deadline, now time.Time) doctorpkg.Check {
+	subject := "An update is "
+	if version != "" {
+		subject = "Update " + version + " "
+	}
 	return doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusPending,
-		Summary: "An update is " + activationFinishingText(deadline, now) + ".", Recovery: "Run `pb update status` to confirm completion."}
+		Summary: subject + activationFinishingText(deadline, now) + "."}
 }
 
 func doctorNATCheck(family, mapping string) doctorpkg.Check {
@@ -777,10 +850,9 @@ func doctorNATCheck(family, mapping string) doctorpkg.Check {
 	case "endpoint_independent":
 		base.Status = doctorpkg.StatusPass
 		base.Summary = "The observed " + family + " NAT mapping is endpoint-independent."
-	case "destination_dependent":
-		base.Status = doctorpkg.StatusWarning
-		base.Summary = "The observed " + family + " NAT mapping depends on the destination."
-		base.Recovery = "Keep relay fallback available and run pb doctor again from another network."
+	case "destination_dependent": // a property of the network, not a problem to fix; relays cover it
+		base.Status = doctorpkg.StatusPass
+		base.Summary = "The observed " + family + " NAT mapping depends on the destination; relay fallback covers it."
 	default:
 		base.Status = doctorpkg.StatusUnavailable
 		base.Summary = "The " + family + " NAT mapping could not be observed."
@@ -797,7 +869,7 @@ func doctorCaptivePortalCheck(value string) doctorpkg.Check {
 	case "suspected":
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = api.CaptivePortalMessage + "."
-		check.Recovery = "Complete the network sign-in, then run pb doctor again."
+		check.Recovery = "Complete the network sign-in in a browser."
 	default:
 		check.Status = doctorpkg.StatusUnavailable
 		check.Summary = "Captive portal status could not be observed."
@@ -836,10 +908,12 @@ func doctorLocalNamesCheck(ctx context.Context, domain string, lookup func(conte
 	if err == nil || (errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
 		check.Summary = "Your DNS resolver blocks private answers (DNS rebinding protection), so names under " + domain + " do not resolve here."
 		check.Recovery = "Allow " + domain + " in your router or Pi-hole, or use the machine's 127.100.x.y address (`pb resolve <machine>`) with `pb access machine`. Machine access with pb does not use these names."
+		check.Fix = "pb resolve <machine>"
 		return check
 	}
 	check.Summary = "Local browser names under " + domain + " do not resolve here (no internet DNS?): " + err.Error() + "."
 	check.Recovery = "Check this computer's internet DNS, or use the machine's address from `pb resolve <machine>`. Machine access with pb does not use these names."
+	check.Fix = "pb resolve <machine>"
 	return check
 }
 
@@ -856,26 +930,12 @@ func doctorPMTUCheck(value string) doctorpkg.Check {
 	case "below_quic_floor":
 		check.Status = doctorpkg.StatusFail
 		check.Summary = "The authenticated path MTU is below the QUIC minimum."
-		check.Recovery = "Check VPN and router MTU settings, then run pb doctor again."
+		check.Recovery = "Check VPN and router MTU settings."
 	default:
 		check.Status = doctorpkg.StatusUnavailable
 		check.Summary = "An authenticated path MTU measurement is not available."
 	}
 	return check
-}
-
-func writeDoctorReport(output io.Writer, report doctorpkg.Report) {
-	fmt.Fprintf(output, "Paperboat doctor: %s\n", report.Overall)
-	fmt.Fprintf(output, "Correlation: %s\n", report.CorrelationID)
-	if report.Machine != nil {
-		fmt.Fprintf(output, "Machine: %s (%s)\n", report.Machine.Alias, report.Machine.ID)
-	}
-	for _, check := range report.Checks {
-		fmt.Fprintf(output, "%s: %s: %s\n", check.Code, check.Status, check.Summary)
-		if check.Recovery != "" {
-			fmt.Fprintf(output, "  Recovery: %s\n", check.Recovery)
-		}
-	}
 }
 
 type proxyDoctorDiagnosis struct {
@@ -892,22 +952,22 @@ func doctorProxyDiagnosis(err error) (proxyDoctorDiagnosis, bool) {
 	case httptransport.ProxyAutomaticConfigurationUnsupported:
 		return proxyDoctorDiagnosis{
 			State:    "pac_unsupported",
-			Recovery: "This network requires PAC/WPAD, which Paperboat does not execute. Configure a credential-free explicit HTTPS proxy with HTTPS_PROXY (or PAPERBOAT_HTTPS_PROXY for a managed service), then retry `pb doctor`.",
+			Recovery: "This network requires PAC/WPAD, which Paperboat does not execute. Configure a credential-free explicit HTTPS proxy with HTTPS_PROXY (or PAPERBOAT_HTTPS_PROXY for a managed service).",
 		}, true
 	case httptransport.ProxyAuthenticationRequired:
 		return proxyDoctorDiagnosis{
 			State:    "authentication_required",
-			Recovery: "The configured proxy requires authentication, which Paperboat does not accept in proxy URLs. Configure a credential-free explicit proxy, then retry `pb doctor`.",
+			Recovery: "The configured proxy requires authentication, which Paperboat does not accept in proxy URLs. Configure a credential-free explicit proxy.",
 		}, true
 	case httptransport.ProxyUnreachable:
 		return proxyDoctorDiagnosis{
 			State:    "unreachable",
-			Recovery: "The configured proxy did not accept the connection. Start it, or remove HTTPS_PROXY (PAPERBOAT_HTTPS_PROXY for a managed service) and the system proxy setting, then retry `pb doctor`.",
+			Recovery: "The configured proxy did not accept the connection. Start it, or remove HTTPS_PROXY (PAPERBOAT_HTTPS_PROXY for a managed service) and the system proxy setting.",
 		}, true
 	case httptransport.ProxyInvalid:
 		return proxyDoctorDiagnosis{
 			State:    "invalid_configuration",
-			Recovery: "Configure a credential-free http:// or https:// proxy URL with no path, query, or fragment, then retry `pb doctor`.",
+			Recovery: "Configure a credential-free http:// or https:// proxy URL with no path, query, or fragment.",
 		}, true
 	default:
 		return proxyDoctorDiagnosis{}, false
@@ -1184,7 +1244,7 @@ func doctorHostStepsCheck(steps []typedhealth.Alert) (doctorpkg.Check, bool) {
 			status = doctorpkg.StatusFail
 		}
 	}
-	return doctorpkg.Check{Category: "local", Code: "local_state", Status: status, Summary: summary, Recovery: steps[0].RepairAction}, true
+	return doctorpkg.Check{Category: "local", Code: "local_state", Status: status, Summary: summary, Recovery: steps[0].RepairAction, Fix: doctorCommandIn(steps[0].RepairAction)}, true
 }
 
 func doctorUserMachine(ctx context.Context, client *api.Client, machineID string) (api.UserMachine, error) {

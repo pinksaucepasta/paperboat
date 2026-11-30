@@ -258,7 +258,7 @@ def doctor_text(device):
 def wait_doctor(device, what, healthy, contains='', seconds=300):
     def probe():
         said = doctor_text(device)
-        need(('doctor: healthy' in said) == healthy and contains in said, 'pb doctor says: ' + rd.redact(said)[:400])
+        need(('Paperboat is healthy' in said) == healthy and contains in said, 'pb doctor says: ' + rd.redact(said)[:400])
     wait_for(what, probe, seconds, 10)
 
 

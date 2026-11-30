@@ -22,11 +22,11 @@ const (
 // requests refused with 401 meant the server no longer accepted this machine's credentials, while doctor said
 // healthy (test-r26b, ~28 an hour all day, 2026-10-25).
 func probeDoctorCredentials(ctx context.Context) doctorpkg.Check {
-	check := doctorpkg.Check{Category: "local", Code: "machine_credentials", Status: doctorpkg.StatusPass, Summary: "The Paperboat server accepts this machine's credentials."}
+	check := doctorpkg.Check{Category: "local", Code: "machine_credentials", Status: doctorpkg.StatusUnavailable, Summary: "There is no record of this machine's recent server requests to check."}
 	if doctorDependenciesOf(ctx).renewalRefused() {
 		check.Status = doctorpkg.StatusFail
 		check.Summary = machineSignInSummary
-		check.Recovery = machineSignInRecovery
+		check.Recovery, check.Fix = machineSignInRecovery, "pb pair"
 		return check
 	}
 	recorder := diagnostics.FromContext(ctx)
@@ -37,11 +37,12 @@ func probeDoctorCredentials(ctx context.Context) doctorpkg.Check {
 	if err != nil {
 		return check
 	}
+	check.Status, check.Summary = doctorpkg.StatusPass, "The server refused none of this machine's recent requests."
 	refused := countCredentialRefusals(tail, time.Now().Add(-credentialRefusalWindow))
 	if refused >= credentialRefusalThreshold {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = fmt.Sprintf("The Paperboat server refused this machine's credentials %d times in the last hour.", refused)
-		check.Recovery = "Paperboat renews them on its own; if this continues, run `pb login --reauth`, then `pb doctor` again."
+		check.Recovery, check.Fix = "Paperboat renews them on its own; if this continues, run `pb login --reauth`.", "pb login --reauth"
 	}
 	return check
 }

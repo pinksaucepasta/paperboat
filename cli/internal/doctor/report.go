@@ -23,11 +23,13 @@ const (
 var safeIdentifier = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:-]{0,127}$`)
 
 type Check struct {
-	Category     string `json:"category"`
-	Code         string `json:"code"`
-	Status       string `json:"status"`
-	Summary      string `json:"summary"`
-	Recovery     string `json:"recovery,omitempty"`
+	Category string `json:"category"`
+	Code     string `json:"code"`
+	Status   string `json:"status"`
+	Summary  string `json:"summary"`
+	Recovery string `json:"recovery,omitempty"`
+	// Fix is the one command that fixes a problem, copy-pasteable; empty when no command does.
+	Fix          string `json:"fix,omitempty"`
 	SelectedPath string `json:"selected_path,omitempty"`
 }
 
@@ -45,7 +47,24 @@ type Report struct {
 	// HomeRelay is the relay the local machine advertises as its home (the selected one), from the daemon's snapshot.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
 	Checks    []Check    `json:"checks"`
+	// NeedsAction is true when a check is a warning or a failure: pb doctor then exits 1.
+	NeedsAction bool   `json:"needs_action"`
+	Version     string `json:"version,omitempty"`
+	OS          string `json:"os,omitempty"`
+	Arch        string `json:"arch,omitempty"`
+	Server      string `json:"server,omitempty"`
+	DurationMS  int64  `json:"duration_ms,omitempty"`
+	// StartedService is true when --repair started a background service that was not running.
+	StartedService bool `json:"started_service,omitempty"`
 }
+
+// Finish derives the report's state from its checks.
+func (r *Report) Finish() {
+	r.Overall = overall(r.Checks)
+	r.NeedsAction = needsAction(r.Overall)
+}
+
+func needsAction(state string) bool { return oneOf(state, "degraded", "unhealthy") }
 
 // HomeRelay names the home relay by its region only: users see regions, never relay node ids.
 type HomeRelay struct {
@@ -71,14 +90,14 @@ func (r Report) Validate() error {
 		seen[check.Code] = true
 		previous = check.Code
 	}
-	if r.Overall != overall(r.Checks) {
+	if r.Overall != overall(r.Checks) || r.NeedsAction != needsAction(r.Overall) {
 		return errors.New("invalid doctor overall state")
 	}
 	return nil
 }
 
 func (c Check) Validate() error {
-	if !safeIdentifier.MatchString(c.Category) || !safeIdentifier.MatchString(c.Code) || !oneOf(c.Status, StatusPass, StatusPending, StatusWarning, StatusFail, StatusUnavailable) || !safeText(c.Summary, 512) || c.Recovery != "" && !safeText(c.Recovery, 512) {
+	if !safeIdentifier.MatchString(c.Category) || !safeIdentifier.MatchString(c.Code) || !oneOf(c.Status, StatusPass, StatusPending, StatusWarning, StatusFail, StatusUnavailable) || !safeText(c.Summary, 512) || c.Recovery != "" && !safeText(c.Recovery, 512) || c.Fix != "" && !safeText(c.Fix, 256) {
 		return errors.New("invalid doctor check")
 	}
 	if (c.Status == StatusFail || c.Status == StatusWarning) && c.Recovery == "" {
@@ -104,13 +123,15 @@ func normalize(checks []Check) ([]Check, error) {
 	return result, nil
 }
 
+// overall ignores StatusUnavailable: what could not be observed is not a problem with this computer (tailscale
+// netcheck prints unknowns as values).
 func overall(checks []Check) string {
 	state := "healthy"
 	for _, check := range checks {
 		switch check.Status {
 		case StatusFail:
 			return "unhealthy"
-		case StatusWarning, StatusUnavailable:
+		case StatusWarning:
 			state = "degraded"
 		case StatusPending:
 			if state == "healthy" {

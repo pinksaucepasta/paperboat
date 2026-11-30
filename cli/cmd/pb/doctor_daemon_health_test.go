@@ -33,15 +33,15 @@ func TestDoctorNamesAFailingDaemonStepUntilItRecovers(t *testing.T) {
 		{Code: "relay_failover", Severity: "info", Title: "The relay failed over", Recovery: "No action is needed.", ETag: "relay_failover"},
 	}
 	report, output := run(failing)
-	if report.Overall != "unhealthy" || !strings.Contains(output, "daemon:register_network: fail: Registering this computer") ||
-		!strings.Contains(output, "connection refused") || !strings.Contains(output, "Recovery: Paperboat retries this on its own.") {
+	if report.Overall != "unhealthy" || !strings.Contains(output, "✗ This computer  Registering this computer") ||
+		!strings.Contains(output, "connection refused") || !strings.Contains(output, "→ Paperboat retries this on its own.") {
 		t.Fatalf("failing step: overall=%s output:\n%s", report.Overall, output)
 	}
 	if strings.Contains(output, "relay_failover") {
 		t.Fatalf("an info item became a doctor check:\n%s", output)
 	}
 	report, output = run(failing[1:])
-	if report.Overall != "healthy" || strings.Contains(output, "daemon:register_network") {
+	if report.Overall != "healthy" || strings.Contains(output, "Registering this computer") {
 		t.Fatalf("recovered step: overall=%s output:\n%s", report.Overall, output)
 	}
 }

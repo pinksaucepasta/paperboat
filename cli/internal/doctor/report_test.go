@@ -29,6 +29,22 @@ func TestAStartingDaemonMakesTheReportStartingNotDegraded(t *testing.T) {
 	}
 }
 
+// What could not be observed is not a problem with the computer: it never changes the overall state.
+func TestUnavailableChecksDoNotDegradeTheReport(t *testing.T) {
+	if got := overall([]Check{{Status: StatusPass}, {Status: StatusUnavailable}}); got != "healthy" {
+		t.Fatalf("overall=%q", got)
+	}
+	report := Report{Schema: SchemaV1, CorrelationID: "corr-1", CheckedAt: time.Now(), Checks: []Check{{Category: "network", Code: "a", Status: StatusWarning, Summary: "w", Recovery: "r"}}}
+	report.Finish()
+	if err := report.Validate(); err != nil || !report.NeedsAction {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+	report.NeedsAction = false
+	if report.Validate() == nil {
+		t.Fatal("a report whose needs_action contradicts its checks was accepted")
+	}
+}
+
 func TestReportProjectsHomeRelayRegionOnly(t *testing.T) {
 	report := Report{Schema: SchemaV1, CorrelationID: "corr-1", CheckedAt: time.Now(), Overall: "healthy", Checks: []Check{{Category: "daemon", Code: "a", Status: StatusPass, Summary: "ok"}}, HomeRelay: &HomeRelay{Region: "india"}}
 	encoded, err := json.Marshal(report)

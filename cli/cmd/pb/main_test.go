@@ -511,7 +511,7 @@ func TestDoctorCommandAndOutputContract(t *testing.T) {
 		t.Fatalf("unexpected doctor command contract: %q", command.Use)
 	}
 	report := doctorpkg.Report{
-		Schema: doctorpkg.SchemaV1, CorrelationID: "pb-doctor-0123456789abcdef", CheckedAt: time.Date(2026, 8, 4, 12, 0, 0, 0, time.UTC), Overall: "degraded",
+		Schema: doctorpkg.SchemaV1, CorrelationID: "pb-doctor-0123456789abcdef", CheckedAt: time.Date(2026, 8, 4, 12, 0, 0, 0, time.UTC), Overall: "degraded", NeedsAction: true,
 		Machine: &doctorpkg.Machine{ID: "machine_01", Alias: "Studio"},
 		Checks: []doctorpkg.Check{
 			{Category: "transport", Code: "selected_path", Status: doctorpkg.StatusWarning, Summary: "The active Paperboat path uses a regional relay.", Recovery: "Direct connectivity is retried automatically."},
@@ -523,9 +523,21 @@ func TestDoctorCommandAndOutputContract(t *testing.T) {
 	}
 	var output bytes.Buffer
 	writeDoctorReport(&output, report)
-	for _, expected := range []string{"Paperboat doctor: degraded", "Machine: Studio (machine_01)", "selected_path: warning", "Recovery:"} {
+	for _, expected := range []string{"! 1 problem needs your attention", "! Machines       The active Paperboat path uses a regional relay.", "→ Direct connectivity is retried automatically."} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("doctor output %q does not contain %q", output.String(), expected)
+		}
+	}
+	for _, internal := range []string{"selected_path", "machine_01", "pb-doctor-0123456789abcdef"} {
+		if strings.Contains(output.String(), internal) {
+			t.Fatalf("default doctor output shows the internal %q: %s", internal, output.String())
+		}
+	}
+	output.Reset()
+	renderDoctorReport(&output, report, doctorRenderOptions{verbose: true})
+	for _, expected := range []string{"Machine: Studio (machine_01)", "selected_path", "udp_ipv4", "Support reference: pb-doctor-0123456789abcdef"} {
+		if !strings.Contains(output.String(), expected) {
+			t.Fatalf("verbose doctor output %q does not contain %q", output.String(), expected)
 		}
 	}
 	encoded, err := json.Marshal(report)
@@ -546,7 +558,7 @@ func TestDoctorMachineProbesReportReadinessWithoutSensitiveDetails(t *testing.T)
 	for _, probe := range probes {
 		checks[probe.Code] = probe.Run(context.Background())
 	}
-	if checks["machine_runtime"].Status != doctorpkg.StatusPass || checks["selected_path"].Status != doctorpkg.StatusWarning || checks["ssh_readiness"].Status != doctorpkg.StatusWarning || checks["nat_mapping_ipv4"].Status != doctorpkg.StatusPass || checks["nat_mapping_ipv6"].Status != doctorpkg.StatusWarning || checks["captive_portal"].Status != doctorpkg.StatusWarning || checks["path_mtu"].Status != doctorpkg.StatusPass || checks["router_protocol"].Status != doctorpkg.StatusPass || checks["router_mapping"].Status != doctorpkg.StatusPass || checks["mapping_lifetime"].Status != doctorpkg.StatusPass || checks["update_health"].Status != doctorpkg.StatusPass {
+	if checks["machine_runtime"].Status != doctorpkg.StatusPass || checks["selected_path"].Status != doctorpkg.StatusWarning || checks["ssh_readiness"].Status != doctorpkg.StatusWarning || checks["nat_mapping_ipv4"].Status != doctorpkg.StatusPass || checks["nat_mapping_ipv6"].Status != doctorpkg.StatusPass || checks["captive_portal"].Status != doctorpkg.StatusWarning || checks["path_mtu"].Status != doctorpkg.StatusPass || checks["router_protocol"].Status != doctorpkg.StatusPass || checks["router_mapping"].Status != doctorpkg.StatusPass || checks["mapping_lifetime"].Status != doctorpkg.StatusPass || checks["update_health"].Status != doctorpkg.StatusPass {
 		t.Fatalf("checks=%#v", checks)
 	}
 	encoded, _ := json.Marshal(checks)
@@ -616,8 +628,8 @@ func TestDoctorNativeReachabilityUsesObservedPath(t *testing.T) {
 		status string
 	}{
 		{"direct", doctorpkg.StatusPass},
-		{"peer_relay", doctorpkg.StatusWarning},
-		{"regional_relay", doctorpkg.StatusWarning},
+		{"peer_relay", doctorpkg.StatusPass}, // a relayed connection works: nothing to fix
+		{"regional_relay", doctorpkg.StatusPass},
 		{"unknown", doctorpkg.StatusPass},
 	} {
 		check := doctorPeerCheck(tunnel.NativeProbe{Path: sample.path, RTT: 8 * time.Millisecond})
@@ -669,7 +681,7 @@ func TestDoctorNativeProbeHonorsRunnerDeadlineAndRecordsOriginalCause(t *testing
 	})[0]
 	started := time.Now()
 	check := probe.Run(ctx)
-	if time.Since(started) > 500*time.Millisecond || check.Status != doctorpkg.StatusUnavailable || !strings.Contains(check.Summary, "timed out") || fault.Cause != "deadline_exceeded" || fault.Stage != "peer_connect" || fault.SupportReference != reference {
+	if time.Since(started) > 500*time.Millisecond || check.Status != doctorpkg.StatusFail || !strings.Contains(check.Summary, "in time") || fault.Cause != "deadline_exceeded" || fault.Stage != "peer_connect" || fault.SupportReference != reference {
 		t.Fatalf("probe lost deadline or diagnostic evidence: check=%#v fault=%#v", check, fault)
 	}
 }
@@ -934,8 +946,11 @@ func TestRolledBackUpdateIsReported(t *testing.T) {
 
 func TestDoctorUpdateActivationPendingSaysFinishing(t *testing.T) {
 	now := time.Date(2026, 11, 26, 8, 44, 0, 0, time.UTC)
-	check := doctorUpdateActivationPending(now.Add(5*time.Minute), now)
-	if check.Status != doctorpkg.StatusPending || check.Summary != "An update is installed, finishing its health check (about 5 minutes left)." || check.Validate() != nil {
+	check := doctorUpdateActivationPending("2026.11.30.2", now.Add(5*time.Minute), now)
+	if check.Status != doctorpkg.StatusPending || check.Summary != "Update 2026.11.30.2 installed, finishing its health check (about 5 minutes left)." || check.Validate() != nil {
 		t.Fatalf("%+v validate=%v", check, check.Validate())
+	}
+	if unnamed := doctorUpdateActivationPending("", now.Add(5*time.Minute), now); unnamed.Summary != "An update is installed, finishing its health check (about 5 minutes left)." {
+		t.Fatalf("%+v", unnamed)
 	}
 }

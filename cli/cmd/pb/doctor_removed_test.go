@@ -66,7 +66,7 @@ func TestDoctorReportsAStartingDaemonAsPendingNotAFault(t *testing.T) {
 			continue
 		}
 		check := probe.Run(context.Background())
-		if check.Status != doctorpkg.StatusPending || strings.Contains(check.Recovery, "Restart") || !strings.Contains(check.Recovery, "pb doctor") {
+		if check.Status != doctorpkg.StatusPending || check.Recovery != "" || check.Fix != "" {
 			t.Fatalf("a starting daemon was reported as a fault: %+v", check)
 		}
 		return
@@ -96,23 +96,32 @@ func TestDoctorNamesAnUnsupportedVersionInsteadOfAFailedLogin(t *testing.T) {
 	}
 }
 
-// pb doctor names the failing or retrying local access step from the daemon's own health.
+// pb doctor names the failing or retrying local access step from the daemon's own health, once.
 func TestDoctorNamesTheDaemonHealthStep(t *testing.T) {
 	for _, c := range []struct {
-		state, severity, title string
+		state, severity, title, status, daemon string
 	}{
-		{"ready", "warning", "Browser URLs are unavailable: the browser certificate step failed and is retrying"},
-		{"degraded", "error", "Local machine access is unavailable: the machine names step failed"},
+		{"ready", "warning", "Browser URLs are unavailable: the browser certificate step failed and is retrying", doctorpkg.StatusWarning, doctorpkg.StatusPass},
+		{"degraded", "error", "Local machine access is unavailable: the machine names step failed", doctorpkg.StatusFail, doctorpkg.StatusUnavailable},
 	} {
 		snapshot := localapi.Snapshot{DaemonState: c.state, Health: []localapi.HealthItem{{Code: "x", Severity: c.severity, Title: c.title, Recovery: "Paperboat retries the step by itself"}}}
+		named := 0
 		for _, probe := range doctorProbes(&cobra.Command{}, snapshot, nil) {
-			if probe.Code != "daemon" {
-				continue
+			switch probe.Code {
+			case "daemon":
+				if check := probe.Run(context.Background()); check.Status != c.daemon || strings.Contains(check.Summary, c.title) {
+					t.Fatalf("%s: daemon repeats the step: %+v", c.state, check)
+				}
+			case "daemon:x":
+				check := probe.Run(context.Background())
+				if check.Status != c.status || check.Summary != c.title || !strings.Contains(check.Recovery, "retries the step") {
+					t.Fatalf("%s: doctor did not name the step: %+v", c.state, check)
+				}
+				named++
 			}
-			check := probe.Run(context.Background())
-			if check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, c.title) || !strings.Contains(check.Recovery, "retries the step") {
-				t.Fatalf("%s: doctor did not name the step: %+v", c.state, check)
-			}
+		}
+		if named != 1 {
+			t.Fatalf("%s: the step was named %d times", c.state, named)
 		}
 	}
 }

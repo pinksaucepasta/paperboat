@@ -431,7 +431,7 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 					Code:     "machine_list_unavailable",
 					Severity: "error",
 					Title:    "Paperboat could not read your machine list on this computer",
-					Recovery: "Run pb doctor, then repair the installation if it reports a problem",
+					Recovery: "Paperboat retries this on its own; if it continues, run `pb bugreport`",
 				})}
 			}
 			if inventoryAuthenticationRequired(sourceErr) {
