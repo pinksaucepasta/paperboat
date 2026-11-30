@@ -149,6 +149,13 @@ func TestWarmMachinesReusesTheLiveRuntimeAndSerializesWithAnOpen(t *testing.T) {
 	peer.nativeMu.Lock()
 	peer.nativeRuntime = live
 	peer.nativeMu.Unlock()
+	t.Cleanup(func() {
+		peer.nativeMu.Lock()
+		if peer.nativeRuntime == live {
+			peer.nativeRuntime = nil // a bare fixture runtime has no engine to Close
+		}
+		peer.nativeMu.Unlock()
+	})
 	before := f.builds.Load()
 	for i := 0; i < 3; i++ {
 		if err := peer.WarmMachines(t.Context(), warmOnline); err != nil {
@@ -159,7 +166,12 @@ func TestWarmMachinesReusesTheLiveRuntimeAndSerializesWithAnOpen(t *testing.T) {
 	if err != nil || consumed || got != live || f.builds.Load() != before {
 		t.Fatalf("reuse: same=%t consumed=%t err=%v server calls=%d", got == live, consumed, err, f.builds.Load()-before)
 	}
-	peer.nativeMu.Lock()
-	peer.nativeRuntime = nil // a bare fixture runtime has no engine to Close
-	peer.nativeMu.Unlock()
+}
+
+// A runtime that never finished starting (no cancel, no run goroutine) closes without a panic or a hang.
+func TestCloseOfAnUnstartedNativeRuntimeReturns(t *testing.T) {
+	r := &cliNativeRuntime{accountID: "a", endpointID: "e", done: make(chan struct{})}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
 }

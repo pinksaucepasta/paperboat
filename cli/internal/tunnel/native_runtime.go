@@ -859,11 +859,20 @@ func (r *cliNativeRuntime) Close() error {
 	}
 	var result error
 	r.once.Do(func() {
+		// A runtime whose start never finished has no cancel and nothing running: there is nothing to wait for.
+		if r.cancel == nil {
+			if r.owner != nil {
+				result = r.owner.Close()
+			}
+			return
+		}
 		r.cancel()
 		if r.owner != nil {
 			result = r.owner.Close()
 		}
-		<-r.done
+		if r.done != nil {
+			<-r.done
+		}
 		r.identity.Clear()
 	})
 	return errors.Join(result)
