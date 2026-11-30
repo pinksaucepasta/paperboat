@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=derp-carrier-fallback
 	"tailscale.com/derp"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=derp-carrier-fallback
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"tailscale.com/types/key"
 )
 

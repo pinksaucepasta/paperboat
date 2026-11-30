@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
 	"tailscale.com/derp"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
 	"tailscale.com/net/wsconn"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"tailscale.com/types/key"
 )
 
