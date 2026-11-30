@@ -254,3 +254,14 @@ func TestUpdateControlFailureExplainsQuarantinedRelease(t *testing.T) {
 		t.Fatalf("quarantined release error = %v", err)
 	}
 }
+
+func TestQuarantinedRefusalNamesTheRequestedVersion(t *testing.T) {
+	err := withQuarantinedVersion(updateControlFailure("install approved update", &updated.ControlError{Code: "release_quarantined"}), "2026.11.30.2")
+	want := "Version 2026.11.30.2 was rolled back on this machine after a failed update, so it will not be installed again; a newer release will install normally."
+	if err == nil || err.Error() != want {
+		t.Fatalf("quarantined release error = %v", err)
+	}
+	if other := withQuarantinedVersion(errors.New("x"), "1"); other.Error() != "x" {
+		t.Fatalf("non-quarantine error changed: %v", other)
+	}
+}

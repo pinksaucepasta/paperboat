@@ -1150,3 +1150,16 @@ func TestAnUnknownPolicyAnswerIsAskedAgainByTheNextCheck(t *testing.T) {
 		t.Fatalf("a terminal state was asked about again (%d lookups)", asked)
 	}
 }
+
+// A rolled-back release is refused on a manual `pb update` too, not only on automatic updates; other versions pass.
+func TestUnixQuarantinedReleaseRefusedEvenManually(t *testing.T) {
+	state := workerupdate.TransactionState{Quarantined: true, CandidateVersion: "2026.11.30.2"}
+	for _, manual := range []bool{false, true} {
+		if err := unixReleaseQuarantined(state, "2026.11.30.2", manual); !errors.Is(err, workerupdate.ErrQuarantined) || controlErrorCode(err) != "release_quarantined" {
+			t.Fatalf("manual=%v: %v", manual, err)
+		}
+		if err := unixReleaseQuarantined(state, "2026.12.01.1", manual); err != nil {
+			t.Fatalf("newer release refused (manual=%v): %v", manual, err)
+		}
+	}
+}

@@ -355,8 +355,8 @@ func (s *Service) queueActivationWithApproval(ctx context.Context, approvalID st
 	if err != nil {
 		return result, err
 	}
-	if state.Quarantined && state.CandidateVersion == release.Version {
-		return result, workerupdate.ErrQuarantined
+	if err := unixReleaseQuarantined(state, release.Version, manual); err != nil {
+		return result, err
 	}
 	if s.config.Active.LocalSource != nil {
 		if err = s.config.Active.LocalSource.Verify(s.config.Binary); err != nil {
@@ -1227,4 +1227,13 @@ func ClassifyParticipant(probe UnixParticipantProbe, version string, baseline Un
 	default:
 		return ParticipantNotReady, err
 	}
+}
+
+// unixReleaseQuarantined refuses a release whose activation was rolled back on this machine, for an automatic update
+// and an explicit `pb update` alike (Windows: windowsReleaseQuarantined). A newer release installs normally.
+func unixReleaseQuarantined(state workerupdate.TransactionState, version string, _ bool) error {
+	if state.Quarantined && state.CandidateVersion == version {
+		return workerupdate.ErrQuarantined
+	}
+	return nil
 }

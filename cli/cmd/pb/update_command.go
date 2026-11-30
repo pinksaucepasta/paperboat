@@ -489,6 +489,7 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 	if err := refuseUpdateWhileActivating(ctx); err != nil {
 		return err
 	}
+	targetVersion := ""
 	if approvalID == "" {
 		response, err := updateWithProgress(command, ctx, client.Download)
 		if err != nil {
@@ -519,7 +520,7 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 				return nil
 			}
 		}
-		approvalID = response.Candidate.ID
+		approvalID, targetVersion = response.Candidate.ID, response.Candidate.Version
 	}
 	if refusal := refuseSignedUpdateWhileConnectionsOpen(ctx, runtime.GOOS, force); refusal != nil {
 		return refusal
@@ -528,7 +529,7 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 		return client.Install(ctx, approvalID, force)
 	})
 	if err != nil {
-		return updateControlFailure("install approved update", err)
+		return withQuarantinedVersion(updateControlFailure("install approved update", err), targetVersion)
 	}
 	var snapshot *localapi.Snapshot
 	if response.Updated && !response.Pending {

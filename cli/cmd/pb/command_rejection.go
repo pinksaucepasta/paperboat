@@ -182,7 +182,11 @@ func (e commandRejection) Error() string {
 	case commandRejectUpdatePlatform:
 		return "The official Paperboat release has no build for this platform (" + e.detail + ") yet, so there is no official update to save or install. Nothing was changed. Install a supplied build with `pb update --from <file>`."
 	case commandRejectReleaseQuarantined:
-		return "This version was rolled back on this machine after a failed update, so it will not be installed again; a newer release will install normally."
+		version := "This version"
+		if e.detail != "" {
+			version = "Version " + e.detail
+		}
+		return version + " was rolled back on this machine after a failed update, so it will not be installed again; a newer release will install normally."
 	case commandRejectUpdateActivating:
 		return e.detail
 	case commandRejectUpdateBusy:

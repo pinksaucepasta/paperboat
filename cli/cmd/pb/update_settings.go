@@ -195,3 +195,14 @@ func (e updateOpenConnectionsRefusal) Error() string { return e.message }
 func openConnectionsRefusal(failure *updated.ControlError) bool {
 	return failure != nil && failure.Code == "active_terminal_sessions" && strings.HasPrefix(failure.Message, "Paperboat is busy:")
 }
+
+// withQuarantinedVersion names the refused version in a release_quarantined refusal: the CLI knows which candidate it
+// asked to install, so the message needs no updater protocol field.
+func withQuarantinedVersion(err error, version string) error {
+	var rejection commandRejection
+	if version == "" || !errors.As(err, &rejection) || rejection.reason != commandRejectReleaseQuarantined {
+		return err
+	}
+	rejection.detail = version
+	return rejection
+}
