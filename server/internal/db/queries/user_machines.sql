@@ -667,6 +667,15 @@ WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id)
   AND seat_state = 'occupied' AND deleted_at IS NULL
 FOR UPDATE;
 
+-- name: MarkUserMachineOfflineByOwner :many
+-- `pb service stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
+-- same write as the stale sweep, instead of waiting for OfflineAfter.
+UPDATE user_machines
+SET state = 'offline', online = false, observed_capabilities = '{}'::text[], updated_at = now(), version = version + 1
+WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id) AND state = 'online' AND online = true
+  AND deleted_at IS NULL
+RETURNING id;
+
 -- name: MarkStaleUserMachinesOffline :many
 -- At most 1,000 machines per statement, so a fleet swept at once (a write stall) neither holds its rows together nor is
 -- woken in one instant; the next tick takes the rest.

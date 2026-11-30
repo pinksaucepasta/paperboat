@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 )
 
 var ErrDuplicateMachineIdentity = errors.New("machine identity is active on another installation")
@@ -111,6 +112,22 @@ type RuntimeObservation struct {
 	ConnectorGeneration   uint64
 	DiagnosticsObservedAt time.Time
 	Capabilities          []string
+}
+
+// MarkRuntimeOffline records a machine's signed goodbye (`pb service stop`): offline now, its config topic moved like
+// the stale sweep's, so anything holding its wait sees the change at once. Already offline is not an error.
+func (r *RuntimeRepository) MarkRuntimeOffline(ctx context.Context, environmentID, machineID string) error {
+	return r.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		ids, err := tx.Queries().MarkUserMachineOfflineByOwner(ctx, dbsqlc.MarkUserMachineOfflineByOwnerParams{ID: machineID, EnvironmentID: environmentID})
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		if err := machineevents.Publish(ctx, tx, ids, machineevents.TopicConfig); err != nil {
+			return err
+		}
+		// Peers re-list at once (their inventory wait wakes) instead of on their safety-net refresh.
+		return machineevents.PublishAudience(ctx, tx, machineID, machineevents.TopicInventory)
+	})
 }
 
 func (r *RuntimeRepository) RecordRuntimeObservation(ctx context.Context, observation RuntimeObservation) error {

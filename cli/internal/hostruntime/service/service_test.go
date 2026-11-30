@@ -694,3 +694,19 @@ func TestSystemdUpdaterYieldsToInteractiveRuntime(t *testing.T) {
 		}
 	}
 }
+
+// pb shells and exec run in the session owner: they share the machine's /tmp with ssh sessions.
+func TestSystemdSessionOwnerSharesTheMachinesTmp(t *testing.T) {
+	generation := strings.Repeat("a", 32)
+	body, err := renderSystemd(Config{Kind: SessionOwnerKind, Instance: "u501", Generation: generation, User: "alice", Group: "alice", Executable: "/opt/pb", Arguments: []string{"daemon", "__runtime-session-owner", "--generation", generation}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "PrivateTmp=false") || strings.Contains(string(body), "PrivateTmp=true") {
+		t.Fatalf("session owner shells would get a private /tmp:\n%s", body)
+	}
+	worker, err := renderSystemd(Config{Kind: WorkerKind, User: "paperboat", Group: "paperboat", Executable: "/opt/pb", Arguments: []string{"run"}})
+	if err != nil || !strings.Contains(string(worker), "PrivateTmp=true") {
+		t.Fatalf("other units keep their private /tmp: %v\n%s", err, worker)
+	}
+}

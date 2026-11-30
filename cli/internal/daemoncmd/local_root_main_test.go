@@ -1,6 +1,7 @@
 package daemoncmd
 
 import (
+	"context"
 	"os"
 	"testing"
 
@@ -13,6 +14,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	// Tests never reach a real hostd on the machine running them (a pool runner with Paperboat installed made
+	// `service start` stop at the owner request): tests that cover it stub these.
+	hostdOwnerControl = func(context.Context, string) (bool, error) { return false, errNoHostd }
 	code := m.Run()
 	cleanup()
 	os.Exit(code)

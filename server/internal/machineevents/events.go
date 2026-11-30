@@ -82,6 +82,18 @@ func Publish(ctx context.Context, tx Execer, machineIDs []string, topic string) 
 	return err
 }
 
+// PublishAudience moves topic for every machine that can see machineID (its account's machines, its team's
+// members' machines, granted members' machines): paperboat.machine_audience, the set the inventory triggers use.
+// Used for real presence transitions only (a goodbye, an offline machine coming back), never for heartbeats: per
+// heartbeat fan-out woke every daemon (PLAN machine topic fan-out, ~107 updates/s).
+func PublishAudience(ctx context.Context, tx Execer, machineID, topic string) error {
+	if !ValidTopic(topic) || machineID == "" {
+		return ErrInvalid
+	}
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(paperboat.machine_audience($1), $2)`, machineID, topic)
+	return err
+}
+
 // Hub holds waiting requests and wakes them on notifications from PostgreSQL.
 type Hub struct {
 	// pool serves the queries; direct holds the LISTEN session (db.DB.Direct).

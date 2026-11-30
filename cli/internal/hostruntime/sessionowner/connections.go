@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
@@ -54,7 +55,7 @@ func NewConnections(ctx context.Context, catalog Catalog, active Descriptor, sta
 	router.archive = connections.archiveMetadata
 	// Installation must prestart the active owner; startup does not depend on
 	// updated becoming ready after hostd and the local daemon.
-	client, err := Connect(ctx, active)
+	client, err := connectActiveOwner(ctx, active, start)
 	if err != nil {
 		return nil, err
 	}
@@ -272,3 +273,25 @@ func (c *Connections) routed(generation string, d Descriptor, client *workloadbr
 	}
 	return owner
 }
+
+// activeOwnerGrace is how long hostd waits for an active owner that is still starting (its socket not yet
+// created) before asking updated to start it.
+var activeOwnerGrace = 5 * time.Second
+
+// connectActiveOwner tolerates a session owner that starts after hostd (boot, `pb service start`): a single
+// connect failed hostd's first start with "control.sock: no such file" and the restart often lost the race again.
+// It waits briefly for the owner, then asks updated to start it and waits again (WaitReady, bounded).
+func connectActiveOwner(ctx context.Context, active Descriptor, start func(context.Context, string) error) (*workloadbridge.Client, error) {
+	graceCtx, cancel := context.WithTimeout(ctx, activeOwnerGrace)
+	client, err := waitOwner(graceCtx, active)
+	cancel()
+	if err == nil || ctx.Err() != nil || !errors.Is(err, session.ErrOwnerUnavailable) && !errors.Is(err, context.DeadlineExceeded) {
+		return client, err
+	}
+	if startErr := start(ctx, active.Generation); startErr != nil {
+		return nil, errors.Join(err, startErr)
+	}
+	return waitOwner(ctx, active)
+}
+
+var waitOwner = WaitReady

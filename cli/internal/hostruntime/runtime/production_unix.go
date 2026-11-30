@@ -44,6 +44,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/environmentkey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/inspectorapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/inspectorauth"
@@ -318,7 +319,11 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		sender.updater = updaterClient
 		// The response of this POST carries the policies the server sets (machine services, transfer, capabilities, availability,
 		// recording): their topics send an observation at once, otherwise it is a 5-minute heartbeat plus a send on change.
+		ownerStoppedFile, goodbyeFile := environ(OwnerStoppedFileEnv), environ(GoodbyeFileEnv)
 		runtimeObservation = &runtimeObservationService{sender: sender, interval: 10 * time.Second, heartbeat: runtimeObservationHeartbeat, timeout: 10 * time.Second,
+			ownerStopped: func() bool {
+				return ownerStoppedFile != "" && hostdproto.OwnerStoppedAt(ownerStoppedFile) || goodbyeFile != "" && hostdproto.OwnerStoppedAt(goodbyeFile)
+			},
 			wake: machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicMachineServices, machineevents.TopicRecordingPolicy).Changed()}
 	}
 	workspaceRoot := environ("PAPERBOAT_WORKSPACE_ROOT")
