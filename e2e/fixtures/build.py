@@ -35,6 +35,18 @@ def origin_main():
     return git('rev-parse', 'refs/remotes/origin/main').stdout.strip()
 
 
+def target_commit():
+    """The commit under test: origin/main, or E2E_BUILD_SHA to pin a frozen commit, which must be on origin/main."""
+    latest = origin_main()
+    pinned = os.environ.get('E2E_BUILD_SHA', '').strip()
+    if not pinned:
+        return latest
+    commit = git('rev-parse', '--verify', '--quiet', f'{pinned}^{{commit}}', check=False).stdout.strip()
+    if not commit or git('merge-base', '--is-ancestor', commit, latest, check=False).returncode:
+        raise V.SetupError(f'E2E_BUILD_SHA {pinned[:40]!r} is not a commit on origin/main')
+    return commit
+
+
 def digest(path):
     value = hashlib.sha256()
     with open(path, 'rb') as source:
@@ -52,7 +64,7 @@ def verify(path, commit):
     except (OSError, ValueError, KeyError) as problem:
         raise V.SetupError(f'not a build manifest: {path}: {problem}') from None
     if data.get('commit') != commit:
-        raise V.SetupError(f'{path} is the build of {str(data.get("commit"))[:12]}, not of origin/main {commit[:12]}')
+        raise V.SetupError(f'{path} is the build of {str(data.get("commit"))[:12]}, not of the commit under test {commit[:12]}')
     for name in BINARIES:
         binary = path.parent / name
         if name not in artifacts or not binary.is_file() or digest(binary) != artifacts[name]['sha256']:
@@ -73,7 +85,7 @@ def cached(commit):
 def ensure(run_dir, platforms, manifest_path=None):
     """The manifest of the build under test. `platforms` are the cells' platforms: a web-only run needs no pb."""
     run_dir = Path(run_dir)
-    commit = origin_main()
+    commit = target_commit()
     if manifest_path:
         verify(manifest_path, commit)
         return Path(manifest_path).resolve()

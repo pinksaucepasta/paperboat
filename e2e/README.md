@@ -51,6 +51,9 @@ containers are the stock official ones, installed with the published one-liner, 
 
 ## Build under test
 
+`E2E_BUILD_SHA=<commit on origin/main>` pins a frozen commit instead of the tip (a release under test); every
+platform builds from it and every result records it.
+
 One build per run, from current `origin/main` (`fixtures/build.py`, built on a pool runner with
 `tools/device-smoke/build_devices.py`; the SHA is recorded in every result as `build_sha`). Every platform runs
 that build. In containers the same binary is copied into the stock image and used as a user would right after

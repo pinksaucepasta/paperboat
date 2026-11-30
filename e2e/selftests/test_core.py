@@ -131,6 +131,27 @@ class BuildSelection(unittest.TestCase):
         self.assertEqual(build_platforms(cells), [P.WEB])
 
 
+class FrozenBuild(unittest.TestCase):
+    def pick(self, pinned, resolved='b' * 40, ancestor=0):
+        from e2e.fixtures import build
+
+        def git(*arguments, **options):
+            code = ancestor if arguments[0] == 'merge-base' else (0 if resolved else 1)
+            return mock.Mock(stdout=resolved + '\n', returncode=code)
+        with mock.patch.object(build, 'origin_main', lambda: 'a' * 40), mock.patch.object(build, 'git', git), \
+                mock.patch.dict('os.environ', {'E2E_BUILD_SHA': pinned}):
+            return build.target_commit()
+
+    def test_origin_main_unless_pinned(self):
+        self.assertEqual(self.pick(''), 'a' * 40)
+        self.assertEqual(self.pick('bbbbbbbbbbbb'), 'b' * 40)
+
+    def test_an_unknown_or_off_main_pin_is_setup_fail(self):
+        for options in ({'resolved': ''}, {'ancestor': 1}):
+            with self.assertRaises(V.SetupError):
+                self.pick('bbbbbbbbbbbb', **options)
+
+
 class Redaction(unittest.TestCase):
     def test_registered_values_and_shapes(self):
         redact = Redactor()
