@@ -11,6 +11,8 @@ SHAPES = [
                 r'\s*:\s*)"(?:[^"\\]|\\.)*"'), r'\1"[redacted]"'),
     (re.compile(r'(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|DSN|API_KEY)[A-Z0-9_]*=)\S+'), r'\1[redacted]'),
     # JWT, private keys, Paperboat and Stripe key shapes, sentry DSNs, URLs with credentials
+    # `pb login --json` prints the one-time link that approves a sign-in, before any caller can register it
+    (re.compile(r'("approval_url"\s*:\s*")[^"]+'), r'\1[redacted]'),
     (re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+'), '[redacted-jwt]'),
     (re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----', re.S), '[redacted-key]'),
     (re.compile(r'\b(?:pbat|pbet|pbrt|pbst|sk_test|sk_live|rk_test|whsec)_[A-Za-z0-9_-]{8,}'), '[redacted-token]'),
