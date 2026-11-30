@@ -67,8 +67,9 @@ type Workspace struct {
 	AddonUntil *time.Time `json:"addon_until,omitempty"`
 	SSOAddon   bool       `json:"sso_addon"`
 	SCIMAddon  bool       `json:"scim_addon"`
-	// BrowserSignInRequired: on this workspace's plan (Free, personal, on Paperboat edges) browser page loads of public
-	// previews and HTTP tunnels sign in first (SQL workspace_navigation_gated). Set by Overview.
+	// BrowserSignInRequired is the workspace's answer for a new public preview or HTTP tunnel on Paperboat's edges: on
+	// its plan (Free, personal) browser page loads sign in first (SQL workspace_navigation_gated with no resource). A link
+	// placed on the owner's own edge is exempt; each existing link's own answer is its effective_access. Set by Overview.
 	BrowserSignInRequired bool       `json:"browser_sign_in_required"`
 	ID                    string     `json:"id"`
 	UserID                string     `json:"user_id,omitempty"`

@@ -12376,7 +12376,7 @@ export interface components {
             sso_addon: boolean;
             /** @description The team may use directory sync (paid add-on or operator grant). */
             scim_addon: boolean;
-            /** @description Browser page loads of this workspace's public previews and HTTP tunnels sign in first (Free plan on Paperboat edges). Fully public on Pro. */
+            /** @description For a new public preview or HTTP tunnel on Paperboat's edges, browser page loads sign in first (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
             browser_sign_in_required?: boolean;
         };
         WorkspaceBillingProduct: {

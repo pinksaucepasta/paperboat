@@ -11,7 +11,8 @@ import { billingQuery } from "@/lib/billing"
  */
 export const publicLabel = (gated: boolean) => (gated ? "Anyone, browsers sign in" : "Anyone with the address")
 
-export const gatedNote = "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro."
+export const gatedNote =
+  "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro or on your own edge."
 
 /** True when the selected workspace's plan gates browser page loads (billing browser_sign_in_required). */
 export function useBrowserGated(): boolean {

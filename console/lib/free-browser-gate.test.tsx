@@ -6,7 +6,11 @@ test("on Free a public link says browsers sign in first and links to Billing; on
   expect(publicLabel(true)).toBe("Anyone, browsers sign in")
   expect(publicLabel(false)).toBe("Anyone with the address")
   const note = renderToStaticMarkup(<GatedNote />)
-  expect(note).toContain("On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro.")
+  // The workspace answer (billing browser_sign_in_required) holds for new links on Paperboat's edges; a link placed on
+  // the owner's own edge is exempt, and the note says so rather than claim every link is gated.
+  expect(note).toContain(
+    "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro or on your own edge.",
+  )
   expect(note).toContain('href="/billing"')
   expect(note).toContain("Upgrade")
 })

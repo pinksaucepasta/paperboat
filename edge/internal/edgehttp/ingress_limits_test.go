@@ -585,3 +585,28 @@ func TestTwoEdgesOfOneWorkspaceShareOneRate(t *testing.T) {
 		t.Fatalf("two edges moved %d bytes in %v for one %d B/s workspace: want between %d and %d", total, window, rate, least, most)
 	}
 }
+
+// A Free plan owner who signed in rides a private (gated) decision for a public route's hostname. The workspace's
+// throttle is keyed by hostname, so that traffic is paced exactly like the route's public traffic.
+func TestGatedOwnerDecisionIsThrottledLikeThePublicRoute(t *testing.T) {
+	limits, err := newIngressLimits(&IngressLimits{Publication: IngressLimitConfig{ByteRate: 1 << 30, ByteBurst: 1 << 20}, Account: IngressLimitConfig{ByteRate: 1 << 30, ByteBurst: 1 << 20}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, decision := browserTestMatch()
+	decision.Binding.Audience = "private"
+	limits.Throttles.Set([]connectorprotocol.IngressThrottle{{Hostname: decision.Binding.Hostname, Workspace: "personal:" + decision.Binding.AccountID, BytesPerSecond: 64 << 10}})
+	lease := limits.acquire(decision, nil)
+	defer lease.Release()
+	stream := &meteredIngressStream{ctx: context.Background(), lease: lease, stream: nopReadWriteCloser{}}
+	if err := stream.wait(ingressPacingChunk); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := stream.wait(ingressPacingChunk); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(started); waited < 300*time.Millisecond {
+		t.Fatalf("the signed-in owner's traffic waited %v, want about 0.5 s at 64 KiB/s", waited)
+	}
+}

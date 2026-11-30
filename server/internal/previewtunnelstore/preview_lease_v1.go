@@ -1265,8 +1265,6 @@ func ValidPreviewOwnerSessionKind(kind string) bool {
 	return kind == "local_lease" || kind == "foreground" || kind == "lazy_runtime"
 }
 
-// CurrentPreviewRoutes exposes only the active carrier route owned by each preview (preview id -> its account),
-// in one query for a page; previews without one are absent.
 // NavigationGatedPreviews is the public previews among ids whose browser page loads must sign in on the Free plan
 // (paperboat.workspace_navigation_gated, the one plan test the edge snapshot also uses).
 func (s *Store) NavigationGatedPreviews(ctx context.Context, ids []string) (map[string]bool, error) {
@@ -1290,6 +1288,8 @@ func (s *Store) NavigationGatedPreviews(ctx context.Context, ids []string) (map[
 	return out, rows.Err()
 }
 
+// CurrentPreviewRoutes exposes only the active carrier route owned by each preview (preview id -> its account),
+// in one query for a page; previews without one are absent.
 func (s *Store) CurrentPreviewRoutes(ctx context.Context, previews map[string]string) (map[string]string, error) {
 	ids, accounts := make([]string, 0, len(previews)), make([]string, 0, len(previews))
 	for previewID, accountID := range previews {
