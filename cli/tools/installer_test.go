@@ -87,6 +87,30 @@ func TestShellInstallerSkipsTheServiceResetWithoutSystemd(t *testing.T) {
 		}
 	}
 	requireInOrder(t, body, "no_systemd=true", `"$installer_pb" reset`)
+	// Without systemd the default join never waits on a browser sign-in: it prints the foreground steps.
+	requireInOrder(t, body, `elif [ "$join" = true ] && [ "$no_systemd" = true ]; then`, "daemon --foreground", `elif [ "$join" = true ]; then`, `"$target" login`)
+}
+
+// As root the shell installer targets /usr/local/bin (pb install's root layout): the foreground daemon re-executes
+// pb as an unprivileged user that cannot enter a 0700 /root. Others keep ~/.local/bin.
+func TestShellInstallerRootTargetsASystemDirectory(t *testing.T) {
+	body := installerSource(t, "install.sh")
+	for _, required := range []string{
+		`if [ "$(id -u)" = 0 ]; then default_install_dir=/usr/local/bin; else default_install_dir="${home}/.local/bin"; fi`, // installerSource lowercases
+		`install_dir=${paperboat_install_dir:-"$default_install_dir"}`,
+	} {
+		if !strings.Contains(body, required) {
+			t.Fatalf("shell installer is missing %q", required)
+		}
+	}
+	for _, uid := range []string{"0", "1000"} {
+		script := `id() { echo ` + uid + `; }; HOME=/home/u; if [ "$(id -u)" = 0 ]; then d=/usr/local/bin; else d="${HOME}/.local/bin"; fi; echo "$d"`
+		out, err := exec.Command("sh", "-c", script).Output()
+		want := map[string]string{"0": "/usr/local/bin", "1000": "/home/u/.local/bin"}[uid]
+		if err != nil || strings.TrimSpace(string(out)) != want {
+			t.Fatalf("uid %s: got %q (%v), want %s", uid, out, err, want)
+		}
+	}
 }
 
 // Every installer and the selfhost installer embed the one release public key; the signing helper proves it.

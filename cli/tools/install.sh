@@ -14,7 +14,10 @@ repository=${PB_REPO:-pinksaucepasta/paperboat}
 # The release signing key (ssh-keygen -Y verify allowed_signers line); the private half is only in CI.
 allowed_signers='paperboat-release namespaces="paperboat-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAonuBw7PaD+214NxAVb1UwkLzJYWq0VRmpbM2EXsBhg'
 requested_version=${PB_VERSION:-latest}
-install_dir=${PAPERBOAT_INSTALL_DIR:-"${HOME}/.local/bin"}
+# Root installs go to /usr/local/bin like pb install's own root layout (and Tailscale's): a root home is 0700, so
+# the unprivileged runtime user that pb daemon --foreground re-executes as could not run a binary under /root.
+if [ "$(id -u)" = 0 ]; then default_install_dir=/usr/local/bin; else default_install_dir="${HOME}/.local/bin"; fi
+install_dir=${PAPERBOAT_INSTALL_DIR:-"$default_install_dir"}
 install_dir_requested=false
 setup=false
 pair=false
@@ -49,7 +52,7 @@ Install the current Paperboat release.
 
 Usage: install.sh [options]
   --version VERSION             Install this release instead of the latest
-  --install-dir DIRECTORY       Install Linux pb here (default: ~/.local/bin)
+  --install-dir DIRECTORY       Install Linux pb here (default: ~/.local/bin; /usr/local/bin as root)
   --setup                       Run pb setup after installation
   --pair                        Run pb pair after installation
   --enrollment-token TOKEN      Use a dashboard-issued pairing token
@@ -314,6 +317,11 @@ elif [ "$setup" = true ]; then
   [ -z "$ssh_port" ] || set -- "$@" --ssh-port "$ssh_port"
   [ -z "$recovery_output" ] || set -- "$@" --recovery-output "$recovery_output"
   "$target" setup "$@"
+elif [ "$join" = true ] && [ "$no_systemd" = true ]; then
+  # No systemd (a container): there is no service for a browser sign-in to start, so waiting on it would only
+  # block until the link expires. The machine joins from the foreground daemon instead.
+  echo "Next: create a machine token with pb machine add (on a signed-in computer or the console), then run:" >&2
+  echo "  PAPERBOAT_ENROLLMENT_CREDENTIAL=<token> $target daemon --foreground" >&2
 elif [ "$join" = true ]; then
   # No token: continue into the browser approval, which adds this computer to the account.
   "$target" login
