@@ -5,6 +5,7 @@ package supportreport
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"log/slog"
 	"net/http"
@@ -326,6 +327,7 @@ func CaptureFromContext(ctx context.Context, component, operation, stage, code s
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	httpaccess.MarkReported(ctx)
 	// A request whose caller hung up (a timeout, a closed connection, a client restart) did not meet a server
 	// failure: no report and no error log, the same rule as httpapi's captureSupportFailure. A 503 recorded for it
 	// made the deploy gate refuse a server swap on one such request (2026-11-12, status 499 in the server log).
@@ -351,6 +353,7 @@ func ObserveFromContext(ctx context.Context, component, operation, stage, code s
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	httpaccess.MarkReported(ctx)
 	if sc, ok := ctx.Value(signalContextKey{}).(signalContext); ok && sc.service != nil {
 		fault := sc.service.ObserveFailureWithStack(ctx, component, operation, stage, code, err, sentry.NewStacktrace())
 		sc.service.logFault(ctx, faultLogLevel(fault), "operation partially failed", fault)
@@ -388,6 +391,8 @@ func (s *Service) CaptureFailureWithStack(ctx context.Context, component, operat
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// A request's failure reported here is not reported again by the request's own 5xx check.
+	httpaccess.MarkReported(ctx)
 	reference := ""
 	if sc, ok := ctx.Value(signalContextKey{}).(signalContext); ok && sc.service == s && ValidReference(sc.reference) {
 		reference = sc.reference
@@ -424,6 +429,7 @@ func (s *Service) ObserveFailureWithStack(ctx context.Context, component, operat
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	httpaccess.MarkReported(ctx)
 	if stack == nil && err != nil {
 		stack = sentry.NewStacktrace()
 	}

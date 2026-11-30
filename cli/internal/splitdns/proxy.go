@@ -21,6 +21,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -441,13 +442,18 @@ func (p *Proxy) AddPortListener(port int, listener net.Listener) error {
 	// address: on Windows the machine guard hands over a named pipe, whose address has no port (that refused
 	// every per-port listener there), and a request can never select a port other than its listener's.
 	served := context.WithValue(context.Background(), servedPortKey{}, port)
-	server := &http.Server{Handler: p, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0),
+	server := &http.Server{Handler: p.served(), TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0),
 		BaseContext: func(net.Listener) context.Context { return served }}
 	p.portServers = append(p.portServers, server)
 	p.portListeners = append(p.portListeners, bound)
 	p.portNumbers = append(p.portNumbers, port)
 	go func() { _ = server.Serve(bound) }()
 	return nil
+}
+
+// served is the proxy as its servers run it.
+func (p *Proxy) served() http.Handler {
+	return httpaccess.Wrap(httpaccess.Options{Server: "split_dns", FailuresOnly: true}, p)
 }
 
 // Start starts the HTTP and HTTPS reverse-proxy servers.
@@ -504,7 +510,7 @@ func (p *Proxy) AddHTTPListener(listener net.Listener) error {
 		return errors.New("splitdns proxy: no HTTP listener can be added")
 	}
 	p.httpListener = listener
-	p.httpServer = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
+	p.httpServer = &http.Server{Handler: p.served(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
 	server := p.httpServer
 	go func() { _ = server.Serve(listener) }()
 	return nil
@@ -514,12 +520,12 @@ func (p *Proxy) startListenersLocked(httpListener, httpsListener net.Listener) e
 	p.stopErr = nil
 	p.httpListener = httpListener
 	if httpListener != nil {
-		p.httpServer = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
+		p.httpServer = &http.Server{Handler: p.served(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
 	}
 	if httpsListener != nil {
 		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: p.GetCertificate}
 		p.httpsListener = tls.NewListener(httpsListener, tlsConfig)
-		p.httpsServer = &http.Server{Handler: p, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
+		p.httpsServer = &http.Server{Handler: p.served(), TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
 	}
 	p.started = true
 	if p.httpServer != nil {

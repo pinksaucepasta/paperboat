@@ -253,7 +253,8 @@ The probe machine must run a `pb` built from `main` (`pb update --from <build>`)
 follows the log of every edge container that runs in the window, the replaced one included. It fails unless
 all of these are 0: preview failures, edge control failures, refused host carriers
 (`carrier_connection_failed`), host route attach refusals, edge-made 5xx (`edge_http_5xx`), server 5xx
-(`support_report_groups`), a node whose `paperboat_reporting_enabled` is 0 after the deploy (below), and machines that were enrolled more than `STABLE_MIN` (30) minutes before the deploy, online at its
+(`support_report_groups`; a 5xx whose handler reported nothing, stage `http_unreported`, is listed under the server line
+and does not fail the gate: the header of `check-edges.sh` names the routes), a node whose `paperboat_reporting_enabled` is 0 after the deploy (below), and machines that were enrolled more than `STABLE_MIN` (30) minutes before the deploy, online at its
 start and still offline after it settles (a worktree's fresh throwaway container or a machine that blips and returns does
 not count; such false positives rolled back edge .30 on 2026-11-16 22:53). A failure means roll
 back (step 5). A failure prints each failed request (time, edge, status, duration, path) and keeps the edge logs of the window

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"log"
@@ -186,7 +187,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		runErr = errors.Join(runErr, closeErr, s.cleanup())
 	}()
 	httpServer := &http.Server{
-		Handler:           s.handler(),
+		Handler:           httpaccess.Wrap(httpaccess.Options{Server: "local_api", FailuresOnly: true}, s.handler()),
 		ErrorLog:          log.New(localServerLog{ctx: ctx}, "", 0),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: s.config.Timeout,

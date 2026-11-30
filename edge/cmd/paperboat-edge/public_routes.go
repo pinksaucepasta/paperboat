@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -38,6 +39,10 @@ func publicIngressHandler(routes []config.PublicRoute, infrastructureHost, healt
 				}
 			}
 		}}
+		proxy.ModifyResponse = func(response *http.Response) error {
+			httpaccess.MarkUpstream(response.Request.Context())
+			return nil
+		}
 		proxy.ErrorLog = log.New(io.Discard, "", 0)
 		proxy.ErrorHandler = func(writer http.ResponseWriter, request *http.Request, err error) {
 			reporter.ObserveFailure(request.Context(), "upstream_request", err)

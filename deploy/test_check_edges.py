@@ -27,7 +27,8 @@ case "$s" in
 *"state = 'online'"*) printf 'machine_1\\nmachine_2\\nmachine_new\\n' ;;
 *"updated_at >="*"not online"*) printf 'machine_2\\n' ;;  # machine_2 blipped offline during the deploy
 *"not online"*"deleted_at is null"*) cat "$T/offline" 2>/dev/null ;;
-*support_report_groups*"code <> 'edge_error_page'"*) cat "$T/server5xx" ;;
+*support_report_groups*"code <> 'edge_error_page'"*"stage <> 'http_unreported'"*) cat "$T/server5xx" ;;
+*support_report_groups*"stage = 'http_unreported'"*) cat "$T/unreported" ;;
 *"select o.support_reference"*"code = 'edge_error_page'"*) echo support_aaaa ;;  # only support_aaaa is a visitor app error page
 *control_helpers*) [ -e "$T/keys-down" ] || { case "$s" in *"'sha256:live_key'"*) echo 'key sha256:live_key' ;; esac; echo done; } ;;
 *support_report_groups*) echo 99 ;;  # a count that includes visitors' edge error pages fails every case
@@ -54,7 +55,7 @@ esac
 
 class CheckEdgesTest(unittest.TestCase):
     def run_gate(self, edge_log='', server5xx='0', offline='', deploy='true', origin_down=False, keys_down=False, extra_env=None,
-                 edge_metrics='paperboat_reporting_enabled 1\n', relay_metrics='paperboat_reporting_enabled 1\n'):
+                 edge_metrics='paperboat_reporting_enabled 1\n', relay_metrics='paperboat_reporting_enabled 1\n', unreported=''):
         with tempfile.TemporaryDirectory() as directory:
             t = pathlib.Path(directory)
             bin_dir = t / 'bin'
@@ -66,6 +67,7 @@ class CheckEdgesTest(unittest.TestCase):
             (t / 'edge.log').write_text(edge_log)
             (t / 'server5xx').write_text(server5xx + '\n')
             (t / 'offline').write_text(offline)
+            (t / 'unreported').write_text(unreported)
             (t / 'code').write_text('200')
             (t / 'edge-metrics').write_text(edge_metrics)
             (t / 'relay-metrics').write_text(relay_metrics)
@@ -172,6 +174,13 @@ class CheckEdgesTest(unittest.TestCase):
         code, out = self.run_gate(server5xx='2')
         self.assertEqual(code, 1, out)
         self.assertIn('server: 5xx=2', out)
+
+    def test_5xx_only_the_access_wrapper_reports_is_listed_and_does_not_fail(self):
+        code, out = self.run_gate(unreported='http_edge 503 certificate_distribution_store_failed (report group ab12)\n')
+        self.assertEqual(code, 0, out)
+        self.assertIn('server: 5xx=0', out)
+        self.assertIn('newly counted 5xx, expected with the access wrapper, not failing the gate: '
+                      'http_edge 503 certificate_distribution_store_failed (report group ab12)', out)
 
     def test_machine_still_offline_after_the_deploy_fails_and_others_do_not_count(self):
         code, out = self.run_gate(offline='machine_2\nmachine_never_online\n')

@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 type peerNetworkRegisterBody struct {
@@ -65,6 +66,8 @@ func peerNetworkError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errPeerNetworkBusy):
 		w.Header().Set("Retry-After", peerNetworkBusyRetryAfter())
 		// An answer the server chose to give, not a failure: no support report per shed request in a storm.
+		httpaccess.NoteCode(r.Context(), "peer_network_unavailable")
+		httpaccess.MarkReported(r.Context())
 		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: APIError{Code: "peer_network_unavailable", Message: "Peer network authority is busy. Retry after the delay.", RequestID: requestIDFromContext(r.Context()), Details: map[string]any{}}})
 	default:
 		// The causes here are package sentinels (no keys or addresses), and the

@@ -73,7 +73,7 @@ func (s *Service) Start(ctx context.Context) error {
 	}
 	s.listener = listener
 	s.health = &http.Server{
-		Handler:           httpDiagnosticHandler(ctx, s.Reporter, s.handler),
+		Handler:           httpDiagnosticHandler(ctx, "health", s.Reporter, s.handler),
 		ErrorLog:          httpDiagnosticLogger(ctx, s.Reporter),
 		ReadHeaderTimeout: 2 * time.Second,
 		IdleTimeout:       30 * time.Second,

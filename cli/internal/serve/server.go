@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 const DefaultDrainTimeout = 10 * time.Second
@@ -38,7 +40,10 @@ func StartLoopback(handler http.Handler, port uint16) (*Server, error) {
 		}
 		return nil, errors.Join(serveOperationFailure("could not start local serve listener", err), closeErr)
 	}
-	server := &Server{listener: listener, http: &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}, done: make(chan error, 1)}
+	// The end lines go to the process's default logger, which for pb is the local diagnostics record: never the
+	// terminal the user is serving from.
+	served := httpaccess.Wrap(httpaccess.Options{Server: "local_serve", FailuresOnly: true}, handler)
+	server := &Server{listener: listener, http: &http.Server{Handler: served, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}, done: make(chan error, 1)}
 	server.closer, _ = handler.(io.Closer)
 	go func() {
 		err := server.http.Serve(listener)

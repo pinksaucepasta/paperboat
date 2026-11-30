@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
@@ -72,7 +73,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
 	maximum := int64(1 << 20)
@@ -84,20 +85,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maximum))
 	if err != nil {
-		writeError(w, 400, "invalid_request")
+		writeError(w, r, 400, "invalid_request")
 		return
 	}
 	if r.URL.Path == runtimewire.HostPath {
 		var request runtimewire.Request
 		if decode(raw, &request) != nil {
-			writeError(w, 400, "invalid_request")
+			writeError(w, r, 400, "invalid_request")
 			return
 		}
 		diagnostics.Stage(r.Context(), "attach_read") // the access log's steps: where the request's time went
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
 			if err == previewattachment.ErrUnauthorized {
-				writeError(w, 401, "device_identity_invalid")
+				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
 			}
@@ -116,13 +117,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == runtimewire.HostTunnelOriginHealthPath {
 		var request runtimewire.OriginHealthRequest
 		if decode(raw, &request) != nil {
-			writeError(w, 400, "invalid_request")
+			writeError(w, r, 400, "invalid_request")
 			return
 		}
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
 			if err == previewattachment.ErrUnauthorized {
-				writeError(w, 401, "device_identity_invalid")
+				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
 			}
@@ -131,7 +132,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		now := time.Now().UTC()
 		reports, ok := originHealthReports(request, now)
 		if proof.Validate() != nil || !ok {
-			writeError(w, 400, "invalid_request")
+			writeError(w, r, 400, "invalid_request")
 			return
 		}
 		if err := h.OriginHealth.RecordOriginHealth(r.Context(), proof.UserID, proof.MachineID, proof.OperationID, reports, now); err != nil {
@@ -144,13 +145,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == runtimewire.HostTunnelsPath {
 		var request runtimewire.TunnelsRequest
 		if decode(raw, &request) != nil {
-			writeError(w, 400, "invalid_request")
+			writeError(w, r, 400, "invalid_request")
 			return
 		}
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
 			if err == previewattachment.ErrUnauthorized {
-				writeError(w, 401, "device_identity_invalid")
+				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
 			}
@@ -174,12 +175,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path != runtimewire.EdgePullPath && r.URL.Path != runtimewire.EdgeObservePath && r.URL.Path != runtimewire.EdgeEndpointPullPath {
-		writeError(w, 404, "not_found")
+		writeError(w, r, 404, "not_found")
 		return
 	}
 	var request runtimewire.EdgeRequest
 	if decode(raw, &request) != nil {
-		writeError(w, 400, "invalid_request")
+		writeError(w, r, 400, "invalid_request")
 		return
 	}
 	// The shared verifier names the epoch header explicitly. This endpoint's
@@ -192,19 +193,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	edge, err := h.Edge.VerifyPreviewEdgeRequest(r.Context(), verifiedRequest, raw)
 	if err != nil {
 		if err == previewattachment.ErrUnauthorized {
-			writeError(w, 401, "edge_identity_invalid")
+			writeError(w, r, 401, "edge_identity_invalid")
 		} else {
 			serviceError(w, r, err)
 		}
 		return
 	}
 	if edge.NodeID != request.NodeID || edge.ProcessEpoch != request.ProcessEpoch {
-		writeError(w, 401, "edge_identity_invalid")
+		writeError(w, r, 401, "edge_identity_invalid")
 		return
 	}
 	if r.URL.Path == runtimewire.EdgeEndpointPullPath {
 		if len(request.Observations) != 0 || !runtimewire.HasCapability(request.Capabilities, runtimewire.CapabilityEndpoints) || !runtimewire.ValidEdgeCapabilities(request.Capabilities) || request.WaitMilliseconds < 0 || request.WaitMilliseconds > runtimewire.MaximumEndpointWaitMilliseconds {
-			writeError(w, 400, "invalid_request")
+			writeError(w, r, 400, "invalid_request")
 			return
 		}
 		snapshot, err := h.Service.PullEndpoints(r.Context(), edge, request.Capabilities, request.Since, request.Page, time.Duration(request.WaitMilliseconds)*time.Millisecond)
@@ -217,7 +218,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == runtimewire.EdgePullPath {
 		if len(request.Observations) != 0 {
-			writeError(w, 400, "invalid_request")
+			writeError(w, r, 400, "invalid_request")
 			return
 		}
 		admissions, err := h.Service.Pull(r.Context(), edge, request.Capabilities)
@@ -239,7 +240,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(request.Capabilities) != 0 {
-		writeError(w, 400, "invalid_request")
+		writeError(w, r, 400, "invalid_request")
 		return
 	}
 	if err := h.Service.Observe(r.Context(), edge, request.Observations); err != nil {
@@ -252,9 +253,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func serviceError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case err == ErrInvalid:
-		writeError(w, 400, "invalid_request")
+		writeError(w, r, 400, "invalid_request")
 	case err == ErrStale:
-		writeError(w, 409, "runtime_carrier_stale")
+		writeError(w, r, 409, "runtime_carrier_stale")
 	default:
 		statusErr := supportreport.WithDiagnosticStatus(http.StatusServiceUnavailable, err)
 		if err == ErrUnavailable {
@@ -268,10 +269,11 @@ func serviceError(w http.ResponseWriter, r *http.Request, err error) {
 		if !errors.Is(r.Context().Err(), context.Canceled) {
 			supportreport.CaptureFromContext(r.Context(), "paperboat-server", operation, "service_error", "carrier_unavailable", statusErr)
 		}
-		writeError(w, 503, "runtime_carrier_unavailable")
+		writeError(w, r, 503, "runtime_carrier_unavailable")
 	}
 }
-func writeError(w http.ResponseWriter, status int, code string) {
+func writeError(w http.ResponseWriter, r *http.Request, status int, code string) {
+	httpaccess.NoteCode(r.Context(), code)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": "Runtime carrier request could not be completed.", "retryable": status == 503}})
 }

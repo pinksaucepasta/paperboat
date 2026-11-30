@@ -26,6 +26,7 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
 )
 
@@ -165,7 +166,8 @@ func (h *DistributionHub) Close() error {
 // mux without preserving the machine credential boundary.
 func (h *DistributionHub) Handler() http.Handler {
 	if h == nil {
-		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			httpaccess.NoteCode(r.Context(), "certificate_distribution_unconfigured")
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		})
 	}
@@ -181,28 +183,28 @@ func (h *DistributionHub) Handler() http.Handler {
 				return
 			}
 			captureDistributionAuthorizationFailure(r, "control_unavailable", authErr)
-			writeDistributionError(w, http.StatusServiceUnavailable)
+			writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_authorization_failed")
 			return
 		}
 		if node == "" {
-			writeDistributionError(w, http.StatusUnauthorized)
+			writeDistributionError(w, r, http.StatusUnauthorized, "certificate_distribution_unauthorized")
 			return
 		}
 		identity, err := h.identity.ResolveDistributionNode(r.Context(), r)
 		if err != nil {
 			if pureDistributionError(err, ErrDistributionIdentityInvalid) {
-				writeDistributionError(w, http.StatusUnauthorized)
+				writeDistributionError(w, r, http.StatusUnauthorized, "certificate_distribution_unauthorized")
 			} else if clientClosed(r, err) {
 				w.WriteHeader(statusClientClosedRequest)
 			} else {
 				captureDistributionAuthorizationFailure(r, "control_unavailable", err)
-				writeDistributionError(w, http.StatusServiceUnavailable)
+				writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_authorization_failed")
 			}
 			return
 		}
 		// The queue belongs to the node the bearer is bound to; a header or proof naming another node is refused.
 		if !validDistributionIdentity(identity.NodeID, identity.ProcessEpoch) || identity.NodeID != node {
-			writeDistributionError(w, http.StatusUnauthorized)
+			writeDistributionError(w, r, http.StatusUnauthorized, "certificate_distribution_unauthorized")
 			return
 		}
 		r = r.WithContext(withDistributionNodeIdentity(r.Context(), identity))
@@ -404,17 +406,17 @@ func (h *DistributionHub) handlePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validDistributionCursor(input.Cursor) {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return
 	}
 	cursor, ok := decodeDistributionCursor(input.Cursor)
 	if !ok {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return
 	}
 	identity, ok := distributionNodeIdentityFromContext(r.Context())
 	if !ok || input.EdgeNodeID != identity.NodeID || input.EdgeProcessEpoch != identity.ProcessEpoch {
-		writeDistributionError(w, http.StatusForbidden)
+		writeDistributionError(w, r, http.StatusForbidden, "certificate_distribution_identity_mismatch")
 		return
 	}
 	limit := input.Limit
@@ -425,7 +427,7 @@ func (h *DistributionHub) handlePull(w http.ResponseWriter, r *http.Request) {
 	// One row past the limit tells whether the page is complete.
 	actions, err := h.store.Pending(r.Context(), input.EdgeNodeID, input.EdgeProcessEpoch, cursor, limit+1, now)
 	if err != nil {
-		writeDistributionError(w, http.StatusServiceUnavailable)
+		writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_store_failed")
 		return
 	}
 	messages := make([]DistributionMessage, 0, minInt(limit, len(actions)))
@@ -444,7 +446,7 @@ func (h *DistributionHub) handlePull(w http.ResponseWriter, r *http.Request) {
 		if action.SealedCertificate != nil {
 			bundle, openErr := OpenParts(r.Context(), h.keys, action.MasterKeyReference, action.SealedCertificate, action.SealedPrivateKey)
 			if openErr != nil {
-				writeDistributionError(w, http.StatusServiceUnavailable)
+				writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_open_failed")
 				return
 			}
 			candidate.CertificatePEM, candidate.PrivateKeyPEM = bundle.CertificatePEM, bundle.PrivateKeyPEM
@@ -453,7 +455,7 @@ func (h *DistributionHub) handlePull(w http.ResponseWriter, r *http.Request) {
 		clear(candidateJSON)
 		if marshalErr != nil {
 			wipeDistributionMessage(&candidate)
-			writeDistributionError(w, http.StatusServiceUnavailable)
+			writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_encode_failed")
 			return
 		}
 		// Reserve a conservative envelope margin for version, cursor, commas, JSON escaping, and the Encoder
@@ -463,7 +465,7 @@ func (h *DistributionHub) handlePull(w http.ResponseWriter, r *http.Request) {
 			if len(messages) > 0 {
 				break
 			}
-			writeDistributionError(w, http.StatusServiceUnavailable)
+			writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_too_large")
 			return
 		}
 		encodedBytes += len(candidateJSON) + 1
@@ -487,7 +489,10 @@ func DisabledDistributionHandler() http.Handler {
 	mux.HandleFunc("POST "+CertificateDistributionPullPath, func(w http.ResponseWriter, _ *http.Request) {
 		writeDistributionJSON(w, http.StatusOK, distributionPage{Version: 1, Complete: true, Messages: []DistributionMessage{}})
 	})
-	unavailable := func(w http.ResponseWriter, _ *http.Request) { writeDistributionError(w, http.StatusServiceUnavailable) }
+	unavailable := func(w http.ResponseWriter, r *http.Request) {
+		httpaccess.MarkReported(r.Context()) // certificates are switched off: expected, not a failure
+		writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_disabled")
+	}
 	mux.HandleFunc("POST "+CertificateDistributionAckPath, unavailable)
 	mux.HandleFunc("POST "+CertificateDistributionRequestPath, unavailable)
 	return mux
@@ -500,16 +505,16 @@ func (h *DistributionHub) handleRequest(w http.ResponseWriter, r *http.Request) 
 	}
 	identity, ok := distributionNodeIdentityFromContext(r.Context())
 	if !ok || !validDistributionIdentity(identity.NodeID, identity.ProcessEpoch) {
-		writeDistributionError(w, http.StatusForbidden)
+		writeDistributionError(w, r, http.StatusForbidden, "certificate_distribution_identity_mismatch")
 		return
 	}
 	hostname, wildcard, err := normalizeHostname(input.Hostname)
 	if err != nil || wildcard || hostname != input.Hostname {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return
 	}
 	if h == nil || h.onDemand == nil {
-		writeDistributionError(w, http.StatusServiceUnavailable)
+		writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_issuance_unconfigured")
 		return
 	}
 	if err := h.awaitOnDemand(r.Context(), identity, hostname); err != nil {
@@ -520,11 +525,11 @@ func (h *DistributionHub) handleRequest(w http.ResponseWriter, r *http.Request) 
 		// Only a wait that ran out is "not yet" here: a 409 like the other expected outcomes, never a reported outage.
 		if pureDistributionError(err, ErrInvalid) || pureDistributionError(err, ErrGenerationConflict) || pureDistributionError(err, ErrCertificateRevoked) ||
 			issuancePending(err) {
-			writeDistributionError(w, http.StatusConflict)
+			writeDistributionError(w, r, http.StatusConflict, "certificate_distribution_not_ready")
 			return
 		}
 		captureDistributionAuthorizationFailure(r, "control_unavailable", err)
-		writeDistributionError(w, http.StatusServiceUnavailable)
+		writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_issuance_failed")
 		return
 	}
 	writeDistributionJSON(w, http.StatusNoContent, nil)
@@ -537,21 +542,21 @@ func (h *DistributionHub) handleAck(w http.ResponseWriter, r *http.Request) {
 	}
 	identity, ok := distributionNodeIdentityFromContext(r.Context())
 	if !ok || input.EdgeNodeID != identity.NodeID || input.EdgeProcessEpoch != identity.ProcessEpoch {
-		writeDistributionError(w, http.StatusForbidden)
+		writeDistributionError(w, r, http.StatusForbidden, "certificate_distribution_identity_mismatch")
 		return
 	}
 	if input.Version != 1 || input.Action != "stage" && input.Action != "activate" && input.Action != "retire" && input.Action != "revoke" || input.Status != "ready" && input.Status != "active" && input.Status != "retired" && input.Status != "revoked" && input.Status != "failed" || !tlscertwire.AckStatusMatchesAction(input.Action, input.Status) {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return
 	}
 	if input.Status == "failed" && (input.Code == "" || len(input.Code) > 128 || strings.ContainsAny(input.Code, "\r\n\x00")) || input.Status != "failed" && input.Code != "" {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return
 	}
 	key := distributionStoreKey(distributionAckKey(input))
 	action, found, err := h.store.Get(r.Context(), key)
 	if err != nil {
-		writeDistributionError(w, http.StatusServiceUnavailable)
+		writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_store_failed")
 		return
 	}
 	if !found || action.Status != "" {
@@ -559,16 +564,16 @@ func (h *DistributionHub) handleAck(w http.ResponseWriter, r *http.Request) {
 			writeDistributionJSON(w, http.StatusNoContent, nil)
 			return
 		}
-		writeDistributionError(w, http.StatusConflict)
+		writeDistributionError(w, r, http.StatusConflict, "certificate_distribution_conflict")
 		return
 	}
 	if !ackMatchesMessage(input, action.Message) {
-		writeDistributionError(w, http.StatusConflict)
+		writeDistributionError(w, r, http.StatusConflict, "certificate_distribution_conflict")
 		return
 	}
 	completed, err := h.store.Complete(r.Context(), key, input.Status, input.Code, h.now().UTC())
 	if err != nil {
-		writeDistributionError(w, http.StatusServiceUnavailable)
+		writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_store_failed")
 		return
 	}
 	if !completed {
@@ -577,7 +582,7 @@ func (h *DistributionHub) handleAck(w http.ResponseWriter, r *http.Request) {
 			writeDistributionJSON(w, http.StatusNoContent, nil)
 			return
 		}
-		writeDistributionError(w, http.StatusConflict)
+		writeDistributionError(w, r, http.StatusConflict, "certificate_distribution_conflict")
 		return
 	}
 	writeDistributionJSON(w, http.StatusNoContent, nil)
@@ -777,23 +782,23 @@ func encodeDistributionCursor(cursor string) string {
 
 func decodeDistributionBody(w http.ResponseWriter, r *http.Request, target any) bool {
 	if r == nil || r.Body == nil || !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return false
 	}
 	defer r.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxDistributionBody+1))
 	if err != nil || len(body) == 0 || len(body) > maxDistributionBody {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	if decoder.Decode(target) != nil {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return false
 	}
 	var extra any
 	if decoder.Decode(&extra) != io.EOF {
-		writeDistributionError(w, http.StatusBadRequest)
+		writeDistributionError(w, r, http.StatusBadRequest, "certificate_distribution_invalid_request")
 		return false
 	}
 	return true
@@ -817,7 +822,12 @@ func writeDistributionJSON(w http.ResponseWriter, status int, value any) {
 	}
 }
 
-func writeDistributionError(w http.ResponseWriter, status int) {
+// writeDistributionError answers the one body edges know; code says in the end line and the 5xx report which refusal or
+// failure it was.
+func writeDistributionError(w http.ResponseWriter, r *http.Request, status int, code string) {
+	if r != nil {
+		httpaccess.NoteCode(r.Context(), code)
+	}
 	writeDistributionJSON(w, status, map[string]any{"code": "certificate_distribution_unavailable", "retryable": status >= 500})
 }
 

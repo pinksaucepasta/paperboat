@@ -12,6 +12,7 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 type PreviewTunnelAPI interface {
@@ -235,6 +236,7 @@ func writePreviewTunnelErrorDetails(w http.ResponseWriter, r *http.Request, stat
 }
 
 func writePreviewTunnelErrorFull(w http.ResponseWriter, r *http.Request, status int, code, diagnosticCode, message, outcome string, retryable bool, repairAction string, details map[string]any, causes ...error) {
+	httpaccess.NoteCode(r.Context(), code)
 	captureSupportFailure(r, status, diagnosticCode, sentry.NewStacktrace(), causes...)
 	writeJSON(w, status, ErrorResponse{Error: APIError{
 		SupportReference: supportReference(r.Context()),

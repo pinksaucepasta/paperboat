@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 const AuthorizePath = "/v1/edge/private-access/authorize"
@@ -220,6 +221,7 @@ func writeHTTPError(ctx context.Context, w http.ResponseWriter, status int, code
 }
 
 func writeHTTPErrorDetails(ctx context.Context, w http.ResponseWriter, status int, code, message string, retryable bool, details map[string]any) {
+	httpaccess.NoteCode(ctx, code)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

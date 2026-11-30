@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 type releaseHTTPMutationKey struct{}
@@ -158,7 +160,7 @@ func serveHTTPConnection(ctx context.Context, connection net.Conn, handler http.
 	}
 	tracked := &trackedHTTPConn{Conn: connection, closed: make(chan struct{})}
 	listener := &singleHTTPListener{ctx: ctx, connection: tracked}
-	server.Handler = handler
+	server.Handler = httpaccess.Wrap(httpaccess.Options{Server: "direct_http", FailuresOnly: true}, handler)
 	server.BaseContext = func(net.Listener) context.Context { return ctx }
 	stop := context.AfterFunc(ctx, func() { _ = tracked.Close() })
 	err := server.Serve(listener)

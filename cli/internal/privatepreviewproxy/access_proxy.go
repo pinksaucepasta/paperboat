@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"golang.org/x/net/idna"
 	"golang.org/x/net/netutil"
@@ -190,7 +191,7 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	proxy.ProxyAddress = address
 	proxy.PACURL = "http://" + address + "/proxy.pac"
 	proxy.server = &http.Server{
-		Handler:           proxy,
+		Handler:           httpaccess.Wrap(httpaccess.Options{Server: "private_access_proxy", FailuresOnly: true}, proxy),
 		ConnContext:       peerConnContext,
 		ReadHeaderTimeout: config.HeaderTimeout,
 		IdleTimeout:       config.IdleTimeout,

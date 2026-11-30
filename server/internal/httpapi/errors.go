@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 type ErrorResponse struct {
@@ -229,14 +230,12 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 		status, code, message = http.StatusServiceUnavailable, busy, "The service is busy right now. Retry in a few seconds."
 		w.Header().Set("Retry-After", busyRetryAfter)
 	}
+	httpaccess.NoteCode(r.Context(), code)
 	captureSupportFailure(r, status, code, sentry.NewStacktrace(), causes...)
 	if holder, ok := r.Context().Value(refusalCodeKey{}).(*string); ok {
 		*holder = code
 	}
 	if status >= 400 && status < 500 {
-		// A refusal's code is otherwise only in the response body; the request log
-		// line has the status alone, which made account-wide 409s untraceable.
-		slog.InfoContext(r.Context(), "http_refusal", "status", status, "code", code, "path", r.URL.Path, "support_reference", supportReference(r.Context()))
 		recordSupportRejection(r, status, code, causes...)
 	}
 	writeJSON(w, status, ErrorResponse{Error: APIError{

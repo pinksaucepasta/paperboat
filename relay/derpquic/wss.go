@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/coder/websocket"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=websocket-conn-adapter
 	"tailscale.com/net/wsconn"
 )
@@ -26,12 +27,14 @@ func (s *Server) WSSHandler() http.Handler {
 		s.mu.Unlock()
 		if full {
 			s.deny(RefusedDraining)
+			httpaccess.MarkReported(r.Context()) // a draining relay refuses on purpose
 			http.Error(w, "relay unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		release, ok := s.admitPreGrant(r.RemoteAddr)
 		if !ok {
 			s.deny(RefusedAdmission)
+			httpaccess.MarkReported(r.Context()) // the pre-admission limit sheds on purpose and is counted
 			http.Error(w, "relay unavailable", http.StatusServiceUnavailable)
 			return
 		}

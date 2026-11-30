@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"log/slog"
@@ -211,6 +212,7 @@ func NewRouter(opts Options) http.Handler {
 		peerNet = shedPeerNetwork(opts.PeerNetwork, opts.Config.RateLimits.PeerNetworkConfigMaxInflight)
 	}
 	var handler http.Handler
+	var routes *http.ServeMux
 	if opts.OverrideHandler != nil {
 		handler = opts.OverrideHandler
 	} else {
@@ -802,7 +804,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.HandleFunc("POST /v1/abuse-reports", abuseReportSubmit(opts.AbuseReports, ratelimit.New(opts.Config.RateLimits.AbuseReportsPerMinute, opts.Config.RateLimits.AbuseReportsBurst, opts.Config.RateLimits.MaxClients)))
 		}
 		mux.HandleFunc("/", notFound)
-		handler = matchedRoute(mux)
+		handler, routes = matchedRoute(mux), mux
 	}
 	handler = clientUpdatePolicyGuard(opts.ClientUpdatePolicy, time.Now, handler)
 	tokenFailures := ratelimit.New(opts.Config.RateLimits.TokenFailuresPerMinute, opts.Config.RateLimits.TokenFailuresBurst, opts.Config.RateLimits.MaxClients)
@@ -822,7 +824,7 @@ func NewRouter(opts Options) http.Handler {
 		// reflects the response the caller actually received.
 		handler = opts.TelemetryHTTP.WrapFunc(telemetryRouteFamily, handler)
 	}
-	handler = accessLog(opts.Logger, handler)
+	handler = accessLog(opts.Logger, routes, handler)
 	handler = trustedClientNetwork(opts.Config.HTTP.TrustedProxyCIDRs, handler)
 	handler = supportMiddleware(opts.SupportReports, opts.Logger, handler)
 	handler = correlationID(handler)
@@ -835,6 +837,9 @@ func matchedRoute(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pattern := mux.Handler(r)
 		telemetry.SetMatchedRoute(r, pattern)
+		if sc, ok := r.Context().Value(supportContextKey{}).(supportContext); ok && sc.request != nil {
+			sc.request.route.Store(&pattern)
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -921,6 +926,8 @@ func ready(checker ReadinessChecker) http.HandlerFunc {
 		}
 		if err := checker.Ready(r.Context()); err != nil {
 			if errors.Is(err, ErrNotReady) {
+				httpaccess.NoteCode(r.Context(), "provider_unavailable")
+				httpaccess.MarkReported(r.Context()) // warming up or draining: expected, not a failure
 				writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: APIError{Code: "provider_unavailable", Message: "Service dependencies are not ready.", RequestID: requestIDFromContext(r.Context()), Details: map[string]any{}}})
 				return
 			}
@@ -1095,24 +1102,53 @@ func requestID(next http.Handler) http.Handler {
 	})
 }
 
-func accessLog(logger *slog.Logger, next http.Handler) http.Handler {
+// logRoute is the path of the end line: the registered pattern that serves the request, never the request's own path,
+// which carries ids and codes. A request refused before the router still names its pattern, looked up in routes.
+func logRoute(r *http.Request, routes *http.ServeMux) string {
+	pattern := ""
+	if sc, ok := r.Context().Value(supportContextKey{}).(supportContext); ok && sc.request != nil {
+		if matched := sc.request.route.Load(); matched != nil {
+			pattern = *matched
+		}
+	}
+	if pattern == "" && routes != nil {
+		_, pattern = routes.Handler(r)
+	}
+	if _, path, found := strings.Cut(pattern, " "); found {
+		pattern = path
+	}
+	if pattern == "" || pattern == "/" {
+		return "unmatched"
+	}
+	return pattern
+}
+
+// accessLog writes the one end line of every request the server answers.
+func accessLog(logger *slog.Logger, routes *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		ctx, stages := serverdiagnostics.WithStages(r.Context())
 		r = r.WithContext(ctx)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, ctx: r.Context()}
 		next.ServeHTTP(rec, r)
-		serverdiagnostics.LoggerWithRequest(r.Context(), logger).Info("http_request", append([]any{
+		sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
+		attrs := []any{
 			"support_reference", supportReference(r.Context()),
 			"method", r.Method,
-			"path", safeLogPath(r.URL.Path),
+			"path", logRoute(r, routes),
 			"status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(),
 			// Body bytes only (no headers or TLS): the per-client API byte budget is summed from these.
 			"request_bytes", max(r.ContentLength, 0),
 			"response_bytes", rec.bytes,
 			"client", logClient(r.UserAgent()),
-		}, stages.Attrs()...)...)
+		}
+		if code := sc.marks().Code(); code != "" {
+			// The code is otherwise only in the response body, which made account-wide 409s untraceable.
+			attrs = append(attrs, "code", code)
+		}
+		// client stays last of the fixed fields: tools/loadtest/request_mix.py reads it at the end of the line.
+		serverdiagnostics.LoggerWithRequest(r.Context(), logger).Info("http_request", append(attrs, stages.Attrs()...)...)
 	})
 }
 

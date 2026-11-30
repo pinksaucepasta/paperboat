@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 // Handler performs each state transition under the installation's process lock.
@@ -431,10 +432,23 @@ func serve(ctx context.Context, dir string, listen func(string) (net.Listener, e
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: Handler(dir, onClaim, observe), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10, TLSConfig: liveTLSConfig(dir, cert), BaseContext: func(net.Listener) context.Context { return ctx }}
+	srv := &http.Server{Handler: claimServerHandler(dir, onClaim, observe), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10, TLSConfig: liveTLSConfig(dir, cert), BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- srv.ServeTLS(listener, "", "") }()
 	return awaitServe(ctx, srv, done)
+}
+
+// claimServerHandler is Handler with its end lines. A 5xx the handler did not observe itself is observed once.
+func claimServerHandler(dir string, onClaim func(), observe func(context.Context, string, error)) http.Handler {
+	options := httpaccess.Options{Server: "selfhost_claim"}
+	if observe == nil {
+		return httpaccess.Wrap(options, Handler(dir, onClaim, nil))
+	}
+	options.Report = func(ctx context.Context, failure httpaccess.Failure) { observe(ctx, "http_5xx", failure) }
+	return httpaccess.Wrap(options, Handler(dir, onClaim, func(ctx context.Context, definition string, err error) {
+		httpaccess.MarkReported(ctx)
+		observe(ctx, definition, err)
+	}))
 }
 
 // awaitServe returns when ServeTLS ends or ctx does. A real ServeTLS error that arrives together with the cancel is still the

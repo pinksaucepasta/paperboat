@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 // runEnrollNode is a new server node before it holds any credentials: it prints a one-time claim code,
@@ -40,7 +41,7 @@ func runEnrollNode(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("listen for the claim on %s: %w", *listen, err)
 	}
-	srv := &http.Server{Handler: u, TLSConfig: u.TLSConfig(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "enroll_node"}, u), TLSConfig: u.TLSConfig(), ReadHeaderTimeout: 5 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- srv.ServeTLS(ln, "", "") }()
 	defer srv.Close()

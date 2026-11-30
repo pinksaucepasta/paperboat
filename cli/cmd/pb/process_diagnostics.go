@@ -207,6 +207,9 @@ func (h processDiagnosticHandler) Handle(ctx context.Context, record slog.Record
 		}
 		return h.recorder.RecordWithSupportReference("terminal", "reconnect_transport", severity, reference, fields)
 	}
+	if retainHTTPEnd(record, fields) {
+		return h.recorder.RecordWithSupportReference("local_http", "http_end", severity, reference, fields)
+	}
 	// Record.Message and Attrs may contain upstream URLs, credentials, payloads,
 	// or arbitrary LogValuers. Never resolve, format, retain or export them.
 	return h.recorder.RecordWithSupportReference("logging", "unclassified_log", severity, reference, fields)

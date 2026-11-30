@@ -18,7 +18,7 @@ import (
 func TestAccessLogRecordsAHungUpClientAs499(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	handler := accessLog(logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := accessLog(logger, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusServiceUnavailable, "machine_services_unavailable", "Machine services are temporarily unavailable.", r.Context().Err())
 	}))
 	for name, want := range map[string]string{"client hung up": "status=499", "client waiting": "status=503"} {
@@ -38,7 +38,7 @@ func TestAccessLogRecordsAHungUpClientAs499(t *testing.T) {
 
 func TestAccessLogRecordsRequestAndResponseBytes(t *testing.T) {
 	var logs bytes.Buffer
-	handler := accessLog(slog.New(slog.NewTextHandler(&logs, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := accessLog(slog.New(slog.NewTextHandler(&logs, nil)), nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("0123456789"))
 		_, _ = w.Write([]byte("abc"))
 	}))

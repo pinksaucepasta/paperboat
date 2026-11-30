@@ -16,13 +16,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"tailscale.com/derp"
 	"tailscale.com/types/key"
 )
 
 func (f *fixture) wss(server *Server, cert tls.Certificate, g Grant, proxy func(*http.Request) (*url.URL, error)) (*WSSClient, string) {
 	f.t.Helper()
-	h := httptest.NewUnstartedServer(server.WSSHandler())
+	// As paperboat-relay serves it: the access wrapper must leave the upgrade and the carried bytes alone.
+	h := httptest.NewUnstartedServer(httpaccess.Wrap(httpaccess.Options{Server: "relay_wss", Report: func(_ context.Context, failure httpaccess.Failure) {
+		f.t.Errorf("relay WSS 5xx reported: %+v", failure)
+	}}, server.WSSHandler()))
 	h.TLS = &tls.Config{Certificates: f.tls.Certificates, ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS12}
 	h.StartTLS()
 	f.t.Cleanup(h.Close)

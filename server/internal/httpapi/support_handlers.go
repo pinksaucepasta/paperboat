@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -22,7 +24,29 @@ type supportContext struct {
 	service   *supportreport.Service
 	logger    *slog.Logger
 	owner     *atomic.Pointer[string]
+	request   *requestState
 }
+
+// requestState is what the layers inside one request tell its end line and its 5xx report.
+type requestState struct {
+	owner atomic.Pointer[string]
+	route atomic.Pointer[string]
+	marks httpaccess.Marks
+}
+
+// marks is the request's, or nil outside supportMiddleware.
+func (sc supportContext) marks() *httpaccess.Marks {
+	if sc.request == nil {
+		return nil
+	}
+	return &sc.request.marks
+}
+
+var errUnreportedServerError = errors.New("request answered a server error that no handler reported")
+
+// unreportedStage is the report stage of a 5xx only the middleware reported. The deploy gate lists these apart
+// (deploy/check-edges.sh): nothing counted them before the middleware reported them.
+const unreportedStage = "http_unreported"
 
 func supportReference(ctx context.Context) string {
 	v, _ := ctx.Value(supportContextKey{}).(supportContext)
@@ -39,14 +63,20 @@ func supportMiddleware(service *supportreport.Service, logger *slog.Logger, next
 			r = r.WithContext(serverdiagnostics.WithCorrelationID(r.Context(), reference))
 			w.Header().Set("Correlation-Id", reference)
 		}
+		state := &requestState{}
 		// supportref carries the same reference to outbound calls this request makes (edge and device dispatch).
-		ctx := context.WithValue(supportref.WithContext(r.Context(), reference), supportContextKey{}, supportContext{reference: reference, service: service, logger: logger, owner: &atomic.Pointer[string]{}})
+		ctx := context.WithValue(supportref.WithContext(r.Context(), reference), supportContextKey{}, supportContext{reference: reference, service: service, logger: logger, owner: &state.owner, request: state})
+		ctx = httpaccess.WithMarks(ctx, &state.marks)
 		ctx, finish := service.Begin(ctx, supportOperation(r.URL.Path), reference, r.Header.Get("sentry-trace"))
 		outcome := "failed"
 		defer func() { finish(outcome) }()
 		measured := httpsnoop.CaptureMetrics(next, w, r.WithContext(ctx))
 		outcome = "success"
 		if measured.Code >= 500 {
+			// Every 5xx is reported once: by the code that met the failure (the reporters mark the request), else here.
+			if !state.marks.Reported() {
+				captureSupportFailure(r.WithContext(ctx), measured.Code, cmp.Or(state.marks.Code(), "internal_error"), nil, errUnreportedServerError)
+			}
 			outcome = "failed"
 		} else if measured.Code >= 400 {
 			outcome = "rejected"
@@ -62,6 +92,7 @@ func captureSupportFailure(r *http.Request, status int, code string, stack *sent
 	if status < 500 || errors.Is(r.Context().Err(), context.Canceled) {
 		return
 	}
+	httpaccess.MarkReported(r.Context())
 	captureSupportFault(r, status, code, stack, false, nil, causes...)
 }
 
@@ -86,13 +117,16 @@ func captureSupportFault(r *http.Request, status int, code string, stack *sentry
 	if p, ok := principalFromContext(r.Context()); ok {
 		owner = p.User.ID
 	}
-	stage := "http_handler"
-	if code == "panic" {
-		stage = "panic_recovery"
-	}
 	var cause error
 	if len(causes) > 0 {
 		cause = causes[0]
+	}
+	stage := "http_handler"
+	switch {
+	case code == "panic":
+		stage = "panic_recovery"
+	case cause == errUnreportedServerError:
+		stage = unreportedStage
 	}
 	ctx := supportreport.WithFailureIdentity(r.Context(), owner, requestIDFromContext(r.Context()), sc.reference)
 	cause = supportreport.WithDiagnosticStatus(status, cause)

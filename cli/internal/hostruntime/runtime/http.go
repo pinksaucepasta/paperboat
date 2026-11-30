@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 var (
@@ -99,7 +101,7 @@ func (s *HTTPService) bindLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.server = &http.Server{Handler: s.config.Handler, ReadHeaderTimeout: s.config.ReadHeaderTimeout, IdleTimeout: s.config.IdleTimeout, MaxHeaderBytes: s.config.MaxHeaderBytes, ConnState: s.trackConnection}
+	s.server = &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "host_runtime", FailuresOnly: true}, s.config.Handler), ReadHeaderTimeout: s.config.ReadHeaderTimeout, IdleTimeout: s.config.IdleTimeout, MaxHeaderBytes: s.config.MaxHeaderBytes, ConnState: s.trackConnection}
 	s.serveLocked(listener)
 	return nil
 }

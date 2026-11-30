@@ -37,6 +37,17 @@ const (
 	HTTPServerPublicRedirect
 )
 
+// name is the server's label in its end lines.
+func (r HTTPServerRole) name() string {
+	switch r {
+	case HTTPServerPublicTLS:
+		return "gateway"
+	case HTTPServerPublicRedirect:
+		return "redirect"
+	}
+	return "private"
+}
+
 type HTTPServer struct {
 	spec     HTTPServerSpec
 	mu       sync.Mutex
@@ -96,7 +107,7 @@ func (s *HTTPServer) Start(ctx context.Context) error {
 		listener = wrapped
 	}
 	s.listener = listener
-	s.server = &http.Server{Handler: s.drainer.Wrap(httpDiagnosticHandler(ctx, s.spec.Reporter, s.spec.Handler)), ErrorLog: httpDiagnosticLogger(ctx, s.spec.Reporter), ReadHeaderTimeout: s.spec.ReadHeaderTimeout, IdleTimeout: s.spec.IdleTimeout, MaxHeaderBytes: s.spec.MaxHeaderBytes, TLSConfig: s.spec.TLSConfig}
+	s.server = &http.Server{Handler: s.drainer.Wrap(httpDiagnosticHandler(ctx, s.spec.Role.name(), s.spec.Reporter, s.spec.Handler)), ErrorLog: httpDiagnosticLogger(ctx, s.spec.Reporter), ReadHeaderTimeout: s.spec.ReadHeaderTimeout, IdleTimeout: s.spec.IdleTimeout, MaxHeaderBytes: s.spec.MaxHeaderBytes, TLSConfig: s.spec.TLSConfig}
 	s.done = make(chan error, 1)
 	go func() {
 		var err error

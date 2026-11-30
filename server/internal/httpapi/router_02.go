@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"log/slog"
 	"math"
@@ -21,21 +22,6 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
-
-func safeLogPath(path string) string {
-	if strings.HasPrefix(path, "/v1/auth/device/requests/") {
-		suffix := strings.TrimPrefix(path, "/v1/auth/device/requests/")
-		switch {
-		case strings.HasSuffix(suffix, "/approve"):
-			return "/v1/auth/device/requests/{user_code}/approve"
-		case strings.HasSuffix(suffix, "/deny"):
-			return "/v1/auth/device/requests/{user_code}/deny"
-		default:
-			return "/v1/auth/device/requests/{user_code}"
-		}
-	}
-	return path
-}
 
 func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -196,6 +182,7 @@ func writePanicError(w http.ResponseWriter, r *http.Request, logger *slog.Logger
 	if len(stacks) > 0 {
 		stack = stacks[0]
 	}
+	httpaccess.NoteCode(r.Context(), "panic")
 	captureSupportFailure(r, 500, "panic", stack, supportreport.ErrPanic)
 	// The panic is already captured with its initiating stack; do not report a
 	// second generic internal_error from the response writer.

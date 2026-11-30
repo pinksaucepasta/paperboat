@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"io"
 	"log"
 	"log/slog"
@@ -83,7 +84,7 @@ func NewHTTPService(ctx context.Context, config ServiceConfig) (*HTTPService, er
 		}
 		s.tcp = listener
 		handler := s.handler(*config.TCP, "h2")
-		s.h2 = &http.Server{Handler: s.safeHandler(handler), ErrorLog: log.New(carrierHTTPDiagnosticWriter{s}, "", 0), TLSConfig: tlsConfig, ReadHeaderTimeout: carrier.StreamOpenLimit, MaxHeaderBytes: 16 << 10, ConnContext: func(ctx context.Context, connection net.Conn) context.Context {
+		s.h2 = &http.Server{Handler: s.accessHandler("carrier_h2", handler), ErrorLog: log.New(carrierHTTPDiagnosticWriter{s}, "", 0), TLSConfig: tlsConfig, ReadHeaderTimeout: carrier.StreamOpenLimit, MaxHeaderBytes: 16 << 10, ConnContext: func(ctx context.Context, connection net.Conn) context.Context {
 			return context.WithValue(ctx, httpTLSConnectionKey{}, connection)
 		}}
 		s.h2.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: carrier.MaximumStreams}
@@ -112,7 +113,7 @@ func NewHTTPService(ctx context.Context, config ServiceConfig) (*HTTPService, er
 		s.udp = packet
 		quicConfig := endpointQUICConfig(carrier)
 		quicConfig.MaxIncomingUniStreams = 3
-		s.h3 = &http3.Server{Handler: s.safeHandler(s.handler(*config.QUIC, "h3")), Logger: slog.New(slog.NewTextHandler(carrierHTTPDiagnosticWriter{s}, nil)), TLSConfig: tlsConfig, QUICConfig: quicConfig, MaxHeaderBytes: 16 << 10,
+		s.h3 = &http3.Server{Handler: s.accessHandler("carrier_h3", s.handler(*config.QUIC, "h3")), Logger: slog.New(slog.NewTextHandler(carrierHTTPDiagnosticWriter{s}, nil)), TLSConfig: tlsConfig, QUICConfig: quicConfig, MaxHeaderBytes: 16 << 10,
 			ConnContext: func(ctx context.Context, c *quic.Conn) context.Context {
 				go func() {
 					select {
@@ -320,11 +321,19 @@ func (s *HTTPService) observeFailure(err error) {
 	s.onFailure(ctx, err)
 }
 
+// accessHandler is a carrier listener's handler: panic safety inside the shared end line and 5xx report.
+func (s *HTTPService) accessHandler(server string, next http.Handler) http.Handler {
+	return httpaccess.Wrap(httpaccess.Options{Server: server, Report: func(_ context.Context, failure httpaccess.Failure) {
+		s.observeFailure(failure)
+	}}, s.safeHandler(next))
+}
+
 func (s *HTTPService) safeHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		defer func() {
 			if value := recover(); value != nil {
 				if value != http.ErrAbortHandler {
+					httpaccess.MarkReported(request.Context())
 					s.observeFailure(ErrCarrierHTTPPanic)
 				}
 				panic(http.ErrAbortHandler)

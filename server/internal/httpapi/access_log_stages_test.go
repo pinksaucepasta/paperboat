@@ -15,7 +15,7 @@ import (
 func TestAccessLogCarriesHandlerStages(t *testing.T) {
 	var out bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&out, nil))
-	handler := accessLog(logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := accessLog(logger, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		serverdiagnostics.Stage(r.Context(), "attach_proof")
 		serverdiagnostics.Stage(r.Context(), "attach_tx")
 	}))

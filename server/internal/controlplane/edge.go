@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
@@ -1035,6 +1036,7 @@ func parseTunnelEdgeConfigHash(value string) ([]byte, error) {
 }
 
 func writeEdgeError(w http.ResponseWriter, r *http.Request, status int, code string, retryable bool, retryAfterMS int, causes ...error) {
+	httpaccess.NoteCode(r.Context(), code)
 	cause := errors.Join(causes...)
 	if status >= http.StatusInternalServerError {
 		if cause == nil {

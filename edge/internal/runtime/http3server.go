@@ -62,7 +62,7 @@ func (s *HTTP3Server) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.server.Handler = httpDiagnosticHandler(ctx, s.Reporter, s.server.Handler)
+	s.server.Handler = httpDiagnosticHandler(ctx, "gateway_h3", s.Reporter, s.server.Handler)
 	s.server.Logger = slog.New(slog.NewTextHandler(httpDiagnosticWriter{ctx: ctx, reporter: s.Reporter}, nil))
 	// Visitors: a fresh address pays no Retry round trip; one with an unfinished handshake must prove itself, and no
 	// address holds more than visitorPendingHandshakes unfinished (quicgate).

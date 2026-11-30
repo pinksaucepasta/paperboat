@@ -6,14 +6,18 @@ package node
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 func (s *State) HealthHandler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, r *http.Request) {
+		httpaccess.MarkReported(r.Context()) // a 503 here is the node's state, not a failure to report
 		writeHealth(w, s.Snapshot(), false)
 	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		httpaccess.MarkReported(r.Context())
 		writeHealth(w, s.Snapshot(), true)
 	})
 	return mux

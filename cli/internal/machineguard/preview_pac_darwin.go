@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 const previewProxyJournal = "system-proxy.json"
@@ -41,7 +42,7 @@ func (g *guardServer) startPreviewPAC(ctx context.Context) func() {
 		return attributeOwner(tuple, platformLookupOwners)
 	}
 	server := &http.Server{
-		Handler: g.previewPACHandler(owner),
+		Handler: httpaccess.Wrap(httpaccess.Options{Server: "preview_pac", FailuresOnly: true}, g.previewPACHandler(owner)),
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			return context.WithValue(ctx, previewConnKey{}, c)
 		},

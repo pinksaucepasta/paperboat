@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -26,7 +27,7 @@ func TestHTTPDiagnosticsPanicAbortAndRecovery(t *testing.T) {
 		defer reporter.Close()
 		ctx := reporting.WithSupportReference(context.Background(), reference)
 		var mode atomic.Int32
-		handler := httpDiagnosticHandler(ctx, reporter, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler := httpDiagnosticHandler(ctx, "test", reporter, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch mode.Load() {
 			case 0:
 				panic("PRIVATE_PANIC_PAYLOAD")
@@ -77,12 +78,24 @@ func TestHTTPDiagnosticsPanicAbortAndRecovery(t *testing.T) {
 		t.Fatal("HTTP diagnostic leaked private data")
 	}
 	var faults []reporting.Fault
+	aborted := 0
 	for _, line := range strings.Split(strings.TrimSpace(stderr.String()), "\n") {
+		// The wrapper's end line of an aborted request (the process's default text log here).
+		if strings.Contains(line, " "+httpaccess.Message+" ") {
+			if strings.Contains(line, "aborted=true") {
+				aborted++
+			}
+			continue
+		}
 		var fault reporting.Fault
 		if err := json.Unmarshal([]byte(line), &fault); err != nil {
 			t.Fatal("invalid HTTP diagnostic")
 		}
 		faults = append(faults, fault)
+	}
+	// At least one each: the client retries the aborted GET when the abort lands on a reused connection.
+	if aborted < 2 {
+		t.Fatalf("end lines of the panic and the abort = %d, want at least 2\n%s", aborted, stderr.String())
 	}
 	if len(faults) != 2 {
 		t.Fatalf("faults=%d, want exactly panic and finite fallback; AbortHandler must be silent", len(faults))

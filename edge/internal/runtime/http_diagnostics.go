@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -29,10 +30,15 @@ func (w httpDiagnosticWriter) Write(data []byte) (int, error) {
 func httpDiagnosticLogger(ctx context.Context, reporter *reporting.Reporter) *log.Logger {
 	return log.New(httpDiagnosticWriter{ctx: ctx, reporter: reporter}, "", 0)
 }
-func httpDiagnosticHandler(ctx context.Context, reporter *reporting.Reporter, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+
+// httpDiagnosticHandler is the wrapper of the edge's HTTP servers: panic recovery inside the shared end line and 5xx
+// report (shared/httpaccess). server is the fixed label of the server in its end lines.
+func httpDiagnosticHandler(ctx context.Context, server string, reporter *reporting.Reporter, next http.Handler) http.Handler {
+	recovered := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		defer func() {
 			if value := recover(); value != nil {
+				// A panic is captured here and an abort is deliberate: neither is the wrapper's to report.
+				defer httpaccess.MarkReported(request.Context())
 				if value != http.ErrAbortHandler {
 					reporter.CaptureFailure(reporting.WithSupportReference(request.Context(), reporting.SupportReference(ctx)), "process_panic", reporting.PanicFailure{})
 				}
@@ -43,4 +49,10 @@ func httpDiagnosticHandler(ctx context.Context, reporter *reporting.Reporter, ne
 		}()
 		next.ServeHTTP(writer, request)
 	})
+	return httpaccess.Wrap(httpaccess.Options{Server: server, HashHost: true, Report: func(ctx context.Context, failure httpaccess.Failure) {
+		// An error page is reported by its writer: the edge_http_5xx line and its reference sent to the server.
+		if !failure.ErrorPage {
+			reporter.HTTPFailure(ctx, failure)
+		}
+	}}, recovered)
 }

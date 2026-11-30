@@ -17,6 +17,7 @@ import (
 
 	yamux "github.com/libp2p/go-yamux/v5"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 const (
@@ -1362,6 +1363,7 @@ func ServeHTTPStream(ctx context.Context, stream io.ReadWriteCloser, handler htt
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
+	handler = httpaccess.Wrap(httpaccess.Options{Server: "carrier_stream", HashHost: true}, handler)
 	server := &http.Server{Handler: handlerWithContext(bridgeContext, handler), MaxHeaderBytes: maxHeaderBytes, ReadHeaderTimeout: readHeaderTimeout, Protocols: protocols, ConnState: func(_ net.Conn, state http.ConnState) {
 		if state == http.StateClosed {
 			listener.Close()

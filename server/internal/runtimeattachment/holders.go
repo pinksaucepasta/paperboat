@@ -138,7 +138,7 @@ func (s *Service) Holders(ctx context.Context, callerNode, page string, limit in
 func (h *Handler) serveHolders(w http.ResponseWriter, r *http.Request, raw []byte) {
 	var request nodemesh.HoldersRequest
 	if strictjson.DecodeResponse(raw, &request, 8) != nil || request.Validate() != nil {
-		writeError(w, 400, "invalid_request")
+		writeError(w, r, 400, "invalid_request")
 		return
 	}
 	verified := r.Clone(r.Context())
@@ -148,14 +148,14 @@ func (h *Handler) serveHolders(w http.ResponseWriter, r *http.Request, raw []byt
 	edge, err := h.Edge.VerifyPreviewEdgeRequest(r.Context(), verified, raw)
 	if err != nil {
 		if err == previewattachment.ErrUnauthorized {
-			writeError(w, 401, "edge_identity_invalid")
+			writeError(w, r, 401, "edge_identity_invalid")
 		} else {
 			serviceError(w, r, err)
 		}
 		return
 	}
 	if edge.NodeID != request.NodeID || edge.ProcessEpoch != request.ProcessEpoch {
-		writeError(w, 401, "edge_identity_invalid")
+		writeError(w, r, 401, "edge_identity_invalid")
 		return
 	}
 	holders, next, err := h.Service.Holders(r.Context(), edge.NodeID, request.Page, request.PageLimit())

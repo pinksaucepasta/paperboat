@@ -10,6 +10,11 @@
 #   attach    host route attach refusals (runtime_route_attach_refused)
 #   edge5xx   5xx pages the edge answered itself, dispatch failures included (edge_http_5xx)
 #   server5xx support_report_groups seen since the start with HTTP status >= 500 (every server component)
+#             Not counted, but listed: stage http_unreported, a 5xx whose handler reported nothing, which only the
+#             server's access wrapper reports (before it, no report and so never counted). Expected to show up now:
+#             GET /.well-known/jwks.json (503, trust document unavailable), POST /v1/edge/certificates/distributions/
+#             {pull,request,ack} (503, certificate_distribution_* code), and any later handler that answers a bare
+#             5xx. Each is a real failure: read the listed line, and fix or report it.
 #   reporting every listed node is Paperboat-managed and must report to GlitchTip: paperboat_reporting_enabled on its
 #             edge (127.0.0.1:7278/metrics, which must answer) and relay (:7280) must not be 0 after the deploy. An image
 #             from before the metric, or a relay without the listener, is only a WARNING.
@@ -160,9 +165,11 @@ for edge in "$@"; do
 	done
 done
 # Edge error pages (a visitor's app refused/timed out) are counted from the edge logs above, not as server failures.
-server5xx=$(sql "select count(*) from paperboat.support_report_groups where last_seen >= '$start' and http_status >= 500 and code <> 'edge_error_page';")
+server5xx=$(sql "select count(*) from paperboat.support_report_groups where last_seen >= '$start' and http_status >= 500 and code <> 'edge_error_page' and stage <> 'http_unreported';")
+sql "select operation || ' ' || http_status || ' ' || code || ' (report group ' || fingerprint || ')' from paperboat.support_report_groups where last_seen >= '$start' and http_status >= 500 and stage = 'http_unreported' order by 1;" >"$work/unreported"
 offline=$(sort -u "$work/offline" | grep -c . || true)
 echo "server: 5xx=$server5xx; machines online before and still offline after the deploy=$offline"
+sed 's/^/  newly counted 5xx, expected with the access wrapper, not failing the gate: /' "$work/unreported"
 sort -u "$work/offline" | sed 's/^/  offline: /'
 [ "$server5xx" = 0 ] && [ "$offline" = 0 ] || fail=1
 sed 's/^/  failed request: /' "$work/probe-failed"

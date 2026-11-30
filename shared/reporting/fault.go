@@ -14,6 +14,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/getsentry/sentry-go/attribute"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 // Fault is a structured, privacy-safe projection of a service failure. Err
@@ -63,6 +64,7 @@ var failureDefinitions = map[string]Definition{
 	"service_run":     {Operation: "service_lifecycle", Stage: "serve", Name: "%s_service_failed", Code: "service_failed"},
 	"report_test":     {Operation: "service_lifecycle", Stage: "report_test", Name: "%s_report_test", Code: "report_test"},
 	"process_panic":   {Operation: "service_lifecycle", Stage: "process", Name: "%s_process_panicked", Code: "process_panic"},
+	"http_5xx":        {Operation: "service_lifecycle", Stage: "http_request", Name: "%s_http_request_failed", Code: "http_server_error"},
 }
 
 // PanicFailure classifies a recovered panic without retaining its value.
@@ -115,6 +117,8 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// A request's failure reported here is not reported again by its HTTP wrapper (shared/httpaccess).
+	httpaccess.MarkReported(ctx)
 	d, ok := failureDefinitions[definition]
 	if !ok {
 		d = Definition{Operation: "service_lifecycle", Stage: "unknown", Name: "%s_failure", Code: "internal_failure"}

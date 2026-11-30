@@ -27,6 +27,7 @@ import (
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/realclientip/realclientip-go"
@@ -183,6 +184,10 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 	legacy.FlushInterval = -1
 	configureProxyDiagnostics(legacy, config.OnFailure)
 	legacy.ModifyResponse = func(response *http.Response) error {
+		if response.Request != nil {
+			// From here the answer is the upstream's own: its 5xx is logged but is not an edge failure to report.
+			httpaccess.MarkUpstream(response.Request.Context())
+		}
 		stripBrowserResponseCredentials(response.Header)
 		if response.Request != nil {
 			if app, ok := response.Request.Context().Value(appRouteKey{}).(appRoute); ok {

@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 const MaxBodyBytes = execprocess.MaxMessageBytes
@@ -79,7 +80,7 @@ func (s *Server) Run(ctx context.Context) (resultErr error) {
 	if err != nil {
 		err = ownerTransportFailure{cause: err}
 	}
-	server := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: ownerIdleTimeout, MaxHeaderBytes: 4096, BaseContext: func(net.Listener) context.Context { return ctx }}
+	server := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "workload_bridge", FailuresOnly: true}, s.handler()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: ownerIdleTimeout, MaxHeaderBytes: 4096, BaseContext: func(net.Listener) context.Context { return ctx }}
 	s.serverMu.Lock()
 	s.server = server
 	s.serverMu.Unlock()

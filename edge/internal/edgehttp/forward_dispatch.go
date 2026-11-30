@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
 // Forwarder passes a visitor this node cannot serve to the node that can (forward.Mesh).
@@ -131,7 +132,7 @@ func (l *SharedTLSListener) forwardFailed(replay net.Conn, host string, err erro
 // serveBrandedPage answers one connection with a page over TLS, bounded to 10 s.
 func serveBrandedPage(conn net.Conn, config *tls.Config, handler http.HandlerFunc) {
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: handler}
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: httpaccess.Wrap(httpaccess.Options{Server: "branded_page", HashHost: true}, handler)}
 	server.SetKeepAlivesEnabled(false)
 	_ = server.Serve(&oneConnListener{conn: tls.Server(conn, config)})
 }

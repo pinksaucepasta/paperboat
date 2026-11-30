@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"net/url"
@@ -46,7 +47,7 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 		return classifyNativePrivateFailure("stream_open", "native_private_failed", err)
 	}
 	var handled atomic.Bool
-	server := &http3.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := &http3.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "native_private_h3", FailuresOnly: true}, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if !handled.CompareAndSwap(false, true) || request.Method != http.MethodConnect || request.Proto != nativeprivate.HTTP3ConnectProtocol || request.Host != "private-http.paperboat" || request.URL.Path != "/" {
 			http.Error(writer, "invalid private HTTP request", http.StatusBadRequest)
 			return
@@ -164,7 +165,7 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 		if copyErr != nil {
 			reportNativePrivateFailure(request.Context(), "delivery", "native_private_failed", copyErr, true)
 		}
-	})}
+	}))}
 	err = server.ServeQUICConn(connection)
 	if expectedNativePrivateTermination(err) {
 		return nil
