@@ -66,7 +66,7 @@ def run(t):
         t.check(state.get('pid', '').isdigit(), f'launchd has no running {device.AGENT}: {state}')
         t.note('launchd_domain', state.get('domain', ''))
 
-    with t.step('pb doctor clean'):
+    with t.step('pb doctor clean', independent=True):
         lifecycle.clean_doctor(t, device)
 
     with t.step('Online in the account'):

@@ -51,7 +51,7 @@ def run(t):
                         timeout=120)
         reply.ok()
 
-    with t.step('daemon stopped: pb doctor names the cause and the fix'):
+    with t.step('daemon stopped: pb doctor names the cause and the fix', independent=True):
         machine.daemon_stop()
         report, result = lifecycle.doctor(machine)
         text = json.dumps(report)
@@ -61,7 +61,7 @@ def run(t):
         t.check(all(c.get('recovery') for c in named), f'the check names no fix: {named}')
         t.check(any('pb ' in c['recovery'] for c in named), f'the fix names no pb command: {named}')
 
-    with t.step('pb doctor --repair'):
+    with t.step('pb doctor --repair', independent=True):
         if machine.os == 'container':
             machine.daemon_start()  # in a container the fix is to run the main command again
         else:
@@ -87,7 +87,7 @@ def run(t):
         if reference not in t.support_refs:
             t.support_refs.append(reference)
 
-    with t.step('the bundle is private and redacted'):
+    with t.step('the bundle is private and redacted', independent=True):
         path = bundle.get('bundle_path', '')
         t.check(path and machine.exists(path), f'no bundle at bundle_path {path!r}')
         private(t, machine, path)
@@ -106,7 +106,7 @@ def run(t):
         t.note('bundle_members', ' '.join(members)[:400])
         t.check(not found, f'the bundle holds secrets: {sorted(set(found))}')
 
-    with t.step('the server knows the id'):
+    with t.step('the server knows the id', independent=True):
         def recorded():
             status, answer = account.api('GET', f'/support/{reference}')
             body = answer.get('data', answer) if isinstance(answer, dict) else {}

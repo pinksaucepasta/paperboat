@@ -54,7 +54,7 @@ def run(t):
         t.check(receipt.get('server_record_removed') is not False,
                 f'the receipt says the server record was not removed: {receipt.get("server_record_notice")}')
 
-    with t.step('the account no longer shows it Online'):
+    with t.step('the account no longer shows it Online', independent=True):
         def gone():
             item = devices.find_machine(account, name)
             assert item is None or item.get('online') is False, f'{name} online={item.get("online")}'

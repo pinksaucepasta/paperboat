@@ -51,7 +51,7 @@ def run(t):
         console.run('console_machines', args={'id': record['id'], 'name': name, 'version': version, 'os': shown,
                                               'online': True}, timeout=300)
 
-    with t.step('pb status agrees'):
+    with t.step('pb status agrees', independent=True):
         def ready():
             state = machine_status(t, observer, name)
             assert state.get('runtime_state') in ('ready', 'degraded'), f'runtime_state {state.get("runtime_state")!r}'

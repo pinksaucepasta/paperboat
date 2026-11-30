@@ -102,7 +102,7 @@ def run(t):
         t.check(not stopped, f'automatic Paperboat services that are not running: {stopped}')
         t.check(all(v['start'] == 'Auto' for v in daemons.values()), f'the daemon does not start automatically: {daemons}')
 
-    with t.step('pb doctor clean'):
+    with t.step('pb doctor clean', independent=True):
         lifecycle.clean_doctor(t, device)
 
     with t.step('Online in the account'):

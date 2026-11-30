@@ -54,6 +54,7 @@ class T:
         self._broken_asked = False
         self._setup_depth = 0
         self._failed_in_setup = False
+        self.failed_steps = []
         self._cleanups = []
         self._collectors = []
         self._lock = threading.Lock()
@@ -101,14 +102,24 @@ class T:
             self._setup_depth -= 1
 
     @contextlib.contextmanager
-    def step(self, what):
-        """Names the part of the row being asserted; the failing step is reported."""
+    def step(self, what, independent=False):
+        """Names the part of the row being asserted; the failing step is reported.
+
+        independent=True: nothing later in the body builds on this step, so its failure is recorded and the body goes
+        on, to find every bug in one run. The cell still ends FAIL. A SetupError, anything raised in setup and the
+        deadline still stop the body."""
         self.log(f'step: {what}')
         try:
             yield
-        except BaseException:
+        except BaseException as problem:
             self.steps.append(what)
-            raise
+            if not independent or not isinstance(problem, Exception) or isinstance(problem, V.SetupError) \
+                    or self._failed_in_setup:
+                raise
+            self.log('traceback:\n' + ''.join(traceback.format_exception(problem))[-8000:])
+            reason = self.redact(f'{type(problem).__name__}: {problem}'[:2000])
+            self.failed_steps.append({'step': what, 'reason': reason})
+            self.log(f'step failed, going on: {what}')
 
     # ---- assertions
     def check(self, condition, message):
@@ -238,11 +249,18 @@ class T:
             error = caught
             self.log('traceback:\n' + ''.join(traceback.format_exception(caught))[-8000:])
         outcome = V.classify(error, self._failed_in_setup)
+        reason = '' if error is None else self.redact(f'{type(error).__name__}: {error}'[:2000])
+        if self.failed_steps:  # a product assertion failed, whatever happened afterwards
+            outcome = V.FAIL
+            reasons = [f'[{failed["step"]}] {failed["reason"][:700]}' for failed in self.failed_steps]
+            if error is not None and (not reason or reason != self.failed_steps[-1]['reason']):
+                reasons.append(f'then the body stopped: {reason[:700]}')
+            reason = f'{len(self.failed_steps)} step(s) failed: ' + ' | '.join(reasons)
         record = {
             'id': self.test.id, 'platform': self.platform, 'copy': self.copy, 'run': self.run_id,
             'verdict': outcome, 'sabotage': self._broken,
             'step': self.steps[0] if self.steps else '',
-            'reason': '' if error is None else self.redact(f'{type(error).__name__}: {error}'[:2000]),
+            'reason': reason, 'failed_steps': self.failed_steps,
         }
         self._write(record)  # a verdict survives even if evidence or cleanup hangs
         if outcome != V.PASS:

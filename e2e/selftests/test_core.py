@@ -38,6 +38,42 @@ class Verdicts(unittest.TestCase):
         record, _ = execute(body)
         self.assertEqual((record['verdict'], record['step']), (V.FAIL, 'exit code'))
 
+    def test_an_independent_step_failure_goes_on_and_the_cell_still_fails(self):
+        ran = []
+
+        def body(t):
+            with t.step('first', independent=True):
+                t.check(False, 'one')
+            with t.step('second', independent=True):
+                ran.append(2)
+                {}['missing']
+            with t.step('third'):
+                ran.append(3)
+        record, directory = execute(body)
+        self.assertEqual(ran, [2, 3])
+        self.assertEqual((record['verdict'], record['step']), (V.FAIL, 'first'))
+        self.assertEqual([failed['step'] for failed in record['failed_steps']], ['first', 'second'])
+        self.assertEqual(json.loads((directory / 'result.json').read_text())['verdict'], V.FAIL)
+
+    def test_a_setup_error_after_a_recorded_failure_is_still_fail(self):
+        def body(t):
+            with t.step('first', independent=True):
+                t.check(False, 'one')
+            with t.setup('claim'):
+                raise V.SetupError('no runner')
+        self.assertEqual(execute(body)[0]['verdict'], V.FAIL)
+
+    def test_setup_trouble_inside_an_independent_step_stops_the_body(self):
+        ran = []
+
+        def body(t):
+            with t.step('first', independent=True):
+                with t.setup('claim'):
+                    raise AssertionError('no runner')
+            ran.append(1)
+        self.assertEqual(execute(body)[0]['verdict'], V.SETUP_FAIL)
+        self.assertEqual(ran, [])
+
     def test_unexpected_error_in_the_test_phase_is_fail(self):
         record, _ = execute(lambda t: {}['missing'])
         self.assertEqual(record['verdict'], V.FAIL)

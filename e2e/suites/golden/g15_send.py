@@ -75,7 +75,7 @@ def run(t):
     if t.platform in (P.MACOS, P.WINDOWS):
         directions.append((receiver, own, None))  # the platform as the sender too
     for sender, target, target_inbox in directions:
-        with t.step(f'own-account send {sender.platform} -> {target.platform}'):
+        with t.step(f'own-account send {sender.platform} -> {target.platform}', independent=True):
             prefix = t.unique('send')
             made = {f'{prefix}-{name}': make(sender, sender.workdir, f'{prefix}-{name}', size)
                     for name, size in SIZES.items()}

@@ -30,8 +30,9 @@ def detach(t, process):
     for key in DETACH:  # as typed: pb arms ~ only when it arrives alone (a pasted '~.' is plain input)
         process.send(key)
         t.pause(0.2, 'each detach key is a keystroke of its own')
-    result = process.wait(30)
-    t.equal(result.code, 0, 'exit code of a detach')
+    result = process.wait(30)  # not detaching at all stops the row: attach would then prove nothing
+    with t.step('a detach exits 0', independent=True):  # the session goes on being checked whatever pb returned
+        t.equal(result.code, 0, 'exit code of a detach')
 
 
 @golden('G-11', title='pb home, pb new, detach, list, attach resumes the same shell and cwd', platforms=P.HOSTS,

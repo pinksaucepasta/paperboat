@@ -43,7 +43,7 @@ def run(t):
         result = device.pair(name, token)
         t.equal(result.code, 0, f'pairing exit ({result.output[-1500:]})')
 
-    with t.step('Online under the given name'):
+    with t.step('Online under the given name', independent=True):
         item = lifecycle.wait_online(t, account, name)
         if device.os != 'container':
             t.equal(item.get('id'), device.machine_id, 'the listed machine is the one pb pair returned')

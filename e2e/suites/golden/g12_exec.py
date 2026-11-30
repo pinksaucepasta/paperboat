@@ -24,12 +24,12 @@ def run(t):
         label = f'{client.platform} -> {target.platform}'
         if t.broken('daemon-stopped'):
             target.go_offline()
-        with t.step(f'output and exit code ({label})'):
+        with t.step(f'output and exit code ({label})', independent=True):
             result = client.pb('exec', target.name, '--timeout', '60s', '--',
                                *common.posix_or(target, 'echo hi; exit 7', 'echo hi& exit /b 7'), timeout=120)
             t.equal(result.code, 7, f'exit code ({result.stderr[-600:]})')
             t.equal(result.stdout.replace('\r\n', '\n').strip(), 'hi', 'stdout')
-        with t.step(f'piped stdin ({label})'):
+        with t.step(f'piped stdin ({label})', independent=True):
             sent = f'PB_STDIN_{t.unique("in")}'
             argv = (['powershell', '-NoProfile', '-NonInteractive', '-Command', '[Console]::In.ReadToEnd()']
                     if target.is_windows else ['cat'])

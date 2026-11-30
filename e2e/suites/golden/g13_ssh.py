@@ -80,7 +80,7 @@ def run(t):
             first_connect(t, client, target)
         with t.step(f'pb ssh output and exit code ({label})'):
             exact(t, client, target, f'PB_SSH_{t.unique("m")}')
-        with t.step(f'interactive pb ssh ({label})'):
+        with t.step(f'interactive pb ssh ({label})', independent=True):
             shell = client.spawn_pb('ssh', target.name, pty=True)
             token = t.unique('i').replace('-', '')
             if target.is_windows:
@@ -93,7 +93,7 @@ def run(t):
             shell.expect(f'PB_INTERACTIVE_{token}', 90)
             shell.send('exit 0\r')
             t.equal(shell.wait(60).code, 0, 'interactive shell exit code')
-        with t.step(f'plain ssh through the managed target ({label})'):
+        with t.step(f'plain ssh through the managed target ({label})', independent=True):
             plain_ssh(t, client, target)
 
     for client, target in directions:

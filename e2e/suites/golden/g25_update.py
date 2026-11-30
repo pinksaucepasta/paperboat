@@ -95,7 +95,7 @@ def run(t):
             t.wait_until(serving, BACK_BOUND, 'pb service status says running again', interval=5)
         lifecycle.wait_online(t, account, name, timeout=BACK_BOUND)
 
-    with t.step('the running exec survived, or exec reconnects'):
+    with t.step('the running exec survived, or exec reconnects', independent=True):
         outcome = ticking.wait(TICKS * 2 + 300)
         if outcome.code == 0 and 'finished' in outcome.stdout:
             t.check(all(f'tick{i}' in outcome.stdout for i in range(1, TICKS + 1)), 'the surviving exec lost output')

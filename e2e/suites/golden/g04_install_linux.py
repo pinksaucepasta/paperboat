@@ -55,7 +55,7 @@ def run(t):
         owner = device.sh(f'cat /proc/{int(pid)}/cgroup; tr "\\0" " " < /proc/{int(pid)}/cmdline').ok().stdout
         t.check('paperboatd.service' in owner, f'pid {pid} is not in the cgroup of paperboatd.service: {owner[:300]}')
 
-    with t.step('pb doctor clean'):
+    with t.step('pb doctor clean', independent=True):
         lifecycle.clean_doctor(t, device)
 
     with t.step('Online in the account'):
