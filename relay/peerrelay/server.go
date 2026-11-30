@@ -22,7 +22,10 @@ import (
 	"tailscale.com/util/usermetric"
 )
 
+// MaxAllocations is a safety bound (per-relay capacity), not a product limit; see server/internal/limits/README.md.
 const MaxAllocations = 128
+
+// MaxAccountAllocations is a safety bound (one account's share of a relay), not a product limit.
 const MaxAccountAllocations = 16
 
 // Per-account forwarding budget, in packets because the upstream limiter hook

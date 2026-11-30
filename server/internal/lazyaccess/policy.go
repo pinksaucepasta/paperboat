@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 )
 
-const maxPoliciesPerEnvironment = machineservices.MaxBrowserPolicies
+func maxPoliciesPerEnvironment() int { return machineservices.MaxBrowserPolicies() }
 
 var (
 	ErrInvalid  = errors.New("invalid lazy access policy")
@@ -155,7 +155,7 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, accountID, environment
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environmentID).Scan(&count); err != nil {
 		return Policy{}, fmt.Errorf("count lazy policies: %w", err)
 	}
-	if count >= maxPoliciesPerEnvironment {
+	if count >= maxPoliciesPerEnvironment() {
 		return Policy{}, ErrCapacity
 	}
 	id := input.ID
@@ -244,7 +244,7 @@ func (s *Service) List(ctx context.Context, accountID string) ([]Policy, error) 
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id,p.hostname,p.account_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.ownership_mode,p.expires_at
 FROM paperboat.lazy_access_policies p JOIN paperboat.user_machines m ON m.id=p.machine_id AND m.environment_id=p.environment_id
 WHERE p.account_id=$1 AND p.deleted_at IS NULL AND m.user_id=$1 AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
-ORDER BY p.created_at,p.id LIMIT $2`, accountID, maxPoliciesPerEnvironment)
+ORDER BY p.created_at,p.id LIMIT $2`, accountID, maxPoliciesPerEnvironment())
 	if err != nil {
 		return nil, fmt.Errorf("list lazy policies: %w", err)
 	}

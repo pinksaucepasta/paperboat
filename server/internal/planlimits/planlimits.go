@@ -27,6 +27,19 @@ const (
 	PublicTCP Kind = "public_tcp"
 )
 
+// Product limit kinds the billing overview reports from package limits (see limits.Limits). Used is
+// filled where the overview counts it (team_members, invitations, seats) and 0 otherwise.
+const (
+	TeamMembers       Kind = "team_members"
+	Invitations       Kind = "invitations"
+	TeamsPerAccount   Kind = "teams_per_account"
+	PendingInvites    Kind = "pending_invites"
+	VaultMembers      Kind = "vault_members"
+	Variables         Kind = "variables"
+	ActiveCredentials Kind = "active_credentials"
+	VaultRotate       Kind = "vault_rotate"
+)
+
 // Plan is the plan a workspace's limits come from.
 type Plan string
 
@@ -106,6 +119,8 @@ func (s Scope) workspaceID() string {
 type Usage struct {
 	Used  int  `json:"used"`
 	Limit *int `json:"limit"`
+	// Min is a range's lower bound (seats); Limit is then its upper bound.
+	Min *int `json:"min,omitempty"`
 	// SelfHosted says the kind is not limited because the workspace runs its own edges (Limit is nil).
 	SelfHosted bool `json:"self_hosted,omitempty"`
 	// Granted says the limit is an operator's override, not the plan's.

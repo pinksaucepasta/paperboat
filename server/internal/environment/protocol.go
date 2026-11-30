@@ -461,7 +461,7 @@ func ParseManifest(raw []byte, authority Authority) (Manifest, error) {
 			return Manifest{}, ErrProtocolInvalid
 		}
 	}
-	if domain != "paperboat.environment.scope-manifest" || wire != 1 || profile != 1 || account != authority.AccountID || authGen != authority.Generation || len(authID) != 32 || digestText(authID) != authority.ID || kind > 1 || state > 1 || previous > MaxBrowserInteger || !validCounter(version) || version != previous+1 || !validCounter(epoch) || len(operation) != 16 || len(salt) != 32 || len(nonce) != 12 || mutation > 5 || len(cipherDigest) != 32 || !validCiphertextLength(len(ciphertext)) || sha256.Sum256(ciphertext) != [32]byte(cipherDigest) || len(names) > MaxVariables || len(changed) > MaxVariables || !sortedUniqueNames(names) || !sortedUniqueNamesAllowEmpty(changed) {
+	if domain != "paperboat.environment.scope-manifest" || wire != 1 || profile != 1 || account != authority.AccountID || authGen != authority.Generation || len(authID) != 32 || digestText(authID) != authority.ID || kind > 1 || state > 1 || previous > MaxBrowserInteger || !validCounter(version) || version != previous+1 || !validCounter(epoch) || len(operation) != 16 || len(salt) != 32 || len(nonce) != 12 || mutation > 5 || len(cipherDigest) != 32 || !validCiphertextLength(len(ciphertext)) || sha256.Sum256(ciphertext) != [32]byte(cipherDigest) || len(names) > MaxVariables() || len(changed) > MaxVariables() || !sortedUniqueNames(names) || !sortedUniqueNamesAllowEmpty(changed) {
 		return Manifest{}, ErrProtocolInvalid
 	}
 	machine, err := nullableString(fields[7])

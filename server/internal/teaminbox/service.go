@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"regexp"
 	"strings"
 	"time"
@@ -23,7 +24,6 @@ import (
 
 const (
 	MaximumManifestBytes = 16 << 10
-	MaximumPending       = 128
 	MaximumLifetime      = 24 * time.Hour
 )
 
@@ -373,7 +373,7 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 		if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_inbox_requests WHERE recipient_account=$1 AND status='pending' AND expires_at>$2`, recipient, now).Scan(&pending); err != nil {
 			return err
 		}
-		if pending >= MaximumPending {
+		if pending >= MaximumPending() {
 			return ErrLimit
 		}
 		var mode string
@@ -645,3 +645,6 @@ func (s *Service) queueReceiptTx(ctx context.Context, tx *db.Tx, recipient, requ
 	_, err := tx.Exec(ctx, `INSERT INTO team_inbox_receipt_outbox(request_id,recipient_account) VALUES($1,$2) ON CONFLICT(request_id) DO NOTHING`, requestID, recipient)
 	return err
 }
+
+// MaximumPending bounds the deliveries waiting for one recipient (limits.Limits.PendingInvites).
+func MaximumPending() int { return limits.Teams().PendingInvites }

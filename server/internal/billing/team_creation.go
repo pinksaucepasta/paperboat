@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"regexp"
 	"time"
 
@@ -45,7 +46,7 @@ func activeTeamCreator(ctx context.Context, tx *db.Tx, actor string) error {
 // CreatePaidTeam reserves identity without granting membership or workspace access.
 // The persisted encrypted request freezes catalog and redirects for provider retries.
 func (s *WorkspaceService) CreatePaidTeam(ctx context.Context, actor, email string, in TeamCreationInput) (CheckoutSession, error) {
-	if in.OperationID == "" || len(in.OperationID) > 200 || len(in.TeamID) > 63 || !teamSlug.MatchString(in.TeamID) || in.TeamID == "personal" || in.Seats < 1 || in.Seats > teams.MaximumMembers || (in.Interval != "month" && in.Interval != "year") || in.SuccessURL == "" || in.CancelURL == "" {
+	if in.OperationID == "" || len(in.OperationID) > 200 || len(in.TeamID) > 63 || !teamSlug.MatchString(in.TeamID) || in.TeamID == "personal" || in.Seats < limits.Teams().Seats.Min || in.Seats > limits.Teams().Seats.Max || (in.Interval != "month" && in.Interval != "year") || in.SuccessURL == "" || in.CancelURL == "" {
 		return CheckoutSession{}, ErrTeamCreationInvalid
 	}
 	if s.stripe == nil {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"regexp"
 	"time"
 
@@ -33,14 +34,14 @@ var (
 	ErrReservedSlug    = errors.New("team slug 'personal' is reserved for the personal workspace")
 )
 
-// MaximumMembers is how many people one team holds (product rule: 10,000).
-const MaximumMembers = 10000
+// MaximumMembers is how many people one team holds (limits.Teams().TeamMembers).
+func MaximumMembers() int { return limits.Teams().TeamMembers }
 
-// MaximumInvitations bounds a team's open invitations; it matches the member limit.
-const MaximumInvitations = 10000
+// MaximumInvitations bounds a team's open invitations (limits.Teams().Invitations).
+func MaximumInvitations() int { return limits.Teams().Invitations }
 
-// MaximumTeamsPerAccount is how many teams one account may belong to.
-const MaximumTeamsPerAccount = 128
+// MaximumTeamsPerAccount is how many teams one account may belong to (limits.Teams().TeamsPerAccount).
+func MaximumTeamsPerAccount() int { return limits.Teams().TeamsPerAccount }
 
 // LimitError is ErrLimit with the count a client names: Used of Limit held team entries of the
 // same group as Kind, refused while adding one of Kind.

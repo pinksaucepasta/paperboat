@@ -8,7 +8,23 @@ import type { components } from "@/lib/api-schema"
 
 /** `limit` is null where the plan is unlimited (public_tcp: only on your own tunnel edge). */
 type Limit = { used: number; limit: number | null; granted?: boolean; self_hosted?: boolean }
-export type BillingWorkspace = components["schemas"]["BillingWorkspace"]
+/** The server's product caps. `seats` is a range (`min` to `limit`); it, `team_members` and `invitations` are on teams only. */
+type ProductLimitKind =
+  | "team_members"
+  | "invitations"
+  | "seats"
+  | "teams_per_account"
+  | "pending_invites"
+  | "vault_members"
+  | "variables"
+  | "active_credentials"
+  | "vault_rotate"
+export type BillingWorkspace = components["schemas"]["BillingWorkspace"] & {
+  limits: Partial<Record<ProductLimitKind, Limit & { min?: number }>>
+}
+
+/** "10,000": a cap or count, grouped the same way everywhere in billing text. */
+export const formatCount = (count: number) => count.toLocaleString("en-US")
 
 /** "6 of 1,000", "6 · Unlimited", or "6 · Unlimited (your own edges)" when the workspace runs its own edges. */
 export const formatLimit = ({ used, limit, granted, self_hosted }: Limit) =>

@@ -49,7 +49,7 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 			t.sso_required,CASE WHEN t.sso_required THEN team_member_sso_ok(t.team_id,$1) END
 			FROM teams t JOIN team_members m USING(team_id)
 			WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL AND NOT t.suspended
-			ORDER BY t.team_id LIMIT $2`, account, teams.MaximumTeamsPerAccount+1)
+			ORDER BY t.team_id LIMIT $2`, account, teams.MaximumTeamsPerAccount()+1)
 		if err != nil {
 			return err
 		}
@@ -68,7 +68,7 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 			return err
 		}
 		rows.Close()
-		if len(out)-1 > teams.MaximumTeamsPerAccount {
+		if len(out)-1 > teams.MaximumTeamsPerAccount() {
 			return teams.ErrLimit
 		}
 		return nil

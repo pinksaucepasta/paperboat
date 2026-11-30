@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 	"github.com/pinksaucepasta/paperboat/shared/peeridentity"
@@ -670,7 +671,7 @@ func Default() Config {
 		},
 		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
-		Billing:           Billing{FairUse: FairUse{EdgeFreeBytesPerSecond: 64_000, EdgeBytesPerSecond: 125_000, TeamPerSeatBytes: 100_000_000_000, RelayMbitFree: 10, RelayMbitPaid: 100, TerminalMbit: 10}, TopupMaxQuantity: 100, PersonalAllowanceBytes: new(int64(5_000_000_000)), Limits: PlanLimits{SDK: SDKLimits{SessionsPerToken: 10, SessionsPerAccount: 100, OperationsPerToken: 32, OperationsPerAccount: 128}, Machines: PlanLimit{Free: 100, Pro: 1000, TeamCeiling: 10000}, Publications: PlanLimit{Free: 10, Pro: 100, TeamCeiling: 10000}, BrowserTerminals: PlanLimit{Free: 10, Pro: 100, TeamCeiling: 1000}, ViewersPerSharedTerminal: 50, SelfHostedCeiling: 10000, PublicTCP: PublicTCPLimit{Free: 0, Pro: 10, TeamPerSeat: 10}}},
+		Billing:           Billing{FairUse: FairUse{EdgeFreeBytesPerSecond: 64_000, EdgeBytesPerSecond: 125_000, TeamPerSeatBytes: 100_000_000_000, RelayMbitFree: 10, RelayMbitPaid: 100, TerminalMbit: 10}, TopupMaxQuantity: 100, PersonalAllowanceBytes: new(int64(5_000_000_000)), Limits: PlanLimits{SDK: SDKLimits{SessionsPerToken: 10, SessionsPerAccount: 100, OperationsPerToken: 32, OperationsPerAccount: 128}, Machines: PlanLimit{Free: limits.Default(limits.Free).Machines, Pro: limits.Default(limits.Pro).Machines, TeamCeiling: limits.Default(limits.Team).Machines}, Publications: PlanLimit{Free: limits.Default(limits.Free).Publications, Pro: limits.Default(limits.Pro).Publications, TeamCeiling: limits.Default(limits.Team).Publications}, BrowserTerminals: PlanLimit{Free: limits.Default(limits.Free).BrowserTerminals, Pro: limits.Default(limits.Pro).BrowserTerminals, TeamCeiling: limits.Default(limits.Team).BrowserTerminals}, ViewersPerSharedTerminal: limits.Default(limits.Team).ViewersPerSharedTerminal, SelfHostedCeiling: 10000, PublicTCP: PublicTCPLimit{Free: limits.Default(limits.Free).PublicTCP, Pro: limits.Default(limits.Pro).PublicTCP, TeamPerSeat: limits.Default(limits.Team).PublicTCP}}},
 		Business:          defaultBusiness(),
 		WorkspacePolicy:   defaultWorkspacePolicy(),
 		RuntimeBaseDomain: "localhost",

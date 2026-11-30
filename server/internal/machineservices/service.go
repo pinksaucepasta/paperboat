@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"net"
 	"slices"
@@ -21,12 +22,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-const MaxMachines = 128
+// MaxMachines is limits.Limits.MachinesPerService.
+func MaxMachines() int { return limits.Teams().MachinesPerService }
 
 // MaxCandidateMachines bounds the online machines with a service snapshot that one list examines before the
 // per-port authority check selects at most MaxMachines of them.
-const MaxCandidateMachines = 4 * MaxMachines
-const MaxBrowserPolicies = 32
+func MaxCandidateMachines() int { return 4 * MaxMachines() }
+
+// MaxBrowserPolicies is limits.Limits.ServiceBrowserPolicies.
+func MaxBrowserPolicies() int { return limits.Teams().ServiceBrowserPolicies }
+
 const SnapshotLifetime = 30 * time.Second
 
 var ErrDenied = errors.New("machine service access denied")
@@ -481,7 +486,7 @@ candidates AS (SELECT m.id FROM paperboat.user_machines m WHERE m.user_id=$1
  UNION SELECT t.created_by_host_id FROM paperboat.tunnels t JOIN bound ON bound.resource_kind='tunnel' AND bound.resource_id=t.id)
 SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy_generation,s.generation,s.expires_at,s.services,
  (m.user_id=$1 AND m.owner_team_id IS NULL AND m.personal_auto_enabled AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')
-  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active')) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation WHERE m.id IN (SELECT id FROM candidates) AND s.expires_at>now() AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL ORDER BY m.id LIMIT $2`, actor, MaxCandidateMachines+1)
+  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active')) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation WHERE m.id IN (SELECT id FROM candidates) AND s.expires_at>now() AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL ORDER BY m.id LIMIT $2`, actor, MaxCandidateMachines()+1)
 	if e != nil {
 		return nil, e
 	}
@@ -517,7 +522,7 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 		return nil, e
 	}
 	rowsClosed = true
-	if len(candidates) > MaxCandidateMachines {
+	if len(candidates) > MaxCandidateMachines() {
 		return nil, ErrDenied
 	}
 	var machines []string
@@ -550,7 +555,7 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 			i.Services = allowed
 			out = append(out, i)
 		}
-		if len(out) > MaxMachines {
+		if len(out) > MaxMachines() {
 			return nil, ErrDenied
 		}
 	}

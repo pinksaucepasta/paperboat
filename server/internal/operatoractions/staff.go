@@ -52,7 +52,7 @@ func inputFits(kind string, in Input) bool {
 		grant := in.ProductCode != "" || in.Days != 0 || in.Quantity != 0
 		switch kind {
 		case "plan_grant":
-			return in.Revision >= 1 && noOperatorFields && in.ProductCode != "" && in.Days >= 1 && in.Days <= maxGrantDays && in.Quantity >= 0 && in.Quantity <= teams.MaximumMembers
+			return in.Revision >= 1 && noOperatorFields && in.ProductCode != "" && in.Days >= 1 && in.Days <= maxGrantDays && in.Quantity >= 0 && in.Quantity <= teams.MaximumMembers()
 		default:
 			return in.Revision >= 1 && noOperatorFields && !grant
 		}

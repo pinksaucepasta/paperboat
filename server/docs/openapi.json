@@ -9989,7 +9989,7 @@
           "limits": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels.",
+            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
             "required": [
               "machines",
               "publications",
@@ -10122,6 +10122,172 @@
                   "self_hosted": {
                     "type": "boolean",
                     "description": "The workspace runs its own edges, so what goes through them is not limited (limit is null)."
+                  }
+                }
+              },
+              "team_members": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "Members one team holds (team workspaces only)."
+                  }
+                }
+              },
+              "invitations": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "Open invitations one team holds (team workspaces only)."
+                  }
+                }
+              },
+              "seats": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "Most seats a team can buy (team workspaces only); min is the fewest."
+                  },
+                  "min": {
+                    "type": "integer",
+                    "description": "Lowest allowed seat count."
+                  }
+                }
+              },
+              "teams_per_account": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "Teams one account may belong to."
+                  }
+                }
+              },
+              "pending_invites": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "Team inbox deliveries waiting for one recipient."
+                  }
+                }
+              },
+              "vault_members": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "Members one team ENV vault operation carries."
+                  }
+                }
+              },
+              "variables": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "ENV names per scope."
+                  }
+                }
+              },
+              "active_credentials": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "Live inspector access credentials per capture."
+                  }
+                }
+              },
+              "vault_rotate": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "description": "Current use where the overview counts it, else 0."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "Members one team ENV vault rotation re-wraps."
                   }
                 }
               }

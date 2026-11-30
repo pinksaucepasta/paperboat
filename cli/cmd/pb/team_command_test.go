@@ -434,6 +434,8 @@ func TestTeamCreateIsPaidFirstAndWaitsUntilTheTeamExists(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/billing/workspaces/personal":
+			_, _ = w.Write([]byte(`{"data":{"limits":{}}}`))
 		case "GET /v1/client-configuration":
 			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","cli_verification_url":"https://console.example.test/cli","console_url":"https://console.example.test/","purchase_consent":{"version":"2026-11-19","text":"No refunds."}}}`))
 		case "POST /v1/teams":
@@ -492,6 +494,8 @@ func TestTeamCreateNamesAReservedTeamAndNoWaitStopsAtCheckout(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/v1/billing/workspaces/personal":
+			_, _ = w.Write([]byte(`{"data":{"limits":{}}}`))
 		case "/v1/client-configuration":
 			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","cli_verification_url":"https://console.example.test/cli","console_url":"https://console.example.test","purchase_consent":{"version":"2026-11-19","text":"No refunds."}}}`))
 		case "/v1/teams":
@@ -519,6 +523,58 @@ func TestTeamCreateNamesAReservedTeamAndNoWaitStopsAtCheckout(t *testing.T) {
 	output.Reset()
 	if code := run(ctx, base, &output, &output); code == 0 || !strings.Contains(output.String(), "already reserved") {
 		t.Fatalf("reserved exit=%d output=%s", code, output.String())
+	}
+}
+
+// The seat range is the server's: its seats limit refuses locally, and without it only a count below one does.
+func TestTeamCreateSeatRangeFollowsTheServerLimit(t *testing.T) {
+	for _, c := range []struct {
+		name, overview, seats, refusal string
+		status                         int
+	}{
+		{"above the server maximum", `{"data":{"limits":{"seats":{"used":0,"min":1,"limit":2}}}}`, "3", "at most 2", 200},
+		{"at the server maximum", `{"data":{"limits":{"seats":{"used":0,"min":1,"limit":2}}}}`, "2", "", 200},
+		{"below the server minimum", `{"data":{"limits":{"seats":{"used":0,"min":3,"limit":5}}}}`, "2", "at least 3", 200},
+		{"no seat range published", `{"data":{"limits":{}}}`, "20000", "", 200},
+		{"overview unavailable", `{"error":{"code":"not_found","message":"missing","request_id":"r","details":{}}}`, "20000", "", 404},
+		{"below one", `{"data":{"limits":{}}}`, "0", "at least 1", 200},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			created := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if teamFixtureUpdatePolicy(w, r) {
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/billing/workspaces/personal":
+					w.WriteHeader(c.status)
+					_, _ = w.Write([]byte(c.overview))
+				case "GET /v1/client-configuration":
+					_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","console_url":"https://console.example.test","purchase_consent":{"version":"2026-11-19","text":"No refunds."}}}`))
+				case "POST /v1/teams":
+					created++
+					_, _ = w.Write([]byte(`{"data":{"url":"https://checkout.example.test/c/pay_3"}}`))
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			ctx := withHostDependencies(t.Context(), func(d *hostDependencies) { d.openBrowser = func(string) error { return nil } })
+			dir := t.TempDir()
+			configPath := filepath.Join(dir, "config.json")
+			writeTestProfile(t, dir, configPath, server.URL)
+			var output bytes.Buffer
+			code := run(ctx, []string{"team", "create", "acme", "--seats", c.seats, "--no-wait", "--accept-terms", "--server", server.URL, "--config", configPath}, &output, &output)
+			if c.refusal == "" {
+				if code != 0 || created != 1 {
+					t.Fatalf("exit=%d created=%d output=%s", code, created, output.String())
+				}
+			} else if code == 0 || created != 0 || !strings.Contains(output.String(), c.refusal) {
+				t.Fatalf("exit=%d created=%d output=%s", code, created, output.String())
+			}
+		})
 	}
 }
 

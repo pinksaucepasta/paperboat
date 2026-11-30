@@ -67,7 +67,7 @@ func TestEntitlementGrantAndRevokeThroughReceipts(t *testing.T) {
 		"unknown kind":    {personal, Input{Entitlement: "coffee", Amount: 5}, ErrInvalid},
 		"seats personal":  {personal, Input{Entitlement: "seats", Amount: 5}, ErrInvalid},
 		"zero bandwidth":  {personal, Input{Entitlement: "bandwidth", Amount: 0}, ErrInvalid},
-		"seats too many":  {teamWorkspace, Input{Entitlement: "seats", Amount: teams.MaximumMembers + 1}, ErrInvalid},
+		"seats too many":  {teamWorkspace, Input{Entitlement: "seats", Amount: int64(teams.MaximumMembers()) + 1}, ErrInvalid},
 		"zero limit":      {personal, Input{Entitlement: "machines", Amount: 0}, ErrInvalid},
 		"bad date":        {personal, Input{Entitlement: "bandwidth", Amount: 1, EndsAt: "tomorrow"}, ErrInvalid},
 		"past date":       {personal, Input{Entitlement: "bandwidth", Amount: 1, EndsAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}, ErrInvalid},

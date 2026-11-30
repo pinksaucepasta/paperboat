@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -44,7 +45,7 @@ func seatChangeTx(ctx context.Context, tx *db.Tx, account, team string, quantity
 	if team == "" || w.SubscriptionID == "" || w.ItemID == "" || w.State != "active" || w.CancelAtPeriodEnd || w.PeriodStart == nil || w.PeriodEnd == nil || !w.PeriodEnd.After(time.Now()) {
 		return w, SeatChange{}, ErrSeatSubscription
 	}
-	if quantity < 1 || quantity > teams.MaximumMembers || quantity < w.SeatsUsed {
+	if quantity < limits.Teams().Seats.Min || quantity > limits.Teams().Seats.Max || quantity < w.SeatsUsed {
 		return w, SeatChange{}, ErrSeatQuantity
 	}
 	var price string

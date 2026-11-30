@@ -99,7 +99,7 @@ func TestLoadTeamMutations(t *testing.T) {
 	names := make([]string, teamsN)
 	for i := range owners {
 		names[i] = fmt.Sprintf("%s_t%03d", prefix, i)
-		owners[i] = seed(names[i], MaximumMembers)
+		owners[i] = seed(names[i], MaximumMembers())
 	}
 	neighborTeam := prefix + "_n"
 	neighborOwner := seed(neighborTeam, 1)
@@ -179,7 +179,7 @@ func TestLoadTeamMutations(t *testing.T) {
 	load.Wait()
 	close(stop)
 	sampling.Wait()
-	t.Logf("%d teams of %d members, %d s: %d mutations (%.1f/s), %d failures (first: %v)", teamsN, MaximumMembers, seconds, mutations.Load(), float64(mutations.Load())/float64(seconds), failuresTotal.Load(), firstError.Load())
+	t.Logf("%d teams of %d members, %d s: %d mutations (%.1f/s), %d failures (first: %v)", teamsN, MaximumMembers(), seconds, mutations.Load(), float64(mutations.Load())/float64(seconds), failuresTotal.Load(), firstError.Load())
 	t.Logf("neighbor alone p99 %v; under load p99 %v (%d samples), %d failures; database: max idle-in-transaction %d, max sessions waiting on a lock %d", loadP99(base), loadP99(loaded), len(loaded), failures, maxIdleInTx.Load(), maxLockWait.Load())
 	if failuresTotal.Load() != 0 || failures != 0 {
 		t.Errorf("failures under load: teams %d (%v), neighbor %d", failuresTotal.Load(), firstError.Load(), failures)
@@ -193,6 +193,6 @@ func TestLoadTeamMutations(t *testing.T) {
 	// The bound still holds under load: a team at the member limit refuses the next member.
 	err = store.InTx(ctx, func(c context.Context, tx *db.Tx) error { return capacity(c, tx, "someone-new", names[0]) })
 	if !errors.Is(err, ErrLimit) {
-		t.Errorf("a team at %d members admitted another: %v", MaximumMembers, err)
+		t.Errorf("a team at %d members admitted another: %v", MaximumMembers(), err)
 	}
 }

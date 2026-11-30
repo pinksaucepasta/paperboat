@@ -109,7 +109,7 @@ func (e commandRejection) Error() string {
 	case commandRejectTeamReserved:
 		return "That team name is already reserved. Choose another name, or run the original `pb team create` command again to reuse its payment."
 	case commandRejectTeamRequestInvalid:
-		return "The server rejected the team request. Use an available team name, at least one seat and a month or year interval."
+		return "The server rejected the team request. Use an available team name, a seat count within the allowed range and a month or year interval."
 	case commandRejectTeamSeatRequired:
 		return "No free seat: every purchased seat is used or held by a pending invitation. Cancel a pending invitation (`pb team cancel-invite`) or add a seat in the console, then try again."
 	case commandRejectTermsNotAccepted:

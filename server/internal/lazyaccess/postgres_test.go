@@ -296,7 +296,7 @@ func TestUpsertConcurrentCreatesKeepCapPostgres(t *testing.T) {
 			}
 		}()
 	}
-	const attempts = machineservices.MaxBrowserPolicies + 8
+	attempts := machineservices.MaxBrowserPolicies() + 8
 	errs := make([]error, attempts)
 	var wg sync.WaitGroup
 	for i := range attempts {
@@ -324,7 +324,7 @@ func TestUpsertConcurrentCreatesKeepCapPostgres(t *testing.T) {
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environment).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
-	if created != machineservices.MaxBrowserPolicies || stored != machineservices.MaxBrowserPolicies {
-		t.Fatalf("created %d, stored %d, want %d each", created, stored, machineservices.MaxBrowserPolicies)
+	if created != machineservices.MaxBrowserPolicies() || stored != machineservices.MaxBrowserPolicies() {
+		t.Fatalf("created %d, stored %d, want %d each", created, stored, machineservices.MaxBrowserPolicies())
 	}
 }

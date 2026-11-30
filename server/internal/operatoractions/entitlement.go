@@ -35,7 +35,7 @@ func entitlementAction(ctx context.Context, tx *db.Tx, actor, kind, target, reas
 		t = t.UTC()
 		endsAt = &t
 	}
-	if planlimits.Kind(in.Entitlement) == planlimits.Seats && in.Amount > teams.MaximumMembers {
+	if planlimits.Kind(in.Entitlement) == planlimits.Seats && in.Amount > int64(teams.MaximumMembers()) {
 		return ErrInvalid // no team can hold more members than the platform maximum, so a larger grant would never take effect
 	}
 	g, err := planlimits.GrantTx(ctx, tx, actor, target, planlimits.Kind(in.Entitlement), in.Amount, endsAt, reason)

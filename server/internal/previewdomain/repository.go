@@ -317,7 +317,7 @@ func previewDomainFromAliasRow(row dbsqlc.ListReadyPreviewDomainAliasesV1Row) db
 // the caller's preview.create operation is the durable idempotency record for
 // the batch.  Every domain is validated and allocated before the first insert.
 func (r *SQLRepository) CreateForPreviewTx(ctx context.Context, tx *db.Tx, input BatchCreateRequest) ([]dbsqlc.PreviewDomain, error) {
-	if tx == nil || !validScope(input.AccountID, input.PreviewID) || input.PreviewGeneration < 1 || input.Now.IsZero() || len(input.Domains) > MaxDomains {
+	if tx == nil || !validScope(input.AccountID, input.PreviewID) || input.PreviewGeneration < 1 || input.Now.IsZero() || len(input.Domains) > MaxDomains() {
 		return nil, ErrInvalidInput
 	}
 	lease, err := lockLease(ctx, tx, input.AccountID, input.PreviewID)

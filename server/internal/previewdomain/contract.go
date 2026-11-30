@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"net"
 	"net/url"
 	"regexp"
@@ -27,7 +28,6 @@ const (
 	Schema     = "paperboat.preview-tunnel/v1"
 	Kind       = "domain_binding"
 	TargetKind = "preview_lease"
-	MaxDomains = 8
 )
 
 var (
@@ -447,3 +447,6 @@ func WorkspaceDomainIDs(rows []dbsqlc.PreviewDomain) []string {
 	}
 	return ids
 }
+
+// MaxDomains bounds the custom domains bound to one preview (limits.Limits.DomainsPerPreview).
+func MaxDomains() int { return limits.Teams().DomainsPerPreview }

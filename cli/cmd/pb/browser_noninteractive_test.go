@@ -41,6 +41,8 @@ func browserCommandFixture(t *testing.T, terminal bool, opened *int) (context.Co
 		switch {
 		case r.URL.Path == "/v1/client-configuration":
 			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","cli_verification_url":"https://console.example.test/cli","console_url":"https://console.example.test/","purchase_consent":{"version":"2026-11-19","text":"No refunds."}}}`))
+		case r.Method == "GET" && r.URL.Path == "/v1/billing/workspaces/personal":
+			_, _ = w.Write([]byte(`{"data":{"limits":{}}}`))
 		case r.Method == "POST" && r.URL.Path == "/v1/teams":
 			_, _ = w.Write([]byte(`{"data":{"url":"https://checkout.example.test/c/pay_9"}}`))
 		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/portal"):

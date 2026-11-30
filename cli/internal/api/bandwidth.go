@@ -23,3 +23,22 @@ func (c *Client) WorkspaceBandwidth(ctx context.Context, teamID string) (Workspa
 	err := c.do(ctx, http.MethodGet, path, nil, &bandwidth)
 	return bandwidth, err
 }
+
+// WorkspaceLimit is one cap Billing reports. Limit is nil where unlimited; Min is a range's lower bound.
+type WorkspaceLimit struct {
+	Used  int  `json:"used"`
+	Limit *int `json:"limit"`
+	Min   *int `json:"min,omitempty"`
+}
+
+// WorkspaceLimits is the caps of a Billing overview, by kind (such as "seats").
+type WorkspaceLimits struct {
+	Limits map[string]WorkspaceLimit `json:"limits"`
+}
+
+// PersonalWorkspaceLimits returns the caps in the personal Billing overview.
+func (c *Client) PersonalWorkspaceLimits(ctx context.Context) (WorkspaceLimits, error) {
+	var limits WorkspaceLimits
+	err := c.do(ctx, http.MethodGet, "/v1/billing/workspaces/personal", nil, &limits)
+	return limits, err
+}

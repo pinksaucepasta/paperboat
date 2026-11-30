@@ -16,7 +16,7 @@ func TestNormalizeMasksDedupesAndBounds(t *testing.T) {
 		"text":        {Allow: []string{"office"}},
 		"allow /0 v4": {Allow: []string{"0.0.0.0/0"}}, "allow /0 v6": {Allow: []string{"::/0"}}, "zone": {Deny: []string{"fe80::1%eth0"}},
 		"too many": {Allow: func() []string {
-			out := make([]string, MaxEntries+1)
+			out := make([]string, MaxEntries()+1)
 			for i := range out {
 				out[i] = fmt.Sprintf("10.0.%d.%d", i/256, i%256)
 			}

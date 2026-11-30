@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"regexp"
 	"slices"
 	"sort"
@@ -29,17 +30,16 @@ const (
 	ScopeMachine      = "machine"
 	ObservationSchema = "paperboat.environment-observation/v2"
 	BundleSchema      = "paperboat.environment-bundle/v2"
-	MaxVariables      = 128
 	MaxNameBytes      = envname.MaxBytes
 	MaxErrorCodeBytes = 64
 )
 
 var (
-	ErrInvalidScope                  = errors.New("environment scope is invalid")
-	ErrInvalidName                   = errors.New("environment variable name is invalid")
-	ErrLimitExceeded                 = errors.New("environment E2EE document exceeds a bound")
+	ErrInvalidScope  = errors.New("environment scope is invalid")
+	ErrInvalidName   = errors.New("environment variable name is invalid")
+	ErrLimitExceeded = errors.New("environment E2EE document exceeds a bound")
 	// ErrVaultTeamTooLarge: the team has more members than one team ENV vault operation carries (MaximumVaultTeamMembers).
-	ErrVaultTeamTooLarge = errors.New("team ENV supports at most 128 members")
+	ErrVaultTeamTooLarge             = errors.New("team ENV supports at most 128 members")
 	ErrVersionConflict               = errors.New("environment scope version conflicts")
 	ErrAuthorityConflict             = errors.New("environment authority conflicts")
 	ErrTransitionInProgress          = errors.New("environment authority transition is in progress")
@@ -892,3 +892,6 @@ func activeHostBindingForInstallation(authority Authority, machineID string, ins
 	}
 	return Binding{}, false
 }
+
+// MaxVariables bounds the ENV names of one scope manifest (limits.Limits.Variables).
+func MaxVariables() int { return limits.Teams().Variables }

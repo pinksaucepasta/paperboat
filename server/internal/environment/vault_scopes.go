@@ -508,7 +508,7 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 	if request.RemoveAccountIDs == nil || request.GrantEnvelopes == nil {
 		return out, ErrProtocolInvalid
 	}
-	if len(request.RemoveAccountIDs) > MaximumVaultTeamMembers || len(request.GrantEnvelopes) > MaximumVaultTeamMembers {
+	if len(request.RemoveAccountIDs) > MaximumVaultTeamMembers() || len(request.GrantEnvelopes) > MaximumVaultTeamMembers() {
 		return out, ErrVaultTeamTooLarge
 	}
 	scopeRaw, err := DecodeCanonicalBase64URL(request.ScopeEnvelope, MaximumVaultScopeBytes)
@@ -701,7 +701,7 @@ func (s *Service) ListVaultGrants(ctx context.Context, account string) ([]VaultG
 			grant.SenderWriterPublic = base64.RawURLEncoding.EncodeToString(writer)
 			out = append(out, grant)
 		}
-		if len(out) > MaximumVaultTeamMembers {
+		if len(out) > MaximumVaultTeamMembers() {
 			return ErrVaultTeamTooLarge
 		}
 		return rows.Err()

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"strings"
 	"time"
 
@@ -17,7 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-const Max = 5
+// Max is the favorites limit per user (limits.Limits.Favorites).
+func Max() int { return limits.Teams().Favorites }
 
 var ErrLimit = errors.New("favorite limit reached")
 var ErrResourceNotFound = errors.New("favorite resource not found")
@@ -115,7 +117,7 @@ func (s *Service) Set(ctx context.Context, userID, kind, resourceID string, favo
 			if err != nil || created == 0 {
 				return err
 			}
-			if count >= Max {
+			if count >= int64(Max()) {
 				return ErrLimit
 			}
 			return nil
@@ -145,7 +147,7 @@ func (s *Service) Set(ctx context.Context, userID, kind, resourceID string, favo
 		if created == 0 {
 			return nil
 		}
-		if count >= Max {
+		if count >= int64(Max()) {
 			return ErrLimit
 		}
 		return nil

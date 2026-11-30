@@ -133,6 +133,26 @@ func startPaidTeamCreate(ctx context.Context, client *api.Client, team string, s
 	return client.CreateTeam(ctx, api.TeamCreateRequest{OperationID: operation, TeamID: team, Seats: seats, Interval: interval, SuccessURL: back + "?created=" + url.QueryEscape(team), CancelURL: back, TermsVersion: consent.Version})
 }
 
+// checkTeamSeats refuses a seat count outside the seat range Billing publishes. When the overview
+// cannot be read or carries no seat range, the server decides when the team is created.
+func checkTeamSeats(ctx context.Context, client *api.Client, seats int) error {
+	overview, err := client.PersonalWorkspaceLimits(ctx)
+	if err != nil {
+		return nil
+	}
+	bounds, ok := overview.Limits["seats"]
+	if !ok {
+		return nil
+	}
+	if bounds.Min != nil && seats < *bounds.Min {
+		return localArgumentError(fmt.Sprintf("--seats must be at least %d; the owner uses one seat", *bounds.Min))
+	}
+	if bounds.Limit != nil && seats > *bounds.Limit {
+		return localArgumentError(fmt.Sprintf("--seats must be at most %d; the owner uses one seat", *bounds.Limit))
+	}
+	return nil
+}
+
 func teamCreateCommand() *cobra.Command {
 	c := &cobra.Command{Use: "create <team>", Short: "Create a team by paying for its seats", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		if !validTeamCLIIdentifier(args[0]) {
@@ -140,8 +160,8 @@ func teamCreateCommand() *cobra.Command {
 		}
 		seats, _ := c.Flags().GetInt("seats")
 		interval, _ := c.Flags().GetString("interval")
-		if seats < 1 || seats > 10000 {
-			return localArgumentError("--seats must be between 1 and 10000; the owner uses one seat")
+		if seats < 1 {
+			return localArgumentError("--seats must be at least 1; the owner uses one seat")
 		}
 		if interval != "month" && interval != "year" {
 			return localArgumentError("--interval must be month or year")
@@ -149,6 +169,9 @@ func teamCreateCommand() *cobra.Command {
 		acceptTerms, _ := c.Flags().GetBool("accept-terms")
 		client, err := backendForCommand(c)
 		if err != nil {
+			return err
+		}
+		if err := checkTeamSeats(c.Context(), client, seats); err != nil {
 			return err
 		}
 		checkout, err := startPaidTeamCreate(c.Context(), client, args[0], seats, interval, acceptTerms)
@@ -173,7 +196,7 @@ func teamCreateCommand() *cobra.Command {
 		timeout, _ := c.Flags().GetDuration("wait-timeout")
 		return waitForPaidTeam(c, client, args[0], timeout, jsonOutput)
 	}}
-	c.Flags().Int("seats", 1, "seats to buy, including the owner's (1-10000)")
+	c.Flags().Int("seats", 1, "seats to buy, including the owner's (the server sets the maximum, 10000 today)")
 	c.Flags().String("interval", "month", "billing interval: month or year")
 	c.Flags().Bool("accept-terms", false, "agree to the no-refund terms the command prints; required to pay")
 	c.Flags().Bool("no-wait", false, "print the Checkout link and return without waiting for payment")

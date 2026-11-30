@@ -95,6 +95,7 @@ func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 		TunnelDomain{}, TunnelDomainMutation{}, TunnelOperation{}, TunnelHealth{}, TunnelLogPage{}, TunnelEventPage{},
 		VaultScopeState{}, VaultSharingState{}, VaultTeamState{}, VaultGrantState{}, VaultPersonalScopes{}, VaultScopeDocument{},
 		VaultLayerRecipient{}, VaultLayerDelivery{}, VaultLayerContext{}, VaultRecordState{}, VaultRecordsResult{}, VaultRecordsPage{},
+		WorkspaceLimits{},
 		UpdatePolicy{}, recording.List{}, recording.Replay{}, recording.KeyState{}, recording.Key{}, teambucket.Config{},
 	} {
 		kind := reflect.TypeOf(prototype)

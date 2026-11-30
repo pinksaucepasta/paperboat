@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"hash/fnv"
 	"log/slog"
@@ -93,6 +94,7 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 		if out.Limits, err = planlimits.UsageTx(ctx, tx, planlimits.Scope{Account: account, Team: team}); err != nil {
 			return err
 		}
+		addProductLimits(&out, team != "")
 		if team != "" {
 			if seats, overridden, err := planlimits.SeatsOverrideTx(ctx, tx, team); err != nil {
 				return err
@@ -787,4 +789,28 @@ func subscriptionGate(subscriptionID string) int {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(subscriptionID))
 	return int(h.Sum32() % uint32(len(subscriptionReconcileGates)))
+}
+
+// addProductLimits adds package limits' product caps to the overview's limits. Team members,
+// invitations and seats exist only on a team workspace (free and pro have no teams), so a personal
+// workspace's overview omits them.
+func addProductLimits(out *Workspace, isTeam bool) {
+	if out.Limits == nil {
+		out.Limits = map[planlimits.Kind]planlimits.Usage{}
+	}
+	ptr := func(v int) *int { return &v }
+	l := limits.ForPlan(limits.Free)
+	if isTeam {
+		l = limits.Teams()
+		used := out.SeatsUsed
+		out.Limits[planlimits.TeamMembers] = planlimits.Usage{Used: out.Members, Limit: ptr(l.TeamMembers)}
+		out.Limits[planlimits.Invitations] = planlimits.Usage{Used: max(used-out.Members, 0), Limit: ptr(l.Invitations)}
+		out.Limits[planlimits.Seats] = planlimits.Usage{Used: used, Min: ptr(l.Seats.Min), Limit: ptr(l.Seats.Max)}
+	}
+	out.Limits[planlimits.TeamsPerAccount] = planlimits.Usage{Limit: ptr(l.TeamsPerAccount)}
+	out.Limits[planlimits.PendingInvites] = planlimits.Usage{Limit: ptr(l.PendingInvites)}
+	out.Limits[planlimits.VaultMembers] = planlimits.Usage{Limit: ptr(l.VaultMembers)}
+	out.Limits[planlimits.Variables] = planlimits.Usage{Limit: ptr(l.Variables)}
+	out.Limits[planlimits.ActiveCredentials] = planlimits.Usage{Limit: ptr(l.ActiveCredentials)}
+	out.Limits[planlimits.VaultRotate] = planlimits.Usage{Limit: ptr(l.VaultRotate)}
 }

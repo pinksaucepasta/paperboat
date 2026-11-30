@@ -28,13 +28,13 @@ func TestPostgresTeamRefusesTheMemberOverTheLimit(t *testing.T) {
 		f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT $1||g,$1||g,$1||g||'@example.test','active' FROM generate_series($2::int,$3::int) g`, prefix, 1, count)
 		f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT $1,$2||g,1,'member',true FROM generate_series(1,$3::int) g`, f.team, prefix, count)
 	}
-	fill(MaximumMembers - 1 - existing)
+	fill(MaximumMembers() - 1 - existing)
 	if err := capacityFor("someone-new"); err != nil {
-		t.Fatalf("with %d members the next one was refused: %v", MaximumMembers-1, err)
+		t.Fatalf("with %d members the next one was refused: %v", MaximumMembers()-1, err)
 	}
 	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, prefix+"_last")
 	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.team, prefix+"_last")
 	if err := capacityFor("someone-new"); !errors.Is(err, ErrLimit) {
-		t.Fatalf("with %d members the next one: %v, want ErrLimit", MaximumMembers, err)
+		t.Fatalf("with %d members the next one: %v, want ErrLimit", MaximumMembers(), err)
 	}
 }

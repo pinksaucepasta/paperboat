@@ -10,7 +10,7 @@ import (
 // ErrVaultTeamTooLarge (HTTP code vault_team_too_large), before anything is decoded or stored.
 func TestRotateVaultTeamRefusesATeamOverTheVaultBound(t *testing.T) {
 	s := &Service{}
-	over := make([]string, MaximumVaultTeamMembers+1)
+	over := make([]string, MaximumVaultTeamMembers()+1)
 	for _, request := range []VaultTeamRotate{
 		{RemoveAccountIDs: []string{}, GrantEnvelopes: over},
 		{RemoveAccountIDs: over, GrantEnvelopes: []string{}},

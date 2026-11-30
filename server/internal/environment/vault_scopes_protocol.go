@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
@@ -26,7 +27,8 @@ type VaultRecordReplacement = vaultprotocol.VaultRecordReplacement
 
 const MaximumVaultScopeBytes = (256 << 10) + 2048
 const MaximumTeamGrantBytes = 4096
-const MaximumVaultTeamMembers = 128
+
+func MaximumVaultTeamMembers() int { return limits.Teams().VaultMembers }
 
 type vaultScopeHeader struct {
 	_                     struct{} `cbor:",toarray"`

@@ -54,12 +54,12 @@ func TestPostgresAccountRefusesTheTeamOverThePerAccountLimit(t *testing.T) {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id LIKE $1`, prefix+"%")
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, joiner)
 	})
-	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) SELECT $1||g,$2,1 FROM generate_series(1,$3::int) g`, prefix+"_t", f.owner, MaximumTeamsPerAccount)
-	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT $1||g,$2,1,'member',true FROM generate_series(1,$3::int) g`, prefix+"_t", joiner, MaximumTeamsPerAccount)
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) SELECT $1||g,$2,1 FROM generate_series(1,$3::int) g`, prefix+"_t", f.owner, MaximumTeamsPerAccount())
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT $1||g,$2,1,'member',true FROM generate_series(1,$3::int) g`, prefix+"_t", joiner, MaximumTeamsPerAccount())
 	err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return capacity(ctx, tx, joiner, f.team) })
 	var limit *LimitError
-	if !errors.Is(err, ErrLimit) || !errors.As(err, &limit) || limit.Kind != "team" || limit.Limit != MaximumTeamsPerAccount {
-		t.Fatalf("joining team %d: %v, want a team LimitError of %d", MaximumTeamsPerAccount+1, err, MaximumTeamsPerAccount)
+	if !errors.Is(err, ErrLimit) || !errors.As(err, &limit) || limit.Kind != "team" || limit.Limit != MaximumTeamsPerAccount() {
+		t.Fatalf("joining team %d: %v, want a team LimitError of %d", MaximumTeamsPerAccount()+1, err, MaximumTeamsPerAccount())
 	}
 }
 
@@ -84,9 +84,9 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 		return statements.Load(), out[0].MemberCount
 	}
 	small, _ := count()
-	f.addMembers(f.team+"_big", MaximumMembers-1-f.memberCount())
+	f.addMembers(f.team+"_big", MaximumMembers()-1-f.memberCount())
 	large, members := count()
-	if members != MaximumMembers-1 || large != small {
+	if members != MaximumMembers()-1 || large != small {
 		t.Fatalf("team list with %d members ran %d statements, small team %d", members, large, small)
 	}
 
@@ -150,6 +150,6 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	f.addMembers(f.team+"_last", 1)
 	err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return capacity(ctx, tx, "someone-new", f.team) })
 	if !errors.Is(err, ErrLimit) {
-		t.Fatalf("a team of %d members admitted another: %v", MaximumMembers, err)
+		t.Fatalf("a team of %d members admitted another: %v", MaximumMembers(), err)
 	}
 }

@@ -38,7 +38,7 @@ func ensureMachineServicePolicy(ctx context.Context, tx *db.Tx, host, account st
 	if e = tx.QueryRow(ctx, `SELECT count(*) FROM lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environment).Scan(&count); e != nil {
 		return e
 	}
-	if count >= machineservices.MaxBrowserPolicies {
+	if count >= machineservices.MaxBrowserPolicies() {
 		return ErrCapacity
 	}
 	address := net.JoinHostPort("127.0.0.1", portText)

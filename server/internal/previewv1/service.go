@@ -1010,11 +1010,11 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 		found, projected := domains[row.ID], domains != nil
 		if !projected {
 			var err error
-			if found, err = s.previewDomains.List(ctx, row.AccountID, row.ID, nil, previewdomain.MaxDomains+1); err != nil {
+			if found, err = s.previewDomains.List(ctx, row.AccountID, row.ID, nil, previewdomain.MaxDomains()+1); err != nil {
 				return nil, err
 			}
 		}
-		if len(found) > previewdomain.MaxDomains {
+		if len(found) > previewdomain.MaxDomains() {
 			return nil, ErrDomainProjection
 		}
 		if len(found) > 0 {
@@ -1198,8 +1198,8 @@ func validateCreateRequest(input CreateRequest) error {
 }
 
 func normalizePreviewDomains(values []string) ([]string, error) {
-	if len(values) > previewdomain.MaxDomains {
-		return nil, fmt.Errorf("%w: at most %d preview domains are allowed", ErrInvalidInput, previewdomain.MaxDomains)
+	if len(values) > previewdomain.MaxDomains() {
+		return nil, fmt.Errorf("%w: at most %d preview domains are allowed", ErrInvalidInput, previewdomain.MaxDomains())
 	}
 	result := make([]string, 0, len(values))
 	seen := make(map[string]struct{}, len(values))

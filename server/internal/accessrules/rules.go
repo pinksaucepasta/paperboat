@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"net/netip"
 	"slices"
 	"strings"
@@ -21,8 +22,8 @@ var (
 	ErrNotFound = errors.New("resource not found")
 )
 
-// MaxEntries bounds each list.
-const MaxEntries = 256
+// MaxEntries bounds each list (limits.Limits.IPRuleEntries).
+func MaxEntries() int { return limits.Teams().IPRuleEntries }
 
 // Rules are CIDRs (a bare address means that one address).
 type Rules struct {
@@ -44,8 +45,8 @@ func Normalize(r Rules) (Rules, error) {
 }
 
 func normalizeList(name string, entries []string) ([]string, error) {
-	if len(entries) > MaxEntries {
-		return nil, fmt.Errorf("%w: %s has more than %d entries", ErrInvalid, name, MaxEntries)
+	if len(entries) > MaxEntries() {
+		return nil, fmt.Errorf("%w: %s has more than %d entries", ErrInvalid, name, MaxEntries())
 	}
 	out := make([]string, 0, len(entries))
 	for _, entry := range entries {

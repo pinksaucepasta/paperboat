@@ -1192,7 +1192,7 @@ func TestPreviewOwnerDenialRetainsOriginalAndMixedFailure(t *testing.T) {
 
 func TestPreviewDomainProjectionOverflowIsInternalAndRecovers(t *testing.T) {
 	service := testPreviewLeaseService(t, newPreviewLeaseFake(), time.Now().UTC())
-	service.previewDomains = previewDomainProjectionFake{rows: make([]dbsqlc.PreviewDomain, previewdomain.MaxDomains+1)}
+	service.previewDomains = previewDomainProjectionFake{rows: make([]dbsqlc.PreviewDomain, previewdomain.MaxDomains()+1)}
 	if _, err := service.previewView(context.Background(), previewtunnelstore.PreviewLeaseRecord{}); err != ErrDomainProjection || errors.Is(err, ErrInvalidInput) {
 		t.Fatal("stored projection overflow became client invalid input")
 	}

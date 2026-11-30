@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -18,7 +19,7 @@ var ErrNameIsMachine = errors.New("top-level name is a machine name")
 var ErrPortNameNotFound = errors.New("port name not found")
 
 // MaxPortNames bounds the names of one workspace (machine, all-machines and top-level names together).
-const MaxPortNames = 512
+func MaxPortNames() int { return limits.Teams().PortNames }
 
 // workspaceMachines selects the machines a workspace owns ($1 actor, $2 team or ”): the actor's personal machines,
 // or the team's machines.
@@ -34,7 +35,7 @@ SELECT n.id,n.scope,n.name,n.port,coalesce(n.machine_id,''),coalesce(ws.alias,''
 FROM paperboat.machine_port_names n LEFT JOIN ws ON ws.id=n.machine_id
 WHERE (n.scope='machine' AND ws.id IS NOT NULL)
  OR (n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END)
-ORDER BY n.scope,ws.alias,n.name LIMIT $3`, actor, scope.TeamID, MaxPortNames)
+ORDER BY n.scope,ws.alias,n.name LIMIT $3`, actor, scope.TeamID, MaxPortNames())
 	if e != nil {
 		return nil, e
 	}
@@ -108,7 +109,7 @@ func (s *Service) setPortNameAttempt(ctx context.Context, actor string, scope wo
 		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_port_names WHERE CASE WHEN $2='' THEN owner_account_id=$1 ELSE owner_team_id=$2 END`, actor, scope.TeamID).Scan(&count); e != nil {
 			return out, e
 		}
-		if count >= MaxPortNames {
+		if count >= MaxPortNames() {
 			return out, wire.ErrInvalid
 		}
 		e = tx.QueryRowContext(ctx, `INSERT INTO paperboat.machine_port_names(scope,name,port,machine_id,owner_account_id,owner_team_id,created_by)
