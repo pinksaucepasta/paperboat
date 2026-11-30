@@ -195,3 +195,48 @@ jobs:
       - run: bun run lint
       - run: bunx next typegen
       - run: bunx tsc --noEmit
+
+  notify-main-red:
+    # When a job fails on main, open "main is red: <workflow>" (or comment on it
+    # if it is already open). When the workflow passes on main, close it.
+    # Pull requests and cancelled runs are skipped.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+    needs:
+      - server
+      - server-tiny-pool
+      - modules
+      - repository
+      - console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: notify-main-red-${{ github.workflow }}
+      cancel-in-progress: false
+    steps:
+      - name: open, update or close the main-red issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          WF: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          title="main is red: ${WF}"
+          failed=$(printf '%s' "$NEEDS_JSON" | jq -r 'to_entries[] | select(.value.result == "failure") | "- " + .key')
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 500 --json number,title \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
+          if [ -z "$failed" ]; then
+            if [ -n "$num" ]; then
+              gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment "${WF} passed on main again at ${SHA}: ${RUN_URL}"
+            fi
+            exit 0
+          fi
+          body=$(printf 'Failed on main at %s: %s\n\nFailed jobs:\n%s' "$SHA" "$RUN_URL" "$failed")
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
