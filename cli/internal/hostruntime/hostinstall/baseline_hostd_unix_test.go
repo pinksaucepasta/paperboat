@@ -144,3 +144,48 @@ func TestRollbackRecordsCandidateHostdOutput(t *testing.T) {
 		t.Fatalf("recorded %q", got)
 	}
 }
+
+func withShortCandidateGate(t *testing.T, probeErr error) {
+	t.Helper()
+	oldWait, oldStable, oldProbe := candidateHostdStartWait, candidateHostdStable, candidateHostdProbe
+	candidateHostdStartWait, candidateHostdStable = 20*time.Millisecond, 10*time.Millisecond
+	candidateHostdProbe = func(context.Context, string) error { return probeErr }
+	t.Cleanup(func() {
+		candidateHostdStartWait, candidateHostdStable, candidateHostdProbe = oldWait, oldStable, oldProbe
+	})
+}
+
+// A candidate whose hostd exits at once fails the update gate even though the old hostd still answers the
+// local endpoint during the handover (test Mac 12-01: reported updated, machine unreachable).
+func TestUpdateGateRefusesCandidateHostdThatNeverRuns(t *testing.T) {
+	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true})
+	withShortCandidateGate(t, nil)
+	request := generationRequest("a")
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID)); !errors.Is(err, errCandidateHostdDown) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A crash-looping candidate that is briefly running when first checked still fails the gate.
+func TestUpdateGateRefusesCandidateHostdThatExits(t *testing.T) {
+	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true, exitAfter: 3})
+	withShortCandidateGate(t, nil)
+	request := generationRequest("a")
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID)); !errors.Is(err, errCandidateHostdDown) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A running candidate passes only when the local endpoint answers.
+func TestUpdateGateNeedsLocalEndpoint(t *testing.T) {
+	request := generationRequest("a")
+	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true})
+	withShortCandidateGate(t, nil)
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID)); err != nil {
+		t.Fatal(err)
+	}
+	withShortCandidateGate(t, errors.New("connection refused"))
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID)); !errors.Is(err, errCandidateHostdDown) {
+		t.Fatalf("err = %v", err)
+	}
+}
