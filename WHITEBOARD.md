@@ -2,6 +2,117 @@
 
 Everything here is after launch unless its group says otherwise (user decision 2026-09-13).
 
+## Pre-launch tests (after soft launch, before public launch)
+
+Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing scripts stay in the repo but are not run until these lists are picked up; the new `e2e/` harness holds golden-path tests only. Test names are the existing script or file names from the row, `[wip]` = partly written.
+
+- **PL-01** Network drop 30 s mid exec/ssh/terminal resumes or clear error: `network_drop.py`, `net_blip.py`
+- **PL-02** NAT rebinding works within 10 s of network return: `rebind.py`
+- **PL-03** UDP blocked, relay-only exec/ssh/terminal pass with status: `relay_paths.py`, `relay_data_path.py`, `udp_blocked.py`
+- **PL-04** New relay mid-session streams survive, no re-auth: `edge_restart_previews.py`, `control_outage.py` (no relay-deploy test)
+- **PL-05** Control plane down 10 min, sessions keep working, no limit: `control_outage.py`, `control_outage_mac.py`, `control_outage_windows.py`
+- **PL-06** Daemon restart: live terminal/exec survive or reconnect: `exec_ssh_after_restart.py`, `update_continuity.py`
+- **PL-07** Host reboot, service self-recovers, machine online and bound: `update_survival.py` (plain reboot missing M/W)
+- **PL-08** Sleep/wake/lid presence flips, sessions recover: `xpc_daily.py`, `terminal_lifecycle.py`
+- **PL-09** Server deploy: no 5xx storm, machines back within 30 s: `staging_edge_outage.py`, `update_outage.py`
+- **PL-10** Free plan limits refuse, naming the limit and upgrade path: `free_plan.py`, free_plan fixture
+- **PL-11** Free TCP gating: refused; Pro succeeds, debit matches: `public_tcp_limit_test.go`, `test_public_tcp_plan_gate.py` [wip]
+- **PL-12** Team 10,000th member refused, billing unaffected: `team_seat_limit.py` [wip]
+- **PL-13** ENV bounds 128 / batch 256 KiB: oversized refused whole: `env_scopes.py`, `env_delivery.py`
+- **PL-14** Config sync 5 MiB refused, 4.9 MiB syncs: `config_sync_lifecycle.py`
+- **PL-15** 100 terminals, 50 viewers, slow viewer evicted, others unharmed: `terminal_scale.py`, `session_limit.py`
+- **PL-16** 32 concurrent exec limit, 2000 short, no leak: `exec_scale.py`
+- **PL-17** 429 Retry-After: signin/token/upload client backs off: `test_f21_signin_limit.py` [wip], server rate-limit tests
+- **PL-18** Preview/tunnel TTL expiry: 404, extend works, rename refused: `preview_lifecycle.py`, `tunnel_extend`, `xplat_tunnel_extend_policy.py`
+- **PL-19** SSO connect, enforce signin, exempt break-glass works: `sso_windows.py`, `sso-team`, `signin-cross-os`, `test_console_origin` [wip]
+- **PL-20** SCIM directory provision/deprovision, mapping, status sync: `scim_idp.py`, `directory-provisioning`, `team_scim*` CLI
+- **PL-21** Roles, guests, surfaces isolated, no cross-team machine: `team_roles.py` [wip], `team_lifecycle.py`, `console-team-admin`
+- **PL-22** Audit log filters, pagination, export, S3 append-only: `console-team-admin`, `audit-stream-failure`, `team-business`
+- **PL-23** Recordings start/stop, replay, decrypt, seek, rules removed: `recordings_lifecycle.py`, `console-recording-replay`, `recordings_key_rotation.py`
+- **PL-24** Key rotation: old play reset, per-OS generation: `recordings_key_rotation.py`
+- **PL-25** Team machine share/unshare/transfer ends sessions and previews: `team_machines.py`, `test_f21_transfer_to_personal.py` [wip], `transfer_to_personal`
+- **PL-26** Workspace Personal/team switch: lists, limits, defaults follow: `workspace_lifecycle.py`, `test_ported_workspace_switch` [wip]
+- **PL-27** Two accounts, one OS user, second config never rewrites: `multi_account_host_windows.py`, `multi_account_host.sh`
+- **PL-28** Team bucket offline: send stores, delivers, resumes: `team_bucket_lifecycle.py`, `team_bucket_offline.py`
+- **PL-29** Team page: members, invites, roles, seats, audit, danger: `console-team`, `team_commands.py`
+- **PL-30** Declined card: stays Free, names decline, recovery works: `billing_checks.py`, `billing-declined-card`
+- **PL-31** Renewal failure: past-due 7 d, then Free, banners, recovery: `billing-renewal-failure`
+- **PL-32** Top-up: Free 409, quantity limits, 200 GB credited once: `billing-topup`
+- **PL-33** Team seats add/remove, yearly switch keeps dates: `billing-team-lifecycle`, `billing-team-yearly`
+- **PL-34** Usage categories recorded and charged, paths, edge bytes: `usage_categories.py`
+- **PL-35** Cancel keeps plan to date, refund and invoice match: `billing-sandbox-purchase`
+- **PL-36** Plus-alias signup refused, base later separate: `plus-alias-signup`, `test_plus_alias_signup.py` [wip]
+- **PL-37** Proof replay refused; stale clock_skew not 401: `test_f21_proof_nonce.py`, `test_f21_stack_mint_withdraw.py`
+- **PL-38** Idempotency-Key retry: same resource; secret different, refused: `test_f21_api_token_retry.py` [wip]
+- **PL-39** Revocation live: ends SSH, terminals, carriers within bound: `ssh_live_revoke.sh`, `revoked_machine.py`, `revoke_client.sh`
+- **PL-40** SSH CA rotation: fetch trust, old switch once: `ssh_trust_host.sh`, `ssh_setup_time.sh`
+- **PL-41** IP allow lists: preview/tunnel /0 refused, IPv6: `ip_rules_rows.py`, `preview_ip_rules`, `tunnel-ip-rules`
+- **PL-42** Policy tags, capabilities, test matches enforcement: `policy_cli.py`, `policy_cli.sh`, `machine_tags.py`, `test_policy_cli.py` [wip]
+- **PL-43** Cross-tenant ids 404/403, audit, no leak: server API tests, `origin_proxy_matrix.sh`
+- **PL-44** Second OS user cannot reach daemon files or inbox: `ssh_other_user.sh`, `ssh_mac_two_users.py`, `multi_account_host*`
+- **PL-45** Bugreport diagnostics redact secrets, size-bounded: `bugreport-secrets`, `bugreport_lifecycle.py`
+- **PL-46** pb env: full vaults, lock, team grants, hooks run: `env_scopes.py`, `env_vault_lifecycle.py`, `xplat_env*.py`
+- **PL-47** pb config: repository, conflicts, customize, preferences, defaults: `config_customize.py`, `config_commands.py`, `config_team_default.py`
+- **PL-48** access: policy tags, capabilities, grants, favorites: `access_checks.py`, `access_machine_command`, `machine_tags.py`
+- **PL-49** tunnel advanced: domains, TLS pins, routes, policies, replay: `tunnel_domain.py`, `tunnel_origin_rows.py`, `tunnel_command_rows.py`, `xpc_tunnel.py`
+- **PL-50** preview advanced: teams, allowlists, headers, inspect, replay: `preview_manage.py`, `preview_access.py`, `preview_host_header.py`
+- **PL-51** domain, port, edge, relay ping, wait, resolve: `ip_rules_rows.py`, `port_names.py`, `region_drain.py`, `relay_latency_test`
+- **PL-52** recording recipe: create, rotate, revoke, schema, lifetimes: `recipe_checks.py`, `recipe_devices.py`, `recordings_lifecycle.py`
+- **PL-53** Team full lifecycle: SSO, SCIM, export, bucket: `team_commands.py`, `team_business.py`, `team_two_account.py`
+- **PL-54** auth login, logout, switch, token isolation, expiry: `auth_lifecycle.py`, `signin_extras.py`, `test_ported_login_lifecycle` [wip]
+- **PL-55** setup daemon service: reset, install options, recovery: `setup_recovery.py`, `reset_lifecycle.py`, `fresh_reset*`
+- **PL-56** /team: owner/member views, invite, roles, seats: `console_pages.py`, `console-team`
+- **PL-57** /activity: filters, pagination, export, empty, no polling: `console_pages.py:179`, `check-activity.js`, `console-team-admin`
+- **PL-58** /recordings: decrypt, play, seek, speed, permissions, unknown: `console-recording-replay`
+- **PL-59** /previews: inspect, live requests, replay, filters, stop: `console-previews`, `final_console_inspector.sh`
+- **PL-60** /tunnels: status, routes, logs, IP rules, restart: `console-tunnels`
+- **PL-61** /environment: create, edit, reveal, rotate, lock, audit: `console-env`
+- **PL-62** /config sync: conflict resolved, history, waiting approval: `console-config-sync`
+- **PL-63** api-tokens, account sessions, signout, delete machines: `console-account`, `console-account-delete`
+- **PL-64** /github: connect, approve, cancel, disconnect, reconnect: `console-site` (F11-08 open)
+- **PL-65** Cross-OS config and ENV, one conflict: `xplat_config.py`, `xplat_env.py`
+- **PL-66** Cross-OS terminal keys: Ctrl-C, flood, function keys, paste: `xplat_keys.py`, `terminal_vt_input.py`, `ctrlc_interactive.py`
+- **PL-67** Cross-OS names, send, folders, symlinks, resume offline: `xplat_names.py`, `xplat_send.py`, `send_folder`
+- **PL-68** Browser terminals: Safari/WebKit, not only Chromium: `browser_links.py` (WebKit rows)
+- **PL-69** Update failures: bad bundle, TUF floor, retry stays: `update_failures.py`, `tuf_metadata_tamper.py`, `update_floor.py`, `update_faults.py`
+- **PL-70** Update in flight: exec/ssh/terminal, one outage window: `update_continuity.py`, `update_scheduled.py`, `update_window_hold.py`, `update_incoming_work` [wip]
+- **PL-71** Reset, reinstall, unpaired stale state works: `reset_lifecycle.py`, `uninstall_fresh.py`, `destructive_suite.py`
+- **PL-72** Version skew: old/new fail closed, named minimum: `machine_version_skew`, `update_floor.py`, `test_ported_version_skew` [wip]
+- **PL-73** Help JSON matches docs, no stale flag: `command_sweep.py`
+- **PL-74** Errors name the step and fix, no raw Go: `failure_classify` tests, `command_failure_message`, `support_hint`
+- **PL-75** Marketing legal status matches product, abuse works: `site-check.mjs`, `report-abuse.mjs`
+- **PL-76** Multi-instance: 3 proxies, one killed, no loss or duplication: none (no test yet)
+- **PL-77** Server rollout: workers contract, migrations gated: none (no test yet)
+- **PL-78** Region drain: DNS map, live move, no 5xx: `region_drain.py`, `forward_live.py`
+- **PL-79** Staging edge outage: serves last-good, explicit revoke drops: `staging_edge_outage.py`, `staging_edge_idle.py`
+- **PL-80** 10,000 machines: status, watch, connect, findable: `perf_dataplane.py`
+- **PL-81** 1,000 previews and tunnels: totals, carriers bounded: `tunnel_scale.py`, `tunnel_throughput.py`
+- **PL-82** Relay scale, 1,000 machines, grants chunked: `relay_data_path.py`
+- **PL-83** Fleet 200 machines, 24 h, no leak, terminal and exec: `terminal_scale.py`, `perf_idle.py`
+- **PL-84** Self-host installer matrix: relay, edge, both, upgrade: `selfhost_rows.sh`, `selfhost_commands.sh`, `selfhost-install:*`
+- **PL-85** TUF signed tamper refused, reproducible, floor published: `tuf_metadata_tamper.py`, `update_crossbuild.py`, `build_release_asset.sh`
+
+## Post-launch tests
+
+Source: `paperboat-private/research/test-lists-20261130.md` (PO rows). Same rule as above: existing scripts stay in the repo and are not run until these lists are picked up; the new `e2e/` harness holds golden-path tests only.
+
+- **PO-01** Admin: 28 pages, operator data, no secret to user, refused: `fixture_checks.py` admin-panel, `check-admin*.js`
+- **PO-02** Admin users/teams: search, suspend, deletion cascade: `admin-panel`
+- **PO-03** Admin fleet inventory: detail, revoke, totals match: `inventory_freshness.py`
+- **PO-04** Admin money: billing ledger, dunning, refunds, revenue: none (no test yet)
+- **PO-05** Admin abuse: IP blocks, notices, ribbon retracts: `report-abuse.mjs`, `console-announcements`
+- **PO-06** Admin backups: restore to scratch DB, smoke timing: none (no test yet)
+- **PO-07** Admin releases: security floor, keys, break-glass, staged: `release_run.py`, server admin
+- **PO-08** Admin Sentry status, traffic, dashboards agree with counters: none (no test yet)
+- **PO-17** DB migrations: lock brief, NOT VALID, separate retry: none (no test yet)
+- **PO-18** Backup, DR, PITR, scratch server reconnect: `deploy.py`
+- **PO-19** Cost usage reports match billing, abuse flagged: `workspace_usage.py`, `usage_categories.py`
+- **PO-20** Error budget, Sentry crash triage, routing: none (no test yet)
+- **PO-23** Load test mix at 10x peak, p99 budgets: `perf_dataplane.py`, loadtest request_mix
+- **PO-24** Soak: idle 24 h, no leak, presence only change: `perf_idle.py`
+- **PO-25** Operator runbooks: drain, break-glass, restore, abuse, staged: none (no test yet)
+- **PO-26** Dashboards: SLO, funnel panels, reproducible events: none (no test yet)
+
 ## Soon: right after the smoke
 
 ### Private proxy refusal path can be spammed by a local user (P3 review, 29 Nov)
@@ -438,3 +549,76 @@ An in-process control server using the real control protocol and real `pb` binar
 - **localapi peer stream half-close (2026-11-28):** when the server closes its send side first while the client is
   still uploading, the client's later half-close counts as a hangup (`cli/internal/localapi/peer_hangup_unix.go:98`)
   and the last unread upload bytes can be lost. Pre-existing, Linux and macOS; found in review of 7303fd6df.
+
+## Stray planning files: open items by area (swept 30 Nov)
+
+Open items from `research/` and the repo-root planning files that were not yet on this list. Source file in brackets. Items marked "after the public-repo move" wait for that move (user decision).
+
+### CI and merge gates
+- Arm main protection plus merge queue enforcement, after the public-repo move [research/ci-comparison-20261130.md:31]
+- PRs run the race matrix, not vet only [research/ci-comparison-20261130.md:32]
+- Alert on red main push failures [research/ci-comparison-20261130.md:33]
+- Tree-clean guard after every test run [research/ci-comparison-20261130.md:34]
+- Core e2e runs on PRs, path-filtered [research/ci-comparison-20261130.md:35]
+- Require `go generate` to be a no-op [research/ci-comparison-20261130.md:36]
+- Nightly govulncheck for every module [research/ci-comparison-20261130.md:37]
+- One writer module cache, lookup-only readers [research/ci-comparison-20261130.md:38]
+- Bench smoke on every run [research/ci-comparison-20261130.md:39]
+- CODEOWNERS plus approval on release, migrations, runtime, after the public-repo move [research/ci-comparison-20261130.md:40]
+
+### e2e and test infrastructure
+- PR / nightly / release test tiers with a deploy gate, plus a duration scheduler [research/e2e-framework-design.md:5, research/e2e-practices-20261130.md:113, research/e2e-v1-format.md:108]
+- Post-launch checks move out of device-smoke later [research/e2e-framework-design.md:115, research/e2e-v1-format.md:108]
+- Platform ssh/account/wait parity, listed as a follow-up [research/e2e-framework-design.md:106]
+- First-pass areas and tags need owner confirmation [research/e2e-framework-design.md:195]
+- 38 delete candidates need owner confirmation [research/e2e-framework-design.md:196]
+- `fleet_up.py` not yet proven live [research/e2e-framework-design.md:206]
+- Hermetic fake control plane plus bridge lab, thin live gate [research/e2e-practices-20261130.md:109]
+- Ephemeral account/team per test, per-test ports [research/e2e-practices-20261130.md:110]
+- Generated matrix plus Codecov flags, OpenAPI diff gate [research/e2e-practices-20261130.md:111]
+- Retry with flaky label, plus nightly repeats and artifacts [research/e2e-practices-20261130.md:112]
+- Test-only seeding API replacing browser/Stripe setup [research/e2e-practices-20261130.md:114]
+- Netem virtual-Internet job for relay and drain paths [research/e2e-practices-20261130.md:115]
+- Drop the shared long-lived paid team; ephemeral contexts [research/e2e-practices-20261130.md:116]
+- Golden existing-vs-partial tally needs a decision [research/test-lists-20261130.md:355]
+- 70 F21 post-class rows deferred to post-launch [research/f21-split.md:3]
+- S1-10 test: post-launch, not written [research/launch-gap-claims.md:14]
+- F21-70 test: post-launch, not written [research/launch-gap-claims.md:14]
+
+### Open launch-gap cells (not yet run)
+- S4-07: claimed-node logs, restart, update not covered [research/launch-gap-list.md:21]
+- F2-10: macOS and Windows signin cells still open [research/launch-gap-list.md:23]
+- F3-11: 1 s stop and latency unproven [research/launch-gap-list.md:24]
+- C306: macOS tunnel-address cell still open [research/launch-gap-list.md:25]
+- F9-07: private tunnel access-login not run [research/launch-gap-list.md:28]
+- F9-08: rename-keeps-machines in-use refusal not run [research/launch-gap-list.md:29]
+- F9-09: Docker other-user elevated port untested; default private access covers loopback ports [research/launch-gap-list.md:30, :56]
+- F9-10: browser 5xx live-status gating unproven [research/launch-gap-list.md:31]
+- F11-07: macOS and Windows schema cells still open [research/launch-gap-list.md:33]
+- F13-03T: free-zero Pro-10 TCP gating lacks device proof [research/launch-gap-list.md:35]
+- F13-07: live plus_alias_signup rerun pending [research/launch-gap-list.md:36]
+- F14-01: release-to-new guard-revision case still fails [research/launch-gap-list.md:37]
+- X-24: Ctrl-C flood on GUI terminals still open [research/launch-gap-list.md:38]
+- F19-16: Stripe sandbox console check pending [research/launch-gap-list.md:39]
+- F25-13: macOS and Windows generation-0 cells open [research/launch-gap-list.md:42]
+- W-16: everyone / plan / team audiences not run [research/launch-gap-list.md:43]
+- S1-11: WorkOS sign-in via console dev origin [research/launch-gap-list.md:55]
+- X-08: same-line cross-OS conflict gives a single result [research/launch-gap-list.md:57]
+- X-09: config worker managed on each OS [research/launch-gap-list.md:58]
+- X-39: reachability by service model and machine state [research/launch-gap-list.md:59]
+- X-42: cross-OS reachability checks and diagnostics [research/launch-gap-list.md:60]
+- X-43: inspector replay across OSes [research/launch-gap-list.md:61]
+- F21-163: Windows hostd per-generation handover [research/launch-gap-list.md:62]
+
+### Install and platforms
+- `install.sh` setup, pair, token, name, port, recovery and version options unrun [research/launch-gap-list.md:175]
+
+### Engineering and held items
+- Pangolin adopt: half-open detection via read deadlines [research/pangolin-design-20261130.md:168]
+- Pangolin adopt: batch high-frequency presence writes [research/pangolin-design-20261130.md:172]
+- Pangolin adopt: bound labels, suppress transient-failure logs [research/pangolin-design-20261130.md:175]
+- Pangolin adopt: key auth limits by credential ID [research/pangolin-design-20261130.md:178]
+- Pangolin adopt: drain device sockets in stages on restart [research/pangolin-design-20261130.md:183]
+- Desktop app: deferred [PLAN.md:217]
+- Inspector capture/replay ships only if it works [PLAN.md:218]
+- Windows device qualification deferred after launch [CHECKLIST.md:5]
