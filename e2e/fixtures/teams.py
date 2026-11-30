@@ -133,13 +133,21 @@ def leave_first(t, member):
     t.cleanup(member.delete, f'delete the team member account {member.role} (before its team owner)')
 
 
+def leaves_before(t, member, owner):
+    """Make sure `member` is deleted before `owner`. An account's own deletion usually already does (the member was
+    created later). Registering one now would delete the member before the machines claimed since are released, and
+    take its machines off the server before cleanup has checked `pb uninstall` on them."""
+    if not t.runs_before(member.delete, owner.delete):
+        leave_first(t, member)
+
+
 def create_with_member(t, owner_account, member_account):
     """Setup: a paid team owned by owner_account that member_account was invited to and joined.
     -> Team with .id and .slug."""
     if owner_account.runner is not member_account.runner:
         raise V.SetupError('both accounts of a team must live on the cell\'s one browser runner')
     with t.setup('a paid team with an invited member'):
-        leave_first(t, member_account)
+        leaves_before(t, member_account, owner_account)
         team_id = create(t, owner_account, invite=member_account.email)
         accept(t, member_account, team_id)
         team = Team(team_id, owner_account, member_account)

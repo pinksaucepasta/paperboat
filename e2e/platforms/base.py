@@ -7,6 +7,7 @@ from PosixDevice.
 import abc
 import base64
 from dataclasses import dataclass
+import functools
 import json
 from pathlib import Path
 import re
@@ -18,6 +19,8 @@ from e2e.core import verdict as V
 from e2e.platforms import guard
 
 LIMIT = 2_000_000  # bytes kept per collected stream: the newest ones
+LISTED = 1000      # entries named per leftover directory
+SESSIONS_END = 10  # seconds the processes of sessions the harness itself just ended may take to be gone
 MACHINE_ID = re.compile(r'machine_[0-9a-f-]{36}')
 NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,62}')
 
@@ -90,6 +93,14 @@ class Proc(abc.ABC):
         """Everything printed so far."""
 
 
+def _removes_pb(method):
+    @functools.wraps(method)
+    def uninstalling(device, *args, **kwargs):
+        device.pb_installs.pop(getattr(device, 'user', None), None)
+        return method(device, *args, **kwargs)
+    return uninstalling
+
+
 class Device(abc.ABC):
     os = ''            # linux | macos | windows | container
     platform = ''      # the e2e platform id: linux, macos, windows, debian, ubuntu, alpine
@@ -98,17 +109,25 @@ class Device(abc.ABC):
     machine_id = ''
 
     def __init_subclass__(cls, **kwargs):
-        """Every platform's uninstall, purge and cleanup is guarded where it is defined: none can be left out."""
+        """Every platform's uninstall, purge and cleanup is guarded where it is defined: none can be left out. So is
+        the note that pb is no longer installed once anyone, a row's own step included, ran uninstall."""
         super().__init_subclass__(**kwargs)
         for name in guard.DESTRUCTIVE:
             method = cls.__dict__.get(name)
             if method and not getattr(method, '__isabstractmethod__', False):
+                if name == 'uninstall':
+                    method = _removes_pb(method)
                 setattr(cls, name, guard.wipes(method))
 
     def __init__(self, label, platform, log=lambda result: None):
         self.label, self.platform, self._log = label, platform, log
         self._procs, self._servers, self._workdir = [], {}, None
         self._offline = None  # what go_offline stopped, until come_online
+        # whose pb installs are fully in place: {user (None: the device's own): pb path}; an install that exits 0 adds
+        # one, pb uninstall removes it. What cleanup holds `pb uninstall` to account for (fixtures/uninstall.py).
+        self.pb_installs = {}
+        self.uninstall_note = ''      # what the last uninstall() reported about finishing, where it finishes later
+        self.uninstall_unjudged = ''  # why its outcome cannot be judged
         self.stopped_at = None  # time.monotonic() when go_offline's stop command returned
         # (what, text): something the product did that must reach the result even if a later step recovers
         self.record_problem = lambda what, text: None
@@ -317,6 +336,47 @@ class Device(abc.ABC):
     def cleanup(self):
         """Processes, servers, workdir, then pb itself. Raises with what was left behind."""
 
+    # ---- what cleanup's uninstall check asks of every platform (fixtures/uninstall.py)
+    def installed(self, user=None):
+        """pb is fully installed (an installer or `pb install` exited 0), for `user` where a box has several."""
+        self.pb_installs[user] = self.pb_path
+
+    def answers(self):
+        """The machine itself, not pb, answers."""
+        return self.host.probe()
+
+    def open_sessions(self):
+        """pb processes the test started through this driver that still run."""
+        return sum(1 for proc in self._procs
+                   if getattr(proc, 'process', None) is not None and proc.process.poll() is None)
+
+    def forget_offline(self):
+        self._offline = None
+
+    def uninstall_installs(self):
+        """[(who, Result)]: `pb uninstall` for what is installed, as the user who installed it."""
+        return [('', self.uninstall())]
+
+    @abc.abstractmethod
+    def remaining_after_uninstall(self, sessions=0):
+        """The leftovers once `pb uninstall` has finished all it does. sessions: how many of the test's own pb processes
+        the harness ended just before. Only reads."""
+
+    @abc.abstractmethod
+    def listing(self, leftovers):
+        """File names under the leftover directories, for the evidence. Only reads."""
+
+    def after_uninstall(self, read, sessions):
+        """read() at once, as `pb uninstall` has returned. Only when the harness has just ended sessions of its own
+        may their processes take SESSIONS_END to go."""
+        deadline = time.monotonic() + SESSIONS_END
+        remaining = read()
+        while sessions and remaining and all(item.startswith('process ') for item in remaining) \
+                and time.monotonic() < deadline:
+            time.sleep(1)
+            remaining = read()
+        return remaining
+
     def _kill_procs(self):
         left = []
         for proc in self._procs:
@@ -331,6 +391,15 @@ class Device(abc.ABC):
 class PosixDevice(Device):
     """File and command helpers for a POSIX shell. Needs only sh, coreutils and base64 (a stock image has them)."""
     pb_path = 'pb'  # a shell word, already quoted
+    find = 'find'  # how a leftover directory is listed (a host's root-only ones need sudo)
+
+    def listing(self, leftovers):
+        paths = [re.sub(r' \d+ entries$', '', line.split(' ', 1)[1]) for line in leftovers
+                 if line.startswith(('state ', 'unit ', 'binary '))]
+        if not paths:
+            return 'no directory among the leftovers'
+        return self.sh(f'for d in {" ".join(map(shlex.quote, paths))}; do echo "== $d"; '
+                       f'{self.find} "$d" 2>&1 | head -n {LISTED}; done', timeout=90).output
 
     def pb(self, *args, timeout=60, input=None, env=None):
         command = self.pb_path + ''.join(' ' + shlex.quote(str(arg)) for arg in args)

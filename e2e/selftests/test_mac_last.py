@@ -74,7 +74,7 @@ class World:
 
     def make(self, platform, label, host, log):
         device = mock.MagicMock(label=label, platform=platform, host=host, os=platform,
-                                is_windows=platform == P.WINDOWS)
+                                is_windows=platform == P.WINDOWS, pb_installs={})
         device.install_build.side_effect = lambda *a, **k: self.work('install', platform) or mock.MagicMock()
         device.pair.side_effect = lambda *a, **k: self.work('pair', platform) or mock.MagicMock(code=0)
         device.collect.side_effect = lambda *a: self.events.append(('collect', platform))

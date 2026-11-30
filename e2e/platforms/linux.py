@@ -135,12 +135,16 @@ class LinuxDevice(PosixDevice):
             if check.code or version not in check.stdout:
                 return Result(1, check.stdout, f'installed pb is not {version}: {check.stderr}', check.seconds,
                               check.command)
+            self.installed()
         return done
 
     def install_published(self, url, options='', environment=None):
         """`curl -fsSL URL | sh`, the published one-liner, as this host's user."""
         self.prepare_service_manager()
-        return self.piped_installer(url, options, environment)
+        done = self.piped_installer(url, options, environment)
+        if done.code == 0:
+            self.installed()
+        return done
 
     def pair(self, name, token, timeout=600):
         """The token goes over stdin into a 0600 file that is removed after the pair; never argv or logs."""
@@ -232,6 +236,8 @@ class LinuxDevice(PosixDevice):
         })
 
     # ---- cleanliness
+    find = 'sudo -n find'  # some leftover directories are root's
+
     # Host processes only: pb inside containers on the same runner is not an install on this host.
     LEFTOVERS = r'''
 for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /usr/bin/pb; do [ -e "$p" ] && echo "binary $p"; done
@@ -299,6 +305,11 @@ true
             left.append(f'after pb uninstall (purged by the harness): {remaining}; still there: {self.leftovers()}')
         if left:
             raise AssertionError(f'LEFT BEHIND on {self.label}: ' + '; '.join(left))
+
+    def remaining_after_uninstall(self, sessions=0):
+        """`pb uninstall` is done when it returns."""
+        return self.after_uninstall(lambda: [item for item in self.leftovers()
+                                             if not self.expected_after_uninstall(item)], sessions)
 
     def settle_leftovers(self, timeout=60):
         deadline = time.monotonic() + timeout

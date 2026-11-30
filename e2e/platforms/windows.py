@@ -17,6 +17,12 @@ from e2e.platforms.linux import manifest_version
 from e2e.platforms.ssh import SshProc
 
 EXE_GLOB = r'C:\Program Files\Paperboat\users\*\bin\pb.exe'
+# `pb uninstall` returns while its elevated helper still removes things; the helper says in the receipt's status file
+# when it has finished. Its plan expires 5 minutes after it is made (cli/cmd/pb/uninstall_product_windows.go), so by
+# 6 minutes after the command returned a healthy one has reached a final state.
+HELPER_LIMIT = 360
+HELPER_PROCESS = 'paperboat-uninstall-helper'
+HELPER_SAID = re.compile(r'(?m)^pbe2e-uninstall-helper state=(\S*) running=(\S+) seconds=(\d+) status=(.*?)\r?$')
 POWERSHELL = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -'
 HTTP_SERVER = r'''
 $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $listener.Start()
@@ -208,6 +214,7 @@ class WindowsDevice(Device):
             if check.code or version not in check.stdout:
                 return Result(1, check.stdout, f'installed pb is not {version}: {check.stderr}', check.seconds,
                               check.command)
+            self.installed()
         return done
 
     def install_published(self, url, options='', environment=None):
@@ -220,6 +227,8 @@ class WindowsDevice(Device):
                          '$s | iex', timeout=900, env=environment)
         found = re.search(r'(?m)^pbe2e-installer-sha256 ([0-9a-f]{64})\s*$', result.stdout)
         result.installer_sha256 = found[1] if found else ''
+        if result.code == 0:
+            self.installed()
         return result
 
     def pair(self, name, token, timeout=600):
@@ -323,16 +332,36 @@ Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|
         return [line.strip() for line in out.stdout.splitlines() if line.strip()]
 
     def uninstall(self):
-        """`pb uninstall`, then its detached helper: Windows finishes after the command returns."""
+        """`pb uninstall`, then its detached helper: Windows finishes after the command returns. Waits until the status
+        file names a final state and the helper process is gone, at most HELPER_LIMIT; code 0 only for `completed`. How
+        long that took, and what the helper reported, goes to stderr and uninstall_note."""
+        self.uninstall_note = self.uninstall_unjudged = ''
         script = (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName; '
                   'if (-not $e) { exit 0 }; '
                   "$o = & $e uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname ([System.Net.Dns]::GetHostName()) --json | Out-String; $o; "
                   'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; '
                   'try { $status = ($o | ConvertFrom-Json).data.completion_status_path } catch { $status = $null }; '
-                  'foreach ($i in 1..180) { if (-not (Test-Path -LiteralPath $e)) { exit 0 }; Start-Sleep 2 }; '
-                  'if ($status -and (Test-Path -LiteralPath $status)) { Get-Content -LiteralPath $status }; '
-                  "'pb.exe still there 360 s after uninstall'; exit 1")
+                  'if (-not $status) { foreach ($i in 1..180) { if (-not (Test-Path -LiteralPath $e)) { exit 0 }; Start-Sleep 2 }; '
+                  "'pb.exe still there 360 s after uninstall'; exit 1 }; "
+                  "$w = [Diagnostics.Stopwatch]::StartNew(); $state = 'unreadable'; $s = $null; "
+                  'while ($true) { '
+                  'try { $s = Get-Content -Raw -LiteralPath $status -ErrorAction Stop | ConvertFrom-Json; $state = [string]$s.state } catch { }; '
+                  f"$running = [bool](Get-Process -Name '{HELPER_PROCESS}' -ErrorAction SilentlyContinue); "
+                  "if (($state -in 'completed', 'failed', 'timed_out') -and -not $running) { break }; "
+                  f'if ($w.Elapsed.TotalSeconds -ge {HELPER_LIMIT}) {{ break }}; Start-Sleep 2 }}; '
+                  "$told = if ($s) { $s | ConvertTo-Json -Compress -Depth 6 } else { '' }; "
+                  '[Console]::Error.WriteLine("pbe2e-uninstall-helper state=$state running=$running '
+                  'seconds=$([int]$w.Elapsed.TotalSeconds) status=$told"); '
+                  "if ($state -eq 'completed' -and -not $running) { exit 0 }; exit 1")
         result = self.sh(script, timeout=600)
+        said = HELPER_SAID.search(result.stderr)
+        if said:
+            state, running, seconds, status = said.groups()
+            self.uninstall_note = (f'Windows helper: state {state or "none"}, process '
+                                   f'{"still running" if running == "True" else "gone"}, {seconds}s after pb uninstall '
+                                   f'returned (limit {HELPER_LIMIT}s); status {status[:700]}')
+            if state == 'unreadable':
+                self.uninstall_unjudged = 'the uninstall helper\'s status file could not be read'
         if result.code == 0:
             self.pb_path = ''
         return result
@@ -349,6 +378,31 @@ exit 0
     def purge(self):
         """Remove what an earlier, finished lane left on a runner nobody holds. Not how a user uninstalls."""
         self.sh(self.PURGE, timeout=300).ok()
+
+    def answers(self):
+        return self.probe()
+
+    def settle_leftovers(self, timeout=60):
+        deadline = time.monotonic() + timeout
+        remaining = self.leftovers()
+        while remaining and time.monotonic() < deadline:
+            time.sleep(5)
+            remaining = self.leftovers()
+        return remaining
+
+    def remaining_after_uninstall(self, sessions=0):
+        """At once when the helper has reported (uninstall() waited for it); without a report, give it a minute."""
+        if not self.uninstall_note:
+            return self.settle_leftovers()
+        return self.after_uninstall(self.leftovers, sessions)
+
+    def listing(self, leftovers):
+        paths = [line[len('state '):] for line in leftovers if line.startswith('state ')]
+        if not paths:
+            return 'no directory among the leftovers'
+        return self.sh(f'foreach ($d in {", ".join(map(ps_quote, paths))}) {{ "== $d"; Get-ChildItem -Force -Recurse -Depth 3 '
+                       '-LiteralPath $d -ErrorAction SilentlyContinue | Select-Object -First 100 -ExpandProperty FullName }',
+                       timeout=120).output
 
     def cleanup(self):
         left = self._kill_procs()
@@ -371,11 +425,7 @@ exit 0
         removed = self.uninstall()
         if removed.code:
             left.append(f'pb uninstall exited {removed.code}: {removed.output[-400:]}')
-        deadline = time.monotonic() + 60
-        remaining = self.leftovers()
-        while remaining and time.monotonic() < deadline:
-            time.sleep(5)
-            remaining = self.leftovers()
+        remaining = self.settle_leftovers()
         if remaining:
             self.purge()
             left.append(f'after pb uninstall (purged by the harness): {remaining}; still there: {self.leftovers()}')

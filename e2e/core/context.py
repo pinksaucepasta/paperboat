@@ -70,6 +70,7 @@ class T:
         self._runners = []
         self.mac = None  # the MacHold once the cell has its Mac: no host is claimed after it (fixtures/devices.acquire)
         self._before_mac_free = lambda: None
+        self.record = None  # the result record, from the moment the verdict exists
         self._lock = threading.Lock()
         self._transcript = open(self.dir / 'transcript.log', 'a', encoding='utf-8', buffering=1)
         # short, lowercase, unique per cell: used in machine names, account aliases and URLs
@@ -249,9 +250,31 @@ class T:
             self.mac.freed = action is self.mac.release
             self._clean(what, action)
 
+    def cleanup_failure(self, step, reason):
+        """A product failure that only cleanup can find: a cell that passed is FAIL at `step`, a failed one gets it
+        as one more failed step. A SETUP-FAIL cell stays what it is."""
+        reason = self.redact(reason)[:2000]
+        record = self.record
+        if record is None or record['verdict'] == V.SETUP_FAIL:
+            self.note(f'not judged: {step}', reason)
+            return
+        self.failed_steps.append({'step': step, 'reason': reason})
+        self.log(f'step failed in cleanup: {step}: {reason}')
+        if record['verdict'] == V.PASS:
+            record.update(verdict=V.FAIL, step=step, reason=f'1 step(s) failed: [{step}] {reason[:700]}')
+        else:
+            record['reason'] = f'{record["reason"]} | [{step}] {reason[:700]}'
+        self._write(record)  # at once: the cell may not get through the rest of its cleanup
+
     # ---- cleanup and evidence
     def cleanup(self, action, what):
         self._cleanups.append((what, action))
+
+    def runs_before(self, first, second):
+        """True when both are registered cleanups and `first` already runs before `second`."""
+        at = {wanted: index for index, (_, action) in enumerate(self._cleanups)
+              for wanted in (first, second) if action == wanted}
+        return first in at and second in at and at[first] > at[second]
 
     def collector(self, what, action):
         """action(directory) writes extra evidence when the cell does not pass; runs before any cleanup, except that
@@ -325,7 +348,7 @@ class T:
             if error is not None and (not reason or reason != self.failed_steps[-1]['reason']):
                 reasons.append(f'then the body stopped: {reason[:700]}')
             reason = f'{len(self.failed_steps)} step(s) failed: ' + ' | '.join(reasons)
-        record = {
+        record = self.record = {
             'id': self.test.id, 'platform': self.platform, 'copy': self.copy, 'run': self.run_id,
             'verdict': outcome, 'sabotage': self._broken,
             'step': self.steps[0] if self.steps else '',

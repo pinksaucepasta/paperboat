@@ -4,7 +4,7 @@ import secrets
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import build, durations, pool
+from e2e.fixtures import build, durations, pool, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -76,13 +76,17 @@ def acquire(t, role, platform):
                                         patience=t.runner_wait)
     t.log(f'claimed {claim.name} as {device.label}')
     answers = device.probe if platform == P.WINDOWS else device.host.probe
-    t.watch_runner(pool.RunnerWatch(claim.name, lease_ends[claim.name], answers, t.log))
+    watch = pool.RunnerWatch(claim.name, lease_ends[claim.name], answers, t.log)
+    t.watch_runner(watch)
 
     def release():
         try:
-            device.cleanup()
+            uninstall.check(t, device, watch)  # first: on the machine as the test left it
         finally:
-            claim.release()
+            try:
+                device.cleanup()
+            finally:
+                claim.release()
 
     def record_problem(what, text):
         path = t.dir / f'problem-{device.label}-{secrets.token_hex(2)}.log'

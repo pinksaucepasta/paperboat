@@ -126,7 +126,6 @@ class ContainerDevice(PosixDevice):
         self.owner = None  # the account this box's pb was installed for, whose evidence collect() gathers
         self.hostname = self.container
         self.created = False
-        self.installed = False
 
     # ---- transport
     def _docker(self, arguments, timeout=60, input=None):
@@ -238,7 +237,8 @@ class ContainerDevice(PosixDevice):
         done = self.sh(f'/tmp/pb-new install --install-dir {ROOT_INSTALL_DIR} --json; rc=$?; rm -f /tmp/pb-new; exit $rc',
                        timeout=300)
         if done.code == 0:
-            self.installed, self.pb_path = True, f'{ROOT_INSTALL_DIR}/pb'
+            self.pb_path = f'{ROOT_INSTALL_DIR}/pb'
+            self.installed()
         return done
 
     def add_user(self, user):
@@ -254,7 +254,8 @@ class ContainerDevice(PosixDevice):
         done = self.sh('/tmp/pb-new install --install-dir "$HOME/.local/bin" --json', timeout=300, user=user)
         self.sh('rm -f /tmp/pb-new', timeout=60)
         if done.code == 0:
-            self.installed, self.pb_path = True, f'/home/{user}/.local/bin/pb'
+            self.pb_path = f'/home/{user}/.local/bin/pb'
+            self.installed(user)
         return done
 
     def install_published(self, url, options='', environment=None, user=None):
@@ -273,7 +274,8 @@ class ContainerDevice(PosixDevice):
             if not found.startswith('/'):
                 return Result(1, result.stdout, result.stderr + '\nthe installer exited 0 but left no pb on PATH or in '
                               '~/.local/bin', result.seconds, result.command, result.installer_sha256)
-            self.installed, self.pb_path = True, found
+            self.pb_path = found
+            self.installed(user)
         return result
 
     def installed_binary(self):
@@ -445,6 +447,27 @@ class ContainerDevice(PosixDevice):
         """What pb still has inside the container."""
         return [line for line in self.sh(self.INSIDE, timeout=60).ok().stdout.splitlines() if line.strip()]
 
+    def answers(self):
+        """The runner answers and the box itself runs: in an exited container there is no uninstall to run."""
+        if not self.host.probe():
+            return False
+        state = self._docker(f"inspect -f '{{{{.State.Running}}}}' {self.container}", timeout=60)
+        return state.code == 0 and state.stdout.strip() == 'true'
+
+    def uninstall_installs(self):
+        """Each user's own pb, as that user; root's last, as it may hold what the others use."""
+        results = []
+        before = self.pb_path
+        for user, path in sorted(self.pb_installs.items(), key=lambda item: item[0] is None):
+            self.pb_path = path
+            with self.as_user(user):
+                results.append((f' as {user or "root"}', self.uninstall()))
+        self.pb_path = before
+        return results
+
+    def remaining_after_uninstall(self, sessions=0):
+        return self.after_uninstall(self.installed_leftovers, sessions)
+
     def uninstall(self):
         """The user's own removal: stop the main command, then `pb uninstall`."""
         if self.daemon_running():
@@ -493,6 +516,7 @@ class ContainerDevice(PosixDevice):
             if self.leftovers():
                 left.append(f'container {self.container} on {self.host.alias} not proven gone: {removed.output[-500:]}')
             else:
-                self.created = self.installed = False
+                self.created = False
+                self.pb_installs = {}
         if left:
             raise AssertionError(f'LEFT BEHIND on {self.label}: ' + '; '.join(left))

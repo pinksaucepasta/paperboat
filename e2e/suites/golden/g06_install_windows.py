@@ -64,6 +64,7 @@ def run(t):
     with t.step('pb install'):
         result = device.run_exe(staged, ['install', '--json'], timeout=900, shown='pb-new.exe install --json')
         t.equal(result.code, 0, f'pb install exit ({result.output[-1500:]})')
+        device.installed()  # from here cleanup holds `pb uninstall` to account
         receipt = common.payload(common.document(result.stdout))
         executable = receipt.get('executable', '')
         t.check(executable.lower().endswith('pb.exe') and device.exists(executable), f'no installed executable: {receipt}')

@@ -33,6 +33,16 @@ A runner is claimed only with enough lease left: `900 + min(timeout, 1.5 x p95) 
 time PASS cells of the test held runners (`fixtures/durations.json`; without data the timeout takes its place).
 Refresh it with `python3 -m e2e.tools.measure_durations <run root>`.
 
+**Uninstall is part of every row.** Cleanup first runs `pb uninstall` (the user's command, with its confirmation) on
+every machine pb was fully installed on, as the test left it: nothing is restarted, stopped or purged before. Linux and
+macOS are checked as soon as it returns; Windows once its elevated helper has reported a final state and exited (at most
+360 s; the time is recorded in the notes). Unless it exits 0 and the leftovers check is empty, the cell is FAIL at
+`cleanup: pb uninstall leaves nothing behind` (one more failed step if it already failed). The failure names every entry
+left, and `evidence/uninstall-<device>.log` keeps them (names only). The purge follows, so the host ends clean. Not
+judged (noted as `uninstall_not_checked_<device>`): SETUP-FAIL cells, sabotage runs, a row that removed pb itself, a
+machine that does not answer or whose lease is over. A row that installs with its own commands calls
+`device.installed()` once the install exits 0.
+
 There is no skip, retry or rerun. A group (test x platform) passes only when every copy passes (`3/3`).
 
 On FAIL or SETUP-FAIL the harness takes, before cleanup: each device's service and daemon logs (journal /
