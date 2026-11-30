@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"log/slog"
 	"net"
@@ -227,9 +228,10 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			}
 			stopCancel := context.AfterFunc(ctx, func() { _ = stream.Close() })
 			defer stopCancel()
-			streamCtx := ctx
+			// The edge's reference for this visitor request: every line about this stream carries it.
+			streamCtx := supportref.WithContext(ctx, open.SupportReference)
 			if f.IngressAuthority != nil && (!f.EngineRoutes || open.Kind == "http_browser") {
-				authorized, release, err := f.admitIngress(ctx, stream, open, route)
+				authorized, release, err := f.admitIngress(streamCtx, stream, open, route)
 				if err != nil {
 					return
 				}
@@ -767,7 +769,27 @@ func (r *originHeaderReader) Read(payload []byte) (int, error) {
 // Diagnostics contain only fixed stages and typed categories. Request headers,
 // origins, credentials and the original error text never enter the log.
 // originDiagnosticLogger emits only fixed categories; the CLI deliberately discards global transport logs.
-var originDiagnosticLogger = slog.New(slog.NewTextHandler(os.Stderr, nil))
+// Every line logged with a stream's context names that visitor request's support reference.
+var originDiagnosticLogger = slog.New(supportReferenceHandler{slog.NewTextHandler(os.Stderr, nil)})
+
+// supportReferenceHandler adds the context's support reference (validated, so never visitor text) to each record.
+type supportReferenceHandler struct{ slog.Handler }
+
+func (h supportReferenceHandler) Handle(ctx context.Context, record slog.Record) error {
+	if reference := supportref.FromContext(ctx); reference != "" {
+		record = record.Clone()
+		record.AddAttrs(slog.String("support_reference", reference))
+	}
+	return h.Handler.Handle(ctx, record)
+}
+
+func (h supportReferenceHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return supportReferenceHandler{h.Handler.WithAttrs(attrs)}
+}
+
+func (h supportReferenceHandler) WithGroup(name string) slog.Handler {
+	return supportReferenceHandler{h.Handler.WithGroup(name)}
+}
 
 func logOriginStreamFailure(ctx context.Context, stage string, err error) {
 	code := "transport"

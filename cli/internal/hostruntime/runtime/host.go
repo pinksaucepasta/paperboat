@@ -573,7 +573,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		if dispatchErr != nil {
 			return nil, dispatchErr
 		}
-		mux.Handle("/v1/preview-launches", previewDispatchHandler)
+		mux.Handle("/v1/preview-launches", adoptSupportReference(previewDispatchHandler))
 	}
 	if config.InboxPath != nil {
 		inboxHandler, inboxErr := server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Capabilities: dependencies.Capabilities})

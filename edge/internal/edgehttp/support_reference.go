@@ -1,0 +1,60 @@
+package edgehttp
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
+)
+
+// One visitor request has one support reference: the edge mints it when the
+// request arrives, shows it on any error page it answers, logs it, and sends
+// it to the device in the stream open so the device's lines carry it too. It
+// is diagnostic only and never takes part in authorization; it is minted
+// here, never read from the visitor's request.
+
+// supportReferenceWriter is implemented by the request-telemetry writer.
+type supportReferenceWriter interface {
+	paperboatSupportReference() string
+}
+
+// withRequestSupportReference returns ctx carrying a fresh reference, keeping
+// one already set by an outer edge handler.
+func withRequestSupportReference(ctx context.Context) (context.Context, string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ref := supportref.FromContext(ctx); ref != "" {
+		return ctx, ref
+	}
+	ref := newReference()
+	return supportref.WithContext(ctx, ref), ref
+}
+
+// requestSupportReference is the request's reference, or "" when the request
+// did not pass through the edge's request handler.
+func requestSupportReference(request *http.Request) string {
+	if request == nil {
+		return ""
+	}
+	return supportref.FromContext(request.Context())
+}
+
+// writerSupportReference finds the request's reference through the response
+// writer chain (net/http's Unwrap convention), bounded against cycles.
+func writerSupportReference(w http.ResponseWriter) string {
+	for depth := 0; w != nil && depth < 16; depth++ {
+		if carrier, ok := w.(supportReferenceWriter); ok {
+			if ref := carrier.paperboatSupportReference(); supportref.Valid(ref) {
+				return ref
+			}
+			return ""
+		}
+		unwrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return ""
+		}
+		w = unwrapper.Unwrap()
+	}
+	return ""
+}

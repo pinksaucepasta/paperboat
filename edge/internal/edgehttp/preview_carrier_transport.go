@@ -715,6 +715,7 @@ func (t *DataCarrierPreviewTransport) roundTripRoute(request *http.Request, host
 		RouteID:           route.RouteID,
 		RequestID:         requestIDFor(request),
 		Kind:              previewStreamKind(request),
+		SupportReference:  requestSupportReference(request),
 	}
 	if restricted && !private {
 		open.Kind = "http_browser"

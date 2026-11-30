@@ -13,6 +13,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 type supportContextKey struct{}
@@ -38,7 +39,8 @@ func supportMiddleware(service *supportreport.Service, logger *slog.Logger, next
 			r = r.WithContext(serverdiagnostics.WithCorrelationID(r.Context(), reference))
 			w.Header().Set("Correlation-Id", reference)
 		}
-		ctx := context.WithValue(r.Context(), supportContextKey{}, supportContext{reference: reference, service: service, logger: logger, owner: &atomic.Pointer[string]{}})
+		// supportref carries the same reference to outbound calls this request makes (edge and device dispatch).
+		ctx := context.WithValue(supportref.WithContext(r.Context(), reference), supportContextKey{}, supportContext{reference: reference, service: service, logger: logger, owner: &atomic.Pointer[string]{}})
 		ctx, finish := service.Begin(ctx, supportOperation(r.URL.Path), reference, r.Header.Get("sentry-trace"))
 		outcome := "failed"
 		defer func() { finish(outcome) }()

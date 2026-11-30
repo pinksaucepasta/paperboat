@@ -146,8 +146,9 @@ func (p *RequestTelemetry) Handler(next http.Handler) http.Handler {
 		}
 		info := p.infoFor(request.Context())
 		lifecycle := p.startRequest(request.Context(), info, requestProtocol(request), isWebSocketUpgrade(request.Header))
-		wrappedWriter := &requestResponseWriter{ResponseWriter: writer, lifecycle: lifecycle}
-		wrappedRequest := request.Clone(WithRequestTelemetryInfo(request.Context(), lifecycle.info))
+		requestContext, supportReference := withRequestSupportReference(request.Context())
+		wrappedWriter := &requestResponseWriter{ResponseWriter: writer, lifecycle: lifecycle, supportReference: supportReference}
+		wrappedRequest := request.Clone(WithRequestTelemetryInfo(requestContext, lifecycle.info))
 		if request.Body != nil {
 			wrappedRequest.Body = &requestBody{ReadCloser: request.Body, add: lifecycle.addIngress}
 		}
@@ -652,6 +653,15 @@ type requestResponseWriter struct {
 	lifecycle *requestLifecycle
 	hijacked  atomic.Bool
 	wroteHead atomic.Bool
+	// supportReference is this request's one support reference.
+	supportReference string
+}
+
+func (w *requestResponseWriter) paperboatSupportReference() string {
+	if w == nil {
+		return ""
+	}
+	return w.supportReference
 }
 
 func (w *requestResponseWriter) Header() http.Header {

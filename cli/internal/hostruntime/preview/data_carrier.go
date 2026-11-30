@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"log/slog"
 	"net"
@@ -646,9 +647,9 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 					defer streams.Done()
 					defer func() { <-inspectorPermits }()
 					defer stream.Close()
-					err := tunnelmanager.ServeInspectorStream(runCtx, stream, open, c.inspectorHTTP)
+					err := tunnelmanager.ServeInspectorStream(supportref.WithContext(runCtx, open.SupportReference), stream, open, c.inspectorHTTP)
 					if err != nil && c.observe != nil {
-						c.observe(err)
+						c.observe(supportref.WrapError(err, open.SupportReference))
 					}
 				}(stream, open)
 			default:
@@ -675,6 +676,8 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 				streamCtx, streamDone = lease.LazyLifecycle.BeginStream(runCtx, deadline)
 			}
 			defer streamDone()
+			// The edge's reference for this visitor request: every line and report about this stream carries it.
+			streamCtx = supportref.WithContext(streamCtx, open.SupportReference)
 			var err error
 			if open.Kind == "http_browser" {
 				err = c.forwardBrowser(streamCtx, stream, open, lease)
@@ -682,7 +685,7 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 				err = c.forward(streamCtx, stream, lease.Target, lease.LazyLifecycle != nil, lease)
 			}
 			if err != nil && c.observe != nil {
-				c.observe(err)
+				c.observe(supportref.WrapError(err, open.SupportReference))
 			}
 		}(stream)
 	}

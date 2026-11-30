@@ -4,6 +4,8 @@ package supportref
 
 import (
 	"context"
+	"errors"
+
 	"github.com/google/uuid"
 	"regexp"
 )
@@ -40,6 +42,41 @@ func FromContext(ctx context.Context) string {
 	value, _ := ctx.Value(contextKey{}).(string)
 	if Valid(value) {
 		return value
+	}
+	return ""
+}
+
+// referencedError is an error that names the request it happened in.
+type referencedError struct {
+	err       error
+	reference string
+}
+
+func (e *referencedError) Error() string {
+	return e.err.Error() + " (support reference " + e.reference + ")"
+}
+
+func (e *referencedError) Unwrap() error { return e.err }
+
+// WrapError names reference in err, so the line or report that records it
+// carries the request's reference. A nil error or an invalid reference
+// returns err unchanged.
+func WrapError(err error, reference string) error {
+	if err == nil || !Valid(reference) {
+		return err
+	}
+	var existing *referencedError
+	if errors.As(err, &existing) {
+		return err
+	}
+	return &referencedError{err: err, reference: reference}
+}
+
+// FromError is the reference WrapError put in err's chain, or "".
+func FromError(err error) string {
+	var referenced *referencedError
+	if errors.As(err, &referenced) {
+		return referenced.reference
 	}
 	return ""
 }

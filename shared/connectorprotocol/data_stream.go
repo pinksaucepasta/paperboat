@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 const (
@@ -35,6 +37,11 @@ type StreamOpen struct {
 	RouteID           string `json:"route_id"`
 	RequestID         string `json:"request_id"`
 	Kind              string `json:"kind"`
+	// SupportReference is the visitor request's support reference (support_
+	// plus a version 4 UUID), so the edge's and the device's lines about one
+	// request share one ID. Optional: older edges omit it and older devices
+	// ignore it. Diagnostic only; it never takes part in authorization.
+	SupportReference string `json:"support_reference,omitempty"`
 }
 
 func (s StreamOpen) Validate() error {
@@ -46,6 +53,9 @@ func (s StreamOpen) Validate() error {
 		return ErrInvalidInput
 	}
 	if len(s.Kind) == 0 || len(s.Kind) > MaxIdentifierBytes || !validStreamKind(s.Kind) {
+		return ErrInvalidInput
+	}
+	if s.SupportReference != "" && !supportref.Valid(s.SupportReference) {
 		return ErrInvalidInput
 	}
 	return nil
@@ -109,6 +119,10 @@ func ReadStreamOpen(reader io.Reader) (StreamOpen, error) {
 	var stream StreamOpen
 	if err := decodeTolerant(payload, &stream); err != nil {
 		return StreamOpen{}, CodeError(ErrMalformedFrame, ReasonMalformed, false, err)
+	}
+	if stream.SupportReference != "" && !supportref.Valid(stream.SupportReference) {
+		// A diagnostic label never refuses traffic: an unrecognised one is dropped.
+		stream.SupportReference = ""
 	}
 	if err := stream.Validate(); err != nil {
 		return StreamOpen{}, err

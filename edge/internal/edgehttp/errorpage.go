@@ -196,13 +196,16 @@ func writeErrorPageLink(w http.ResponseWriter, status int, message, linkText, li
 			linkText = "Try again" // an empty href reloads the address
 		}
 	}
-	ref := noteErrorPage(status)
+	ref := noteErrorPageRef(status, writerSupportReference(w))
 	writeErrorPageBody(w, status, title, message, linkText, linkURL, ref, 0)
 }
 
-// noteErrorPage mints the page's support reference and logs it like every edge error page.
-func noteErrorPage(status int) string {
-	ref := newReference()
+// noteErrorPageRef logs the page with the request's own reference (minted when the request arrived and sent to the
+// device), or a fresh one when the request has none.
+func noteErrorPageRef(status int, ref string) string {
+	if ref == "" {
+		ref = newReference()
+	}
 	if status == http.StatusNotFound {
 		// Which check answered "not found": the visitor's own page shows the same reference.
 		logUnserved("page_404", "", "reference", ref, "at", callSites())
@@ -258,7 +261,7 @@ func writeRefusalLink(w http.ResponseWriter, r *http.Request, status int, code, 
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
 	}
 	w.Header().Set("X-Paperboat-Error", code)
-	ref := noteErrorPage(status)
+	ref := noteErrorPageRef(status, writerSupportReference(w))
 	if r != nil && strings.Contains(r.Header.Get("Accept"), "text/html") {
 		if linkURL == "" && seconds > 0 {
 			linkText = "Try again"

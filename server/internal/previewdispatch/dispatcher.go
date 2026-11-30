@@ -31,6 +31,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 const (
@@ -233,6 +234,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, request previewv1.DispatchReq
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Accept", "application/json")
 	httpRequest.Header.Set("Cache-Control", "no-store")
+	if reference := supportref.FromContext(ctx); reference != "" {
+		// The API request's reference, so the edge's and the device's lines about this launch carry it.
+		httpRequest.Header.Set(supportref.Header, reference)
+	}
 	// Track whether any request byte left this process. A failure before that
 	// (dial, TLS handshake: e.g. the edge has no certificate for the runtime
 	// name) cannot have reached the machine, so the outcome is certain and the
