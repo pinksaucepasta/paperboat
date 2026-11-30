@@ -316,7 +316,10 @@ export const machinesQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.machines(workspace),
     queryFn: async ({ signal }) => (await fetchAllPages(machinePage, { workspace }, signal))!,
-    refetchInterval: 15_000,
+    // Presence changes show within 3 s while the page is visible; hidden tabs never poll
+    // (refetchIntervalInBackground stays off). Live push: WHITEBOARD "Console live machine presence".
+    refetchInterval: MACHINE_PRESENCE_POLL_MS,
+    refetchIntervalInBackground: false,
   })
 
 /** Machines in use (revoked and disconnected ones are left out), by state and platform. */
@@ -338,11 +341,17 @@ export const machineSearchQuery = (workspace: string, q: string) =>
     staleTime: 30_000,
   })
 
+/** How often machine presence is re-read while a machines list or machine page is visible. */
+export const MACHINE_PRESENCE_POLL_MS = 3_000
+
 export const machineQuery = (id: string) =>
   queryOptions({
     queryKey: queryKeys.machine(id),
     queryFn: ({ signal }) => api<Machine>(`machines/${encodeURIComponent(id)}`, { signal }),
-    refetchInterval: 15_000,
+    // Presence changes show within 3 s while the page is visible; hidden tabs never poll
+    // (refetchIntervalInBackground stays off). Live push: WHITEBOARD "Console live machine presence".
+    refetchInterval: MACHINE_PRESENCE_POLL_MS,
+    refetchIntervalInBackground: false,
   })
 
 /** Seat limits and the install command exist for the personal workspace only. */
