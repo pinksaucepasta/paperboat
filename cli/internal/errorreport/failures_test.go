@@ -59,7 +59,9 @@ func TestFailureDeltasCountByReasonWithoutPersonalData(t *testing.T) {
 			t.Errorf("upload missing %q", want)
 		}
 	}
-	for _, secret := range []string{"alice", "example.com", "laptop", "203.0.113.7", "/home/"} {
+	// IP addresses are kept on purpose (privacy page: error reports include IP addresses); a home path keeps only
+	// "/home/<user>", so the user name is what must not appear.
+	for _, secret := range []string{"alice", "example.com", "laptop"} {
 		if strings.Contains(joined, secret) {
 			t.Errorf("upload contains personal data %q", secret)
 		}

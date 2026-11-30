@@ -75,7 +75,7 @@ func TestLocalServeLogsToDiagnosticsNeverTheTerminal(t *testing.T) {
 	stdout, stderr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = writer, writer
 	restored := false
-	restoreLogger := configureProcessLogging([]string{"serve"}, recorder, supportref.New())
+	restoreLogger := configureProcessLogging([]string{"serve"}, recorder, supportref.New(), nil)
 	restore := func() {
 		if !restored {
 			restored = true
