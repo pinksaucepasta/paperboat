@@ -6,7 +6,7 @@ Rotate an ENV team scope and revoke selected members
 
 Rotate an ENV team scope and revoke selected members
 
-Remove selected members and rotate the team scope key so subsequent access is fenced. --total-loss chooses the destructive recovery path when preserving existing values is impossible.
+Remove selected members and also rotate the team scope key. Removing a member never requires this: removal already revokes access and deletes their key copy; rotate only to lock out a copy they may have saved. --total-loss chooses the destructive recovery path when preserving existing values is impossible.
 
 Team ENV scopes have their own encrypted keys and explicit account grants. Rotation preserves values while replacing access keys; reset discards values. Review the confirmation and affected members before changing custody.
 
