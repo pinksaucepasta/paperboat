@@ -26,6 +26,11 @@ type runtimeObservationRepository interface {
 	RecordRuntimeObservation(context.Context, metering.RuntimeObservation) error
 }
 
+const offlineGoodbyeMaxAge = time.Minute
+
+type runtimeOfflineRepository interface {
+	MarkRuntimeOffline(ctx context.Context, environmentID, machineID string) error
+}
 type terminalJoinRepository interface {
 	RecordTerminalJoin(context.Context, string, string, usermachines.TerminalJoinObservation) error
 }
@@ -137,6 +142,8 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 				ObservedAt          time.Time `json:"observed_at"`
 			} `json:"runtime_diagnostics"`
 			Update *usermachines.UpdateObservation `json:"update,omitempty"`
+			// Offline is the machine's goodbye (`pb service stop`): it goes offline now, not after OfflineAfter.
+			Offline bool `json:"offline,omitempty"`
 		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20+1))
 		decoder := json.NewDecoder(bytes.NewReader(body))
@@ -172,6 +179,29 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 				return
 			}
 			writeMachineProofFailure(w, r, authErr, "unauthenticated", "Runtime observation credential is invalid.")
+			return
+		}
+		if req.Offline {
+			offline, ok := repo.(runtimeOfflineRepository)
+			if req.TerminalJoin != nil || req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.MachineCapabilities != nil || req.RuntimeDiagnostics != nil || req.Update != nil {
+				writeError(w, r, http.StatusBadRequest, "invalid_request", "An offline goodbye carries no other observation.")
+				return
+			}
+			// A goodbye is sent right before the host parks; a stale (replayed) one must not take a running machine
+			// offline. A running machine also observes again at once when its config topic moves.
+			if age := time.Since(req.SampledAt); age > offlineGoodbyeMaxAge || age < -offlineGoodbyeMaxAge {
+				writeError(w, r, http.StatusBadRequest, "invalid_request", "Offline goodbye is not current.")
+				return
+			}
+			if !ok {
+				writeError(w, r, http.StatusServiceUnavailable, "runtime_unavailable", "Offline goodbye storage is unavailable.")
+				return
+			}
+			if err := offline.MarkRuntimeOffline(r.Context(), req.EnvironmentID, req.ResourceID); err != nil {
+				writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
+				return
+			}
+			writeJSON(w, http.StatusAccepted, SuccessResponse{Data: map[string]bool{"offline": true}})
 			return
 		}
 		if req.TerminalJoin != nil {

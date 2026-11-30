@@ -51,7 +51,13 @@ type runtimeObservationService struct {
 	servicesWatch time.Duration
 	cancel        context.CancelFunc
 	done          chan struct{}
+	// ownerStopped reports `pb service stop` (hostd's owner-stopped flag): the final observation is then the
+	// offline goodbye, so peers and the console see Offline at once instead of after the server's offline cutoff.
+	ownerStopped func() bool
 }
+
+// OwnerStoppedFileEnv names hostd's owner-stopped flag for its workers (hostdproto.OwnerStoppedFile).
+const OwnerStoppedFileEnv = "PAPERBOAT_OWNER_STOPPED_FILE"
 
 func (s *runtimeObservationService) Start(ctx context.Context) error {
 	if s.sender == nil || s.interval <= 0 || s.timeout <= 0 {
@@ -235,9 +241,59 @@ func (s *runtimeObservationService) Shutdown(ctx context.Context) error {
 		return ctx.Err()
 	}
 	final, stop := context.WithTimeout(ctx, s.timeout)
-	err := s.sender.Send(final)
-	stop()
-	return err
+	defer stop()
+	if s.ownerStopped != nil && s.ownerStopped() {
+		return s.sender.sendOffline(final)
+	}
+	return s.sender.Send(final)
+}
+
+// sendOffline is the signed goodbye: the server marks this machine offline now (an older server ignores the field
+// and records an ordinary observation, the previous behaviour).
+func (s *runtimeObservationSender) sendOffline(ctx context.Context) error {
+	body, err := json.Marshal(struct {
+		EnvironmentID   string    `json:"environment_id"`
+		ResourceID      string    `json:"resource_id"`
+		ReporterVersion string    `json:"reporter_version"`
+		SampledAt       time.Time `json:"sampled_at"`
+		Offline         bool      `json:"offline"`
+	}{s.environmentID, s.machineID, s.reporterVersion, serverclock.Now().UTC(), true})
+	if err != nil {
+		return err
+	}
+	return s.post(ctx, body)
+}
+
+func (s *runtimeObservationSender) post(ctx context.Context, body []byte) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	token, err := s.tokens.Token(ctx)
+	if err != nil {
+		return runtimeObservationFailure{stage: "peer_authority", cause: err}
+	}
+	operationID, err := s.operationID()
+	if err != nil {
+		return err
+	}
+	proof, err := s.proofs.Proof(ctx, operationID, http.MethodPost, "/v1/runtime-observations", body)
+	if err != nil {
+		return runtimeObservationFailure{stage: "peer_authority", cause: err}
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
+	request.Header.Set("Content-Type", "application/json")
+	response, err := s.client.Do(request)
+	if err != nil {
+		return runtimeObservationFailure{stage: "control_request", cause: err}
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return runtimeObservationFailure{stage: "control_request", cause: errorreport.HTTPStatusFailure(response), answered: true}
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+	return nil
 }
 
 type runtimeObservationSender struct {

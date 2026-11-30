@@ -85,6 +85,10 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 	if hostdproto.OwnerStoppedAt(ownerPath) {
 		return parkHostd(ctx, output, notifier, socket, filepath.Join(stateDir, "fence.json"), ownerPath, token)
 	}
+	// The worker's final observation reads the flag: after `pb service stop` it is the offline goodbye.
+	if err := os.Setenv(hostruntime.OwnerStoppedFileEnv, ownerPath); err != nil {
+		return err
+	}
 	ownerChanged := make(chan struct{}, 1)
 	ownerSwitch := &hostdproto.OwnerSwitch{Path: ownerPath, Changed: func() { signalOwnerChange(ownerChanged) }}
 	listeners := &hostdListeners{socket: socket}

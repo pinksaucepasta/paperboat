@@ -4847,6 +4847,41 @@ func (q *Queries) MarkStaleUserMachinesOffline(ctx context.Context, cutoff sql.N
 	return items, nil
 }
 
+const markUserMachineOfflineByOwner = `-- name: MarkUserMachineOfflineByOwner :many
+UPDATE user_machines
+SET state = 'offline', online = false, observed_capabilities = '{}'::text[], updated_at = now(), version = version + 1
+WHERE id = $1 AND environment_id = $2 AND state = 'online' AND online = true
+  AND deleted_at IS NULL
+RETURNING id
+`
+
+type MarkUserMachineOfflineByOwnerParams struct {
+	ID            string
+	EnvironmentID string
+}
+
+// `pb service stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
+// same write as the stale sweep, instead of waiting for OfflineAfter.
+func (q *Queries) MarkUserMachineOfflineByOwner(ctx context.Context, arg MarkUserMachineOfflineByOwnerParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, markUserMachineOfflineByOwner, arg.ID, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markUserMachineAccessSessionsRevoked = `-- name: MarkUserMachineAccessSessionsRevoked :execrows
 UPDATE user_machine_access_sessions
 SET helper_revoked_at = now(), updated_at = now()

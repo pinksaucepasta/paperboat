@@ -327,6 +327,10 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 	if hostdproto.OwnerStoppedAt(ownerPath) {
 		return parkWindowsHostd(ctx, output, socket, statePath, ownerPath, sid, token)
 	}
+	// The worker's final observation reads the flag: after `pb service stop` it is the offline goodbye.
+	if err := os.Setenv(hostruntime.OwnerStoppedFileEnv, ownerPath); err != nil {
+		return err
+	}
 	ownerChanged := make(chan struct{}, 1)
 	ownerSwitch := &hostdproto.OwnerSwitch{Path: ownerPath, Changed: func() { signalOwnerChange(ownerChanged) }}
 	host, err := hostruntime.NewProductionOwner(ctx, buildinfo.Version, os.Getenv)
