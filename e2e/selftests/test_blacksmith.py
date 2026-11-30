@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from e2e.core import meta, platforms as P, runner, verdict as V
+from e2e.core import config, meta, platforms as P, runner, verdict as V
 from e2e.core.cell import CellTimeout
 from e2e.core.context import T
 from e2e.fixtures import blacksmith, devices, pool
@@ -25,6 +25,7 @@ from pathlib import Path
 home = Path({home!r})
 args = sys.argv[1:]
 command = args[0]
+(home / 'cwd').write_text(os.getcwd())
 with open(home / 'calls.jsonl', 'a') as log:
     log.write(json.dumps(args) + '\n')
 script = json.loads((home / 'script.json').read_text())
@@ -209,6 +210,13 @@ class Take(unittest.TestCase):
         ask(t).take()
         self.assertGreaterEqual(before - t.runner_wait.left, 1)
         self.assertFalse(t.runner_wait.waiting)
+
+    def test_the_tool_runs_in_the_harness_checkout_whatever_the_callers_directory(self):
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(tempfile.gettempdir())
+        self.assertIsNone(self.take({'code': 3}))
+        self.assertEqual(Path((self.fake.home / 'cwd').read_text()), config.REPO)
 
     def test_the_tool_is_never_the_wrapper_the_board_goes_through(self):
         with mock.patch.dict('os.environ', {'E2E_RUNNER_TOOL': '/some/wrapper', 'E2E_BLACKSMITH_TOOL': ''}):

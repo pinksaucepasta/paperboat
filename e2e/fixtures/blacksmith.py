@@ -29,7 +29,7 @@ import tempfile
 import threading
 import time
 
-from e2e.core import platforms as P, verdict as V
+from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import pool
 
 KIND = {P.MACOS: 'macos', P.WINDOWS: 'windows'}
@@ -96,11 +96,12 @@ def _group_alive(process):
 def call(arguments, timeout):
     """(exit code, stdout, stderr) of the runner tool; the code is None when it did not finish in time. It runs in a
     process group of its own: a signal meant for the cell never reaches it, and one that is too slow is told to stop as
-    a group, so the pool script under it destroys the VM it was starting."""
+    a group, so the pool script under it destroys the VM it was starting. It runs in the harness's own checkout: the
+    pool script asks `gh` about "this repository", and from outside one it refuses to start a VM."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # not pipes: a child may outlive the tool
         try:
-            process = subprocess.Popen([str(tool()), *arguments], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                       start_new_session=True)
+            process = subprocess.Popen([str(tool()), *arguments], cwd=config.REPO, stdin=subprocess.DEVNULL,
+                                       stdout=out, stderr=err, start_new_session=True)
         except OSError as problem:
             return 127, '', f'cannot run the runner tool: {type(problem).__name__}'
         try:
