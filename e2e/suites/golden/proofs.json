@@ -59,6 +59,26 @@
    "verdict": "FAIL"
   }
  ],
+ "G-08": [
+  {
+   "break": "token-spent",
+   "platform": "linux",
+   "run": "20261130T204814Z-1841941",
+   "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
+   "step": "pair with the one-shot token",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-09": [
+  {
+   "break": "offline-target",
+   "platform": "linux",
+   "run": "20261130T204814Z-1841924",
+   "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
+   "step": "pb machine list: Online with OS and version",
+   "verdict": "FAIL"
+  }
+ ],
  "G-10": [
   {
    "break": "machine-offline",
@@ -79,6 +99,26 @@
    "verdict": "FAIL"
   }
  ],
+ "G-12": [
+  {
+   "break": "daemon-stopped",
+   "platform": "linux",
+   "run": "20261130T204814Z-1841948",
+   "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
+   "step": "output and exit code (linux -> linux)",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-13": [
+  {
+   "break": "daemon-stopped",
+   "platform": "linux",
+   "run": "20261130T213556Z-2244083",
+   "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
+   "step": "pb ssh first connect (linux -> linux)",
+   "verdict": "FAIL"
+  }
+ ],
  "G-14": [
   {
    "break": "remote-changed",
@@ -87,6 +127,16 @@
    "step": "pb scp up and down (linux -> linux)",
    "run": "20261130T152137Z-3202225",
    "sha": "a8bc1cf76d64c7ba01bee0c956c1b8418fc06213"
+  }
+ ],
+ "G-15": [
+  {
+   "break": "receiver-offline",
+   "platform": "linux",
+   "run": "20261130T215753Z-2400283",
+   "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
+   "step": "own-account send linux -> linux",
+   "verdict": "FAIL"
   }
  ],
  "G-16": [
@@ -159,6 +209,16 @@
    "verdict": "FAIL"
   }
  ],
+ "G-23": [
+  {
+   "break": "invitation-revoked",
+   "platform": "linux",
+   "run": "20261130T214705Z-2305724",
+   "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
+   "step": "the invitee signs up from the mail, joins and sees the team",
+   "verdict": "FAIL"
+  }
+ ],
  "G-24": [
   {
    "break": "never-paid",
@@ -169,6 +229,16 @@
    "verdict": "FAIL"
   }
  ],
+ "G-25": [
+  {
+   "break": "daemon-stopped-after-update",
+   "platform": "linux",
+   "run": "20261130T204810Z-1841420",
+   "sha": "723bf998fd933631912a619c401fa75e118ff8ff",
+   "step": "the daemon is back",
+   "verdict": "FAIL"
+  }
+ ],
  "G-26": [
   {
    "break": "binary-left",
@@ -176,6 +246,16 @@
    "run": "20261130T140754Z-1969300",
    "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
    "step": "nothing of pb is left",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-27": [
+  {
+   "break": "upload-blocked",
+   "platform": "linux",
+   "run": "20261130T204810Z-1841421",
+   "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
+   "step": "pb bugreport --upload",
    "verdict": "FAIL"
   }
  ],
@@ -206,6 +286,16 @@
    "run": "20261130T141616Z-2071175",
    "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
    "step": "the first events appear in order without per-row polling",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-31": [
+  {
+   "break": "replay-unavailable",
+   "platform": "web",
+   "run": "20261130T213544Z-2242292",
+   "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
+   "step": "record, then play from the machine tab and by address",
    "verdict": "FAIL"
   }
  ]
