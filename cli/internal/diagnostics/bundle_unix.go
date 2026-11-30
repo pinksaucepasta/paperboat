@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"path/filepath"
 	"time"
@@ -17,6 +18,8 @@ const (
 	MaximumBundleBytes = 25 << 20
 	maximumEventExport = 20 << 20
 	maximumStatusBytes = 1 << 20
+	// maximumProfileExport bounds all profiles of one bundle together.
+	maximumProfileExport = 4 << 20
 )
 
 type BundleConfig struct {
@@ -26,6 +29,9 @@ type BundleConfig struct {
 	Recorder  *Recorder
 	Status    json.RawMessage
 	Clock     func() time.Time
+	// Profiles are the running services' sanitized profiles, and Drops their dropped-report counts.
+	Profiles []procdiag.Collected
+	Drops    *procdiag.Report
 }
 
 type Bundle struct {
@@ -72,6 +78,62 @@ type bundleManifest struct {
 	Categories                []string  `json:"categories"`
 	DroppedRecords            uint64    `json:"dropped_records"`
 	DroppedBytes              uint64    `json:"dropped_bytes"`
+	// ReportingDrops and Profiles are part of the status category: the running services' state.
+	ReportingDrops *procdiag.Report  `json:"reporting_drops,omitempty"`
+	Profiles       []manifestProfile `json:"profiles,omitempty"`
+}
+
+type manifestProfile struct {
+	Process     string `json:"process"`
+	Name        string `json:"name"`
+	Bytes       int    `json:"bytes"`
+	Truncated   bool   `json:"truncated,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+}
+
+type bundleEntry struct {
+	name string
+	data []byte
+}
+
+// profileEntries lays out the profiles within maximumProfileExport; what does not fit is cut at a line.
+func profileEntries(profiles []procdiag.Collected) ([]bundleEntry, []manifestProfile) {
+	var entries []bundleEntry
+	var listed []manifestProfile
+	remaining := maximumProfileExport
+	for _, collected := range profiles {
+		item := manifestProfile{Process: collected.Process, Name: collected.Profile.Name, Unavailable: collected.Missing}
+		if !collected.Missing {
+			text, truncated := procdiag.Sanitize(collected.Profile.Text, min(remaining, procdiag.MaximumProfileBytes))
+			remaining -= len(text)
+			item.Bytes, item.Truncated = len(text), truncated || collected.Profile.Truncated
+			entries = append(entries, bundleEntry{name: "profiles/" + collected.Process + "-" + collected.Profile.Name + ".txt", data: text})
+		}
+		listed = append(listed, item)
+	}
+	return entries, listed
+}
+
+// writeArchive zips the entries within MaximumBundleBytes.
+func writeArchive(entries []bundleEntry) ([]byte, error) {
+	var output boundedBundleBuffer
+	archive := zip.NewWriter(&output)
+	for _, entry := range entries {
+		writer, err := archive.CreateHeader(&zip.FileHeader{Name: entry.name, Method: zip.Deflate})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := writer.Write(entry.data); err != nil {
+			return nil, err
+		}
+	}
+	if err := archive.Close(); err != nil {
+		return nil, err
+	}
+	if output.err != nil || output.Len() == 0 || output.Len() > MaximumBundleBytes {
+		return nil, ErrInvalid
+	}
+	return output.Bytes(), nil
 }
 
 func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
@@ -122,36 +184,30 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 	}
 	categories := []string{"manifest", "recent_events", "redacted_events", "status"}
 	stats := config.Recorder.Stats()
-	manifest, err := json.Marshal(bundleManifest{PersistentFlushSucceeded: config.Recorder.disk != nil && flushErr == nil, PersistentEventsAvailable: config.Recorder.disk != nil && readErr == nil, PersistenceError: persistenceError, Schema: BundleSchemaV1, Correlation: correlation, CreatedAt: createdAt, Categories: categories, PersistenceAvailable: stats.PersistenceAvailable, FailedRecords: stats.FailedRecords, DroppedRecords: stats.DroppedRecords, DroppedBytes: stats.DroppedBytes})
+	described := bundleManifest{PersistentFlushSucceeded: config.Recorder.disk != nil && flushErr == nil, PersistentEventsAvailable: config.Recorder.disk != nil && readErr == nil, PersistenceError: persistenceError, Schema: BundleSchemaV1, Correlation: correlation, CreatedAt: createdAt, Categories: categories, PersistenceAvailable: stats.PersistenceAvailable, FailedRecords: stats.FailedRecords, DroppedRecords: stats.DroppedRecords, DroppedBytes: stats.DroppedBytes, ReportingDrops: config.Drops}
+	build := func(profiles []procdiag.Collected) ([]byte, error) {
+		extra, listed := profileEntries(profiles)
+		described.Profiles = listed
+		manifest, err := json.Marshal(described)
+		if err != nil {
+			return nil, err
+		}
+		return writeArchive(append([]bundleEntry{{"manifest.json", append(manifest, '\n')}, {"recent-events.ndjson", recent}, {"events.ndjson", events}, {"status.json", append(bytes.TrimSpace(config.Status), '\n')}}, extra...))
+	}
+	output, err := build(config.Profiles)
+	if err != nil && len(config.Profiles) > 0 {
+		// The events matter more than the profiles: a bundle too large with them is written without.
+		output, err = build(nil)
+	}
 	if err != nil {
 		return Bundle{}, err
 	}
-	var output boundedBundleBuffer
-	archive := zip.NewWriter(&output)
-	for _, entry := range []struct {
-		name string
-		data []byte
-	}{{"manifest.json", append(manifest, '\n')}, {"recent-events.ndjson", recent}, {"events.ndjson", events}, {"status.json", append(bytes.TrimSpace(config.Status), '\n')}} {
-		writer, createErr := archive.CreateHeader(&zip.FileHeader{Name: entry.name, Method: zip.Deflate})
-		if createErr != nil {
-			return Bundle{}, createErr
-		}
-		if _, writeErr := writer.Write(entry.data); writeErr != nil {
-			return Bundle{}, writeErr
-		}
-	}
-	if err := archive.Close(); err != nil {
-		return Bundle{}, err
-	}
-	if output.err != nil || output.Len() == 0 || output.Len() > MaximumBundleBytes {
-		return Bundle{}, ErrInvalid
-	}
 	finalPath := filepath.Join(config.Directory, "bugreport-"+correlation+".zip")
-	if err := writeDiagnosticAtomic(finalPath, output.Bytes(), owner); err != nil {
+	if err := writeDiagnosticAtomic(finalPath, output, owner); err != nil {
 		return Bundle{}, err
 	}
 	info, err := verifiedDiagnosticFile(finalPath, owner)
-	if err != nil || info.Size() != int64(output.Len()) || info.Size() > MaximumBundleBytes {
+	if err != nil || info.Size() != int64(len(output)) || info.Size() > MaximumBundleBytes {
 		_ = removeDiagnosticFile(finalPath, owner)
 		return Bundle{}, ErrInvalid
 	}

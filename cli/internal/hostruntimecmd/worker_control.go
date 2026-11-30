@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"os"
 	"path/filepath"
@@ -240,4 +241,14 @@ func (o *ownedWorkers) withActiveListener(step func(listenerHandover) error) err
 		return errors.New("the active runtime worker cannot hand its listener over")
 	}
 	return step(worker)
+}
+
+// workerDiagnosticsOf is the host's way to ask its active worker for diagnostics, when it has one.
+func workerDiagnosticsOf(host any) func(context.Context, string) (procdiag.Answer, error) {
+	if source, ok := host.(interface {
+		Diagnostics(context.Context, string) (procdiag.Answer, error)
+	}); ok {
+		return source.Diagnostics
+	}
+	return nil
 }

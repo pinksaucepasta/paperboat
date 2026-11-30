@@ -108,6 +108,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		stateRoot: config.Paths.StateRoot,
 		ownerSID:  ownerSID,
 		clock:     diagnosticClock,
+		peer:      config.PeerDiagnostics,
 	}
 	inventory, err := NewInventory(InventoryConfig{
 		Source:            config.Source,

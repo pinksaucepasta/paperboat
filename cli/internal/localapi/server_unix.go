@@ -277,7 +277,7 @@ func (s *Server) handler() http.Handler {
 			writeError(writer, http.StatusForbidden, requestID, "permission_denied", "local API access denied")
 			return
 		}
-		if request.URL.Path == "/v1/diagnostics" || request.URL.Path == "/v1/diagnostics/bugreport-marker" || request.URL.Path == "/v1/bugreports" {
+		if request.URL.Path == "/v1/diagnostics" || request.URL.Path == "/v1/diagnostics/bugreport-marker" || request.URL.Path == "/v1/bugreports" || request.URL.Path == "/v1/reporting-drops" {
 			if !s.config.AuthorizeDiagnostics(peer) {
 				writeError(writer, http.StatusForbidden, requestID, "permission_denied", "diagnostic access denied")
 				return

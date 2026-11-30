@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 )
 
 const (
@@ -44,6 +45,12 @@ func (m BugreportMarker) Validate() error {
 		return ErrInvalidResponse
 	}
 	return nil
+}
+
+// reportingDropsSource is the DiagnosticService part behind /v1/reporting-drops. The counts are their own route, not
+// a snapshot field: clients refuse a snapshot with a field they do not know.
+type reportingDropsSource interface {
+	ReportingDrops(context.Context) (procdiag.Report, error)
 }
 
 type DiagnosticService interface {

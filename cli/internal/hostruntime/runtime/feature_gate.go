@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"net/http"
 )
 
@@ -53,6 +54,7 @@ func (h *Host) BindOwnerUpdateGate(capability []byte) error {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(ownerOpenSSH{SSH: h.OpenSSHStreams()})
 	})
+	mux.HandleFunc(ownerDiagnosticsPath, ownerDiagnosticsHandler(token))
 	return nil
 }
 
@@ -62,4 +64,30 @@ const ownerOpenSSHPath = "/v1/local/runtime-open-ssh"
 
 type ownerOpenSSH struct {
 	SSH int `json:"ssh"`
+}
+
+// ownerDiagnosticsPath gives hostd the worker's sanitized profiles and drop counts for a support bundle.
+const ownerDiagnosticsPath = "/v1/local/runtime-diagnostics"
+
+func ownerDiagnosticsHandler(token []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Owner-Capability"))
+		if r.Method != "GET" || err != nil || subtle.ConstantTimeCompare(raw, token) != 1 {
+			http.Error(w, "unavailable", http.StatusForbidden)
+			return
+		}
+		item := r.URL.Query().Get("item")
+		if !procdiag.ValidItem(item) {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		answer, err := procdiag.Local(item)
+		if err != nil {
+			http.Error(w, "diagnostics unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(answer)
+	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -489,6 +490,38 @@ func (c *Client) CreateBugreport(ctx context.Context) (diagnostics.Bundle, error
 	}
 	return bundle, nil
 }
+
+// ReportingDrops is what this machine's services dropped since each started. A daemon from before the route answers
+// an error.
+func (c *Client) ReportingDrops(ctx context.Context) (procdiag.Report, error) {
+	requestCtx, cancel := context.WithTimeout(ctx, reportingDropsTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, "http://paperboat.local/v1/reporting-drops", nil)
+	if err != nil {
+		return procdiag.Report{}, err
+	}
+	request.Header.Set("X-Paperboat-Request-ID", localRequestID())
+	response, err := c.http.Do(request)
+	if err != nil {
+		return procdiag.Report{}, err
+	}
+	defer response.Body.Close()
+	if response.Header.Get("X-Paperboat-Protocol") != ProtocolV1 {
+		return procdiag.Report{}, ErrVersionMismatch
+	}
+	limited := io.LimitReader(response.Body, maxJSONBytes+1)
+	if response.StatusCode != http.StatusOK {
+		return procdiag.Report{}, decodeRemoteErrorReader(response.StatusCode, limited)
+	}
+	var report procdiag.Report
+	if response.Header.Get("Content-Type") != "application/json" || decodeStrictJSON(limited, &report) != nil {
+		return procdiag.Report{}, ErrInvalidResponse
+	}
+	return report, nil
+}
+
+// reportingDropsTimeout is above the second the daemon waits for hostd and the worker.
+const reportingDropsTimeout = 3 * time.Second
 
 func (c *Client) ProbePeer(ctx context.Context, value PeerStreamRequest) (PeerProbeResult, error) {
 	var result PeerProbeResult

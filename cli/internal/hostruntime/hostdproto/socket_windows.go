@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/winpipe"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
@@ -59,7 +60,9 @@ type SocketConfig struct {
 	// connections an update asks about.
 	OpenSSH       func(context.Context) (int, error)
 	WorkerControl WorkerControlHandler
-	UpdateGate    UpdateGateHandler
+	// WorkerDiagnostics asks the active worker for one of its diagnostic items.
+	WorkerDiagnostics func(context.Context, string) (procdiag.Answer, error)
+	UpdateGate        UpdateGateHandler
 }
 
 type Server struct {
@@ -287,6 +290,8 @@ func (s *Server) serveOne(ctx context.Context, connection net.Conn) (result erro
 		open, openErr := s.config.OpenSSH(openCtx)
 		cancel()
 		response, err = &WorkerControlResponse{Completed: true, OpenSSH: &open}, openErr
+	} else if control, ok := request.(*WorkerControlRequest); ok && control.Operation == "diagnostics" {
+		response, err = answerDiagnostics(ctx, *control, s.config.WorkerDiagnostics)
 	} else if control, ok := request.(*WorkerControlRequest); ok && control.Operation == "abort_maintenance" {
 		s.controller.AbortMaintenance()
 		response = &WorkerControlResponse{Completed: true}

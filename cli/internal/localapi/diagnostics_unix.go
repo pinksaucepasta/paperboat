@@ -85,6 +85,27 @@ func (s *Server) serveDiagnostics(writer http.ResponseWriter, request *http.Requ
 			return
 		}
 		writeDiagnosticJSON(writer, requestID, bundle)
+	case "/v1/reporting-drops":
+		source, ok := s.config.Diagnostics.(reportingDropsSource)
+		if !ok {
+			writeError(writer, http.StatusNotFound, requestID, "not_found", "local API resource not found")
+			return
+		}
+		if request.Method != http.MethodGet {
+			writer.Header().Set("Allow", http.MethodGet)
+			writeError(writer, http.StatusMethodNotAllowed, requestID, "method_not_allowed", "reporting drops method not allowed")
+			return
+		}
+		if request.URL.RawQuery != "" || request.ContentLength != 0 || request.Header.Get("Content-Type") != "" {
+			writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "reporting drops request is invalid")
+			return
+		}
+		report, err := source.ReportingDrops(request.Context())
+		if err != nil {
+			writeError(writer, http.StatusServiceUnavailable, requestID, "diagnostics_unavailable", "diagnostics are unavailable")
+			return
+		}
+		writeDiagnosticJSON(writer, requestID, report)
 	default:
 		writeError(writer, http.StatusNotFound, requestID, "not_found", "local API resource not found")
 	}

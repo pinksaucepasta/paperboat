@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,6 +32,15 @@ type FloodGuard struct {
 	now    func() time.Time
 	limits floodLimits
 	state  floodState
+	held   atomic.Uint64
+}
+
+// Suppressed counts the events this guard held back in this process.
+func (g *FloodGuard) Suppressed() uint64 {
+	if g == nil {
+		return 0
+	}
+	return g.held.Load()
 }
 
 // floodLimits are one guard's two token buckets: burst and perHour for each key, budget and budgetPerHour for all
@@ -90,6 +100,7 @@ func (g *FloodGuard) Admit(key string) (ok bool, suppressed uint32) {
 	defer g.save()
 	if bucket.Tokens < 1 || g.state.Budget.Tokens < 1 {
 		bucket.Suppressed = min(bucket.Suppressed, math.MaxUint32-1) + 1
+		g.held.Add(1)
 		return false, 0
 	}
 	bucket.Tokens--

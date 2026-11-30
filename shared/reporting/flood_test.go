@@ -118,3 +118,20 @@ func TestSuppressedCountSurvivesEventSanitizing(t *testing.T) {
 		t.Fatal("unvalidated suppressed_events exported")
 	}
 }
+
+func TestFloodGuardCountsWhatItHeldBack(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	g := testGuard("", &now)
+	for range floodBurst + 4 {
+		g.Admit("a")
+	}
+	now = now.Add(time.Hour)
+	g.Admit("a") // sent: the total does not go down
+	if got := g.Suppressed(); got != 4 {
+		t.Fatalf("suppressed=%d, want 4", got)
+	}
+	var none *FloodGuard
+	if none.Suppressed() != 0 {
+		t.Fatal("a missing guard held events back")
+	}
+}

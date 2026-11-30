@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -193,6 +194,35 @@ func (o *ProcessOwner) OpenSSHStreams(ctx context.Context) (int, error) {
 		return 0, ErrHostInvalid
 	}
 	return result.SSH, nil
+}
+
+// Diagnostics asks the active worker for one diagnostic item. A worker from before this route answers 404, which is
+// an error here.
+func (o *ProcessOwner) Diagnostics(ctx context.Context, item string) (procdiag.Answer, error) {
+	var result procdiag.Answer
+	if !procdiag.ValidItem(item) {
+		return result, ErrHostInvalid
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://"+o.listen+ownerDiagnosticsPath+"?item="+item, nil)
+	if err != nil {
+		return result, err
+	}
+	req.Header.Set("X-Paperboat-Owner-Capability", base64.RawURLEncoding.EncodeToString(o.token))
+	//paperboat:allow-source-policy default-http owner=process-owner reason=socket-timeout-bounds-loopback-call
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return result, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return result, ErrHostInvalid
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, res.Body, hostdproto.MaxFrameBytes))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&result) != nil || !result.Valid() {
+		return procdiag.Answer{}, ErrHostInvalid
+	}
+	return result, nil
 }
 
 func readPersistentAgentToken(path string) (string, error) {

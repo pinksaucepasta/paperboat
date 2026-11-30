@@ -5,6 +5,7 @@ package localdaemon
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -52,5 +54,60 @@ func TestBugreportBundleStatusNamesNoOtherMachine(t *testing.T) {
 	}
 	if !strings.Contains(status, `"selected_path":"direct"`) {
 		t.Errorf("the bundle lost the selected path (F21-06): %s", status)
+	}
+}
+
+// The bundle holds each service's profiles, says which are missing, and carries the dropped-report counts.
+func TestBugreportBundleHoldsProfilesAndDropCounts(t *testing.T) {
+	service := diagnosticService{recorder: diagnostics.NewMemoryRecorder(), stateRoot: shorttemp.Dir(t), ownerUID: os.Getuid(), clock: time.Now,
+		snapshots: fixedSnapshot{DaemonState: "ready"},
+		peer: func(_ context.Context, process, item string) (procdiag.Answer, error) {
+			if process == procdiag.ProcessWorker {
+				return procdiag.Answer{}, errors.New("no worker")
+			}
+			if item == procdiag.ItemDrops {
+				return procdiag.Answer{Drops: &procdiag.Drops{ErrorsRateLimited: 9}}, nil
+			}
+			return procdiag.Local(item)
+		}}
+	bundle, err := service.CreateBugreport(t.Context())
+	if err != nil || bundle.Validate() != nil {
+		t.Fatalf("bundle=%+v err=%v", bundle, err)
+	}
+	archive, err := zip.OpenReader(bundle.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	files := map[string][]byte{}
+	for _, entry := range archive.File {
+		file, err := entry.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[entry.Name], err = io.ReadAll(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file.Close()
+	}
+	for _, process := range []string{"daemon", "hostd"} {
+		for _, name := range procdiag.Profiles {
+			if _, ok := files["profiles/"+process+"-"+name+".txt"]; !ok {
+				t.Errorf("no %s %s profile", process, name)
+			}
+		}
+	}
+	if !strings.Contains(string(files["profiles/daemon-goroutine.txt"]), "goroutine ") {
+		t.Errorf("daemon goroutine dump is empty")
+	}
+	manifest := string(files["manifest.json"])
+	for _, want := range []string{`"reporting_drops":{"daemon":{`, `"errors_rate_limited":9`, `{"process":"worker","name":"goroutine","bytes":0,"unavailable":true}`} {
+		if !strings.Contains(manifest, want) {
+			t.Errorf("manifest lacks %s: %s", want, manifest)
+		}
+	}
+	if report, err := service.ReportingDrops(t.Context()); err != nil || report.Daemon == nil || report.Hostd == nil || report.Hostd.ErrorsRateLimited != 9 || report.Worker != nil {
+		t.Errorf("report=%+v err=%v", report, err)
 	}
 }

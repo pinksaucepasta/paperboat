@@ -50,6 +50,7 @@ type Reporter struct {
 	fence                    reporting.Fence
 	httpFailures             atomic.Uint64
 	failures                 failureTally
+	errorsLimited            atomic.Uint64
 	flood                    *reporting.FloodGuard
 }
 
@@ -266,6 +267,22 @@ func (t sdkHTTPObserver) RoundTrip(req *http.Request) (*http.Response, error) {
 	return response, err
 }
 
+// ErrorsFloodLimited counts error events the repeated-error limit held back in this process.
+func (r *Reporter) ErrorsFloodLimited() uint64 {
+	if r == nil {
+		return 0
+	}
+	return r.flood.Suppressed()
+}
+
+// ErrorsRateLimited counts error events refused by the per-minute limit.
+func (r *Reporter) ErrorsRateLimited() uint64 {
+	if r == nil {
+		return 0
+	}
+	return r.errorsLimited.Load()
+}
+
 func (r *Reporter) beginSubmit(sampler bool) bool {
 	return r != nil && r.client != nil && r.fence.Begin(sampler)
 }
@@ -289,6 +306,7 @@ func (r *Reporter) admit(now time.Time) bool {
 		r.window, r.count = now, 0
 	}
 	if r.count >= maximumPerMinute {
+		r.errorsLimited.Add(1)
 		return false
 	}
 	r.count++

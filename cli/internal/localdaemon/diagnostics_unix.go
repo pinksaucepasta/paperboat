@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -19,8 +20,10 @@ type diagnosticService struct {
 		Snapshot(context.Context) (localapi.Snapshot, error)
 	}
 	stateRoot string
-	ownerUID  int
-	clock     func() time.Time
+	// peer reaches hostd and the worker for their profiles and drop counts; nil when this build has no way to.
+	peer     procdiag.Peer
+	ownerUID int
+	clock    func() time.Time
 }
 
 func (s *diagnosticService) Diagnostics(context.Context) (localapi.DiagnosticSnapshot, error) {
@@ -35,6 +38,11 @@ func (s *diagnosticService) RecordBugreportMarker(ctx context.Context, phase str
 	return s.recorder.RecordWithSupportReference("bugreport", "reproduction_marker", "info", supportref.FromContext(ctx), map[string]string{"phase": phase})
 }
 
+// ReportingDrops is what this machine's services dropped since each started.
+func (s *diagnosticService) ReportingDrops(ctx context.Context) (procdiag.Report, error) {
+	return procdiag.GatherDrops(ctx, s.peer), nil
+}
+
 func (s *diagnosticService) CreateBugreport(ctx context.Context) (diagnostics.Bundle, error) {
 	snapshot, err := s.snapshots.Snapshot(ctx)
 	if err != nil {
@@ -44,5 +52,6 @@ func (s *diagnosticService) CreateBugreport(ctx context.Context) (diagnostics.Bu
 	if err != nil {
 		return diagnostics.Bundle{}, err
 	}
-	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{Directory: filepath.Join(s.stateRoot, "bugreports"), OwnerUID: s.ownerUID, Recorder: s.recorder, Status: status, Clock: s.clock})
+	drops := procdiag.GatherDrops(ctx, s.peer)
+	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{Drops: &drops, Profiles: procdiag.GatherProfiles(ctx, s.peer), Directory: filepath.Join(s.stateRoot, "bugreports"), OwnerUID: s.ownerUID, Recorder: s.recorder, Status: status, Clock: s.clock})
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/spf13/cobra"
 )
 
@@ -16,7 +17,7 @@ func statusCommand() *cobra.Command {
 		Short: "Show local Paperboat machine status",
 		Args:  commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
-			_, snapshot, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
+			client, snapshot, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
 			if err != nil {
 				return fmt.Errorf("read local Paperboat status: %w", err)
 			}
@@ -41,7 +42,12 @@ func statusCommand() *cobra.Command {
 			}
 			jsonOutput, _ := command.Flags().GetBool("json")
 			if jsonOutput {
-				return writeStatusJSON(command.OutOrStdout(), snapshot)
+				var drops *procdiag.Report
+				// Best effort: an older daemon has no counts, and status is printed without them.
+				if report, dropsErr := client.ReportingDrops(command.Context()); dropsErr == nil {
+					drops = &report
+				}
+				return writeStatusJSON(command.OutOrStdout(), snapshot, drops)
 			}
 			writeStatus(command.OutOrStdout(), snapshot, len(args) == 1)
 			writeTelemetryLine(command.OutOrStdout())
@@ -57,14 +63,16 @@ func statusCommand() *cobra.Command {
 type statusJSON struct {
 	localapi.Snapshot
 	HomeRelay *homeRelayRegion `json:"home_relay,omitempty"`
+	// ReportingDrops counts, per running service and since it started, what was never delivered to error reporting.
+	ReportingDrops *procdiag.Report `json:"reporting_drops,omitempty"`
 }
 
 type homeRelayRegion struct {
 	Region string `json:"region,omitempty"`
 }
 
-func writeStatusJSON(output io.Writer, snapshot localapi.Snapshot) error {
-	view := statusJSON{Snapshot: snapshot}
+func writeStatusJSON(output io.Writer, snapshot localapi.Snapshot, drops *procdiag.Report) error {
+	view := statusJSON{Snapshot: snapshot, ReportingDrops: drops}
 	if snapshot.HomeRelay != nil {
 		view.HomeRelay = &homeRelayRegion{Region: snapshot.HomeRelay.Region}
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"io"
 	"net"
 	"os"
@@ -57,7 +58,9 @@ type SocketConfig struct {
 	// before it starts so a manual update can refuse while one is open.
 	OpenSSH       func(context.Context) (int, error)
 	WorkerControl WorkerControlHandler
-	UpdateGate    UpdateGateHandler
+	// WorkerDiagnostics asks the active worker for one of its diagnostic items.
+	WorkerDiagnostics func(context.Context, string) (procdiag.Answer, error)
+	UpdateGate        UpdateGateHandler
 
 	// peerUID is test-only injection for platform credential checks. Production
 	// callers always use the OS-specific implementation.
@@ -283,6 +286,8 @@ func (s *Server) serveOne(ctx context.Context, connection *net.UnixConn) (result
 		open, openErr := s.config.OpenSSH(openCtx)
 		cancel()
 		response, err = &WorkerControlResponse{Completed: true, OpenSSH: &open}, openErr
+	} else if control, ok := request.(*WorkerControlRequest); ok && control.Operation == "diagnostics" {
+		response, err = answerDiagnostics(ctx, *control, s.config.WorkerDiagnostics)
 	} else if control, ok := request.(*WorkerControlRequest); ok && control.Operation == "abort_maintenance" {
 		s.controller.AbortMaintenance()
 		response = &WorkerControlResponse{Completed: true}

@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 )
 
@@ -29,6 +30,8 @@ type ManagedSSHConfig struct {
 }
 
 type DaemonConfig struct {
+	// PeerDiagnostics asks hostd or its worker for a profile or its drop counts.
+	PeerDiagnostics  procdiag.Peer
 	MachineEvents    func(context.Context, localapi.MachineEventPush) error
 	Paths            localapi.Paths
 	Source           MachineSource

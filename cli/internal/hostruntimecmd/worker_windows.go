@@ -32,6 +32,7 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows"
@@ -364,7 +365,8 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 		return startWindowsRuntimeWorkerForRelease(ctx, r.Executable, socket, tokenPath, sid, r.WorkerID, r.Version, r.APIMin, r.APIMax)
 	})
 
-	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, SID: sid, Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute,
+	procdiag.EnableSampling()
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, SID: sid, Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host),
 		MaintenancePending: !install.Committed,
 		VerifyMaintenanceCommitted: func(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
@@ -579,6 +581,7 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 	if err != nil {
 		return err
 	}
+	procdiag.EnableSampling()
 	feature, err := newFeature(ctx, *socket, token, *workerID, active.Epoch, *version)
 	if err != nil {
 		return err
