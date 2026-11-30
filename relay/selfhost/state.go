@@ -158,6 +158,14 @@ func load(dir string) (state, error) {
 	s.Config.BrowserAccess = s.Config.BrowserAccess || s.Config.BrowserLoginOrigin != ""
 	return s, nil
 }
+
+// ClaimedGlobal reports whether dir holds an installation claimed as a Paperboat-managed global node. It takes no lock
+// (the state file is replaced atomically, and the supervisor may hold the lock); unreadable state is not global.
+func ClaimedGlobal(dir string) bool {
+	s, err := load(dir)
+	return err == nil && s.Claim != nil && s.Claim.ScopeType == "global"
+}
+
 func save(dir string, s state) error { return writeJSON(filepath.Join(dir, "selfhost.json"), s) }
 func privateKey(s state) (ed25519.PrivateKey, error) {
 	b, err := encoding.DecodeString(s.PrivateKey)

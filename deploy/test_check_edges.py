@@ -42,12 +42,19 @@ esac
 ''',
     'timeout': '#!/bin/sh\necho "$*" >>"$T/timeout.log"\nshift\nexec "$@"\n',
     'pkill': '#!/bin/sh\necho "$*" >>"$T/pkill.log"\n',
-    'curl': '#!/bin/sh\nprintf "%s 0.010" "$(cat "$T/code")"\n',
+    'curl': '''#!/bin/sh
+case "$*" in
+*127.0.0.1:7278/metrics*) cat "$T/edge-metrics" 2>/dev/null ;;
+*127.0.0.1:7280/metrics*) cat "$T/relay-metrics" 2>/dev/null ;;
+*) printf "%s 0.010" "$(cat "$T/code")" ;;
+esac
+''',
 }
 
 
 class CheckEdgesTest(unittest.TestCase):
-    def run_gate(self, edge_log='', server5xx='0', offline='', deploy='true', origin_down=False, keys_down=False, extra_env=None):
+    def run_gate(self, edge_log='', server5xx='0', offline='', deploy='true', origin_down=False, keys_down=False, extra_env=None,
+                 edge_metrics='paperboat_reporting_enabled 1\n', relay_metrics='paperboat_reporting_enabled 1\n'):
         with tempfile.TemporaryDirectory() as directory:
             t = pathlib.Path(directory)
             bin_dir = t / 'bin'
@@ -60,6 +67,8 @@ class CheckEdgesTest(unittest.TestCase):
             (t / 'server5xx').write_text(server5xx + '\n')
             (t / 'offline').write_text(offline)
             (t / 'code').write_text('200')
+            (t / 'edge-metrics').write_text(edge_metrics)
+            (t / 'relay-metrics').write_text(relay_metrics)
             if keys_down:
                 (t / 'keys-down').write_text('')
             if origin_down:
@@ -75,6 +84,24 @@ class CheckEdgesTest(unittest.TestCase):
         code, out = self.run_gate()
         self.assertEqual(code, 0, out)
         self.assertIn('edge gate: PASS', out)
+
+    def test_node_that_cannot_report_fails(self):
+        for name in ('edge', 'relay'):
+            with self.subTest(name=name):
+                code, out = self.run_gate(**{name + '_metrics': 'paperboat_reporting_enabled 0\n'})
+                self.assertEqual(code, 1, out)
+                self.assertIn(name + ' reporting=0 (reporting_unconfigured', out)
+
+    def test_silent_edge_metrics_fail(self):
+        code, out = self.run_gate(edge_metrics='')
+        self.assertEqual(code, 1, out)
+        self.assertIn('edge reporting=unreadable', out)
+
+    def test_images_from_before_the_metric_only_warn(self):
+        code, out = self.run_gate(edge_metrics='paperboat_tunnel_live 1\n', relay_metrics='')
+        self.assertEqual(code, 0, out)
+        self.assertIn('WARNING: edge reporting=unknown', out)
+        self.assertIn('WARNING: relay reporting=unknown', out)
 
     @staticmethod
     def refusal(key, reason='unknown_machine'):

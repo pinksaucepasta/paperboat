@@ -195,6 +195,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 			return serviceFailure{error: errors.Join(err, service.Shutdown(shutdownCtx)), definition: "service_start"}
 		}
 	}
+	go reporter.LogUnconfigured(serving, slog.New(slog.NewJSONHandler(os.Stderr, nil)), "paperboat-edge", reporting.UnconfiguredLogInterval)
 	released := make(chan struct{})
 	stopOffer, err := handover.Offer(handoverDir, service.Handover.Epoch, service.Handover.ExportCertificates, func() { close(released) })
 	if err != nil {
@@ -822,6 +823,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		Lifecycle:      typedEvents.Snapshot,
 		TypedMetrics:   typedMetrics.Snapshot,
 		TelemetryDrops: func() uint64 { return canonicalRoutes.TelemetryDrops() + typedEvents.DroppedEvents() },
+
+		ReportingEnabled: reporter.Enabled(), ReportingRequired: reporting.Required(),
 	})
 	if err != nil {
 		if carrierCleanup != nil {

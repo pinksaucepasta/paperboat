@@ -10,6 +10,9 @@
 #   attach    host route attach refusals (runtime_route_attach_refused)
 #   edge5xx   5xx pages the edge answered itself, dispatch failures included (edge_http_5xx)
 #   server5xx support_report_groups seen since the start with HTTP status >= 500 (every server component)
+#   reporting every listed node is Paperboat-managed and must report to GlitchTip: paperboat_reporting_enabled on its
+#             edge (127.0.0.1:7278/metrics, which must answer) and relay (:7280) must not be 0 after the deploy. An image
+#             from before the metric, or a relay without the listener, is only a WARNING.
 #   offline   machines enrolled STABLE_MIN (30) minutes before the deploy, online at its start and still offline
 #             SETTLE seconds after it (a worktree's fresh throwaway or a machine that blips and comes back does not count;
 #             presence has no history, so 'still offline at the end' is what separates a blip from a stranded host)
@@ -143,6 +146,18 @@ for edge in "$@"; do
 	echo "edge $target: preview failures=$probes control=$control carrier=$carrier attach=$attach edge5xx=$edge5xx"
 	grep -h 'carrier_connection_failed' "$log" | grep -o '"reason":"[a-z_]*"' | sort | uniq -c | sed 's/^/  carrier refusals: /' || true
 	[ "$probes$control$carrier$attach$edge5xx" = 00000 ] || fail=1
+	for component in edge:7278 relay:7280; do
+		name=${component%:*}
+		[ $name = edge ] || [ -n "$(on "$target" 'sudo -n docker ps -q --filter name=paperboat-pbh-.*-relay' || true)" ] || continue
+		metrics=$(on "$target" "curl -s --max-time 5 http://127.0.0.1:${component#*:}/metrics || true" || true)
+		case $(printf '%s\n' "$metrics" | sed -n 's/^paperboat_reporting_enabled \([01]\)$/\1/p') in
+		1) echo "edge $target: $name reporting=1" ;;
+		0) echo "edge $target: $name reporting=0 (reporting_unconfigured: no usable Sentry DSN; deploy/README.md step 6)"; fail=1 ;;
+		*)
+			if [ $name = edge ] && [ -z "$metrics" ]; then echo "edge $target: edge reporting=unreadable (/metrics did not answer)"; fail=1
+			else echo "edge $target: WARNING: $name reporting=unknown (no paperboat_reporting_enabled metric)"; fi ;;
+		esac
+	done
 done
 # Edge error pages (a visitor's app refused/timed out) are counted from the edge logs above, not as server failures.
 server5xx=$(sql "select count(*) from paperboat.support_report_groups where last_seen >= '$start' and http_status >= 500 and code <> 'edge_error_page';")

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 func bindMount(path string, readOnly bool) string {
@@ -92,6 +93,20 @@ func capabilityNodeID(stateDir, capability string) string {
 	return ""
 }
 
+// reportingRequirement returns the docker flag that makes a Paperboat-managed global node's relay or edge say it is not
+// ready (reporting_unconfigured) when it cannot report. It changes only the container's own /readyz and /metrics,
+// never its heartbeat, so a missing DSN cannot take a serving node away. Self-hosted nodes never get it; an operator
+// who runs global nodes without reporting sets PAPERBOAT_REPORTING_REQUIRED=0 in pbh's environment.
+func reportingRequirement(stateDir string) []string {
+	if os.Getenv(reporting.RequiredEnv) != "" && !reporting.Required() {
+		return nil
+	}
+	if !selfhost.ClaimedGlobal(stateDir) {
+		return nil
+	}
+	return []string{"--env", reporting.RequiredEnv + "=1"}
+}
+
 func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, name string) error {
 	owner := installationOwner(l.StateDir)
 	args := []string{"run", "-d", "--name", name, "--label", ownerLabel + "=" + owner, "--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--cap-add", "NET_BIND_SERVICE", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m", "--mount", bindMount(l.StateDir, false)}
@@ -104,6 +119,11 @@ func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, n
 	}
 	args = append(args, sentry...)
 	args = append(args, logDriverArgs(journaldAvailable(ctx), capability)...)
+	required := reportingRequirement(l.StateDir)
+	if len(required) != 0 && len(sentry) == 0 {
+		fmt.Fprintln(os.Stderr, "pbh: ERROR: this managed node requires error reporting, but pbh passes the", capability, "container no DSN (", filepath.Join(l.StateDir, SentryDSNFile), "); unless its image embeds one, it reports not ready:", reporting.UnconfiguredReason)
+	}
+	args = append(args, required...)
 	seen := map[string]bool{}
 	for _, path := range l.ReadOnlyFiles {
 		if path == "" || seen[path] {

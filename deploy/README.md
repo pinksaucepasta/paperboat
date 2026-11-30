@@ -240,7 +240,7 @@ The probe machine must run a `pb` built from `main` (`pb update --from <build>`)
 follows the log of every edge container that runs in the window, the replaced one included. It fails unless
 all of these are 0: preview failures, edge control failures, refused host carriers
 (`carrier_connection_failed`), host route attach refusals, edge-made 5xx (`edge_http_5xx`), server 5xx
-(`support_report_groups`), and machines that were enrolled more than `STABLE_MIN` (30) minutes before the deploy, online at its
+(`support_report_groups`), a node whose `paperboat_reporting_enabled` is 0 after the deploy (below), and machines that were enrolled more than `STABLE_MIN` (30) minutes before the deploy, online at its
 start and still offline after it settles (a worktree's fresh throwaway container or a machine that blips and returns does
 not count; such false positives rolled back edge .30 on 2026-11-16 22:53). A failure means roll
 back (step 5). A failure prints each failed request (time, edge, status, duration, path) and keeps the edge logs of the window
@@ -252,6 +252,15 @@ server container with no new `level=ERROR` family. Then ask maintainer (thread "
 devices") for one smoke run against the deployed server, naming the version and what changed. A check that
 passed before and fails now is a regression: roll back first, investigate second. Add one PLAN Log
 line (rows, commit, image tag) and keep the previous image tag until the smoke run is green.
+
+**Error reporting on managed nodes.** `pbh` passes `PAPERBOAT_REPORTING_REQUIRED=1` to the relay and edge containers
+of a `global` claim (needs the new `pbh`, and applies when a container is created, so with the next image). Such a node
+without a usable DSN (see `helper/deploy/README.md`, the `sentry-dsn` file or the image's own) serves traffic and
+heartbeats as before, but its private `/readyz` (edge `127.0.0.1:7278`, relay `127.0.0.1:7280`) answers 503 with
+`reporting_unconfigured`, and it logs `reporting_unconfigured` as an Error every 5 minutes. Launch checklist: on every
+managed node `curl -s 127.0.0.1:7278/metrics` and `curl -s 127.0.0.1:7280/metrics` show
+`paperboat_reporting_enabled 1`; `check-edges.sh` checks the same and fails on 0. Fix: install the DSN file
+(mode 0600), then recreate the containers (next image, or remove them one node at a time; never the only node of a role).
 
 **Canary gate (required for every server or edge switch).** Run the step 6 command through
 `deploy/gated-deploy.py` on build-host, which holds the deploy lock from before the switch until the verdict:

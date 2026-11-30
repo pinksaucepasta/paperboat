@@ -72,6 +72,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	servicePath := fs.String("peer-relay-service", "", "registered public service descriptor JSON file")
 	serviceKeyPath := fs.String("peer-relay-disco-key", "", "private service discovery key file (rawurl base64)")
 	serviceAddresses := fs.String("peer-relay-addresses", "", fmt.Sprintf("comma-separated advertised UDP relay IP:port addresses (mesh port %d by convention)", edgeports.RelayMesh))
+	healthAddress := fs.String("health-address", "", fmt.Sprintf("private loopback health listener (/readyz, /metrics); a node whose deployment requires reporting uses 127.0.0.1:%d", edgeports.RelayHealth))
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(os.Stdout)
@@ -311,6 +312,9 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	go func() { errs <- stun.Serve() }()
 	controlDone := make(chan struct{})
 	go func() { defer close(controlDone); errs <- control.Run(ctx, server) }()
+	go reporter.LogUnconfigured(ctx, slog.New(slog.NewJSONHandler(os.Stderr, nil)), "paperboat-relay", reporting.UnconfiguredLogInterval)
+	stopHealth := serveHealth(*healthAddress, reporter.Enabled(), reporting.Required(), server.Ready, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	defer stopHealth()
 	failureDefinition := "service_run"
 	started := server.Ready
 	if lease.Draining {

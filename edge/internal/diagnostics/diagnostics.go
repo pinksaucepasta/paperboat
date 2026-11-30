@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	"github.com/pinksaucepasta/paperboat/shared/metrics/schema"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"net/http"
 	"sort"
@@ -86,6 +87,7 @@ func Error(err error) SafeError {
 func MetricDescriptors() []schema.Metric {
 	result := []schema.Metric{
 		{Name: "paperboat_edge_telemetry_dropped_total", Kind: "counter"},
+		{Name: "paperboat_reporting_enabled", Kind: "gauge"},
 		{Name: "paperboat_tunnel_active_streams", Kind: "gauge"},
 		{Name: "paperboat_tunnel_attached_routes", Kind: "gauge"},
 		{Name: "paperboat_tunnel_connectors", Kind: "gauge"},
@@ -140,6 +142,9 @@ type Sources struct {
 	TypedMetrics   func() []sharedmetrics.Sample
 	TelemetryDrops func() uint64
 	Now            func() time.Time
+	// ReportingEnabled says whether the process reports to Sentry; ReportingRequired that its deployment expects it to.
+	ReportingEnabled  bool
+	ReportingRequired bool
 }
 
 type Snapshot struct {
@@ -164,6 +169,8 @@ type Snapshot struct {
 	LifecycleEvents       []sharedtelemetry.Event `json:"lifecycle_events,omitempty"`
 	TelemetryDrops        uint64                  `json:"telemetry_drops"`
 	TypedMetrics          []sharedmetrics.Sample  `json:"-"`
+	ReportingEnabled      bool                    `json:"reporting_enabled"`
+	reportingMissing      bool
 }
 
 func NewHandler(s Sources) (http.Handler, error) {
@@ -186,6 +193,7 @@ func snapshot(s Sources) Snapshot {
 	pending := s.Usage()
 	routeErr := s.RouteErr()
 	result := Snapshot{At: now, Node: s.Node(), Control: statusFor(s.ControlErr()), Routes: statusFor(routeErr), Usage: statusFor(s.UsageErr()), Carrier: runningStatus(s.CarrierRunning()), Connectors: s.Sessions(), ActiveStreams: s.ActiveStreams(), AttachedRoutes: s.RouteCount(), UsagePendingReports: pending.Reports, UsagePendingBytes: pending.Bytes}
+	result.ReportingEnabled, result.reportingMissing = s.ReportingEnabled, s.ReportingRequired && !s.ReportingEnabled
 	if s.Health != nil {
 		healthSnapshot := s.Health()
 		result.Health = &healthSnapshot
@@ -228,6 +236,9 @@ func snapshot(s Sources) Snapshot {
 			result.FailureCodes = append(result.FailureCodes, name)
 		}
 	}
+	if result.reportingMissing {
+		result.FailureCodes = append(result.FailureCodes, reporting.UnconfiguredReason)
+	}
 	if routeErr != nil {
 		result.FailureCodes = append(result.FailureCodes, "route_reconciliation_failed")
 	}
@@ -252,7 +263,7 @@ func runningStatus(running bool) Status {
 }
 
 func (s Snapshot) ready() bool {
-	return s.Node.Ready && s.Control == Healthy && s.Routes == Healthy && s.Usage != Unavailable && s.Carrier == Healthy
+	return s.Node.Ready && s.Control == Healthy && s.Routes == Healthy && s.Usage != Unavailable && s.Carrier == Healthy && !s.reportingMissing
 }
 
 func writeSnapshot(w http.ResponseWriter, value Snapshot, readiness bool) {
@@ -268,6 +279,7 @@ func writeMetrics(w http.ResponseWriter, s Snapshot) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	lines := []string{
+		"paperboat_reporting_enabled " + booleanMetric(s.ReportingEnabled),
 		"paperboat_tunnel_live " + booleanMetric(s.Node.Live),
 		"paperboat_tunnel_ready " + booleanMetric(s.ready()),
 		"paperboat_tunnel_connectors " + strconv.Itoa(s.Connectors),

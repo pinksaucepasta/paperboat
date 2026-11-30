@@ -140,7 +140,10 @@ containers report when the installation holds an owner-only (mode 0600, at most 
 `/var/lib/paperboat-selfhost/sentry-dsn` with the DSN: when it starts a container `pbh` passes
 `PAPERBOAT_SENTRY_ENABLED=true` and `PAPERBOAT_SENTRY_DSN_FILE=<that path>` (the path, never the
 DSN, so it is not in the process list or `docker inspect`). The release is the image's own
-(`paperboat-relay:<version>` / `paperboat-edge:<version>`, baked in by the image build). A running
+(`paperboat-relay:<version>` / `paperboat-edge:<version>`, baked in by the image build). On a Paperboat-managed
+(`global`) node `pbh` also passes `PAPERBOAT_REPORTING_REQUIRED=1`: without a usable DSN the container serves as before
+but its private `/readyz` reports `reporting_unconfigured` (`deploy/README.md`). Self-hosted nodes never get it;
+`PAPERBOAT_REPORTING_REQUIRED=0` in `pbh`'s service environment turns it off for a global node. A running
 container with an unchanged image is adopted as it is, so a new DSN file takes effect with the next
 image (`pbh install --relay-image … --edge-image …`) or after removing the container. Runtime
 reporting excludes

@@ -162,14 +162,15 @@ func TestUniquePortNeverHandsOutAPortNumberTwice(t *testing.T) {
 	}
 }
 
-// An edge restart through the real service assembly: the control plane refuses nothing, and the
-// pulls it only answers for a ready node run once the edge is ready.
-func TestEdgeStartupSendsNoControlRequestTheServerRefuses(t *testing.T) {
+// startReadinessEdge starts the real edge service assembly against a control plane that answers like the server, and
+// returns once the pulls only a ready node may make have run.
+func startReadinessEdge(t *testing.T) config.Config {
+	t.Helper()
 	const nodeID = "edge-ready"
 	revoked := `{"jtis":[],"environments":[],"connector_generations":[],"key_ids":[]}`
 	fake := &readinessControl{t: t, revoked: revoked, readyPull: map[string]bool{}}
 	server := httptest.NewTLSServer(fake)
-	defer server.Close()
+	t.Cleanup(server.Close)
 
 	dir := t.TempDir()
 	write := func(name, value string, mode os.FileMode) string {
@@ -234,11 +235,11 @@ func TestEdgeStartupSendsNoControlRequestTheServerRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	if err := service.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		stop, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancelStop()
 		// shortcut: shutdown reports the HTTP/3 listener's http.ErrServerClosed (http3server.go);
@@ -246,7 +247,7 @@ func TestEdgeStartupSendsNoControlRequestTheServerRefuses(t *testing.T) {
 		if err := service.Shutdown(stop); err != nil {
 			t.Logf("shutdown: %v", err)
 		}
-	}()
+	})
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		fake.mu.Lock()
@@ -257,7 +258,7 @@ func TestEdgeStartupSendsNoControlRequestTheServerRefuses(t *testing.T) {
 			t.Fatalf("control refused requests the edge sent before it was ready: %v", refusals)
 		}
 		if done {
-			return
+			return cfg
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("ready-gated pulls did not run after readiness: %s", pulls)
@@ -265,3 +266,7 @@ func TestEdgeStartupSendsNoControlRequestTheServerRefuses(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// An edge restart through the real service assembly: the control plane refuses nothing, and the
+// pulls it only answers for a ready node run once the edge is ready.
+func TestEdgeStartupSendsNoControlRequestTheServerRefuses(t *testing.T) { startReadinessEdge(t) }

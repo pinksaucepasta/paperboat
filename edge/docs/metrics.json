@@ -624,6 +624,10 @@
       }
     },
     {
+      "name": "paperboat_reporting_enabled",
+      "kind": "gauge"
+    },
+    {
       "name": "paperboat_tunnel_active_streams",
       "kind": "gauge"
     },
