@@ -435,6 +435,11 @@ We need a Go SDK (sdk/go exists in part), a direct token-authenticated HTTP API 
 attributed in Activity; API tokens were replaced by recipes), and an MCP server / agent skill so AI agents can use Paperboat.
 Design each when it is picked up; earlier F24 design notes are in git history (WHITEBOARD before 2026-11-16).
 
+## Email — after launch
+
+- Onboarding emails: welcome mail after sign-up and a short first-week onboarding series (none exist today; transactional mail only)
+- Promotional/product-update emails with opt-in/unsubscribe, sent via the existing transactional outbox or a separate marketing sender; mind the Resend daily quota
+
 ## Engineering and held items
 
 ### Batched integration queue — after launch (user decision 2026-11-12)
