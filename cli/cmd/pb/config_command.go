@@ -72,7 +72,7 @@ func configSet(c *command.Context) error {
 			return localArgumentError("ssh-target-port must be between 1 and 65535")
 		}
 		return configSetSSHTargetPort(c, uint16(port))
-	case "telemetry":
+	case "telemetry", "error-reporting": // error-reporting is the older alias
 		if err := configSetTelemetry(cfg, c.Args().Get(1)); err != nil {
 			return err
 		}

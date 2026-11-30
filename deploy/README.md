@@ -610,6 +610,8 @@ Failures by reason per release in the last hour (GlitchTip → Metrics / Explore
 
 Edges and relays send their `/metrics` counters (edge/docs/metrics.json) every 5 minutes as
 `*_total_snapshot` gauges tagged `region`/`instance`. These are cumulative per process: for the last
-hour take `max - min` per `instance`, grouped by `dimension.reason`, e.g.
-`paperboat_edge_route_errors_total_snapshot` (visitor 404/5xx by reason),
+hour take `max - min` per `instance` (a restart resets it: take the sum of increases), e.g.
+`paperboat_edge_visitor_errors_total_snapshot` grouped by `status` (404/4xx/5xx) and `code` (the
+X-Paperboat-Error code; `other` for unlisted codes, `none` for a 5xx without one),
+`paperboat_edge_route_errors_total_snapshot` (by `reason`),
 `paperboat_edge_stream_cancellations_total_snapshot`, `paperboat_edge_connector_disconnects_total_snapshot`.

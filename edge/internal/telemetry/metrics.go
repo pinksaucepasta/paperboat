@@ -30,6 +30,7 @@ const (
 	MetricStreamDuration            = "paperboat_edge_stream_duration_seconds"
 	MetricStreamCancellations       = "paperboat_edge_stream_cancellations_total"
 	MetricRouteErrors               = "paperboat_edge_route_errors_total"
+	MetricVisitorErrors             = "paperboat_edge_visitor_errors_total"
 	MetricRouteLatency              = "paperboat_edge_route_latency_seconds"
 	MetricOriginFailures            = "paperboat_edge_origin_connect_failures_total"
 	MetricProtocolUpgrades          = "paperboat_edge_protocol_upgrades_total"
@@ -72,6 +73,9 @@ var localMetricDescriptors = []sharedmetrics.Descriptor{
 
 	// Route, origin and probe outcomes use only fixed protocol/reason buckets.
 	{Name: MetricRouteErrors, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "route_kind", AllowedValues: []string{"preview_public_https_wss", "tunnel_https_wss", "tunnel_tcp", "tunnel_private_tcp"}}, {Name: "reason", AllowedValues: []string{"not_found", "rejected", "origin", "timeout", "protocol", "internal"}}}},
+	// Visitor-facing refusals and failures by the X-Paperboat-Error code the edge answered with
+	// ("other" for a code not listed here, "none" for a 5xx without one).
+	{Name: MetricVisitorErrors, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "status", AllowedValues: []string{"404", "4xx", "5xx"}}, {Name: "code", AllowedValues: VisitorErrorCodes()}}},
 	{Name: MetricRouteLatency, Kind: sharedmetrics.Histogram, Labels: []sharedmetrics.LabelDescriptor{{Name: "route_kind", AllowedValues: []string{"preview_public_https_wss", "tunnel_https_wss", "tunnel_tcp", "tunnel_private_tcp"}}}, Histogram: &sharedmetrics.HistogramDescriptor{Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10}}},
 	{Name: MetricOriginFailures, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "protocol", AllowedValues: []string{"http1", "http2", "h2c", "tcp", "websocket"}}, {Name: "reason", AllowedValues: []string{"refused", "timeout", "tls", "reset", "unavailable", "unknown"}}}},
 	{Name: MetricProtocolUpgrades, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "from", AllowedValues: []string{"http1", "http2", "h2c", "tcp"}}, {Name: "to", AllowedValues: []string{"http2", "h2c", "websocket", "tcp"}}}},
@@ -102,3 +106,43 @@ func MetricDescriptors() []sharedmetrics.Descriptor {
 
 // NewMetrics returns the metric store for this binary's descriptors.
 func NewMetrics() *sharedmetrics.Metrics { return sharedmetrics.New(fixedMetricDescriptors, 0) }
+
+var visitorErrorCodes = []string{"acme_behind_tunnel", "bandwidth_quota_exhausted", "carrier_stream_limit", "edge_rate_limited", "free_plan_rate_limited", "ip_restricted", "none", "origin_certificate_changed", "origin_redirect_loop", "origin_refused", "origin_timeout", "origin_tls", "origin_unreachable", "other", "preview_owner_offline", "preview_reconnecting", "preview_starting", "publication_blocked", "request_body_timeout", "request_body_too_large", "request_headers_too_large", "upstream_unavailable"}
+
+// VisitorErrorCodes returns the bounded X-Paperboat-Error label values of MetricVisitorErrors.
+func VisitorErrorCodes() []string { return append([]string(nil), visitorErrorCodes...) }
+
+// VisitorErrorLabels maps a response status and its X-Paperboat-Error header to the metric's labels;
+// ok is false for responses that are not counted (below 400, or an app's own 4xx without a code).
+func VisitorErrorLabels(status int, code string) (labels sharedmetrics.Labels, ok bool) {
+	class := "4xx"
+	switch {
+	case status == 404:
+		class = "404"
+	case status >= 500:
+		class = "5xx"
+	case status < 400:
+		return nil, false
+	}
+	switch {
+	case code == "":
+		if class != "5xx" {
+			return nil, false
+		}
+		code = "none"
+	case code == "none" || code == "other":
+		code = "other"
+	default:
+		known := false
+		for _, v := range visitorErrorCodes {
+			if v == code {
+				known = true
+				break
+			}
+		}
+		if !known {
+			code = "other"
+		}
+	}
+	return sharedmetrics.Labels{"status": class, "code": code}, true
+}

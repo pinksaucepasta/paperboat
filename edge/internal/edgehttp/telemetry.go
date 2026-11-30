@@ -461,6 +461,16 @@ func (l *requestLifecycle) setStatus(status int) {
 	}
 }
 
+// noteVisitorError counts a refusal or failure the visitor received, by its X-Paperboat-Error code.
+func (l *requestLifecycle) noteVisitorError(status int, code string) {
+	if l == nil || l.producer == nil || l.producer.metrics == nil {
+		return
+	}
+	if labels, ok := edgetelemetry.VisitorErrorLabels(status, code); ok {
+		_ = l.producer.metrics.IncCounter(edgetelemetry.MetricVisitorErrors, labels)
+	}
+}
+
 func (l *requestLifecycle) finish() { l.finishWith(nil) }
 
 func (l *requestLifecycle) finishWith(cause error) {
@@ -675,6 +685,7 @@ func (w *requestResponseWriter) WriteHeader(status int) {
 	if w.wroteHead.CompareAndSwap(false, true) {
 		if w.lifecycle != nil {
 			w.lifecycle.setStatus(status)
+			w.lifecycle.noteVisitorError(status, w.ResponseWriter.Header().Get("X-Paperboat-Error"))
 		}
 		w.ResponseWriter.WriteHeader(status)
 	}

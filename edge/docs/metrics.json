@@ -612,6 +612,41 @@
       }
     },
     {
+      "name": "paperboat_edge_visitor_errors_total",
+      "kind": "counter",
+      "labels": {
+        "code": [
+          "acme_behind_tunnel",
+          "bandwidth_quota_exhausted",
+          "carrier_stream_limit",
+          "edge_rate_limited",
+          "free_plan_rate_limited",
+          "ip_restricted",
+          "none",
+          "origin_certificate_changed",
+          "origin_redirect_loop",
+          "origin_refused",
+          "origin_timeout",
+          "origin_tls",
+          "origin_unreachable",
+          "other",
+          "preview_owner_offline",
+          "preview_reconnecting",
+          "preview_starting",
+          "publication_blocked",
+          "request_body_timeout",
+          "request_body_too_large",
+          "request_headers_too_large",
+          "upstream_unavailable"
+        ],
+        "status": [
+          "404",
+          "4xx",
+          "5xx"
+        ]
+      }
+    },
+    {
       "name": "paperboat_edge_watchdog_failures_total",
       "kind": "counter",
       "labels": {
