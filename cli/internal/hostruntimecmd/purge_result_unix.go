@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -24,6 +25,9 @@ type purgeFault struct {
 	Errno            int    `json:"errno"`
 	ErrorType        string `json:"error_type"`
 	SupportReference string `json:"support_reference"`
+	// Detail names the failed step and, for an external command, its tool, exit code and bounded reason
+	// (hostinstall.FailureDetail): why the stage failed, not only which.
+	Detail string `json:"detail,omitempty"`
 }
 type purgeResult struct {
 	Version string       `json:"version"`
@@ -74,7 +78,7 @@ func writePurgeReport(ctx context.Context, output io.Writer, err error, removedB
 			}
 			if staged, ok := current.(purgeStageFailure); ok {
 				f := errorreport.ProjectFault(ctx, "paperboat-daemon", "uninstall", staged.stage, "purge_"+staged.stage+"_failed", staged)
-				result.Faults = append(result.Faults, purgeFault{f.Stage, f.Code, f.Cause, f.Errno, f.ErrorType, f.SupportReference})
+				result.Faults = append(result.Faults, purgeFault{f.Stage, f.Code, f.Cause, f.Errno, f.ErrorType, f.SupportReference, purgeFaultDetail(staged)})
 				continue
 			}
 			if joined, ok := current.(interface{ Unwrap() []error }); ok {
@@ -85,7 +89,7 @@ func writePurgeReport(ctx context.Context, output io.Writer, err error, removedB
 		}
 		if len(result.Faults) == 0 {
 			f := errorreport.ProjectFault(ctx, "paperboat-daemon", "uninstall", "command", "command_failed", err)
-			result.Faults = []purgeFault{{f.Stage, f.Code, f.Cause, f.Errno, f.ErrorType, f.SupportReference}}
+			result.Faults = []purgeFault{{f.Stage, f.Code, f.Cause, f.Errno, f.ErrorType, f.SupportReference, purgeFaultDetail(err)}}
 		}
 		var leftovers unixLeftoverError
 		if errors.As(err, &leftovers) {
@@ -170,7 +174,7 @@ func readPurgeSummary(data []byte, processErr error) (removedByName, warnings []
 				return nil, nil, invalid()
 			}
 		}
-		if f.ErrorType == "" {
+		if f.ErrorType == "" || len(f.Detail) > hostinstall.MaxFailureDetail || strings.ContainsFunc(f.Detail, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 			return nil, nil, invalid()
 		}
 		retained = append(retained, f)
@@ -178,6 +182,9 @@ func readPurgeSummary(data []byte, processErr error) (removedByName, warnings []
 		cause := f.Stage + ": " + f.Cause
 		if f.Errno != 0 {
 			cause += " (errno " + strconv.Itoa(f.Errno) + ")"
+		}
+		if f.Detail != "" {
+			cause += ", " + f.Detail
 		}
 		incomplete.Causes = append(incomplete.Causes, cause)
 	}
@@ -237,4 +244,22 @@ func ExecuteResetPurge(ctx context.Context, stdin io.Reader, stdout, stderr io.W
 		return runtimeFailure("privileged cleanup invocation is invalid")
 	}
 	return runPurgeCommand(ctx, []string{"--preserve-cli"}, stdin, stdout, stderr)
+}
+
+// purgeFaultDetailBytes bounds one fault's detail so 16 faults stay well inside purgeResultLimit.
+const purgeFaultDetailBytes = 600
+
+// purgeFaultDetail is set only for a stage an external command failed: that command's tool, exit code and bounded,
+// sanitized reason are what the fault lacked. Other failures keep the report free of their text (a file error's
+// operation and native message stay out; its errno is already in the fault).
+func purgeFaultDetail(err error) string {
+	var command interface{ FailureDetail() string }
+	if !errors.As(err, &command) {
+		return ""
+	}
+	detail := hostinstall.FailureDetail(err)
+	if len(detail) > purgeFaultDetailBytes {
+		detail = strings.ToValidUTF8(detail[:purgeFaultDetailBytes], "")
+	}
+	return detail
 }

@@ -280,6 +280,9 @@ func failureDetail(err error, depth int, budget *int) string {
 		prefix = typed.Op
 	case *os.SyscallError:
 		prefix = typed.Syscall
+	case interface{ FailureDetail() string }:
+		// An external command (systemctl, launchctl, sc.exe): its tool, exit code and bounded, sanitized reason.
+		return typed.FailureDetail()
 	case interface{ Unwrap() []error }:
 		return below
 	case syscall.Errno:

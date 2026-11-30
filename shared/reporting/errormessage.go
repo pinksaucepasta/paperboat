@@ -26,12 +26,26 @@ func RawErrorText(err error) (text string) {
 	defer func() { _ = recover() }()
 	text = err.Error()
 	// A wrapper such as an HTTP response status may print only its own words and keep the cause to Unwrap.
-	cause := errors.Unwrap(err)
+	// A step failure that joins several causes keeps its first (the failure; the rest are cleanup), so an external
+	// command's reason under "removing the Paperboat installation failed" reaches the report.
+	cause := firstCause(err)
 	for depth := 0; cause != nil && depth < MaxErrorChain && len(text) < maxRawErrorText; depth++ {
 		if own := cause.Error(); own != "" && !strings.Contains(text, own) {
 			text += ": " + own
 		}
-		cause = errors.Unwrap(cause)
+		cause = firstCause(cause)
 	}
 	return text
+}
+
+func firstCause(err error) error {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, cause := range joined.Unwrap() {
+			if cause != nil {
+				return cause
+			}
+		}
+		return nil
+	}
+	return errors.Unwrap(err)
 }

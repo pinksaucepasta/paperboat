@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 )
@@ -69,10 +71,62 @@ type CommandError struct {
 }
 
 func (e *CommandError) Error() string {
-	if e.Output == "" {
+	excerpt := e.Excerpt()
+	if excerpt == "" {
 		return fmt.Sprintf("%s: %v", e.Tool, e.Cause)
 	}
-	return fmt.Sprintf("%s: %v: %s", e.Tool, e.Cause, e.Output)
+	return fmt.Sprintf("%s: %v: %s", e.Tool, e.Cause, excerpt)
+}
+
+// ExitCode is the tool's exit status, or -1 when it did not exit (not started, killed, cancelled).
+func (e *CommandError) ExitCode() int {
+	var exit *exec.ExitError
+	if errors.As(e.Cause, &exit) {
+		return exit.ExitCode()
+	}
+	return -1
+}
+
+// Excerpt is the end of the tool's output (where systemctl, launchctl and sc.exe put the reason), at most
+// commandExcerptBytes, on one line without control characters, with every NAME=value shown as NAME=… so no
+// environment or property value is carried.
+func (e *CommandError) Excerpt() string { return commandOutputExcerpt(e.Output) }
+
+// FailureDetail names the tool, its exit code and the reason it printed, for the uninstall failure that a user and
+// a support event read (hostinstall.FailureDetail).
+func (e *CommandError) FailureDetail() string {
+	detail := fmt.Sprintf("%s exit %d", e.Tool, e.ExitCode())
+	if excerpt := e.Excerpt(); excerpt != "" {
+		detail += ": " + excerpt
+	}
+	return detail
+}
+
+const commandExcerptBytes = 512
+
+var (
+	commandAssignment = regexp.MustCompile(`([A-Za-z0-9_.-]+)=\S*`)
+	terminalEscape    = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|.)`)
+)
+
+func commandOutputExcerpt(output string) string {
+	output = strings.ToValidUTF8(output, "")
+	if len(output) > 4*commandExcerptBytes {
+		output = output[len(output)-4*commandExcerptBytes:]
+	}
+	output = terminalEscape.ReplaceAllString(output, "")
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 || r == utf8.RuneError {
+			return ' '
+		}
+		return r
+	}, output)
+	cleaned = commandAssignment.ReplaceAllString(strings.Join(strings.Fields(cleaned), " "), "$1=…")
+	if len(cleaned) > commandExcerptBytes {
+		cleaned = strings.ToValidUTF8(cleaned[len(cleaned)-commandExcerptBytes:], "")
+		cleaned = "…" + strings.TrimLeft(cleaned, " ")
+	}
+	return cleaned
 }
 func (e *CommandError) Unwrap() error { return e.Cause }
 
@@ -173,6 +227,12 @@ func (c SystemdController) Remove(ctx context.Context, definitionPath string) er
 	// Removal is idempotent (uninstall's sessions stage failed on a normal install): a unit that is absent, already
 	// stopped or still deactivating counts as removed once systemd shows it is not running; a failure is retried once.
 	if err := c.Runner.Run(ctx, "systemctl", args("disable", "--now", c.unit())...); err != nil && !c.absent(err) {
+		// Only systemctl's own refusal is retried; anything else (a cancelled context, a process that ended while
+		// removing its own service) is returned as it is.
+		var refused *CommandError
+		if !errors.As(err, &refused) {
+			return err
+		}
 		if retryErr := c.retryRemoval(ctx, args("disable", "--now", c.unit())); retryErr != nil {
 			return retryErr
 		}
