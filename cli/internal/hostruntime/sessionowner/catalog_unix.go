@@ -26,6 +26,14 @@ func unixDirectory(path string, uid int, mode os.FileMode) error {
 }
 func checkCatalogRoot(path string, _ string) error {
 	for current := path; ; current = filepath.Dir(current) {
+		if current != path && usermode.Enabled() && rootStickyDirectory(current) {
+			// User mode keeps its sockets under /tmp/paperboat-<uid> when there is no XDG_RUNTIME_DIR: a root-owned
+			// sticky directory is a safe parent (no one else can replace the user's own 0700 directory in it).
+			if filepath.Dir(current) == current {
+				break
+			}
+			continue
+		}
 		if err := unixDirectory(current, 0, 0022); err != nil {
 			return err
 		}
@@ -117,4 +125,13 @@ func prepareUnixStoreDirectories(d Descriptor) (resultErr error) {
 		current = next
 	}
 	return nil
+}
+
+func rootStickyDirectory(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode()&os.ModeSticky == 0 {
+		return false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Uid == 0
 }
