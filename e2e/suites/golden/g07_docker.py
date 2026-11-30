@@ -1,5 +1,6 @@
 """G-07: a stock container without systemd becomes a Paperboat machine that survives a restart."""
 import contextlib
+import json
 import re
 import shlex
 import types
@@ -13,6 +14,13 @@ SIZE = 1 << 20
 USER = 'pbuser'
 RUN_UID = 4711  # `docker run --user`
 FOREIGN_UID = 4242  # nobody in either container: what the sabotage gives the inbox to
+# the product's refusals of root, word for word (cli/cmd/pb/container_root_guard_linux.go)
+FOREGROUND_LOGIN_REFUSAL = (
+    "This container's machine is already enrolled by its Paperboat service; pb send and pb inbox work without signing "
+    'in. To sign in as a user, run pb as the service user, for example `docker exec -u {name} <container> pb login`.')
+SERVICE_USER_REFUSAL = (
+    "Paperboat's service on this machine runs as user {name} (uid {uid}), not root. Run pb as that user, for example "
+    '`docker exec -u {name} <container> pb ...`.')
 
 
 @contextlib.contextmanager
@@ -45,10 +53,10 @@ def not_run(t, part, why):
                  'non-root: in a fresh `docker run --user` container, pb daemon --foreground run by that user with the '
                  'one-shot token brings the machine Online',
                  'stock container, whose hostd drops to its own user: pb inbox path and pb send exec\'d as root work, '
-                 'the inbox stays the daemon user\'s and the same bytes arrive; pb login as root is refused with a '
-                 'message about the foreground daemon',
-                 '--user container: pb inbox path and pb send work as the container\'s user, and pb as root is '
-                 'refused: the service runs as user <the daemon\'s uid>, run pb as that user'],
+                 'the inbox stays the daemon user\'s and the same bytes arrive; pb login as root is refused, saying '
+                 'send and inbox work without signing in and how to sign in as the service user',
+                 '--user container: pb inbox path and pb send work as the container\'s user; pb login, send and inbox '
+                 'as root are each refused, naming the daemon\'s user and uid'],
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart',
                 'root-inbox-foreign': 'stock container: a third user owns the inbox when root asks for its path',
@@ -220,29 +228,60 @@ def cli_steps(t, peer, box, where, inbox_break, user=None, send_break=None):
         t.equal(peer.sha256(arrived), digest, 'sha256 of the sent file')
 
 
-def refused(t, result, parts, what):
-    """pb failed and its message has every one of `parts` (patterns, case aside)."""
-    t.check(result.code != 0, f'{what} must be refused, and exited 0: {result.output[-900:]}')
-    missing = [part for part in parts if not re.search(part, result.output, re.IGNORECASE)]
-    t.check(not missing, f'{what}: the refusal does not say {missing}: {result.output[-900:]}')
+def error_message(result):
+    """`error.message` of the JSON document pb --json failed with, or None."""
+    for line in f'{result.stdout}\n{result.stderr}'.splitlines():
+        try:
+            document = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(document, dict) and document.get('ok') is False and isinstance(document.get('error'), dict):
+            return document['error'].get('message')
+    return None
+
+
+def refusal_problem(result, want):
+    """None when pb failed with exactly the message `want`, else what is wrong."""
+    if result.code == 0:
+        return f'must be refused, and exited 0: {result.output[-500:]}'
+    got = error_message(result)
+    if got != want:
+        return f'the JSON error message is {got!r}, want {want!r}: {result.output[-500:]}'
+    return None
+
+
+def service_account(t, box):
+    """(name, uid) of the account hostd runs as, which is not root."""
+    uid, detail = daemon_user(box)
+    t.check(uid not in ('0', 'unknown'), f'this step needs a daemon that is not root: {uid}; {detail}')
+    name = box.sh(f"awk -F: '$3 == {int(uid)} {{print $1; exit}}' /etc/passwd", timeout=60).ok().stdout.strip()
+    t.check(name, f'uid {uid} has no name in the container\'s /etc/passwd')
+    return name, uid
 
 
 def root_login_refused(t, box):
     """Nobody approves a sign-in here: the refusal has to come by itself."""
     with t.step('stock container: pb login as root is refused with the foreground message', independent=True):
+        name, _uid = service_account(t, box)
         command = ('auth', 'status') if t.broken('root-login-accepted') else ('login', '--no-browser')
-        refused(t, box.pb(*command, '--json', timeout=60), [r'foreground'], 'pb login as root')
+        problem = refusal_problem(box.pb(*command, '--json', timeout=60), FOREGROUND_LOGIN_REFUSAL.format(name=name))
+        t.check(not problem, f'pb login as root: {problem}')
 
 
-def root_refused(t, box):
+def root_refused(t, box, peer):
     with t.step('--user container: pb as root is refused, naming the daemon\'s user', independent=True):
-        daemon_uid, detail = daemon_user(box)
-        t.check(daemon_uid not in ('0', 'unknown'),
-                f'this step needs a daemon that is not root: {daemon_uid}; {detail}')
-        with box.as_user(USER) if t.broken('userrun-root-accepted') else contextlib.nullcontext():
-            result = box.pb('inbox', 'path', '--json', timeout=90)
-        refused(t, result, [rf'service runs as user {daemon_uid}(?!\d)', r'run pb as that user'],
-                f'pb inbox path as root (daemon uid {daemon_uid})')
+        name, uid = service_account(t, box)
+        want = SERVICE_USER_REFUSAL.format(name=name, uid=uid)
+        source = box.path(box.workdir, f'{t.unique("g07refused")}.bin')
+        common.random_file(box, source, 1024)
+        actor = box.as_user(USER) if t.broken('userrun-root-accepted') else contextlib.nullcontext()
+        problems = []
+        with actor:
+            for command in (('inbox', 'path'), ('send', source, '--to', peer.name), ('login', '--no-browser')):
+                problem = refusal_problem(box.pb(*command, '--json', timeout=60), want)
+                if problem:
+                    problems.append(f'pb {command[0]} as root: {problem}')
+        t.check(not problems, ' | '.join(problems))
 
 
 def install_as_user(t, box):
@@ -355,4 +394,4 @@ def non_root_foreground(t, account, peer, box):
     if not online.passed:
         return not_run(t, 'userrun_cli', 'the CLI as the container user, and root\'s refusal: no daemon online')
     cli_steps(t, peer, box, '--user container', 'userrun-inbox-foreign', user=USER)
-    root_refused(t, box)
+    root_refused(t, box, peer)
