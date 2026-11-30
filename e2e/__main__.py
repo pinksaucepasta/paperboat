@@ -1,0 +1,85 @@
+"""python3 -m e2e list | run | report | cell
+
+run    plan cells, build pb once from origin/main, run the cells in parallel, report N/copies
+cell   one cell (what `run` starts for each)
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+from e2e.core import meta, runner, verdict as V
+from e2e.core.cell import run_cell
+
+
+def split(text):
+    return [part for part in (text or '').split(',') if part]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='e2e', description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    commands = parser.add_subparsers(dest='command', required=True)
+    listing = commands.add_parser('list')
+    listing.add_argument('--json', action='store_true')
+    running = commands.add_parser('run')
+    running.add_argument('--tests', default='', help='comma separated ids; default all')
+    running.add_argument('--platforms', default='', help='comma separated; default every platform a test claims')
+    running.add_argument('--copies', type=int, default=3)
+    running.add_argument('--jobs', type=int, default=8)
+    running.add_argument('--run-dir', default='')
+    running.add_argument('--build', default='', help='an existing build manifest for the current origin/main')
+    running.add_argument('--break', dest='broken', default='', help='G-12:switch[,G-13:switch]: prove it can fail')
+    running.add_argument('--container-install', choices=('build', 'published'), default='build',
+                         help='build: copy the build under test into the stock image; published: the curl one-liner')
+    reporting = commands.add_parser('report')
+    reporting.add_argument('run_dir')
+    one = commands.add_parser('cell')
+    one.add_argument('test_id')
+    one.add_argument('platform')
+    one.add_argument('copy', type=int)
+    one.add_argument('--run-id', required=True)
+    one.add_argument('--directory', required=True)
+    one.add_argument('--break', dest='broken', default='')
+    args = parser.parse_args(argv)
+
+    if args.command == 'cell':
+        return run_cell(args.test_id, args.platform, args.copy, args.run_id, args.directory, args.broken)
+    if args.command == 'report':
+        print((Path(args.run_dir) / 'report.md').read_text(), end='')
+        return 0
+    tests = meta.collect()
+    if args.command == 'list':
+        proofs = meta.proofs()
+        if args.json:
+            print(json.dumps([tests[key].export(proofs) for key in sorted(tests)], indent=1))
+        else:
+            for key in sorted(tests):
+                test = tests[key]
+                print(f'{key} {",".join(test.platforms):44} {test.timeout:>5}s proof={len(proofs.get(key, []))} '
+                      f'{test.title}')
+            missing = [test_id for test_id in meta.IDS if test_id not in tests]
+            print(f'{len(tests)}/31 tests' + (f'; missing {", ".join(missing)}' if missing else ''))
+        return 0
+
+    broken = dict(pair.split(':', 1) for pair in split(args.broken))
+    os.environ['E2E_CONTAINER_INSTALL'] = args.container_install
+    cells = runner.plan(tests, split(args.tests) or None, split(args.platforms) or None, args.copies)
+    for test_id, name in broken.items():
+        if name not in tests[test_id].breaks:
+            parser.error(f'{test_id} has no sabotage switch {name!r}; it has {", ".join(tests[test_id].breaks)}')
+    run_id = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + f'-{os.getpid()}'
+    run_dir = Path(args.run_dir or Path(os.environ.get('E2E_RUNS', Path.home() / 'e2e-runs')) / run_id).resolve()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    from e2e.fixtures import build
+    manifest = build.ensure(run_dir, [platform for _, platform, _ in cells], args.build or None)
+    os.environ['E2E_BUILD'] = str(manifest)
+    print(f'run {run_id}: {len(cells)} cells, {args.jobs} at a time, evidence under {run_dir}', flush=True)
+    records = runner.run(run_dir, run_id, cells, args.jobs, broken)
+    print((run_dir / 'report.md').read_text(), end='')
+    return V.EXIT[V.worst(record['verdict'] for record in records)]
+
+
+if __name__ == '__main__':
+    sys.exit(main())

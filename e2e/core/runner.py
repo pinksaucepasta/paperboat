@@ -1,0 +1,139 @@
+"""Plan cells, run them in parallel as independent processes, and report N/copies per test and platform."""
+import concurrent.futures as futures
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+
+from e2e.core import meta, verdict as V
+from e2e.core.cell import CLEANUP_GRACE, SETUP_BUDGET
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def plan(tests, ids=None, platforms=None, copies=3):
+    """[(Test, platform, copy)]. Asking for an unknown id, or a selection with no cells, is an error."""
+    unknown = sorted(set(ids or ()) - set(tests))
+    if unknown:
+        raise ValueError(f'no such test: {", ".join(unknown)}')
+    cells = [(tests[test_id], platform, copy)
+             for test_id in sorted(ids or tests)
+             for platform in tests[test_id].platforms if not platforms or platform in platforms
+             for copy in range(1, copies + 1)]
+    if not cells:
+        raise ValueError('the selection has no cells')
+    return cells
+
+
+def cell_directory(run_dir, test, platform, copy):
+    return Path(run_dir) / test.id / platform / str(copy)
+
+
+def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announce):
+    directory = cell_directory(run_dir, test, platform, copy)
+    directory.mkdir(parents=True, exist_ok=True)
+    argv = [sys.executable, '-m', 'e2e', 'cell', test.id, platform, str(copy),
+            '--run-id', run_id, '--directory', str(directory), '--break', broken]
+    lock = operator_lock if test.operator else None
+    if lock:
+        lock.acquire()  # operator-login drivers run one at a time
+    try:
+        announce(f'start {test.id} {platform} #{copy}')
+        with open(directory / 'process.log', 'wb') as output:
+            process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT,
+                                       stdin=subprocess.DEVNULL, start_new_session=True)
+            hung = False
+            try:
+                process.wait(SETUP_BUDGET + test.timeout + CLEANUP_GRACE)
+            except subprocess.TimeoutExpired:
+                hung = True
+                process.terminate()
+                try:
+                    process.wait(CLEANUP_GRACE)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, 9)
+                    process.wait()
+    finally:
+        if lock:
+            lock.release()
+    record = read_result(directory, test, platform, copy, process.returncode, hung)
+    announce(f'{record["verdict"]:10} {test.id} {platform} #{copy} {record.get("seconds", "?")}s '
+             f'{record.get("step", "")} {record.get("reason", "")[:200]}')
+    return record
+
+
+def read_result(directory, test, platform, copy, code, hung):
+    """The cell's own record. A cell that left none, or whose exit code disagrees, never counts as PASS."""
+    path = Path(directory) / 'result.json'
+    try:
+        record = json.loads(path.read_text())
+        assert record['verdict'] in V.VERDICTS
+    except (OSError, ValueError, KeyError, AssertionError):
+        record = {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.SETUP_FAIL,
+                  'step': 'the cell process wrote no result', 'reason': f'exit {code}; see process.log',
+                  'directory': str(directory)}
+    if record['verdict'] == V.PASS and (code != 0 or hung):
+        record.update(verdict=V.FAIL, reason=f'the cell said PASS but its process ended {code} (hung={hung})')
+    return record
+
+
+def run(run_dir, run_id, cells, jobs, broken=None, announce=print):
+    """broken: {test_id: sabotage name}. Returns the records; results.json and report.md are rewritten as they come."""
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    operator_lock, write_lock, records = threading.Lock(), threading.Lock(), []
+
+    def say(text):
+        with write_lock:
+            line = f'{time.strftime("%H:%M:%S", time.gmtime())}Z {text}'
+            announce(line, flush=True) if announce is print else announce(line)
+            with open(run_dir / 'progress.log', 'a') as log:
+                log.write(line + '\n')
+
+    with futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        waiting = [pool.submit(launch, run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''),
+                               operator_lock, say)
+                   for test, platform, copy in cells]
+        for done in futures.as_completed(waiting):
+            records.append(done.result())
+            with write_lock:
+                write_report(run_dir, records, len(cells))
+    return records
+
+
+def summarise(records):
+    """{(id, platform): (verdict, passed, total, [non-pass records])}. Every copy must pass: no rerun clears a failure."""
+    groups = {}
+    for record in records:
+        groups.setdefault((record['id'], record['platform']), []).append(record)
+    return {key: (V.worst(r['verdict'] for r in group), sum(r['verdict'] == V.PASS for r in group), len(group),
+                  [r for r in group if r['verdict'] != V.PASS])
+            for key, group in sorted(groups.items())}
+
+
+def write_report(run_dir, records, planned):
+    run_dir = Path(run_dir)
+    (run_dir / 'results.json').write_text(json.dumps(records, indent=1, default=str) + '\n')
+    lines = [f'# Golden run {run_dir.name}', '', f'{len(records)}/{planned} cells finished.']
+    shas = sorted({r.get('notes', {}).get('build_sha', '') for r in records} - {''})
+    installs = sorted({r.get('notes', {}).get('install', '') for r in records} - {''})
+    lines += [f'Build under test: {", ".join(shas) or "unknown"}', f'Install source: {", ".join(installs) or "build"}', '', '| Test | Platform | Verdict | Passed |',
+              '|---|---|---|---|']
+    problems = []
+    for (test_id, platform), (outcome, passed, total, bad) in summarise(records).items():
+        lines.append(f'| {test_id} | {platform} | {outcome} | {passed}/{total} |')
+        problems += bad
+    lines += ['', '## Every cell that did not pass']
+    for r in sorted(problems, key=lambda r: (r['id'], r['platform'], r['copy'])):
+        lines += ['', f'### {r["id"]} {r["platform"]} #{r["copy"]}: {r["verdict"]}',
+                  f'- step: {r.get("step", "")}', f'- reason: {r.get("reason", "")[:600]}',
+                  f'- support refs: {", ".join(r.get("support_refs", [])) or "none seen"}',
+                  f'- evidence: {r.get("directory", "")}']
+    leftovers = [(r, item) for r in records for item in r.get('leftovers', [])]
+    if leftovers:
+        lines += ['', '## Left behind (cleanup failed; remove by hand)']
+        lines += [f'- {r["id"]} {r["platform"]} #{r["copy"]}: {item}' for r, item in leftovers]
+    (run_dir / 'report.md').write_text('\n'.join(lines) + '\n')

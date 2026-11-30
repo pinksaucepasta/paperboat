@@ -1,0 +1,134 @@
+"""The harness must never say PASS for a run that did not show it. No devices, no network: `python3 -m unittest`."""
+import json
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from e2e.core import meta, platforms as P, runner, verdict as V
+from e2e.core.context import T
+from e2e.core.redact import Redactor
+
+
+def declare(body, timeout=60, test_id='G-12'):
+    return meta.golden(test_id, title='t', platforms=(P.LINUX,), asserts=['a'], timeout=timeout,
+                       breaks={'x': 'break x'})(body).golden
+
+
+def execute(body, broken=''):
+    directory = Path(tempfile.mkdtemp())
+    t = T(declare(body), P.LINUX, 'run', 1, directory, broken=broken)
+    with mock.patch.object(T, 'evidence', lambda self: self.log('evidence taken')):
+        record = t.execute()
+    return record, directory
+
+
+class Verdicts(unittest.TestCase):
+    def test_pass(self):
+        record, directory = execute(lambda t: t.broken('x'))
+        self.assertEqual(record['verdict'], V.PASS)
+        self.assertEqual(json.loads((directory / 'result.json').read_text())['verdict'], V.PASS)
+
+    def test_failed_check_is_fail_and_names_the_step(self):
+        def body(t):
+            with t.step('exit code'):
+                t.equal(1, 7, 'exit code')
+        record, _ = execute(body)
+        self.assertEqual((record['verdict'], record['step']), (V.FAIL, 'exit code'))
+
+    def test_unexpected_error_in_the_test_phase_is_fail(self):
+        record, _ = execute(lambda t: {}['missing'])
+        self.assertEqual(record['verdict'], V.FAIL)
+
+    def test_anything_raised_in_setup_is_setup_fail(self):
+        def body(t):
+            with t.setup('claim'):
+                raise AssertionError('no runner')
+        self.assertEqual(execute(body)[0]['verdict'], V.SETUP_FAIL)
+
+    def test_setup_error_outside_setup_is_setup_fail(self):
+        def body(t):
+            raise V.SetupError('lease ended')
+        self.assertEqual(execute(body)[0]['verdict'], V.SETUP_FAIL)
+
+    def test_cleanup_failure_is_listed_and_every_cleanup_still_runs(self):
+        done = []
+
+        def body(t):
+            t.cleanup(lambda: done.append(1), 'first')
+            t.cleanup(lambda: 1 / 0, 'second')
+        record, _ = execute(body)
+        self.assertEqual(done, [1])
+        self.assertEqual(len(record['leftovers']), 1)
+
+    def test_a_sabotage_the_body_never_reaches_is_not_a_proof(self):
+        record, _ = execute(lambda t: None, broken='x')
+        self.assertEqual(record['verdict'], V.SETUP_FAIL)
+
+    def test_undeclared_sabotage_is_refused(self):
+        self.assertEqual(execute(lambda t: t.broken('y'))[0]['verdict'], V.SETUP_FAIL)
+
+    def test_wait_until_fails_at_its_bound(self):
+        started = time.monotonic()
+        record, _ = execute(lambda t: t.wait_until(lambda: False, 1, 'never', interval=0.1))
+        self.assertEqual(record['verdict'], V.FAIL)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_worst(self):
+        self.assertEqual(V.worst([]), V.SETUP_FAIL)
+        self.assertEqual(V.worst([V.PASS, V.SETUP_FAIL, V.FAIL]), V.FAIL)
+        self.assertEqual(V.worst([V.PASS, V.SETUP_FAIL]), V.SETUP_FAIL)
+
+
+class Runner(unittest.TestCase):
+    def test_a_cell_without_a_result_is_not_a_pass(self):
+        test = declare(lambda t: None)
+        record = runner.read_result(tempfile.mkdtemp(), test, P.LINUX, 1, 0, False)
+        self.assertEqual(record['verdict'], V.SETUP_FAIL)
+
+    def test_a_pass_with_a_bad_exit_or_a_hang_is_fail(self):
+        test = declare(lambda t: None)
+        for code, hung in ((1, False), (0, True)):
+            directory = Path(tempfile.mkdtemp())
+            (directory / 'result.json').write_text(json.dumps({'verdict': V.PASS}))
+            self.assertEqual(runner.read_result(directory, test, P.LINUX, 1, code, hung)['verdict'], V.FAIL)
+
+    def test_one_failed_copy_fails_the_cell_group(self):
+        records = [{'id': 'G-12', 'platform': 'linux', 'copy': n, 'verdict': v}
+                   for n, v in enumerate((V.PASS, V.FAIL, V.PASS), 1)]
+        self.assertEqual(runner.summarise(records)[('G-12', 'linux')][:3], (V.FAIL, 2, 3))
+
+    def test_an_empty_selection_is_an_error(self):
+        tests = {'G-12': declare(lambda t: None)}
+        with self.assertRaises(ValueError):
+            runner.plan(tests, ['G-12'], [P.MACOS], 3)
+        with self.assertRaises(ValueError):
+            runner.plan(tests, ['G-99'], None, 3)
+        self.assertEqual(len(runner.plan(tests, None, None, 3)), 3)
+
+
+class Suite(unittest.TestCase):
+    def test_all_31_are_declared(self):
+        self.assertEqual(sorted(meta.collect()), list(meta.IDS))
+
+    def test_every_recorded_proof_names_a_declared_switch(self):
+        tests = meta.collect()
+        for test_id, entries in meta.proofs().items():
+            for entry in entries:
+                self.assertIn(entry['break'], tests[test_id].breaks, test_id)
+                self.assertEqual(entry['verdict'], V.FAIL, test_id)
+
+
+class Redaction(unittest.TestCase):
+    def test_registered_values_and_shapes(self):
+        redact = Redactor()
+        redact.add('hunter2hunter2')
+        text = redact('pw=hunter2hunter2 Authorization: Bearer abc.def\n{"enrollment_token":"abcdef123"} '
+                      'a.person@example.com https://u:p@host/x?token=abc123 PAPERBOAT_ENROLLMENT_CREDENTIAL=zzz')
+        for leaked in ('hunter2', 'abc.def', 'abcdef123', 'a.person@example.com', 'u:p@', 'abc123', 'zzz'):
+            self.assertNotIn(leaked, text)
+
+
+if __name__ == '__main__':
+    unittest.main()

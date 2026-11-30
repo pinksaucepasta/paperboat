@@ -1,0 +1,131 @@
+# Paperboat golden-path E2E
+
+The 31 soft-launch gate tests, G-01..G-31, and nothing else. The spec is the golden table (id, steps, pass
+condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
+untouched and are not part of this suite.
+
+## Run
+
+From the controller (the host that owns the runner board and the pool SSH aliases), at current `origin/main`:
+
+    python3 -m e2e list                       # the 31 tests, platforms, timeouts, proofs
+    python3 -m e2e run --tests G-12 --platforms linux --copies 3 --jobs 8
+    python3 -m e2e run --tests G-12 --platforms linux --copies 1 --break G-12:daemon-stopped   # must FAIL
+    python3 -m e2e report ~/e2e-runs/<run id>
+    python3 -m unittest discover -s e2e/selftests -t .      # harness self-tests, no devices
+
+Standard library only; no pip install. The controller only orchestrates over SSH: builds, browsers and pb all
+run on claimed pool runners. Run directory: `$E2E_RUNS` (default `~/e2e-runs`)`/<run id>/<test>/<platform>/<copy>/`
+with `result.json`, `transcript.log`, `process.log` and, when the cell did not pass, `evidence/`.
+
+## Verdicts
+
+Every cell ends as exactly one of:
+
+- **PASS** every assertion held.
+- **FAIL** the product did not do what the row says. An unexplained exception in the test phase is FAIL.
+- **SETUP-FAIL** the cell never got a fair chance: anything raised inside `t.setup(...)` (claiming runners,
+  install-as-fixture, sign-up) or an explicit `SetupError`.
+
+There is no skip, retry or rerun. A group (test x platform) passes only when every copy passes (`3/3`).
+
+On FAIL or SETUP-FAIL the harness takes, before cleanup: each device's service and daemon logs (journal /
+launchd and `log show` / Windows Event Log / `docker logs`), `pb doctor`, the command transcript, support
+references (search them in GlitchTip), server, edge and relay logs for the same seconds (read-only), and for
+browser steps screenshots and a HAR. Everything text is redacted.
+
+## Layout
+
+    core/       verdicts, test metadata, the `t` context, cell process, parallel runner, redaction, config
+    platforms/  one Device driver per platform: linux (systemd), macos, windows, container (stock images)
+    fixtures/   build under test, pool runners, throwaway accounts, browser, server logs
+    suites/golden/  g01_..g31_.py, browser/*.mjs (page drivers), proofs.json
+    tools/      operator helpers
+    selftests/  the harness must never report a false PASS
+
+Platforms: `linux` `macos` `windows` `debian` `ubuntu` `alpine` `web`. `web` is a browser-only row: one cell
+stands for every OS. Container image tags are pinned only in `core/platforms.py`. No image is ever built:
+containers are the stock official ones, installed with the published one-liner, running
+`pb daemon --foreground` (no systemd).
+
+## Build under test
+
+One build per run, from current `origin/main` (`fixtures/build.py`, built on a pool runner with
+`tools/device-smoke/build_devices.py`; the SHA is recorded in every result as `build_sha`). Every platform runs
+that build. In containers the same binary is copied into the stock image and used as a user would right after
+installing: `pb daemon --foreground` with the one-shot token.
+
+The **published** curl install is one extra G-07 check per image, run when a release of current main is out:
+
+    python3 -m e2e run --tests G-07 --platforms debian,ubuntu,alpine --container-install published
+
+It runs the published one-liner unchanged and is SETUP-FAIL unless that release's `cli/` and `shared/` equal
+`origin/main`'s. `E2E_ALLOW_STALE_RELEASE=1` only dry-runs it against an older release: the result is stamped
+`stale_release` and never counts as validation (a failure in that dry run is still evidence about the
+published installer).
+
+## Writing a test
+
+```python
+from e2e.core.meta import golden
+from e2e.core import platforms as P
+
+@golden('G-12', title='pb exec: output, exit code, stdin, offline error', platforms=P.ALL,
+        asserts=['hi on stdout and exit 7', 'piped stdin arrives', 'offline target: bounded actionable error'],
+        timeout=600, needs=['account', 'devices:2'],
+        breaks={'daemon-stopped': 'the target daemon is stopped before the online exec'})
+def run(t):
+    account = t.account()
+    source = t.machine(account, 'source')
+    target = t.machine(account, 'target')
+    if t.broken('daemon-stopped'):
+        target.daemon_stop()
+    with t.step('stdout and exit code'):
+        result = source.pb('exec', target.name, '--', *target.shell('echo hi; exit 7'), timeout=90)
+        t.equal(result.code, 7, 'exit code')
+```
+
+Rules:
+
+- A sabotage switch breaks the **product condition** (stop the daemon, revoke the token, stop the origin),
+  never the expected value. With it on, the cell must say FAIL at the intended step. Record each shown proof
+  in `suites/golden/proofs.json`: `{"G-12": [{"break": "daemon-stopped", "platform": "linux",
+  "verdict": "FAIL", "step": "...", "run": "<run id>", "sha": "<build sha>"}]}`.
+- Assertions: `t.check`, `t.equal`. Waits: `t.wait_until(probe, timeout, what)` with a bound taken from the
+  product's own contract. `t.pause(seconds, why)` only when the behaviour itself is a fixed time. No bare
+  sleep, no retry loop that hides a failure.
+- Everything the test needs that is not the behaviour under test goes in `with t.setup('...'):`.
+- Anything created outside the fixtures is removed with `t.cleanup(action, what)`.
+- Register every secret the moment you hold it: `t.secret(value)`. Secrets travel on stdin or in 0600 files,
+  never in argv. Never log an email address, token or cookie.
+
+## Fixture contract
+
+`t.platform`, `t.tag`, `t.unique(prefix)`, `t.note(key, value)`.
+
+`t.device(role, platform=None) -> Device`: a freshly claimed, clean machine, nothing installed (SETUP-FAIL if
+none). `t.machine(account, role, platform=None, name=None) -> Device`: the same with the build under test
+installed, paired to `account` under `name` and Online. Claims are released and the host cleaned afterwards.
+
+`Device` (platforms/base.py): `label`, `os`, `platform`, `name`, `machine_id`;
+`sh(script, timeout=60, input=None, env=None) -> Result(code, stdout, stderr, seconds, command)` (POSIX sh;
+PowerShell on windows); `pb(*args, timeout=60, input=None, env=None) -> Result`;
+`spawn_pb(*args, pty=False) -> Proc` with `expect(regex, timeout) -> Match`, `send(text)`, `kill()`,
+`wait(timeout) -> Result`, `text()`; `shell(posix_script) -> argv` runnable **on that device** through
+`pb exec` (sh -c on POSIX, the PowerShell equivalent is written by the test as `powershell(...)` when the
+syntax differs: use `device.is_windows`); `echo(text)`, `exit_with(code)`; `workdir`, `path(*parts)`,
+`write(path, bytes)`, `read(path)`, `exists(path)`, `sha256(path)`; `serve_http(body) -> port` and
+`stop_http(port)`; `daemon_stop()`, `daemon_start()`, `daemon_restart()`; `install_build(manifest)`,
+`pair(name, token) -> Result`; `collect(directory, since)`; `cleanup()`.
+
+`t.account(role='owner') -> Account`: a fresh, verified throwaway account (never `test-NNNN-*`, `fwd-*` or
+`+tags`), deleted afterwards. `Account`: `role`, `email` (registered secret);
+`api(method, path, body=None) -> (status, json)` with the account's own console session, `path` under
+`/api/v1`; `enrollment_token() -> str`; `approve_cli_login(url)`; `machines() -> list[dict]`;
+`browser(t) -> BrowserSession` signed in as this account.
+
+`t.browser(account=None, name='browser') -> BrowserSession`: a Playwright browser on a claimed Linux runner,
+signed in when `account` is given. `session.run(script, args=None, env=None, timeout=300) -> dict` runs
+`suites/golden/browser/<script>.mjs` and returns its JSON result; a failed assertion in the script
+(`fail(message)`) raises `CheckFailed`; screenshots and a HAR are pulled into the cell's evidence.
+`session.host` is the runner `Device`.

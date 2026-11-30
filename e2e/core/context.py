@@ -1,0 +1,241 @@
+"""`t`, the one object a test body receives.
+
+It owns the phase (setup or test), the transcript, the cleanup stack, the devices and accounts the cell claimed,
+and the evidence taken when the cell does not pass. Everything written to disk goes through the redactor.
+"""
+import contextlib
+import json
+import re
+import secrets
+import threading
+import time
+import traceback
+
+from e2e.core import verdict as V
+from e2e.core.redact import Redactor
+
+# the reference every user-facing failure prints (shared/supportref): the key into GlitchTip and the server logs
+SUPPORT_REF = re.compile(r'support_[0-9a-f]{8}-[0-9a-f-]{27}')
+
+
+class T:
+    def __init__(self, test, platform, run_id, copy, directory, broken=''):
+        self.test, self.platform, self.run_id, self.copy = test, platform, run_id, copy
+        self.dir = directory
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.redact = Redactor()
+        self.started = time.time()
+        self.devices = []
+        self.notes = {}
+        self.support_refs = []
+        self.leftovers = []
+        self.steps = []
+        self._broken = broken
+        self._broken_asked = False
+        self._setup_depth = 0
+        self._failed_in_setup = False
+        self._cleanups = []
+        self._collectors = []
+        self._lock = threading.Lock()
+        self._transcript = open(self.dir / 'transcript.log', 'a', encoding='utf-8', buffering=1)
+        # short, lowercase, unique per cell: used in machine names, account aliases and URLs
+        self.tag = secrets.token_hex(3)
+
+    # ---- transcript
+    def log(self, text):
+        line = f'{time.strftime("%H:%M:%S", time.gmtime())}Z {self.redact(text)}'
+        with self._lock:
+            self._transcript.write(line + '\n')
+
+    def command(self, where, result):
+        """Every command every device runs lands here (bounded per command)."""
+        out, err = result.stdout[-6000:], result.stderr[-3000:]
+        self.log(f'[{where}] $ {result.command[:2000]}\n  exit={result.code} {result.seconds:.1f}s'
+                 + (f'\n  stdout: {out.rstrip()}' if out.strip() else '')
+                 + (f'\n  stderr: {err.rstrip()}' if err.strip() else ''))
+        for ref in SUPPORT_REF.findall(self.redact(out + '\n' + err)):
+            if ref not in self.support_refs:
+                self.support_refs.append(ref)
+
+    def secret(self, value):
+        return self.redact.add(value)
+
+    def note(self, key, value):
+        """A fact worth having in the result (build SHA, machine ids, URLs under test)."""
+        self.notes[key] = self.redact(value) if isinstance(value, str) else value
+        self.log(f'note {key}={value}')
+
+    # ---- phases
+    @contextlib.contextmanager
+    def setup(self, what):
+        """Anything raised in here is SETUP-FAIL."""
+        self.log(f'setup: {what}')
+        self._setup_depth += 1
+        try:
+            yield
+        except BaseException:
+            self._failed_in_setup = True
+            self.steps.append(f'setup: {what}')
+            raise
+        finally:
+            self._setup_depth -= 1
+
+    @contextlib.contextmanager
+    def step(self, what):
+        """Names the part of the row being asserted; the failing step is reported."""
+        self.log(f'step: {what}')
+        try:
+            yield
+        except BaseException:
+            self.steps.append(what)
+            raise
+
+    # ---- assertions
+    def check(self, condition, message):
+        if not condition:
+            raise V.CheckFailed(message)
+        return condition
+
+    def equal(self, got, want, what):
+        self.check(got == want, f'{what}: got {got!r}, want {want!r}')
+
+    def wait_until(self, probe, timeout, what, interval=1.0, error=V.CheckFailed):
+        """The only way to wait. probe() returns a truthy value when done; an AssertionError from it is retried."""
+        deadline, last = time.monotonic() + timeout, ''
+        while True:
+            try:
+                value = probe()
+                if value:
+                    return value
+                last = repr(value)
+            except AssertionError as problem:
+                last = str(problem)[-1500:]
+            if time.monotonic() >= deadline:
+                raise error(f'not within {timeout}s: {what}; last: {last}')
+            time.sleep(interval)
+
+    def pause(self, seconds, why):
+        """A fixed wait that the behaviour itself requires (an idle timeout, a negative check). Say why."""
+        self.log(f'pause {seconds}s: {why}')
+        time.sleep(seconds)
+
+    # ---- proof that the test can fail
+    def broken(self, name):
+        """True when this run sabotages `name`. The body then breaks the asserted product condition."""
+        if name not in self.test.breaks:
+            raise V.SetupError(f'{self.test.id} does not declare the sabotage switch {name!r}')
+        if name != self._broken:
+            return False
+        self._broken_asked = True
+        self.log(f'SABOTAGE {name}: {self.test.breaks[name]}')
+        return True
+
+    # ---- names
+    def unique(self, prefix='gp'):
+        return f'{prefix}-{self.tag}-{secrets.token_hex(2)}'
+
+    # ---- fixtures (imported late: core does not depend on them)
+    def device(self, role='target', platform=None):
+        """A fresh machine of this cell's platform (or `platform`), nothing installed."""
+        from e2e.fixtures import devices
+        with self.setup(f'claim a fresh {platform or self.platform} device for {role}'):
+            device = devices.acquire(self, role, platform or self.platform)
+        return device
+
+    def account(self, role='owner'):
+        """A fresh throwaway account, signed up and verified for this cell."""
+        from e2e.fixtures import accounts
+        with self.setup(f'create the throwaway account {role}'):
+            account = accounts.create(self, role)
+        return account
+
+    def machine(self, account, role='target', platform=None, name=None):
+        """A fresh device with pb (the build under test) installed, paired to `account` and online."""
+        from e2e.fixtures import devices
+        device = self.device(role, platform)
+        with self.setup(f'install, pair and bring online {role}'):
+            devices.provision(self, device, account, name or self.unique(role[:6]))
+        return device
+
+    def browser(self, account=None, name='browser'):
+        from e2e.fixtures import browser
+        with self.setup('start a browser'):
+            session = browser.open_session(self, account, name)
+        return session
+
+    # ---- cleanup and evidence
+    def cleanup(self, action, what):
+        self._cleanups.append((what, action))
+
+    def collector(self, what, action):
+        """action(directory) writes extra evidence when the cell does not pass; runs before any cleanup."""
+        self._collectors.append((what, action))
+
+    def evidence(self):
+        directory = self.dir / 'evidence'
+        directory.mkdir(exist_ok=True)
+        jobs = [(f'device {device.label}', lambda path, device=device: device.collect(path, self.started))
+                for device in self.devices]
+        jobs += self._collectors
+        try:
+            from e2e.fixtures import serverlogs
+            jobs.append(('server, edge and relay logs',
+                         lambda path: serverlogs.collect(self, path, self.started, time.time())))
+        except ImportError as problem:
+            self.log(f'evidence: no server log collector: {problem}')
+        for what, action in jobs:
+            try:
+                action(directory)
+            except Exception as problem:  # evidence must never hide the verdict
+                self.log(f'evidence: {what} failed: {type(problem).__name__}: {problem}')
+        self.scrub(directory)
+
+    def scrub(self, directory):
+        """Redact every text file a collector wrote, whatever wrote it."""
+        for path in directory.rglob('*'):
+            if path.is_file() and path.suffix.lower() not in ('.png', '.jpg', '.webp', '.zip', '.gz', '.bin'):
+                text = path.read_text(encoding='utf-8', errors='replace')
+                path.write_text(self.redact(text), encoding='utf-8')
+
+    def run_cleanups(self):
+        while self._cleanups:
+            what, action = self._cleanups.pop()
+            try:
+                action()
+            except Exception as problem:
+                self.leftovers.append(self.redact(f'{what}: {type(problem).__name__}: {problem}'[:600]))
+                self.log(f'LEFT BEHIND {what}: {problem}')
+
+    # ---- the one run
+    def execute(self):
+        """Run the body, take evidence if it did not pass, clean up, and return the result record."""
+        error = None
+        try:
+            self.test.body(self)
+            if self._broken and not self._broken_asked:
+                raise V.SetupError(f'sabotage {self._broken!r} was requested but the body never reached it')
+        except BaseException as caught:  # includes the timeout signal
+            error = caught
+            self.log('traceback:\n' + ''.join(traceback.format_exception(caught))[-8000:])
+        outcome = V.classify(error, self._failed_in_setup)
+        record = {
+            'id': self.test.id, 'platform': self.platform, 'copy': self.copy, 'run': self.run_id,
+            'verdict': outcome, 'sabotage': self._broken,
+            'step': self.steps[0] if self.steps else '',
+            'reason': '' if error is None else self.redact(f'{type(error).__name__}: {error}'[:2000]),
+        }
+        self._write(record)  # a verdict survives even if evidence or cleanup hangs
+        if outcome != V.PASS:
+            self.evidence()
+        self.run_cleanups()
+        record.update(seconds=round(time.time() - self.started, 1), started=int(self.started), notes=self.notes,
+                      support_refs=self.support_refs, leftovers=self.leftovers, directory=str(self.dir),
+                      devices=[device.label for device in self.devices])
+        self._write(record)
+        self._transcript.close()
+        return record
+
+    def _write(self, record):
+        temporary = self.dir / 'result.json.tmp'
+        temporary.write_text(json.dumps(record, indent=1, default=str) + '\n')
+        temporary.replace(self.dir / 'result.json')
