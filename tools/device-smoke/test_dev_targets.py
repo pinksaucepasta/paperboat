@@ -6,12 +6,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-KEY = re.compile(r"""(?:get_setting|configured_path)\(\s*(?:settings,\s*)?['"]([a-z_]+)['"]|settings\.get\(\s*['"]([a-z_]+)['"]|dev_targets\.py"?\s+(?:"?\$\w+"?\s+)?([a-z_]+)(?=[\s)`"])""")
+KEY = re.compile(r"""(?:get_setting|configured_path)\(\s*(?:settings,\s*)?['"]([a-z_]+)['"]|settings\.get\(\s*['"]([a-z_]+)['"]|dev_targets\.py"?[ \t]+(?:"?\$\w+"?[ \t]+)?([a-z_]+)(?=[\s)`"])""")
 
 
 class ExampleTargets(unittest.TestCase):
     def setUp(self):
         self.example = json.loads((HERE / 'targets.example.json').read_text())
+
+    def test_a_command_line_argument_is_read_only_from_the_same_line(self):
+        self.assertEqual(KEY.findall('# build_devices.py, dev_targets.py\n\ndef _targets():\n'), [])
+        self.assertEqual(KEY.findall('python3 tools/device-smoke/dev_targets.py "$settings" server_url)'), [('', '', 'server_url')])
 
     def test_every_setting_the_tools_read_is_in_the_example(self):
         files = subprocess.check_output(['git', 'ls-files', '-co', '--exclude-standard', '*.py', '*.sh'], cwd=ROOT, text=True).split()
