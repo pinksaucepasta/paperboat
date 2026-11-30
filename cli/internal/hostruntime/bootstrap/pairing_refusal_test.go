@@ -10,17 +10,13 @@ import (
 	"testing"
 )
 
-// A taken machine name is its own outcome; any other refusal keeps the server's reason (never only a status).
+// A taken machine name is its own outcome (from the code only; the response body stays private).
 func TestPairingRefusalsKeepTheServerReason(t *testing.T) {
 	for _, tc := range []struct {
 		code, message string
 		check         func(error) bool
 	}{
 		{"machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.", func(err error) bool { return errors.Is(err, ErrMachineNameTaken) }},
-		{"something_new", "Pairing is paused for this workspace.", func(err error) bool {
-			var refusal *ServerRefusal
-			return errors.As(err, &refusal) && refusal.Code == "something_new" && refusal.Error() == "Pairing is paused for this workspace."
-		}},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			workspace, err := filepath.EvalSymlinks(t.TempDir())

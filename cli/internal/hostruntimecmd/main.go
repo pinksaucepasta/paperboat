@@ -226,10 +226,6 @@ func runtimeFailureMessage(err error) string {
 	case errors.Is(err, bootstrap.ErrMachineNameTaken):
 		return machineNameTakenMessage
 	}
-	var serverRefusal *bootstrap.ServerRefusal
-	if errors.As(err, &serverRefusal) && serverRefusal.Error() != "" {
-		return "The server refused this pairing: " + strings.TrimSuffix(serverRefusal.Error(), ".") + ". Create a new enrollment with Add machine if the reason says so, then retry."
-	}
 	var refused *api.APIError
 	if errors.As(err, &refused) && api.PlanLimitRefusal(refused.Status, refused.Code, nil) != nil {
 		return refused.Message // the plan's limit, the way out and the Billing link

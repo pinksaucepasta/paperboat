@@ -465,10 +465,6 @@ func request(ctx context.Context, client *http.Client, method, target string, bo
 			outcome = ErrMachineNameTaken
 		}
 		failure := bootstrapServerError(outcome, response)
-		if outcome == ErrInvalid && strings.TrimSpace(envelope.Error.Message) != "" {
-			// A refusal this client has no wording for still says the server's reason, never only a status.
-			failure = errors.Join(failure, &ServerRefusal{Status: response.StatusCode, Code: envelope.Error.Code, Message: envelope.Error.Message})
-		}
 		closeErr := closeBootstrapResponse(response)
 		if closeErr != nil {
 			failure = bootstrapRequestFailure(joinBootstrapErrors(failure, closeErr))
@@ -687,19 +683,4 @@ func OnlyOutcome(err error, expected ...error) bool {
 		}
 	}
 	return false
-}
-
-// ServerRefusal is the server's own reason for refusing a pairing request this client has no wording for.
-type ServerRefusal struct {
-	Status  int
-	Code    string
-	Message string
-}
-
-func (r *ServerRefusal) Error() string {
-	message := strings.TrimSpace(r.Message)
-	if len(message) > 300 {
-		message = message[:300]
-	}
-	return message
 }
