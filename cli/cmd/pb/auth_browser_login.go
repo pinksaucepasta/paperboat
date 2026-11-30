@@ -270,7 +270,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		if err = cfg.Save(); err != nil {
 			return fmt.Errorf("sign-in saved; retry `pb login` to finish configuration: %w", err)
 		}
-		if err = refreshSignedInDaemon(c.Context, cfg); err != nil {
+		if err = refreshSignedInDaemon(c.Context, cfg, e == nil && !activated && signInChanged(old.Account.ID, old.CLIClientSessionID, state.Profile.Account.ID, state.Profile.CLIClientSessionID)); err != nil {
 			if readd := readdRemovedComputer(c, cfg, store, issuer, state, err); readd != nil {
 				return readd
 			}

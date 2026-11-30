@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
 // OwnerStoppedStatus is what `pb service status` and `pb doctor` print for a machine its owner stopped.
@@ -91,3 +92,21 @@ var (
 	setOwnerStopped = setHostdOwnerStopped
 	ownerStoppedNow = OwnerStopped
 )
+
+// StopForNewSignIn stops the running user daemon after a sign-in changed the account or session for the same
+// config: the daemon binds its managed SSH identity (key file, agent, session) at start, so a running one kept
+// the previous account's key and `pb ssh doctor` said "managed key not ready". The caller starts it again.
+// No installed service is not an error.
+func StopForNewSignIn(ctx context.Context) error {
+	executable, err := executableForService()
+	if err != nil {
+		return err
+	}
+	if err := stopDaemonService(ctx, executable); err != nil {
+		if errors.Is(err, localdaemon.ErrServiceNotInstalled) {
+			return nil
+		}
+		return err
+	}
+	return awaitDaemonStopped(ctx, executable)
+}

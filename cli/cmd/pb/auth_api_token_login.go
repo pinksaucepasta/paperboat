@@ -79,9 +79,9 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 	if me.ID == "" || me.Status != "active" {
 		return errors.New("the API token's account is not active")
 	}
-	previous := ""
+	previous, previousAccount := "", ""
 	if old, e := store.Load(issuer); e == nil {
-		previous = old.CLIClientSessionID
+		previous, previousAccount = old.CLIClientSessionID, old.Account.ID
 	} else if !errors.Is(e, config.ErrNoCredentials) {
 		return e
 	}
@@ -91,7 +91,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 	if err = cfg.Save(); err != nil {
 		return fmt.Errorf("signed in; retry `pb login --api-token` to finish configuration: %w", err)
 	}
-	if err = refreshSignedInDaemon(c.Context, cfg); err != nil {
+	if err = refreshSignedInDaemon(c.Context, cfg, previous != "" && signInChanged(previousAccount, previous, me.ID, t.CLIClientSessionID)); err != nil {
 		return browserLoginFailure{message: "Signed in with the API token, but the installed daemon could not refresh. Run the same pb login again, or pb doctor to check recovery.", cause: err}
 	}
 	if c.Bool("json") {
