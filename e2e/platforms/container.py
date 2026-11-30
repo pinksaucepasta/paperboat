@@ -124,6 +124,7 @@ class ContainerDevice(PosixDevice):
         self.pb_path = 'pb'  # resolved on PATH until an install says where it is
         self.user = None  # the account commands run as; None is root, as in `docker run -it`
         self.run_uid = None  # set before the first command: the container is `docker run --user` with this uid
+        self.plain_users = set()  # a plain `docker exec -u` for these: HOME is the image's own, not /home/<user>
         self.owner = None  # the account this box's pb was installed for, whose evidence collect() gathers
         self.hostname = self.container
         self.created = False
@@ -137,6 +138,8 @@ class ContainerDevice(PosixDevice):
         return '' if self.run_uid is None else '-u 0 '
 
     def _flags(self, user=None):
+        if user in self.plain_users:
+            return f'-u {user}'
         return f'{self._root_flag()}-e HOME=/root' if user is None else f'-u {user} -e HOME=/home/{user}'
 
     def _prelude(self):

@@ -12,12 +12,13 @@ from e2e.suites.golden import common, g13_ssh, lifecycle, sshsetup
 
 SIZE = 1 << 20
 USER = 'pbuser'
+SERVICE_USER = 'paperboat'  # what the stock container's hostd runs as
+# The command a refusal of root prints, `docker exec <flags> <container> pb ...`. Only these flags are taken: they go
+# onto a command line on the Docker host.
+PRINTED_COMMAND = re.compile(r'`docker exec((?: -[it]+| -u [a-z0-9_-]+| -e HOME=[A-Za-z0-9_./-]+)+) <[a-z]+> pb\b')
 RUN_UID = 4711  # `docker run --user`
 FOREIGN_UID = 4242  # nobody in either container: what the sabotage gives the inbox to
-# the product's refusals of root, word for word (cli/cmd/pb/container_root_guard_linux.go)
-FOREGROUND_LOGIN_REFUSAL = (
-    "This container's machine is already enrolled by its Paperboat service; pb send and pb inbox work without signing "
-    'in. To sign in as a user, run pb as the service user, for example `docker exec -u {name} <container> pb login`.')
+# the product's refusal of root in the --user container, word for word (cli/cmd/pb/container_root_guard_linux.go)
 SERVICE_USER_REFUSAL = (
     "Paperboat's service on this machine runs as user {name} (uid {uid}), not root. Run pb as that user, for example "
     '`docker exec -u {name} <container> pb ...`.')
@@ -52,17 +53,18 @@ def not_run(t, part, why):
                  'that user',
                  'non-root: in a fresh `docker run --user` container, pb daemon --foreground run by that user with the '
                  'one-shot token brings the machine Online',
-                 'stock container, whose hostd drops to its own user: pb inbox path and pb send exec\'d as root work, '
-                 'the inbox stays the daemon user\'s and the same bytes arrive; pb login as root is refused, saying '
-                 'send and inbox work without signing in and how to sign in as the service user',
+                 'stock container, whose hostd runs as paperboat: root\'s pb login and pb send are refused with a '
+                 'docker exec command that runs pb as paperboat, and pb send run exactly that way works with no pb '
+                 'login; root\'s pb inbox path works and the inbox stays paperboat\'s',
                  '--user container: pb inbox path and pb send work as the container\'s user; pb login, send and inbox '
                  'as root are each refused, naming the daemon\'s user and uid'],
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart',
+                'service-send-altered': 'stock container: the file paperboat sent is changed in the receiving inbox',
                 'root-inbox-foreign': 'stock container: a third user owns the inbox when root asks for its path',
                 'userrun-inbox-foreign': '--user container: a third user owns the inbox its own user asks about',
-                'root-send-altered': 'stock container: the file root sent is changed in the receiving inbox',
-                'root-login-accepted': 'stock container: no refusal (pb auth status runs in place of pb login)',
+                'root-login-accepted': 'stock container: no refusal (pb auth status runs in place of root\'s pb login)',
+                'root-send-accepted': 'stock container: no refusal (paperboat runs root\'s pb send)',
                 'userrun-root-accepted': '--user container: no refusal (the daemon\'s user runs root\'s command)'})
 def run(t):
     account = t.account()
@@ -134,8 +136,7 @@ def root(t, account, peer, box):
         t.wait_until(delivered, 90, 'the sent file in the inbox', interval=3)
         t.equal(box.sha256(arrived), digest, 'sha256 of the received file')
 
-    cli_steps(t, peer, box, 'stock container', 'root-inbox-foreign', send_break='root-send-altered')
-    root_login_refused(t, box)
+    stock_cli(t, peer, box)
 
     with checked(t, 'state survives docker restart') as restarted:
         box.restart_container()
@@ -175,57 +176,114 @@ def daemon_user(box):
     return uid_of(box, f'/proc/{hostd["pid"]}') if hostd['pid'] else 'unknown', hostd['detail']
 
 
-def cli_steps(t, peer, box, where, inbox_break, user=None, send_break=None):
-    """pb inbox path and pb send against a daemon that is not root, with no pb login first: as root (`docker exec`'s
-    default, which the stock container's foreground daemon serves), or as `user`, the one the daemon runs as."""
-    cli_uid = daemon_uid = 'unknown'
-    who = 'as root, the daemon not root' if user is None else 'as the container user'
+def acting(box, user):
+    """docker exec's default (root) when `user` is None, else that account."""
+    return box.as_user(user) if user else contextlib.nullcontext()
 
-    def acting():
-        return box.as_user(user) if user else contextlib.nullcontext()
 
+def inbox_step(t, box, where, who, inbox_break, user=None):
+    """pb inbox path against a daemon that is not root, by root (`user` None) or by the user the daemon runs as."""
     def inbox_path():
         """(result, the directory pb names: its answer, or the one its refusal is about)."""
         result = box.pb('inbox', 'path', '--json', timeout=90)
         if result.code == 0:
             return result, common.payload(common.document(result.stdout)).get('path', '')
-        refused = re.search(r'Inbox folder (/[^"]*?) cannot be used', result.output)
-        return result, refused[1] if refused else ''
+        named = re.search(r'Inbox folder (/[^"]*?) cannot be used', result.output)
+        return result, named[1] if named else ''
 
-    key = where.split()[0].strip('-')
-    with t.step(f'{where}: pb inbox path {who}', independent=True), acting():
+    def give(directory, uid):
+        box.sh(f'chown {uid} {shlex.quote(directory)}', timeout=60, user='root' if user else None).ok()
+
+    with t.step(f'{where}: pb inbox path {who}', independent=True), acting(box, user):
         cli_uid = box.sh('id -u', timeout=60).ok().stdout.strip()
         daemon_uid, detail = daemon_user(box)
         result, directory = inbox_path()
+        was = ''
         if t.broken(inbox_break):
             t.check(directory, f'no inbox directory to sabotage: {result.output[-600:]}')
-            box.sh(f'chown {FOREIGN_UID} {shlex.quote(directory)}', timeout=60, user='root' if user else None).ok()
+            was, named = uid_of(box, directory), directory
+            give(named, FOREIGN_UID)
             result, directory = inbox_path()
-        owner = uid_of(box, directory) if directory else 'unknown'
-        uids = f'CLI id -u={cli_uid}; hostd uid={daemon_uid}; inbox {directory or "(not named)"} stat -c %u={owner}'
-        t.note(f'uids_{key}', uids)
-        t.equal(cli_uid, daemon_uid if user else '0', f'the uid the CLI runs as ({uids})')
-        t.check(daemon_uid not in ('0', 'unknown'), f'this step needs a daemon that is not root: {uids}; {detail}')
-        t.equal(result.code, 0, f'pb inbox path {who} ({uids}): {result.output[-900:]}')
-        t.check(directory.startswith('/'), f'pb inbox path names no directory ({uids})')
-        t.equal(owner, daemon_uid, f'the inbox belongs to the daemon\'s user ({uids})')
+        try:
+            owner = uid_of(box, directory) if directory else 'unknown'
+            uids = f'CLI id -u={cli_uid}; hostd uid={daemon_uid}; inbox {directory or "(not named)"} stat -c %u={owner}'
+            t.note(f'uids_{where.split()[0].strip("-")}_{user or "root"}', uids)
+            t.equal(cli_uid, daemon_uid if user else '0', f'the uid the CLI runs as ({uids})')
+            t.check(daemon_uid not in ('0', 'unknown'), f'this step needs a daemon that is not root: {uids}; {detail}')
+            t.equal(result.code, 0, f'pb inbox path {who} ({uids}): {result.output[-900:]}')
+            t.check(directory.startswith('/'), f'pb inbox path names no directory ({uids})')
+            t.equal(owner, daemon_uid, f'the inbox belongs to the daemon\'s user ({uids})')
+        finally:
+            if was.isdigit():
+                give(named, was)  # only this step is sabotaged
 
-    with t.step(f'{where}: pb send {who}', independent=True), acting():
-        filename = f'{t.unique("g07cli")}.bin'
-        source = box.path(box.workdir, filename)
-        digest = common.random_file(box, source, SIZE)
-        sent = box.pb('send', source, '--to', peer.name, '--json', timeout=300)
-        t.equal(sent.code, 0, f'pb send {who} (CLI id -u={cli_uid}; hostd uid={daemon_uid}): {sent.output[-1500:]}')
-        inbox = common.pb_json(t, peer, 'inbox', 'path', '--json', timeout=90).get('path', '')
-        arrived = peer.path(inbox, filename)
 
-        def delivered():
-            assert peer.exists(arrived), f'{arrived} is not there'
-            return True
-        t.wait_until(delivered, 90, 'the sent file in the other machine\'s inbox', interval=3)
-        if send_break and t.broken(send_break):
-            peer.sh(f'echo changed >> {shlex.quote(arrived)}', timeout=60).ok()
-        t.equal(peer.sha256(arrived), digest, 'sha256 of the sent file')
+def send_file(t, peer, box, run_send, who):
+    """A file made in the box is sent to another machine by `run_send(*pb arguments)`. -> (its name, its hash)."""
+    filename = f'{t.unique("g07cli")}.bin'
+    source = box.path(box.workdir, filename)
+    digest = common.random_file(box, source, SIZE)
+    sent = run_send('send', source, '--to', peer.name, '--json')
+    t.equal(sent.code, 0, f'pb send {who}: {sent.output[-1500:]}')
+    return filename, digest
+
+
+def arrives(t, peer, filename, digest, altered=None):
+    """The same bytes are in the other machine's inbox. Sabotage `altered`: the file is changed where it arrived."""
+    inbox = common.pb_json(t, peer, 'inbox', 'path', '--json', timeout=90).get('path', '')
+    arrived = peer.path(inbox, filename)
+
+    def delivered():
+        assert peer.exists(arrived), f'{arrived} is not there'
+        return True
+    t.wait_until(delivered, 90, 'the sent file in the other machine\'s inbox', interval=3)
+    if altered and t.broken(altered):
+        peer.sh(f'echo changed >> {shlex.quote(arrived)}', timeout=60).ok()
+    t.equal(peer.sha256(arrived), digest, 'sha256 of the sent file')
+
+
+def send_step(t, peer, box, where, who, user):
+    """pb send to another machine by `user`, the one the daemon runs as: the same bytes arrive."""
+    with t.step(f'{where}: pb send {who}', independent=True):
+        with box.as_user(user):
+            filename, digest = send_file(t, peer, box, lambda *a: box.pb(*a, timeout=300), who)
+        arrives(t, peer, filename, digest)
+
+
+def printed_flags(message):
+    """The `docker exec` flags of the command a refusal prints to run pb as paperboat, or None."""
+    for found in PRINTED_COMMAND.finditer(message or ''):
+        words = found[1].split()
+        if ('-u', SERVICE_USER) in zip(words, words[1:]):
+            return [word for word in words if not re.fullmatch(r'-[it]+', word)]  # no terminal here
+    return None
+
+
+def printed_send_step(t, peer, box, flags):
+    """`docker exec <the printed flags> <container> pb send ...` and nothing of the harness's: no shell, PATH or HOME of
+    its own."""
+    with t.step('stock container: pb send run the way root\'s refusal says', independent=True):
+        t.check(flags, f'no refusal printed a docker exec command that runs pb as {SERVICE_USER}')
+        prefix = f'exec {" ".join(flags)} {box.container} pb'
+
+        def run_send(*arguments):
+            command = f'{prefix} {" ".join(shlex.quote(str(a)) for a in arguments)}'
+            result = box._docker(command, timeout=300)
+            result.command = f'docker {command}'
+            box._log(result)
+            return result
+        filename, digest = send_file(t, peer, box, run_send, f'by docker {prefix}')
+        arrives(t, peer, filename, digest, altered='service-send-altered')
+
+
+def stock_cli(t, peer, box):
+    """The stock container, whose hostd is not root: root reads the Inbox path; its pb login and pb send are refused,
+    and the command the refusal prints sends."""
+    box.plain_users.add(SERVICE_USER)  # for the sabotage that lets paperboat run root's command
+    inbox_step(t, box, 'stock container', 'as root, the daemon not root', 'root-inbox-foreign')
+    send_refusal = root_send_refused(t, peer, box)
+    login_refusal = root_login_refused(t, box)
+    printed_send_step(t, peer, box, printed_flags(send_refusal) or printed_flags(login_refusal))
 
 
 def error_message(result):
@@ -259,13 +317,49 @@ def service_account(t, box):
     return name, uid
 
 
+def stock_refusal_problem(result):
+    """None when pb failed and its JSON error message prints a `docker exec` command that runs pb as paperboat."""
+    if result.code == 0:
+        return f'must be refused, and exited 0: {result.output[-500:]}'
+    got = error_message(result)
+    if not printed_flags(got):
+        return (f'the JSON error message prints no docker exec command that runs pb as {SERVICE_USER}: {got!r}: '
+                f'{result.output[-500:]}')
+    return None
+
+
+def hide_links(t, result):
+    """A pb login that was not refused printed a link that approves a sign-in: registered, so that no later message
+    quoting a cut part of the output can show it."""
+    for quoted in re.findall(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")', result.output):
+        t.secret(json.loads(quoted))
+    return result
+
+
 def root_login_refused(t, box):
-    """Nobody approves a sign-in here: the refusal has to come by itself."""
-    with t.step('stock container: pb login as root is refused with the foreground message', independent=True):
-        name, _uid = service_account(t, box)
+    """Nobody approves a sign-in here: the refusal has to come by itself. -> its message, if refused."""
+    message = None
+    with t.step('stock container: pb login as root is refused, naming the service user', independent=True):
         command = ('auth', 'status') if t.broken('root-login-accepted') else ('login', '--no-browser')
-        problem = refusal_problem(box.pb(*command, '--json', timeout=60), FOREGROUND_LOGIN_REFUSAL.format(name=name))
+        result = hide_links(t, box.pb(*command, '--json', timeout=60))
+        problem = stock_refusal_problem(result)
         t.check(not problem, f'pb login as root: {problem}')
+        message = error_message(result)
+    return message
+
+
+def root_send_refused(t, peer, box):
+    """-> the refusal's message, if refused."""
+    message = None
+    with t.step('stock container: pb send as root is refused, naming the service user', independent=True):
+        source = box.path(box.workdir, f'{t.unique("g07refused")}.bin')
+        common.random_file(box, source, 1024)
+        with acting(box, SERVICE_USER if t.broken('root-send-accepted') else None):
+            result = box.pb('send', source, '--to', peer.name, '--json', timeout=120)
+        problem = stock_refusal_problem(hide_links(t, result))
+        t.check(not problem, f'pb send as root: {problem}')
+        message = error_message(result)
+    return message
 
 
 def root_refused(t, box, peer):
@@ -278,7 +372,7 @@ def root_refused(t, box, peer):
         problems = []
         with actor:
             for command in (('inbox', 'path'), ('send', source, '--to', peer.name), ('login', '--no-browser')):
-                problem = refusal_problem(box.pb(*command, '--json', timeout=60), want)
+                problem = refusal_problem(hide_links(t, box.pb(*command, '--json', timeout=60)), want)
                 if problem:
                     problems.append(f'pb {command[0]} as root: {problem}')
         t.check(not problems, ' | '.join(problems))
@@ -393,5 +487,6 @@ def non_root_foreground(t, account, peer, box):
         lifecycle.hostd_up(t, box)
     if not online.passed:
         return not_run(t, 'userrun_cli', 'the CLI as the container user, and root\'s refusal: no daemon online')
-    cli_steps(t, peer, box, '--user container', 'userrun-inbox-foreign', user=USER)
+    inbox_step(t, box, '--user container', 'as the container user', 'userrun-inbox-foreign', user=USER)
+    send_step(t, peer, box, '--user container', 'as the container user', USER)
     root_refused(t, box, peer)

@@ -8,12 +8,10 @@ from unittest import mock
 from e2e.platforms.base import Result
 from e2e.suites.golden import g07_docker as g07
 
-STOCK = ("This container's machine is already enrolled by its Paperboat service; pb send and pb inbox work without "
-         "signing in. To sign in as a user, run pb as the service user, for example "
-         "`docker exec -u paperboat <container> pb login`.")
+# the stock container's refusals have to say this much until the product's exact text is fixed
+STOCK = 'Root cannot sign in here. Run pb as the service user: `docker exec -u paperboat <container> pb login`.'
 USERRUN = ("Paperboat's service on this machine runs as user pbuser (uid 4711), not root. Run pb as that user, for "
            "example `docker exec -u pbuser <container> pb ...`.")
-WANT_STOCK = g07.FOREGROUND_LOGIN_REFUSAL.format(name='paperboat')
 WANT_USERRUN = g07.SERVICE_USER_REFUSAL.format(name='pbuser', uid='4711')
 
 
@@ -26,26 +24,53 @@ def answer(message, code=2):
 
 class Refusals(unittest.TestCase):
     def test_the_products_own_words_pass(self):
-        self.assertEqual((WANT_STOCK, WANT_USERRUN), (STOCK, USERRUN))
-        for want in (STOCK, USERRUN):
-            self.assertIsNone(g07.refusal_problem(answer(want), want))
+        self.assertEqual(WANT_USERRUN, USERRUN)
+        self.assertIsNone(g07.refusal_problem(answer(USERRUN), USERRUN))
 
     def test_old_guessed_and_wrong_messages_fail(self):
         not_running = ("This computer's Paperboat service is not running, so the command could not be sent. Run "
                        "`pb login` to start it (or `pb doctor` to see why it stopped), then retry.")
-        wrong = {
-            STOCK: [not_running, 'run pb daemon --foreground in this container', USERRUN,
-                    STOCK.replace('-u paperboat', '-u root'), STOCK.replace('-u paperboat', '-u 10001')],
-            USERRUN: [not_running, 'service runs as user 4711; run pb as that user', STOCK,
-                      "Paperboat's service on this machine runs as user uid 4711, not root. Run pb as that user, for "
-                      'example `docker exec -u 4711 <container> pb ...`.',
-                      USERRUN.replace('4711', '47110'), USERRUN.replace('4711', '10001'),
-                      USERRUN.replace('pbuser', 'paperboat'), USERRUN + ' Then retry.'],
-        }
-        for want, messages in wrong.items():
-            for message in messages:
-                with self.subTest(message=message):
-                    self.assertIn('JSON error message', g07.refusal_problem(answer(message), want))
+        wrong = [
+            not_running, 'service runs as user 4711; run pb as that user', STOCK,
+            "Paperboat's service on this machine runs as user uid 4711, not root. Run pb as that user, for "
+            'example `docker exec -u 4711 <container> pb ...`.',
+            USERRUN.replace('4711', '47110'), USERRUN.replace('4711', '10001'),
+            USERRUN.replace('pbuser', 'paperboat'), USERRUN + ' Then retry.']
+        for message in wrong:
+            with self.subTest(message=message):
+                self.assertIn('JSON error message', g07.refusal_problem(answer(message), USERRUN))
+
+    def test_a_stock_refusal_must_say_to_run_pb_as_the_service_user(self):
+        self.assertIsNone(g07.stock_refusal_problem(answer(STOCK)))
+        # what pb on main before the fix said to root's pb send
+        signed_out = ('Paperboat sign-in credentials are unavailable. Run `pb login` and approve this CLI in your '
+                      'browser.')
+        for message in (signed_out, 'run pb as user paperboat', 'use docker exec -u paperboat',
+                        STOCK.replace('-u paperboat', '-u root')):
+            with self.subTest(message=message):
+                self.assertIn('prints no docker exec command', g07.stock_refusal_problem(answer(message)))
+        self.assertIn('exited 0', g07.stock_refusal_problem(answer(STOCK, code=0)))
+        self.assertIsNotNone(g07.stock_refusal_problem(Result(2, STOCK, '', 0.1, 'pb')), 'not in a JSON error')
+
+    def test_the_send_is_run_with_the_flags_the_message_prints(self):
+        def flags(command):
+            return g07.printed_flags(f'Run it as the service user: `{command}`.')
+        self.assertEqual(g07.printed_flags(STOCK), ['-u', 'paperboat'])
+        self.assertEqual(flags('docker exec -u paperboat -e HOME=/var/lib/paperboat <container> pb send <file>'),
+                         ['-u', 'paperboat', '-e', 'HOME=/var/lib/paperboat'])
+        self.assertEqual(flags('docker exec -it -u paperboat <container> pb login'), ['-u', 'paperboat'])
+        # nothing but these flags reaches the Docker host's command line
+        for command in ('docker exec -u paperboat -e HOME=$(id) <container> pb send',
+                        'docker exec -u paperboat; id <container> pb send',
+                        'docker exec --privileged -u paperboat <container> pb send'):
+            with self.subTest(command=command):
+                self.assertIsNone(flags(command))
+
+    def test_a_link_pb_printed_is_registered_as_a_secret(self):
+        hidden = []
+        printed = '{"ok":true,"data":{"approval_url":"https://example.test/a/one?x=1\\u0026y=2"}}'
+        g07.hide_links(types.SimpleNamespace(secret=hidden.append), Result(124, printed, '', 60, 'pb'))
+        self.assertEqual(hidden, ['https://example.test/a/one?x=1&y=2'])
 
     def test_the_right_words_with_exit_0_or_outside_the_json_error_fail(self):
         self.assertIn('exited 0', g07.refusal_problem(answer(USERRUN, code=0), USERRUN))
@@ -64,6 +89,7 @@ class Refusals(unittest.TestCase):
             yield
 
         t = types.SimpleNamespace(step=step, unique=lambda prefix: prefix, broken=lambda name: False,
+                                  secret=lambda value: value,
                                   check=lambda ok, why: None if ok else failures.append(why))
         box = mock.MagicMock(pb=pb)
         with mock.patch.object(g07, 'service_account', lambda t, box: ('pbuser', '4711')), \
