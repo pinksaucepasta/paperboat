@@ -358,6 +358,11 @@ func pairForeground(ctx context.Context, executable string, account *user.User, 
 		return err
 	}
 	if err := command.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			// The enrollment printed its own reason just above; an exit status alone says nothing.
+			return errors.New("enrolling this machine failed: the reason is printed above")
+		}
 		return fmt.Errorf("enrolling this machine failed (create a new token with pb machine add and restart): %w", err)
 	}
 	return nil
