@@ -13,9 +13,9 @@ OFFLINE_BOUND = 90
 @golden('G-12', title='pb exec: output, exit code, stdin, offline error', platforms=P.ALL,
         asserts=['`pb exec <m> -- sh -c "echo hi; exit 7"` prints hi and exits 7',
                  'stdin piped into pb exec arrives on the target byte for byte',
-                 'with the target daemon stopped: exit 255 within 90 s and a message that names the cause'],
+                 'with the target offline: exit 255 within 90 s and a message that names the cause'],
         timeout=900, needs=['account', 'devices:2'],
-        breaks={'daemon-stopped': "the target's daemon is stopped before the first exec"})
+        breaks={'daemon-stopped': "the target is taken offline (every Paperboat service stopped) before the first exec"})
 def run(t):
     account = t.account()
     directions = common.pairs(t, account)
@@ -23,7 +23,7 @@ def run(t):
     for client, target in directions:
         label = f'{client.platform} -> {target.platform}'
         if t.broken('daemon-stopped'):
-            target.daemon_stop()
+            target.go_offline()
         with t.step(f'output and exit code ({label})'):
             result = client.pb('exec', target.name, '--timeout', '60s', '--',
                                *common.posix_or(target, 'echo hi; exit 7', 'echo hi& exit /b 7'), timeout=120)
@@ -38,7 +38,7 @@ def run(t):
             t.equal(result.stdout.replace('\r\n', '\n').strip(), sent, 'stdin as the target read it')
 
     client, target = directions[0]
-    target.daemon_stop()
+    target.go_offline()
     with t.step(f'offline machine: bounded, actionable error ({client.platform} -> {target.platform})'):
         # The server may still hold the machine Online for a moment after the daemon stops: every attempt must
         # itself end within the bound, and the answer must become the offline one.

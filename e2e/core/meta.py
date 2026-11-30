@@ -62,24 +62,38 @@ def golden(test_id, *, title, platforms, asserts, timeout, needs=(), breaks=None
     return wrap
 
 
-def collect():
-    """{id: Test} of every test module. A duplicate id or a module without exactly one test is an error."""
-    tests = {}
+def modules():
+    """{id: module name} of every test module, from the file names alone."""
+    found = {}
     for info in sorted(pkgutil.iter_modules([str(SUITE_DIR)]), key=lambda info: info.name):
-        if not re.match(r'g\d\d_', info.name):
+        matched = re.match(r'g(\d\d)_', info.name)
+        if not matched:
             continue
-        module = importlib.import_module(f'{SUITE}.{info.name}')
-        found = [value.golden for value in vars(module).values()
-                 if callable(value) and getattr(value, 'golden', None) and value.golden.module == module.__name__]
-        if len(found) != 1:
-            raise ValueError(f'{info.name}: exactly one @golden test per module, found {len(found)}')
-        test = found[0]
-        if not info.name.startswith('g' + test.id[2:] + '_'):
-            raise ValueError(f'{info.name}: the module name must start with g{test.id[2:]}_ ({test.id})')
-        if test.id in tests:
-            raise ValueError(f'{test.id} is declared twice')
-        tests[test.id] = test
-    return tests
+        test_id = f'G-{matched[1]}'
+        if test_id in found:
+            raise ValueError(f'{test_id} has two modules: {found[test_id]} and {info.name}')
+        found[test_id] = info.name
+    return found
+
+
+def load(test_id, name=None):
+    """One test, importing only its own module: a cell must not fail because another row's file is broken."""
+    name = name or modules().get(test_id)
+    if not name:
+        raise ValueError(f'no module for {test_id}')
+    module = importlib.import_module(f'{SUITE}.{name}')
+    found = [value.golden for value in vars(module).values()
+             if callable(value) and getattr(value, 'golden', None) and value.golden.module == module.__name__]
+    if len(found) != 1:
+        raise ValueError(f'{name}: exactly one @golden test per module, found {len(found)}')
+    if found[0].id != test_id:
+        raise ValueError(f'{name}: the module name says {test_id}, the test says {found[0].id}')
+    return found[0]
+
+
+def collect():
+    """{id: Test} of every test module."""
+    return {test_id: load(test_id, name) for test_id, name in modules().items()}
 
 
 def proofs():

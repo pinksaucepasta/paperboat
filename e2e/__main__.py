@@ -10,12 +10,20 @@ from pathlib import Path
 import sys
 import time
 
-from e2e.core import meta, runner, verdict as V
+from e2e.core import meta, platforms as P, runner, verdict as V
 from e2e.core.cell import run_cell
 
 
 def split(text):
     return [part for part in (text or '').split(',') if part]
+
+
+def build_platforms(cells):
+    """The platforms pb is needed for. A web row that pairs a machine pairs a Linux one."""
+    platforms = {platform for _, platform, _ in cells}
+    if any(platform == P.WEB and any(need.startswith('devices') for need in test.needs) for test, platform, _ in cells):
+        platforms.add(P.LINUX)
+    return sorted(platforms)
 
 
 def main(argv=None):
@@ -73,7 +81,7 @@ def main(argv=None):
     run_dir = Path(args.run_dir or Path(os.environ.get('E2E_RUNS', Path.home() / 'e2e-runs')) / run_id).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     from e2e.fixtures import build
-    manifest = build.ensure(run_dir, [platform for _, platform, _ in cells], args.build or None)
+    manifest = build.ensure(run_dir, build_platforms(cells), args.build or None)
     os.environ['E2E_BUILD'] = str(manifest)
     print(f'run {run_id}: {len(cells)} cells, {args.jobs} at a time, evidence under {run_dir}', flush=True)
     records = runner.run(run_dir, run_id, cells, args.jobs, broken)

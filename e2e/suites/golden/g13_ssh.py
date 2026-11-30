@@ -64,7 +64,7 @@ def rotate_host_key(t, target):
                  'a changed host identity is refused and named with its fingerprint; a wrong fingerprint is refused; '
                  'trusting the right one once is enough for the next connections (not run against a Windows target)'],
         timeout=1200, needs=['account', 'devices:2'],
-        breaks={'daemon-stopped': "the target's daemon is stopped before the first command"})
+        breaks={'daemon-stopped': "the target is taken offline before the first command"})
 def run(t):
     account = t.account()
     directions = common.pairs(t, account)
@@ -72,7 +72,7 @@ def run(t):
         sshsetup.ensure_sshd(t, target)
         sshsetup.ensure_client_tools(t, client)
     if t.broken('daemon-stopped'):
-        directions[0][1].daemon_stop()
+        directions[0][1].go_offline()
 
     for client, target in directions:
         label = f'{client.platform} -> {target.platform}'

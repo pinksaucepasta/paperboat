@@ -81,15 +81,24 @@ def gone(url, body):
 
 
 def sign_in(t, device, account):
-    """The first-session sign-in every account command needs: `pb login`, approved in the account's browser."""
-    process = device.spawn_pb('login', '--no-browser', '--json')
-    match = process.expect(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")', 90)
-    url = t.secret(json.loads(match[1]))
-    account.approve_cli_login(url)
-    result = process.wait(120)
-    t.check(result.code == 0, f'pb login on {device.label} exit {result.code}: {result.stdout[-600:]}')
+    """A signed-in CLI for `account`, the way a user gets one. Some pairing paths already leave the CLI signed in;
+    where one does not, `pb login`, approved in the account's browser. A session for another account is refused."""
     status = pb_json(t, device, 'auth', 'status', '--json')
-    t.check(status.get('signed_in') is True, f'auth status after pb login on {device.label}: signed_in is not true')
+    how = 'already signed in'
+    if status.get('signed_in') is not True:
+        how = 'pb login'
+        process = device.spawn_pb('login', '--no-browser', '--json')
+        match = process.expect(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")', 90)
+        url = t.secret(json.loads(match[1]))
+        account.approve_cli_login(url)
+        result = process.wait(120)
+        t.check(result.code == 0, f'pb login on {device.label} exit {result.code}: {result.stdout[-600:]}')
+        status = pb_json(t, device, 'auth', 'status', '--json')
+    t.check(status.get('signed_in') is True, f'auth status on {device.label}: signed_in is not true')
+    signed = (status.get('account') or {}).get('id')
+    if account.account_id and signed:
+        t.equal(signed, account.account_id, f'the account {device.label} is signed in to')
+    t.note(f'signin_{device.platform}', how)
     return status
 
 

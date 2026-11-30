@@ -37,7 +37,7 @@ def _watchdog(t, stop):
 
 
 def run_cell(test_id, platform, copy, run_id, directory, broken=''):
-    test = meta.collect()[test_id]
+    test = meta.load(test_id)
     t = T(test, platform, run_id, copy, Path(directory), broken=broken)
     stop = threading.Event()
     armed = [True]

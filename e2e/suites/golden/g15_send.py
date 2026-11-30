@@ -51,7 +51,7 @@ def decide(t, receiver, action, request):
                  '`pb inbox decline` writes nothing and the sender is told it was declined',
                  're-sending the declined file lists exactly one new pending request, which can be accepted'],
         timeout=1500, needs=['account:2', 'team', 'devices:3'],
-        breaks={'receiver-offline': "the receiver's daemon is stopped before the first send"})
+        breaks={'receiver-offline': 'the receiver is taken offline before the first send'})
 def run(t):
     owner = t.account('owner')
     member = t.account('member')
@@ -69,7 +69,7 @@ def run(t):
         folder = own.workdir
 
     if t.broken('receiver-offline'):
-        receiver.daemon_stop()
+        receiver.go_offline()
 
     directions = [(own, receiver, inbox)]
     if t.platform in (P.MACOS, P.WINDOWS):

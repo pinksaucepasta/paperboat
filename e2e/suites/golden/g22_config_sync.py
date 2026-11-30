@@ -88,9 +88,10 @@ def apply(t, machine):
 @golden('G-22', title='pb config sync: init, apply, two-sided edit conflicts once, resolve, in sync', platforms=P.ALL,
         asserts=['`pb config sync init` creates the machine file; after tracking a file, `pb config sync apply` '
                  'writes the repository content to the machine',
-                 'edits on both sides are listed as exactly one conflict showing both versions',
+                 'edits on both sides are listed as exactly one conflict',
                  '`pb config conflict resolve --keep repository` makes both sides carry the winner',
-                 '`pb config status` reports the machine healthy (in sync)'],
+                 '`pb config status` reports the machine healthy (in sync)',
+                 '`pb config conflict compare` of a second conflict shows both versions; --keep machine settles it'],
         timeout=1500, needs=['account', 'devices:1'],
         breaks={'worker-stopped': 'the config sync worker is stopped before apply, so nothing can be written'})
 def run(t):
@@ -141,20 +142,42 @@ def run(t):
                      'the repository content to reach the machine', interval=4)
         t.wait_until(healthy, SYNC_BOUND, 'config status healthy', interval=4)
 
-    with t.step('edits on both sides are one conflict'):
-        worker(t, machine, 'stop')
-        machine.write(managed, b'edited on the machine\n')
-        repository.commit('edited in the repository\n')
-        worker(t, machine, 'start')
+    def conflicts():
+        value = common.pb_json(t, machine, 'config', 'conflict', 'list', '--json', timeout=90)
+        return [item for item in value.get('conflicts') or [] if item.get('environment_name') == machine.name]
 
-        def conflicts():
-            value = common.pb_json(t, machine, 'config', 'conflict', 'list', '--json', timeout=90)
-            return [item for item in value.get('conflicts') or [] if item.get('environment_name') == machine.name]
+    def make_conflict(machine_text, repository_text):
+        """Both sides change while nothing reconciles; returns the one conflict's path."""
+        worker(t, machine, 'stop')
+        machine.write(managed, machine_text.encode())
+        repository.commit(repository_text)
+        worker(t, machine, 'start')
         listed = t.wait_until(conflicts, SYNC_BOUND, 'the conflict to be listed', interval=4)
         t.equal(len(listed), 1, 'conflicts listed')
-        path = listed[0]['conflict']['path']
-        t.equal(read(), 'edited on the machine\n', 'the machine file while the conflict is open')
-        t.equal(repository.value(), 'edited in the repository\n', 'the repository while the conflict is open')
+        t.equal(read(), machine_text, 'the machine file while the conflict is open')
+        t.equal(repository.value(), repository_text, 'the repository while the conflict is open')
+        return listed[0]['conflict']['path']
+
+    def resolve(path, keep, winner):
+        resolved = common.pb_json(t, machine, 'config', 'conflict', 'resolve', machine.name, path, '--keep', keep,
+                                  '--json', timeout=90)
+        t.equal(resolved.get('outcome'), 'queued', 'resolve outcome')
+        t.wait_until(lambda: not conflicts(), SYNC_BOUND, 'the conflict to leave the list', interval=4)
+        t.wait_until(lambda: read() == winner and repository.value() == winner, SYNC_BOUND,
+                     'both sides to carry the winner', interval=4)
+
+    with t.step('edits on both sides are one conflict'):
+        path = make_conflict('edited on the machine\n', 'edited in the repository\n')
+
+    with t.step('pb config conflict resolve settles both sides'):
+        resolve(path, 'repository', 'edited in the repository\n')
+
+    with t.step('config sync status is in sync'):
+        t.wait_until(healthy, SYNC_BOUND, 'config status healthy', interval=4)
+
+    # After the row's own conditions, so a failure here still shows that they held.
+    with t.step('pb config conflict compare shows both versions of a second conflict'):
+        path = make_conflict('machine again\n', 'repository again\n')
 
         def both_versions():
             result = machine.pb('config', 'conflict', 'compare', machine.name, path, '--json', timeout=90)
@@ -162,18 +185,7 @@ def run(t):
             assert isinstance(value, dict) and 'local' in value and 'managed' in value, str(value)[:400]
             return value
         compare = t.wait_until(both_versions, 60, 'conflict compare to return both versions', interval=3)
-        t.equal(base64.b64decode(compare['local']['content']).decode(), 'edited on the machine\n', 'compare: machine')
-        t.equal(base64.b64decode(compare['managed']['content']).decode(), 'edited in the repository\n',
-                'compare: repository')
-
-    with t.step('pb config conflict resolve settles both sides'):
-        resolved = common.pb_json(t, machine, 'config', 'conflict', 'resolve', machine.name, path, '--keep',
-                                  'repository', '--json', timeout=90)
-        t.equal(resolved.get('outcome'), 'queued', 'resolve outcome')
-        t.wait_until(lambda: not conflicts(), SYNC_BOUND, 'the conflict to leave the list', interval=4)
-        t.wait_until(lambda: read() == 'edited in the repository\n' and
-                     repository.value() == 'edited in the repository\n', SYNC_BOUND,
-                     'both sides to carry the winner', interval=4)
-
-    with t.step('config sync status is in sync'):
+        t.equal(base64.b64decode(compare['local']['content']).decode(), 'machine again\n', 'compare: machine')
+        t.equal(base64.b64decode(compare['managed']['content']).decode(), 'repository again\n', 'compare: repository')
+        resolve(path, 'machine', 'machine again\n')
         t.wait_until(healthy, SYNC_BOUND, 'config status healthy', interval=4)

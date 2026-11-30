@@ -1,4 +1,5 @@
 """The harness must never say PASS for a run that did not show it. No devices, no network: `python3 -m unittest`."""
+import dataclasses
 import json
 from pathlib import Path
 import tempfile
@@ -118,6 +119,16 @@ class Suite(unittest.TestCase):
             for entry in entries:
                 self.assertIn(entry['break'], tests[test_id].breaks, test_id)
                 self.assertEqual(entry['verdict'], V.FAIL, test_id)
+
+
+class BuildSelection(unittest.TestCase):
+    def test_a_web_row_that_pairs_a_machine_needs_a_build(self):
+        from e2e.__main__ import build_platforms
+        with_device = declare(lambda t: None)
+        cells = [(dataclasses.replace(with_device, needs=('devices:1',)), P.WEB, 1)]
+        self.assertEqual(build_platforms(cells), [P.LINUX, P.WEB])
+        cells = [(dataclasses.replace(with_device, needs=('browser',)), P.WEB, 1)]
+        self.assertEqual(build_platforms(cells), [P.WEB])
 
 
 class Redaction(unittest.TestCase):
