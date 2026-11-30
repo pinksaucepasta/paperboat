@@ -41,6 +41,7 @@ func TestLinkNamesWhatEndedIt(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			connection, end := context.WithCancelCause(t.Context())
+			defer end(nil)
 			if test.connection != nil {
 				end(test.connection)
 			}
