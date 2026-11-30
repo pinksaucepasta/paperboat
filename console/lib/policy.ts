@@ -2,7 +2,7 @@
 
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
-import { ApiError, checked, confirmSession, idempotencyKey, send, type Data, type Schemas } from "@/lib/api"
+import { ApiError, checked, confirmSession, currentPage, idempotencyKey, send, type Data, type Schemas } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 
 // Workspace policy and API tokens: types from the OpenAPI document; contract: shared/policy/README.md "HTTP API".
@@ -45,6 +45,7 @@ const sentences: Record<string, string> = {
 
 async function call<T>(step: string, path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {}
+  const here = currentPage()
   const response = await send(`/api/v1/${path}`, {
     ...rest,
     ...(json !== undefined && { body: JSON.stringify(json) }),
@@ -55,7 +56,7 @@ async function call<T>(step: string, path: string, init?: RequestInit & { json?:
     },
   })
   // A 401 with a valid session is the policy API's own refusal, read below like any error.
-  if (response.status === 401) await confirmSession()
+  if (response.status === 401) await confirmSession(here)
   const body = (await response.json().catch(() => null)) as {
     data?: T
     error?: {

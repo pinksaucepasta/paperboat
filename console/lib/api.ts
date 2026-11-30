@@ -74,19 +74,34 @@ export async function send(input: string, init?: RequestInit): Promise<Response>
  * After a 401, asks `/me` what it meant (sessionVerdict): returns when the session is valid, sends
  * an ended session to sign-in, and throws an outage as an error the page can retry.
  */
-export function confirmSession(): Promise<void> {
+export function confirmSession(from: string = currentPage()): Promise<void> {
   // Many reads fail together when a session ends: they share one /me check and one redirect.
-  confirming ??= checkSession().finally(() => (confirming = undefined))
+  confirming ??= checkSession(from).finally(() => (confirming = undefined))
   return confirming
 }
 let confirming: Promise<void> | undefined
+// Set once a sign-in navigation starts: the page stays mounted until the browser leaves it.
+let signingIn = false
 
-async function checkSession(): Promise<void> {
+/** The page as it is now: captured before a request so a later redirect returns to it (G-02). */
+export function currentPage(): string {
+  if (typeof window === "undefined" || !window.location) return ""
+  return window.location.pathname + window.location.search
+}
+
+async function checkSession(here: string): Promise<void> {
   const session = await send("/api/v1/me", { headers: { accept: "application/json" } })
   const verdict = sessionVerdict(session.status)
   if (verdict === "valid") return
   if (verdict === "ended") {
-    const here = window.location.pathname + window.location.search
+    // Only send this page to sign-in if the browser is still on it: when it has already moved
+    // (a router navigation got its own redirect to sign-in) a second assign would abort that
+    // one and return to the wrong page.
+    const onAuth = here.startsWith("/auth/") || currentPage().startsWith("/auth/")
+    if (signingIn || onAuth || !here || currentPage() !== here) {
+      throw new ApiError(401, "unauthenticated", "Your session ended.")
+    }
+    signingIn = true
     // Sign-in is a route handler that redirects to WorkOS, so it needs a full navigation.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign(`/auth/sign-in?return_to=${encodeURIComponent(here)}`)
@@ -103,13 +118,14 @@ async function checkSession(): Promise<void> {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const here = currentPage()
   const response = await send(`/api/v1/${path}`, {
     ...init,
     headers: { accept: "application/json", ...init?.headers },
   })
   if (response.status === 401) {
     // Unknown paths also answer 401 (NOTES.md): with the session confirmed, this one is missing.
-    await confirmSession()
+    await confirmSession(here)
     throw new ApiError(404, "not_found", "This isn't available yet.")
   }
   const body = (await response.json().catch(() => null)) as {
