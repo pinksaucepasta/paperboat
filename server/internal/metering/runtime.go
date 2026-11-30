@@ -122,7 +122,11 @@ func (r *RuntimeRepository) MarkRuntimeOffline(ctx context.Context, environmentI
 		if err != nil || len(ids) == 0 {
 			return err
 		}
-		return machineevents.Publish(ctx, tx, ids, machineevents.TopicConfig)
+		if err := machineevents.Publish(ctx, tx, ids, machineevents.TopicConfig); err != nil {
+			return err
+		}
+		// Peers re-list at once (their inventory wait wakes) instead of on their safety-net refresh.
+		return machineevents.PublishAudience(ctx, tx, machineID, machineevents.TopicInventory)
 	})
 }
 
@@ -144,6 +148,8 @@ func (r *RuntimeRepository) RecordRuntimeObservation(ctx context.Context, observ
 				return ErrDuplicateMachineIdentity
 			}
 		}
+		// A real offline -> online transition (a pb service start, a reboot) is pushed to peers below.
+		cameOnline := err == nil && !instance.Online
 		refresh := r.presenceRefresh.Seconds()
 		eligible, err := tx.Queries().MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: observation.MachineID, EnvironmentID: observation.EnvironmentID, ObservedCapabilities: observation.Capabilities, ReporterVersion: observation.ReporterVersion, ReporterSha256: observation.ReporterSHA256, PresenceRefreshSeconds: refresh})
 		if err != nil || !eligible {
@@ -151,6 +157,11 @@ func (r *RuntimeRepository) RecordRuntimeObservation(ctx context.Context, observ
 		}
 		if _, err = tx.Queries().MarkPairingInstallationReady(ctx, sql.NullString{String: observation.MachineID, Valid: true}); err != nil {
 			return err
+		}
+		if cameOnline {
+			if err = machineevents.PublishAudience(ctx, tx, observation.MachineID, machineevents.TopicInventory); err != nil {
+				return err
+			}
 		}
 		if observation.WorkerGeneration > 0 {
 			if observation.DiagnosticsObservedAt.IsZero() {
