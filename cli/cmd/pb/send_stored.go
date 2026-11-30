@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/externalhttp"
 	"net/http"
 	"net/url"
 	"os"
@@ -62,8 +63,7 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	if err := client.PutStoredFile(ctx, request.RequestID, metadata); err != nil {
 		return friendlyCommandError(err)
 	}
-	//paperboat:allow-source-policy default-http owner=send-stored reason=per-part-context-timeout-no-redirect
-	bucket := &http.Client{Transport: http.DefaultTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("bucket redirects are refused") }}
+	bucket := &http.Client{Transport: externalhttp.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("bucket redirects are refused") }}
 	put := recordingcontrol.PutObject(bucket)
 	var total, uploaded int64
 	for _, part := range prepared.Parts {
