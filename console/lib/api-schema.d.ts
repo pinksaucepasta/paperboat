@@ -10815,6 +10815,16 @@ export interface components {
              * @enum {string}
              */
             endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
+            /**
+             * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
+             * @enum {string}
+             */
+            effective_access?: "public" | "signin_required_free" | "private" | "team";
+            /**
+             * Format: uri
+             * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
+             */
+            upgrade_url?: string;
         } & (unknown & unknown);
         PreviewLeasePage: {
             items: components["schemas"]["PreviewLease"][];
@@ -10886,6 +10896,16 @@ export interface components {
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             address_change?: components["schemas"]["AddressChange"];
+            /**
+             * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
+             * @enum {string}
+             */
+            effective_access?: "public" | "signin_required_free" | "private" | "team";
+            /**
+             * Format: uri
+             * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
+             */
+            upgrade_url?: string;
         } & (unknown & unknown);
         TunnelPage: {
             items: components["schemas"]["Tunnel"][];
@@ -12356,6 +12376,8 @@ export interface components {
             sso_addon: boolean;
             /** @description The team may use directory sync (paid add-on or operator grant). */
             scim_addon: boolean;
+            /** @description Browser page loads of this workspace's public previews and HTTP tunnels sign in first (Free plan on Paperboat edges). Fully public on Pro. */
+            browser_sign_in_required?: boolean;
         };
         WorkspaceBillingProduct: {
             code: string;

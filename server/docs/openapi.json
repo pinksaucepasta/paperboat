@@ -4136,6 +4136,21 @@
               "ended"
             ],
             "description": "The public endpoint projection state. custom_domain_not_ready is used only when self-hosted customer DNS/certificate verification has not produced a usable URL. ended: the lease ended (stopped, expired or its owner disconnected); endpoint is empty."
+          },
+          "effective_access": {
+            "type": "string",
+            "enum": [
+              "public",
+              "signin_required_free",
+              "private",
+              "team"
+            ],
+            "description": "Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses."
+          },
+          "upgrade_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
           }
         },
         "allOf": [
@@ -4488,6 +4503,21 @@
           },
           "address_change": {
             "$ref": "#/components/schemas/AddressChange"
+          },
+          "effective_access": {
+            "type": "string",
+            "enum": [
+              "public",
+              "signin_required_free",
+              "private",
+              "team"
+            ],
+            "description": "Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses."
+          },
+          "upgrade_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
           }
         },
         "allOf": [
@@ -10293,6 +10323,10 @@
           "scim_addon": {
             "type": "boolean",
             "description": "The team may use directory sync (paid add-on or operator grant)."
+          },
+          "browser_sign_in_required": {
+            "type": "boolean",
+            "description": "Browser page loads of this workspace's public previews and HTTP tunnels sign in first (Free plan on Paperboat edges). Fully public on Pro."
           }
         }
       },

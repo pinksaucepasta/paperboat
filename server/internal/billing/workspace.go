@@ -63,26 +63,29 @@ type Workspace struct {
 	SeatsGranted *int `json:"seats_granted,omitempty"`
 	// Addon is the SSO/SCIM add-on the team pays for (sso, scim or sso_scim); AddonUntil is set once it was removed and only
 	// runs to the end of the paid period. SSOAddon and SCIMAddon say what the team may use, including an operator's grant.
-	Addon             string     `json:"addon,omitempty"`
-	AddonUntil        *time.Time `json:"addon_until,omitempty"`
-	SSOAddon          bool       `json:"sso_addon"`
-	SCIMAddon         bool       `json:"scim_addon"`
-	ID                string     `json:"id"`
-	UserID            string     `json:"user_id,omitempty"`
-	TeamID            string     `json:"team_id,omitempty"`
-	State             string     `json:"state"`
-	ProductCode       string     `json:"product_code,omitempty"`
-	SeatsUsed         int        `json:"seats_used"`
-	ScheduledQuantity *int       `json:"scheduled_seats,omitempty"`
-	ScheduledAt       *time.Time `json:"scheduled_seats_at,omitempty"`
-	Quantity          int        `json:"seats_bought"`
-	Members           int        `json:"members"`
-	CanManage         bool       `json:"can_manage"`
-	RenewalGraceUntil *time.Time `json:"renewal_grace_until,omitempty"`
-	PaidBenefitsUntil *time.Time `json:"paid_benefits_until,omitempty"`
-	PeriodStart       *time.Time `json:"period_start,omitempty"`
-	PeriodEnd         *time.Time `json:"period_end,omitempty"`
-	CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
+	Addon      string     `json:"addon,omitempty"`
+	AddonUntil *time.Time `json:"addon_until,omitempty"`
+	SSOAddon   bool       `json:"sso_addon"`
+	SCIMAddon  bool       `json:"scim_addon"`
+	// BrowserSignInRequired: on this workspace's plan (Free, personal, on Paperboat edges) browser page loads of public
+	// previews and HTTP tunnels sign in first (SQL workspace_navigation_gated). Set by Overview.
+	BrowserSignInRequired bool       `json:"browser_sign_in_required"`
+	ID                    string     `json:"id"`
+	UserID                string     `json:"user_id,omitempty"`
+	TeamID                string     `json:"team_id,omitempty"`
+	State                 string     `json:"state"`
+	ProductCode           string     `json:"product_code,omitempty"`
+	SeatsUsed             int        `json:"seats_used"`
+	ScheduledQuantity     *int       `json:"scheduled_seats,omitempty"`
+	ScheduledAt           *time.Time `json:"scheduled_seats_at,omitempty"`
+	Quantity              int        `json:"seats_bought"`
+	Members               int        `json:"members"`
+	CanManage             bool       `json:"can_manage"`
+	RenewalGraceUntil     *time.Time `json:"renewal_grace_until,omitempty"`
+	PaidBenefitsUntil     *time.Time `json:"paid_benefits_until,omitempty"`
+	PeriodStart           *time.Time `json:"period_start,omitempty"`
+	PeriodEnd             *time.Time `json:"period_end,omitempty"`
+	CancelAtPeriodEnd     bool       `json:"cancel_at_period_end"`
 	// Granted is a running support grant: an active plan with no Stripe subscription behind it, ending at GrantedUntil.
 	Granted      bool       `json:"granted"`
 	GrantedUntil *time.Time `json:"granted_until,omitempty"`

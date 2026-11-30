@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
+import { gatedNote, isGated } from "@/components/tunnels/free-browser-gate"
 
 /** One list per HTTP route of a private or public tunnel. */
 export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
@@ -55,6 +56,7 @@ export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
       title={web.length > 1 ? `Allowed viewers: ${route.name}` : "Allowed viewers"}
       teamOwned={Boolean(tunnel.owner_team_id)}
       publicResource={tunnel.access_mode === "public"}
+      gated={isGated(tunnel)}
     />
   ))
 }
@@ -68,11 +70,14 @@ export function ViewerAccess({
   title = "Allowed viewers",
   teamOwned,
   publicResource = false,
+  gated = false,
 }: {
   target: ViewerTarget
   title?: string
   teamOwned: boolean
   publicResource?: boolean
+  /** Free plan: browser page loads sign in first, and a fully public audience is refused (browser_public_needs_pro). */
+  gated?: boolean
 }) {
   const query = useApiQuery(viewerPolicyQuery(target))
   // A preview that takes no viewer policy (or just ended) answers 404: there is nothing to show.
@@ -99,6 +104,7 @@ export function ViewerAccess({
       title={title}
       teamOwned={teamOwned}
       publicResource={publicResource}
+      gated={gated}
       policy={query.data}
     />
   )
@@ -109,12 +115,14 @@ function ViewerForm({
   title,
   teamOwned,
   publicResource,
+  gated,
   policy,
 }: {
   target: ViewerTarget
   title: string
   teamOwned: boolean
   publicResource: boolean
+  gated: boolean
   policy: ViewerPolicy
 }) {
   const queryClient = useQueryClient()
@@ -160,9 +168,11 @@ function ViewerForm({
             <p className="min-w-0 flex-1 text-muted-foreground">
               This public tunnel is still limited to you and the people listed here.
             </p>
-            <Button variant="secondary" onClick={() => setConfirmOpen(true)} disabled={save.isPending}>
-              Open to anyone
-            </Button>
+            {!gated && (
+              <Button variant="secondary" onClick={() => setConfirmOpen(true)} disabled={save.isPending}>
+                Open to anyone
+              </Button>
+            )}
           </div>
         )}
         {teamAudience && (
@@ -173,7 +183,9 @@ function ViewerForm({
           disabled={save.isPending}
           onChange={setDraft}
           hint={
-            open
+            open && gated
+              ? `${gatedNote} Add people to limit all of it, APIs too, to you and them.`
+              : open
               ? "Anyone with the address can open it now. Add people to limit it to you and them."
               : teamOwned && !publicResource
                 ? "They sign in with a verified email, and also need the team’s access. You can always open it."

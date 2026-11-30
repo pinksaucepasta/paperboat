@@ -22,6 +22,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -207,7 +208,13 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		if err != nil {
 			return MutationResult{}, err
 		}
-		return s.mutationView(result, request.RequestID), nil
+		view := s.mutationView(result, request.RequestID)
+		// Best effort: the create is done; a failed read only leaves the field out (pb then says nothing extra).
+		views := []TunnelView{view.Tunnel}
+		if s.addEffectiveAccess(ctx, views) == nil {
+			view.Tunnel = views[0]
+		}
+		return view, nil
 	}
 	return MutationResult{}, ErrEndpointConflict
 }
@@ -279,6 +286,32 @@ func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.Reques
 	return views[0], nil
 }
 
+// addEffectiveAccess sets EffectiveAccess (and UpgradeURL) on the views: a public tunnel with an HTTP route on the
+// Free plan is signin_required_free (paperboat.workspace_navigation_gated, the edge snapshot's own test).
+func (s *Service) addEffectiveAccess(ctx context.Context, views []TunnelView) error {
+	reader, ok := s.repository.(interface {
+		NavigationGatedTunnels(context.Context, []string) (map[string]bool, error)
+	})
+	if !ok || len(views) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(views))
+	for i := range views {
+		ids = append(ids, views[i].ID)
+	}
+	gated, err := reader.NavigationGatedTunnels(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range views {
+		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
+		if gated[views[i].ID] {
+			views[i].EffectiveAccess, views[i].UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
+		}
+	}
+	return nil
+}
+
 // addAddressChanges sets AddressChange on the views of tunnels that are moving to a new address or whose last move failed.
 // A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
 func (s *Service) addAddressChanges(ctx context.Context, _ string, views []TunnelView) error {
@@ -295,6 +328,9 @@ func (s *Service) addAddressChanges(ctx context.Context, _ string, views []Tunne
 		for id, change := range found {
 			changes[id] = change
 		}
+	}
+	if err := s.addEffectiveAccess(ctx, views); err != nil {
+		return err
 	}
 	for i := range views {
 		if change, ok := changes[views[i].ID]; ok {

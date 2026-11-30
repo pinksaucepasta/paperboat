@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage } from "@/components/error-reference"
+import { GatedNote, isGated, publicLabel, upgradeHref } from "@/components/tunnels/free-browser-gate"
 
 /** A preview's page: whether it answers, where it is and where it forwards to, its domains and IP rules. */
 export function PreviewPage({ id }: { id: string }) {
@@ -111,7 +112,16 @@ function Loaded({ preview }: { preview: Preview }) {
             {originLabel(preview.target)}
           </Detail>
           <Detail label="Who can open it">
-            {preview.access_mode === "private" ? "You and allowed viewers, after signing in" : "Anyone with the address"}
+            {preview.access_mode === "private" ? (
+              "You and allowed viewers, after signing in"
+            ) : isGated(preview) ? (
+              <span className="flex flex-col gap-1">
+                {publicLabel(true)}
+                <GatedNote upgradeHref={upgradeHref(preview.upgrade_url)} />
+              </span>
+            ) : (
+              publicLabel(false)
+            )}
           </Detail>
           <Detail label="Created">{preview.created_at ? <Time iso={preview.created_at} /> : undefined}</Detail>
           <Detail label={over ? "Ended" : "Ends"}>

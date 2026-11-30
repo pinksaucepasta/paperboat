@@ -5,6 +5,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
 // viewerPolicyAuth admits a browser session, or a pb sign-in that holds the access scope of the policy's resource
@@ -49,7 +50,11 @@ func browserViewerPolicyError(w http.ResponseWriter, r *http.Request, err error)
 	case err == browseraccess.ErrPolicyWidening:
 		writeError(w, r, http.StatusConflict, "native_access_widening_denied", "This access cannot be set: a private preview or tunnel can be limited to its owner or to listed email addresses and domains, and a team one to its owner.")
 	case err == browseraccess.ErrPlanBrowserPublic:
-		writeErrorDetails(w, r, http.StatusConflict, "browser_public_needs_pro", BrowserPublicNeedsPro, map[string]any{"plan": "free"})
+		details := map[string]any{"plan": "free"}
+		if billing := planlimits.BillingURL(); billing != "" {
+			details["billing_url"] = billing
+		}
+		writeErrorDetails(w, r, http.StatusConflict, "browser_public_needs_pro", BrowserPublicNeedsPro, details)
 	case err == browseraccess.ErrPolicyEdgeTransition:
 		writeError(w, r, http.StatusConflict, "edge_policy_transition_required", "No viewer policy change was saved. A public preview takes a list of emails or domains as it runs; to make it private or team-only, publish it again.")
 	case err == browseraccess.ErrNotAuthorized:

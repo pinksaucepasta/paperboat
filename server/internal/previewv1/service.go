@@ -26,11 +26,13 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewdomain"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const (
@@ -186,6 +188,10 @@ type Preview struct {
 	CreatedAt        time.Time              `json:"created_at"`
 	LastRenewedAt    time.Time              `json:"last_renewed_at"`
 	Domains          []PreviewDomainSummary `json:"domains"`
+	// EffectiveAccess and UpgradeURL: see tunnelv1.Tunnel (shared). A public preview on the Free plan is
+	// signin_required_free.
+	EffectiveAccess string `json:"effective_access,omitempty"`
+	UpgradeURL      string `json:"upgrade_url,omitempty"`
 }
 
 // PreviewDomainSummary is the bounded alias projection embedded in a preview
@@ -974,10 +980,29 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 			return nil, err
 		}
 	}
+	var gated map[string]bool // nil: the repository has no plan test (unit fakes), so the field is left out
+	if reader, ok := s.repository.(interface {
+		NavigationGatedPreviews(context.Context, []string) (map[string]bool, error)
+	}); ok {
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+		var err error
+		if gated, err = reader.NavigationGatedPreviews(ctx, ids); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]Preview, 0, len(rows))
 	for _, row := range rows {
 		view := previewView(row)
 		view.RouteID = routes[row.ID]
+		if gated != nil {
+			view.EffectiveAccess = view.AccessMode
+		}
+		if gated[row.ID] {
+			view.EffectiveAccess, view.UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
+		}
 		if s.previewDomains == nil {
 			out = append(out, view)
 			continue

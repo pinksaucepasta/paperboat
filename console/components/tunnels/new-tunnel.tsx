@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { GatedNote, publicLabel, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** A tunnel name is kept to lowercase letters, digits and dashes, so it reads well in its address. */
@@ -40,6 +41,7 @@ export function NewTunnelButton({ machine }: { machine?: Machine }) {
  */
 function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
   const workspace = useWorkspace()
+  const gated = useBrowserGated()
   const [name, setName] = useShellState("tunnels/new-tunnel.tsx:name", "")
   const port = usePort()
   const [access, setAccess] = useShellState<"public" | "private">("tunnels/new-tunnel.tsx:access", "public")
@@ -100,12 +102,13 @@ function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClose: () 
               className="w-full"
             >
               <ToggleGroupItem value="public" className="h-8 flex-1 text-sm">
-                Anyone with the address
+                {publicLabel(gated)}
               </ToggleGroupItem>
               <ToggleGroupItem value="private" className="h-8 flex-1 text-sm">
                 Only you
               </ToggleGroupItem>
             </ToggleGroup>
+            {gated && access === "public" && <GatedNote />}
           </Field>
         </div>
       </DialogContent>

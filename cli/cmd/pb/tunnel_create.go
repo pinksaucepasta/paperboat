@@ -50,6 +50,9 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	}
 	if result.Tunnel.StableEndpoint != "" {
 		fmt.Fprintf(&output, "%s -> %s\n", result.Tunnel.StableEndpoint, origin)
+		if line := api.FreeBrowserGateLine(result.Tunnel.EffectiveAccess, result.Tunnel.UpgradeURL); line != "" {
+			fmt.Fprintln(&output, line)
+		}
 	} else {
 		fmt.Fprintln(&output, "Public URL: waiting for a hostname under a verified domain (pb domain list)")
 		if len(result.Domains) == 0 {

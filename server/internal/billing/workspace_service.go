@@ -110,6 +110,12 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 				return err
 			}
 		}
+		if team == "" {
+			// The resource arguments name no publication, so this is the workspace's own answer (no placement exemption).
+			if err = tx.QueryRow(ctx, `SELECT paperboat.workspace_navigation_gated('','',$1,NULL)`, account).Scan(&out.BrowserSignInRequired); err != nil {
+				return err
+			}
+		}
 		return s.usageOverviewTx(ctx, tx, &out)
 	})
 	return out, err

@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { GatedNote, publicLabel, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -57,6 +58,7 @@ export function NewPreviewButton({ machine, onOpen }: { machine?: Machine; onOpe
 export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
+  const gated = useBrowserGated()
   const machines = useMachines()
   const [chosen, setChosen] = useShellState<Machine | undefined>("tunnels/new-preview.tsx:chosen", machine)
   const target = chosen ?? machines.data?.find(canPreview)
@@ -161,12 +163,13 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
                 className="w-full"
               >
                 <ToggleGroupItem value="public" className="h-8 flex-1 text-sm">
-                  Anyone with the address
+                  {publicLabel(gated)}
                 </ToggleGroupItem>
                 <ToggleGroupItem value="private" className="h-8 flex-1 text-sm">
                   Only you
                 </ToggleGroupItem>
               </ToggleGroup>
+              {gated && access === "public" && <GatedNote />}
             </Field>
             <Field className="gap-1.5">
               <FieldLabel>Ends after</FieldLabel>

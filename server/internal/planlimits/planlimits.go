@@ -82,6 +82,9 @@ func Configure(limits config.PlanLimits, billingURL string) {
 	current.Store(&settings{limits: limits, billingURL: billingURL})
 }
 
+// BillingURL is the console Billing page to upgrade from ("" when not configured).
+func BillingURL() string { return current.Load().billingURL }
+
 // TeamCeiling is the configured team plan limit of kind (config.PlanLimits.<kind>.TeamCeiling).
 func TeamCeiling(kind Kind) int { return limitFor(current.Load().limits, kind, Team) }
 

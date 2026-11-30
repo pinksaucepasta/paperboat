@@ -33,7 +33,15 @@ type Tunnel struct {
 	// AddressChange is present while the tunnel is moving to a new address, and after a move that was undone, until
 	// the next change to the tunnel's operations.
 	AddressChange *AddressChange `json:"address_change,omitempty"`
+	// EffectiveAccess is who a browser page load reaches: public, signin_required_free (a public tunnel on the Free
+	// plan: browser visitors sign in first; APIs and webhooks still pass), private or team. UpgradeURL is the console
+	// Billing page that lifts the Free gate, set only with signin_required_free.
+	EffectiveAccess string `json:"effective_access,omitempty"`
+	UpgradeURL      string `json:"upgrade_url,omitempty"`
 }
+
+// EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.
+const EffectiveAccessSignInFree = "signin_required_free"
 
 // AddressChange is the state of a tunnel's last address change: State "moving" (the new address is published
 // next to the current one and the edges have not all confirmed it yet) or "failed" (the move was undone; the

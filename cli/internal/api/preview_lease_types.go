@@ -45,6 +45,9 @@ type PreviewLease struct {
 	CreatedAt        time.Time              `json:"created_at"`
 	LastRenewedAt    time.Time              `json:"last_renewed_at"`
 	Domains          []PreviewDomainSummary `json:"domains,omitempty"`
+	// EffectiveAccess and UpgradeURL: the server's read of who a browser reaches (tunnelv1.Tunnel has the same pair).
+	EffectiveAccess string `json:"effective_access,omitempty"`
+	UpgradeURL      string `json:"upgrade_url,omitempty"`
 
 	// CreateOperationID is transport-only metadata retained from the
 	// server's create operation. It is required when a host later requests a

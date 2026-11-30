@@ -82,6 +82,9 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 			return "Update required: Paperboat " + minimum + " or newer. " + apiErrorMessage(code, status)
 		}
 	case "browser_public_needs_pro":
+		if billing != "" {
+			return BrowserPublicNeedsPro + " Upgrade: " + billing
+		}
 		return BrowserPublicNeedsPro
 	case "account_deletion_console_only":
 		if console := consoleURL(details); console != "" {
@@ -157,6 +160,19 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 		message = strings.TrimSuffix(message, ".") + ": " + billing
 	}
 	return message
+}
+
+// FreeBrowserGateLine is the one line pb prints for a public preview or HTTP tunnel the server marked
+// signin_required_free: what a browser visitor meets, and where to lift it. "" for any other effective access.
+func FreeBrowserGateLine(effectiveAccess, upgradeURL string) string {
+	if effectiveAccess != "signin_required_free" {
+		return ""
+	}
+	line := "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro"
+	if upgrade := httpURL(upgradeURL); upgrade != "" {
+		return line + ": " + upgrade
+	}
+	return line + "."
 }
 
 // consoleURL is the console page a console-only refusal names, when it is an http(s) URL.

@@ -652,3 +652,17 @@ func TestTunnelRoutePrivateTCPAndPathClearUseCanonicalWireShapes(t *testing.T) {
 }
 
 func stringPointer(value string) *string { return &value }
+
+// pb tunnel create on Free says once that browsers sign in first, with the upgrade page; Pro prints no such line.
+func TestTunnelCreateHumanOutputNamesTheFreeBrowserGate(t *testing.T) {
+	tunnel := validCommandTunnel()
+	tunnel.AccessMode, tunnel.EffectiveAccess, tunnel.UpgradeURL = "public", "signin_required_free", "https://console.example.test/billing"
+	output := tunnelCreateHumanOutput(tunnelCreateOutput{Tunnel: tunnel, Operation: validCommandOperation("tunnel", tunnel.ID)}, "http://127.0.0.1:8080")
+	if !strings.Contains(output, "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro: https://console.example.test/billing\n") {
+		t.Fatalf("free output = %q", output)
+	}
+	tunnel.EffectiveAccess, tunnel.UpgradeURL = "public", ""
+	if output := tunnelCreateHumanOutput(tunnelCreateOutput{Tunnel: tunnel, Operation: validCommandOperation("tunnel", tunnel.ID)}, "http://127.0.0.1:8080"); strings.Contains(output, "sign in first") {
+		t.Fatalf("pro output = %q", output)
+	}
+}

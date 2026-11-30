@@ -59,6 +59,7 @@ type previewConsoleModel struct {
 	lastPollFault *previewConsoleFailureClass
 	pollObserved  bool
 	domainStatus  []api.PreviewDomainSummary
+	browserGate   string // the Free plan's browser sign-in line, from the server's effective_access
 	view          viewport.Model
 	width, height int
 	input         textinput.Model
@@ -137,6 +138,7 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lease.State = v.lease.State
 			m.pollError = ""
 			m.domainStatus = v.lease.Domains
+			m.browserGate = api.FreeBrowserGateLine(v.lease.EffectiveAccess, v.lease.UpgradeURL)
 			m.lastPollFault = nil
 			m.pollObserved = false
 		}
@@ -265,6 +267,9 @@ func (m previewConsoleModel) content() string {
 	fmt.Fprintf(&b, "\n  PAPERBOAT PREVIEW\n\n  %s\n\n  Status      %s\n", m.lease.Endpoint, m.lease.State)
 	b.WriteString(m.panelsContent())
 	b.WriteByte('\n')
+	if m.browserGate != "" {
+		fmt.Fprintf(&b, "  %s\n\n", m.browserGate)
+	}
 	if m.pollError != "" {
 		fmt.Fprintf(&b, "  %s\n\n", m.pollError)
 	}
@@ -323,6 +328,9 @@ func (m previewConsoleModel) bindings() (open, background, tunnel, stop, leave k
 func (m previewConsoleModel) frame() ([]string, []string) {
 	header := []string{"PAPERBOAT PREVIEW", m.lease.Endpoint, "Status  " + m.lease.State}
 	footer := []string{}
+	if m.browserGate != "" {
+		footer = append(footer, m.browserGate)
+	}
 	if m.pollError != "" {
 		footer = append(footer, m.pollError)
 	}

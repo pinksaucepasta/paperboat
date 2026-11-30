@@ -364,6 +364,31 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 	return insertAudit(ctx, queries, auditID, accountID, input.ActorID, input.ActorType, eventType, "update", outcome, tunnelID, "", input.RequestID, input.CorrelationID, "", input.Now, metadata)
 }
 
+// NavigationGatedTunnels is the public tunnels among ids with an HTTP route whose browser page loads must sign in on
+// the Free plan (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
+func (r *SQLRepository) NavigationGatedTunnels(ctx context.Context, tunnelIDs []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(tunnelIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.db.Pool().Query(ctx, `SELECT t.id FROM paperboat.tunnels t
+WHERE t.id=ANY($1::text[]) AND t.access_mode='public'
+ AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http')
+ AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)`, tunnelIDs)
+	if err != nil {
+		return nil, translate(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, translate(err)
+		}
+		out[id] = true
+	}
+	return out, translate(rows.Err())
+}
+
 // AddressChanges returns the address change in progress, or the one that failed last, of each tunnel of the account
 // that has one (keyed by tunnel id). The target of a failed move is the operation's result reference. A failure counts until the tunnel's next patch operation: any later change
 // to the tunnel (or a new address change) replaces it.

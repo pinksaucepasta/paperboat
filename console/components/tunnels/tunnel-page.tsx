@@ -51,6 +51,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { DangerZone, SectionHeading } from "@/components/section"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { GatedNote, gatedNote, isGated, publicLabel, upgradeHref, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 
 /**
  * A tunnel's page, laid out like a machine's Overview: who and where it serves, the hostnames
@@ -316,6 +317,9 @@ const audiences = { public: "Anyone with the address", private: "You and allowed
 /** Who can open the tunnel, changed from a caret menu like the machine's Keep awake. */
 function AccessValue({ tunnel }: { tunnel: Tunnel }) {
   const queryClient = useQueryClient()
+  const workspaceGated = useBrowserGated()
+  // The server's own answer for this tunnel; for a private one, whether making it public would be gated.
+  const gated = isGated(tunnel) || (tunnel.access_mode !== "public" && !tunnel.owner_team_id && workspaceGated)
   const [confirmPublic, setConfirmPublic] = useShellState("tunnels/tunnel-page.tsx:confirmPublic", false)
   const save = useMutation({
     mutationFn: (mode: Tunnel["access_mode"]) => patchTunnel(tunnel, { access_mode: mode }),
@@ -331,29 +335,31 @@ function AccessValue({ tunnel }: { tunnel: Tunnel }) {
     else save.mutate("private")
   }
   return (
-    <>
+    <div className="flex flex-col items-start gap-1">
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={save.isPending}
           className="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
         >
-          {audiences[tunnel.access_mode]}
+          {tunnel.access_mode === "public" ? publicLabel(gated) : audiences[tunnel.access_mode]}
           <CaretDownIcon className="size-3.5 text-muted-foreground" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-60">
           <DropdownMenuRadioGroup value={tunnel.access_mode} onValueChange={choose}>
-            <DropdownMenuRadioItem value="public">{audiences.public}</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="public">{publicLabel(gated)}</DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="private">{audiences.private}, after signing in</DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {gated && tunnel.access_mode === "public" && <GatedNote upgradeHref={upgradeHref(tunnel.upgrade_url)} />}
       <AlertDialog open={confirmPublic} onOpenChange={setConfirmPublic}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Make {tunnel.name} public?</AlertDialogTitle>
             <AlertDialogDescription>
-              Anyone with {hostOf(tunnel.stable_endpoint)} can reach this service without signing in. Only the app’s own
-              login protects it.
+              {gated
+                ? `Anyone with ${hostOf(tunnel.stable_endpoint)} can reach it from APIs and webhooks without signing in. ${gatedNote}`
+                : `Anyone with ${hostOf(tunnel.stable_endpoint)} can reach this service without signing in. Only the app’s own login protects it.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -362,6 +368,6 @@ function AccessValue({ tunnel }: { tunnel: Tunnel }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </div>
   )
 }
