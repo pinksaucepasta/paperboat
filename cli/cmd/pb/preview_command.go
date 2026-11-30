@@ -483,8 +483,8 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 			waitErr := foreground.Wait()
 			return previewFailure("preview output failed", err, waitErr)
 		}
-		if foreground.Lease.AccessMode == "public" {
-			writePreviewBrowserGate(foregroundCtx, command.OutOrStdout(), client, foreground.Lease.ID)
+		if line := api.FreeBrowserGateLine(foreground.Lease.EffectiveAccess, foreground.Lease.UpgradeURL); line != "" {
+			fmt.Fprintln(command.OutOrStdout(), line)
 		}
 	}
 	// Background output is one canonical lease, including its domain projection.
@@ -704,22 +704,6 @@ func writePreviewReady(writer io.Writer, endpoint string, target preview.LeaseTa
 	}
 	_, err := fmt.Fprintf(writer, "Preview ready\n%s -> %s\n\nPress Ctrl+C to stop\n", endpoint, formatPreviewTarget(target))
 	return err
-}
-
-// writePreviewBrowserGate prints the Free plan's browser sign-in line for a public preview, from the server's own
-// read (effective_access). Best effort: a failed or slow read prints nothing and never stops the preview.
-func writePreviewBrowserGate(ctx context.Context, writer io.Writer, client interface {
-	GetPreviewLease(context.Context, string) (api.PreviewLease, error)
-}, id string) {
-	readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	lease, err := client.GetPreviewLease(readCtx, id)
-	if err != nil {
-		return
-	}
-	if line := api.FreeBrowserGateLine(lease.EffectiveAccess, lease.UpgradeURL); line != "" {
-		_, _ = fmt.Fprintln(writer, line)
-	}
 }
 
 func formatPreviewTarget(target preview.LeaseTarget) string {

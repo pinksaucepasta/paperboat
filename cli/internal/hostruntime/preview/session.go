@@ -93,6 +93,10 @@ type Lease struct {
 	ETag              string `json:"-"`
 	Generation        int64  `json:"-"`
 	DomainCount       int    `json:"-"`
+	// EffectiveAccess and UpgradeURL are the server's read of who a browser reaches (signin_required_free on the Free
+	// plan), from the create response. Transport-only like the fields above: never on the hostd wire.
+	EffectiveAccess string `json:"-"`
+	UpgradeURL      string `json:"-"`
 	// LazyLifecycle is daemon-local stream and idle accounting. It is never
 	// serialized or accepted from an untrusted lease response.
 	LazyLifecycle *LazyLifecycle `json:"-"`

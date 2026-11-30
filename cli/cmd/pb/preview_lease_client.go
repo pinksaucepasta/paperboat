@@ -108,6 +108,8 @@ func apiLeaseFromPreview(lease preview.Lease) api.PreviewLease {
 		LastRenewedAt:     lease.LastRenewedAt,
 		CreateOperationID: lease.CreateOperationID,
 		ETag:              lease.ETag,
+		EffectiveAccess:   lease.EffectiveAccess,
+		UpgradeURL:        lease.UpgradeURL,
 	}
 }
 
@@ -126,6 +128,8 @@ func previewLeaseFromAPI(lease api.PreviewLease) preview.Lease {
 		Endpoint:          lease.Endpoint,
 		EndpointState:     lease.EndpointState,
 		DomainCount:       len(lease.Domains),
+		EffectiveAccess:   lease.EffectiveAccess,
+		UpgradeURL:        lease.UpgradeURL,
 		LeaseDeadline:     lease.LeaseDeadline,
 		UserDeadline:      lease.UserDeadline,
 		State:             lease.State,
