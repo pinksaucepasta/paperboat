@@ -304,5 +304,27 @@ class ConsoleSkew(unittest.TestCase):
         self.assertEqual(sorted(d for d in seen if not covered(d)), [])
 
 
+class ConsoleSkew(unittest.TestCase):
+    def check(self, setting):
+        from e2e.fixtures import browser
+        t = mock.Mock(notes={})
+        t.note = t.notes.__setitem__
+
+        def stale(t, built):
+            raise V.SetupError('stale console')
+        with mock.patch.object(browser, 'require_fresh_console', stale), \
+                mock.patch.object(browser, 'console_cell', lambda t: True), \
+                mock.patch.object(browser.build, 'info', lambda: {'commit': 'a' * 40}), \
+                mock.patch.dict('os.environ', {'E2E_CONSOLE_SKEW': setting}):
+            browser.check_console(t)
+        return t.notes
+
+    def test_a_console_cell_runs_on_a_skewed_console_only_when_told_to_and_says_so(self):
+        for setting in ('', '1', 'allow'):
+            with self.assertRaises(V.SetupError):
+                self.check(setting)
+        self.assertIn('stale console', self.check('record')['console_skew'])
+
+
 if __name__ == '__main__':
     unittest.main()

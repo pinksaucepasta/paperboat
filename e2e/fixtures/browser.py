@@ -20,6 +20,7 @@ import http.client
 import io
 import itertools
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -92,7 +93,11 @@ def check_console(t):
         require_fresh_console(t, built)
     except V.SetupError as problem:
         if console_cell(t):
-            raise
+            # A discovery run during a roll: E2E_CONSOLE_SKEW=record runs the row anyway and says so in its result.
+            if os.environ.get('E2E_CONSOLE_SKEW') != 'record':
+                raise
+            t.note('console_skew', str(problem))
+            return
         t.note('console_stale_fixture', True)
         t.note('console_stale_reason', str(problem))
 
