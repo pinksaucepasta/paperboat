@@ -469,7 +469,7 @@ func recordCandidateHostdOutput(ctx context.Context, request Request, paths inst
 
 // Bounds on proving the candidate hostd generation serves before an update counts as done; tests shorten them.
 var (
-	candidateHostdStartWait = 30 * time.Second
+	candidateHostdStartWait = 45 * time.Second // launchd throttles a failed job's relaunch to 10 s
 	candidateHostdStable    = 12 * time.Second
 )
 

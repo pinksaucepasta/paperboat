@@ -218,6 +218,10 @@ func repairUnix(ctx context.Context, request Request, nativeLockHeld bool) (resu
 		if err := applyUnixNativeRoles(ctx, legacyHost, hostd, updater, request.HelperListenAddress); err != nil {
 			return err
 		}
+		// A repair ends with its hostd running and answering as the installed version, like an update.
+		if err := confirmCandidateHostd(ctx, request, paths); err != nil {
+			return err
+		}
 		if request.SessionOwnerGeneration, err = sourceGeneration(request.Source); err != nil {
 			return err
 		}
