@@ -171,7 +171,11 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		return 0
 	}
 	environ = foregroundEnvironment(environ, map[string]string{"PAPERBOAT_MACHINE_ID": identity.MachineID, "PAPERBOAT_SESSION_OWNER_CATALOG": catalogRoot, "PAPERBOAT_SHELL": shell})
-	startForegroundSSHD(ctx, stderr)
+	sshTarget := foregroundSSHDTarget()
+	if sshTarget.keyDir != "" {
+		environ = foregroundEnvironment(environ, map[string]string{usermode.SSHHostKeyEnv: sshTarget.keyDir})
+	}
+	startForegroundSSHD(ctx, sshTarget, stderr)
 	status := superviseHostd(ctx, executable, account, environ, stdout, stderr)
 	// The control socket closes first, then the owners stop and refuse new starts: no request can begin a child
 	// that outlives the supervisor.

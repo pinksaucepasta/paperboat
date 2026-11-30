@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"os"
 	"strings"
 	"time"
@@ -153,5 +154,5 @@ func validateBootstrapEnrollmentBinding(registration identity.Registration, acco
 }
 
 func unixBootstrapSSHFields(username string) (string, uint16) {
-	return bootstrapSSHFields(username, 22)
+	return bootstrapSSHFields(username, usermode.SSHPort())
 }
