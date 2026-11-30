@@ -169,6 +169,11 @@ back. `then(stopped_at)` runs the moment the stop command returns. After a clean
 with `kind=`, for a row that measures two stops; `what=` names the stop in the failure). `lifecycle.wait_offline` (120 s) is only
 for an unplanned loss, or to set up a sabotage.
 
+G-25 ends with a rollback check: `pb update --from` a candidate whose hostd exits at once. A row that declares the
+need `broken-candidate` makes `run` also build it (`fixtures/broken_candidate.py`: one local commit on the builder on
+top of the commit under test, built by `build_devices.py`), cached apart under `~/e2e-builds/<sha>/sabotage-*` with a
+manifest every other path refuses, exported as `E2E_BUILD_BROKEN`, never published, copied only to that row's machine.
+
 `t.account(role='owner') -> Account`: a fresh, verified throwaway account (never `test-NNNN-*`, `fwd-*` or
 `+tags`), deleted afterwards. `Account`: `role`, `email` (registered secret);
 `api(method, path, body=None) -> (status, json)` with the account's own console session, `path` under

@@ -83,6 +83,9 @@ def main(argv=None):
     from e2e.fixtures import build
     manifest = build.ensure(run_dir, build_platforms(cells), args.build or None)
     os.environ['E2E_BUILD'] = str(manifest)
+    os.environ.pop('E2E_BUILD_BROKEN', None)  # never one inherited from another run
+    if any('broken-candidate' in test.needs for test, _, _ in cells):
+        os.environ['E2E_BUILD_BROKEN'] = str(build.ensure_broken(manifest))
     print(f'run {run_id}: {len(cells)} cells, {args.jobs} at a time, evidence under {run_dir}', flush=True)
     records = runner.run(run_dir, run_id, cells, args.jobs, broken)
     print((run_dir / 'report.md').read_text(), end='')

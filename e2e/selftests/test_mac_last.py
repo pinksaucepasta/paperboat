@@ -129,6 +129,7 @@ class World:
             mock.patch.object(build, 'manifest', return_value=mock.MagicMock()),
             mock.patch.object(build, 'check_published', return_value='2026.11.20.1'),
             mock.patch.object(build, 'release_before', return_value='2026.11.18.1'),
+            mock.patch.object(build, 'broken', return_value=mock.MagicMock()),
             mock.patch('e2e.core.config.install_url', return_value='https://get.example.test'),
             mock.patch('e2e.suites.golden.lifecycle.installed_version', return_value='2026.11.18.1'),
             # rows' own helpers that need a real machine's answers

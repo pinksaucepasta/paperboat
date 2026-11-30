@@ -125,6 +125,7 @@ class Row(unittest.TestCase):
         t.account, t.machine, t.device = lambda *a: account, lambda *a, **k: Peer(), lambda *a, **k: device
         with mock.patch.object(build, 'check_published', return_value='2026.11.20.1'), \
                 mock.patch.object(build, 'release_before', return_value='2026.11.18.1'), \
+                mock.patch.object(build, 'broken'), \
                 mock.patch.object(common, 'sign_in'), \
                 mock.patch.object(g25.config, 'install_url', return_value='https://get.example.test'), \
                 mock.patch.object(devices, 'published_install', installed), \

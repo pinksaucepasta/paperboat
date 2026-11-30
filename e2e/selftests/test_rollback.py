@@ -1,0 +1,294 @@
+"""G-25's rollback step: the broken candidate is the build under test plus one pinned patch, can never pass for the
+build under test, and the step only passes when the product rolled back and left the old version working. The row code
+is the real one; the machine, the peer and the clock are made up."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from e2e import __main__ as cli
+from e2e.core import config, meta, verdict as V
+from e2e.core.context import T
+from e2e.fixtures import broken_candidate as candidate, build
+from e2e.platforms import base
+from e2e.suites.golden import g25_update as g25
+
+COMMIT, PATCHED = 'a' * 40, 'b' * 40
+LATEST, BROKEN_VERSION, SHA = '2026.11.30.2', 'dev-bbbbbbbbb', 'c' * 64
+ROLLED_BACK = json.dumps({'schema_version': '1.0', 'ok': False, 'error': {
+    'code': 'update_rolled_back', 'failed_step': 'hostd', 'message': 'the new version did not start'}})
+
+
+def temporary(case):
+    directory = tempfile.TemporaryDirectory()
+    case.addCleanup(directory.cleanup)
+    return Path(directory.name)
+
+
+def artifacts_in(directory, commit, **extra):
+    directory.mkdir(parents=True, exist_ok=True)
+    artifacts = {}
+    for name in build.BINARIES:
+        (directory / name).write_bytes(f'{name} {sorted(extra)}'.encode())
+        artifacts[name] = {'sha256': build.digest(directory / name)}
+    path = directory / 'manifest.json'
+    path.write_text(json.dumps({'commit': commit, 'version': 'dev-x', 'artifacts': artifacts, **extra}))
+    return path
+
+
+class Patch(unittest.TestCase):
+    def test_the_recipe_fits_this_source_and_breaks_only_hostd(self):
+        source = (Path(config.REPO) / candidate.FILE) if (Path(config.REPO) / candidate.FILE).is_file() \
+            else Path(__file__).resolve().parents[2] / candidate.FILE
+        text = source.read_text()
+        out = candidate.patched(text)
+        self.assertIn(candidate.ANCHOR + candidate.PATCH, out)
+        self.assertEqual(out.replace(candidate.PATCH, ''), text)
+        self.assertIn('args[0] == "hostd"', candidate.PATCH)
+        self.assertIn('return 1', candidate.PATCH)
+        for wrong in (out, text.replace(candidate.ANCHOR, ''), text + candidate.ANCHOR):
+            with self.assertRaises(ValueError):
+                candidate.patched(wrong)
+
+    def test_it_commits_exactly_that_file_on_top_of_the_commit_under_test(self):
+        clone = temporary(self)
+
+        def git(*arguments):
+            return subprocess.run(['git', '-C', str(clone), '-c', 'user.name=t', '-c', 'user.email=t@invalid', *arguments],
+                                  check=True, capture_output=True, text=True, timeout=60).stdout.strip()
+        git('init', '--quiet')
+        (clone / candidate.FILE).parent.mkdir(parents=True)
+        (clone / candidate.FILE).write_text('package hostruntimecmd\n' + candidate.ANCHOR + '\treturn 0\n}\n')
+        git('add', '.')
+        git('commit', '--quiet', '-m', 'under test')
+        under_test = git('rev-parse', 'HEAD')
+        with self.assertRaisesRegex(ValueError, 'not at the commit under test'):
+            candidate.apply(clone, COMMIT)
+        candidate.apply(clone, under_test)
+        self.assertEqual(git('rev-parse', 'HEAD^'), under_test)
+        self.assertEqual(git('diff', '--name-only', 'HEAD^', 'HEAD'), candidate.FILE)
+        self.assertIn(candidate.PATCH, (clone / candidate.FILE).read_text())
+
+
+class Cache(unittest.TestCase):
+    def setUp(self):
+        self.root = temporary(self)
+        patch = mock.patch.object(build, 'CACHE', self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def broken_build(self):
+        return artifacts_in(build.cache_of(COMMIT, candidate.NAME) / 'dev-b', COMMIT, sabotage=candidate.NAME,
+                            patched_commit=PATCHED)
+
+    def test_a_sabotaged_build_never_passes_for_the_build_under_test(self):
+        broken = self.broken_build()
+        self.assertIsNone(build.cached(COMMIT))
+        self.assertEqual(build.cached(COMMIT, candidate.NAME), broken)
+        with self.assertRaisesRegex(V.SetupError, 'sabotaged'):
+            build.verify(broken, COMMIT)
+        with mock.patch.object(build, 'target_commit', return_value=COMMIT), \
+                self.assertRaisesRegex(V.SetupError, 'sabotaged'):
+            build.ensure(self.root, ['linux'], broken)  # --build must refuse it too
+        good = artifacts_in(self.root / COMMIT / 'dev-a', COMMIT)
+        self.assertEqual(build.cached(COMMIT), good)
+        with self.assertRaisesRegex(V.SetupError, 'not sabotaged'):
+            build.verify(good, COMMIT, candidate.NAME)
+
+    def test_the_row_takes_only_a_candidate_of_the_very_commit_under_test(self):
+        good, broken = artifacts_in(self.root / COMMIT / 'dev-a', COMMIT), self.broken_build()
+        with mock.patch.dict(os.environ, {'E2E_BUILD': str(good), 'E2E_BUILD_BROKEN': str(broken)}):
+            self.assertEqual(build.broken(), broken)
+        other = artifacts_in(self.root / 'other', 'd' * 40, sabotage=candidate.NAME)
+        for value in (str(other), str(good), ''):
+            with mock.patch.dict(os.environ, {'E2E_BUILD': str(good), 'E2E_BUILD_BROKEN': value}), \
+                    self.assertRaises(V.SetupError):
+                build.broken()
+
+    def test_the_manifest_is_filed_under_the_commit_it_was_patched_on(self):
+        path = self.root / 'manifest.json'
+        path.write_text(json.dumps({'commit': PATCHED, 'version': 'dev-b', 'artifacts': {}}))
+        build.mark_sabotaged(path, COMMIT, PATCHED, candidate.NAME)
+        data = json.loads(path.read_text())
+        self.assertEqual((data['commit'], data['patched_commit'], data['sabotage']), (COMMIT, PATCHED, candidate.NAME))
+        for built, patched in ((COMMIT, COMMIT), (COMMIT, PATCHED), (PATCHED, '')):
+            path.write_text(json.dumps({'commit': built}))
+            with self.assertRaises(V.SetupError):
+                build.mark_sabotaged(path, COMMIT, patched, candidate.NAME)
+
+    def test_the_builder_patches_its_clone_and_builds_that_revision(self):
+        ran, sent = [], []
+
+        class Builder:
+            alias = 'linuxpool-1'
+
+            def run(self, command, timeout=60, input=None):
+                ran.append(command)
+                sent.append(input)
+                return base.Result(1 if 'build_devices.py' in command else 0, '', '', 1.0, command)
+        dsn = self.root / 'dsn'
+        dsn.write_text('unused')
+        done = mock.Mock(returncode=0, stdout=COMMIT, stderr='')
+        for sabotage in ('', candidate.NAME):
+            ran.clear(), sent.clear()
+            with mock.patch.object(build, 'DSN_FILE', dsn), mock.patch.object(build, 'git'), \
+                    mock.patch.object(build.subprocess, 'run', return_value=done), \
+                    self.assertRaisesRegex(V.SetupError, 'build failed'):
+                build.build_on(Builder(), COMMIT, 'https://api.example.test', sabotage)
+            script = next(command for command in ran if 'build_devices.py' in command)
+            if sabotage:
+                self.assertIn(Path(candidate.__file__).read_bytes(), sent)
+                self.assertLess(script.index(f'sabotage.py" "$PWD/src" {COMMIT}'), script.index('build_devices.py'))
+                self.assertIn('--revision "$(git -C src rev-parse HEAD)"', script)
+            else:
+                self.assertIn(f'--revision {COMMIT} ', script)
+                self.assertNotIn('sabotage', script)
+
+    def test_only_a_run_with_a_row_that_needs_it_builds_the_candidate(self):
+        for tests, wanted in (('G-25', ['x']), ('G-04', [])):
+            asked, seen = [], []
+            with mock.patch.object(build, 'ensure', return_value=Path('/nonexistent/manifest.json')), \
+                    mock.patch.object(build, 'ensure_broken', lambda m: asked.append('x') or '/nonexistent/broken.json'), \
+                    mock.patch.object(cli.runner, 'run', lambda run_dir, *a: (run_dir / 'report.md').write_text('') or
+                                      seen.append(os.environ.get('E2E_BUILD_BROKEN')) or []), \
+                    mock.patch.object(cli.V, 'worst', return_value=V.PASS), mock.patch('builtins.print'), \
+                    mock.patch.dict(os.environ, {'E2E_BUILD_BROKEN': '/stale/of/another/run'}):
+                cli.main(['run', '--tests', tests, '--copies', '1', '--run-dir', str(temporary(self))])
+            self.assertEqual(asked, wanted, tests)
+            self.assertEqual(seen, ['/nonexistent/broken.json' if wanted else None], tests)
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class Machine:
+    """The machine after `pb update --from`; by default the product behaves."""
+    os, is_windows, label = 'linux', False, 'the machine'
+
+    def __init__(self, clock, **product):
+        self.clock, self.ran, self.removed = clock, [], []
+        self.update = (1, ROLLED_BACK)
+        self.version, self.pids, self.sha = LATEST, [501], SHA
+        self.__dict__.update(product)
+
+    def stage_build(self, manifest, destination):
+        return destination
+
+    def sha256(self, path):
+        return self.sha
+
+    def sh(self, script, **_):
+        self.removed.append(script)
+        return base.Result(0, '', '')
+
+    def pb(self, *args, timeout=60, **_):
+        self.ran.append(args)
+        if args[:2] == ('update', '--from'):
+            self.clock.sleep(40)
+            return base.Result(self.update[0], self.update[1], '')
+        if args[0] == '--version':
+            return base.Result(0, f'pb {self.version}\n', '')
+        data = {'version': self.version} if args[0] == 'version' else {'cli_version': self.version}
+        return base.Result(0, json.dumps({'ok': True, 'data': data}), '')
+
+    def echo(self, text):
+        return ['echo', text]
+
+    def hostd_state(self):
+        pid = self.pids.pop(0) if len(self.pids) > 1 else self.pids[0]
+        return {'pid': pid, 'detail': f'pid={pid}'}
+
+
+class Step(unittest.TestCase):
+    EXEC, HOSTD, VERSION, UPDATE = 'pb exec works', 'old hostd is running', 'version is unchanged', 'says it rolled back'
+
+    def run_step(self, answers_after=0, **product):
+        clock = Clock()
+        directory = temporary(self)
+        manifest = artifacts_in(directory / 'build', COMMIT, sabotage=candidate.NAME)
+        data = json.loads(manifest.read_text())
+        data['version'] = BROKEN_VERSION
+        data['artifacts']['pb-linux-amd64']['sha256'] = SHA
+        manifest.write_text(json.dumps(data))
+        test = meta.Test('G-25', 'self test', ('linux',), ('x',), 60, (), {'x': 'x'}, False, __name__, g25.run)
+        t = T(test, 'linux', 'selftest', 1, directory / 'cell')
+        machine = Machine(clock, **product)
+        start = clock.now
+
+        def peer_pb(*args, timeout=60):
+            up = answers_after is not None and clock.now - start >= 40 + answers_after
+            return base.Result(0, 'rolled-back\n', '') if up else base.Result(1, '', 'machine unreachable')
+        peer = mock.Mock(pb=peer_pb)
+        with mock.patch('time.monotonic', clock.monotonic), mock.patch('time.sleep', clock.sleep):
+            g25.broken_update_rolls_back(t, peer, machine, 'g25-box', LATEST, manifest)
+        return t, machine, [step['step'] for step in t.failed_steps]
+
+    def failed(self, steps, *wanted):
+        self.assertEqual(len(steps), len(wanted), steps)
+        for step, part in zip(steps, wanted):
+            self.assertIn(part, step)
+
+    def test_a_product_that_rolls_back_passes_and_the_times_are_kept(self):
+        t, machine, steps = self.run_step(answers_after=6)
+        self.assertEqual(steps, [])
+        update = next(args for args in machine.ran if args[:2] == ('update', '--from'))
+        self.assertEqual(update[3:], ('--force', '--json'))
+        self.assertTrue(update[2].startswith('/tmp/pb-rollback-'))
+        self.assertEqual(t.notes['rollback_update_seconds'], 40)
+        self.assertGreaterEqual(t.notes['rollback_exec_seconds'], 6)
+        self.assertGreaterEqual(t.notes['rollback_hostd_proven_seconds'], 12)
+        for _, action in t._cleanups:
+            action()
+        self.assertEqual(machine.removed, [f'rm -f {update[2]}'])
+
+    def test_success_reported_for_a_dead_hostd_fails(self):
+        _, _, steps = self.run_step(update=(0, json.dumps({'ok': True, 'data': {}})))
+        self.failed(steps, self.UPDATE)
+
+    def test_a_refusal_that_never_switched_is_not_a_rollback(self):
+        for refusal in ('update_source_unreadable', 'update_busy', 'rollback_incomplete', 'operation_failed'):
+            _, _, steps = self.run_step(update=(1, json.dumps({'ok': False, 'error': {'code': refusal}})))
+            self.failed(steps, self.UPDATE)
+        _, _, steps = self.run_step(update=(1, 'pb: something broke'))
+        self.failed(steps, self.UPDATE)
+
+    def test_discoverys_outcome_hostd_down_fails_even_when_the_rest_looks_fine(self):
+        _, _, steps = self.run_step(pids=[0])
+        self.failed(steps, self.HOSTD)
+
+    def test_a_hostd_that_keeps_being_relaunched_fails(self):
+        _, _, steps = self.run_step(pids=list(range(100, 200)))
+        self.failed(steps, self.HOSTD)
+
+    def test_exec_later_than_30_s_or_never_fails(self):
+        for answers_after in (31, None):
+            _, _, steps = self.run_step(answers_after=answers_after)
+            self.failed(steps, self.EXEC)
+
+    def test_a_changed_version_fails_and_every_other_check_still_runs(self):
+        _, _, steps = self.run_step(version=BROKEN_VERSION, pids=[0], answers_after=None, update=(0, '{"ok":true}'))
+        self.failed(steps, self.UPDATE, self.EXEC, self.HOSTD, self.VERSION)
+
+    def test_a_copy_that_is_not_the_candidate_is_a_setup_failure(self):
+        with self.assertRaisesRegex(V.CheckFailed, 'not a binary of the broken candidate'):
+            self.run_step(sha='0' * 64)
+
+    def test_the_row_declares_the_candidate_and_runs_the_step_after_the_good_update(self):
+        test = meta.collect()['G-25']
+        self.assertIn('broken-candidate', test.needs)
+        self.assertEqual(test.timeout, 3000)
+
+
+if __name__ == '__main__':
+    unittest.main()

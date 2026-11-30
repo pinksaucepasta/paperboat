@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import pool
+from e2e.fixtures import broken_candidate, pool
 from e2e.platforms import guard
 
 CACHE = Path(os.environ.get('E2E_BUILD_CACHE') or Path.home() / 'e2e-builds')
@@ -55,8 +55,9 @@ def digest(path):
     return value.hexdigest()
 
 
-def verify(path, commit):
-    """The manifest at `path` if it is the complete, intact build of `commit`; SetupError otherwise."""
+def verify(path, commit, sabotage=''):
+    """The manifest at `path` if it is the complete, intact build of `commit`; SetupError otherwise. A sabotaged build
+    (broken_candidate.py) only passes when asked for by name, so it can never be taken for the build under test."""
     path = Path(path)
     try:
         data = json.loads(path.read_text())
@@ -65,6 +66,8 @@ def verify(path, commit):
         raise V.SetupError(f'not a build manifest: {path}: {problem}') from None
     if data.get('commit') != commit:
         raise V.SetupError(f'{path} is the build of {str(data.get("commit"))[:12]}, not of the commit under test {commit[:12]}')
+    if data.get('sabotage', '') != sabotage:
+        raise V.SetupError(f'{path} is {data.get("sabotage") or "not"} sabotaged; wanted {sabotage or "the build under test"}')
     for name in BINARIES:
         binary = path.parent / name
         if name not in artifacts or not binary.is_file() or digest(binary) != artifacts[name]['sha256']:
@@ -72,10 +75,14 @@ def verify(path, commit):
     return data
 
 
-def cached(commit):
-    for path in sorted((CACHE / commit).glob('dev-*/manifest.json')):
+def cache_of(commit, sabotage=''):
+    return CACHE / commit / f'sabotage-{sabotage}' if sabotage else CACHE / commit
+
+
+def cached(commit, sabotage=''):
+    for path in sorted(cache_of(commit, sabotage).glob('dev-*/manifest.json')):
         try:
-            verify(path, commit)
+            verify(path, commit, sabotage)
             return path
         except V.SetupError:
             continue
@@ -99,11 +106,20 @@ def ensure(run_dir, platforms, manifest_path=None):
         return cached(commit) or build(commit)
 
 
+def ensure_broken(manifest_path):
+    """The manifest of G-25's broken update candidate, built from the same commit as the build under test."""
+    commit = json.loads(Path(manifest_path).read_text())['commit']
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with open(CACHE / f'.lock-{commit}-{broken_candidate.NAME}', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return cached(commit, broken_candidate.NAME) or build(commit, broken_candidate.NAME)
+
+
 def say(text):
     print(f'{time.strftime("%H:%M:%S", time.gmtime())}Z build: {text}', flush=True)
 
 
-def build(commit):
+def build(commit, sabotage=''):
     api = config.api_url()
     if not DSN_FILE.is_file():
         raise V.SetupError(f'test builds must report to the error tracker: {DSN_FILE} is missing')
@@ -121,14 +137,14 @@ def build(commit):
     claim, host = pool.claim_prepared('linuxpool', BUILD_SECONDS + 600, f'golden build {commit[:12]}', prepare,
                                       log=say)
     try:
-        say(f'{commit[:12]} on {claim.name}')
-        return build_on(host, commit, api)
+        say(f'{commit[:12]}{" " + sabotage if sabotage else ""} on {claim.name}')
+        return build_on(host, commit, api, sabotage)
     finally:
         claim.release()
 
 
-def build_on(host, commit, api):
-    remote = f'e2e-build-{commit[:12]}'
+def build_on(host, commit, api, sabotage=''):
+    remote = f'e2e-build-{commit[:12]}' + (f'-{sabotage}' if sabotage else '')
     with tempfile.TemporaryDirectory(prefix='e2e-src-') as temporary:
         bare = Path(temporary) / 'src.git'
         subprocess.run(['git', 'init', '--quiet', '--bare', str(bare)], check=True, timeout=60)
@@ -156,10 +172,16 @@ def build_on(host, commit, api):
         wrote = host.run(f'umask 077; cat > {remote}/dsn', input=DSN_FILE.read_bytes(), timeout=90)
         if wrote.code:
             raise V.SetupError('could not place the error tracker DSN file on the build host')
+        patch, revision = '', commit
+        if sabotage:
+            if host.run(f'cat > {remote}/sabotage.py', input=Path(broken_candidate.__file__).read_bytes(),
+                        timeout=90).code:
+                raise V.SetupError('could not place the sabotage script on the build host')
+            patch, revision = f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit}; ', '"$(git -C src rev-parse HEAD)"'
         script = (f'set -e; cd {remote}; git clone --quiet -b build src.git src; '
                   'for d in "$HOME"/hostedtoolcache/go/1.27.*/*/bin /opt/hostedtoolcache/go/1.27.*/*/bin "$HOME"/.local/go1.27*/bin; do '
-                  '[ -d "$d" ] && PATH=$d:$PATH; done; export PATH GOTOOLCHAIN=local; go version; '
-                  f'python3 src/tools/device-smoke/build_devices.py --revision {commit} --server-url {shlex.quote(api)} '
+                  '[ -d "$d" ] && PATH=$d:$PATH; done; export PATH GOTOOLCHAIN=local; go version; ' + patch +
+                  f'python3 src/tools/device-smoke/build_devices.py --revision {revision} --server-url {shlex.quote(api)} '
                   '--output "$PWD/out" --sentry-dsn-file "$PWD/dsn"; '
                   'cd out/dev-*; for f in pb-linux-amd64 pb-linux-arm64 pb-darwin-arm64 pb-windows-amd64.exe; do gzip -c -6 "$f" > "$f.gz"; done')
         done = host.run(script, timeout=BUILD_SECONDS)
@@ -169,7 +191,8 @@ def build_on(host, commit, api):
         version = host.run(f'basename "$(echo {remote}/out/dev-*)"', timeout=60).stdout.strip()
         if not version.startswith('dev-'):
             raise V.SetupError(f'no build directory on {host.alias}: {version!r}')
-        destination = CACHE / commit / version
+        patched = host.run(f'git -C {remote}/src rev-parse HEAD', timeout=60).stdout.strip() if sabotage else ''
+        destination = cache_of(commit, sabotage) / version
         shutil.rmtree(destination, ignore_errors=True)
         destination.mkdir(parents=True)
         fetched = subprocess.run(['rsync', '-a', '-e', 'ssh -o BatchMode=yes', '--include=*.gz', '--include=manifest.json',
@@ -178,17 +201,38 @@ def build_on(host, commit, api):
         if fetched.returncode:
             raise V.SetupError(f'could not fetch the build: {fetched.stderr[-500:]}')
         manifest = destination / 'manifest.json'
+        if sabotage:
+            mark_sabotaged(manifest, commit, patched, sabotage)
         manifest.rename(destination / 'manifest.pending')
         for name in BINARIES:
             subprocess.run(['gzip', '-d', '-k', '-f', str(destination / f'{name}.gz')], check=True, timeout=600)
             (destination / name).chmod(0o755)
             os.utime(destination / f'{name}.gz')  # newer than the binary: staging streams it as it is
         (destination / 'manifest.pending').rename(manifest)
-        verify(manifest, commit)
+        verify(manifest, commit, sabotage)
         say(f'ready: {manifest}')
         return manifest
     finally:
         host.run(f'rm -rf {remote}', timeout=120)
+
+
+def mark_sabotaged(path, commit, patched, sabotage):
+    """The builder's manifest names the local sabotage commit; keep it, filed under the commit it was built on top of."""
+    data = json.loads(path.read_text())
+    if not patched or patched == commit or data.get('commit') != patched:
+        raise V.SetupError(f'the broken candidate was not built from the sabotage commit ({str(data.get("commit"))[:12]})')
+    path.write_text(json.dumps(dict(data, commit=commit, patched_commit=patched, sabotage=sabotage)))
+
+
+def broken():
+    """The manifest of the broken update candidate the runner exported (E2E_BUILD_BROKEN), checked to be intact and
+    built on top of the very commit under test."""
+    path = os.environ.get('E2E_BUILD_BROKEN')
+    if not path or not Path(path).is_file():
+        raise V.SetupError('E2E_BUILD_BROKEN does not name the broken update candidate (python3 -m e2e run builds it for '
+                           'rows that need broken-candidate)')
+    verify(path, json.loads(manifest().read_text())['commit'], broken_candidate.NAME)
+    return Path(path)
 
 
 def manifest():
