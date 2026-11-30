@@ -3,6 +3,12 @@
 `runner take <name>` is atomic, so parallel cell processes never get the same machine. A claim is renewed from a
 background thread while the cell lives and expires by itself if the process dies. Only a lock that still carries this
 claim's own purpose is renewed or freed: another holder's lock is never touched.
+
+Besides the pool runners, our own machines can serve as golden devices: the `static` pool, one machine per line of
+STATIC_HOSTS, `name ssh-alias linux|macos|windows` (spaces or tabs, # comments). `name` is what `runner take` locks
+and `runner board` lists; a linux one serves what linuxpool serves, and so on. They are tried before pool runners and
+have no lease end. A machine the runner tool does not list cannot be locked, so it is never used. Without the file
+nothing changes.
 """
 import os
 from pathlib import Path
@@ -12,6 +18,7 @@ import shlex
 import subprocess
 import threading
 import time
+from typing import NamedTuple
 
 from e2e.core import platforms as P, verdict as V
 
@@ -20,6 +27,11 @@ LOCKS = Path(os.environ.get('E2E_RUNNER_LOCKS') or Path.home() / 'paperboat-priv
 SSH_DIR = Path(os.environ.get('E2E_SSH_DIR') or Path.home() / '.ssh')
 POOLS = {P.LINUX: 'linuxpool', P.DEBIAN: 'linuxpool', P.UBUNTU: 'linuxpool', P.ALPINE: 'linuxpool',
          P.MACOS: 'macpool', P.WINDOWS: 'winpool'}
+STATIC_HOSTS = Path(os.environ.get('E2E_STATIC_HOSTS')
+                    or Path.home() / '.config' / 'paperboat-dev' / 'static-hosts.tsv')
+STATIC_PLATFORMS = {'linuxpool': P.LINUX, 'macpool': P.MACOS, 'winpool': P.WINDOWS}
+STATIC_NAME = re.compile(r'(?!(?:linux|mac|win)pool\b)[A-Za-z0-9][A-Za-z0-9._-]{0,62}')
+STATIC_ALIAS = re.compile(r'(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,62}@)?[A-Za-z0-9][A-Za-z0-9._-]{0,252}')
 HOLD_MINUTES = 20   # a dead cell's runner is free again after this long
 RENEW_SECONDS = 240
 
@@ -37,6 +49,40 @@ def parse_board(text, pool):
         if len(parts) >= 3 and (parts[0] == pool or parts[0].startswith(pool + '-')):
             machines.append((parts[0], parts[1] == 'up', parts[2] == 'FREE'))
     return machines
+
+
+class StaticHost(NamedTuple):
+    name: str
+    alias: str
+    platform: str
+
+
+def static_hosts():
+    """{name: StaticHost} from STATIC_HOSTS; {} without the file. A line that cannot be read is a SetupError, so a
+    typo never silently drops a machine; the error names the line number, not what the file says."""
+    try:
+        text = STATIC_HOSTS.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeDecodeError) as problem:
+        raise V.SetupError(f'cannot read the static host list: {type(problem).__name__}') from None
+    hosts = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        fields = line.split()
+        if not fields or fields[0].startswith('#'):
+            continue
+        if (len(fields) != 3 or not STATIC_NAME.fullmatch(fields[0]) or not STATIC_ALIAS.fullmatch(fields[1])
+                or fields[2] not in STATIC_PLATFORMS.values() or fields[0] in hosts):
+            raise V.SetupError(f'static host list line {number}: want `name ssh-alias linux|macos|windows` with a '
+                               'name used once that is not a pool runner\'s')
+        hosts[fields[0]] = StaticHost(*fields)
+    return hosts
+
+
+def ssh_alias(name):
+    """The ssh alias of a claimed machine: a pool runner's is its name."""
+    host = static_hosts().get(name)
+    return host.alias if host else name
 
 
 def lease_left(name, now=None):
@@ -82,7 +128,11 @@ def runner_lease_left(host, pool_name):
 
 def require_lease(host, name, need, log=lambda text: None):
     """SetupError unless the runner's GitHub job provably covers `need` seconds. The runner's own answer wins over
-    the dispatch note; a runner whose lease cannot be established at all is not used."""
+    the dispatch note; a runner whose lease cannot be established at all is not used. A static host is our own
+    machine: no job ends it (None)."""
+    if name in static_hosts():
+        log(f'{name} is a static host: no lease end, needed {need}s')
+        return None
     pool_name = name.rpartition('-')[0]
     noted, probed = lease_left(name), runner_lease_left(host, pool_name)
     left = probed if probed is not None else noted
@@ -153,11 +203,43 @@ def try_claim(name, purpose, log=lambda text: None):
     return None
 
 
-def free_machines(pool):
+def board():
     done = run_tool('board')
     if done.returncode:
         raise V.SetupError(f'runner board failed: {done.stderr[-500:]}')
-    return [name for name, up, free in parse_board(done.stdout, pool) if up and free]
+    return done.stdout
+
+
+def free_machines(pool, text=None):
+    return [name for name, up, free in parse_board(board() if text is None else text, pool) if up and free]
+
+
+UNLISTED = 'the runner tool does not list this static host, so it cannot be locked'
+
+
+def static_candidates(pool, text):
+    """(free, unlisted): the static hosts serving `pool` that the board shows up and FREE, and those it does not list
+    at all (the runner tool cannot lock them)."""
+    names = [host.name for host in static_hosts().values() if host.platform == STATIC_PLATFORMS.get(pool)]
+    lines = {parts[0]: parts[1:3] for parts in (line.split() for line in text.splitlines()) if len(parts) >= 3}
+    return ([name for name in names if lines.get(name) == ['up', 'FREE']],
+            [name for name in names if name not in lines])
+
+
+def candidates(pool, need, rejected, log=lambda text: None):
+    """Machines to try now, in order: free static hosts first (they leave the pool runners to others and never end),
+    then free pool runners."""
+    if not static_hosts():
+        return order([name for name in free_machines(pool) if name not in rejected], need)
+    text = board()
+    own, unlisted = static_candidates(pool, text)
+    for name in unlisted:
+        if name not in rejected:
+            rejected[name] = f'{name}: {UNLISTED}'
+            log(f'not usable: {rejected[name]}')
+    random.shuffle(own)
+    return ([name for name in own if name not in rejected]
+            + order([name for name in free_machines(pool, text) if name not in rejected], need))
 
 
 def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None):
@@ -166,7 +248,7 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
     `patience` (the cell's context.RunnerWait), as long as the budget all its claims share still lasts."""
     deadline, rejected, last = time.monotonic() + wait, {}, 'no free machine on the board'
     while True:
-        for name in order([name for name in free_machines(pool) if name not in rejected], need):
+        for name in candidates(pool, need, rejected, log):
             claim = try_claim(name, purpose, log)
             if not claim:
                 continue
@@ -183,8 +265,9 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
             return claim, value
         if patience.left <= 0 if patience else time.monotonic() >= deadline:
             spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
+            unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED))
             raise V.SetupError(f'no usable {pool} runner: {spent} (need {need}s of lease); last: {last}; '
-                               f'rejected {len(rejected)}')
+                               f'rejected {len(rejected)}{unlisted}')
         if patience:
             patience.idle(30)
         else:

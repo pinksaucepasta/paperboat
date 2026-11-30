@@ -45,7 +45,7 @@ def acquire(t, role, platform):
 
     def prepare(name):
         label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
-        host = SshHost(name)
+        host = SshHost(pool.ssh_alias(name))
         if platform == P.WINDOWS:
             device = make(platform, label, host, lambda result: t.command(label, result))
             if not device.probe():

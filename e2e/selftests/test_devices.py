@@ -22,6 +22,15 @@ pbvm2 up held 10m other
 '''
 
 
+def setUpModule():
+    """No selftest reads this machine's real static host list."""
+    directory = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(directory.cleanup)
+    patcher = mock.patch.object(pool, 'STATIC_HOSTS', Path(directory.name) / 'static-hosts.tsv')
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 class Done:
     def __init__(self, code=0, stdout=''):
         self.returncode, self.stdout, self.stderr = code, stdout, ''
@@ -102,6 +111,75 @@ class Board(unittest.TestCase):
             with self.assertRaises(V.SetupError):
                 pool.claim_prepared('linuxpool', 60, 'p', reject, wait=0)
         self.assertEqual(released, ['linuxpool-3'])
+
+
+class StaticPool(unittest.TestCase):
+    OWN = '# our machines\n\npbvm1\tubuntu@pbvm1\tlinux\nhermes hermes-alias linux\napple apple macos\npbvm9 pbvm9 linux\n'
+    BOARD = BOARD + 'hermes up FREE\napple up FREE\npbvm1 up held 3m other\n'
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / 'hosts.tsv'
+        self.path.write_text(self.OWN)
+        for patcher in (mock.patch.object(pool, 'STATIC_HOSTS', self.path),
+                        mock.patch.object(pool, 'lease_left', lambda name, now=None: 9000),
+                        mock.patch.object(pool, 'run_tool', side_effect=lambda *a, **k: Done(stdout=self.BOARD))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_list_gives_each_machine_its_alias_and_platform(self):
+        self.assertEqual(pool.static_hosts()['pbvm1'], ('pbvm1', 'ubuntu@pbvm1', 'linux'))
+        self.assertEqual((pool.ssh_alias('hermes'), pool.ssh_alias('linuxpool-3')), ('hermes-alias', 'linuxpool-3'))
+
+    def test_free_static_hosts_of_the_platform_come_first_and_unknown_ones_are_named_once(self):
+        rejected, logged = {}, []
+        names = pool.candidates('linuxpool', 60, rejected, logged.append)
+        self.assertEqual(names[0], 'hermes')  # pbvm1 is held, pbvm9 unknown to the tool, apple is a mac
+        self.assertEqual(sorted(names[1:]), ['linuxpool-3', 'linuxpool-41'])
+        pool.candidates('linuxpool', 60, rejected, logged.append)
+        self.assertEqual([line for line in logged if 'pbvm9' in line], logged)
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(pool.candidates('macpool', 60, {}), ['apple', 'macpool-5'])
+        self.assertEqual(pool.candidates('winpool', 60, {}), [])
+
+    def test_a_static_host_is_claimed_through_the_same_lock_and_has_no_lease_end(self):
+        took = []
+
+        def tool(*arguments, **_):
+            took.append(arguments)
+            return Done(stdout=self.BOARD if arguments[0] == 'board' else arguments[1] + '\n')
+        with mock.patch.object(pool, 'run_tool', side_effect=tool):
+            claim, value = pool.claim_prepared('linuxpool', 60, 'golden mine', lambda name: pool.ssh_alias(name), wait=0)
+        claim._stop.set()
+        self.assertEqual((claim.name, value), ('hermes', 'hermes-alias'))
+        self.assertIn(('take', 'hermes', str(pool.HOLD_MINUTES), 'golden mine'), took)
+        self.assertIsNone(pool.require_lease(mock.Mock(run=mock.Mock(side_effect=AssertionError)), 'hermes', 10 ** 9))
+
+    def test_only_unlockable_machines_is_setup_error_naming_them(self):
+        self.path.write_text('pbvm9 pbvm9 windows\n')
+        with mock.patch.object(pool.time, 'sleep'), self.assertRaisesRegex(V.SetupError, 'pbvm9: .*cannot be locked'):
+            pool.claim_prepared('winpool', 60, 'p', lambda name: name, wait=0)
+
+    def test_without_a_list_or_with_an_empty_one_only_pool_runners_are_offered(self):
+        for text in (None, '', '# nothing yet\n'):
+            self.path.unlink(missing_ok=True)
+            if text is not None:
+                self.path.write_text(text)
+            self.assertEqual(sorted(pool.candidates('linuxpool', 60, {})), ['linuxpool-3', 'linuxpool-41'])
+            self.assertEqual(pool.ssh_alias('hermes'), 'hermes')
+            with self.assertRaises(V.SetupError):  # hermes is no static host now: its lease must be established
+                with mock.patch.object(pool, 'lease_left', lambda name, now=None: None):
+                    pool.require_lease(mock.Mock(**{'run.return_value.stdout': ''}), 'hermes', 60)
+
+    def test_a_line_that_cannot_be_read_is_setup_error_without_quoting_it(self):
+        for line in ('pbvm1 pbvm1', 'pbvm1 pbvm1 debian', 'linuxpool-3 x linux', 'a -oProxyCommand=x linux',
+                     'a b;c linux', 'a b linux extra', 'x y linux\nx z linux'):
+            self.path.write_text(line + '\n')
+            with self.assertRaises(V.SetupError) as caught:
+                pool.static_hosts()
+            self.assertRegex(str(caught.exception), 'line [12]:')
+            self.assertNotIn('ProxyCommand', str(caught.exception))
 
 
 class SharedRunnerWait(unittest.TestCase):
