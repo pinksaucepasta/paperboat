@@ -7,6 +7,8 @@ import {
   relayCookies,
   safeReturnPath,
 } from "@/lib/server/control-plane"
+import { callbackRetry, callbackRetryPage } from "@/lib/auth-retry"
+import { consoleClientIpHeaders } from "@/lib/client-ip"
 
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams
@@ -23,11 +25,28 @@ export async function GET(request: Request): Promise<Response> {
         "content-type": "application/json",
         cookie: cookie ?? "",
         origin: consoleOrigin(),
+        ...consoleClientIpHeaders(request.headers),
       },
       body: JSON.stringify({ code, state, redirect_uri: redirectUri() }),
     })
   } catch {
     return redirect("/auth/failed")
+  }
+
+  // The rate limit runs before the code is exchanged, so the same code can be tried again (G-02).
+  if (callback.status === 429) {
+    const retry = callbackRetry(new URL(request.url), callback.headers.get("retry-after"))
+    if (retry) {
+      return new Response(callbackRetryPage(retry.location, retry.delaySeconds), {
+        status: 503,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "retry-after": String(retry.delaySeconds),
+        },
+      })
+    }
   }
 
   const stored = readCookie(cookie, "pb-return")

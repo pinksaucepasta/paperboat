@@ -6,6 +6,7 @@ import {
   relayCookies,
   safeReturnPath,
 } from "@/lib/server/control-plane"
+import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { connection } from "next/server"
 
 export async function GET(request: Request): Promise<Response> {
@@ -14,7 +15,7 @@ export async function GET(request: Request): Promise<Response> {
   const clientId = process.env.WORKOS_CLIENT_ID
   if (!clientId) return failed()
   try {
-    const stateResponse = await controlPlaneFetch("/v1/auth/workos/state")
+    const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", { headers: consoleClientIpHeaders(request.headers) })
     const body = stateResponse.ok ? ((await stateResponse.json()) as { data?: { state?: string } }) : undefined
     const state = body?.data?.state
     if (!state) return failed()

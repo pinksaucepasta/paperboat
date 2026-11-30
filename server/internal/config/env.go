@@ -473,6 +473,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_WORKOS_API_KEY", &c.Secrets.WorkOSAPIKey); err != nil {
 		return err
 	}
+	if err := setSecret("PAPERBOAT_CONSOLE_CLIENT_IP_KEY", &c.Secrets.ConsoleClientIPKey); err != nil {
+		return err
+	}
 	if err := setSecret("PAPERBOAT_WORKOS_CLIENT_ID", &c.Secrets.WorkOSClientID); err != nil {
 		return err
 	}

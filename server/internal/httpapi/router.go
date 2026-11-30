@@ -825,6 +825,7 @@ func NewRouter(opts Options) http.Handler {
 		handler = opts.TelemetryHTTP.WrapFunc(telemetryRouteFamily, handler)
 	}
 	handler = accessLog(opts.Logger, routes, handler)
+	handler = consoleClientNetwork(opts.Config.Secrets.ConsoleClientIPKey, time.Now, handler)
 	handler = trustedClientNetwork(opts.Config.HTTP.TrustedProxyCIDRs, handler)
 	handler = supportMiddleware(opts.SupportReports, opts.Logger, handler)
 	handler = correlationID(handler)

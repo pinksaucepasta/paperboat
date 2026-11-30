@@ -577,17 +577,20 @@ type ReleaseAuthority struct {
 }
 
 type Secrets struct {
-	ResendAPIKey          string   `json:"resend_api_key"`
-	SentryAPIToken        string   `json:"sentry_api_token"`
-	PostHogPersonalKey    string   `json:"posthog_personal_api_key"`
-	BackupReportToken     string   `json:"backup_report_token"`
-	TestFixturesToken     string   `json:"test_fixtures_token"`
-	SentryDSN             string   `json:"sentry_dsn"`
-	SessionKeys           []string `json:"session_keys"`
-	EncryptionKey         string   `json:"encryption_key"`
-	WorkOSAPIKey          string   `json:"workos_api_key"`
-	WorkOSClientID        string   `json:"workos_client_id"`
-	WorkOSActionsSecret   string   `json:"workos_actions_secret"`
+	ResendAPIKey        string   `json:"resend_api_key"`
+	SentryAPIToken      string   `json:"sentry_api_token"`
+	PostHogPersonalKey  string   `json:"posthog_personal_api_key"`
+	BackupReportToken   string   `json:"backup_report_token"`
+	TestFixturesToken   string   `json:"test_fixtures_token"`
+	SentryDSN           string   `json:"sentry_dsn"`
+	SessionKeys         []string `json:"session_keys"`
+	EncryptionKey       string   `json:"encryption_key"`
+	WorkOSAPIKey        string   `json:"workos_api_key"`
+	WorkOSClientID      string   `json:"workos_client_id"`
+	WorkOSActionsSecret string   `json:"workos_actions_secret"`
+	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
+	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
+	ConsoleClientIPKey    string   `json:"console_client_ip_key"`
 	StripeAPIKey          string   `json:"stripe_api_key"`
 	StripeWebhookSecret   string   `json:"stripe_webhook_secret"`
 	GitHubClientID        string   `json:"github_client_id"`

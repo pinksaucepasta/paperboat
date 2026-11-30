@@ -38,6 +38,7 @@ func (c Config) RedactedJSON() string {
 	redacted.Secrets.MintSigningKeys = redactSlice(redacted.Secrets.MintSigningKeys)
 	redacted.Secrets.EncryptionKey = redact(redacted.Secrets.EncryptionKey)
 	redacted.Secrets.WorkOSAPIKey = redact(redacted.Secrets.WorkOSAPIKey)
+	redacted.Secrets.ConsoleClientIPKey = redact(redacted.Secrets.ConsoleClientIPKey)
 	redacted.Secrets.WorkOSClientID = redact(redacted.Secrets.WorkOSClientID)
 	redacted.Secrets.WorkOSActionsSecret = redact(redacted.Secrets.WorkOSActionsSecret)
 	redacted.Secrets.StripeAPIKey = redact(redacted.Secrets.StripeAPIKey)
