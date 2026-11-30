@@ -13,8 +13,8 @@ var (
 )
 
 // escapeInput reads ssh-style escapes from typed input: Enter ~ r reconnects, Enter ~ . disconnects, ~~ sends ~.
-// The ~ counts only at the start of a line and only as a keystroke of its own (a read of one byte), never inside a
-// bracketed paste, so pasted text and ordinary typing are never eaten.
+// The ~ counts only at the start of a line and never inside a bracketed paste; keystrokes queued into one chunk are
+// read byte by byte, as OpenSSH does.
 type escapeInput struct {
 	*paste.Interceptor              // Abort, Discard, Close and Errors pass through
 	out                   io.Writer // the interceptor; a recorder in tests
@@ -29,36 +29,58 @@ func newEscapeInput(dest *paste.Interceptor, reconnect, disconnect func()) *esca
 }
 
 func (e *escapeInput) Write(p []byte) (int, error) {
-	seen := append(e.tail, p...)
-	if start, end := bytes.LastIndex(seen, bracketedPasteStart), bytes.LastIndex(seen, bracketedPasteEnd); start >= 0 || end >= 0 {
-		e.inPaste = start > end
-	}
-	e.tail = append([]byte(nil), seen[max(0, len(seen)-len(bracketedPasteStart)+1):]...)
-	out := p
-	switch {
-	case e.tilde:
-		e.tilde = false
-		switch {
-		case len(p) > 0 && p[0] == 'r' && !e.inPaste:
-			e.lineStart = true
-			e.reconnect()
-			out = p[1:]
-		case len(p) > 0 && p[0] == '.' && !e.inPaste:
-			e.disconnect()
-			return len(p), nil
-		case len(p) > 0 && p[0] == '~':
-		default:
-			out = append([]byte{'~'}, p...)
+	// Byte by byte, like OpenSSH's process_escapes (clientloop.c): queued keystrokes arrive as one chunk, so Enter ~ .
+	// typed quickly must still detach. Inside a bracketed paste (tracked per byte across writes) nothing is an escape.
+	out := make([]byte, 0, len(p)+1)
+	flush := func() error {
+		if len(out) == 0 {
+			return nil
 		}
-	case e.lineStart && !e.inPaste && len(p) == 1 && p[0] == '~':
-		e.tilde = true
-		return 1, nil
+		_, err := e.out.Write(out)
+		out = out[:0]
+		return err
 	}
-	if len(out) == 0 {
-		return len(p), nil
+	for _, b := range p {
+		e.tail = append(e.tail, b)
+		if len(e.tail) > len(bracketedPasteStart) {
+			e.tail = e.tail[len(e.tail)-len(bracketedPasteStart):]
+		}
+		if bytes.HasSuffix(e.tail, bracketedPasteStart) {
+			e.inPaste = true
+		} else if bytes.HasSuffix(e.tail, bracketedPasteEnd) {
+			e.inPaste = false
+		}
+		if e.tilde {
+			e.tilde = false
+			switch {
+			case b == 'r' && !e.inPaste:
+				if err := flush(); err != nil {
+					return 0, err
+				}
+				e.lineStart = true
+				e.reconnect()
+				continue
+			case b == '.' && !e.inPaste:
+				if err := flush(); err != nil {
+					return 0, err
+				}
+				e.disconnect()
+				return len(p), nil
+			case b == '~':
+				out = append(out, '~')
+				e.lineStart = false
+				continue
+			default:
+				out = append(out, '~')
+			}
+		} else if e.lineStart && !e.inPaste && b == '~' {
+			e.tilde = true
+			continue
+		}
+		out = append(out, b)
+		e.lineStart = b == '\r' || b == '\n'
 	}
-	e.lineStart = out[len(out)-1] == '\r' || out[len(out)-1] == '\n'
-	if _, err := e.out.Write(out); err != nil {
+	if err := flush(); err != nil {
 		return 0, err
 	}
 	return len(p), nil

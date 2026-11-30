@@ -2,12 +2,17 @@ package tunnel
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
 
 // G-13: the first SSH after the previous native runtime ended rebuilt the runtime while holding nativeMu, and closing
@@ -24,7 +29,17 @@ func TestNativeRuntimeRebuildDoesNotHoldCallersPastTheirContext(t *testing.T) {
 	nativeRuntimeBuildTimeout = time.Second // the fixture server never registers; the build ends at its own bound
 	t.Cleanup(func() { nativeRuntimeBuildTimeout = previousBound })
 	oldRunEnded := make(chan struct{})
-	previous := &cliNativeRuntime{accountID: accountID, endpointID: "cli_previous", cancel: func() {}, done: oldRunEnded}
+	// A real (idle) owner, so the old code's Close gets past it and parks on the run, as in G-13.
+	networkAuthority, err := tailnet.NewAuthority(tailnet.AuthorityOptions{Store: connectedStore(t), Issuer: issuer, Self: tailnet.NetworkBinding{AccountID: accountID, EndpointID: endpointID, Role: "cli", EndpointGeneration: identity.LocalCertificate.Claims.Generation, QUICCertificateFingerprint: identity.LocalCertificate.Fingerprint(), QUICPublicKey: base64.RawURLEncoding.EncodeToString(identity.LocalCertificate.Claims.QUICPublicKey)}, Keys: connectedNetworkKeys{public: identity.RootPublic}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer networkAuthority.Close()
+	owner, err := native.NewOwner(native.Config{Authority: networkAuthority, TLS: &tls.Config{Certificates: []tls.Certificate{{}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := &cliNativeRuntime{accountID: accountID, endpointID: "cli_previous", owner: owner, cancel: func() {}, done: oldRunEnded}
 	peer := &PeerTerminalTunnel{nativeRuntime: previous, config: PeerTerminalConfig{Issuer: issuer, Store: connectedStore(t), Auth: &rotatingNativeAuth{token: "fixture-token"}, HTTPClient: &http.Client{Transport: substrateTransport(func(request *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"code":"peer_network_unavailable","message":"unavailable"}}`))}, nil
 	})}}}

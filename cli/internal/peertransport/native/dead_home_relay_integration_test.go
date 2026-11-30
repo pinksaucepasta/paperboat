@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"fmt"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -13,7 +14,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=fault-injection-test
@@ -26,12 +29,24 @@ import (
 func TestNativeDialFallsBackToTheLiveRelayWhenDirectAndFirstRelayAreDead(t *testing.T) {
 	for _, dead := range []string{"a-relay", "z-relay"} {
 		for _, silentPeer := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/silent=%t", dead, silentPeer), func(t *testing.T) { testDeadRelayFallback(t, dead, silentPeer) })
+			t.Run(fmt.Sprintf("%s/silent=%t", dead, silentPeer), func(t *testing.T) { testDeadRelayFallback(t, dead, silentPeer, false) })
 		}
 	}
 }
 
-func testDeadRelayFallback(t *testing.T, deadID string, silentPeer bool) {
+// G-13 / "pb ssh never fails unless there is no internet": with the direct path dead (its signed endpoints never
+// answer) and, worst case, the first relay dead too, an SSH stream opens over the live relay and carries OpenSSH's
+// bytes inside pb __ssh-proxy's 15 s setup budget (cli/cmd/pb sshProxySetupBudget), before OpenSSH's 20 s banner timer.
+func TestNativeSSHOpensOverTheRelayWithinTheProxyBudgetWhenDirectIsDead(t *testing.T) {
+	for _, dead := range []string{"a-relay", "z-relay"} {
+		t.Run(dead, func(t *testing.T) { testDeadRelayFallback(t, dead, false, true) })
+	}
+}
+
+// sshProxySetupBudget mirrors cli/cmd/pb's bound on pb __ssh-proxy from resolve to the opened stream.
+const sshProxySetupBudget = 15 * time.Second
+
+func testDeadRelayFallback(t *testing.T, deadID string, silentPeer, ssh bool) {
 	if testing.Short() {
 		t.Skip("real DERP QUIC integration")
 	}
@@ -143,6 +158,28 @@ func testDeadRelayFallback(t *testing.T, deadID string, silentPeer bool) {
 		t.Fatalf("no path to the peer after %v although a relay is live: %v", time.Since(started), err)
 	}
 	defer session.Close()
+	if ssh {
+		sshTunnel := tunnel.TailnetTerminalTunnel{DialSession: func(context.Context, resolver.ConnectInfo) (*native.Session, error) { return session, nil }}
+		expires := time.Now().Add(time.Minute).UTC().Truncate(time.Second)
+		connection, err := sshTunnel.DialSSH(dial, resolver.ConnectInfo{Terminal: &resolver.TerminalTarget{Auth: resolver.AuthTarget{Token: "credential_ssh", ExpiresAt: expires.Format(time.RFC3339), ResourceID: "grant_test"}}}, "operation_relay_ssh")
+		if err != nil {
+			t.Fatalf("ssh stream over the relay failed after %v: %v", time.Since(started), err)
+		}
+		defer connection.Close()
+		banner := []byte("SSH-2.0-OpenSSH_9.9\r\n")
+		if _, err := connection.Write(banner); err != nil {
+			t.Fatal(err)
+		}
+		echoed := make([]byte, len(banner))
+		if _, err := io.ReadFull(connection, echoed); err != nil || string(echoed) != string(banner) {
+			t.Fatalf("ssh bytes over the relay = %q, %v", echoed, err)
+		}
+		if took := time.Since(started); took >= sshProxySetupBudget {
+			t.Fatalf("ssh stream carried bytes after %v, past pb's %v setup budget", took, sshProxySetupBudget)
+		}
+		t.Logf("ssh banner echoed over the relay after %v", time.Since(started))
+		return
+	}
 	assertWSSRecoveryBytes(t, session, "dead-home")
 	t.Logf("first echo after %v", time.Since(started))
 }

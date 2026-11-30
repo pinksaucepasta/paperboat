@@ -44,8 +44,11 @@ func TestEscapeInput(t *testing.T) {
 		{"~~ sends one ~", []string{"\r", "~", "~"}, "\r~", 0, 0},
 		{"~ then another key sends both", []string{"\r", "~", "x"}, "\r~x", 0, 0},
 		{"~ mid-line is plain", []string{"a", "~", "r"}, "a~r", 0, 0},
-		{"a paste containing a newline then ~r is plain", []string{"echo a\r~r\r"}, "echo a\r~r\r", 0, 0},
-		{"a paste chunk starting with ~ is plain", []string{"\r", "~r more"}, "\r~r more", 0, 0},
+		{"Enter ~ . queued as one chunk disconnects (G-11)", []string{"\r~."}, "\r", 0, 1},
+		{"~ . queued after Enter in the next chunk disconnects", []string{"ls\r", "~.ignored"}, "ls\r", 0, 1},
+		{"Enter ~ r queued as one chunk reconnects and keeps the rest", []string{"echo a\r~r\r"}, "echo a\r\r", 1, 0},
+		{"a lone ~ waits for the next key", []string{"\r~", "x"}, "\r~x", 0, 0},
+		{"a bracketed paste with ~ in one chunk is plain", []string{"\x1b[200~a\r~.\r~r\x1b[201~"}, "\x1b[200~a\r~.\r~r\x1b[201~", 0, 0},
 		{"a bracketed paste split at a newline is plain", []string{"\x1b[200~a\r", "~", "r\x1b[201~"}, "\x1b[200~a\r~r\x1b[201~", 0, 0},
 		{"after a paste ends escapes work again", []string{"\x1b[200~x\x1b[201~", "\r", "~", "r"}, "\x1b[200~x\x1b[201~\r", 1, 0},
 	} {

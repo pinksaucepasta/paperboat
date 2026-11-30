@@ -788,11 +788,14 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 		})
 		runOptions = append(runOptions, session.WithOutput(bar), session.WithRemoteSize(remoteSize))
 	}
-	var input io.WriteCloser = interceptor
+	var code int
 	if rc, ok := conn.(*tunnel.ReconnectingConn); ok {
-		input = newEscapeInput(interceptor, rc.Redial, func() { _ = rc.Close() })
+		code, err = runEscapableSession(ctx, conn, func() { _ = rc.Close() }, func(detach func()) io.WriteCloser {
+			return newEscapeInput(interceptor, rc.Redial, detach)
+		}, runOptions...)
+	} else {
+		code, err = session.Run(ctx, conn, interceptor, runOptions...)
 	}
-	code, err := session.Run(ctx, conn, input, runOptions...)
 	if err == nil {
 		if useStatusBar {
 			bar.ClearForExit()
@@ -1085,4 +1088,29 @@ func resumeConnectInfo(previous resolver.ConnectInfo, prepare func(*resolver.Ter
 	prepare(&target)
 	previous.Terminal = &target
 	return previous, true
+}
+
+// runDetachable runs a terminal session that the user may detach from with `~.` (G-11). Detaching cancels the
+// session's context, so session.Run ends through its normal teardown (terminal cleanup, raw mode restored, telemetry
+// drained) and the remote session stays alive for pb attach; a user detach exits 0, not the 130 of a cancelled link.
+// Closing the link alone published the cancelled reattach's 130 as pb's exit code. Like OpenSSH's `~.`
+// (clientloop.c process_escapes sets quit_pending), the escape only asks the loop to end.
+func runEscapableSession(ctx context.Context, conn tunnel.Conn, closeLink func(), newInput func(detach func()) io.WriteCloser, opts ...session.RunOption) (int, error) {
+	return runDetachable(ctx, func(sessionCtx context.Context, detach func()) (int, error) {
+		// Closing the attached link first detaches it without ending the remote session (as before); the cancel
+		// then ends session.Run through its teardown.
+		return session.Run(sessionCtx, conn, newInput(func() { closeLink(); detach() }), opts...)
+	})
+}
+
+// runDetachable maps a user detach to exit 0; anything else keeps run's result.
+func runDetachable(ctx context.Context, run func(sessionCtx context.Context, detach func()) (int, error)) (int, error) {
+	sessionCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var detached atomic.Bool
+	code, err := run(sessionCtx, func() { detached.Store(true); cancel() })
+	if detached.Load() && ctx.Err() == nil {
+		return 0, nil
+	}
+	return code, err
 }
