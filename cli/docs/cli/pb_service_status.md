@@ -1,10 +1,10 @@
 ## pb service status
 
-Show Paperboat daemon current-user service status
+Show whether Paperboat's background and host services are running
 
 ### Synopsis
 
-Show Paperboat daemon current-user service status
+Show whether Paperboat's background and host services are running
 
 Report whether the current-user daemon service is installed and running, or "offline (stopped by owner)" after pb service stop. Runtime readiness and account connectivity may require pb status or pb doctor as well.
 

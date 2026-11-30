@@ -350,7 +350,7 @@ def rows(args):
     r = Row('C004', 'daemon'); r.help(); r.invalid('bogus')
     code, o, e = run('service', 'status')
     o += e
-    r.expect(code == 0 and 'running' in o, 'service status does not report the daemon running')
+    r.expect(code == 0 and 'service status: running' in o, 'service status does not report Paperboat running')
     r.expect(process_running(r'pb(\.exe)?"? daemon' if DEVICE else r'pb daemon --config'), 'no daemon process is running')
     out.append(r)
 

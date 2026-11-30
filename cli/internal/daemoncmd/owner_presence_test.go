@@ -16,7 +16,10 @@ import (
 func stubServiceLifecycle(t *testing.T, calls *[]string) {
 	t.Helper()
 	oldStart, oldStop, oldReady, oldStopped, oldSet, oldNow, oldInspect := startDaemonService, stopDaemonService, awaitDaemonReady, awaitDaemonStopped, setOwnerStopped, ownerStoppedNow, inspectDaemonService
+	oldHostd := probeHostdNow
+	probeHostdNow = func(context.Context) (HostdHealth, error) { return HostdHealth{}, nil }
 	t.Cleanup(func() {
+		probeHostdNow = oldHostd
 		startDaemonService, stopDaemonService, awaitDaemonReady, awaitDaemonStopped, setOwnerStopped, ownerStoppedNow, inspectDaemonService = oldStart, oldStop, oldReady, oldStopped, oldSet, oldNow, oldInspect
 	})
 	startDaemonService = func(context.Context, string) error { *calls = append(*calls, "daemon-start"); return nil }

@@ -26,6 +26,7 @@ import (
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
@@ -191,6 +192,17 @@ const (
 	doctorPresenceTimeout = 5 * time.Second
 )
 
+// repairDownHostd runs the privileged repair only for an installed host service that does not serve: a healthy
+// computer, one without the installation and one that could not be checked are never asked for administrator
+// approval.
+func repairDownHostd(ctx context.Context, probe func(context.Context) (daemoncmd.HostdHealth, error), repair func(context.Context) error) error {
+	health, err := probe(ctx)
+	if err != nil || !health.Down() {
+		return nil
+	}
+	return repair(ctx)
+}
+
 // repairEnrolled runs the privileged repair only for a paired installation. A computer that is not installed or
 // not paired has no services to repair: it asks for no administrator approval and the checks say what to do.
 func repairEnrolled(ctx context.Context, enrolled func() (bool, error), repair func(context.Context) error) error {
@@ -317,7 +329,7 @@ func doctorCommandV1() *cobra.Command {
 		},
 	}
 	command.Flags().Bool("json", false, "print JSON")
-	command.Flags().Bool("repair", false, "repair Paperboat-owned local dependencies (Windows) and start the local daemon, then check")
+	command.Flags().Bool("repair", false, "repair a host service that is not serving and start the local daemon, then check (may ask for administrator approval)")
 	command.Flags().BoolP("verbose", "v", false, "list every check")
 	return command
 }
@@ -341,12 +353,18 @@ func doctorServerName(command *cobra.Command) string {
 
 // doctorStoppedProbes are the checks that need no local service, beside the check that says it is down.
 func doctorStoppedProbes(command *cobra.Command, daemon doctorpkg.Check) []doctorpkg.Probe {
-	return []doctorpkg.Probe{
+	probes := []doctorpkg.Probe{
 		{Code: "daemon", Run: func(context.Context) doctorpkg.Check { return daemon }},
 		{Code: "authentication", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorAuthentication(ctx, command) }},
 		{Code: "local_state", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorLocalState(ctx) }},
 		{Code: "update_activation", Run: doctorUpdateActivationCheck},
 	}
+	// The host service does not need the background service, so a dead one is a second problem of its own. A machine
+	// its owner stopped has a parked one, which is not news.
+	if daemon.Summary != doctorOwnerStoppedSummary {
+		probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
+	}
+	return probes
 }
 
 func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *localapi.MachineStatus) []doctorpkg.Probe {

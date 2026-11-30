@@ -7,8 +7,10 @@ Check Paperboat connectivity and readiness
 Check this computer, or this computer and one machine you name.
 
 pb doctor only looks: it never starts, restarts or changes anything. --repair
-performs the supported local fixes first (it starts the background service if it
-is not running; on Windows it includes a privileged step), then checks.
+performs the supported local fixes first, then checks: it repairs the installed
+host service when it is not serving (this asks for administrator approval; on
+Windows a paired computer is always repaired) and starts the background service
+if it is not running.
 
 Problems are listed first, each with the one thing to do about it. -v lists
 every check. Marks: ✓ ok, ! warning, ✗ failed, ? not checked, … in progress.
@@ -42,7 +44,7 @@ pb doctor [machine] [flags]
 ```
   -h, --help      help for doctor
       --json      print JSON
-      --repair    repair Paperboat-owned local dependencies (Windows) and start the local daemon, then check
+      --repair    repair a host service that is not serving and start the local daemon, then check (may ask for administrator approval)
   -v, --verbose   list every check
 ```
 

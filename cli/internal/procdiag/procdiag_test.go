@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 )
 
 func TestSanitizeRemovesDirectoriesArgumentsAndLabels(t *testing.T) {
@@ -176,5 +178,15 @@ func TestGatherStopsAskingASilentPeerAndReportsWhatAnswered(t *testing.T) {
 	}
 	if alone := GatherDrops(t.Context(), nil); alone.Daemon == nil || alone.Hostd != nil || alone.Worker != nil {
 		t.Fatalf("no peer: %+v", alone)
+	}
+}
+
+func TestVersionItemAnswersTheRunningRelease(t *testing.T) {
+	answer, err := Local(ItemVersion)
+	if err != nil || !ValidItem(ItemVersion) || !answer.Valid() || answer.Version != buildinfo.Version {
+		t.Fatalf("answer=%+v err=%v", answer, err)
+	}
+	if (Answer{Version: strings.Repeat("1", maximumVersionBytes+1)}).Valid() || (Answer{Version: "1", Drops: &Drops{}}).Valid() {
+		t.Fatal("an unbounded or mixed version answer is valid")
 	}
 }

@@ -36,7 +36,7 @@ pb service [flags]
 * [pb service install](pb_service_install.md)	 - Install Paperboat daemon as the current-user service
 * [pb service restart](pb_service_restart.md)	 - Restart Paperboat daemon current-user service
 * [pb service start](pb_service_start.md)	 - Start Paperboat on this machine (undoes pb service stop)
-* [pb service status](pb_service_status.md)	 - Show Paperboat daemon current-user service status
+* [pb service status](pb_service_status.md)	 - Show whether Paperboat's background and host services are running
 * [pb service stop](pb_service_stop.md)	 - Stop Paperboat on this machine; it goes offline until pb service start
 * [pb service uninstall](pb_service_uninstall.md)	 - Uninstall Paperboat daemon current-user service
 

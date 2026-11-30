@@ -71,7 +71,7 @@ func TestWindowsDoctorReportsAStoppedLocalServiceWithTheRepair(t *testing.T) {
 	for _, check := range report.Checks {
 		checks[check.Code] = check
 	}
-	if _, ok := checks["update_activation"]; !ok || len(checks) != 4 {
+	if _, ok := checks["update_activation"]; !ok || len(checks) != 4+len(doctorHostdProbes()) {
 		t.Fatalf("checks=%+v", checks)
 	}
 	check := checks["daemon"]

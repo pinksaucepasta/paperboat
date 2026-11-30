@@ -31,6 +31,7 @@ var (
 	newLocalAPIClient    = localapi.NewClient
 	awaitDaemonReady     = waitDaemonReady
 	awaitDaemonStopped   = waitDaemonStopped
+	probeHostdNow        = ProbeHostd
 )
 
 func ServiceCommand() *cobra.Command { return serviceCommand() }
@@ -304,7 +305,7 @@ func serviceRestartCommand() *cobra.Command {
 	return cmd
 }
 func serviceStatusCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "status", Short: "Show Paperboat daemon current-user service status", Args: commandArgs(cobra.NoArgs)}
+	cmd := &cobra.Command{Use: "status", Short: "Show whether Paperboat's background and host services are running", Args: commandArgs(cobra.NoArgs)}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		executable, err := executableForService()
 		if err != nil {
@@ -316,19 +317,20 @@ func serviceStatusCommand() *cobra.Command {
 		if err != nil {
 			return fmt.Errorf("read Paperboat local daemon service status: %w", err)
 		}
-		status, hostServing := daemonServiceStatus(ctx, state)
+		daemon, hostServing := daemonServiceStatus(ctx, state)
+		var hostd *HostdHealth
+		if health, err := probeHostdNow(ctx); err == nil {
+			hostd = &health
+		}
+		report := summarizeServices(daemon, hostd)
+		message := report.text()
 		ownerStopped := ownerStoppedNow(ctx)
 		if ownerStopped {
-			status, hostServing = OwnerStoppedStatus, false
-		}
-		message := fmt.Sprintf("Paperboat daemon service status: %s", status)
-		if ownerStopped {
+			report.Status, report.Problem, report.Fix, hostServing = OwnerStoppedStatus, "", "pb service start", false
 			message = "Paperboat status: " + OwnerStoppedStatus + "; run `pb service start` to bring this machine back online"
 		}
-		if hostServing {
-			message += " (machine services are running, remote access is served)"
-		}
-		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": status, "host_services_running": hostServing, "stopped_by_owner": ownerStopped}, message)
+		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": report.Status, "daemon": report.Daemon, "hostd": report.Hostd,
+			"problem": report.Problem, "fix": report.Fix, "host_services_running": hostServing, "stopped_by_owner": ownerStopped}, message)
 	}
 	cmd.Flags().Bool("json", false, "print JSON")
 	return cmd

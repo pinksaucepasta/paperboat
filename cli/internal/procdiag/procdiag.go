@@ -11,6 +11,7 @@ package procdiag
 import (
 	"errors"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
@@ -22,8 +23,14 @@ const (
 	ProcessWorker = "worker"
 )
 
-// ItemDrops asks a process for its drop counts; every other item is a profile name.
-const ItemDrops = "drops"
+// ItemDrops asks a process for its drop counts and ItemVersion for the release it is running; every other item is a
+// profile name. A process from before ItemVersion refuses it.
+const (
+	ItemDrops   = "drops"
+	ItemVersion = "version"
+)
+
+const maximumVersionBytes = 128
 
 // Profiles are the profiles a process can be asked for.
 var Profiles = []string{"goroutine", "heap", "mutex", "block"}
@@ -88,18 +95,27 @@ type Answer struct {
 	Data      []byte `json:"data,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
 	Drops     *Drops `json:"drops,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 
 // Valid reports whether the answer has a bounded shape.
 func (a Answer) Valid() bool {
+	if len(a.Version) > maximumVersionBytes || a.Version != "" && (len(a.Data) > 0 || a.Drops != nil) {
+		return false
+	}
 	return len(a.Data) <= MaximumPackedBytes && (len(a.Data) == 0 || a.Drops == nil)
 }
 
 // ValidItem reports whether item can be asked for.
-func ValidItem(item string) bool { return item == ItemDrops || validProfile(item) }
+func ValidItem(item string) bool {
+	return item == ItemDrops || item == ItemVersion || validProfile(item)
+}
 
 // Local answers for this process.
 func Local(item string) (Answer, error) {
+	if item == ItemVersion {
+		return Answer{Version: buildinfo.Version}, nil
+	}
 	if item == ItemDrops {
 		drops := LocalDrops()
 		return Answer{Drops: &drops}, nil

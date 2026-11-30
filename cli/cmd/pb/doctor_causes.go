@@ -133,6 +133,15 @@ func doctorOneCauseEach(checks []doctorpkg.Check) {
 		}
 	}
 	daemon := find("daemon")
+	// pb service start and restart cannot succeed against a dead host service (start asks it first): the one command
+	// for both is the repair.
+	if hostd := find("hostd"); hostd.Status == doctorpkg.StatusFail && (daemon.Fix == "pb service start" || daemon.Fix == "pb service restart") && daemon.Summary != doctorOwnerStoppedSummary {
+		for i := range checks {
+			if checks[i].Code == "daemon" {
+				checks[i].Recovery, checks[i].Fix = "Run `"+hostd.Fix+"`.", hostd.Fix
+			}
+		}
+	}
 	if daemon.Summary == doctorOwnerStoppedSummary {
 		skip("Paperboat is stopped", false, "local_state", "machine_credentials", "hostd", "native_carrier", "local_daemon_service_start",
 			"machine_guard_version", "managed_ssh", "managed_ssh_sources", "managed_ssh_port", "managed_ssh_include", "logout_survival")
@@ -147,7 +156,7 @@ func doctorOneCauseEach(checks []doctorpkg.Check) {
 	if state := find("local_state"); state.Fix == "pb setup" && down {
 		skip("needs pb setup", false, "daemon", "hostd", "native_carrier")
 	} else if down || daemon.Summary == doctorNotAnsweringSummary {
-		skip("needs the background service", false, "local_state", "hostd", "native_carrier", "local_daemon_service_start", "peer_paths")
+		skip("needs the background service", false, "local_state", "native_carrier", "local_daemon_service_start", "peer_paths")
 	}
 	if credentials := find("machine_credentials"); credentials.Fix == "pb pair" && find("local_state").Fix == "pb pair" {
 		skip("the machine needs to sign in again", false, "local_state")

@@ -14,8 +14,10 @@ Check this computer, or this computer and one machine you name.
 
 .PP
 pb doctor only looks: it never starts, restarts or changes anything. --repair
-performs the supported local fixes first (it starts the background service if it
-is not running; on Windows it includes a privileged step), then checks.
+performs the supported local fixes first, then checks: it repairs the installed
+host service when it is not serving (this asks for administrator approval; on
+Windows a paired computer is always repaired) and starts the background service
+if it is not running.
 
 .PP
 Problems are listed first, each with the one thing to do about it. -v lists
@@ -46,7 +48,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--repair\fP[=false]
-	repair Paperboat-owned local dependencies (Windows) and start the local daemon, then check
+	repair a host service that is not serving and start the local daemon, then check (may ask for administrator approval)
 
 .PP
 \fB-v\fP, \fB--verbose\fP[=false]
