@@ -50,7 +50,9 @@ permissions:
 # replaces an older pending run); the run in progress always finishes, so a run is never starved by
 # later pushes. A hand dispatch has its own group.
 concurrency:
-  group: cross-platform-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
+  # Pushes to main get a group per commit: GitHub keeps one pending run per group, so a shared group replaced
+  # every queued main run before it started (2026-11-30: 8 of the last 10 main runs were cancelled, none finished).
+  group: cross-platform-${{ github.ref }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.sha || '' }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
 
 jobs:
