@@ -1,10 +1,39 @@
-"""The pre-push hook refuses a pushed commit that does not build on a clean checkout."""
+"""The pre-push hook refuses a pushed commit that does not build on a clean checkout.
+
+The build runs through the real tools/remote-test.sh. `ssh` and `rsync` are stand-ins that make a local
+directory the remote host, so these tests compile here: run them where `go build` is allowed (not on oracle).
+"""
+import atexit
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 HOOK = Path(__file__).resolve().parent / "pre-push"
+
+# The stand-in remote host, shared by the tests so its Go build cache stays warm.
+REMOTE = Path(tempfile.mkdtemp(prefix="pb-hook-remote-"))
+atexit.register(shutil.rmtree, REMOTE, ignore_errors=True)
+SSH = """#!/usr/bin/env bash
+while [ "$1" = -o ]; do shift 2; done
+host=$1; shift
+echo "$host" >> "$FAKE_REMOTE/hosts"
+[ "$host" != unreachable ] || { echo "ssh: connect to host unreachable: timed out" >&2; exit 255; }
+cd "$FAKE_REMOTE/home" && HOME=$FAKE_REMOTE/home exec bash -c "$*"
+"""
+RSYNC = """#!/usr/bin/env bash
+set -e
+src=${@: -2:1} dst=${@: -1}
+[ "${dst%%:*}" != unreachable ] || exit 255
+dst=$FAKE_REMOTE/home/${dst#*:}
+rm -rf "$dst" && mkdir -p "$dst" && cp -a "$src". "$dst"
+"""
+(REMOTE / "home").mkdir()
+(REMOTE / "bin").mkdir()
+for stand_in, text in (("ssh", SSH), ("rsync", RSYNC)):
+    (REMOTE / "bin" / stand_in).write_text(text)
+    (REMOTE / "bin" / stand_in).chmod(0o755)
 
 
 def git(repo, *args):
@@ -15,7 +44,10 @@ class PrePushTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.repo = Path(self.directory.name)
+        # A fixed name: remote-test.sh names its sync tree after the checkout.
+        self.repo = Path(self.directory.name) / "repo"
+        self.repo.mkdir()
+        (REMOTE / "hosts").write_text("")
         git(self.repo, "init", "-q", "-b", "main")
         git(self.repo, "config", "user.email", "t@example.test")
         git(self.repo, "config", "user.name", "t")
@@ -34,27 +66,122 @@ class PrePushTest(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", message)
         return git(self.repo, "rev-parse", "HEAD")
 
-    def push(self, local, remote="0" * 40, skip=None):
-        env = {"PATH": subprocess.os.environ["PATH"], "HOME": subprocess.os.environ["HOME"], "GOFLAGS": "-mod=mod", "GOCACHE": subprocess.os.environ.get("GOCACHE", "/tmp/pb-hook-gocache")}
-        if skip:
-            env["PB_PREPUSH_SKIP"] = skip
+    def environment(self, **extra):
+        env = {"PATH": f"{REMOTE / 'bin'}:{subprocess.os.environ['PATH']}", "HOME": subprocess.os.environ["HOME"],
+               "GOFLAGS": "-mod=mod", "FAKE_REMOTE": str(REMOTE), "PB_RUNNER": "/nonexistent",
+               "PB_PREPUSH_HOST": "fakehost"}
+        env.update(extra)
+        return {name: value for name, value in env.items() if value is not None}
+
+    def push(self, local, remote="0" * 40, **extra):
         return subprocess.run([str(HOOK)], cwd=self.repo, input=f"refs/heads/main {local} refs/heads/main {remote}\n",
-                              capture_output=True, text=True, env=env)
+                              capture_output=True, text=True, env=self.environment(**extra))
+
+    def contacted(self):
+        return list(dict.fromkeys((REMOTE / "hosts").read_text().split()))
+
+    def board(self, text):
+        """A runner board that prints text, guards nothing and refuses linuxpool-3, as if just taken."""
+        tool = Path(self.directory.name) / "runner"
+        tool.write_text(f"""#!/usr/bin/env bash
+case $1 in
+board) cat <<'BOARD'
+{text}
+BOARD
+;;
+guard) [ "$2" != linuxpool-3 ] || {{ echo "runner: linuxpool-3 is held by another lane" >&2; exit 3; }}; echo none ;;
+esac
+""")
+        tool.chmod(0o755)
+        return str(tool)
 
     def test_an_unformatted_go_file_is_refused_even_when_the_build_is_skipped(self):
         self.write("cli/a/b.go", "package a\nfunc B() int {return A()}\n")
         head = self.commit("unformatted")
-        result = self.push(head, self.base, skip="1")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("cli/a/b.go is not gofmt-formatted", result.stderr)
+        for skip in ("1", None):
+            result = self.push(head, self.base, PB_PREPUSH_SKIP=skip)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("cli/a/b.go is not gofmt-formatted", result.stderr)
+        self.assertEqual(self.contacted(), [])  # refused here, no remote host used
 
     def test_skip_does_not_build(self):
         self.write("cli/a/b.go", "package a\n\nfunc B() int { return Helper() }\n")  # Helper is undefined
         head = self.commit("does not build")
-        result = self.push(head, self.base, skip="1")
+        result = self.push(head, self.base, PB_PREPUSH_SKIP="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("build skipped", result.stderr)
+        self.assertIn("WARNING: PB_PREPUSH_SKIP=1", result.stderr)
+        self.assertIn("SKIPPED", result.stderr)
         self.assertNotIn("go build failed", result.stderr)
+        self.assertEqual(self.contacted(), [])
+
+    def test_the_rollback_check_runs_even_when_the_remote_step_is_skipped(self):
+        self.write("cli/a/a.go", "package a\n\nfunc A() int { return 2 }\n")
+        recent = self.commit("change A")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", recent)
+        self.write("cli/a/a.go", "package a\n\nfunc A() int { return 1 }\n")
+        head = self.commit("stale tree")
+        result = self.push(head, recent, PB_PREPUSH_SKIP="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"Reverts: {recent}", result.stderr)
+
+    def test_the_pushed_commit_is_checked_not_head(self):
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return Missing() }\n")
+        broken = self.commit("broken")
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return A() }\n")
+        self.commit("fixed, not pushed")
+        result = self.push(broken, self.base)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("undefined: Missing", result.stderr)
+
+    def go_commit(self):
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return A() }\n")
+        return self.commit("add b")
+
+    def test_an_unreachable_host_refuses_the_push(self):
+        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST="unreachable")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("the check did not start", result.stderr)
+        self.assertIn("no host could run the remote check", result.stderr)
+
+    def test_a_check_that_ends_without_its_verdict_refuses_the_push(self):
+        # The connection drops after the check started: exit 0 and silence must not pass.
+        cut = Path(self.directory.name) / "cut"
+        cut.mkdir()
+        (cut / "ssh").write_text('#!/bin/sh\ncase "$*" in *"bash -s"*) cat >/dev/null; echo "pre-push-remote: checking" ;; *uname*) echo Linux ;; esac\n')
+        (cut / "ssh").chmod(0o755)
+        path = f"{cut}:{self.environment()['PATH']}"
+        result = self.push(self.go_commit(), self.base, PATH=path)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("the remote check on fakehost failed", result.stderr)
+
+    def test_without_a_board_or_a_chosen_host_the_push_is_refused(self):
+        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("set PB_PREPUSH_HOST", result.stderr)
+
+    def test_only_free_linux_hosts_are_picked_and_a_taken_one_is_passed_over(self):
+        board = self.board("""# linuxpool keep: pid 1 target 56
+apple up FREE
+az-cin-1 up FREE
+hermes up held 52m another lane
+linuxpool-1 up held 20m another lane | lease ends 01:30 IST (32m left)
+linuxpool-2 up FREE | lease ends 01:11 IST (13m left)
+linuxpool-9 up FREE | lease ends 04:24 IST (206m left)
+linuxpool-3 up FREE | lease ends 01:53 IST (54m left)
+linuxpool-4 down FREE
+macpool-9 up FREE | lease ends 04:24 IST (206m left)
+pbvm3 up FREE""")
+        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None, PB_RUNNER=board)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("linuxpool-3 is held by another lane", result.stderr)
+        self.assertIn("passed on linuxpool-9", result.stderr)
+        self.assertEqual(self.contacted(), ["linuxpool-9"])  # linuxpool-3 was refused before any ssh
+
+    def test_a_board_without_a_free_linux_host_refuses_the_push(self):
+        board = self.board("apple up FREE\nhermes up held 5m another lane")
+        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None, PB_RUNNER=board)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("no FREE Linux host", result.stderr)
 
     def test_recent_main_file_versions_need_an_explicit_revert(self):
         self.write("console/usage.txt", "old usage card\n")
@@ -94,8 +221,7 @@ class PrePushTest(unittest.TestCase):
         second = self.commit("add c")
         self.write("cli/a/d.go", "package a\n\nfunc D() int { return A() }\n")
         self.commit("add d, not pushed")
-        env = {"PATH": subprocess.os.environ["PATH"], "HOME": subprocess.os.environ["HOME"], "GOFLAGS": "-mod=mod",
-               "GOCACHE": subprocess.os.environ.get("GOCACHE", "/tmp/pb-hook-gocache"), "GIT_DIR": str(self.repo / ".git")}
+        env = self.environment(GIT_DIR=str(self.repo / ".git"))
         for pushed, remote in ((head, self.base), (second, head)):  # the second push reuses the build tree
             result = subprocess.run([str(HOOK)], cwd=self.repo, input=f"refs/heads/main {pushed} refs/heads/main {remote}\n",
                                     capture_output=True, text=True, env=env)

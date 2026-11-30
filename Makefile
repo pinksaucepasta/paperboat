@@ -26,4 +26,4 @@ gate:
 # One-time per clone (the setting is shared by every worktree of the clone).
 hooks:
 	git config core.hooksPath tools/hooks
-	@echo "pre-push hook installed (tools/hooks/pre-push); PB_PREPUSH_SKIP=1 skips it"
+	@echo "pre-push hook installed (tools/hooks/pre-push): local gofmt and rollback checks, go build and vet on a remote host"

@@ -1,26 +1,44 @@
 #!/usr/bin/env python3
-"""Pre-push: build and vet the Go modules a push touches, on a clean checkout of the pushed commit.
+"""Pre-push: check what a push changes here, then build and vet its Go modules on a remote Linux host.
 
-A file left out of a commit (the usual way main stops compiling) passes in a working tree that still
-has it, so this builds each pushed commit from `git worktree add` instead. Installed by `make hooks`.
-Reject exact file rollbacks across changes made on origin/main in the last 48 hours without a Reverts trailer.
-Only modules with changes are built. PB_PREPUSH_SKIP=1 skips the build only (do not push a tree you have not built);
-gofmt and the rollback check still run. PB_PREPUSH_CROSS=1 also builds the cli for darwin and windows.
+Installed by `make hooks`. Nothing compiles on the pushing machine (oracle's `go` refuses to).
+
+Always here, with no way to skip them short of `git push --no-verify`:
+  - gofmt on the pushed Go files;
+  - refusal of exact file rollbacks across changes made on origin/main in the last 48 hours without a Reverts trailer.
+
+On a remote host, through tools/remote-test.sh (only the modules and packages the push changed):
+  - go build and go vet of the pushed commit, so a file left out of a commit (the usual way main stops compiling)
+    shows although the working tree still has it; for cli/cmd/pb also the test of the generated CLI docs.
+A failed or unfinished remote check refuses the push.
+
+The host is PB_PREPUSH_HOST (an SSH destination or target alias) when set. Otherwise it is a FREE linuxpool runner,
+pbvm2, pbvm3 or hermes from `runner board` (PB_RUNNER, default ~/bin/runner). The run holds the host's board lock;
+a host another lane holds is never used, and if a host cannot start the check the next FREE one is tried.
+
+PB_PREPUSH_SKIP=1 skips the remote step only (never push a tree you have not built).
+PB_PREPUSH_CROSS=1 also builds the cli for darwin and windows.
 """
-import fcntl
+import json
 import os
-import shutil
+import re
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 from functools import lru_cache
-from pathlib import Path
 
 ZERO = "0" * 40
 MODULES = ("cli", "relay", "edge", "server", "helper", "shared")
 TIMEOUT = 600
+GO_TIMEOUT = 900  # one go command on the remote host, cold cache included
+REMOTE_TIMEOUT = 2400  # one host's whole check: sync, wait for the host and every go command
+HOST_TRIES = 4
+MIN_LEASE_MINUTES = 30  # a pool runner whose job ends sooner is not picked
+REMOTE_TEST = Path(__file__).resolve().parents[1] / "remote-test.sh"
+MARKER = "pre-push-remote:"  # lines the remote check prints; only they say that it started and how it ended
 # Generated docs that a change to a package's non-test Go files can leave stale; the test regenerates them in memory and
 # compares (`make cli-docs` rewrites them). It only failed in CI before, when help text changed without the docs.
 DOC_TESTS = {"cli": ("cmd/pb", "TestCLIReference")}
@@ -141,15 +159,8 @@ def touched(paths):
     return [m for m in MODULES if any(p.startswith(m + "/") for p in paths)]
 
 
-# A push unblocks every worktree, so its compiles take the priority queue of the shared build-host queue when present.
-SLOT = Path(__file__).resolve().parents[1] / "build-slot.sh"
-
-
 def run(argv, cwd, env=None):
-    if argv[:1] == ["go"] and SLOT.exists() and shutil.which("flock"):
-        argv = [str(SLOT), *argv]
-        env = {**(env or os.environ), "PB_SLOT_PRIORITY": "1"}
-    result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT, env=tree_env(env))
+    result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=GO_TIMEOUT, env=tree_env(env))
     return result.returncode, (result.stdout + result.stderr).strip()
 
 
@@ -174,18 +185,6 @@ def packages_with_files(module_dir, dirs, tests):
     return found
 
 
-def checkout_tree(commit):
-    """One persistent detached worktree per repository: a stable path keeps Go's build cache warm."""
-    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-    tree = common / "pb-prepush-tree"
-    if tree.exists():
-        git("checkout", "--detach", "--force", "--quiet", commit, cwd=tree)
-    else:
-        git("worktree", "add", "--detach", "--quiet", str(tree), commit)
-    git("clean", "-fdxq", cwd=tree)
-    return tree
-
-
 def go_key(commit, module, packages):
     """What a module's build and vet depend on: every Go module's tree, go.work and the vetted packages.
 
@@ -196,63 +195,164 @@ def go_key(commit, module, packages):
     return " ".join([module, *parts, *packages])
 
 
-def check(commit, modules, paths):
+def check_module(tree, job, cross):
+    """Remote side: build and vet one module of the synced tree."""
+    module, whole = job["module"], job["whole"]
+    # Only the packages the push changed: a file left out of a commit breaks its own package,
+    # and building every package of a module took 15-30 min at load 50 on a 4-CPU box.
+    # Breakage further up the import graph is CI's job (.github/workflows).
+    # Without a base to diff against (whole) the whole module is built.
+    buildable = ["./..."] if whole else packages_with_files(tree / module, job["dirs"], tests=False)
+    if buildable:
+        code, output = run(["go", "build", *buildable], tree / module)
+        if code:
+            return [f"{module}: go build failed\n{output}"]
     failures = []
+    vettable = ["./..."] if whole else packages_with_files(tree / module, job["dirs"], tests=True)
+    if vettable:
+        code, output = run(["go", "vet", *vettable], tree / module)
+        if code:
+            failures.append(f"{module}: go vet failed\n{output}")
+    if not failures and job["docs"]:
+        directory, name = DOC_TESTS[module]
+        if (tree / module / directory).is_dir():
+            code, output = run(["go", "test", "-count=1", "-run", f"^{name}$", "./" + directory], tree / module)
+            if code:
+                failures.append(f"{module}: {name} failed; run `make cli-docs` and commit the docs\n{output}")
+    if module == "cli" and cross:
+        for goos in ("darwin", "windows"):
+            code, output = run(["go", "build", "./..."], tree / module, dict(os.environ, GOOS=goos, CGO_ENABLED="0"))
+            if code:
+                failures.append(f"cli: GOOS={goos} go build ./... failed\n{output}")
+    return failures
+
+
+def check_tree(plan):
+    """Remote side (`--check-tree`, started by tools/remote-test.sh in the synced tree)."""
+    tree = Path.cwd().resolve()
+    print(f"{MARKER} checking", flush=True)
+    failed = False
+    for job in plan["jobs"]:
+        try:
+            failures = check_module(tree, job, plan["cross"])
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            failures = [f"{job['module']}: could not check: {error}"]
+        for failure in failures:
+            failed = True
+            print(f"{job['module']} FAILED\n{failure}", flush=True)
+        if not failures:
+            print(f"{MARKER} ok {job['module']}", flush=True)
+    print(f"{MARKER} {'failed' if failed else 'passed'}", flush=True)
+    return 1 if failed else 0
+
+
+def free_hosts():
+    """FREE Linux hosts on the runner board, best first.
+
+    Pool runners go first, the shortest sufficient lease before the longer ones: an older runner more likely
+    has a warm cache, and the long leases stay free for full suites.
+    """
+    board = os.environ.get("PB_RUNNER") or str(Path.home() / "bin" / "runner")
+    if not os.access(board, os.X_OK):
+        raise RuntimeError(f"no runner board at {board}; set PB_PREPUSH_HOST=<Linux SSH host>")
+    result = subprocess.run([board, "board"], capture_output=True, text=True, timeout=180, env=tree_env())
+    if result.returncode:
+        raise RuntimeError(f"`runner board` failed (exit {result.returncode}): {result.stderr.strip()}")
+    pool, fixed = [], []
+    for line in result.stdout.splitlines():
+        match = re.match(r"(linuxpool-\d+|pbvm[23]|hermes) up FREE(?:\s|$)(.*)", line)
+        if not match:
+            continue
+        name, rest = match.groups()
+        if not name.startswith("linuxpool-"):
+            fixed.append(name)
+            continue
+        left = re.search(r"\((\d+)m left\)", rest)
+        if left and int(left[1]) >= MIN_LEASE_MINUTES:
+            pool.append((int(left[1]), name))
+    return [name for _, name in sorted(pool)] + fixed
+
+
+def run_group(argv, cwd, env):
+    """Run argv in its own process group, so a timeout or Ctrl-C also stops its ssh and releases the board lock."""
+    process = subprocess.Popen(argv, cwd=cwd, env=tree_env(env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+    try:
+        output, _ = process.communicate(timeout=REMOTE_TIMEOUT)
+    except BaseException:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+        raise
+    return process.returncode, output.strip()
+
+
+def remote_check(commit, plan):
+    """Run the plan on a remote host. Returns the modules that passed and the failure lines."""
+    chosen = os.environ.get("PB_PREPUSH_HOST")
+    hosts = [chosen] if chosen else free_hosts()[:HOST_TRIES]
+    if not hosts:
+        raise RuntimeError("no FREE Linux host on the runner board; start a pool runner "
+                           "(tools/device-smoke/linuxpool.sh) or set PB_PREPUSH_HOST=<Linux SSH host>")
+    modules = [job["module"] for job in plan["jobs"]]
+    root = git("rev-parse", "--show-toplevel").strip()
+    not_started = []
+    for host in hosts:
+        print(f"pre-push: go build and vet of {', '.join(modules)} at {commit[:10]} on {host}", file=sys.stderr, flush=True)
+        code, output = run_group([str(REMOTE_TEST), host, "prepush", json.dumps(plan, separators=(",", ":"))],
+                                 root, dict(os.environ, PB_REMOTE_REV=commit))
+        lines = output.splitlines()
+        if f"{MARKER} checking" not in lines:
+            # Held by another lane since the board was read, unreachable, or the sync failed: nothing was checked.
+            detail = "\n".join(lines[-15:])
+            not_started.append(f"{host}: the check did not start (exit {code})\n{detail}")
+            print(f"pre-push: {not_started[-1]}", file=sys.stderr, flush=True)
+            continue
+        report = lines[lines.index(f"{MARKER} checking") + 1:]
+        passed = [module for module in modules if f"{MARKER} ok {module}" in report]
+        if code == 0 and f"{MARKER} passed" in report:
+            print(f"pre-push: remote go build and vet passed on {host}", file=sys.stderr)
+            return passed, []
+        return passed, [f"the remote check on {host} failed (exit {code})\n" + "\n".join(report)]
+    raise RuntimeError(f"no host could run the remote check (tried {', '.join(hosts)}); "
+                       "set PB_PREPUSH_HOST to a working Linux host")
+
+
+def check(commit, modules, paths):
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-    passed = common / "pb-prepush-passed"
-    with open(common / "pb-prepush.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # concurrent pushes from several worktrees take turns
-        known = set(passed.read_text().splitlines()) if passed.exists() else set()
-        tree = None
-        for module in modules:
-            changed_go = sorted({str(Path(p).parent.relative_to(module)) for p in (paths or []) if p.startswith(module + "/") and p.endswith(".go")}) if paths is not None else ["."]
-            key = go_key(commit, module, changed_go)
-            if key in known:
-                print(f"pre-push: {module} unchanged since it last passed; not rebuilt", file=sys.stderr)
-                continue
-            tree = tree or checkout_tree(commit)
-            if not (tree / module / "go.mod").exists():
-                continue
-            before = len(failures)
-            # Only the packages the push changed: a file left out of a commit breaks its own package,
-            # and building every package of a module took 15-30 min at load 50 on the shared 4-CPU box.
-            # Breakage further up the import graph is CI's job (.github/workflows).
-            if not changed_go:
-                continue
-            # Without a base to diff against (paths is None) the whole module is built.
-            buildable = ["./..."] if paths is None else packages_with_files(tree / module, changed_go, tests=False)
-            if buildable:
-                code, output = run(["go", "build", *buildable], tree / module)
-                if code:
-                    failures.append(f"{module}: go build failed\n{output}")
-                    continue
-            vettable = ["./..."] if paths is None else packages_with_files(tree / module, changed_go, tests=True)
-            if vettable:
-                code, output = run(["go", "vet", *vettable], tree / module)
-                if code:
-                    failures.append(f"{module}: go vet failed\n{output}")
-            if len(failures) == before and module in DOC_TESTS:
-                directory, name = DOC_TESTS[module]
-                changed = paths is None or any(p.startswith(f"{module}/{directory}/") and p.endswith(".go") and not p.endswith("_test.go") for p in paths)
-                if changed and (tree / module / directory).is_dir():
-                    code, output = run(["go", "test", "-count=1", "-run", f"^{name}$", "./" + directory], tree / module)
-                    if code:
-                        failures.append(f"{module}: {name} failed; run `make cli-docs` and commit the docs\n{output}")
-            if module == "cli" and os.environ.get("PB_PREPUSH_CROSS") == "1":
-                for goos in ("darwin", "windows"):
-                    code, output = run(["go", "build", "./..."], tree / module, dict(os.environ, GOOS=goos, CGO_ENABLED="0"))
-                    if code:
-                        failures.append(f"cli: GOOS={goos} go build ./... failed\n{output}")
-            if len(failures) == before and os.environ.get("PB_PREPUSH_CROSS") != "1":
-                with open(passed, "a") as record:
-                    record.write(key + "\n")
+    passed_record = common / "pb-prepush-passed"
+    known = set(passed_record.read_text().splitlines()) if passed_record.exists() else set()
+    cross = os.environ.get("PB_PREPUSH_CROSS") == "1"
+    jobs, keys = [], {}
+    for module in modules:
+        changed_go = sorted({str(Path(p).parent.relative_to(module)) for p in (paths or []) if p.startswith(module + "/") and p.endswith(".go")}) if paths is not None else ["."]
+        key = go_key(commit, module, changed_go)
+        if key in known:
+            print(f"pre-push: {module} unchanged since it last passed; not rebuilt", file=sys.stderr)
+            continue
+        if not changed_go or not git("rev-parse", "--verify", "--quiet", f"{commit}:{module}/go.mod", check=False):
+            continue
+        docs = False
+        if module in DOC_TESTS:
+            directory = f"{module}/{DOC_TESTS[module][0]}/"
+            docs = paths is None or any(p.startswith(directory) and p.endswith(".go") and not p.endswith("_test.go") for p in paths)
+        jobs.append({"module": module, "dirs": changed_go, "whole": paths is None, "docs": docs})
+        keys[module] = key
+    if not jobs:
+        return []
+    passed, failures = remote_check(commit, {"cross": cross, "jobs": jobs})
+    if not cross and passed:
+        with open(passed_record, "a") as record:
+            record.write("".join(keys[module] + "\n" for module in passed))
     return failures
 
 
 def main():
-    skip_build = os.environ.get("PB_PREPUSH_SKIP") == "1"
-    if skip_build:
-        print("pre-push: build skipped (PB_PREPUSH_SKIP=1); gofmt and rollback checks still run", file=sys.stderr)
+    if sys.argv[1:2] == ["--check-tree"]:
+        return check_tree(json.loads(sys.argv[2]))
+    skip_remote = os.environ.get("PB_PREPUSH_SKIP") == "1"
     failed = False
     main_tip = git("rev-parse", "--verify", "refs/remotes/origin/main", check=False).strip()
     for line in sys.stdin.read().splitlines():
@@ -269,10 +369,13 @@ def main():
             failures = recent_file_rollbacks(local, remote, main)
             paths = changed_paths(local, remote)
             failures += unformatted(local, paths)
-            if not failures and not skip_build:
+            if not failures:
                 modules = touched(paths)
-                if modules:
-                    print(f"pre-push: building {', '.join(modules)} at {local[:10]} on a clean checkout", file=sys.stderr)
+                if modules and skip_remote:
+                    print(f"pre-push: WARNING: PB_PREPUSH_SKIP=1: the remote go build and vet of {', '.join(modules)} at "
+                          f"{local[:10]} were SKIPPED. Only gofmt and the rollback check ran. Nothing here has compiled "
+                          "this commit: do not push a tree you have not built.", file=sys.stderr)
+                elif modules:
                     failures = check(local, modules, paths)
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             failures = [f"could not check the pushed commit: {error}"]

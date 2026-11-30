@@ -20,7 +20,24 @@ gate, hook, doc or other script names it. Add a row when you add a file.
 | `testwrapper.py`, `flaky-tests.txt`, `test_testwrapper.py` | `go test` that reruns failed tests once; a pass on rerun still fails unless listed | the workflows that run `go test`, `pr-checks.py`, `remote-test.sh`, `win-test.sh`, `cli-root-tests.sh`, `server/Makefile` (`TESTWRAP`); the test in `server-ci.yml` |
 | `nightly.sh` | every fuzz target for a bounded time, and the Docker network-fault topology tests | `nightly.yml`; manual on a pool runner (`--host`) |
 | `cli-root-tests.sh` | cli tests that need root | `test.yml`, `server-ci.yml` |
-| `hooks/pre-push`, `hooks/test_pre_push.py` | builds and vets the pushed modules on a clean checkout | `make hooks` installs it |
+| `hooks/pre-push`, `hooks/test_pre_push.py` | gofmt and rollback checks here, go build and vet on a remote host ([below](#pre-push-hook)); the test compiles, so run it off oracle | `make hooks` installs it |
+
+## Pre-push hook
+
+`make hooks` once per clone sets `core.hooksPath` to `tools/hooks`. The path is relative, so each worktree runs
+the hook of its own checkout. With an absolute path, every worktree runs the hook of that one checkout.
+
+- **Local, on every push:** gofmt on the pushed Go files, and the rollback check (an exact revert of a file
+  changed on `origin/main` in the last 48 hours needs a `Reverts:` trailer). A failure here uses no remote host.
+- **Remote:** `go build` and `go vet` of the changed Go packages in the pushed commit (and the CLI docs test when
+  `cli/cmd/pb` changed), run by `remote-test.sh <host> prepush`. A failed or unfinished run refuses the push.
+  A module that passed with the same Go sources is not checked again.
+- **Host:** `PB_PREPUSH_HOST=<name>` if set. Otherwise a `FREE` linuxpool runner from `runner board` with at least
+  30 minutes of lease left, then `pbvm2`, `pbvm3` or `hermes`. The run holds the board lock and never uses a host
+  another lane holds. If a host cannot start the check, the hook tries the next one (up to 4). Without a board,
+  set `PB_PREPUSH_HOST`.
+- `PB_PREPUSH_SKIP=1` skips only the remote step and prints a warning (for a docs-only fix when no host is free;
+  never push a tree you have not built). `PB_PREPUSH_CROSS=1` also builds the cli for darwin and windows.
 
 ## Running tests and pushing
 
@@ -31,7 +48,7 @@ gate, hook, doc or other script names it. Add a row when you add a file.
 | `win-test.sh` | cli/shared Go tests on Windows as a normal user's session runs them (unelevated token, elevated pass, ran-check) | `cross-platform.yml`; `win-remote-test.sh` |
 | `win-remote-test.sh` | one module's Windows tests on a winpool machine, in the console session (not the SSH logon) | manual (device-smoke README) |
 | `push.sh`, `test_push.py` | the shared-branch push path | manual (AGENTS.md); test in `server-ci.yml` |
-| `build-host-slot.sh` | fair queue for compiles on the shared build host | `hooks/pre-push` when present; manual |
+| `build-slot.sh` | fair queue for compiles on the shared build host | manual |
 | `perfdb.sh` | prints the isolated PostgreSQL DSN for the performance budgets | manual; named by `gate.sh` |
 
 ## Repository, release and live deploys

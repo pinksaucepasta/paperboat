@@ -89,11 +89,11 @@ Regressions are the most expensive failure in this project. They are prevented m
 4. Before changing shared code (transport, daemon, auth, server APIs used by several
    features), list the features that use it and include their checks in the run.
 
-**Pre-push hook.** `make hooks` (once per clone) installs `tools/hooks/pre-push`: it builds and vets the Go
-modules your push touches on a clean checkout of the commit being pushed, so a file left out of the commit
-cannot reach `main` (the working tree it passes in still has the file). The first run in a clone takes about a
-minute, later runs a few seconds. `PB_PREPUSH_CROSS=1` also builds the cli for darwin and windows;
-`PB_PREPUSH_SKIP=1` skips it (never push a tree you have not built).
+**Pre-push hook.** `make hooks` (once per clone) installs `tools/hooks/pre-push`. On this machine it always
+runs gofmt on the pushed Go files and the rollback check. It then builds and vets the Go packages your push
+changed on a remote Linux host through `tools/remote-test.sh`, so nothing compiles on oracle. The push is
+refused if that step fails or does not finish. Details: [tools/README.md](tools/README.md#pre-push-hook). Push
+normally: do not use `--no-verify` or `PB_PREPUSH_SKIP=1` to avoid a local build, because there is none.
 
 ## Concurrent work
 
