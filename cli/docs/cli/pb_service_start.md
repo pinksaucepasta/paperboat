@@ -1,12 +1,12 @@
 ## pb service start
 
-Start Paperboat daemon current-user service
+Start Paperboat on this machine (undoes pb service stop)
 
 ### Synopsis
 
-Start Paperboat daemon current-user service
+Start Paperboat on this machine (undoes pb service stop)
 
-Start the installed current-user daemon service. A successful supervisor action should be followed by status or doctor when endpoint readiness matters.
+Start Paperboat on this machine and undo pb service stop: the machine service serves again (the machine shows Online and accepts remote exec, terminal and SSH), then the current-user daemon starts.
 
 Service commands manage the current user's background Paperboat daemon through the host operating system. The service runs pb daemon; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
 

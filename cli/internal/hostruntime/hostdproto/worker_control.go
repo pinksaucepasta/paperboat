@@ -51,7 +51,7 @@ func (r WorkerControlRequest) validate() error {
 		if !validWorkerID(r.WorkerID) || r.Executable != "" || r.Version != "" || r.APIMin != 0 || r.APIMax != 0 {
 			return ErrInvalidFrame
 		}
-	case "stop_active", "prepare_maintenance", "abort_maintenance", "complete_maintenance", "open_ssh":
+	case "stop_active", "prepare_maintenance", "abort_maintenance", "complete_maintenance", "open_ssh", OwnerStop, OwnerStart, OwnerState:
 		if r.WorkerID != "" || r.Executable != "" || r.Version != "" || r.APIMin != 0 || r.APIMax != 0 {
 			return ErrInvalidFrame
 		}
@@ -68,11 +68,16 @@ type WorkerControlResponse struct {
 	OpenSSH *int `json:"open_ssh,omitempty"`
 	// Diagnostics answers only "diagnostics".
 	Diagnostics *procdiag.Answer `json:"diagnostics,omitempty"`
+	// OwnerStopped answers only the owner operations: whether hostd is now stopped by its owner.
+	OwnerStopped *bool `json:"owner_stopped,omitempty"`
 }
 
 func (WorkerControlResponse) messageType() Type { return TypeWorkerControlResponse }
 func (r WorkerControlResponse) validate() error {
 	if !r.Completed || r.OpenSSH != nil && (*r.OpenSSH < 0 || r.Status != nil) || r.Diagnostics != nil && (!r.Diagnostics.Valid() || r.Status != nil || r.OpenSSH != nil) {
+		return ErrInvalidFrame
+	}
+	if r.OwnerStopped != nil && (r.Status != nil || r.OpenSSH != nil || r.Diagnostics != nil) {
 		return ErrInvalidFrame
 	}
 	if r.Status != nil {

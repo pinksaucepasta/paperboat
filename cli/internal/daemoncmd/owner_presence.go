@@ -1,0 +1,84 @@
+package daemoncmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+)
+
+// OwnerStoppedStatus is what `pb service status` and `pb doctor` print for a machine its owner stopped.
+const OwnerStoppedStatus = "offline (stopped by owner)"
+
+const ownerRequestTimeout = 5 * time.Second
+
+// hostdOwnerSettle bounds the hostd restart into the asked-for mode (service manager restart included).
+var hostdOwnerSettle = 90 * time.Second
+
+// errNoHostd: this account has no installed hostd (not paired), so only the user daemon exists.
+var errNoHostd = errors.New("no Paperboat machine service is installed for this account")
+
+// hostdOwnerControl sends one owner operation to this account's hostd.
+var hostdOwnerControl = func(ctx context.Context, operation string) (bool, error) {
+	client, err := installedHostdOwnerClient(ownerRequestTimeout)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, errNoHostd
+	}
+	if err != nil {
+		return false, err
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, ownerRequestTimeout)
+	defer cancel()
+	return hostdproto.ControlOwner(requestCtx, client, operation)
+}
+
+// OwnerStopped reports whether the owner stopped this machine (`pb service stop`). Any failure to ask
+// (no hostd, hostd restarting) answers false: callers then behave as before.
+func OwnerStopped(ctx context.Context) bool {
+	stopped, err := hostdOwnerControl(ctx, hostdproto.OwnerState)
+	return err == nil && stopped
+}
+
+var ownerPollInterval = 500 * time.Millisecond
+
+// setHostdOwnerStopped asks hostd to park (stopped) or serve, then waits until the restarted hostd answers
+// in that mode. errNoHostd is returned unchanged so the caller can skip a machine without hostd.
+func setHostdOwnerStopped(ctx context.Context, stopped bool) error {
+	operation := hostdproto.OwnerStart
+	if stopped {
+		operation = hostdproto.OwnerStop
+	}
+	if _, err := hostdOwnerControl(ctx, operation); err != nil {
+		if errors.Is(err, errNoHostd) {
+			return err
+		}
+		return fmt.Errorf("ask the Paperboat machine service to %s: %w", map[bool]string{true: "stop", false: "start"}[stopped], err)
+	}
+	settleCtx, cancel := context.WithTimeout(ctx, hostdOwnerSettle)
+	defer cancel()
+	var lastErr error
+	for {
+		state, err := hostdOwnerControl(settleCtx, hostdproto.OwnerState)
+		if err == nil && state == stopped {
+			return nil
+		}
+		lastErr = err
+		select {
+		case <-settleCtx.Done():
+			if lastErr == nil {
+				lastErr = settleCtx.Err()
+			}
+			return fmt.Errorf("the Paperboat machine service did not finish restarting: %w", lastErr)
+		case <-time.After(ownerPollInterval):
+		}
+	}
+}
+
+// Seams for tests of the service commands.
+var (
+	setOwnerStopped = setHostdOwnerStopped
+	ownerStoppedNow = OwnerStopped
+)

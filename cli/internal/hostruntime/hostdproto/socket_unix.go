@@ -60,7 +60,9 @@ type SocketConfig struct {
 	WorkerControl WorkerControlHandler
 	// WorkerDiagnostics asks the active worker for one of its diagnostic items.
 	WorkerDiagnostics func(context.Context, string) (procdiag.Answer, error)
-	UpdateGate        UpdateGateHandler
+	// Owner is the owner-stopped switch (owner_switch.go); nil answers the owner operations ErrNotReady.
+	Owner      *OwnerSwitch
+	UpdateGate UpdateGateHandler
 
 	// peerUID is test-only injection for platform credential checks. Production
 	// callers always use the OS-specific implementation.
@@ -271,7 +273,10 @@ func (s *Server) serveOne(ctx context.Context, connection *net.UnixConn) (result
 		return errors.Join(causedFailure{message: "hostd lifecycle request frame could not be read", cause: errors.Join(ctx.Err(), err)}, s.writeError(ctx, connection, err))
 	}
 	var response Message
-	if control, ok := request.(*WorkerControlRequest); ok && control.Operation == "prepare_maintenance" {
+	var afterWrite func()
+	if control, ok := request.(*WorkerControlRequest); ok && isOwnerOperation(control.Operation) {
+		response, afterWrite, err = answerOwner(*control, s.config.Owner)
+	} else if control, ok := request.(*WorkerControlRequest); ok && control.Operation == "prepare_maintenance" {
 		peerCtx, stopWatching := watchPeerDisconnect(ctx, connection)
 		maintenanceCtx, cancel := context.WithTimeout(peerCtx, MaximumUpdateGateDuration)
 		status, preparationErr := s.controller.PrepareMaintenanceWithDrain(maintenanceCtx, control.Force, s.config.Workloads, nil)
@@ -365,6 +370,9 @@ func (s *Server) serveOne(ctx context.Context, connection *net.UnixConn) (result
 	}
 	if err := WriteFrame(connection, response); err != nil {
 		return &socketOperationFailure{message: "hostd lifecycle response could not be written", cause: errors.Join(ctx.Err(), err)}
+	}
+	if afterWrite != nil {
+		afterWrite()
 	}
 	return nil
 }

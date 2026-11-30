@@ -21,6 +21,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -334,19 +335,32 @@ func pairForeground(ctx context.Context, executable string, account *user.User, 
 func superviseHostd(ctx context.Context, executable string, account *user.User, environ []string, stdout, stderr io.Writer) int {
 	stop, cancel := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer cancel()
+	// `pb service stop`/`start` flip hostd's owner flag and hostd exits to restart in the new mode (owner_park.go);
+	// without a service manager this supervisor is the one that restarts it.
+	ownerFlag := filepath.Join(foregroundState, "hostd", hostdproto.OwnerStoppedFile)
+	for {
+		parked := hostdproto.OwnerStoppedAt(ownerFlag)
+		status, signalled := superviseHostdOnce(stop, executable, account, environ, stdout, stderr)
+		if signalled || status == 0 || hostdproto.OwnerStoppedAt(ownerFlag) == parked {
+			return status
+		}
+	}
+}
+
+func superviseHostdOnce(stop context.Context, executable string, account *user.User, environ []string, stdout, stderr io.Writer) (int, bool) {
 	command, err := runtimeCommand(context.Background(), executable, account, environ, stdout, stderr, "daemon", "__runtime-hostd")
 	if err == nil {
 		err = command.Start()
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "paperboat container: starting the Paperboat service failed: "+err.Error())
-		return foregroundExitConfig
+		return foregroundExitConfig, false
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- command.Wait() }()
 	select {
 	case err := <-exited:
-		return exitStatus(err)
+		return exitStatus(err), false
 	case <-stop.Done():
 	}
 	_ = command.Process.Signal(syscall.SIGTERM)
@@ -356,7 +370,7 @@ func superviseHostd(ctx context.Context, executable string, account *user.User, 
 		_ = command.Process.Kill()
 		<-exited
 	}
-	return 0
+	return 0, true
 }
 
 func exitStatus(err error) int {

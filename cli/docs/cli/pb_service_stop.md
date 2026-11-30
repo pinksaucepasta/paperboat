@@ -1,12 +1,12 @@
 ## pb service stop
 
-Stop Paperboat daemon current-user service
+Stop Paperboat on this machine; it goes offline until pb service start
 
 ### Synopsis
 
-Stop Paperboat daemon current-user service
+Stop Paperboat on this machine; it goes offline until pb service start
 
-Stop the supervised current-user daemon. Local forwarding and incoming connectivity owned by that process stop until it is started again.
+Stop Paperboat on this machine, like stopping tailscaled: the current-user daemon stops and the machine service stops serving, so the machine shows Offline and remote exec, terminal and SSH to it fail. It stays offline, across reboots too, until pb service start. Nothing is uninstalled; pb uninstall removes Paperboat. Only this machine's enrolled user (or root/an administrator) can stop or start it.
 
 Service commands manage the current user's background Paperboat daemon through the host operating system. The service runs pb daemon; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
 

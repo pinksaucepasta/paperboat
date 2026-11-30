@@ -289,6 +289,10 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		_, refreshed, _, err := resolveSSHCommandTargetWarm(ctx, alias)
 		return refreshed, err
 	})
+	if noHostKeys && !machine.Online {
+		// An offline machine (pb service stop, powered off) publishes nothing: say offline, not "no host keys".
+		return fmt.Errorf("%s is offline; start Paperboat on it (`pb service start`) or repair it (`pb doctor`), then retry", machine.Alias)
+	}
 	if noHostKeys {
 		fmt.Fprintf(command.ErrOrStderr(), "pb: %s has not published its SSH host keys yet. Check that sshd is installed and running there; a new sshd is picked up within about 30 seconds. `pb ssh doctor %s` shows the state.\n", machine.Alias, machine.Alias)
 	}

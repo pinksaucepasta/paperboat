@@ -316,6 +316,19 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 			return err
 		}
 	}
+	statePath, err := windowsHostdFencePath()
+	if err != nil {
+		return err
+	}
+	if err := ensureWindowsHostdStateDirectory(filepath.Dir(statePath), sid); err != nil {
+		return err
+	}
+	ownerPath := filepath.Join(filepath.Dir(statePath), hostdproto.OwnerStoppedFile)
+	if hostdproto.OwnerStoppedAt(ownerPath) {
+		return parkWindowsHostd(ctx, output, socket, statePath, ownerPath, sid, token)
+	}
+	ownerChanged := make(chan struct{}, 1)
+	ownerSwitch := &hostdproto.OwnerSwitch{Path: ownerPath, Changed: func() { signalOwnerChange(ownerChanged) }}
 	host, err := hostruntime.NewProductionOwner(ctx, buildinfo.Version, os.Getenv)
 	if err != nil {
 		return err
@@ -344,13 +357,6 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 		}
 		resultErr = withCleanup("hostd failed or its cleanup did not finish", resultErr, workerErr, serverErr, host.ShutdownHostd(shutdownCtx))
 	}()
-	statePath, err := windowsHostdFencePath()
-	if err != nil {
-		return err
-	}
-	if err := ensureWindowsHostdStateDirectory(filepath.Dir(statePath), sid); err != nil {
-		return err
-	}
 
 	version := os.Getenv("PAPERBOAT_FEATURE_VERSION")
 	length, lengthErr := strconv.ParseInt(os.Getenv("PAPERBOAT_FEATURE_LENGTH"), 10, 64)
@@ -368,7 +374,7 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 	})
 
 	procdiag.EnableSampling()
-	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, SID: sid, Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host),
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, SID: sid, Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host), Owner: ownerSwitch,
 		MaintenancePending: !install.Committed,
 		VerifyMaintenanceCommitted: func(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
@@ -473,6 +479,9 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 			drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimewire.DrainLimit)
 			defer cancel()
 			return owned.drain(drainCtx)
+		case <-ownerChanged:
+			// `pb service stop`: the nonzero exit makes SCM recovery restart hostd parked (parkWindowsHostd).
+			return errHostdOwnerStopped
 		case lost := <-owned.lost:
 			// Without its worker the machine is not serving; the nonzero exit makes the SCM recovery action
 			// restart this service and a fresh worker (as Restart=always does on Unix).
@@ -1002,3 +1011,31 @@ func parseWindowsWorkerStatus(line, state, workerID string) (hostdproto.Status, 
 }
 
 var _ = gort.GOARCH
+
+// parkWindowsHostd is hostd stopped by its owner: no host runtime, no worker, no presence. Only the owner
+// operations are answered on the owner-only pipe; `pb service start` clears the flag and the nonzero exit
+// makes the SCM recovery action restart hostd serving.
+func parkWindowsHostd(ctx context.Context, output io.Writer, socket, statePath, ownerPath, sid string, token []byte) error {
+	changed := make(chan struct{}, 1)
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, SID: sid, Token: token, APIMin: 1, APIMax: 1,
+		Owner: &hostdproto.OwnerSwitch{Path: ownerPath, Parked: true, Changed: func() { signalOwnerChange(changed) }}})
+	if err != nil {
+		return err
+	}
+	serverCtx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { defer safego.Report(); done <- server.Run(serverCtx) }()
+	defer func() { cancel(); <-done }()
+	if _, err := fmt.Fprintln(output, "pb daemon hostd stopped by owner"); err != nil {
+		return runtimeFailure("hostd readiness could not be written", err)
+	}
+	select {
+	case <-changed:
+		return errHostdOwnerStarted
+	case err := <-done:
+		done <- err
+		return runtimeFailure("hostd lifecycle listener stopped", err)
+	case <-ctx.Done():
+		return runtimeShutdownCause(ctx)
+	}
+}

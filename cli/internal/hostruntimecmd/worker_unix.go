@@ -80,6 +80,13 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 	if err := notifier.Starting(); err != nil {
 		return err
 	}
+	stateDir := filepath.Join(filepath.Dir(tokenPath), "hostd")
+	ownerPath := filepath.Join(stateDir, hostdproto.OwnerStoppedFile)
+	if hostdproto.OwnerStoppedAt(ownerPath) {
+		return parkHostd(ctx, output, notifier, socket, filepath.Join(stateDir, "fence.json"), ownerPath, token)
+	}
+	ownerChanged := make(chan struct{}, 1)
+	ownerSwitch := &hostdproto.OwnerSwitch{Path: ownerPath, Changed: func() { signalOwnerChange(ownerChanged) }}
 	listeners := &hostdListeners{socket: socket}
 	defer func() { resultErr = errors.Join(resultErr, listeners.close()) }()
 	handover, err := listeners.dialHandover(ctx, token)
@@ -132,7 +139,7 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 		return err
 	}
 	procdiag.EnableSampling()
-	server, err := hostdproto.NewServer(hostdproto.SocketConfig{MaintenancePending: maintenancePending, VerifyMaintenanceCommitted: verifyCommit, SocketPath: socket, StatePath: filepath.Join(filepath.Dir(tokenPath), "hostd", "fence.json"), UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host)})
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{MaintenancePending: maintenancePending, VerifyMaintenanceCommitted: verifyCommit, SocketPath: socket, StatePath: filepath.Join(filepath.Dir(tokenPath), "hostd", "fence.json"), UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host), Owner: ownerSwitch})
 	if err != nil {
 		return err
 	}
@@ -222,6 +229,9 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 			drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimewire.DrainLimit)
 			defer cancel()
 			return errors.Join(notifier.Draining(), owned.drain(drainCtx))
+		case <-ownerChanged:
+			// `pb service stop`: the nonzero exit restarts hostd parked (parkHostd), serving nothing remote.
+			return errors.Join(errHostdOwnerStopped, notifier.Stopping())
 		case lost := <-owned.lost:
 			// Without its worker the machine is not serving; Restart=always brings
 			// hostd and a fresh worker back instead of waiting for an updater.
@@ -394,4 +404,51 @@ func handleStackDumpSignal(sink io.Writer) (stop func()) {
 		}
 	}()
 	return func() { signal.Stop(dump); close(done) }
+}
+
+// parkHostd is hostd stopped by its owner: no host runtime, no worker, no presence. It answers only the owner
+// operations on the lifecycle socket; `pb service start` clears the flag and the nonzero exit restarts hostd
+// serving (systemd Restart=, launchd KeepAlive SuccessfulExit=false).
+func parkHostd(ctx context.Context, output io.Writer, notifier *service.ProcessNotifier, socket, statePath, ownerPath string, token []byte) error {
+	changed := make(chan struct{}, 1)
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1,
+		Owner: &hostdproto.OwnerSwitch{Path: ownerPath, Parked: true, Changed: func() { signalOwnerChange(changed) }}})
+	if err != nil {
+		return err
+	}
+	listener, err := server.Listen(socket)
+	if err != nil {
+		return err
+	}
+	serverCtx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { defer safego.Report(); done <- server.Serve(serverCtx, listener) }()
+	defer func() { cancel(); _ = listener.Close(); <-done }()
+	if err := notifier.Ready(); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(output, "pb daemon hostd stopped by owner"); err != nil {
+		return runtimeFailure("hostd readiness could not be written", err)
+	}
+	var watchdog <-chan time.Time
+	if interval := notifier.WatchdogInterval(); interval > 0 {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		watchdog = ticker.C
+	}
+	for {
+		select {
+		case <-changed:
+			return errors.Join(errHostdOwnerStarted, notifier.Stopping())
+		case err := <-done:
+			done <- err
+			return runtimeFailure("hostd lifecycle listener stopped", err)
+		case <-ctx.Done():
+			return runtimeFailure("hostd was stopped while parked", errHostdStoppedServing, runtimeShutdownCause(ctx))
+		case <-watchdog:
+			if err := notifier.Watchdog(); err != nil {
+				return err
+			}
+		}
+	}
 }

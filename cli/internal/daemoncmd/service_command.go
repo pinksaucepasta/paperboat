@@ -208,10 +208,12 @@ func serviceUninstallCommand() *cobra.Command {
 	return cmd
 }
 func serviceStartCommand() *cobra.Command {
-	return serviceActionCommand("start", "Start Paperboat daemon current-user service", true)
+	cmd := serviceActionCommand("start", "Start Paperboat on this machine (undoes pb service stop)", true)
+	return cmd
 }
 func serviceStopCommand() *cobra.Command {
-	return serviceActionCommand("stop", "Stop Paperboat daemon current-user service", false)
+	cmd := serviceActionCommand("stop", "Stop Paperboat on this machine; it goes offline until pb service start", false)
+	return cmd
 }
 func serviceActionCommand(action, short string, ready bool) *cobra.Command {
 	cmd := &cobra.Command{Use: action, Short: short, Args: commandArgs(cobra.NoArgs)}
@@ -222,7 +224,15 @@ func serviceActionCommand(action, short string, ready bool) *cobra.Command {
 		}
 		actionCtx, cancelAction := serviceRegistrationContext(cmd)
 		defer cancelAction()
+		hostd := true
 		if ready {
+			// The machine service first: it is what makes the machine Online.
+			if err = setOwnerStopped(cmd.Context(), false); errors.Is(err, errNoHostd) {
+				hostd, err = false, nil
+			}
+			if err != nil {
+				return err
+			}
 			err = startDaemonService(actionCtx, executable)
 		} else {
 			err = stopDaemonService(actionCtx, executable)
@@ -240,11 +250,25 @@ func serviceActionCommand(action, short string, ready bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if !ready {
+			if err = setOwnerStopped(cmd.Context(), true); errors.Is(err, errNoHostd) {
+				hostd, err = false, nil
+			}
+			if err != nil {
+				return err
+			}
+		}
 		message := "Paperboat daemon service stopped"
+		if !ready && hostd {
+			message = "Paperboat stopped: this machine is offline until `pb service start`"
+		}
 		if ready {
 			message = "Paperboat daemon service started and ready"
+			if hostd {
+				message = "Paperboat started: this machine is online and ready"
+			}
 		}
-		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": action, "completed": true}, message)
+		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": action, "completed": true, "machine_service": hostd}, message)
 	}
 	cmd.Flags().Bool("json", false, "print JSON")
 	return cmd
@@ -293,11 +317,18 @@ func serviceStatusCommand() *cobra.Command {
 			return fmt.Errorf("read Paperboat local daemon service status: %w", err)
 		}
 		status, hostServing := daemonServiceStatus(ctx, state)
+		ownerStopped := ownerStoppedNow(ctx)
+		if ownerStopped {
+			status, hostServing = OwnerStoppedStatus, false
+		}
 		message := fmt.Sprintf("Paperboat daemon service status: %s", status)
+		if ownerStopped {
+			message = "Paperboat status: " + OwnerStoppedStatus + "; run `pb service start` to bring this machine back online"
+		}
 		if hostServing {
 			message += " (machine services are running, remote access is served)"
 		}
-		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": status, "host_services_running": hostServing}, message)
+		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": status, "host_services_running": hostServing, "stopped_by_owner": ownerStopped}, message)
 	}
 	cmd.Flags().Bool("json", false, "print JSON")
 	return cmd
