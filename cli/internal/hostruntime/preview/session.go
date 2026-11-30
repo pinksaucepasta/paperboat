@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
@@ -801,7 +802,7 @@ func (s *Session) rekeyManagers(lease Lease) error {
 			if errors.Is(err, ErrSessionManagerStopped) {
 				return context.Canceled
 			}
-			return readinessOwnerFailed("owner_ready_rekey", fmt.Errorf("%w: manager rejected ready lease: %v", ErrLeaseLost, err))
+			return readinessOwnerFailed("owner_ready_rekey", reporting.WithHiddenCause(fmt.Errorf("%w: manager rejected ready lease: %v", ErrLeaseLost, err), err))
 		}
 	}
 	return nil

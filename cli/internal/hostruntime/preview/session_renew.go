@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // ownerRefusalWindow is how long renewals that the server refuses with 401, 403 or 412 are retried. A host just back
@@ -227,7 +228,7 @@ func (s *Session) acceptRenewal(renewed, previous Lease) error {
 	for _, manager := range managers {
 		if err := manager.rekey(s, renewed); err != nil {
 			s.cancel()
-			return readinessOwnerFailed("owner_renewal_rekey", fmt.Errorf("%w: manager rejected renewed lease: %v", ErrLeaseLost, err))
+			return readinessOwnerFailed("owner_renewal_rekey", reporting.WithHiddenCause(fmt.Errorf("%w: manager rejected renewed lease: %v", ErrLeaseLost, err), err))
 		}
 	}
 	if s.config.OnRenew != nil {

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
@@ -709,7 +710,7 @@ func localDaemonLost(err error) error {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) {
 		return errors.Join(ErrLocalDaemonLost, err)
 	}
-	return fmt.Errorf("%w: %v", ErrLocalDaemonLost, err)
+	return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrLocalDaemonLost, err), err)
 }
 
 func (c *localPeerConn) readLoop() {
