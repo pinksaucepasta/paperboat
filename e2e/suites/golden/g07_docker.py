@@ -58,7 +58,7 @@ def not_run(t, part, why):
                  'one-shot token brings the machine Online',
                  'stock container, whose hostd runs as paperboat: root\'s pb login and pb send are refused with a '
                  'docker exec command that runs pb as paperboat, and pb send run exactly that way works with no pb '
-                 'login; root\'s pb inbox path works and the inbox stays paperboat\'s',
+                 'login, twice, from separate execs; root\'s pb inbox path works and the inbox stays paperboat\'s',
                  '--user container: pb inbox path and pb send work as the container\'s user; pb login, send and inbox '
                  'as root are each refused, naming the daemon\'s user and uid'],
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
@@ -276,10 +276,10 @@ def printed_flags(message):
     return None
 
 
-def printed_send_step(t, peer, box, flags):
+def printed_send_step(t, peer, box, flags, how, altered=None):
     """`docker exec <the printed flags> <container> pb send ...` and nothing of the harness's: no shell, PATH or HOME of
     its own."""
-    with t.step('stock container: pb send run the way root\'s refusal says', independent=True):
+    with t.step(f'stock container: pb send run {how}', independent=True):
         t.check(flags, f'no refusal printed a docker exec command that runs pb as {SERVICE_USER}')
         prefix = f'exec {" ".join(flags)} {box.container} pb'
 
@@ -290,7 +290,7 @@ def printed_send_step(t, peer, box, flags):
             box._log(result)
             return result
         filename, digest = send_file(t, peer, box, run_send, f'by docker {prefix}')
-        arrives(t, peer, filename, digest, altered='service-send-altered')
+        arrives(t, peer, filename, digest, altered=altered)
 
 
 def stock_cli(t, peer, box):
@@ -300,7 +300,10 @@ def stock_cli(t, peer, box):
     inbox_step(t, box, 'stock container', 'as root, the daemon not root', 'root-inbox-foreign')
     send_refusal = root_send_refused(t, peer, box)
     login_refusal = root_login_refused(t, box)
-    printed_send_step(t, peer, box, printed_flags(send_refusal) or printed_flags(login_refusal))
+    flags = printed_flags(send_refusal) or printed_flags(login_refusal)
+    printed_send_step(t, peer, box, flags, 'the way root\'s refusal says', altered='service-send-altered')
+    # a docker exec of its own: whatever the first send started has to have survived that exec ending, or serve anew
+    printed_send_step(t, peer, box, flags, 'that way again, from a new docker exec')
 
 
 def error_message(result):
