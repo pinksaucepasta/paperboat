@@ -9,8 +9,31 @@ package usermode
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 )
+
+// UserSSHPort is the loopback port of a user-mode machine's own sshd: an unprivileged process cannot bind :22.
+const UserSSHPort = 22022
+
+// SSHHostKeyEnv names the directory of a user-mode sshd's host keys, set by the supervisor for its children.
+const SSHHostKeyEnv = "PAPERBOAT_SSH_HOST_KEY_DIR"
+
+// SSHPort is the managed SSH port this machine registers: 22, or UserSSHPort in user mode.
+func SSHPort() uint16 {
+	if Enabled() {
+		return UserSSHPort
+	}
+	return 22
+}
+
+// SSHHostKeyDir is where sshd's host public keys are: /etc/ssh, or the user-mode sshd's own directory.
+func SSHHostKeyDir() string {
+	if dir := os.Getenv(SSHHostKeyEnv); Enabled() && filepath.IsAbs(dir) {
+		return filepath.Clean(dir)
+	}
+	return "/etc/ssh"
+}
 
 // Env is set to "1" by pb daemon --foreground in user mode for itself and every child it starts.
 const Env = "PAPERBOAT_USER_MODE"

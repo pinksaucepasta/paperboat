@@ -13,12 +13,13 @@ import (
 
 func stubForegroundSSHD(t *testing.T, listening bool, installed bool, osRelease string) *[]string {
 	t.Helper()
-	oldListening, oldLook, oldRun, oldRelease := foregroundSSHListening, foregroundLookSSHD, foregroundRun, foregroundOSRelease
+	oldListening, oldLook, oldRun, oldRelease, oldSudo := foregroundSSHListening, foregroundLookSSHD, foregroundRun, foregroundOSRelease, foregroundSudoWorks
 	t.Cleanup(func() {
-		foregroundSSHListening, foregroundLookSSHD, foregroundRun, foregroundOSRelease = oldListening, oldLook, oldRun, oldRelease
+		foregroundSSHListening, foregroundLookSSHD, foregroundRun, foregroundOSRelease, foregroundSudoWorks = oldListening, oldLook, oldRun, oldRelease, oldSudo
 	})
+	foregroundSudoWorks = func(context.Context) bool { return false }
 	var ran []string
-	foregroundSSHListening = func() bool { return listening }
+	foregroundSSHListening = func(uint16) bool { return listening }
 	foregroundLookSSHD = func() (string, error) {
 		if installed {
 			return "/usr/sbin/sshd", nil
@@ -27,6 +28,9 @@ func stubForegroundSSHD(t *testing.T, listening bool, installed bool, osRelease 
 	}
 	foregroundRun = func(_ context.Context, environment []string, name string, args ...string) error {
 		ran = append(ran, strings.TrimSpace(strings.Join(environment, " ")+" "+name+" "+strings.Join(args, " ")))
+		if name == "sudo" && len(args) > 1 {
+			name, args = args[1], args[2:]
+		}
 		if name == "apk" || name == "apt-get" && len(args) > 0 && args[0] == "install" {
 			installed = true
 		}
@@ -46,9 +50,9 @@ func TestForegroundSSHDInstallsOpenSSHNonInteractivelyWhenMissing(t *testing.T) 
 		t.Skip("creates /run/sshd")
 	}
 	ran := stubForegroundSSHD(t, false, false, "ID=alpine\n")
-	sshd, err := prepareForegroundSSHD(context.Background(), &bytes.Buffer{})
-	if err != nil || sshd != "/usr/sbin/sshd" {
-		t.Fatalf("prepareForegroundSSHD = %q, %v", sshd, err)
+	argv, err := prepareForegroundSSHD(context.Background(), sshdTarget{port: 22, privilege: true}, &bytes.Buffer{})
+	if err != nil || !reflect.DeepEqual(argv, []string{"/usr/sbin/sshd", "-D", "-e"}) {
+		t.Fatalf("prepareForegroundSSHD = %q, %v", argv, err)
 	}
 	want := []string{"apk add --no-cache openssh-server openssh-keygen", "ssh-keygen -A"}
 	if !reflect.DeepEqual(*ran, want) {
@@ -81,13 +85,13 @@ func osReleaseIDsFrom(t *testing.T, body string) []string {
 // An image that already runs sshd, or PAPERBOAT_SSHD=off, is left alone: nothing installed, nothing started.
 func TestForegroundSSHDLeavesARunningOrDisabledSSHDAlone(t *testing.T) {
 	ran := stubForegroundSSHD(t, true, false, "ID=debian\n")
-	if sshd, err := prepareForegroundSSHD(context.Background(), &bytes.Buffer{}); err != nil || sshd != "" || len(*ran) != 0 {
-		t.Fatalf("listening sshd: %q, %v, ran %q", sshd, err, *ran)
+	if argv, err := prepareForegroundSSHD(context.Background(), sshdTarget{port: 22, privilege: true}, &bytes.Buffer{}); err != nil || argv != nil || len(*ran) != 0 {
+		t.Fatalf("listening sshd: %q, %v, ran %q", argv, err, *ran)
 	}
 	ran = stubForegroundSSHD(t, false, false, "ID=debian\n")
 	t.Setenv("PAPERBOAT_SSHD", "off")
-	if sshd, err := prepareForegroundSSHD(context.Background(), &bytes.Buffer{}); err != nil || sshd != "" || len(*ran) != 0 {
-		t.Fatalf("PAPERBOAT_SSHD=off: %q, %v, ran %q", sshd, err, *ran)
+	if argv, err := prepareForegroundSSHD(context.Background(), sshdTarget{port: 22, privilege: true}, &bytes.Buffer{}); err != nil || argv != nil || len(*ran) != 0 {
+		t.Fatalf("PAPERBOAT_SSHD=off: %q, %v, ran %q", argv, err, *ran)
 	}
 }
 
@@ -95,8 +99,47 @@ func TestForegroundSSHDLeavesARunningOrDisabledSSHDAlone(t *testing.T) {
 func TestStartForegroundSSHDFailureIsReportedNotFatal(t *testing.T) {
 	stubForegroundSSHD(t, false, false, "ID=plan9\n")
 	var stderr bytes.Buffer
-	startForegroundSSHD(context.Background(), &stderr)
+	startForegroundSSHD(context.Background(), sshdTarget{port: 22, privilege: true}, &stderr)
 	if !strings.Contains(stderr.String(), "pb ssh will not reach this container") || !strings.Contains(stderr.String(), "openssh-server") {
 		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+// The same path in user mode: its own sshd on the loopback user port with a key and config under its state, and
+// without root or sudo it installs nothing and prints the exact command.
+func TestForegroundSSHDUserModeSharesThePath(t *testing.T) {
+	ran := stubForegroundSSHD(t, false, true, "ID=debian\n")
+	target := sshdTarget{port: 22022, keyDir: filepath.Join(t.TempDir(), "sshd")}
+	saveForegroundLayout(t)
+	foregroundUID, foregroundGID = os.Geteuid(), os.Getegid()
+	argv, err := prepareForegroundSSHD(context.Background(), target, &bytes.Buffer{})
+	config := filepath.Join(target.keyDir, "sshd_config")
+	if err != nil || !reflect.DeepEqual(argv, []string{"/usr/sbin/sshd", "-D", "-e", "-f", config}) {
+		t.Fatalf("user-mode argv = %q, %v", argv, err)
+	}
+	body, err := os.ReadFile(config)
+	if err != nil || !strings.Contains(string(body), "Port 22022\n") || !strings.Contains(string(body), "ListenAddress 127.0.0.1\n") ||
+		!strings.Contains(string(body), "UsePAM no\n") {
+		t.Fatalf("user sshd_config = %q, %v", body, err)
+	}
+	if len(*ran) != 1 || !strings.HasPrefix((*ran)[0], "ssh-keygen -q -t ed25519") {
+		t.Fatalf("ran %q; want only the user host key generation", *ran)
+	}
+
+	stubForegroundSSHD(t, false, false, "ID=debian\n")
+	if _, err := prepareForegroundSSHD(context.Background(), target, &bytes.Buffer{}); err == nil ||
+		!strings.Contains(err.Error(), "DEBIAN_FRONTEND=noninteractive apt-get install -y") {
+		t.Fatalf("user without sudo: %v; want the exact install command", err)
+	}
+}
+
+func TestForegroundSSHDTargetByMode(t *testing.T) {
+	saveForegroundLayout(t)
+	if target := foregroundSSHDTarget(); target != (sshdTarget{port: 22, privilege: true}) {
+		t.Fatalf("root target = %+v", target)
+	}
+	foregroundRootUID, foregroundState = 1000, "/home/u/.local/state/paperboat-container"
+	if target := foregroundSSHDTarget(); target.port != 22022 || target.privilege || target.keyDir != "/home/u/.local/state/paperboat-container/sshd" {
+		t.Fatalf("user target = %+v", target)
 	}
 }

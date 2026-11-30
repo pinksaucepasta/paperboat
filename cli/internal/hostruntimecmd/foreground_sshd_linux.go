@@ -2,9 +2,13 @@ package hostruntimecmd
 
 import (
 	"bufio"
+	"path/filepath"
+	"strconv"
+
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"io"
 	"net"
 	"os"
@@ -14,8 +18,10 @@ import (
 )
 
 // A container has no init to run sshd, and stock images ship without it, so pb ssh found nothing to reach. Before
-// hostd starts, the root supervisor installs openssh-server with the distribution's package manager when it is
-// missing, creates host keys and runs sshd on :22 for as long as the container runs. hostd (unprivileged) keeps
+// hostd starts, the supervisor installs openssh-server with the distribution's package manager when it is
+// missing, creates host keys and runs sshd for as long as the container runs. Root and user mode share this one
+// path, parameterized by sshdTarget: root uses :22 and the system keys; a non-root user its own sshd on
+// usermode.UserSSHPort (loopback) with host keys and config under its state, installing through sudo -n. hostd (unprivileged) keeps
 // doing the rest: probing the port, publishing the host keys and writing the per-user certificate trust. Set
 // PAPERBOAT_SSHD=off to leave SSH alone.
 const (
@@ -25,8 +31,8 @@ const (
 
 // Variables so tests choose the answers without a package manager or root.
 var (
-	foregroundSSHListening = func() bool {
-		for _, address := range []string{"127.0.0.1:22", "[::1]:22"} {
+	foregroundSSHListening = func(port uint16) bool {
+		for _, address := range []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), net.JoinHostPort("::1", strconv.Itoa(int(port)))} {
 			if connection, err := net.DialTimeout("tcp", address, time.Second); err == nil {
 				connection.Close()
 				return true
@@ -60,7 +66,25 @@ var (
 		return nil
 	}
 	foregroundOSRelease = "/etc/os-release"
+	foregroundSudoWorks = func(ctx context.Context) bool {
+		return foregroundRun(ctx, nil, "sudo", "-n", "true") == nil
+	}
 )
+
+// sshdTarget is what differs between root and user mode; everything else is one code path.
+type sshdTarget struct {
+	port      uint16
+	keyDir    string // "" = the system keys in /etc/ssh, created with ssh-keygen -A
+	privilege bool   // the caller is root and installs packages directly
+}
+
+// foregroundSSHDTarget is root's :22 with the system keys, or the invoking user's own sshd.
+func foregroundSSHDTarget() sshdTarget {
+	if foregroundRootUID == 0 {
+		return sshdTarget{port: 22, privilege: true}
+	}
+	return sshdTarget{port: usermode.UserSSHPort, keyDir: filepath.Join(foregroundState, "sshd")}
+}
 
 // sshServerInstallCommands is the non-interactive install of openssh-server for this distribution.
 func sshServerInstallCommands(ids []string) ([][]string, []string, error) {
@@ -107,42 +131,88 @@ func osReleaseIDs(path string) []string {
 
 // prepareForegroundSSHD returns the sshd to run, installing it first when it is missing. "" means sshd is already
 // listening (the image runs its own) or SSH was turned off.
-func prepareForegroundSSHD(ctx context.Context, stderr io.Writer) (string, error) {
-	if strings.EqualFold(os.Getenv("PAPERBOAT_SSHD"), "off") || foregroundSSHListening() {
-		return "", nil
+func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Writer) ([]string, error) {
+	if strings.EqualFold(os.Getenv("PAPERBOAT_SSHD"), "off") || foregroundSSHListening(target.port) {
+		return nil, nil
 	}
 	sshd, err := foregroundLookSSHD()
 	if err != nil {
 		commands, environment, planErr := sshServerInstallCommands(osReleaseIDs(foregroundOSRelease))
 		if planErr != nil {
-			return "", planErr
+			return nil, planErr
 		}
-		fmt.Fprintln(stderr, "paperboat container: installing openssh-server so pb ssh can reach this container (PAPERBOAT_SSHD=off skips this)...")
 		installCtx, cancel := context.WithTimeout(ctx, foregroundSSHDInstallLimit)
 		defer cancel()
+		if !target.privilege {
+			// A non-root user installs only through passwordless sudo; otherwise it says the one command to run.
+			if !foregroundSudoWorks(installCtx) {
+				lines := make([]string, len(commands))
+				for i, command := range commands {
+					lines[i] = strings.TrimSpace(strings.Join(environment, " ") + " " + strings.Join(command, " "))
+				}
+				return nil, errors.New("sshd is not installed and this user cannot install it; as root run: " + strings.Join(lines, " && "))
+			}
+			for i, command := range commands {
+				commands[i] = append(append([]string{"sudo", "-n"}, environment...), command...)
+			}
+			environment = nil
+		}
+		fmt.Fprintln(stderr, "paperboat container: installing openssh-server so pb ssh can reach this container (PAPERBOAT_SSHD=off skips this)...")
 		for _, command := range commands {
 			if err := foregroundRun(installCtx, environment, command[0], command[1:]...); err != nil {
-				return "", fmt.Errorf("installing openssh-server failed: %w", err)
+				return nil, fmt.Errorf("installing openssh-server failed: %w", err)
 			}
 		}
 		if sshd, err = foregroundLookSSHD(); err != nil {
-			return "", errors.New("openssh-server installed without an sshd executable")
+			return nil, errors.New("openssh-server installed without an sshd executable")
 		}
 	}
-	if err := os.MkdirAll("/run/sshd", 0o755); err != nil { // privilege-separation directory Debian's sshd requires
+	if target.keyDir == "" {
+		if err := os.MkdirAll("/run/sshd", 0o755); err != nil { // privilege-separation directory Debian's sshd requires
+			return nil, err
+		}
+		if err := foregroundRun(ctx, nil, "ssh-keygen", "-A"); err != nil {
+			return nil, fmt.Errorf("creating SSH host keys failed: %w", err)
+		}
+		return []string{sshd, "-D", "-e"}, nil
+	}
+	config, err := prepareUserSSHD(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	return []string{sshd, "-D", "-e", "-f", config}, nil
+}
+
+// prepareUserSSHD gives a non-root user's sshd its own host key and config: loopback only (hostd bridges to it),
+// no PAM (it cannot switch users anyway), the same per-user authorized_keys trust hostd writes.
+func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
+	if err := ensureForegroundDir(target.keyDir, 0o700, foregroundUID, foregroundGID); err != nil {
 		return "", err
 	}
-	if err := foregroundRun(ctx, nil, "ssh-keygen", "-A"); err != nil {
-		return "", fmt.Errorf("creating SSH host keys failed: %w", err)
+	key := filepath.Join(target.keyDir, "ssh_host_ed25519_key")
+	if _, err := os.Lstat(key); errors.Is(err, os.ErrNotExist) {
+		if err := foregroundRun(ctx, nil, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", key); err != nil {
+			return "", fmt.Errorf("creating SSH host keys failed: %w", err)
+		}
 	}
-	return sshd, nil
+	port := strconv.Itoa(int(target.port))
+	config := strings.Join([]string{
+		"Port " + port, "ListenAddress 127.0.0.1", "ListenAddress ::1", "HostKey " + key,
+		"PidFile " + filepath.Join(target.keyDir, "sshd.pid"), "UsePAM no", "PasswordAuthentication no",
+		"KbdInteractiveAuthentication no", "PubkeyAuthentication yes", "AuthorizedKeysFile .ssh/authorized_keys",
+	}, "\n") + "\n"
+	path := filepath.Join(target.keyDir, "sshd_config")
+	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+		return "", err
+	}
+	return path, os.Chmod(path, 0o600)
 }
 
 // superviseForegroundSSHD runs sshd in the foreground of this supervisor (-D) and starts it again if it exits, until
 // ctx ends. Its own log goes to the container's stderr (-e), like any service in a container.
-func superviseForegroundSSHD(ctx context.Context, sshd string, stderr io.Writer) {
+func superviseForegroundSSHD(ctx context.Context, argv []string, stderr io.Writer) {
 	for ctx.Err() == nil {
-		command := exec.CommandContext(ctx, sshd, "-D", "-e")
+		command := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		command.Stdout, command.Stderr = stderr, stderr
 		err := command.Run()
 		if ctx.Err() != nil {
@@ -157,19 +227,19 @@ func superviseForegroundSSHD(ctx context.Context, sshd string, stderr io.Writer)
 }
 
 // startForegroundSSHD brings sshd up when the container has none; a failure only costs pb ssh, never the machine.
-func startForegroundSSHD(ctx context.Context, stderr io.Writer) {
-	sshd, err := prepareForegroundSSHD(ctx, stderr)
+func startForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Writer) {
+	argv, err := prepareForegroundSSHD(ctx, target, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "paperboat container: pb ssh will not reach this container: "+err.Error())
 		return
 	}
-	if sshd == "" {
+	if argv == nil {
 		return
 	}
-	go superviseForegroundSSHD(ctx, sshd, stderr)
+	go superviseForegroundSSHD(ctx, argv, stderr)
 	// hostd probes the port once it starts: give sshd a moment to listen first.
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
-		if foregroundSSHListening() {
+		if foregroundSSHListening(target.port) {
 			return
 		}
 	}

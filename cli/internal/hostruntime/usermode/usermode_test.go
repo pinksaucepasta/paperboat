@@ -37,3 +37,18 @@ func TestTrustedOwnerByMode(t *testing.T) {
 	}
 	_ = os.Getenv
 }
+
+func TestSSHTargetByMode(t *testing.T) {
+	old := euid
+	t.Cleanup(func() { euid = old })
+	euid = func() int { return 0 }
+	t.Setenv(Env, "1")
+	t.Setenv(SSHHostKeyEnv, "/home/u/keys")
+	if SSHPort() != 22 || SSHHostKeyDir() != "/etc/ssh" {
+		t.Fatalf("root: %d %s", SSHPort(), SSHHostKeyDir())
+	}
+	euid = func() int { return 1000 }
+	if SSHPort() != UserSSHPort || SSHHostKeyDir() != "/home/u/keys" {
+		t.Fatalf("user mode: %d %s", SSHPort(), SSHHostKeyDir())
+	}
+}

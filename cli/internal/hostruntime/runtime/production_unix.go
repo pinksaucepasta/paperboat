@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"log/slog"
@@ -629,10 +630,11 @@ func readSSHHostPublicKeysUnix() ([]string, error) {
 }
 
 func existingSSHHostPublicKeyPathsUnix() []string {
+	dir := usermode.SSHHostKeyDir()
 	candidates := []string{
-		"/etc/ssh/ssh_host_ed25519_key.pub",
-		"/etc/ssh/ssh_host_ecdsa_key.pub",
-		"/etc/ssh/ssh_host_rsa_key.pub",
+		filepath.Join(dir, "ssh_host_ed25519_key.pub"),
+		filepath.Join(dir, "ssh_host_ecdsa_key.pub"),
+		filepath.Join(dir, "ssh_host_rsa_key.pub"),
 	}
 	result := make([]string, 0, len(candidates))
 	for _, path := range candidates {
