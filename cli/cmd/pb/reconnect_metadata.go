@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 )
 
 // Only these authored transport sites may retain primitive metadata. All other
@@ -40,7 +42,7 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"native worker admission refused":   "/internal/hostruntime/server.",
 		"native dispatch admission refused": "/internal/hostruntime/server.",
 		"native owner admission refused":    "/internal/hostruntime/workloadbridge.",
-		"data carrier closed":               "/internal/hostruntime/connector.",
+		connector.CarrierEventMessage:       "/internal/hostruntime/connector.",
 	}
 	owner := owners[record.Message]
 	if owner == "" || !strings.Contains(frame.Function, owner) {

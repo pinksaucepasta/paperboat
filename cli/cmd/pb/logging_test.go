@@ -149,7 +149,7 @@ func TestProcessLoggerRetainsHandoverAdmissionReasons(t *testing.T) {
 		{"native worker admission refused", reflect.ValueOf((*server.NativeDispatchHandler).ServeHTTP).Pointer()},
 		{"native dispatch admission refused", reflect.ValueOf((*server.NativeDispatchClient).Authorize).Pointer()},
 		{"native owner admission refused", reflect.ValueOf((*workloadbridge.Server).Run).Pointer()},
-		{"data carrier closed", reflect.ValueOf((*connector.DataCarrier).ID).Pointer()},
+		{connector.CarrierEventMessage, reflect.ValueOf((*connector.DataCarrier).ID).Pointer()},
 	} {
 		record := slog.NewRecord(time.Now(), slog.LevelWarn, test.message, test.pc)
 		record.Add("stage", "worker_fence", "reason", "maintenance_busy", "credential", "PRIVATE")
@@ -191,5 +191,22 @@ func TestPacketHopMetadataFitsTheExistingRecordBound(t *testing.T) {
 	events := recorder.Recent()
 	if len(events) != 1 || events[0].Fields["process_id"] == "" || events[0].Fields["stream_length"] != "17" {
 		t.Fatal("packet hop cannot be correlated to its process")
+	}
+}
+
+// Only the runtime worker writes carrier lines: an interactive command's terminal stays clean.
+func TestOnlyTheRuntimeWorkerWritesCarrierLines(t *testing.T) {
+	for _, test := range []struct {
+		args   []string
+		writes bool
+	}{
+		{[]string{"daemon", "__runtime-worker", "--socket", "s"}, true},
+		{[]string{"daemon", "__runtime-hostd"}, false},
+		{[]string{"connect"}, false},
+	} {
+		handler := newProcessDiagnosticHandler(test.args, diagnostics.NewMemoryRecorder(), "", "")
+		if (handler.carrierEvents != nil) != test.writes {
+			t.Fatalf("%v: carrier lines enabled = %t, want %t", test.args, handler.carrierEvents != nil, test.writes)
+		}
 	}
 }

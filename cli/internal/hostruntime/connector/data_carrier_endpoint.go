@@ -366,6 +366,13 @@ func (s *quicDataCarrierSession) Ping(ctx context.Context) error {
 	}
 }
 
+func (s *quicDataCarrierSession) RemoteAddr() net.Addr {
+	if s == nil || s.connection == nil {
+		return nil
+	}
+	return s.connection.RemoteAddr()
+}
+
 func (s *quicDataCarrierSession) Close() error {
 	if s == nil {
 		return nil

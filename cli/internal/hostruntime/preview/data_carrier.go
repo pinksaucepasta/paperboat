@@ -132,15 +132,18 @@ func (h *DataCarrierPreviewHub) Register(routeID string) (*DataCarrierPreviewReg
 		return nil, ErrDataCarrierPreviewInvalid
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if h.closed {
+		h.mu.Unlock()
 		return nil, ErrDataCarrierPreviewHubClosed
 	}
 	if _, exists := h.byRoute[routeID]; exists {
+		h.mu.Unlock()
 		return nil, ErrDataCarrierPreviewRegistration
 	}
 	registration := &dataCarrierPreviewRegistration{hub: h, routeID: routeID, queue: make(chan *dataCarrierPreviewStream, h.queue), done: make(chan struct{})}
 	h.byRoute[routeID] = registration
+	h.mu.Unlock()
+	h.active.LogEvent(connector.CarrierEvent{Event: "route_attach", Route: routeID})
 	return &DataCarrierPreviewRegistration{registration: registration}, nil
 }
 
@@ -268,10 +271,14 @@ func (r *dataCarrierPreviewRegistration) close() {
 	r.closeWith(ErrDataCarrierPreviewClosed)
 	if r.hub != nil {
 		r.hub.mu.Lock()
-		if current := r.hub.byRoute[r.routeID]; current == r {
+		current := r.hub.byRoute[r.routeID] == r
+		if current {
 			delete(r.hub.byRoute, r.routeID)
 		}
 		r.hub.mu.Unlock()
+		if current {
+			r.hub.active.LogEvent(connector.CarrierEvent{Event: "route_detach", Route: r.routeID, Reason: "route_closed"})
+		}
 	}
 }
 

@@ -6,9 +6,13 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/quicdial"
+	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -78,6 +82,15 @@ func http3FailureFallsBack(ctx context.Context, err error) bool {
 	return err != nil && ctx.Err() == nil && !errors.Is(err, ErrInvalidDataCarrierEndpoint) && !errors.Is(err, ErrDataCarrierAdmission)
 }
 
+// http3PeerError says who ended an HTTP/3 stream or connection that failed with err.
+func http3PeerError(err error) (remote, ok bool) {
+	var failure *http3.Error
+	if !errors.As(err, &failure) {
+		return false, false
+	}
+	return failure.Remote, true
+}
+
 func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3 bool) (io.ReadWriteCloser, DataCarrierIdentity, error) {
 	if ctx == nil {
 		return nil, DataCarrierIdentity{}, ErrInvalidDataCarrierEndpoint
@@ -90,12 +103,21 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		return nil, DataCarrierIdentity{}, err
 	}
 	var transport carrierRoundTripper
+	// remote is the edge address the transport reached; the lifecycle log names it.
+	var remote atomic.Pointer[net.Addr]
+	var quicConnection atomic.Pointer[quic.Conn]
 	if h3 {
 		tlsConfig.NextProtos = []string{"h3"}
 		quicConfig := defaultQUICConfig()
 		quicConfig.MaxIncomingUniStreams = 3
 		rt := &http3.Transport{TLSClientConfig: tlsConfig, QUICConfig: quicConfig, Dial: func(ctx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
-			return quicdial.Dial(ctx, addr, tlsCfg, cfg, true)
+			connection, err := quicdial.Dial(ctx, addr, tlsCfg, cfg, true)
+			if err == nil {
+				address := connection.RemoteAddr()
+				remote.Store(&address)
+				quicConnection.Store(connection)
+			}
+			return connection, err
 		}}
 		transport = carrierRoundTripper{RoundTripper: rt, close: rt.Close}
 	} else {
@@ -105,7 +127,10 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		rt := &http.Transport{TLSClientConfig: tlsConfig, Protocols: protocols}
 		transport = carrierRoundTripper{RoundTripper: rt, close: func() error { rt.CloseIdleConnections(); return nil }}
 	}
-	requestCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	requestCtx, cancel := context.WithCancel(httptrace.WithClientTrace(context.WithoutCancel(ctx), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		address := info.Conn.RemoteAddr()
+		remote.Store(&address)
+	}}))
 	stopStagingCancel := context.AfterFunc(ctx, cancel)
 	defer stopStagingCancel()
 	reader, writer := io.Pipe()
@@ -158,7 +183,15 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		_ = transport.close()
 		return nil, DataCarrierIdentity{}, ctx.Err()
 	}
-	return &httpCarrierLink{reader: resp.Body, writer: writer, cancel: cancel, closeTransport: transport.close}, identity, nil
+	var connectionContext context.Context
+	if connection := quicConnection.Load(); connection != nil {
+		connectionContext = connection.Context()
+	}
+	link := &httpCarrierLink{reader: resp.Body, writer: writer, cancel: cancel, closeTransport: transport.close, end: quicend.NewLink(connectionContext, http3PeerError)}
+	if address := remote.Load(); address != nil {
+		link.remote = *address
+	}
+	return link, identity, nil
 }
 
 type carrierRoundTripper struct {
@@ -171,14 +204,27 @@ type httpCarrierLink struct {
 	writer         *io.PipeWriter
 	cancel         context.CancelFunc
 	closeTransport func() error
+	remote         net.Addr
+	end            *quicend.Link
 	once           sync.Once
 	err            error
 }
 
-func (l *httpCarrierLink) Read(p []byte) (int, error)  { return l.reader.Read(p) }
-func (l *httpCarrierLink) Write(p []byte) (int, error) { return l.writer.Write(p) }
+func (l *httpCarrierLink) RemoteAddr() net.Addr { return l.remote }
+func (l *httpCarrierLink) endCause() string     { return l.end.Cause() }
+func (l *httpCarrierLink) Read(p []byte) (int, error) {
+	n, err := l.reader.Read(p)
+	l.end.Observe(err)
+	return n, err
+}
+func (l *httpCarrierLink) Write(p []byte) (int, error) {
+	n, err := l.writer.Write(p)
+	l.end.Observe(err)
+	return n, err
+}
 func (l *httpCarrierLink) Close() error {
 	l.once.Do(func() {
+		l.end.Seal(false)
 		l.cancel()
 		if err := l.writer.Close(); err != nil {
 			l.err = err

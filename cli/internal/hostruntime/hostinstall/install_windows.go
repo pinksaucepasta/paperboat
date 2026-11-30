@@ -182,6 +182,12 @@ func WindowsSessionOwnerLogPath(instance string) string {
 	return filepath.Join(WindowsProgramDataRoot(), "PaperboatSessionOwner-"+instance+".log")
 }
 
+// WindowsHostdLogPath is where an account's hostd writes its stdout and stderr, the data-carrier lifecycle lines
+// among them (one file for all its generations); the uninstall removes it (purgeWindowsSharedResidue).
+func WindowsHostdLogPath(instance string) string {
+	return filepath.Join(WindowsProgramDataRoot(), "PaperboatHostd-"+instance+".log")
+}
+
 func WindowsInstallConfigPath() string {
 	return filepath.Join(WindowsProgramDataRoot(), "runtime-install.json")
 }

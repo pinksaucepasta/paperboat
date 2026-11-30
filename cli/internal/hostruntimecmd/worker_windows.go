@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/freeze"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
@@ -198,6 +199,7 @@ func runWindowsHostdService(install hostinstall.WindowsRuntimeConfig, instance w
 		Executable:  hostdExecutable,
 		Arguments:   []string{"daemon", "__runtime-hostd", "--instance", instance.name, "--generation", generation},
 		EnrolledSID: install.OwnerSID,
+		LogPath:     hostinstall.WindowsHostdLogPath(layout.Instance),
 		Environment: environment,
 		LaunchFailure: func(err error) {
 			recordWindowsServiceLaunchFailure(serviceName, err)
@@ -758,7 +760,8 @@ func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket
 		return nil, runtimeFailure("starting the runtime worker failed", err, control.Close())
 	}
 	stderr := &tailBuffer{limit: 2048}
-	command.Stderr = stderr
+	// The worker's carrier lines belong in this service's log; the rest of its stderr is only kept for a failure.
+	command.Stderr = connector.NewCarrierEventSplitter(os.Stderr, stderr)
 	command.WaitDelay = time.Second
 	if err := command.Start(); err != nil {
 		return nil, runtimeFailure("starting the runtime worker failed", err, control.Close(), stdout.Close())

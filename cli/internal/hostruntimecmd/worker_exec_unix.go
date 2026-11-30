@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
@@ -63,7 +64,8 @@ func (nativeWorkerStarter) Start(ctx context.Context, request workerStartRequest
 		return nil, err
 	}
 	stderr, dump := &tailBuffer{limit: 2048}, &tailBuffer{limit: stackDumpLimit}
-	command.Stderr = io.MultiWriter(stderr, dump)
+	// The worker's carrier lines belong in this service's log; the rest of its stderr is only kept for a failure.
+	command.Stderr = connector.NewCarrierEventSplitter(os.Stderr, io.MultiWriter(stderr, dump))
 	// The SIGABRT fallback of DumpStacks must print every goroutine, not only the current one.
 	if command.Env == nil {
 		command.Env = os.Environ()

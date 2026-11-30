@@ -77,9 +77,11 @@ type Service struct {
 	hubsMu sync.Mutex
 	hubs   map[string]*preview.DataCarrierPreviewHub
 	// goaways tells each edge of a live carrier that it is going away (T10), keyed like hubs.
-	goaways     map[string]func()
-	hubsChanged chan struct{}
-	served      bool
+	goaways map[string]func()
+	// edgeSessions is the session last attached to each edge node, so the log can say that it changed; guarded by hubsMu.
+	edgeSessions map[string]attachedSession
+	hubsChanged  chan struct{}
+	served       bool
 	// tunnelsServed: every edge of the attachment serves this agent's tunnels as endpoint routes
 	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it changes.
 	tunnelsServed  bool
@@ -199,6 +201,7 @@ type admissionBinding struct {
 }
 type live struct {
 	key     string
+	route   string
 	active  *connector.ActiveDataCarrier
 	hub     *preview.DataCarrierPreviewHub
 	streams *tunnelmanager.RunningOriginStreams
@@ -385,7 +388,7 @@ func (s *Service) run(ctx context.Context) {
 			s.broadcaster.SetPublisher(nil)
 		}
 		for _, item := range lives {
-			cleanupErr = errors.Join(cleanupErr, s.closeLive(item))
+			cleanupErr = errors.Join(cleanupErr, s.closeLive(item, "service_stopping"))
 		}
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -475,7 +478,11 @@ func (s *Service) run(ctx context.Context) {
 					if publisherKey == key {
 						publisherKey = ""
 					}
-					if closeErr := s.closeLive(item); closeErr != nil {
+					reason := "unwanted"
+					if item.active.Pool().State() != connector.DataCarrierPoolReady {
+						reason = "pool_not_ready"
+					}
+					if closeErr := s.closeLive(item, reason); closeErr != nil {
 						err = errors.Join(err, cleanupFailure(closeErr))
 					}
 					delete(lives, key)
@@ -552,7 +559,7 @@ func (s *Service) run(ctx context.Context) {
 			if publisherKey == key {
 				publisherKey = ""
 			}
-			if closeErr := s.closeLive(item); closeErr != nil {
+			if closeErr := s.closeLive(item, "pool_not_ready"); closeErr != nil {
 				err = errors.Join(err, cleanupFailure(closeErr))
 			}
 			delete(lives, key)
@@ -856,6 +863,7 @@ func (s *Service) connect(ctx context.Context, a admissionBinding, key string, t
 			return
 		}
 		defer stream.Close()
+		carrier.Active.LogEvent(connector.CarrierEvent{Event: "drain", Route: b.RouteID, Reason: "host_goaway"})
 		if connectorprotocol.WriteGoawayNotice(stream, connectorprotocol.GoawayHostDraining, time.Now().Add(carrierDrainGrace)) != nil {
 			return
 		}
@@ -869,7 +877,8 @@ func (s *Service) connect(ctx context.Context, a admissionBinding, key string, t
 		}
 	}
 	s.setHub(key, hub, goaway)
-	return &live{key: key, active: carrier.Active, hub: hub, streams: streams, release: carrier.Release, open: opener}, nil
+	s.logAttach(carrier.Active, b)
+	return &live{key: key, route: b.RouteID, active: carrier.Active, hub: hub, streams: streams, release: carrier.Release, open: opener}, nil
 }
 
 // runtimeOriginForwarder serves the machine's own runtime listener over the carrier. The control
@@ -934,13 +943,50 @@ func (s *Service) awaitHandover(ctx context.Context, start, quietSince time.Time
 	}
 }
 
-func (s *Service) closeLive(l *live) error {
+// attachedSession is what an edge node's carrier was admitted under.
+type attachedSession struct {
+	sessionID, edgeEpoch                string
+	processGeneration, configGeneration uint64
+}
+
+// maximumTrackedEdges bounds edgeSessions; far above any placement's edge nodes.
+const maximumTrackedEdges = 64
+
+// logAttach writes the carrier log's attach line, after a session_change line when the edge node's carrier now runs
+// under another session, edge process or generation than the one before.
+func (s *Service) logAttach(active *connector.ActiveDataCarrier, b binding) {
+	next := attachedSession{sessionID: b.SessionID, edgeEpoch: b.EdgeProcessEpoch, processGeneration: b.ProcessGeneration, configGeneration: b.ConfigGeneration}
+	s.hubsMu.Lock()
+	previous, known := s.edgeSessions[b.EdgeNodeID]
+	if s.edgeSessions == nil || len(s.edgeSessions) >= maximumTrackedEdges {
+		s.edgeSessions = make(map[string]attachedSession)
+	}
+	s.edgeSessions[b.EdgeNodeID] = next
+	s.hubsMu.Unlock()
+	if known && previous != next {
+		reason := "config_generation"
+		switch {
+		case previous.sessionID != next.sessionID:
+			reason = "session"
+		case previous.edgeEpoch != next.edgeEpoch:
+			reason = "edge_process_epoch"
+		case previous.processGeneration != next.processGeneration:
+			reason = "process_generation"
+		}
+		active.LogEvent(connector.CarrierEvent{Event: "session_change", Route: b.RouteID, Reason: reason, PreviousSessionID: previous.sessionID})
+	}
+	active.LogEvent(connector.CarrierEvent{Event: "attach", Route: b.RouteID})
+}
+
+// closeLive retires one attached carrier; reason goes to the carrier log.
+func (s *Service) closeLive(l *live, reason string) error {
 	if l == nil {
 		return nil
 	}
 	if s.broadcaster != nil {
 		s.broadcaster.SetCarrier(l.key, nil) // its browsers reconnect; other carriers keep publishing
 	}
+	l.active.LogEvent(connector.CarrierEvent{Event: "detach", Route: l.route, Reason: reason})
 	// No goaway here: the carrier is shared and refcounted (previews hold it too), so retiring
 	// this live does not close it; a goaway would leave the edge treating a carrier still in use as
 	// going away (prod 2026-10-26). Shutdown sends the goaways, when every carrier closes.

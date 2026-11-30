@@ -14,6 +14,7 @@ func Cause(err error) string {
 	var reset *quic.StatelessResetError
 	var application *quic.ApplicationError
 	var transport *quic.TransportError
+	var stream *quic.StreamError
 	switch {
 	case err == nil:
 		return ""
@@ -28,6 +29,8 @@ func Cause(err error) string {
 			return "closed_by_peer"
 		}
 		return "closed_locally"
+	case errors.As(err, &stream):
+		return side(stream.Remote)
 	case errors.As(err, &transport):
 		if transport.Remote {
 			return "transport_error_from_peer"

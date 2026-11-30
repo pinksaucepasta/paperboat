@@ -286,6 +286,8 @@ type DataCarrier struct {
 	active    atomic.Int64
 	started   time.Time
 	reason    DataCarrierCloseReason
+	// peer is where the pool dialed this carrier; only the lifecycle log reads it.
+	peer atomic.Pointer[carrierPeer]
 }
 
 type dataCarrierAcceptResult struct {

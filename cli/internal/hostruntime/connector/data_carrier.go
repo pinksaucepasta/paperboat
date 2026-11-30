@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -438,18 +437,18 @@ func (c *DataCarrier) shutdownFor(reason DataCarrierCloseReason, err error) {
 	c.closeOnce.Do(func() {
 		c.closeErr = err
 		c.reason = reason
-		openStreams := c.active.Load()
+		event := c.detail(CarrierEvent{Event: carrierEventClose, Reason: string(reason)})
+		event.cause = carrierCause(err)
+		// A session that ended by itself still knows why; ask before closing it here.
+		if source, ok := c.session.(interface{ endCause() string }); ok {
+			if cause := source.endCause(); cause != "" {
+				event.cause = cause
+			}
+		}
+		// Queued before done closes, so whoever waited on Done and flushes the log sees the line.
+		emitCarrierEvent(event)
 		close(c.done)
 		_ = c.session.Close()
-		age := time.Duration(0)
-		if !c.started.IsZero() {
-			age = time.Since(c.started).Round(time.Second)
-		}
-		cause := "" // set by a QUIC carrier: idle_timeout, closed_by_peer, stateless_reset, ...
-		if session, ok := c.session.(interface{ endCause() string }); ok {
-			cause = session.endCause()
-		}
-		diagnosticlog.TryWarn("data carrier closed", "reason", string(reason), "cause", cause, "open_streams", openStreams, "age", age.String())
 	})
 }
 

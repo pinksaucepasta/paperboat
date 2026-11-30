@@ -493,7 +493,8 @@ func (s *Server) acceptInboundRaw(ctx context.Context) (StreamLink, error) {
 
 func (s *Server) finishCanceledAccept(result <-chan openResult) {
 	accepted := <-result
-	if accepted.stream != nil {
+	// A failed accept can hand back a typed nil (a nil *yamux.Stream in the interface); only a real stream is closed.
+	if accepted.err == nil && accepted.stream != nil {
 		_ = accepted.stream.Close()
 	}
 	s.releasePermit()
@@ -1110,17 +1111,47 @@ func newYamuxSession(link io.ReadWriteCloser, config Config, client bool) (Sessi
 		if err != nil {
 			return nil, err
 		}
-		return &yamuxSession{session: session}, nil
+		return &yamuxSession{session: session, link: link}, nil
 	}
 	session, err := yamux.Server(connection, yamuxConfig, nil)
 	if err != nil {
 		return nil, err
 	}
-	return &yamuxSession{session: session}, nil
+	return &yamuxSession{session: session, link: link}, nil
 }
 
 type yamuxSession struct {
 	session *yamux.Session
+	// link is what the session runs over; one that knows how it ended says so (httpServerLink).
+	link io.ReadWriteCloser
+}
+
+// endCause says why the session ended by itself, "" when only End's own classes apply: what the link knows (an
+// HTTP/3 connection's idle timeout, the peer's close), else the multiplexer's own reason. go-yamux answers an open
+// on a closed session with the error that shut it down.
+func (s *yamuxSession) endCause() string {
+	if s == nil || s.session == nil {
+		return ""
+	}
+	if link, ok := s.link.(interface{ endCause() string }); ok {
+		if cause := link.endCause(); cause != "" {
+			return cause
+		}
+	}
+	if !s.session.IsClosed() {
+		return ""
+	}
+	_, err := s.session.OpenStream(context.Background())
+	var goaway *yamux.GoAwayError
+	switch {
+	case errors.Is(err, yamux.ErrKeepAliveTimeout):
+		return "keepalive_timeout"
+	case errors.Is(err, yamux.ErrConnectionWriteTimeout):
+		return "write_stall"
+	case errors.As(err, &goaway) && goaway.Remote:
+		return "closed_by_peer"
+	}
+	return ""
 }
 
 func (s *yamuxSession) OpenStream(ctx context.Context) (StreamLink, error) {

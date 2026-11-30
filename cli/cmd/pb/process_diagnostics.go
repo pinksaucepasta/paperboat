@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
@@ -168,9 +169,10 @@ func registerDiagnosticMetrics(reporter *errorreport.Reporter, recorder *diagnos
 func configureProcessLogging(args []string, recorder *diagnostics.Recorder, reference string, reporter *errorreport.Reporter) func() {
 	previous := slog.Default()
 	component := errorreport.Component(processComponent(args))
+	handler := newProcessDiagnosticHandler(args, recorder, component, reference)
 	bridge := logging.New(reporter.LogSink(component, reference), logging.Options{})
 	restoreBridge := logging.Install(bridge)
-	slog.SetDefault(slog.New(bridge.Handler(processDiagnosticHandler{recorder: recorder, component: component, reference: reference})))
+	slog.SetDefault(slog.New(bridge.Handler(handler)))
 	return func() {
 		slog.SetDefault(previous)
 		bridge.Close()
@@ -178,10 +180,23 @@ func configureProcessLogging(args []string, recorder *diagnostics.Recorder, refe
 	}
 }
 
+// newProcessDiagnosticHandler is the process's own handler, under the log bridge. Data carriers live in the runtime
+// worker; its carrier lines reach the service log through hostd. No other process writes them: an interactive
+// command's terminal stays clean.
+func newProcessDiagnosticHandler(args []string, recorder *diagnostics.Recorder, component, reference string) processDiagnosticHandler {
+	handler := processDiagnosticHandler{recorder: recorder, component: component, reference: reference}
+	if slices.Contains(args, "__runtime-worker") {
+		handler.carrierEvents = os.Stderr
+	}
+	return handler
+}
+
 type processDiagnosticHandler struct {
 	recorder  *diagnostics.Recorder
 	component string
 	reference string
+	// carrierEvents receives the data-carrier lifecycle lines (connector.WriteCarrierEvent); nil writes none.
+	carrierEvents io.Writer
 }
 
 func (h processDiagnosticHandler) Enabled(_ context.Context, level slog.Level) bool {
@@ -212,6 +227,7 @@ func (h processDiagnosticHandler) Handle(ctx context.Context, record slog.Record
 	if reference == "" {
 		reference = h.reference
 	}
+	connector.WriteCarrierEvent(h.carrierEvents, record)
 	if retainReconnectMetadata(record, fields) {
 		if diagnostics.TerminalHopsEnabled() {
 			fields["process_id"] = strconv.Itoa(os.Getpid())

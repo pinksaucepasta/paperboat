@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"log"
@@ -117,6 +118,7 @@ func NewHTTPService(ctx context.Context, config ServiceConfig) (*HTTPService, er
 		quicConfig.MaxIncomingUniStreams = 3
 		s.h3 = &http3.Server{Handler: s.accessHandler("carrier_h3", s.handler(*config.QUIC, "h3")), Logger: slog.New(slog.NewTextHandler(carrierHTTPDiagnosticWriter{s}, nil)), TLSConfig: tlsConfig, QUICConfig: quicConfig, MaxHeaderBytes: 16 << 10,
 			ConnContext: func(ctx context.Context, c *quic.Conn) context.Context {
+				ctx = context.WithValue(ctx, httpQUICConnectionKey{}, c)
 				go func() {
 					select {
 					case <-c.HandshakeComplete():
@@ -182,7 +184,11 @@ func (s *HTTPService) handler(endpoint EndpointConfig, alpn string) http.Handler
 			http.Error(w, "duplex unavailable", http.StatusInternalServerError)
 			return
 		}
-		link := &httpServerLink{body: r.Body, writer: w, flush: flusher, ctx: r.Context(), done: make(chan struct{})}
+		var connectionContext context.Context
+		if connection, ok := r.Context().Value(httpQUICConnectionKey{}).(*quic.Conn); ok {
+			connectionContext = connection.Context()
+		}
+		link := &httpServerLink{body: r.Body, writer: w, flush: flusher, ctx: r.Context(), done: make(chan struct{}), serviceDone: s.done, end: quicend.NewLink(connectionContext, http3PeerError)}
 		carrierConfig := s.config
 		carrierConfig.Identity = identity
 		// Session keepalives may write immediately; serialize the initial HTTP
@@ -246,6 +252,17 @@ func (s *HTTPService) handler(endpoint EndpointConfig, alpn string) http.Handler
 }
 
 type httpTLSConnectionKey struct{}
+
+type httpQUICConnectionKey struct{}
+
+// http3PeerError says who ended an HTTP/3 stream or connection that failed with err.
+func http3PeerError(err error) (remote, ok bool) {
+	var failure *http3.Error
+	if !errors.As(err, &failure) {
+		return false, false
+	}
+	return failure.Remote, true
+}
 
 func (s *HTTPService) Accept(ctx context.Context) (*Server, error) {
 	if s == nil || ctx == nil {
@@ -373,9 +390,18 @@ type httpServerLink struct {
 	once    sync.Once
 	writeMu sync.Mutex
 	closed  bool
+	// end keeps why the connection or request ended; serviceDone says this edge is closing them itself.
+	end         *quicend.Link
+	serviceDone <-chan struct{}
 }
 
-func (l *httpServerLink) Read(p []byte) (int, error) { return l.body.Read(p) }
+func (l *httpServerLink) endCause() string { return l.end.Cause() }
+
+func (l *httpServerLink) Read(p []byte) (int, error) {
+	n, err := l.body.Read(p)
+	l.end.Observe(err)
+	return n, err
+}
 func (l *httpServerLink) Write(p []byte) (int, error) {
 	l.writeMu.Lock()
 	defer l.writeMu.Unlock()
@@ -388,6 +414,7 @@ func (l *httpServerLink) Write(p []byte) (int, error) {
 	default:
 	}
 	n, err := l.writer.Write(p)
+	l.end.Observe(err)
 	if err == nil {
 		l.flush.Flush()
 	}
@@ -396,6 +423,14 @@ func (l *httpServerLink) Write(p []byte) (int, error) {
 func (l *httpServerLink) Close() error {
 	var err error
 	l.once.Do(func() {
+		// Before anything is torn down, and outside writeMu: a stalled write holds it.
+		requestEnded := l.ctx != nil && l.ctx.Err() != nil
+		select {
+		case <-l.serviceDone:
+			requestEnded = false
+		default:
+		}
+		l.end.Seal(requestEnded)
 		l.writeMu.Lock()
 		defer l.writeMu.Unlock()
 		l.closed = true

@@ -42,6 +42,8 @@ type DataCarrierPool struct {
 	maximumCarriers int
 	retries         map[int]carrierSlotRetry
 	fallbackUntil   time.Time
+	// slotCarriers is the last carrier of each slot, so the log can say what a new one replaced; guarded by mu.
+	slotCarriers map[int]*DataCarrier
 	// healthClock drives the health monitor; nil is real time. Tests step it.
 	healthClock healthClock
 }
@@ -168,6 +170,14 @@ func (p *DataCarrierPool) Connect(ctx context.Context) error {
 				p.carriers = kept
 				p.mu.Unlock()
 				for _, carrier := range removed {
+					if peer := carrier.peer.Load(); peer != nil {
+						for _, target := range targets {
+							if target.EdgeID == peer.edgeNode {
+								emitCarrierEvent(carrier.detail(CarrierEvent{Event: carrierEventEpochChange, Reason: "edge_target_changed"}))
+								break
+							}
+						}
+					}
 					_ = carrier.closeFor(CloseTargetRemoved)
 				}
 			}
@@ -247,6 +257,25 @@ func (p *DataCarrierPool) Connect(ctx context.Context) error {
 			return ErrDataCarrierClosed
 		}
 		delete(p.retries, slot)
+		var dialed any = result.Link
+		if result.Session != nil {
+			dialed = result.Session
+		}
+		carrier.peer.Store(&carrierPeer{edgeNode: result.EdgeID, edgeIP: remoteIP(dialed), transport: transport})
+		opened := carrier.detail(CarrierEvent{Event: carrierEventOpen})
+		if previous := p.slotCarriers[slot]; previous != nil {
+			opened.Event, opened.replaced = carrierEventReplace, previous.ID()
+			// A predecessor that is still open is the one the edge is draining.
+			opened.Reason = carrierEventDrainByTheOld
+			if reason := previous.CloseReason(); reason != "" {
+				opened.Reason = string(reason)
+			}
+		}
+		if p.slotCarriers == nil {
+			p.slotCarriers = make(map[int]*DataCarrier)
+		}
+		p.slotCarriers[slot] = carrier
+		emitCarrierEvent(opened)
 		p.carriers = append(p.carriers, &pooledDataCarrier{target: p.target(slot), transport: transport, edgeID: result.EdgeID, failureDomain: result.FailureDomain, slot: slot, attempt: attempt, carrier: carrier})
 		if p.selected == "" {
 			p.selected = transport
@@ -330,7 +359,7 @@ func (p *DataCarrierPool) edgeDraining(carrier *DataCarrier) {
 	if !found {
 		return
 	}
-	diagnosticlog.TryInfo("data carrier draining: the edge said it is going away; dialing its replacement")
+	emitCarrierEvent(carrier.detail(CarrierEvent{Event: carrierEventDrain, Reason: carrierEventDrainByTheOld}))
 	go func() {
 		p.connectMu.Lock()
 		p.fallbackUntil = time.Now().Add(preferFallbackFor)
@@ -780,11 +809,13 @@ func (p *DataCarrierPool) BeginDrain() error {
 	p.connectMu.Lock()
 	defer p.connectMu.Unlock()
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.state == DataCarrierPoolClosed || p.state == DataCarrierPoolDraining {
+		p.mu.Unlock()
 		return nil
 	}
 	p.state = DataCarrierPoolDraining
+	p.mu.Unlock()
+	p.LogEvent(CarrierEvent{Event: carrierEventDrain, Reason: carrierEventDrainRetired})
 	return nil
 }
 
