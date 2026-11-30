@@ -131,10 +131,23 @@ func (i *Installer) NativeComponent(probe func(context.Context) error) (*NativeT
 // non-loopback URLs, oversized responses, malformed JSON, and trailing bytes
 // fail closed.
 func NewHTTPReadinessProbe(endpoint string) (func(context.Context) error, error) {
-	return newHTTPReadinessProbe(endpoint, nil)
+	return newHTTPReadinessProbe(endpoint, nil, "")
 }
 
-func newHTTPReadinessProbe(endpoint string, supplied *http.Client) (func(context.Context) error, error) {
+// HealthVersionHeader carries the answering hostd's build version on its /healthz response. A header, not a body
+// field: strict body decoders in older clients reject unknown fields.
+const HealthVersionHeader = "X-Paperboat-Version"
+
+// NewHTTPVersionReadinessProbe is NewHTTPReadinessProbe that also requires the answering hostd to run version: during
+// an update's handover the previous generation answers the same address.
+func NewHTTPVersionReadinessProbe(endpoint, version string) (func(context.Context) error, error) {
+	if version == "" {
+		return nil, ErrLifecycleInvalid
+	}
+	return newHTTPReadinessProbe(endpoint, nil, version)
+}
+
+func newHTTPReadinessProbe(endpoint string, supplied *http.Client, version string) (func(context.Context) error, error) {
 	parsed, err := validateReadinessEndpoint(endpoint)
 	if err != nil {
 		return nil, err
@@ -182,6 +195,11 @@ func newHTTPReadinessProbe(endpoint string, supplied *http.Client) (func(context
 		}
 		if response.StatusCode != http.StatusOK || len(contentTypes) != 1 || mediaType != "application/json" || len(body) == 0 || len(body) > readinessProbeBodyMax {
 			return fmt.Errorf("%w: unexpected health response", ErrLifecycleNotReady)
+		}
+		if version != "" {
+			if got := response.Header.Values(HealthVersionHeader); len(got) != 1 || got[0] != version {
+				return fmt.Errorf("%w: health answered by another version", ErrLifecycleNotReady)
+			}
 		}
 		if err := rejectDuplicateJSONFields(body); err != nil {
 			return errors.Join(ErrLifecycleNotReady, err)
