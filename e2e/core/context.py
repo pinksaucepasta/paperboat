@@ -17,7 +17,7 @@ from e2e.core.redact import Redactor
 # the reference every user-facing failure prints (shared/supportref): the key into GlitchTip and the server logs
 SUPPORT_REF = re.compile(r'support_[0-9a-f]{8}-[0-9a-f-]{27}')
 
-RUNNER_WAIT = 1800  # seconds one cell may spend waiting for free runners, shared by all its claims
+RUNNER_WAIT = 2400  # seconds one cell may spend waiting for free runners, shared by all its claims
 
 
 class RunnerWait:
