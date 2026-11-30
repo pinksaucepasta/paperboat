@@ -2,7 +2,7 @@
 
 import { queryOptions, useQuery, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query"
 import { hashKey } from "@tanstack/react-query"
-import { createContext, useContext, useSyncExternalStore } from "react"
+import { createContext, useContext } from "react"
 import type { components, paths } from "@/lib/api-schema"
 import { queryKeys } from "@/lib/query-keys"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
@@ -12,6 +12,7 @@ import { sessionVerdict } from "@/lib/session-verdict"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
+import { useHydrated } from "@/lib/use-hydrated"
 
 /** Error envelope returned by the control plane: `{ error: { code, message } }`. */
 export class ApiError extends Error {
@@ -182,8 +183,6 @@ export async function apiAction(path: string, init: RequestInit): Promise<void> 
   )
 }
 
-const subscribeNothing = () => () => {}
-
 /**
  * A random request key. `crypto.randomUUID` exists only on HTTPS pages; `getRandomValues`
  * works everywhere, including the console opened by Tailscale IP during development.
@@ -205,11 +204,7 @@ export const ServerQueries = createContext<ReadonlySet<string>>(new Set())
 export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, TQueryKey extends QueryKey = QueryKey>(
   options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>,
 ): UseQueryResult<TData, TError> {
-  const hydrated = useSyncExternalStore(
-    subscribeNothing,
-    () => true,
-    () => false,
-  )
+  const hydrated = useHydrated()
   const fromServer = useContext(ServerQueries).has(hashKey(options.queryKey))
   const query = useQuery(options)
   if (hydrated || fromServer) return query

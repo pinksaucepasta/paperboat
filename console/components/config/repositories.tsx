@@ -282,7 +282,8 @@ function GitUrlForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
  */
 export function TeamConfigDefaults() {
   const team = useWorkspace()
-  const adoption = useApiQuery(configAdoptionQuery)
+  // Asked only where it shows: with nothing adopted the server answers 404, which the browser logs as an error.
+  const adoption = useApiQuery({ ...configAdoptionQuery, enabled: team?.kind === "team" })
   if (!team || team.kind !== "team") return null
   return (
     <Section title="Team default">
