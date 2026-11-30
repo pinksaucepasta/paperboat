@@ -176,6 +176,14 @@ class KeepTest(unittest.TestCase):
         self.assertNotIn(self.env.started()[0][1], (1, 2))
         self.assertRegex(self.env.keep_log.read_text(), 'linuxpool-1 lease ends in (19|20) min')
 
+    def test_a_runner_with_under_an_hour_left_does_not_count(self):
+        self.env.up(1, 2)  # 50 and 65 minutes left: only the second can still take a golden cell
+        self.env.github({'own': [{'id': 1, 'title': 'linuxpool 1 (5h)', 'jobs': [job('linuxpool', 1, age=250)]},
+                                 {'id': 2, 'title': 'linuxpool 2 (5h)', 'jobs': [job('linuxpool', 2, age=235)]}]})
+        self.env.once(self, 2)
+        self.assertEqual(len(self.env.started()), 1)
+        self.assertRegex(self.env.keep_log.read_text(), 'linuxpool-1 lease ends in (49|50) min')
+
     def test_lease_length_comes_from_the_run_title_then_the_dispatch_note(self):
         self.env.up(1, 2)
         self.env.lease(2, 40, 1)  # matches the job below: a 1 h lease with 20 min left
@@ -226,7 +234,7 @@ class KeepTest(unittest.TestCase):
         self.env.board_file.write_text('linuxpool-1 up held 50m lane: long run | lease ends 21:00 IST (40m left)\n'
                                        'linuxpool-3 up held 50m lane: other\n')
         proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1'))
+                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1', POOL_KEEP_LEAD='1800'))
         self.addCleanup(proc.kill)
         self.wait_for(lambda: (self.env.claims() / 'keep.status').exists())
         self.env.run('keep', 'stop')
@@ -241,7 +249,7 @@ class KeepTest(unittest.TestCase):
         self.env.github({'own': [{'id': n, 'title': 'linuxpool (5h)', 'jobs': [job('linuxpool', n, age=age)]}
                                  for n, age in ((1, 260), (3, 10))]})
         proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1'))
+                                stderr=subprocess.DEVNULL, env=self.plain(POOL_KEEP_INTERVAL='1', POOL_KEEP_LEAD='1800'))
         self.addCleanup(proc.kill)
         self.wait_for(lambda: len(self.env.started()) == 1)
         self.env.run('keep', 'stop')

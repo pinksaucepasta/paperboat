@@ -336,8 +336,8 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
 
 - A holder is an unexpired `runner board` lock, or a claim a worktree made with `start` or `adopt` (`release` ends it).
   Claims naming the shared checkout are not: `runner take` writes them and `runner free` leaves them.
-- It starts what is missing from N, counting runners up with more than 30 minutes of lease left (45 for held ones, whose
-  lanes need time to move) and those on their way. N is raised to the number of held runners when that is higher, so a
+- It starts what is missing from N, counting runners up with more than 60 minutes of lease left (a golden cell needs 50,
+  so a shorter one is no use; the replacement starts then) and those on their way. N is raised to the number of held runners when that is higher, so a
   small target never lets held hosts run out. A GitHub lease cannot be extended: the replacement is another slot.
   A slot that GitHub has an unfinished job for (queued, pending or running, in any runner repository) is never dispatched.
   If any of those repositories, the jump host or the board cannot be read, that round does nothing (after an hour of
@@ -375,7 +375,7 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   runners that expire after it exited are revoked by the next `keep` of that pool, or by the next start of their slot.
 - The earlier keeper on oracle, the user units `paperboat-runner-pool.timer` and `.service` (never in this repository),
   was disabled and stopped on 2026-11-30. It kept the pools full whether or not anyone was working; do not enable it again.
-- Settings, in seconds: `POOL_KEEP_LEAD` (1800), `POOL_KEEP_IDLE` (1200), `POOL_KEEP_STUCK` (1200), `POOL_KEEP_GRACE` (180),
+- Settings, in seconds: `POOL_KEEP_LEAD` (3600), `POOL_KEEP_IDLE` (1200), `POOL_KEEP_STUCK` (1200), `POOL_KEEP_GRACE` (180),
   `POOL_KEEP_HELD_LEAD` (2700), `POOL_KEEP_ABANDON` (3600), `POOL_KEEP_INTERVAL` (120), `POOL_KEEP_SWEEP` (600, 0: off). `POOL_KEEP_SLOTS="3 4 9"` limits it to those slots.
   Self-test: `python3 test_pool_keep.py` and `python3 test_runner_board.py` (supervisor; the board tool's tests run only
   where `~/bin/runner` exists).

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced by linuxpool.sh, macpool.sh and winpool.sh: `<pool>.sh keep N [HOURS]` keeps N runners up while work needs them.
 #
-# Each round it counts the runners that are up with more than POOL_KEEP_LEAD (30 min) of lease left, plus the ones on
+# Each round it counts the runners that are up with more than POOL_KEEP_LEAD (60 min: a golden cell needs 50) of lease left, plus the ones on
 # their way, and starts what is missing, one workflow run per slot, spread over the pool's slot ranges. A slot that
 # GitHub still has a job for (queued, pending or running) is never dispatched. A runner that is down, or still not up
 # after POOL_KEEP_STUCK (20 min), is made up for. Only a request still waiting for a runner is ever cancelled: never a
@@ -14,7 +14,7 @@
 # naming the shared checkout are not holders: `runner take` writes them and `runner free` leaves them behind.
 # When 3 or more managed runners are silent and they outnumber the answering ones, a round changes nothing.
 #
-# A held runner is made up for POOL_KEEP_HELD_LEAD (45 min) before its lease ends, and keep wants at least as many
+# A held runner is made up for POOL_KEEP_HELD_LEAD (45 min) before its lease ends if that is more than POOL_KEEP_LEAD, and keep wants at least as many
 # runners as are held, whatever N says.
 #
 # Other settings (seconds): POOL_KEEP_ABANDON (3600), the age at which a queued request is replaced even with no better
@@ -532,7 +532,7 @@ pool_keep() {
   [ "$count" != stop ] || { pool_keep_stop; return; }
   [[ $count =~ ^[1-9][0-9]?$ ]] && [ "$count" -le "$MAX" ] || die "usage: $POOL.sh keep N [HOURS] (N 1-$MAX) | keep stop"
   [[ $hours =~ ^[1-5]$ ]] || die "HOURS must be 1-5"
-  KEEP_LEAD=${POOL_KEEP_LEAD:-1800} KEEP_IDLE=${POOL_KEEP_IDLE:-1200} KEEP_STUCK=${POOL_KEEP_STUCK:-1200}
+  KEEP_LEAD=${POOL_KEEP_LEAD:-3600} KEEP_IDLE=${POOL_KEEP_IDLE:-1200} KEEP_STUCK=${POOL_KEEP_STUCK:-1200}
   KEEP_GRACE=${POOL_KEEP_GRACE:-180} KEEP_INTERVAL=${POOL_KEEP_INTERVAL:-120} KEEP_SWEEP=${POOL_KEEP_SWEEP:-600}
   KEEP_ABANDON=${POOL_KEEP_ABANDON:-3600} KEEP_HELD_LEAD=${POOL_KEEP_HELD_LEAD:-2700}
   local value
