@@ -120,9 +120,13 @@ pool_keep_tick() {
   ups=$(up) || { pool_keep_say read "cannot read the jump host: nothing done"; return 1; }
   boarded=$(pool_keep_board) || { pool_keep_say read "cannot read the runner board: nothing done"; return 1; }
   pool_keep_scan
-  if [[ $KEEP_BAD == *' own '* ]]; then pool_keep_say read "cannot list this repository's runs: nothing done"; return 1; fi
+  # With one repository unread its requests on the way are unknown, and asking elsewhere would pile up: do nothing.
+  if [ "$KEEP_BAD" != ' ' ]; then
+    boarded=${KEEP_BAD// - / default }
+    pool_keep_say read "cannot list the runs of repository key(s):${boarded% }: nothing done"
+    return 1
+  fi
   KEEP_SAID[read]=''
-  if [ "$KEEP_BAD" = ' ' ]; then KEEP_SAID[repo]=''; else pool_keep_say repo "cannot list runs of:$KEEP_BAD(their slots are not started)"; fi
 
   exec 9>"$CLAIMS/lock"
   flock -w 300 9 || { exec 9>&-; pool_keep_say read "the claim lock stayed busy: nothing done"; return 1; }
@@ -190,7 +194,7 @@ pool_keep_tick() {
       else
         kind[$n]=empty
         # Free to dispatch: nobody holds it on the board, and no start of the last 15 minutes claims it.
-        if [ -z "$held" ] && [[ $KEEP_BAD != *" $key "* ]] && { [ "$(owner "$n")" = "$KEEP_OWNER" ] ||
+        if [ -z "$held" ] && { [ "$(owner "$n")" = "$KEEP_OWNER" ] ||
           [ -z "$(find "$CLAIMS" -maxdepth 1 -name "$n" -mmin -15)" ]; }; then
           free[$key]+="$n "
         fi

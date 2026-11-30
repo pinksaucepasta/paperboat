@@ -318,8 +318,8 @@ stops or releases a runner.
   Claims naming the shared checkout are not: `runner take` writes them and `runner free` leaves them.
 - It starts what is missing from N, counting runners up with more than 30 minutes of lease left and those on their way.
   A slot that GitHub has an unfinished job for (queued, pending or running, in any runner repository) is never dispatched.
-  If a repository cannot be listed its slots are skipped; if the checkout's own repository, the jump host or the board
-  cannot be read, that round does nothing (after an hour of that, `keep` exits with an error).
+  If any of those repositories, the jump host or the board cannot be read, that round does nothing (after an hour of
+  that, `keep` exits with an error).
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
   runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool 1-8; winpool 1-14).
 - A runner that is down, or still not up 20 minutes after its job began, with no holder, has its run cancelled once it

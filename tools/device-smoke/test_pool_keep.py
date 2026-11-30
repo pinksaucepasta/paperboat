@@ -268,9 +268,9 @@ class KeepTest(unittest.TestCase):
         self.assertNotIn(1, [s for _, s in self.env.started()])
 
     def test_nothing_is_started_when_the_pool_cannot_be_read(self):
-        for what in ('own', 'jump'):
+        for what in ('own', 'b/r', 'jump'):
             with self.subTest(what=what):
-                self.env.github({}, broken=['own'] if what == 'own' else [])
+                self.env.github({}, broken=[] if what == 'jump' else [what])
                 if what == 'jump':
                     pathlib.Path(str(self.env.up_file) + '.fail').touch()
                 proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '2'], stdout=subprocess.DEVNULL,
@@ -280,11 +280,6 @@ class KeepTest(unittest.TestCase):
                 proc.wait(timeout=30)
                 self.assertEqual(self.env.started(), [])
         self.assertEqual(self.env.keep_log.read_text().count('cannot read the jump host'), 1)  # said once, not per round
-
-    def test_slots_of_an_unreadable_repository_are_skipped(self):
-        self.env.github({}, broken=['b/r'])
-        self.env.once(self, 4)
-        self.assertEqual([r for r, _ in self.env.started()], ['own', 'c/r', 'own', 'c/r'])
 
     def test_second_keep_changes_the_target_and_stop_ends_the_first(self):
         proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
