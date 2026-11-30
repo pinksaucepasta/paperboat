@@ -101,14 +101,19 @@ class Gate:
         return images
 
     def wait_green(self, after):
-        """True once a canary run that started at or after `after` (epoch seconds) passes, within --wait."""
-        deadline, last = self.mono() + self.a.wait, None
+        """(True, run) once a canary run that started at or after `after` (epoch seconds) passes, within --wait; else
+        (False, the last such run or None). A run that started earlier is never judged: the deploy's own edge drain can
+        cut the WebSocket it holds."""
+        deadline, judged = self.mono() + self.a.wait, None
         while self.mono() < deadline:
             last = self.canary()
             run = (last or {}).get("last") or {}
-            if (last or {}).get("red") is False and run.get("started", "") >= iso(after) and run.get("ok") is True:
+            if run.get("started", "") < iso(after):
+                continue
+            judged = run
+            if last.get("red") is False and run.get("ok") is True:
                 return True, run
-        return False, (last or {}).get("last")
+        return False, judged
 
     def rollback(self, before):
         """(every rollback step worked, the server was kept because its deploy migrated without a schema-skew pass)"""
@@ -277,7 +282,7 @@ def main(argv=None):
     p.add_argument("--server-host", required=True, help="ssh target of the control-plane host")
     p.add_argument("--directory", default="/opt/paperboat", help="deployment directory on the control-plane host")
     p.add_argument("--edge", action="append", default=[], help="edge host: 'local' or an ssh target (repeatable)")
-    p.add_argument("--wait", type=int, default=300, help="seconds to wait for a green canary after the switch")
+    p.add_argument("--wait", type=int, default=420, help="seconds to wait for a green canary after the switch")
     p.add_argument("--force", default="", help="deploy although the canary is red; the reason is required")
     p.add_argument("--canary-status", default=str(STATUS))
     a = p.parse_args(argv)

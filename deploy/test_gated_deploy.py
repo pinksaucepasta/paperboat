@@ -170,6 +170,42 @@ class GatedDeployTest(unittest.TestCase):
         self.assertEqual(gate(fake, self.status)[0], 0)
         self.assertEqual(fake.images['server'], 'paperboat-server:2')
 
+    def test_a_run_that_started_before_the_switch_is_never_judged(self):
+        # The deploy's own edge drain cuts the WebSocket a running canary holds: that run ends red after the switch.
+        fake = Fake([True])
+        canary = fake.canary
+        cut = status(False, T0 + 30)  # started while the deploy (T0..T0+60 after the lock) was still running
+        cut['last']['steps'] = [{'step': 'ws_10.0.0.1', 'ok': False}]
+        pending = [cut]
+        def with_cut_hold():
+            if fake.deployed and pending:
+                fake.clock += 60
+                return pending.pop()
+            return canary()
+        fake.canary = with_cut_hold
+        code, out = gate(fake, self.status)
+        self.assertEqual((code, pending, fake.images['server']), (0, [], 'paperboat-server:2'))
+        self.assertFalse(any('--image' in s or 'pbh install' in s for _, s in fake.calls))
+        # With no run from after the switch, the rollback reason does not blame the cut run's steps.
+        fake = Fake([True])
+        canary = fake.canary
+        def only_cut_runs():
+            if fake.deployed and not any('pbh install' in s for _, s in fake.calls):
+                fake.clock += 60
+                return cut
+            return canary()
+        fake.canary = only_cut_runs
+        _, out = gate(fake, self.status)
+        reason = next(line for line in out if line.startswith('rolling back'))
+        self.assertIn('failing: no result', reason)
+        self.assertNotIn('ws_10.0.0.1', reason)
+
+    def test_the_default_wait_covers_two_canary_runs_with_a_websocket_hold(self):
+        with mock.patch.object(gated, 'Gate') as made:
+            made.return_value.run.return_value = 0
+            gated.main(['--what', 'x', '--deploy', 'true', '--server-host', 'h'])
+        self.assertEqual(made.call_args.args[0].wait, 420)
+
     def test_red_after_switch_rolls_back_server_and_edge_together(self):
         fake = Fake([False] * 5 + [True])
         code, out = gate(fake, self.status)

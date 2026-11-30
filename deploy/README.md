@@ -265,7 +265,7 @@ python3 deploy/gated-deploy.py --what 'W4 server 2026.11.11.10 + build-host edge
 It refuses (exit 3) when the production canary is red before the deploy; `--force '<reason>'` overrides
 and writes the reason into the lock. It notes the serving server image and both edges' relay/edge images,
 runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then triggers canary runs
-until one that started after the switch passes, for up to `--wait` (300) seconds. A failed command or no
+until one that started after the switch passes, for up to `--wait` (420) seconds. A failed command or no
 green run rolls back every image that changed, server first (after `--reap`), then each edge with
 `pbh install` of the noted images, runs the canary again and reports (exit 1 green again, 2 still red or a
 rollback step failed; 0 kept). Previous images stay on the hosts; never prune the last two tags. Tests:
