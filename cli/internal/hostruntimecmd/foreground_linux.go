@@ -111,6 +111,9 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	if err := runtimeCanExecute(executable, account); err != nil {
+		return fail(err)
+	}
 	runtimeRoot, tokenFile := filepath.Join(foregroundState, "runtime"), filepath.Join(foregroundState, "hostd", "token")
 	if err := prepareForegroundState(runtimeRoot, tokenFile); err != nil {
 		return fail(err)
@@ -365,5 +368,43 @@ func exitStatus(err error) int {
 		return exit.ExitCode()
 	default:
 		return 1
+	}
+}
+
+// runtimeCanExecute refuses, with what to do, a pb the runtime user cannot run: the service re-executes this
+// binary as that user, so a copy under a 0700 home (curl | sh as root into /root/.local/bin) would fail with a
+// bare "permission denied". Every parent directory needs search permission and the file execute permission.
+func runtimeCanExecute(executable string, account *user.User) error {
+	uid, uidErr := strconv.ParseUint(account.Uid, 10, 32)
+	gid, gidErr := strconv.ParseUint(account.Gid, 10, 32)
+	if err := errors.Join(uidErr, gidErr); err != nil {
+		return err
+	}
+	allowed := func(path string) bool {
+		info, err := os.Stat(path)
+		if err != nil {
+			return false
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return false
+		}
+		mode := uint32(info.Mode().Perm())
+		switch {
+		case uint64(stat.Uid) == uid:
+			return mode&0o100 != 0
+		case uint64(stat.Gid) == gid:
+			return mode&0o010 != 0
+		default:
+			return mode&0o001 != 0
+		}
+	}
+	for path := executable; ; path = filepath.Dir(path) {
+		if !allowed(path) {
+			return fmt.Errorf("pb at %s cannot be run by the Paperboat runtime user (uid %d): %s is not accessible to it. Install pb in a system directory, for example: install -m 0755 %s /usr/local/bin/pb, then run /usr/local/bin/pb daemon --foreground", executable, uid, path, executable)
+		}
+		if path == filepath.Dir(path) {
+			return nil
+		}
 	}
 }

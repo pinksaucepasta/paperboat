@@ -236,3 +236,46 @@ func TestForegroundShellIsAnAbsolutePathWithoutSymlinks(t *testing.T) {
 		t.Fatalf("shell %q resolves to %q, %v", shell, resolved, err)
 	}
 }
+
+func TestRuntimeCanExecuteRefusesABinaryUnderAPrivateHome(t *testing.T) {
+	account := &user.User{Uid: "10001", Gid: "10001"}
+	// Under /tmp (1777), not t.TempDir: TMPDIR on a runner can sit in a home uid 10001 cannot enter.
+	root, err := os.MkdirTemp("/tmp", "pb-runtime-exec-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	home := filepath.Join(root, "home")
+	public := filepath.Join(root, "public")
+	for _, dir := range []string{home, public} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{root, home, public} {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{home, public} {
+		if err := os.WriteFile(filepath.Join(dir, "pb"), []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := runtimeCanExecute(filepath.Join(public, "pb"), account); err != nil {
+		t.Fatalf("world-executable pb refused: %v", err)
+	}
+	if err := os.Chmod(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err = runtimeCanExecute(filepath.Join(home, "pb"), account)
+	if err == nil || !strings.Contains(err.Error(), "/usr/local/bin/pb") || !strings.Contains(err.Error(), home) {
+		t.Fatalf("pb under a 0700 directory: %v", err)
+	}
+	if err := os.Chmod(filepath.Join(public, "pb"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtimeCanExecute(filepath.Join(public, "pb"), account); err == nil {
+		t.Fatal("owner-only pb accepted")
+	}
+}
