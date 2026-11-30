@@ -92,7 +92,7 @@ func (o *foregroundOwners) controller(catalog sessionowner.Catalog, d sessionown
 		command := exec.Command(current.Executable, args...)
 		command.Env = ownerEnvironment(account, environment)
 		command.Stdout, command.Stderr = stdout, stderr
-		command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(current.UID), Gid: uint32(current.GID)}}
+		command.SysProcAttr = ownerSpawnAttributes(current.UID, current.GID)
 		return command
 	}}
 	o.owners[d.Generation] = owner
@@ -166,4 +166,14 @@ func startForegroundOwners(ctx, serveCtx context.Context, executable string, acc
 		return nil, "", fmt.Errorf("serving session owner start requests failed: %w", err)
 	}
 	return owners, catalog.Root, nil
+}
+
+// ownerSpawnAttributes switches to the owner's account only when that is another account: a credential makes Go
+// call setgroups, which a non-root user-mode supervisor may not ("fork/exec ...: operation not permitted"), even
+// when the account is already its own. Root keeps the switch exactly as before.
+func ownerSpawnAttributes(uid, gid int) *syscall.SysProcAttr {
+	if os.Geteuid() == uid && os.Getegid() == gid {
+		return nil
+	}
+	return &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
 }
