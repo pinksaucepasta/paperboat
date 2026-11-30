@@ -6,10 +6,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=selected-portmapper-contract
 	"tailscale.com/net/portmapper/portmappertype"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=selected-netmon-event-bus
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"tailscale.com/util/eventbus"
 )
 
