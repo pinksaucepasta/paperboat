@@ -77,6 +77,12 @@ func TestBannedIdentityAndBlockedNetworkCannotSignInPostgres(t *testing.T) {
 			t.Fatalf("%s: %v, want ErrAccountBanned", name, err)
 		}
 	}
+	// An unverified alias of the banned address is refused as banned, not as "verify first" (which tells it the address has an account).
+	unverified := *s
+	unverified.verifier = sessionLogoutVerifier{profile: WorkOSProfile{Subject: prefix + "unverified", Email: prefix + ".person+x@example.test"}}
+	if _, _, err := unverified.VerifyCallback(ctx, CallbackInput{Code: "verified-provider-code"}); !errors.Is(err, ErrAccountBanned) {
+		t.Fatalf("unverified alias: %v, want ErrAccountBanned", err)
+	}
 	// A sign-up of an identity whose account no longer exists is refused as well, and creates no account.
 	gone := prefix + ".gone@example.test"
 	exec(`INSERT INTO paperboat.bans(id,subject_kind,subject_id,reason,banned_by,canonical_email,workos_subject) VALUES($1,'user','user_gone_'||$2,$2,'operator_x',$3,$4)`, "ban_gone_"+prefix, prefix, gone, prefix+"gone")

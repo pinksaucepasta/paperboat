@@ -49,7 +49,7 @@ func resolveWorkOSIdentity(ctx context.Context, tx *db.Tx, profile WorkOSProfile
 		}
 		other = other && existing != ""
 		if other && !profile.EmailVerified {
-			return "", "", &WorkOSVerificationError{Reason: "email_not_verified"}
+			return canonical, id, &WorkOSVerificationError{Reason: "email_not_verified"}
 		}
 		if other {
 			return canonical, id, &EmailAlreadyRegisteredError{Existing: existing}
@@ -72,8 +72,9 @@ func resolveWorkOSIdentity(ctx context.Context, tx *db.Tx, profile WorkOSProfile
 	// (x after x+tag, x+1 after x+2, x+tag after x) is refused, naming the
 	// existing account's exact address.
 	// An unverified address must not learn whether an account exists.
+	// canonical and id come back so the caller reports a ban first.
 	if !profile.EmailVerified {
-		return "", "", &WorkOSVerificationError{Reason: "email_not_verified"}
+		return canonical, id, &WorkOSVerificationError{Reason: "email_not_verified"}
 	}
 	// The existing account's id is returned with the refusal so the caller can
 	// report a ban on it first; it is never used to sign in.

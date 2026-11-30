@@ -182,8 +182,10 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		}
 		canonical, accountID, err := resolveWorkOSIdentity(ctx, tx, profile)
 		var taken *EmailAlreadyRegisteredError
-		if errors.As(err, &taken) {
-			// A banned account stays banned for every new identity of its address.
+		var unverified *WorkOSVerificationError
+		if errors.As(err, &taken) || (errors.As(err, &unverified) && canonical != "") {
+			// A banned account stays banned for every new identity of its address, and a banned caller learns
+			// nothing else (not that the address has an account, not that it must verify first).
 			if banErr := checkNotBanned(ctx, tx, accountID, canonical, profile.Subject); banErr != nil {
 				return banErr
 			}
