@@ -232,7 +232,7 @@ func ensureRuntimeUser() (*user.User, error) {
 	if _, err := user.Lookup("paperboat"); err == nil {
 		return nil, errors.New("the account name paperboat exists with another uid; remove it or give it uid " + id)
 	}
-	shell := foregroundShell()
+	shell := loginShellPath()
 	for path, line := range map[string]string{"/etc/group": "paperboat:x:" + id + ":\n", "/etc/passwd": "paperboat:x:" + id + ":" + id + ":Paperboat:" + foregroundWorkspace + ":" + shell + "\n"} {
 		file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 		if err != nil {
@@ -482,4 +482,14 @@ func applyUserForegroundLayout(environ func(string) string) error {
 	foregroundHostdDir, foregroundUpdatedDir = filepath.Join(runBase, "hostd"), filepath.Join(runBase, "updated")
 	foregroundHost = filepath.Join(state, "host")
 	return os.Setenv(usermode.Env, "1")
+}
+
+// loginShellPath is the shell written into the runtime account: the path itself, not its resolved target, because
+// a multi-call binary picks its program from its name (Alpine's /bin/sh is busybox, which run as "busybox -c"
+// answers "applet not found" to every pb ssh command).
+func loginShellPath() string {
+	if _, err := os.Stat("/bin/bash"); err == nil {
+		return "/bin/bash"
+	}
+	return "/bin/sh"
 }

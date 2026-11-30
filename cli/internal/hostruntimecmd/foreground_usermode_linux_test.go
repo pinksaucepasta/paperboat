@@ -57,3 +57,10 @@ func TestForegroundUserLayout(t *testing.T) {
 		t.Fatal("user mode without HOME accepted")
 	}
 }
+
+// The account's shell keeps its own name: resolving /bin/sh to busybox breaks every command sshd runs with it.
+func TestLoginShellPathIsNotResolved(t *testing.T) {
+	if shell := loginShellPath(); shell != "/bin/bash" && shell != "/bin/sh" {
+		t.Fatalf("loginShellPath() = %q", shell)
+	}
+}
