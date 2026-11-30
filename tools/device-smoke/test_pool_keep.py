@@ -13,7 +13,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 # ssh stub: the jump host answers `ss -ltnH` from the file STUB_UP.
 SSH = '''#!/bin/bash
 case "$*" in *"ss -ltnH"*) [ ! -e "$STUB_UP.fail" ] || exit 255; cat "$STUB_UP"; exit 0 ;; esac
-case "$*" in *" true") [ -z "${STUB_SSH_DEAD:-}" ] || exit 255 ;; esac
+case "$*" in *" true"|*"cmd /c exit 0") [ -z "${STUB_SSH_DEAD:-}" ] || exit 255 ;; esac
 cat > /dev/null 2>&1 || true
 '''
 # gh stub: STUB_GH is a JSON file {"runs": {repository: [run]}, "broken": [repository], "owners": {repository: owner}};
@@ -24,6 +24,8 @@ state = json.load(open(os.environ['STUB_GH']))
 repo, args = os.environ.get('GH_REPO', 'own'), sys.argv[1:]
 open(os.environ['STUB_LOG'] + '.repos', 'a').write(repo + '\\n')  # every repository asked anything
 line = ' '.join(args)
+dispatched = ' workflow run ' in open(os.environ['STUB_LOG']).read()
+state['runs'] = {r: [x for x in runs if dispatched or not x.get('after_dispatch')] for r, runs in state['runs'].items()}
 if args[:2] in (['workflow', 'run'], ['run', 'cancel']):
     open(os.environ['STUB_LOG'], 'a').write(f'{repo} {line}\\n')
 elif repo in state.get('broken', []):
@@ -215,9 +217,9 @@ class KeepTest(unittest.TestCase):
 
     def test_windows_can_be_capped_by_its_own_range(self):
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool.caps').write_text('- 4\n')
-        self.env.once(self, 14, pool='winpool')  # 4 on the capped range, all 9 slots of the main repository
+        self.env.once(self, 14, pool='winpool')  # 4 on the capped range, all 7 slots of the main repository
         self.assertEqual(sorted(s for r, s in self.env.started() if r != 'own'), [1, 2, 3, 4])
-        self.assertEqual(sorted(s for r, s in self.env.started() if r == 'own'), list(range(6, 15)))
+        self.assertEqual(sorted(s for r, s in self.env.started() if r == 'own'), list(range(6, 13)))
 
     def note(self, slot):
         at, hours = (self.env.claims() / f'{slot}.lease').read_text().split()
@@ -667,7 +669,7 @@ class KeepTest(unittest.TestCase):
     def test_an_on_demand_mac_takes_a_free_slot_for_two_hours_and_is_marked(self):
         self.switch_off_the_default_account()
         self.env.up(1, base=22300)
-        self.env.github({'own': [{'id': 4, 'jobs': [['macpool-2']]}]})  # one on its way there
+        self.env.github({'own': [{'id': 4, 'jobs': [job('macpool', 2, 'queued')]}]})  # one on its way there
         done = self.ondemand()
         self.assertEqual((done.returncode, done.stdout), (0, 'macpool-3\n'), done.stderr)
         self.assertEqual(self.dispatch_lines(),
@@ -689,7 +691,7 @@ class KeepTest(unittest.TestCase):
 
     def test_an_on_demand_mac_that_never_answers_is_cancelled(self):
         self.switch_off_the_default_account()
-        self.env.github({'own': [self.mac_run(11, 1)]})
+        self.env.github({'own': [dict(self.mac_run(11, 1), after_dispatch=True)]})
         done = self.ondemand(POOL_ONDEMAND_WAIT='0', STUB_SSH_DEAD='1')
         self.assertNotEqual(done.returncode, 0)
         self.assertEqual(done.stdout, '')
@@ -756,22 +758,72 @@ class KeepTest(unittest.TestCase):
         self.assertEqual([('runner=' in c) for c in self.dispatch_lines()], [True], self.dispatch_lines())
         self.assertIn('main owner 0/20 jobs', self.usage())
 
-    def test_windows_blacksmith_fills_its_two_spans_to_the_cap_with_a_full_main_owner(self):
-        (self.env.home / '.config' / 'paperboat-dev' / 'winpool.caps').write_text('bs 10\n- 0\n')
-        self.env.github({'own': [self.ci(20)]})
+    def test_keep_never_asks_for_a_blacksmith_windows_runner_even_with_a_cap(self):
+        self.blacksmith('winpool', 'bs 10\n')
         self.env.once(self, 14, pool='winpool')
-        lines = self.dispatch_lines()
-        self.assertTrue(all(c.endswith(' -f runner=blacksmith-4vcpu-windows-2025') for c in lines), lines)
-        self.assertEqual(sorted(s for _, s in self.env.started()), [1, 2, 3, 6, 7, 8, 9, 10, 11, 12])
+        self.assertTrue(self.dispatch_lines())
+        self.assertFalse([c for c in self.dispatch_lines() if 'runner=' in c], self.dispatch_lines())
+        self.assertFalse({13, 14} & {s for _, s in self.env.started()}, self.env.started())  # left for on demand
 
-    def test_blacksmith_jobs_in_both_windows_spans_count_for_one_cap(self):
-        (self.env.home / '.config' / 'paperboat-dev' / 'winpool.caps').write_text('bs 3\n- 0\n')
-        self.env.up(1, 6, base=22200)
-        self.env.github({'own': [self.ci(20)] + [
-            {'id': n, 'labels': 'blacksmith-4vcpu-windows-2025', 'title': f'winpool {n} (5h)',
-             'jobs': [job('winpool', n, age=10)]} for n in (1, 6)]})
-        self.env.once(self, 14, pool='winpool')
-        self.assertEqual(len(self.dispatch_lines()), 1, self.env.keep_log.read_text())
+    def windows_run(self, run, slot, status='in_progress', labels='blacksmith-4vcpu-windows-2025', age=10):
+        return {'id': run, 'labels': labels, 'title': f'winpool {slot} (2h)', 'jobs': [job('winpool', slot, status, age)]}
+
+    def windows_ondemand(self, **extra):
+        return self.env.run('ondemand', pool='winpool', WINPOOL_OWNER='/work/a', **extra)
+
+    def test_an_on_demand_windows_runner_takes_the_reserved_slot_then_any_free_one(self):
+        done = self.windows_ondemand()
+        self.assertEqual((done.returncode, done.stdout), (0, 'winpool-13\n'), done.stderr)
+        self.assertEqual(self.dispatch_lines(),
+                         ['own workflow run winpool.yml -f slots=13 -f hours=2 -f runner=blacksmith-4vcpu-windows-2025'])
+        self.assertEqual((self.env.claims('winpool') / '13.lease').read_text().split()[1], '2')
+        self.env.log.write_text('')
+        self.env.up(14, 12, base=22200)
+        self.env.github({'b/r': [self.windows_run(5, 11, 'queued', 'windows-latest')]})  # on its way to 11
+        (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('b/r')
+        done = self.windows_ondemand()  # 13 was just claimed, 14 and 12 are up, 11 has a request
+        self.assertEqual(done.stdout, 'winpool-10\n', done.stderr)
+
+    def test_no_on_demand_runner_without_a_free_slot_or_a_full_view(self):
+        self.env.up(*range(1, 15), base=22200)
+        done = self.windows_ondemand()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('no free slot', done.stderr)
+        self.env.up()
+        self.env.github({}, broken=['own'])
+        done = self.windows_ondemand()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('nothing requested', done.stderr)
+        self.assertEqual(self.dispatch_lines(), [])
+
+    def test_a_windows_on_demand_runner_that_never_answers_is_cancelled(self):
+        self.env.github({'own': [dict(self.windows_run(11, 13), after_dispatch=True)]})
+        done = self.windows_ondemand(POOL_ONDEMAND_WAIT='0', STUB_SSH_DEAD='1')
+        self.assertIn('did not answer', done.stderr)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.env.cancelled(), [11])
+
+    def test_windows_destroy_leaves_github_runners_alone(self):
+        self.env.github({'own': [self.windows_run(11, 13), self.windows_run(12, 6, labels='windows-latest')]})
+        for slot in ('13', '6'):
+            self.assertEqual(self.env.run('destroy', slot, pool='winpool').returncode, 0)
+        self.assertEqual(self.env.cancelled(), [11])
+
+    def test_keep_neither_counts_nor_replaces_an_on_demand_runner(self):
+        self.env.up(6, base=22200)
+        self.env.github({'own': [self.windows_run(11, 6, age=100)]})  # 20 min left
+        self.env.board_file.write_text('winpool-6 up held 30m lane: golden\n')
+        done = self.env.run('keep', '2', pool='winpool', POOL_KEEP_IDLE='0')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(self.env.started()), 2, self.env.keep_log.read_text())  # held, yet not made up for
+        self.assertNotIn(6, [s for _, s in self.env.started()])
+        self.assertNotIn('expiring winpool-6', self.env.keep_log.read_text())
+
+    def test_a_blacksmith_windows_job_ends_when_idle(self):
+        text = (HERE.parents[1] / '.github' / 'workflows' / 'winpool.yml').read_text()
+        self.assertIn("IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}", text)
+        self.assertIn('-and -not (Idle) }', text)
+        self.assertIn('Accepted publickey', text)
 
     def test_pool_workflows_take_the_blacksmith_label_and_default_to_github(self):
         for pool, default in (('macpool', 'macos-latest'), ('linuxpool', 'ubuntu-latest'), ('winpool', 'windows-latest')):

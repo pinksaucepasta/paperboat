@@ -137,6 +137,18 @@ pool_keep_note_job() {
   echo "$(($2 - $3 * 3600)) $3" > "$CLAIMS/$1.lease"
 }
 
+# pool_keep_on_demand SLOT KEY: a Blacksmith runner on a slot that is not in keep's own paid range was asked for on
+# demand (pool_ondemand.sh): keep neither counts nor replaces it. Its mark covers the time GitHub does not list it yet.
+pool_keep_on_demand() {
+  local job end=''
+  [ "$2" != bs ] || return 1
+  for job in ${KEEP_JOBS[@]+"${KEEP_JOBS[@]}"}; do
+    [[ $job != "$1|"*"|bs|"* ]] || return 0
+  done
+  [ ! -s "$CLAIMS/$1.ondemand" ] || read -r end < "$CLAIMS/$1.ondemand" || true
+  [[ $end =~ ^[0-9]+$ ]] && [ "$end" -gt "$(date +%s)" ] && pool_keep_recent "$1"
+}
+
 pool_keep_recent() { # SLOT: dispatched in the last 3 minutes, which GitHub may not list yet
   local at='' _
   [ -f "$CLAIMS/$1.lease" ] && read -r at _ < "$CLAIMS/$1.lease" && [[ $at =~ ^[0-9]+$ ]] && [ $(($(date +%s) - at)) -lt 180 ]
@@ -339,6 +351,7 @@ pool_keep_tick() {
     if [ "$order" = desc ]; then order=$(seq "$last" -1 "$first"); else order=$(seq "$first" "$last"); fi
     for n in $order; do
       if [ -n "${POOL_KEEP_SLOTS:-}" ]; then [[ " $POOL_KEEP_SLOTS " == *" $n "* ]] || continue; fi
+      ! pool_keep_on_demand "$n" "$key" || continue
       range[$n]=$key
       running='' waiting='' rcreated='' rstarted='' rtitle='' wcreated='' wrun='' wkey=''
       for job in "${KEEP_JOBS[@]}"; do

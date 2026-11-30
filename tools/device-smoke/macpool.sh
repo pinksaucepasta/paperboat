@@ -38,6 +38,10 @@ OWNER=${MACPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 POOL=macpool
 . "$HERE/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
 . "$HERE/pool_keep.sh"
+. "$HERE/pool_ondemand.sh"
+BLACKSMITH_LABEL=blacksmith-6vcpu-macos-26
+ONDEMAND_SLOTS='1 2 3 4 5' # the linuxpool-gh account's, while it is switched off
+ondemand_check() { pool_off linuxpool-gh || die "on-demand Macs use slots 1-5, which are the linuxpool-gh account's unless it is switched off"; }
 
 die() { echo "macpool: $*" >&2; exit 1; }
 
@@ -76,8 +80,6 @@ pending() { # machine numbers whose GitHub job is still queued or starting: GitH
     done
   done
 }
-
-BLACKSMITH_LABEL=blacksmith-6vcpu-macos-26
 
 # Slot ranges, 5 per GitHub owner (GitHub's macOS limit per owner). KEY "-": the second account's runner repository when this
 # controller has one (else this repository); winpool-gh: the third owner, only with its .repo file; own: this repository.
@@ -148,76 +150,6 @@ start() {
 }
 
 owner() { cat "$CLAIMS/$1" 2>/dev/null || true; }
-
-# The unfinished jobs of one macpool.yml run of this repository: "NAME|LABELS" each.
-run_jobs() {
-  pool_bs_gh "$BLACKSMITH_LABEL" api "repos/{owner}/{repo}/actions/runs/$1/jobs?per_page=100" \
-    --jq '.jobs[] | select(.status != "completed") | "\(.name)|\(.labels | join(","))"' </dev/null
-}
-
-# Cancels each run whose every unfinished job is a Blacksmith job of machine N, which destroys its VM at once. A GitHub
-# Mac, another slot, or a run that also holds one is never touched. Non-zero: GitHub could not be asked or did not cancel.
-destroy() {
-  local n=${1:-} ids id jobs line mine other found='' rc=0
-  slot "$n"
-  ids=$(pool_bs_gh "$BLACKSMITH_LABEL" run list --workflow macpool.yml --limit 100 --json databaseId,status \
-    --jq '.[] | select(.status != "completed") | "\(.databaseId)|"' </dev/null) || die "cannot list the runs: macpool-$n may still be running"
-  while IFS='|' read -r id _ <&3; do
-    [[ $id =~ ^[0-9]+$ ]] || continue
-    jobs=$(run_jobs "$id") || { rc=1; continue; }
-    mine='' other=''
-    while IFS= read -r line; do
-      [ -n "$line" ] || continue
-      if [[ ${line%%|*} == "macpool-$n" && ${line,,} == *'|'*blacksmith* ]]; then mine=1; else other=1; fi
-    done <<<"$jobs"
-    [ -n "$mine" ] && [ -z "$other" ] || continue
-    [ -n "$found" ] || pool_revoke "$n" || echo "macpool: could not revoke the machine records of $n; sweep retries" >&2
-    found=1
-    if pool_bs_gh "$BLACKSMITH_LABEL" run cancel "$id" >/dev/null </dev/null; then echo "macpool-$n: cancelled run $id, its VM ends"
-    else rc=1; fi
-  done 3<<<"$ids"
-  [ "$rc" = 0 ] || die "could not make sure macpool-$n is destroyed: run macpool.sh destroy $n again (it ends by itself after 20 idle minutes)"
-  if [ -n "$found" ]; then
-    : > "$CLAIMS/$n.ondemand"
-    : > "$CLAIMS/$n"
-    touch -d '1 hour ago' "$CLAIMS/$n" # free for the next request at once
-  fi
-}
-
-# One Blacksmith Mac, up within about a minute. $CLAIMS/N.ondemand (its lease end) keeps `runner take macpool` off it.
-ondemand() {
-  local hours=${1:-2} wait=${POOL_ONDEMAND_WAIT:-240} busy n pick='' deadline
-  [[ $hours =~ ^[1-3]$ ]] || die "usage: macpool.sh ondemand [HOURS] (1-3)"
-  pool_off linuxpool-gh || die "on-demand Macs use slots 1-5, which are the linuxpool-gh account's unless it is switched off"
-  mkdir -p "$CLAIMS"
-  exec 9>"$CLAIMS/lock"
-  flock -w 60 9 || die "start lock held by another start for >60s"
-  busy=$(up && pending && find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n') ||
-    die "cannot see which slots are free: nothing requested"
-  for n in 1 2 3 4 5; do grep -qx "$n" <<<"$busy" || { pick=$n; break; }; done
-  [ -n "$pick" ] || die "all 5 on-demand slots are in use (runner board)"
-  ssh-keygen -q -R "[127.0.0.1]:$((22300 + pick))" -f "$KNOWN" >/dev/null 2>&1 || true
-  HERE="$HERE" timeout 60 bash -c "$(declare -f pool_bs_gh); pool_bs_gh \"\$@\"" _ "$BLACKSMITH_LABEL" \
-    workflow run macpool.yml -f slots="$pick" -f hours="$hours" >/dev/null || die "GitHub did not take the workflow dispatch"
-  echo "$OWNER" > "$CLAIMS/$pick"
-  pool_lease_note "$pick" "$hours"
-  echo $(($(date +%s) + hours * 3600)) > "$CLAIMS/$pick.ondemand"
-  flock -u 9
-  # From here on a paid VM is on its way: leaving without it destroys it. Its job may not be listed for some seconds.
-  trap 'destroy "$pick" >&2; exit 130' INT TERM HUP
-  pool_revoke "$pick" >&2 || echo "macpool: could not revoke the previous machine records of $pick; sweep retries" >&2
-  echo "macpool: waiting for SSH on the Blacksmith Mac macpool-$pick…" >&2
-  deadline=$((SECONDS + wait))
-  until answers "$pick"; do
-    if [ $SECONDS -ge $deadline ]; then
-      (destroy "$pick") >&2 || true
-      die "macpool-$pick did not answer within $wait s and was cancelled: gh run list --workflow macpool.yml"
-    fi
-    sleep 5
-  done
-  trap - INT TERM HUP
-  echo "macpool-$pick"
-}
 
 stop() { # only machines this caller started: another worktree's checks are running on the others
   # Machines stay up for the next lane; POOL_END=1 really ends one.
@@ -291,5 +223,5 @@ case "$command" in
   ondemand) configure; ondemand "$@" ;;
   destroy) configure; destroy "$@" ;;
   keep) configure; pool_keep "$@" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

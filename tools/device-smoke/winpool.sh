@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Temporary Windows test machines on GitHub-hosted runners (.github/workflows/winpool.yml), see README.md.
 #
+#   winpool.sh ondemand [HOURS]  one paid Blacksmith Windows runner (lease HOURS 1-3, default 2): `runner take --blacksmith`
+#   winpool.sh destroy N         cancel the Blacksmith run behind machine N; does nothing to any other (`runner free`)
 #   winpool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
 #   winpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5): start it with pools-keep.sh
 #   winpool.sh list              machines whose tunnel is up, and who started them
@@ -29,6 +31,11 @@ OWNER=${WINPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 POOL=winpool
 . "$HERE/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
 . "$HERE/pool_keep.sh"
+. "$HERE/pool_ondemand.sh"
+BLACKSMITH_LABEL=blacksmith-4vcpu-windows-2025 # GitHub's windows-latest has 4 vCPUs
+SLOT_RE='([1-9]|1[0-4])'
+ONDEMAND_SLOTS='13 14 12 11 10 9 8 7 6 5 4 3 2 1' # 13 and 14 are never keep's, so two can always be had
+ondemand_check() { :; }
 
 die() { echo "winpool: $*" >&2; exit 1; }
 
@@ -59,14 +66,9 @@ up() { # machine numbers whose tunnel port listens on the jump host
   grep -oE '127\.0\.0\.1:222(0[1-9]|1[0-4]) ' <<<"$listening" | sed -E 's/.*:222([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
-# keep's slot ranges: 1-5 in the runner repository win_gh names, 6-14 in this repository (own). start still sends any free
-# slot to win_gh's. With a "bs N" line in winpool.caps, keep (never start) has paid Blacksmith runners from this
-# repository on 1-3 and 6-12, and win_gh keeps 4-5, this repository's GitHub runners 13-14.
-BLACKSMITH_LABEL=blacksmith-4vcpu-windows-2025 # GitHub's windows-latest has 4 vCPUs
-pool_ranges() {
-  if ! pool_bs_on; then echo "- 1-5 asc"; echo "own 6-$MAX asc"; return; fi
-  printf '%s\n' "bs 1-3 asc" "- 4-5 asc" "bs 6-12 asc" "own 13-$MAX asc"
-}
+# keep's slot ranges: 1-5 in the runner repository win_gh names, 6-12 in this repository (own). 13-14 are left for
+# Blacksmith runners on demand. start still sends any free slot to win_gh's.
+pool_ranges() { echo "- 1-5 asc"; echo "own 6-12 asc"; }
 pool_range_gh() { # KEY ARGS...
   local key=$1
   shift
@@ -172,6 +174,8 @@ case "$command" in
   release) configure; release "$@" ;;
   record) configure; record "$@" ;;
   sweep) configure; sweep ;;
+  ondemand) configure; ondemand "$@" ;;
+  destroy) configure; destroy "$@" ;;
   keep) configure; pool_keep "$@" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
