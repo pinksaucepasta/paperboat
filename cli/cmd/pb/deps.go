@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -13,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
@@ -104,15 +106,41 @@ func buildDeps(c *command.Context) (*deps, error) {
 }
 
 func runtimeIdentityStore() (*identity.Store, error) {
-	stateRoot := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
-	var err error
-	if stateRoot == "" {
-		stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)
-		if err != nil {
-			return nil, err
-		}
+	stateRoot, foreground, err := runtimeStateRoot()
+	if err != nil {
+		return nil, err
 	}
-	return identity.Open(identity.Config{StateRoot: stateRoot})
+	return identity.Open(identity.Config{StateRoot: stateRoot, KeepRootOwner: foreground})
+}
+
+// foregroundRuntimeRoot and runtimeEUID are variables so tests choose the container layout and the caller.
+var (
+	foregroundRuntimeRoot = hostruntimecmd.ForegroundRuntimeRoot
+	runtimeEUID           = os.Geteuid
+)
+
+// runtimeStateRoot is PAPERBOAT_RUNTIME_STATE_ROOT, else the user's state root. Root in a container whose machine
+// was enrolled by pb daemon --foreground has no registration of its own: it uses the foreground daemon's state
+// (foreground true), whose files must stay owned by the runtime user.
+func runtimeStateRoot() (root string, foreground bool, err error) {
+	if root := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"); root != "" {
+		return root, false, nil
+	}
+	root, err = helperconfig.DefaultStateRoot(os.Getenv)
+	if err != nil {
+		return "", false, err
+	}
+	shared := foregroundRuntimeRoot()
+	if runtimeEUID() != 0 || shared == "" || regularFileExists(filepath.Join(root, "machine-registration.json")) ||
+		!regularFileExists(filepath.Join(shared, "machine-registration.json")) {
+		return root, false, nil
+	}
+	return shared, true, nil
+}
+
+func regularFileExists(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func configuredMachineID() (string, error) {

@@ -49,7 +49,7 @@ func (s *Store) SaveRegistration(value Registration) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return atomicfile.Write(path, encoded, atomicfile.CurrentOwnerOptions(0o600))
+	return atomicfile.Write(path, encoded, s.writeOptions())
 }
 
 func (s *Store) Registration() (Registration, error) {

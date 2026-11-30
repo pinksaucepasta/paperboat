@@ -17,6 +17,9 @@ func ForegroundHint(string) string { return "" }
 // ForegroundDiagnosticsDirectory is empty off Linux.
 func ForegroundDiagnosticsDirectory() string { return "" }
 
+// ForegroundRuntimeRoot is empty off Linux.
+func ForegroundRuntimeRoot() string { return "" }
+
 // RunForeground is the Linux container supervisor only.
 func RunForeground(_ context.Context, _, stderr io.Writer) int {
 	fmt.Fprintln(stderr, "pb daemon --foreground is only available on Linux")
