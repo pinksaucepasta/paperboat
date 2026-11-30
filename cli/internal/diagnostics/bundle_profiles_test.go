@@ -9,7 +9,8 @@ import (
 
 func TestBundleProfilesShareOneTotalBound(t *testing.T) {
 	line := "main.wait(...)\n"
-	text := []byte(strings.Repeat(line, procdiag.MaximumProfileBytes/len(line)))
+	// Each profile fits its own limit, so only the shared one can cut it.
+	text := []byte(strings.Repeat(line, procdiag.MaximumProfileBytes/len(line)-2))
 	var collected []procdiag.Collected
 	for range 12 {
 		collected = append(collected, procdiag.Collected{Process: procdiag.ProcessDaemon, Profile: procdiag.Profile{Name: "goroutine", Text: text}})
