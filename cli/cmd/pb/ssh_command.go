@@ -302,10 +302,6 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		_, refreshed, _, err := resolveSSHCommandTargetWarm(ctx, alias)
 		return refreshed, err
 	})
-	if noHostKeys && !machine.Online {
-		// An offline machine (pb service stop, powered off) publishes nothing: say offline, not "no host keys".
-		return fmt.Errorf("%s is offline; start Paperboat on it (`pb service start`) or repair it (`pb doctor`), then retry", machine.Alias)
-	}
 	if noHostKeys {
 		fmt.Fprintf(command.ErrOrStderr(), "pb: %s has not published its SSH host keys yet. Check that sshd is installed and running there; a new sshd is picked up within about 30 seconds. `pb ssh doctor %s` shows the state.\n", machine.Alias, machine.Alias)
 	}
@@ -335,6 +331,10 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		return d.peerApplications.DialSSH(attemptCtx, sshConnectInfo(machine, descriptor, workspace, proxyUser), operationID)
 	})
 	if err != nil {
+		// Tried first: a listed "offline" can be stale. Only a failed dial to a machine marked offline is named as such.
+		if !machine.Online {
+			return sshOfflineMachineError(machine.Alias)
+		}
 		if timedOut := named(err); timedOut != err {
 			return timedOut
 		}
@@ -362,6 +362,11 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	err = copySSHProxy(connection, halfCloser, input, command.OutOrStdout())
 	explainEndedSSHProxy(command, machine, input.sawEOF(), func() (*api.Client, error) { return sshClientFor(ctx, nil) })
 	return finishSSHProxy(command.Context(), err, input.sawEOF())
+}
+
+// sshOfflineMachineError names a machine that is offline (pb service stop, powered off) after a dial to it failed.
+func sshOfflineMachineError(alias string) error {
+	return fmt.Errorf("%s is offline; start Paperboat on it (`pb service start`) or repair it (`pb doctor`), then retry", alias)
 }
 
 // finishSSHProxy is the proxy's result. A session that ended normally (OpenSSH closed its input, or exited and took the
