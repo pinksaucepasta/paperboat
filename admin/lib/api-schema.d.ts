@@ -499,6 +499,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/client-caps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Client-enforced product caps */
+        get: operations["get_client_caps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/nodes/register": {
         parameters: {
             query?: never;
@@ -12244,7 +12261,7 @@ export interface components {
             carrier: components["schemas"]["InspectorCarrierRoute"];
         };
         BillingWorkspace: {
-            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels. */
+            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
             limits: {
                 machines: {
                     used: number;
@@ -12281,6 +12298,62 @@ export interface components {
                     granted?: boolean;
                     /** @description The workspace runs its own edges, so what goes through them is not limited (limit is null). */
                     self_hosted?: boolean;
+                };
+                team_members?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description Members one team holds (team workspaces only). */
+                    limit: number;
+                };
+                invitations?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description Open invitations one team holds (team workspaces only). */
+                    limit: number;
+                };
+                seats?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description Most seats a team can buy (team workspaces only); min is the fewest. */
+                    limit: number;
+                    /** @description Lowest allowed seat count. */
+                    min?: number;
+                };
+                teams_per_account?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description Teams one account may belong to. */
+                    limit: number;
+                };
+                pending_invites?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description Team inbox deliveries waiting for one recipient. */
+                    limit: number;
+                };
+                vault_members?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description Members one team ENV vault operation carries. */
+                    limit: number;
+                };
+                variables?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description ENV names per scope. */
+                    limit: number;
+                };
+                active_credentials?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description Live inspector access credentials per capture. */
+                    limit: number;
+                };
+                vault_rotate?: {
+                    /** @description Current use where the overview counts it, else 0. */
+                    used: number;
+                    /** @description Members one team ENV vault rotation re-wraps. */
+                    limit: number;
                 };
             };
             id: string;
@@ -17036,6 +17109,26 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Release tag and 40-hex source commit of the running server. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+        };
+    };
+    get_client_caps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Caps clients enforce locally (host runtime terminals, attachments and preview targets; recipe; tunnel route rules; list paging), owned by the server. A client keeps its built-in value for any cap missing or above it. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -499,6 +499,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/client-caps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Client-enforced product caps */
+        get: operations["get_client_caps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/nodes/register": {
         parameters: {
             query?: never;
@@ -17092,6 +17109,26 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Release tag and 40-hex source commit of the running server. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+        };
+    };
+    get_client_caps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Caps clients enforce locally (host runtime terminals, attachments and preview targets; recipe; tunnel route rules; list paging), owned by the server. A client keeps its built-in value for any cap missing or above it. */
             200: {
                 headers: {
                     [name: string]: unknown;
