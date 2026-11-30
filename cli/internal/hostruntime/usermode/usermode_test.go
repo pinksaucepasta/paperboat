@@ -44,12 +44,14 @@ func TestSSHTargetByMode(t *testing.T) {
 	t.Cleanup(func() { euid = old })
 	euid = func() int { return 0 }
 	t.Setenv(Env, "1")
-	t.Setenv(SSHHostKeyEnv, "/home/u/keys")
+	// The override must be absolute on the OS running the test: "/home/u/keys" is not absolute on Windows.
+	keys := filepath.Join(t.TempDir(), "keys")
+	t.Setenv(SSHHostKeyEnv, keys)
 	if SSHPort() != 22 || SSHHostKeyDir() != "/etc/ssh" {
 		t.Fatalf("root: %d %s", SSHPort(), SSHHostKeyDir())
 	}
 	euid = func() int { return 1000 }
-	if SSHPort() != UserSSHPort || SSHHostKeyDir() != "/home/u/keys" {
+	if SSHPort() != UserSSHPort || SSHHostKeyDir() != keys {
 		t.Fatalf("user mode: %d %s", SSHPort(), SSHHostKeyDir())
 	}
 }
@@ -59,12 +61,13 @@ func TestRuntimeDirByMode(t *testing.T) {
 	t.Cleanup(func() { euid = old })
 	euid = func() int { return 0 }
 	t.Setenv(Env, "1")
-	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	xdg := filepath.Join(t.TempDir(), "xdg")
+	t.Setenv("XDG_RUNTIME_DIR", xdg)
 	if RuntimeDir() != "/run" {
 		t.Fatalf("root: %s", RuntimeDir())
 	}
 	euid = func() int { return 1000 }
-	if RuntimeDir() != "/run/user/1000" {
+	if RuntimeDir() != xdg {
 		t.Fatalf("user mode with XDG_RUNTIME_DIR: %s", RuntimeDir())
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "")
