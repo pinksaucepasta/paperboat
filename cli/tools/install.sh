@@ -100,8 +100,6 @@ fi
 case $(uname -m) in x86_64|amd64) arch=amd64 ;; arm64|aarch64) arch=arm64 ;; *) echo "pb installer: unsupported architecture: $(uname -m)" >&2; exit 1 ;; esac
 [ "$os" != darwin ] || [ "$arch" = arm64 ] || { echo "pb installer: macOS releases support arm64" >&2; exit 1; }
 
-# Tailscale's installer (scripts/installer.sh 399-407) stops the same way when its download tool is missing.
-command -v curl >/dev/null 2>&1 || { echo "The installer needs curl to download files." >&2; echo "Please install curl to proceed." >&2; exit 1; }
 
 # TMPDIR may end in "/" (macOS) or repeat slashes: pb rejects a token file path that is not clean, so use the resolved directory.
 tmp_root=${TMPDIR:-/tmp}
@@ -135,19 +133,39 @@ asset="pb-${os}-${arch}"
 SUDO=
 if command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then SUDO=sudo
 elif command -v doas >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then SUDO=doas; fi
-install_ssh_keygen() {
+# install_packages installs prerequisites with the system package manager, as Tailscale's installer does for its
+# own tools (scripts/installer.sh). Arguments are "debian-name:rpm-name:apk-name:pacman-name:zypper-name" specs.
+apt_updated=false
+install_packages() {
   [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ] || return 1
-  echo "pb installer: ssh-keygen is missing; installing OpenSSH to verify the release signature" >&2
-  if command -v apt-get >/dev/null 2>&1; then
-    # Tailscale (scripts/installer.sh 545-548) and NetBird (add_apt_repo) both run apt-get update before the install.
-    $SUDO apt-get update -qq && $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-client
-  elif command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y openssh
-  elif command -v yum >/dev/null 2>&1; then $SUDO yum install -y openssh
-  elif command -v apk >/dev/null 2>&1; then $SUDO apk add --no-cache openssh-keygen
-  elif command -v pacman >/dev/null 2>&1; then $SUDO pacman -S --noconfirm openssh
-  elif command -v zypper >/dev/null 2>&1; then $SUDO zypper --non-interactive install openssh
-  else return 1; fi
+  for spec in "$@"; do
+    deb=${spec%%:*}; rest=${spec#*:}; rpm=${rest%%:*}; rest=${rest#*:}; apk=${rest%%:*}; rest=${rest#*:}; pac=${rest%%:*}; zyp=${rest#*:}
+    if command -v apt-get >/dev/null 2>&1; then
+      # Tailscale (scripts/installer.sh 545-548) and NetBird (add_apt_repo) both run apt-get update before the install.
+      if [ "$apt_updated" = false ]; then $SUDO apt-get update -qq || return 1; apt_updated=true; fi
+      $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$deb" >/dev/null || return 1
+    elif command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y -q "$rpm" || return 1
+    elif command -v yum >/dev/null 2>&1; then $SUDO yum install -y -q "$rpm" || return 1
+    elif command -v apk >/dev/null 2>&1; then $SUDO apk add --no-cache -q "$apk" || return 1
+    elif command -v pacman >/dev/null 2>&1; then $SUDO pacman -S --noconfirm --needed "$pac" || return 1
+    elif command -v zypper >/dev/null 2>&1; then $SUDO zypper --non-interactive install "$zyp" || return 1
+    else return 1; fi
+  done
 }
+install_ssh_keygen() {
+  echo "pb installer: ssh-keygen is missing; installing OpenSSH to verify the release signature" >&2
+  install_packages openssh-client:openssh:openssh-keygen:openssh:openssh
+}
+# Downloads need curl and the CA bundle (a stock slim image may have neither when this script came by wget or a copy).
+ca_bundle_present() {
+  for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do [ -s "$f" ] && return 0; done
+  return 1
+}
+if [ "$os" = linux ] && { ! command -v curl >/dev/null 2>&1 || ! ca_bundle_present; }; then
+  echo "pb installer: installing curl and CA certificates to download the release" >&2
+  install_packages ca-certificates:ca-certificates:ca-certificates:ca-certificates:ca-certificates curl:curl:curl:curl:curl || true
+fi
+command -v curl >/dev/null 2>&1 || { echo "pb installer: the installer needs curl to download files and could not install it here (needs root, sudo or doas and a known package manager); install curl and rerun" >&2; exit 1; }
 download() { curl --fail --location --show-error --silent --connect-timeout 15 --max-time "$2" --max-filesize "$3" --proto '=https' --proto-redir '=https' "$1" -o "$4"; }
 # The newest release is the one GitHub marks Latest (set only after the release is fully published).
 if [ "$requested_version" = latest ]; then
@@ -195,9 +213,26 @@ installer_pb=$product_file
 pb_error_message() {
   if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
     /usr/bin/plutil -extract error.message raw -o - "$1" 2>/dev/null || true
-  elif command -v python3 >/dev/null 2>&1; then
-    python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["error"]["message"])' "$1" 2>/dev/null || true
+  else
+    # POSIX sh only (no python3/jq on stock Debian/Ubuntu/Alpine): the unescaped prefix of error.message.
+    sed -n '1s/^{\("schema_version":"[0-9A-Za-z._-]*",\)\{0,1\}"ok":false,.*"message":"\([^"\\]*\).*$/\2/p' "$1" 2>/dev/null | head -n 1 || true
   fi
+}
+
+# pb_json_data_field FILE KEY KIND reads data.KEY from pb's compact one-line `--json` success envelope with POSIX
+# tools only. It is strict: a single line, ok:true, KEY exactly once, and a value of KIND ("path": an absolute path of
+# [A-Za-z0-9 /._+@~-] with no escapes; "bool": true or false). Anything else fails rather than guessing.
+pb_json_data_field() {
+  [ "$(wc -l < "$1" | tr -d ' ')" = 1 ] || return 1
+  grep -q '^{\("schema_version":"[0-9A-Za-z._-]*",\)\{0,1\}"ok":true,"data":{.*}}$' "$1" || return 1
+  [ "$(grep -o "\"$2\":" "$1" | wc -l | tr -d ' ')" = 1 ] || return 1
+  case $3 in
+    path) value=$(sed -n "s/^.*[{,]\"$2\":\"\(\/[A-Za-z0-9 \/._+@~-]*\)\"[,}].*\$/\1/p" "$1") ;;
+    bool) value=$(sed -n -e "s/^.*[{,]\"$2\":\(true\)[,}].*\$/\1/p" -e "s/^.*[{,]\"$2\":\(false\)[,}].*\$/\1/p" "$1") ;;
+    *) return 1 ;;
+  esac
+  [ -n "$value" ] || return 1
+  printf '%s\n' "$value"
 }
 
 no_systemd=false
@@ -217,29 +252,12 @@ if [ "$pair" = true ] && [ "$no_systemd" = false ]; then
     resume=$(/usr/bin/plutil -extract data.resume raw -o - "$temporary/reset.json")
     resume_executable=$(/usr/bin/plutil -extract data.executable raw -o - "$temporary/reset.json")
   else
-    command -v python3 >/dev/null 2>&1 || { echo "pb installer: python3 is required to read the reset result" >&2; exit 1; }
-    resume=$(python3 - "$temporary/reset.json" <<'PY'
-import json, sys
-try:
-    value = json.load(open(sys.argv[1], encoding="utf-8"))
-    resume = value["data"]["resume"]
-    if value.get("ok") is not True or not isinstance(resume, bool): raise ValueError
-    print("true" if resume else "false")
-except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
-    raise SystemExit("pb installer: reset returned invalid JSON")
-PY
-    )
-    resume_executable=$(python3 - "$temporary/reset.json" <<'PY'
-import json, sys
-try:
-    value = json.load(open(sys.argv[1], encoding="utf-8"))
-    executable = value["data"]["executable"]
-    if value.get("ok") is not True or not isinstance(executable, str): raise ValueError
-    print(executable)
-except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
-    raise SystemExit("pb installer: reset returned invalid executable JSON")
-PY
-    )
+    resume=$(pb_json_data_field "$temporary/reset.json" resume bool) || { echo "pb installer: reset returned invalid JSON" >&2; exit 1; }
+    if [ "$resume" = true ]; then
+      resume_executable=$(pb_json_data_field "$temporary/reset.json" executable path) || { echo "pb installer: reset returned invalid executable JSON" >&2; exit 1; }
+    else
+      resume_executable=
+    fi
   fi
 else
   resume=false
@@ -269,22 +287,13 @@ else
     echo "pb installer: pb install failed; rerun this installer and approve administrator access when prompted" >&2
     exit "$status"
   }
-  if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
+  if [ --json = --print-executable ]; then
+    [ "$(wc -l < "$install_result" | tr -d ' ')" = 1 ] || { echo "pb installer: install returned an unexpected result" >&2; exit 1; }
+    target=$(cat "$install_result")
+  elif [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
     target=$(/usr/bin/plutil -extract data.executable raw -o - "$install_result")
   else
-    command -v python3 >/dev/null 2>&1 || { echo "pb installer: python3 is required to read the installed executable path" >&2; exit 1; }
-    target=$(python3 - "$install_result" <<'PY'
-import json, sys
-try:
-    value = json.load(open(sys.argv[1], encoding="utf-8"))
-    executable = value["data"]["executable"]
-    if value.get("ok") is not True or not isinstance(executable, str):
-        raise ValueError
-    print(executable)
-except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
-    raise SystemExit("pb installer: install returned invalid JSON")
-PY
-    )
+    target=$(pb_json_data_field "$install_result" executable path) || { echo "pb installer: install returned invalid JSON" >&2; exit 1; }
   fi
 fi
 case "$target" in /*) ;; *) echo "pb installer: install returned a non-absolute executable path" >&2; exit 1 ;; esac

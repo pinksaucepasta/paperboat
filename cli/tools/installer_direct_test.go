@@ -14,21 +14,21 @@ set -eu
 printf '%s\n' "$1" >> "$CALLS"
 case "$1" in
 reset)
-  printf '{"ok":false,"error":{"message":"private fixture detail"}}\n'
+  printf '{"schema_version":"1","ok":false,"error":{"message":"private fixture detail"}}\n'
   exit 19 ;;
 install)
   if [ "$SCENARIO" = recipe-refusal ]; then
     echo 'Installing needs root or passwordless sudo, and this shell has neither.' >&2
-    printf '{"ok":false,"error":{"message":"Installing needs root or passwordless sudo, and this shell has neither."}}\n'
+    printf '{"schema_version":"1","ok":false,"error":{"message":"Installing needs root or passwordless sudo, and this shell has neither."}}\n'
     exit 1
   fi
   if [ "$SCENARIO" = install-failure ]; then
-    printf '{"ok":false,"error":{"message":"private fixture detail"}}\n'
+    printf '{"schema_version":"1","ok":false,"error":{"message":"private fixture detail"}}\n'
     exit 19
   fi
   cp "$0" "$CANONICAL"
   chmod 700 "$CANONICAL"
-  printf '{"ok":true,"data":{"executable":"%s"}}\n' "$CANONICAL" ;;
+  printf '{"schema_version":"1","ok":true,"data":{"executable":"%s"}}\n' "$CANONICAL" ;;
 login) ;;
 pair) printf '%s\n' "$PB_RECIPE" >> "$CALLS.recipe" ;;
 --version) printf 'fixture version\n' ;;
