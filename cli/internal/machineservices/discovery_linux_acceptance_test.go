@@ -17,14 +17,32 @@ import (
 	"testing"
 )
 
+// foreignListenerOutsideRuntimeWindow listens on loopback with an ephemeral port that discovery
+// does not hide. Discovery hides another user's listener inside that user's Paperboat runtime
+// window on purpose, so a port there would make the test flaky: re-listen until the port is outside.
+func foreignListenerOutsideRuntimeWindow() (net.Listener, error) {
+	for attempt := 0; attempt < 64; attempt++ {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			return nil, err
+		}
+		port := uint16(listener.Addr().(*net.TCPAddr).Port)
+		if !paperboatRuntimeListener(uint64(os.Getuid()), port) {
+			return listener, nil
+		}
+		_ = listener.Close()
+	}
+	return nil, fmt.Errorf("no ephemeral port outside the runtime window after 64 tries")
+}
+
 func TestSnapshotListsForeignUIDListener(t *testing.T) {
 	if os.Getenv("PAPERBOAT_FOREIGN_UID_LISTENER") == "1" {
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		listener, err := foreignListenerOutsideRuntimeWindow()
 		if err != nil {
 			os.Exit(2)
 		}
 		defer listener.Close()
-		neighbor, err := net.Listen("tcp4", "127.0.0.1:0")
+		neighbor, err := foreignListenerOutsideRuntimeWindow()
 		if err != nil {
 			os.Exit(2)
 		}
