@@ -20,7 +20,7 @@ import (
 // Every visitor-facing edge error is this page: the status code is kept, the body says in plain words what
 // happened and what to do, and a reference id ties the page to the edge log line for that failure. The look is the
 // console's brand screen (console/components/brand-screen.tsx: brand-bar gradient, boat + wordmark top left, the
-// Heading type scale); dark mode follows the console's dark surface. Prior art: cloudflared answers an unreachable
+// Heading type scale), in light and dark mode alike, as the console's brand screen is. Prior art: cloudflared answers an unreachable
 // origin with a fixed 502 (~/ref/cloudflared/proxy/proxy.go "Unable to reach the origin service"), keeping the code
 // and naming the cause; Cloudflare's error pages show a Ray ID and the time for support the same way.
 //
@@ -33,7 +33,7 @@ const wordmarkPath = "M71.4 200V-500H160.1L164.7 -418.7Q191.9 -462.7 233.9 -487.
 
 var errorPageTemplate = template.Must(template.New("error").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 {{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
 <title>{{.Title}} - Paperboat</title>
 <style>
@@ -52,14 +52,6 @@ p{margin:0}
 .action:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:2px}
 .meta{font-size:.8125rem;line-height:1.4;color:rgba(255,255,255,.65);overflow-wrap:anywhere}
 .ref{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.95em;user-select:all}
-@media (prefers-color-scheme:dark){
-body{background:#121212;color:#f5f5f5}
-.message{color:#9b9b9b}
-.action{background:#1d52eb;color:#fff}
-.action:hover{background:#4275f8}
-.action:focus-visible{outline-color:rgba(255,255,255,.5)}
-.meta{color:#9b9b9b}
-}
 </style></head><body><main>
 <div class="brand" role="img" aria-label="Paperboat">
 <svg viewBox="0 0 600 360" aria-hidden="true"><defs><linearGradient id="boat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#eaf0ff"/></linearGradient></defs><path fill="url(#boat)" fill-rule="evenodd" d="` + boatPath + `"/></svg>

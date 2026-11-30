@@ -132,7 +132,7 @@ func TestHoldForRouteWaitsOnlyWithinTheGrace(t *testing.T) {
 }
 
 // Each status shows its plain-language title, never the HTTP reason phrase; the reference id on the page, in the
-// X-Paperboat-Reference header and in the edge log line are one value; the page ships its dark-mode styles.
+// X-Paperboat-Reference header and in the edge log line are one value; the page keeps the brand screen in both color schemes.
 func TestErrorPageTitleReferenceAndDarkMode(t *testing.T) {
 	titles := map[int]string{
 		400: "This link doesn't work", 401: "Sign in to continue", 403: "You don't have access to this app",
@@ -159,7 +159,7 @@ func TestErrorPageTitleReferenceAndDarkMode(t *testing.T) {
 		if strings.Contains(body, http.StatusText(status)) {
 			t.Errorf("%d: the page shows the reason phrase %q", status, http.StatusText(status))
 		}
-		for _, want := range []string{"prefers-color-scheme:dark", `<meta name="color-scheme" content="light dark">`, `aria-label="Paperboat"`} {
+		for _, want := range []string{`<meta name="color-scheme" content="light">`, `aria-label="Paperboat"`, "#0f3dd8 100%"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%d: page lacks %s", status, want)
 			}
@@ -284,4 +284,53 @@ func TestErrorPageNotesItsReferenceForTheControlPlane(t *testing.T) {
 	if again := edgetelemetry.TakeErrorPages(); len(again) != 0 {
 		t.Fatalf("pages noted twice: %v", again)
 	}
+}
+
+// TestEveryErrorPageRendersOneStyle renders each edge error page (every titled status, the default, a linked page and a
+// refusal page) and checks that each keeps its status code and text and uses the one brand-screen style, with no
+// second (dark) look.
+func TestEveryErrorPageRendersOneStyle(t *testing.T) {
+	statuses := []int{http.StatusInternalServerError}
+	for status := range errorTitles {
+		statuses = append(statuses, status)
+	}
+	for status := range defaultErrorMessages {
+		statuses = append(statuses, status)
+	}
+	check := func(t *testing.T, recorder *httptest.ResponseRecorder, status int, texts ...string) {
+		t.Helper()
+		body := recorder.Body.String()
+		if recorder.Code != status {
+			t.Fatalf("status=%d, want %d", recorder.Code, status)
+		}
+		for _, want := range append(texts, "linear-gradient(to bottom,#4275f8 0%,#1d52eb 55%,#0f3dd8 100%)", "Error "+strconv.Itoa(status)) {
+			if !strings.Contains(body, template.HTMLEscapeString(want)) {
+				t.Fatalf("page %d lacks %q", status, want)
+			}
+		}
+		if strings.Contains(body, "prefers-color-scheme") || strings.Contains(body, "#121212") {
+			t.Fatalf("page %d has a second style", status)
+		}
+	}
+	for _, status := range statuses {
+		recorder := httptest.NewRecorder()
+		writeErrorPage(recorder, status, "")
+		title := errorTitles[status]
+		if title == "" {
+			title = defaultErrorTitle
+		}
+		message := defaultErrorMessages[status]
+		if message == "" {
+			message = retryMessage
+		}
+		check(t, recorder, status, title, message)
+	}
+	recorder := httptest.NewRecorder()
+	writeErrorPageLink(recorder, http.StatusNotFound, notFoundMessage, "Use a different account", "https://example.test/x")
+	check(t, recorder, http.StatusNotFound, "Use a different account", notFoundMessage)
+	recorder = httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("Accept", "text/html")
+	writeRefusal(recorder, request, http.StatusTooManyRequests, "rate_limited", "Too many requests", edgeRateLimitedMessage, 0)
+	check(t, recorder, http.StatusTooManyRequests, "Too many requests", edgeRateLimitedMessage)
 }
