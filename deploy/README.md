@@ -311,6 +311,8 @@ The live `/opt/paperboat/Caddyfile` carries the same block; `rollout-server.py` 
 
 ## Production canary
 
+The canary units (`paperboat-canary`, `paperboat-canary-account`) and the progress page run from `~/canary-main`, a clean detached worktree of `origin/main`, never the shared checkout; after a push that touches them: `git -C ~/canary-main fetch && git -C ~/canary-main checkout --detach origin/main` (the progress page also needs a restart).
+
 A user unit on build-host (`deploy/paperboat-canary.{service,timer}` in `~/.config/systemd/user/`) runs
 `tools/probe/canary.py` every minute: `pb exec` both ways, `pb ssh` with a command, one managed ENV value delivered to the peer's exec (`env_exec`; `CANARY_ENV_NAME`/`CANARY_ENV_VALUE` in the env file name the value set once in the pair's workspace), a file send checked in
 the receiver's Inbox, a new preview and the permanent canary tunnel, each fetched through every edge
