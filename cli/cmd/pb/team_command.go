@@ -580,6 +580,13 @@ func writeTeamOutput(c *cobra.Command, jsonOutput bool, team api.Team) error {
 }
 
 func writeTeamPermissions(c *cobra.Command, team api.Team) error {
+	// A team write answers with the member count and only the caller's row; pb team get pages every member.
+	if len(team.Members) < team.MemberCount {
+		if _, err := fmt.Fprintf(c.OutOrStdout(), "MEMBERS\t%d\t(pb team get %s lists them)\n", team.MemberCount, team.TeamID); err != nil {
+			return err
+		}
+		team.Members = nil
+	}
 	for _, member := range team.Members {
 		if !member.Active {
 			continue
