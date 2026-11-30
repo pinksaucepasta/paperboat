@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"io"
 	"net/http"
@@ -251,6 +252,8 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 					writeError(w, r, 400, "invalid_request", "Machine service snapshot is invalid.")
 				case expectedHTTPErrorOnly(err, machineservices.ErrDenied):
 					writeError(w, r, 403, "machine_services_denied", "Machine service policy changed; refresh policy before announcing ports.")
+				case expectedHTTPErrorOnly(err, machineservices.ErrLimit):
+					writeError(w, r, http.StatusConflict, "machine_service_limit_reached", fmt.Sprintf("You can share services from up to %d machines.", machineservices.MaxMachines()))
 				case expectedHTTPErrorOnly(err, machineservices.ErrConflict):
 					writeError(w, r, 409, "machine_services_conflict", "Machine service generation is stale; restart with the current installation identity.")
 				default:

@@ -41,6 +41,10 @@ var ErrDenied = errors.New("machine service access denied")
 var ErrTeamPrivateAccessOff = errors.New("team private access is off")
 var ErrConflict = errors.New("machine service generation conflict")
 
+// ErrLimit refuses a machine announcing services when its owner already has MaxMachines() machines with
+// live services (limits.Limits.MachinesPerService).
+var ErrLimit = errors.New("machine service limit reached")
+
 type Authority struct {
 	SourceKind, SourceID, TeamID string
 	Generation                   int64
@@ -430,6 +434,11 @@ func (s *Service) RecordMachineServices(ctx context.Context, environment, machin
 		return policy, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
+	if len(in.Services) > 0 {
+		if e = machineServiceLimitTx(ctx, tx, machine); e != nil {
+			return policy, e
+		}
+	}
 	result, e := tx.ExecContext(ctx, `INSERT INTO paperboat.machine_service_snapshots(machine_id,installation_generation,boot_id,started_at,generation,services,expires_at,updated_at)
  SELECT id,$3,$4,$5,$6,$7,$8,$9 FROM paperboat.user_machines WHERE id=$1 AND environment_id=$2 AND installation_generation=$3 AND revoked_at IS NULL AND deleted_at IS NULL
  ON CONFLICT(machine_id) DO UPDATE SET installation_generation=EXCLUDED.installation_generation,boot_id=EXCLUDED.boot_id,started_at=EXCLUDED.started_at,generation=EXCLUDED.generation,services=EXCLUDED.services,expires_at=EXCLUDED.expires_at,updated_at=EXCLUDED.updated_at
@@ -555,9 +564,6 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 			i.Services = allowed
 			out = append(out, i)
 		}
-		if len(out) > MaxMachines() {
-			return nil, ErrDenied
-		}
 	}
 	// Duplicate aliases from separately shared machines cannot identify one
 	// local browser target. Preserve service metadata; certificate planning
@@ -577,6 +583,31 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 		return nil, e
 	}
 	return out, tx.Commit()
+}
+
+// machineServiceLimitTx refuses a machine that would become its owner's MaxMachines()+1-th machine with
+// live services. The machine's own live snapshot never counts, so a machine already within the limit
+// keeps refreshing. A per-owner transaction lock serializes concurrent first announcements.
+func machineServiceLimitTx(ctx context.Context, tx *sql.Tx, machine string) error {
+	var owner string
+	if e := tx.QueryRowContext(ctx, `SELECT user_id FROM paperboat.user_machines WHERE id=$1`, machine).Scan(&owner); e != nil {
+		if machineServiceRowMissing(e) {
+			return nil // the insert below matches no machine and reports it
+		}
+		return e
+	}
+	if _, e := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,7311))`, owner); e != nil {
+		return e
+	}
+	var others int
+	if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation
+ WHERE m.user_id=$1 AND m.id<>$2 AND s.expires_at>now() AND s.services<>'[]'::jsonb AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, owner, machine).Scan(&others); e != nil {
+		return e
+	}
+	if others >= MaxMachines() {
+		return ErrLimit
+	}
+	return nil
 }
 
 // database/sql returns sql.ErrNoRows directly from Row.Scan. Do not let a
