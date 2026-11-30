@@ -22,7 +22,12 @@ func Commit(ctx context.Context, request Request) error {
 	return commitPreparedInstallation(ctx, request, platformPaths(request.UID))
 }
 
+// commitPreparedInstallation is the separate commit step (commit-supplied): like every commit, it records the new
+// version only while that version's own hostd runs and answers (confirmCandidateHostd).
 func commitPreparedInstallation(ctx context.Context, request Request, paths installPaths) error {
+	if err := confirmCandidateHostd(ctx, request, paths); err != nil {
+		return err
+	}
 	return commitPreparedInstallationLocked(ctx, request, paths, false)
 }
 

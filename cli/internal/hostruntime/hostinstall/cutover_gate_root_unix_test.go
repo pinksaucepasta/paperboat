@@ -80,6 +80,11 @@ func TestCutoverCommitsOnlyThroughTheUpdateGate(t *testing.T) {
 	}
 }
 
+// fixtureLocks are the native install locks rootCutoverFixture holds, by test.
+var fixtureLocks = map[*testing.T]io.Closer{}
+
+func unlockFixture(t *testing.T) error { return fixtureLocks[t].Close() }
+
 func intentName(intent unixInstallIntent) string {
 	if intent == unixPreparedUpdate {
 		return "prepared"
@@ -116,7 +121,8 @@ func rootCutoverFixture(t *testing.T) (installPaths, Request, installJournal) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = lock.Close() })
+	fixtureLocks[t] = lock
+	t.Cleanup(func() { _ = lock.Close(); delete(fixtureLocks, t) })
 	if err := updated.PrepareUnixNativeInstall(paths.updateState); err != nil {
 		t.Fatal(err)
 	}
@@ -147,5 +153,45 @@ func copyFile(t *testing.T, from, to string) {
 	}
 	if err := out.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The separate commit step (commit-supplied, Commit) records nothing while the new version's hostd is down.
+func TestSeparateCommitRefusesStoppedCandidateHostd(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("protected install transaction requires root")
+	}
+	for _, candidate := range []struct {
+		name  string
+		hostd *fakeBaselineHostd
+	}{{"hostd dies", &fakeBaselineHostd{registered: true}}, {"healthy", &fakeBaselineHostd{registered: true, running: true}}} {
+		t.Run(candidate.name, func(t *testing.T) {
+			paths, request, journal := rootCutoverFixture(t)
+			journal.Stage = "services_started"
+			if err := writeJournal(paths.journal, journal); err != nil {
+				t.Fatal(err)
+			}
+			// The fixture holds the native lock; the separate commit takes it itself.
+			if err := unlockFixture(t); err != nil {
+				t.Fatal(err)
+			}
+			withFakeBaselineHostd(t, candidate.hostd)
+			withShortCandidateGate(t, nil)
+			err := commitPreparedInstallation(context.Background(), request, paths)
+			metadata, readErr := os.ReadFile(paths.metadata)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if !candidate.hostd.running {
+				if !errors.Is(err, errCandidateHostdDown) || !bytes.Equal(metadata, []byte("previous installation")) {
+					t.Fatalf("committed with the new hostd down: err=%v metadata=%s", err, metadata)
+				}
+				return
+			}
+			var persisted Request
+			if err != nil || json.Unmarshal(metadata, &persisted) != nil || persisted.Source != request.Source {
+				t.Fatalf("healthy candidate not committed: %v %s", err, metadata)
+			}
+		})
 	}
 }
