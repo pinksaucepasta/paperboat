@@ -62,6 +62,8 @@ func TestErrorTextKeepsTheWordingAndAddressesAndNothingElse(t *testing.T) {
 
 func TestErrorTextIsBoundedAndStable(t *testing.T) {
 	for _, input := range []string{
+		// Found by FuzzErrorText: one pass over the result of one pass changed it.
+		"$$)000000000 000000000",
 		strings.Repeat("connection refused ", 1000),
 		strings.Repeat("marta ", 5000),
 		strings.Repeat("x", 1<<20),

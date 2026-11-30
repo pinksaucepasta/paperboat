@@ -46,8 +46,12 @@ func TestConfigurationFailureReportsSafeLocalFaultOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(output)
-	if strings.Contains(text, privatePath) || strings.Contains(text, "open ") || strings.Contains(text, "no such file") {
-		t.Fatalf("failure output leaked local path or raw error: %s", text)
+	// The cause is named; the file's own names, and the temporary directory's, are not.
+	if strings.Contains(text, privatePath) || strings.Contains(text, "private-deployment") || strings.Contains(text, "TestConfigurationFailure") {
+		t.Fatalf("failure output leaked the local path: %s", text)
+	}
+	if !strings.Contains(text, "no such file or directory") {
+		t.Fatalf("failure output does not name its cause: %s", text)
 	}
 	if !strings.Contains(text, "stage=configure") || !strings.Contains(text, "cause=not_found") || !strings.Contains(text, "support reference support_") {
 		t.Fatalf("failure output lacks safe recovery metadata: %s", text)

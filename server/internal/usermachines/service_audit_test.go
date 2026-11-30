@@ -74,8 +74,8 @@ func TestEnrollmentStartedAuditFailureIsReported(t *testing.T) {
 		t.Errorf("diagnostic omitted the bounded audit-store error type: %q", got)
 	}
 	logged := output.String()
-	if strings.Contains(logged, err.Error()) {
-		t.Fatal("diagnostic included the raw audit-store error")
+	if got, _ := record["error_message"].(string); got == "" {
+		t.Errorf("diagnostic does not name the audit-store failure: %s", logged)
 	}
 	for _, private := range []string{"SECRET_AUDIT_PASSWORD", "SECRET_PAIRING_ID", "SECRET_IDEMPOTENCY_KEY", "SECRET_AUDIT_METADATA", "private_owner"} {
 		if strings.Contains(logged, private) {

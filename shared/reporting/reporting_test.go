@@ -317,7 +317,7 @@ func TestCaptureFailureKeepsSafeMetadataWhenSentryIsDisabled(t *testing.T) {
 		t.Fatalf("incomplete fault projection: %+v", fault)
 	}
 	raw, err := json.Marshal(local[0])
-	if err != nil || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "example") || strings.Contains(string(raw), "token=") {
+	if err != nil || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "example") || local[0].ErrorMessage != "token=<redacted> <url> context deadline exceeded" {
 		t.Fatalf("local fault leaked private error content: %s err=%v", raw, err)
 	}
 }

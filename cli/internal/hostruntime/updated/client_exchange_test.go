@@ -23,7 +23,7 @@ func TestControlExchangeProjectsFiniteFailureCodeWithoutRemoteMessage(t *testing
 		wantCode  string
 	}{
 		{name: "known updater failure", code: "check_failed", operation: "download", wantStage: "update_download", wantCode: "updater_check_failed"},
-		{name: "unknown updater code", code: "private/path", operation: "download", wantStage: "update_download", wantCode: "control_request_failed"},
+		{name: "unknown updater code", code: "acme-payroll/marta", operation: "download", wantStage: "update_download", wantCode: "control_request_failed"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -42,7 +42,7 @@ func TestControlExchangeProjectsFiniteFailureCodeWithoutRemoteMessage(t *testing
 				}
 				_ = json.NewEncoder(server).Encode(ControlResponse{
 					Schema: ControlProtocolV1, Status: "error", ErrorCode: test.code,
-					ErrorMessage: `open C:\Users\private\paperboat\state\update: Access is denied`,
+					ErrorMessage: `open C:\Users\marta\paperboat\state\update: Access is denied`,
 				})
 			}()
 
@@ -60,8 +60,12 @@ func TestControlExchangeProjectsFiniteFailureCodeWithoutRemoteMessage(t *testing
 			if marshalErr != nil {
 				t.Fatal("marshal projected fault")
 			}
-			if strings.Contains(string(encoded), "C:\\Users\\private") || strings.Contains(string(encoded), controlErr.Message) || strings.Contains(string(encoded), controlErr.Code) && test.wantCode == "control_request_failed" {
-				t.Fatal("remote updater details escaped into diagnostic projection")
+			// The updater's cause is named; the user's name in its path and a code this build does not know are not.
+			if strings.Contains(string(encoded), "marta") || strings.Contains(string(encoded), "acme-payroll") {
+				t.Fatalf("remote updater details escaped into diagnostic projection: %s", encoded)
+			}
+			if !strings.Contains(fault.ErrorMessage, "Access is denied") {
+				t.Fatalf("diagnostic projection does not name the updater's cause: %q", fault.ErrorMessage)
 			}
 		})
 	}

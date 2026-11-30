@@ -49,8 +49,8 @@ func TestStoreWriteFailurePreservesSafeCauseLocallyAndReportsRecoveryOnce(t *tes
 	record := Record{Reference: NewReference(), CorrelationID: "request_store_42"}
 	s.process(context.Background(), item{record: record})
 	s.process(context.Background(), item{record: record})
-	if privateCause.calls != 0 || s.StoreFailures() != 2 || s.Dropped() != 2 || strings.Count(logs.String(), "support report persistence failed") != 1 {
-		t.Fatalf("repeated store failure lost cause/count or spammed logs: calls=%d storage=%d dropped=%d logs=%s", privateCause.calls, s.StoreFailures(), s.Dropped(), logs.String())
+	if s.StoreFailures() != 2 || s.Dropped() != 2 || strings.Count(logs.String(), "support report persistence failed") != 1 {
+		t.Fatalf("repeated store failure lost cause/count or spammed logs: storage=%d dropped=%d logs=%s", s.StoreFailures(), s.Dropped(), logs.String())
 	}
 	for _, expected := range []string{`"cause":"network_timeout"`, `"correlation_id":"request_store_42"`, `"support_reference":"` + record.Reference} {
 		if !strings.Contains(logs.String(), expected) {
@@ -187,7 +187,7 @@ func TestCaptureFailureRetainsSafeCauseWhenSentryIsDisabled(t *testing.T) {
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "request_42")
 	wrapped := &privateDiagnosticError{cause: syscall.ETIMEDOUT}
 	fault := CaptureFromContext(ctx, "paperboat-server", "http_previews", "http_handler", "billing_unavailable", WithDiagnosticStatus(http.StatusServiceUnavailable, wrapped))
-	if fault.ErrorMessage != "<redacted> diagnostic text" || fault.SupportReference != ref || fault.CorrelationID != "request_42" || fault.Cause != "network_timeout" {
+	if fault.ErrorMessage != "HTTP response failed: <redacted> diagnostic text: connection timed out" || fault.SupportReference != ref || fault.CorrelationID != "request_42" || fault.Cause != "network_timeout" {
 		t.Fatalf("capture lost safe cause/correlation or leaked error text: %+v", fault)
 	}
 	queued := <-s.queue
@@ -327,7 +327,7 @@ func TestCaptureFromContextWithoutReporterLogsSafeProjectionAndSource(t *testing
 	ctx = WithFailureIdentity(ctx, "user_a", "request_fallback_42", NewReference())
 	err := &privateDiagnosticError{cause: syscall.ETIMEDOUT}
 	fault := CaptureFromContext(ctx, "paperboat-server", "http_previews", "http_handler", "internal_error", WithDiagnosticStatus(http.StatusServiceUnavailable, err))
-	if fault.ErrorMessage != "<redacted> diagnostic text" || fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.CorrelationID != "request_fallback_42" {
+	if fault.ErrorMessage != "HTTP response failed: <redacted> diagnostic text: connection timed out" || fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.CorrelationID != "request_fallback_42" {
 		t.Fatalf("local fallback lost safe cause/correlation or leaked private error text: %+v", fault)
 	}
 	if strings.ContainsAny(fault.SourceFile, "/\\") || len(fault.SourceFile) > 128 || len(fault.SourceFunction) > 64 || fault.SourceLine < 0 || fault.SourceLine > 1_000_000 {

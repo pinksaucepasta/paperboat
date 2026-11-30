@@ -64,6 +64,22 @@ func TestFailureReportRedactsValuesInTheCause(t *testing.T) {
 	}
 }
 
+// A wrapper that prints only its own words does not hide the cause it wraps.
+func TestFailureReportNamesACauseTheWrapperLeavesOut(t *testing.T) {
+	reporter, _, _ := bridged(t, &bridgeTransport{})
+	failure := fmt.Errorf("serve: %w", silentWrapper{fmt.Errorf("sync durable: %w", errors.New("lease conflict"))})
+	observed := reporter.ObserveFailure(context.Background(), "carrier_handler", failure)
+	encoded, err := json.Marshal(observed)
+	if err != nil || !strings.Contains(string(encoded), "serve: HTTP response failed: sync durable: lease conflict") {
+		t.Errorf("cause lost: %s %v", encoded, err)
+	}
+}
+
+type silentWrapper struct{ cause error }
+
+func (silentWrapper) Error() string   { return "HTTP response failed" }
+func (w silentWrapper) Unwrap() error { return w.cause }
+
 // The export filter applies the same reduction to whatever reaches it.
 func TestExportFilterRedactsAnUnreducedCause(t *testing.T) {
 	transport := &bridgeTransport{}

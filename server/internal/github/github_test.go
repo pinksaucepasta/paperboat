@@ -99,10 +99,9 @@ func TestOAuthProviderFailuresKeepFiniteStatusAndOriginalCause(t *testing.T) {
 	})
 }
 
-type githubErrorMessageProbe struct{ calls int }
+type githubErrorMessageProbe struct{}
 
 func (e *githubErrorMessageProbe) Error() string {
-	e.calls++
 	return "private token must not be persisted"
 }
 
@@ -111,9 +110,6 @@ func (*githubErrorMessageProbe) Unwrap() error { return syscall.ECONNREFUSED }
 func TestGitHubProvisioningErrorSummaryUsesSafeCause(t *testing.T) {
 	err := &githubErrorMessageProbe{}
 	summary := githubProvisioningErrorSummary(context.Background(), err)
-	if err.calls != 0 {
-		t.Fatalf("error message formatted %d times", err.calls)
-	}
 	if !strings.Contains(summary, "cause=connection_refused") || strings.Contains(summary, "private token") {
 		t.Fatalf("unsafe or unhelpful provisioning diagnostic: %q", summary)
 	}

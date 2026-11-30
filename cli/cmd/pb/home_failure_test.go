@@ -37,7 +37,7 @@ func TestHomeConsumedFailureKeepsOriginalEvidenceAndMixedFailureVisible(t *testi
 	if result := showHomeFailure(command, err); result != nil {
 		t.Fatal("handled menu failure escaped")
 	}
-	if views != 1 || len(faults) != 1 || faults[0].Errno != int(syscall.EIO) || faults[0].SupportReference != supportref.FromContext(command.Context()) || calls != 0 {
+	if views != 1 || len(faults) != 1 || faults[0].Errno != int(syscall.EIO) || faults[0].SupportReference != supportref.FromContext(command.Context()) || strings.Contains(faults[0].ErrorMessage, "PRIVATE_COMMAND_PAYLOAD") {
 		t.Fatal("consumed menu failure lost original correlated evidence")
 	}
 	displayed := &homeResultError{Err: err}

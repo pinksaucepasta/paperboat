@@ -87,6 +87,21 @@ var (
 // every other value replaced (see the top of this file). It is printable ASCII of at most MaxErrorText bytes, and
 // ErrorText of it is itself.
 func ErrorText(text string) string {
+	// A replacement can leave punctuation that reads differently the next time, so the text is reduced until it stays.
+	// Every pass only keeps what the one before kept or replaces more of it.
+	reduced := reduceText(text)
+	for range 3 {
+		again := reduceText(reduced)
+		if again == reduced {
+			return reduced
+		}
+		reduced = again
+	}
+	return redactedWord
+}
+
+// reduceText is one pass of ErrorText.
+func reduceText(text string) string {
 	if len(text) > maxErrorTextInput {
 		// The cut may split a word; a part of a word is not in the list.
 		text = text[:maxErrorTextInput]
