@@ -92,11 +92,33 @@ class MainOnlyTest(unittest.TestCase):
         remote = []
         for deploy in (staging.edge, staging.relay):
             with patch.object(staging, 'image_revision', refuse), patch.object(staging, 'remote', lambda *a, **k: remote.append(a)), \
+                    patch.object(staging, 'ssh', lambda host, script, **k: 'paperboat-image:old' if 'previous-image' in script else ''), \
                     patch.object(staging, 'sql', lambda *a: remote.append(a)), patch.object(staging, 'api_url', lambda: 'https://stg.example.test'), \
                     patch.object(staging, 'domain', lambda: 'stg.example.test'):
                 with self.assertRaisesRegex(SystemExit, 'not on origin/main'):
                     deploy('paperboat-image:branch')
         self.assertEqual(remote, [])
+
+    def test_a_rollback_to_the_image_run_immediately_before_skips_the_main_check_loudly(self):
+        from unittest.mock import patch
+        import contextlib, io as stdio
+        checked, written = [], []
+
+        def ssh(host, script, **k):
+            if script.startswith('cat ') and 'previous-image' in script:
+                return 'paperboat-relay:old\n'
+            if script.startswith('docker inspect'):
+                return 'paperboat-relay:new\n'
+            written.append(script)
+            return ''
+        err = stdio.StringIO()
+        with patch.object(staging, 'ssh', ssh), patch.object(staging, 'image_revision', checked.append), contextlib.redirect_stderr(err):
+            staging.checked_image('paperboat-relay:old', 'pb-stg-relay')
+            self.assertEqual(checked, [])
+            self.assertIn('NOT checked against origin/main', err.getvalue())
+            self.assertEqual(written, ['echo paperboat-relay:new > ~/' + staging.DIR + '/pb-stg-relay.previous-image'])
+            staging.checked_image('paperboat-relay:other', 'pb-stg-relay')
+            self.assertEqual(checked, ['paperboat-relay:other'])
 
     def test_up_refuses_an_image_without_a_main_revision(self):
         original = staging.ssh, staging.subprocess.run

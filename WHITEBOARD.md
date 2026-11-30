@@ -43,6 +43,9 @@ Until the commit that lists columns explicitly, the generated `RETURNING *` / `S
 Machines get deltas since the signed configuration delta landed (`ConfigurationDelta`). Left: check in production that "peer network configuration
 slow" builds and predicate-lock pressure on a 100+ machine account are really gone; if not, cap the build cost per account.
 
+### At launch: rehearsal DB backups (30 Nov)
+At launch: clear the rehearsal DB backups on coolify.
+
 ### From the final launch batch (26 Nov): recorded, after launch
 Measured during the 22-26 Nov fix batch; none makes first use feel broken, so they wait.
 - **Team revocation** 4.8 s at 1,000 machines (119 ms at 10, 561 ms at 100); branch `fix/revoke-set`.

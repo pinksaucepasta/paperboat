@@ -296,6 +296,20 @@ green run rolls back every image that changed, server first (after `--reap`), th
 rollback step failed; 0 kept). Previous images stay on the hosts; never prune the last two tags. Tests:
 `python3 deploy/test_gated_deploy.py`.
 
+**Label checks and rollback.** Only a switched image whose revision label was read and is a 40-hex commit that is not a
+`--commit` is rolled back. An image or label that cannot be read after 3 tries holds the deploy (exit 9, alert, nothing
+rolled back): read the labels by hand (`docker image inspect <image> --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`)
+and decide. When `git fetch origin main` fails, `main_commit.py` checks against the clone's last fetched
+`refs/remotes/origin/main` with a loud warning instead of refusing.
+
+**Emergency rollback (direct path, no main check).** The gate's own rollback and these commands never check a label:
+server `python3 /opt/paperboat/rollout-server.py --directory /opt/paperboat --rollback --image <previous image>`; edge
+or relay host `sudo pbh install --relay-image <image> --edge-image <image>`. On staging, `staging.py edge|relay <image>`
+refuses an image off main except the one that container ran immediately before (recorded in
+`~/<staging dir>/<container>.previous-image`), which it starts with a loud warning. Images built before the main gate
+may carry no revision label (or a branch commit): staging refuses those except as that immediate rollback; in prod use
+the direct path above.
+
 ### Migrations and rollback
 
 Migration downs are not rollbacks and never run in production. A rollback after migrations works only when the
@@ -480,7 +494,7 @@ or `Storage=persistent` is set in `/etc/systemd/journald.conf` — else the jour
 eu-1 and anvit have `/var/log/journal` (Docker 29.10.1 and 26.0.2). Containers pick up the driver on their next
 pbh start (install/update), not before.
 
-## Server logs are kept for a week
+## Server logs are kept for 7 days
 
 The server container is replaced by every rollout, and its json files (compose.yaml: `50m` x 5) held only about three
 hours (2026-11-30). `rollout-server.py` therefore starts each server with Docker's `journald` driver
@@ -493,15 +507,15 @@ still works for a container that exists. For a journald container the rollout co
 **One-time step on the server host (by hand, as root).** Copy `setup-server-journal.sh`, `compose.yaml` and
 `rollout-server.py` from `deploy/` to `/opt/paperboat` and run `sh setup-server-journal.sh`; the running server moves to
 journald at the next rollout. The script keeps `paperboat-server` lines out of `/var/log/syslog` (journald forwards to
-rsyslog, which would store them twice), then caps the journal (`SystemMaxUse=32G`, `SystemKeepFree=15G`; override with
+rsyslog, which would store them twice), then caps the journal (`SystemMaxUse=32G`, `SystemKeepFree=10G`; override with
 `SERVER_JOURNAL_MAX_USE_GB` / `SERVER_JOURNAL_KEEP_FREE_GB`) in place of the default 10 % of the disk, at most 4 GB. It
 restarts only rsyslog and systemd-journald.
 
-**A week needs disk.** Measured 2026-11-30: 137,000 server lines an hour (91 % the per-request `http_request` line),
-1,274 bytes each in the journal, so 7 days are about 27 GiB. The control-plane host then had 25 GB free of 75, which
-holds about 3 days under the 15 GB reserve. A week at that rate needs about 20 GB more disk or less than half the lines.
-`sh setup-server-journal.sh check` prints the cap, the free space, the oldest server line and how many days fit now,
-and warns below 7.
+**7 days is the target** (user decision 2026-11-30). Measured 2026-11-30: 137,000 server lines an hour (91 % the per-request `http_request` line),
+1,274 bytes each in the journal, so 7 days are about 27 GiB. After the old database dumps were cleared (2026-11-30) the
+control-plane host had 48 GB free of 75, so the 32 GB cap fits with about 18 GB left (the 10 GB reserve holds above it). The drop-in also sets `RateLimitIntervalSec=30s`, `RateLimitBurst=100000` so journald does not drop server
+bursts. `sh setup-server-journal.sh check` prints the effective journald settings (`systemd-analyze cat-config`), the free
+space, the oldest server line, how many days fit now (warns below 7) and journald's `Suppressed` (rate-limited) count.
 
 Not covered by this repository: the database host's PostgreSQL logs (OS logrotate), and GlitchTip's hand-managed
 compose project in `/opt/glitchtip`.

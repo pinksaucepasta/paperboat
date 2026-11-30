@@ -23,7 +23,7 @@ Run from the build host; each remote step uses SSH to the configured staging hos
 The API is https://<region>.<regional domain>:<port>, served by the server itself (regional TLS with a Let's
 Encrypt wildcard, DNS-01 on the dev zone), the same way a production regional node serves its name.
 """
-import base64, datetime, hashlib, io, json, os, secrets, subprocess, sys, tarfile, time, urllib.request
+import base64, datetime, hashlib, io, json, os, re, secrets, subprocess, sys, tarfile, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -291,6 +291,22 @@ def image_revision(image):
     return revision
 
 
+def checked_image(image, container):
+    """image_revision(image), except a rollback: `image` is the one this container ran immediately before (recorded in
+    ~/DIR/<container>.previous-image when it was replaced), which skips the main check with a loud warning. Records the
+    running image as the previous one before it is replaced."""
+    record = f"~/{DIR}/{container}.previous-image"
+    previous = ssh(HOST, f"cat {record} 2>/dev/null", check=False).strip()
+    if previous and image == previous:
+        print(f"staging: WARNING: rolling {container} back to {image}, the image it ran immediately before; its revision is "
+              "NOT checked against origin/main", file=sys.stderr, flush=True)
+    else:
+        image_revision(image)
+    running = ssh(HOST, f"docker inspect -f '{{{{.Config.Image}}}}' {container} 2>/dev/null", check=False).strip()
+    if running and running != image and re.fullmatch(r"[A-Za-z0-9._/:@-]+", running):
+        ssh(HOST, f"echo {running} > {record}")
+
+
 def main_migrations(revision):
     """{version: sha256 of the file} for the migrations main holds at `revision` (server/internal/db/migrations/NNN_name.sql)."""
     tar = subprocess.run(["git", "archive", revision, "--", "server/internal/db/migrations"], capture_output=True, check=True, cwd=REPO).stdout
@@ -461,7 +477,6 @@ def edge(image, second=False):
     host_web = os.environ.get("STAGING_EDGE_HOST_WEB", "")
     if host_web not in ("", "0", "1"):
         raise SystemExit("staging: STAGING_EDGE_HOST_WEB must be 0 or 1")
-    image_revision(image)
     EDGE_NAME, EDGE_DIR, EDGE_PORT, EDGE_QUIC_PORT = globals()["EDGE_NAME"], globals()["EDGE_DIR"], globals()["EDGE_PORT"], globals()["EDGE_QUIC_PORT"]
     https_port, http_port, edge_node = 18446, 18447, "stg_managed_edge"
     # One installation (and its pool) per node, as a claim makes it: the server finds a node by its installation's
@@ -474,6 +489,7 @@ def edge(image, second=False):
         https_port, http_port, edge_node = EDGE_B["https"], EDGE_B["http"], EDGE_B["node"]
         install = EDGE_B["pool"]
         failure_domain = REGION + "-b"
+    checked_image(image, EDGE_NAME)
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ed25519
     host = f"{REGION}.{domain()}"
@@ -609,7 +625,7 @@ def relay(image):
     flow for capability 'relay' (server/internal/selfhost/enrollment.go); a relay needs no usage key and no 443 ingress probe."""
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ed25519
-    image_revision(image)
+    checked_image(image, RELAY_NAME)
     host, api = f"{REGION}.{domain()}", api_url()
     cert_pem, key_pem, pin = carrier_certificate(host)
     raw_pub = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)

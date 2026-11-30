@@ -28,14 +28,23 @@ def _git(repo, *args):
         raise NotOnMain(f"git {args[0]} did not run ({error}), so the commit cannot be checked") from None
 
 
+def warn(message):
+    print(message, file=sys.stderr, flush=True)
+
+
 def require(commit, repo=REPO):
-    """`commit` (40 hex) when origin/main, fetched now, holds it. Raises NotOnMain otherwise, and on any doubt."""
+    """`commit` (40 hex) when origin/main, fetched now, holds it. Raises NotOnMain otherwise. When the fetch fails (origin
+    unreachable) the clone's last fetched origin/main decides, with a loud warning: it only ever held pushed main commits."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit or ""):
         raise NotOnMain(f"{commit or 'an unknown commit'} is not a full 40-hex commit, so it is not on origin/main")
-    if _git(repo, "fetch", "-q", "origin", f"+refs/heads/main:{MAIN}").returncode:
-        raise NotOnMain(f"git fetch origin main failed, so {commit[:12]} cannot be shown to be on origin/main (not on origin/main until it is)")
+    fetched = _git(repo, "fetch", "-q", "origin", f"+refs/heads/main:{MAIN}").returncode == 0
+    if not fetched:
+        if _git(repo, "rev-parse", "--verify", "-q", MAIN).returncode:
+            raise NotOnMain(f"git fetch origin main failed and this clone has no {MAIN}, so {commit[:12]} cannot be shown to be on origin/main")
+        warn(f"WARNING: git fetch origin main failed; checking {commit[:12]} against this clone's last fetched {MAIN} instead")
     if _git(repo, "merge-base", "--is-ancestor", commit, MAIN).returncode:
-        raise NotOnMain(f"{commit[:12]} is not on origin/main (push it there first; a shallow clone needs its full history)")
+        raise NotOnMain(f"{commit[:12]} is not on origin/main{'' if fetched else ' (as last fetched: the fetch failed)'} "
+                        "(push it there first; a shallow clone needs its full history)")
     return commit
 
 

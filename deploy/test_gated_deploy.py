@@ -89,7 +89,7 @@ def gate(fake, status_file, force='', wait=300, stage=None, publish=None, commit
     out = []
     g = gated.Gate(args, fake.sh, fake.deploy, fake.canary, wall=lambda: fake.clock, mono=lambda: fake.clock,
                    say=out.append, stage=stage, skew_status=lambda c, ctx: fake.skew.get((c, ctx), ''),
-                   alert=fake.alerts.append, report=lambda *r: fake.reports.append(r), require_main=require_main,
+                   alert=fake.alerts.append, sleep=lambda seconds: None, report=lambda *r: fake.reports.append(r), require_main=require_main,
                    publish=publish or (lambda commit, version: fake.published.append((commit, version)) or (True, 'recorded')))
     return g.run(), out
 
@@ -347,17 +347,36 @@ class GatedDeployTest(unittest.TestCase):
         reason = next(line for line in out if line.startswith('rolling back'))
         self.assertIn('paperboat-server:2, built from ' + '2' * 40, reason)
 
-    def test_an_edge_only_switch_is_checked_with_sudo_and_without_a_revision_is_rolled_back(self):
+    def test_an_edge_only_switch_is_checked_with_sudo_and_an_unreadable_revision_holds_without_rollback(self):
         fake = Fake([True, True])
         deploy, sh = fake.deploy, fake.sh
         fake.deploy = lambda: (deploy(), fake.images.update(server='paperboat-server:1'))[0]
         fake.sh = lambda t, s: (fake.calls.append((t, s)) or (0, '\n')) if 'image inspect' in s else sh(t, s)
         code, out = gate(fake, self.status)
-        self.assertEqual(code, 1)
-        self.assertEqual(fake.images['local'], ('paperboat-relay:1', 'paperboat-edge:1'))
+        self.assertEqual(code, 9)
+        self.assertEqual(fake.images['local'], ('paperboat-relay:1', 'paperboat-edge:2'))  # not rolled back
         self.assertTrue(any(t == 'local' and s.startswith('sudo -n docker image inspect') for t, s in fake.calls))
-        self.assertIn('paperboat-edge:2, built from an unknown commit',
-                      next(line for line in out if line.startswith('rolling back')))
+        self.assertEqual(sum('image inspect' in s for _, s in fake.calls), gated.LABEL_TRIES)
+        self.assertFalse(any('pbh install' in s or '--rollback' in s for _, s in fake.calls))
+        self.assertTrue(any(line.startswith('DEPLOY HELD') for line in out))
+        self.assertEqual(len(fake.alerts), 1)
+        self.assertEqual(fake.lock, None)
+
+    def test_a_label_read_that_fails_once_is_retried_and_a_declared_label_keeps(self):
+        fake, failures = Fake([True, True]), [1]
+        sh = fake.sh
+        fake.sh = lambda t, s: (failures.pop(), 'ssh: connection reset') if 'image inspect' in s and failures else sh(t, s)
+        code, out = gate(fake, self.status)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.images['server'], 'paperboat-server:2')
+
+    def test_a_docker_ps_gap_after_the_switch_is_retried_not_rolled_back(self):
+        fake, gaps = Fake([True, True]), [1]
+        sh = fake.sh
+        fake.sh = lambda t, s: (gaps.pop(), '') if 'docker ps' in s and fake.deployed and gaps else sh(t, s)
+        code, out = gate(fake, self.status)
+        self.assertEqual(code, 0)
+        self.assertFalse(any('pbh install' in s for _, s in fake.calls))
 
     def test_parse_edge(self):
         self.assertEqual(gated.parse_edge('paperboat-pbh-1-relay r:1\npaperboat-pbh-1-edge t:2\nother x\n'),
