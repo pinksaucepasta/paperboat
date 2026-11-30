@@ -32,6 +32,10 @@ func watchPeerHangup(ctx context.Context, connection net.Conn, peer Peer, cancel
 	}
 	processExit, closeProcessExit := watchProcessExit(peer.PID)
 	defer closeProcessExit()
+	// The socket poll below also waits on this pipe, which becomes readable when the client process exits, so a
+	// dead client ends its stream at once instead of after the current 250 ms poll.
+	wakeFD, closeWake := processExitWakeFD(processExit)
+	defer closeWake()
 	for ctx.Err() == nil {
 		select {
 		case <-processExit:
@@ -45,7 +49,10 @@ func watchPeerHangup(ctx context.Context, connection net.Conn, peer Peer, cancel
 		controlErr := raw.Control(func(value uintptr) {
 			// Retain the descriptor borrow throughout the bounded poll. A closed
 			// descriptor cannot be reused by another connection during this wait.
-			poll := []unix.PollFd{{Fd: int32(value), Events: unix.POLLHUP | unix.POLLERR}}
+			poll := []unix.PollFd{{Fd: int32(value), Events: unix.POLLHUP | unix.POLLERR}, {Fd: int32(wakeFD), Events: unix.POLLIN}}
+			if wakeFD < 0 {
+				poll = poll[:1]
+			}
 			count, pollErr = unix.Poll(poll, 250)
 			events = poll[0].Revents
 		})
@@ -133,6 +140,38 @@ func sendSideClosed(raw syscall.RawConn) (bool, error) {
 		return false, unix.EBADF
 	}
 	return events&(unix.POLLHUP|unix.POLLERR) != 0, nil
+}
+
+// processExitWakeFD returns the read end of a pipe that becomes readable once processExit is closed, or -1 (and
+// the caller relies on the channel alone) when no pipe can be made.
+func processExitWakeFD(processExit <-chan struct{}) (int, func()) {
+	var fds [2]int
+	syscall.ForkLock.RLock()
+	err := unix.Pipe(fds[:])
+	if err == nil {
+		unix.CloseOnExec(fds[0])
+		unix.CloseOnExec(fds[1])
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return -1, func() {}
+	}
+	stop := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-processExit:
+			_, _ = unix.Write(fds[1], []byte{0})
+		case <-stop:
+		}
+	}()
+	return fds[0], func() {
+		close(stop)
+		<-stopped
+		unix.Close(fds[0])
+		unix.Close(fds[1])
+	}
 }
 
 func watchControlHangup(ctx context.Context, connection net.Conn, peer Peer, cancel context.CancelFunc) {

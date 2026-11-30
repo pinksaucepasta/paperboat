@@ -15,8 +15,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -137,6 +139,62 @@ func TestPeerHangupWatcherCancelsWhenAuthenticatedClientProcessExits(t *testing.
 	case <-time.After(time.Second):
 		t.Fatal("peer process exit did not cancel hijacked stream")
 	}
+}
+
+// A dead client must end its stream at once: the exit is an event, not something noticed at the next 100 ms
+// sysctl poll or after the hangup watcher's 250 ms socket poll. The median of several runs keeps one scheduler
+// stall on a loaded host from failing it, while the former polling (median 100-300 ms) always did.
+func TestPeerHangupWatcherCancelsPromptlyWhenClientProcessExits(t *testing.T) {
+	const runs = 9
+	latencies := make([]time.Duration, 0, runs)
+	for run := 0; run < runs; run++ {
+		command := exec.Command("/bin/sh", "-c", "sleep 30")
+		if err := command.Start(); err != nil {
+			t.Fatal(err)
+		}
+		left, right, err := unixSocketPair()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		go watchPeerHangup(ctx, right, Peer{PID: command.Process.Pid}, cancel)
+		// Let the watcher take its snapshot and settle into its socket poll before the client dies.
+		time.Sleep(50 * time.Millisecond)
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		exited := time.Now()
+		select {
+		case <-ctx.Done():
+			latencies = append(latencies, time.Since(exited))
+		case <-time.After(2 * time.Second):
+			t.Fatalf("run %d: peer process exit did not cancel hijacked stream", run)
+		}
+		cancel()
+		left.Close()
+		right.Close()
+	}
+	sort.Slice(latencies, func(a, b int) bool { return latencies[a] < latencies[b] })
+	if median := latencies[runs/2]; median > 30*time.Millisecond {
+		t.Fatalf("median cancel latency after client exit = %v (all %v), want <= 30ms", median, latencies)
+	}
+}
+
+func unixSocketPair() (net.Conn, net.Conn, error) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	conns := make([]net.Conn, 2)
+	for i, fd := range fds {
+		file := os.NewFile(uintptr(fd), "socketpair")
+		conn, err := net.FileConn(file)
+		file.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		conns[i] = conn
+	}
+	return conns[0], conns[1], nil
 }
 
 func TestLocalAPIPeerStreamClosesWhenAuthenticatedClientProcessIsKilled(t *testing.T) {
