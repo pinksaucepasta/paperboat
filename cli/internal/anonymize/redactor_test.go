@@ -59,3 +59,53 @@ func TestRedactorFindsBareDomainsOutsideCodeFields(t *testing.T) {
 		t.Errorf("placeholders=%v: %s", suffix, output)
 	}
 }
+
+// Health titles, recovery steps and profiles may name a home directory or carry a token (review finding 1).
+func TestRedactorRemovesHomePathsAndSecrets(t *testing.T) {
+	r := NewRedactor()
+	input := `{"title":"fix permissions on /home/alice/.ssh/config","recovery":"run with Authorization: Bearer abcDEF123456789.xyz","win":"C:\\Users\\alice\\AppData","mac":"/Users/alice/Library"}`
+	output := string(r.JSON([]byte(input)))
+	text := string(r.Text([]byte("open /home/alice/.config/x failed: Bearer abcDEF123456789.xyz\n")))
+	for _, out := range []string{output, text} {
+		for _, leaked := range []string{"alice", "abcDEF123456789"} {
+			if strings.Contains(out, leaked) {
+				t.Errorf("kept %q: %s", leaked, out)
+			}
+		}
+	}
+	if !strings.Contains(output, `"title":"fix permissions on [REDACTED]"`) {
+		t.Errorf("title: %s", output)
+	}
+}
+
+// An error chain carries the error's message, whose host names go; its Go type names stay (review finding 2).
+func TestRedactorReplacesDomainsInErrorChain(t *testing.T) {
+	input := `{"error_chain":"*net.OpError:*net.DNSError: dial tcp: lookup nas.home.lan: no such host (serve.go)","error_type":"net.OpError"}`
+	output := string(NewRedactor().JSON([]byte(input)))
+	if strings.Contains(output, "nas.home.lan") {
+		t.Errorf("kept host: %s", output)
+	}
+	for _, kept := range []string{"*net.OpError:*net.DNSError: dial tcp: lookup ", "serve.go", `"error_type":"net.OpError"`} {
+		if !strings.Contains(output, kept) {
+			t.Errorf("lost %q: %s", kept, output)
+		}
+	}
+}
+
+// A bare peer alias has none of the characters of an address and is still renamed in every string (review finding 3).
+func TestRedactorRenamesPeersInEveryString(t *testing.T) {
+	r := NewRedactor()
+	r.RenamePeers(func(s string) string { return strings.ReplaceAll(s, "studio", "machine-1") })
+	output := string(r.JSON([]byte(`{"peer":"studio","reason":"no path to studio","code":"studio"}` + "\n")))
+	if want := `{"peer":"machine-1","reason":"no path to machine-1","code":"studio"}` + "\n"; output != want {
+		t.Errorf("got %s want %s", output, want)
+	}
+}
+
+// A string the decoder refuses is not copied out as it is (review finding 4).
+func TestRedactorRefusesUndecodableString(t *testing.T) {
+	output := string(NewRedactor().JSON([]byte(`{"a":"bad \x escape alice"}`)))
+	if strings.Contains(output, "alice") || !strings.Contains(output, `"[REDACTED]"`) {
+		t.Errorf("got %s", output)
+	}
+}

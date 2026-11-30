@@ -70,5 +70,7 @@ func (s *diagnosticService) CreateBugreport(ctx context.Context) (diagnostics.Bu
 		Recorder:  s.recorder,
 		Status:    status,
 		Clock:     s.clock,
+		// Event values and doctor reasons name peers too.
+		RenamePeers: peerAliasRenamer(snapshot.Machines),
 	})
 }

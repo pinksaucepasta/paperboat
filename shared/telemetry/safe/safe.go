@@ -47,10 +47,22 @@ const firstTokenRule = 5
 var safeStringRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), []redact.Rule{
 	emailRule,
 	{Pattern: regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s]+`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^\s,;]+`), Replacement: RedactedValue},
+	homePathRule,
 	{Pattern: regexp.MustCompile(`\b(?:account|actor|assignment|certificate|connector|correlation|machine|domain|edge|host|operation|process|request|resource|route|session|tunnel)_[A-Za-z0-9_.:-]+\b`), Replacement: RedactedValue},
 	{Pattern: domainPattern, Replacement: RedactedValue},
 }...)
+
+// homePathRule is the one definition of a path under a user's home directory, which names the user.
+var homePathRule = redact.Rule{Pattern: regexp.MustCompile(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^\s,;]+`), Replacement: RedactedValue}
+
+var secretAndPathRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), homePathRule)
+
+// RedactSecretsAndPaths replaces secret-like values (keys, tokens, credentials) and home-directory paths in value. It
+// leaves addresses, URLs and domains to the caller, so an anonymizer can give them consistent placeholders.
+func RedactSecretsAndPaths(value string) string {
+	value, _ = redact.Apply(value, secretAndPathRedactions)
+	return value
+}
 
 // domainPattern is the one definition of a word that reads as a domain or host name.
 var domainPattern = regexp.MustCompile(`(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b`)

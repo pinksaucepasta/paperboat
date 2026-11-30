@@ -34,6 +34,8 @@ type BundleConfig struct {
 	// Profiles are the running services' sanitized profiles, and Drops their dropped-report counts.
 	Profiles []procdiag.Collected
 	Drops    *procdiag.Report
+	// RenamePeers replaces peers' names wherever they appear in the bundle's text; nil keeps them.
+	RenamePeers func(string) string
 }
 
 type Bundle struct {
@@ -118,8 +120,9 @@ func profileEntries(profiles []procdiag.Collected) ([]archiveEntry, []manifestPr
 
 // anonymizeEntries rewrites every entry before it is written. Every bundle can be uploaded, so there is no
 // unanonymized one. One redactor serves the whole bundle: a value has the same placeholder in every entry.
-func anonymizeEntries(entries []archiveEntry, status json.RawMessage) []archiveEntry {
+func anonymizeEntries(entries []archiveEntry, status json.RawMessage, renamePeers func(string) string) []archiveEntry {
 	redactor := anonymize.NewRedactor()
+	redactor.RenamePeers(renamePeers)
 	// A bare domain is only recognized once it is known: take the ones the status names in its own field.
 	var named struct {
 		SSHDomain string `json:"ssh_domain"`
@@ -216,7 +219,7 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 		if err != nil {
 			return nil, err
 		}
-		return writeArchive(anonymizeEntries(append([]archiveEntry{{"manifest.json", append(manifest, '\n')}, {"recent-events.ndjson", recent}, {"events.ndjson", events}, {"status.json", append(bytes.TrimSpace(config.Status), '\n')}}, extra...), config.Status))
+		return writeArchive(anonymizeEntries(append([]archiveEntry{{"manifest.json", append(manifest, '\n')}, {"recent-events.ndjson", recent}, {"events.ndjson", events}, {"status.json", append(bytes.TrimSpace(config.Status), '\n')}}, extra...), config.Status, config.RenamePeers))
 	}
 	output, err := build(config.Profiles)
 	if err != nil && len(config.Profiles) > 0 {

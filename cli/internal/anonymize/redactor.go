@@ -18,18 +18,29 @@ import (
 type Redactor struct {
 	anonymizer *Anonymizer
 	seen       map[seenValue]string
+	rename     func(string) string
 }
 
 type seenValue struct {
-	code  bool
+	key   string
 	value string
 }
 
 // codeFields hold identifiers of the program, which read like domains ("serve.go", "net.OpError",
 // "paperboat.status/v1").
 var codeFields = map[string]bool{
-	"source_file": true, "hop_source_file": true, "source_function": true, "error_type": true, "error_chain": true,
+	"source_file": true, "hop_source_file": true, "source_function": true, "error_type": true,
 	"caller": true, "daemon_version": true, "schema": true, "category": true, "code": true, "etag": true,
+}
+
+// mixedFields name code but may carry an error's message too ("*net.OpError: dial tcp: lookup nas.home.lan"): their
+// domains are replaced, except words of Go code's shape.
+var mixedFields = map[string]bool{"error_chain": true}
+
+// goCodeShape reads "net.OpError", "fmt.wrapError" and "serve.go" as code: host names are lower case and never end
+// in ".go" here.
+func goCodeShape(word string) bool {
+	return strings.HasSuffix(word, ".go") || strings.ToLower(word) != word
 }
 
 // NewRedactor returns a redactor for one bundle.
@@ -37,22 +48,33 @@ func NewRedactor() *Redactor {
 	return &Redactor{anonymizer: NewAnonymizer(DefaultAddresses()), seen: map[seenValue]string{}}
 }
 
+// RenamePeers sets the replacement of peers' names (their aliases), applied to every string value outside code fields.
+func (r *Redactor) RenamePeers(rename func(string) string) { r.rename = rename }
+
 // AddDomain makes domain known, so it is replaced wherever it appears afterwards.
 func (r *Redactor) AddDomain(domain string) { r.anonymizer.AnonymizeDomain(domain) }
 
 // Text rewrites a plain-text entry.
 func (r *Redactor) Text(data []byte) []byte {
-	return []byte(r.anonymizer.AnonymizeString(safe.MaskEmails(string(data))))
+	return []byte(r.anonymizer.AnonymizeString(safe.MaskEmails(safe.RedactSecretsAndPaths(string(data)))))
 }
 
-func (r *Redactor) value(value string, code bool) string {
-	// Emails first, whole; then addresses and URLs, and last the bare domains left.
-	result := r.anonymizer.AnonymizeString(safe.MaskEmails(value))
-	if !code {
-		result = safe.ReplaceDomains(result, func(domain string) string {
-			// The anonymizer's own placeholders are left as they are.
-			return r.anonymizer.AnonymizeDomain(domain)
-		})
+func (r *Redactor) value(value, key string) string {
+	// Secrets and home paths first, then emails whole; then addresses and URLs, and last the bare domains left.
+	result := r.anonymizer.AnonymizeString(safe.MaskEmails(safe.RedactSecretsAndPaths(value)))
+	if codeFields[key] {
+		return result
+	}
+	mixed := mixedFields[key]
+	result = safe.ReplaceDomains(result, func(domain string) string {
+		if mixed && goCodeShape(domain) {
+			return domain
+		}
+		// The anonymizer's own placeholders are left as they are.
+		return r.anonymizer.AnonymizeDomain(domain)
+	})
+	if r.rename != nil && !mixed {
+		result = r.rename(result)
 	}
 	return result
 }
@@ -69,21 +91,17 @@ func (r *Redactor) JSON(data []byte) []byte {
 			key = string(token[1:bytes.LastIndexByte(token, '"')])
 			return token
 		}
-		// Without one of these there is no address, domain, URL or email.
-		if !bytes.ContainsAny(token, ".:-@\\") {
-			return token
-		}
 		var value string
 		if json.Unmarshal(token, &value) != nil {
-			return token
+			return []byte(`"` + safe.RedactedValue + `"`)
 		}
-		cached := seenValue{codeFields[key], value}
+		cached := seenValue{key, value}
 		replaced, known := r.seen[cached]
 		if !known {
 			if _, err := time.Parse(time.RFC3339Nano, value); err == nil {
 				return token
 			}
-			replaced = r.value(value, cached.code)
+			replaced = r.value(value, key)
 			r.seen[cached] = replaced
 		}
 		if replaced == value {
