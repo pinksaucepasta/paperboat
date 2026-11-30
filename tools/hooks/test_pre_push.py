@@ -34,9 +34,27 @@ class PrePushTest(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", message)
         return git(self.repo, "rev-parse", "HEAD")
 
-    def push(self, local, remote="0" * 40):
+    def push(self, local, remote="0" * 40, skip=None):
+        env = {"PATH": subprocess.os.environ["PATH"], "HOME": subprocess.os.environ["HOME"], "GOFLAGS": "-mod=mod", "GOCACHE": subprocess.os.environ.get("GOCACHE", "/tmp/pb-hook-gocache")}
+        if skip:
+            env["PB_PREPUSH_SKIP"] = skip
         return subprocess.run([str(HOOK)], cwd=self.repo, input=f"refs/heads/main {local} refs/heads/main {remote}\n",
-                              capture_output=True, text=True, env={"PATH": subprocess.os.environ["PATH"], "HOME": subprocess.os.environ["HOME"], "GOFLAGS": "-mod=mod", "GOCACHE": subprocess.os.environ.get("GOCACHE", "/tmp/pb-hook-gocache")})
+                              capture_output=True, text=True, env=env)
+
+    def test_an_unformatted_go_file_is_refused_even_when_the_build_is_skipped(self):
+        self.write("cli/a/b.go", "package a\nfunc B() int {return A()}\n")
+        head = self.commit("unformatted")
+        result = self.push(head, self.base, skip="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("cli/a/b.go is not gofmt-formatted", result.stderr)
+
+    def test_skip_does_not_build(self):
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return Helper() }\n")  # Helper is undefined
+        head = self.commit("does not build")
+        result = self.push(head, self.base, skip="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("build skipped", result.stderr)
+        self.assertNotIn("go build failed", result.stderr)
 
     def test_recent_main_file_versions_need_an_explicit_revert(self):
         self.write("console/usage.txt", "old usage card\n")

@@ -4,15 +4,17 @@
 A file left out of a commit (the usual way main stops compiling) passes in a working tree that still
 has it, so this builds each pushed commit from `git worktree add` instead. Installed by `make hooks`.
 Reject exact file rollbacks across changes made on origin/main in the last 48 hours without a Reverts trailer.
-Only modules with changes are built. PB_PREPUSH_SKIP=1 skips
-(do not push a tree you have not built). PB_PREPUSH_CROSS=1 also builds the cli for darwin and windows.
+Only modules with changes are built. PB_PREPUSH_SKIP=1 skips the build only (do not push a tree you have not built);
+gofmt and the rollback check still run. PB_PREPUSH_CROSS=1 also builds the cli for darwin and windows.
 """
 import fcntl
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 from functools import lru_cache
 from pathlib import Path
 
@@ -97,6 +99,39 @@ def recent_file_rollbacks(local, remote, main):
             failures.append(f"{commit[:10]} restores {path!r} to its exact version before recent "
                             f"origin/main commit {changed_by}. If intentional, add a "
                             f"Reverts: {changed_by} trailer to {commit[:10]}.")
+    return failures
+
+
+def unformatted(local, paths):
+    """Failure lines for the Go files of the push that gofmt would rewrite. Reads the pushed commit, not the tree."""
+    names = paths if paths is not None else git("ls-tree", "-r", "--name-only", local).splitlines()
+    names = [name for name in names if name.endswith(".go")]
+    if not names:
+        return []
+    request = "".join(f"{local}:{name}\n" for name in names).encode()
+    batch = subprocess.run(["git", "cat-file", "--batch"], input=request, capture_output=True, timeout=TIMEOUT).stdout
+    files, position = [], 0
+    for name in names:  # one reply per request, in order; a missing object (a deleted file) has a two-word header
+        end = batch.index(b"\n", position)
+        header = batch[position:end].split()
+        position = end + 1
+        if len(header) != 3:
+            continue
+        size = int(header[2])
+        files.append((name, batch[position:position + size]))
+        position += size + 1
+    if not files:
+        return []
+    with tempfile.TemporaryDirectory() as scratch:
+        for name, content in files:
+            target = Path(scratch, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        result = subprocess.run(["gofmt", "-l", *[name for name, _ in files]], cwd=scratch, capture_output=True, text=True)
+    failures = []
+    if result.returncode:
+        failures.append(f"gofmt could not parse the Go files it was given:\n{result.stderr.strip()}")
+    failures += [f"{name} is not gofmt-formatted; run gofmt -w on it and commit" for name in result.stdout.split()]
     return failures
 
 
@@ -215,9 +250,9 @@ def check(commit, modules, paths):
 
 
 def main():
-    if os.environ.get("PB_PREPUSH_SKIP") == "1":
-        print("pre-push: skipped (PB_PREPUSH_SKIP=1)", file=sys.stderr)
-        return 0
+    skip_build = os.environ.get("PB_PREPUSH_SKIP") == "1"
+    if skip_build:
+        print("pre-push: build skipped (PB_PREPUSH_SKIP=1); gofmt and rollback checks still run", file=sys.stderr)
     failed = False
     main_tip = git("rev-parse", "--verify", "refs/remotes/origin/main", check=False).strip()
     for line in sys.stdin.read().splitlines():
@@ -232,8 +267,9 @@ def main():
             if sys.argv[1:2] == ["origin"] and remote_ref == "refs/heads/main" and remote != ZERO:
                 main = git("rev-parse", "--verify", f"{remote}^{{commit}}", check=False).strip() or main
             failures = recent_file_rollbacks(local, remote, main)
-            if not failures:
-                paths = changed_paths(local, remote)
+            paths = changed_paths(local, remote)
+            failures += unformatted(local, paths)
+            if not failures and not skip_build:
                 modules = touched(paths)
                 if modules:
                     print(f"pre-push: building {', '.join(modules)} at {local[:10]} on a clean checkout", file=sys.stderr)

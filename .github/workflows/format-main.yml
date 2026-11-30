@@ -1,0 +1,24 @@
+name: Format on main
+# Lanes push straight to main with PB_PREPUSH_SKIP=1, and pull requests were the only place this check ran.
+# It has its own workflow: pr-checks.yml filters its push trigger to dependency changes, which would skip this job
+# on almost every push to main. The job is the pull request "fast" job, run against the commit before the push.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  fast:
+    name: Go format and vet
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: '**/go.sum'
+      - run: sudo apt-get install -y --no-install-recommends ripgrep # verify-source-policy.sh fails without it
+      - run: python3 tools/pr-checks.py '${{ github.event.before }}' --fast

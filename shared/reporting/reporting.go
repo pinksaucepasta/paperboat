@@ -244,6 +244,7 @@ func optionalBool(name string, fallback bool) (bool, error) {
 	}
 	return value, nil
 }
+
 // nodePattern is the registered node id: nothing personal, only the fleet's own identifier.
 var nodePattern = regexp.MustCompile(`^node_[0-9a-f-]{36}$`)
 
