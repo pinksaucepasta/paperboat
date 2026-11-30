@@ -300,6 +300,16 @@ pool_keep_tick() {
   return 0
 }
 
+# pool_keep_sweep WHEN: revokes the machine records of runners that are gone. At the start and the exit of keep, so no
+# timer is needed for it, and every POOL_KEEP_SWEEP seconds between.
+pool_keep_sweep() {
+  local out failed=''
+  [ "$KEEP_SWEEP" != 0 ] || return 0
+  out=$( (sweep) 6>&- 7>&- 2>&1) || failed=' failed'
+  out=$(tr '\n' ' ' <<<"$out" | head -c 600)
+  [ "$1" = periodic ] && [ -z "$failed" ] && [ -z "${out% }" ] || pool_keep_log "record cleanup ($1)$failed: ${out:-done}"
+}
+
 pool_keep_stop() {
   local pid
   exec 7>>"$CLAIMS/keep.lock"
@@ -341,14 +351,15 @@ pool_keep() {
 }
 
 pool_keep_loop() {
-  local target hours stamp seen now last_held failing='' swept=0 sleeper='' stopping='' out
+  local target hours stamp seen now last_held failing='' swept sleeper='' stopping=''
   declare -gA KEEP_DOWN=() KEEP_SAID=()
   declare -ga KEEP_JOBS=()
   trap 'stopping=1; [ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null || true' TERM INT HUP
   trap '' PIPE
   read -r target hours < "$CLAIMS/keep.target"
   pool_keep_log "keep started: target=$target hours=$hours pid=$$ lead=${KEEP_LEAD}s idle=${KEEP_IDLE}s${POOL_KEEP_SLOTS:+ slots=$POOL_KEEP_SLOTS}"
-  last_held=$(date +%s)
+  pool_keep_sweep start
+  last_held=$(date +%s) swept=$(date +%s)
   while [ -z "$stopping" ]; do
     seen=$(stat -c %y "$CLAIMS/keep.target")
     read -r target hours < "$CLAIMS/keep.target"
@@ -359,6 +370,7 @@ pool_keep_loop() {
       now=$(date +%s)
       [ "$KEEP_HELD" = 0 ] || last_held=$now
       if [ "$KEEP_HELD" = 0 ] && [ $((now - last_held)) -ge "$KEEP_IDLE" ]; then
+        pool_keep_sweep exit # before the lock: a `keep N` meanwhile must not wait for it
         flock 6
         if [ "$(stat -c %y "$CLAIMS/keep.target")" = "$seen" ]; then
           pool_keep_log "keep exited: no runner had a holder for $(((now - last_held) / 60)) min; they expire on their own"
@@ -370,15 +382,15 @@ pool_keep_loop() {
         flock -u 6
         continue
       fi
-      if [ "$KEEP_SWEEP" != 0 ] && [ $((now - swept)) -ge "$KEEP_SWEEP" ]; then
+      if [ $((now - swept)) -ge "$KEEP_SWEEP" ]; then
         swept=$now
-        out=$( (sweep) 6>&- 7>&- 2>&1) || true
-        [ -z "$out" ] || pool_keep_log "sweep: $(tr '\n' ' ' <<<"$out" | head -c 600)"
+        pool_keep_sweep periodic
       fi
     else
       now=$(date +%s)
       : "${failing:=$now}"
       if [ $((now - failing)) -ge 3600 ]; then
+        pool_keep_sweep exit
         pool_keep_log "keep exited: the pool could not be read for an hour"
         rm -f "$CLAIMS/keep.pid"
         return 1
@@ -391,6 +403,7 @@ pool_keep_loop() {
     kill "$sleeper" 2>/dev/null || true
     sleeper=''
   done
+  pool_keep_sweep exit
   pool_keep_log "keep exited: stopped"
   rm -f "$CLAIMS/keep.pid"
 }

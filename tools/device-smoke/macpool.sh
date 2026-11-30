@@ -10,7 +10,7 @@
 #   macpool.sh release N...      give up your claim but leave the machine running for the next worktree
 #   macpool.sh adopt [N]         claim a running machine nobody claims (default: the first one), print its target
 #   macpool.sh record N ID       remember a machine id paired on machine N (optional: revokes also find machines by name)
-#   macpool.sh sweep             revoke the machine records of machines that are no longer up (the pool keeper runs it)
+#   macpool.sh sweep             revoke the machine records of machines that are no longer up (keep runs it at its start and exit)
 #
 # Machine N is the SSH host macpool-N: user runner (passwordless sudo), reached through the jump host's loopback port
 # 22300+N with the key ~/.ssh/winpool_controller. "You" is your worktree (or MACPOOL_OWNER): every worktree starts its
@@ -152,9 +152,11 @@ record() { # a machine id paired on a runner you hold
 }
 
 sweep() { # runners that are not up (lease over) leave their machine records online until the heartbeat times out
-  local busy dead=() n
+  local ups busy dead=() n
   mkdir -p "$CLAIMS"
-  busy=$(up; pending; find "$CLAIMS" -regextype posix-extended -regex '.*/[1-8]' -mmin -15 -printf '%f\n') # a runner still starting is not dead
+  # A caller may run this with errexit off (keep does): without the jump host's answer every slot would look dead.
+  ups=$(up) || return 1
+  busy=$(echo "$ups"; pending; find "$CLAIMS" -regextype posix-extended -regex '.*/[1-8]' -mmin -15 -printf '%f\n') # a runner still starting is not dead
   for n in $(seq "$MAX"); do grep -qx "$n" <<<"$busy" || dead+=("$n"); done
   pool_revoke "${dead[@]}"
 }

@@ -7,7 +7,7 @@
 #   winpool.sh ssh N [COMMAND]   SSH into machine N
 #   winpool.sh stop N...           hand machines back (they stay up for the next lane; POOL_END=1 really ends one)
 #   winpool.sh record N ID       remember a machine id paired on machine N (optional: revokes also find machines by name)
-#   winpool.sh sweep             revoke the machine records of machines that are no longer up (the pool keeper runs it)
+#   winpool.sh sweep             revoke the machine records of machines that are no longer up (keep runs it at its start and exit)
 #
 # Machine N is the SSH host winpool-N: administrator runneradmin, reached through the jump host's loopback port
 # 22200+N with the key ~/.ssh/winpool_controller. Point the Windows checks at it with SMOKE_WINDOWS_SSH=winpool-N
@@ -134,9 +134,11 @@ record() { # a machine id paired on a runner you hold
 }
 
 sweep() { # runners that are not up (lease over) leave their machine records online until the heartbeat times out
-  local busy dead=() n
+  local ups busy dead=() n
   mkdir -p "$CLAIMS"
-  busy=$(up; find "$CLAIMS" -regextype posix-extended -regex '.*/([1-9]|1[0-4])' -mmin -15 -printf '%f\n') # a runner still starting is not dead
+  # A caller may run this with errexit off (keep does): without the jump host's answer every slot would look dead.
+  ups=$(up) || return 1
+  busy=$(echo "$ups"; find "$CLAIMS" -regextype posix-extended -regex '.*/([1-9]|1[0-4])' -mmin -15 -printf '%f\n') # a runner still starting is not dead
   for n in "${SLOTS[@]}"; do grep -qx "$n" <<<"$busy" || dead+=("$n"); done
   pool_revoke "${dead[@]}"
 }

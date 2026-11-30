@@ -332,8 +332,11 @@ stops or releases a runner.
   macOS jobs per account at once), so their queued requests stay for the 60 minutes.
 - GitHub's API does not return a lease's length: it comes from the run title `(Nh)` (`run-name` in the three workflows,
   once the runner repositories have that copy), else from the note `$CLAIMS/N.lease` that `start` and `keep` write, else 5 h.
-- One log line per action in `~/.local/state/paperboat-dev/pool-keep.log` (all pools, rotated at 1 MB). Every 10 minutes
-  it also runs the pool's `sweep`.
+- One log line per action in `~/.local/state/paperboat-dev/pool-keep.log` (all pools, rotated at 1 MB).
+- It runs the pool's record cleanup (`sweep`) when it starts, when it exits and every 10 minutes between. Records of
+  runners that expire after it exited are revoked by the next `keep` of that pool, or by the next start of their slot.
+- The earlier keeper on oracle, the user units `paperboat-runner-pool.timer` and `.service` (never in this repository),
+  was disabled and stopped on 2026-11-30. It kept the pools full whether or not anyone was working; do not enable it again.
 - Settings, in seconds: `POOL_KEEP_LEAD` (1800), `POOL_KEEP_IDLE` (1200), `POOL_KEEP_STUCK` (1200), `POOL_KEEP_GRACE` (180),
   `POOL_KEEP_ABANDON` (3600), `POOL_KEEP_INTERVAL` (120), `POOL_KEEP_SWEEP` (600, 0: off). `POOL_KEEP_SLOTS="3 4 9"` limits it to those slots.
   Self-test: `python3 test_pool_keep.py`.
@@ -344,8 +347,8 @@ A runner's throwaway machines (`<pool>-<build>-<slot>`) stay "online" on the ser
 the runner ends, which fails the deploy gate's "online before, offline after" check. So the end of a runner revokes its
 records first, by exact machine id, through `cleanup_test_account.py --pool P --slot N` (still only throwaway machines of the
 cleanup accounts, never `cleanup_protected`): `stop`, `release`, and `start` (leftovers of the slots it takes) via
-`pool_revoke.sh`; `sweep` revokes the records of every slot that is no longer up and not still starting; a running `keep`
-runs it every 10 minutes. `<pool>.sh record N machine_<id>` remembers an id paired on
+`pool_revoke.sh`; `sweep` revokes the records of every slot that is no longer up and not still starting (it revokes
+nothing when the jump host does not answer); `keep` runs it at its start, at its exit and every 10 minutes between. `<pool>.sh record N machine_<id>` remembers an id paired on
 slot N so its revoke is exact even after a rename; the names are looked up on the server as well. A failed revoke still
 stops the runner but exits non-zero. `POOL_REVOKE=0` turns it off. Self-test: `python3 test_pool_revoke.py`.
 

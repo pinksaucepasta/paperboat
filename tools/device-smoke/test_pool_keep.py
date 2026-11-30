@@ -35,7 +35,7 @@ elif args[0] == 'api':
                 print('|'.join(job))
 '''
 BOARD = '#!/bin/bash\ncat "$STUB_BOARD"\n'
-CLEANUP = '#!/bin/bash\necho "would revoke 0 machine(s)"\n'
+CLEANUP = '#!/bin/bash\necho "cleanup $*" >> "$STUB_LOG"\necho "would revoke 0 machine(s)"\n'
 
 
 def ago(minutes):
@@ -114,6 +114,16 @@ class Env:
     def started(self):
         """(repository, slot) of every dispatch."""
         return [(c.split()[0], int(c.split('slots=')[1].split()[0])) for c in self.log.read_text().splitlines() if ' workflow run ' in c]
+
+    def sweeps(self):
+        """The slots of every record cleanup that covered more than the slots of a dispatch."""
+        found = []
+        for call in self.log.read_text().splitlines():
+            words = call.split()
+            slots = [int(b) for a, b in zip(words, words[1:]) if a == '--slot']
+            if words[0] == 'cleanup' and len(slots) > 3:
+                found.append(slots)
+        return found
 
     def cancelled(self):
         return [int(c.split()[-1]) for c in self.log.read_text().splitlines() if ' run cancel ' in c]
@@ -324,6 +334,46 @@ class KeepTest(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertNotEqual(self.env.run(*args, **extra).returncode, 0)
         self.assertEqual(self.env.started(), [])
+
+    def test_records_are_cleaned_when_keep_starts_and_when_it_exits(self):
+        self.env.up(1)
+        self.env.once(self, 1, POOL_KEEP_SWEEP='600')
+        self.assertEqual(len(self.env.sweeps()), 2, self.env.log.read_text())
+        for slots in self.env.sweeps():
+            self.assertEqual(slots, list(range(2, 61)))  # never the runner that is up
+        log = self.env.keep_log.read_text()
+        self.assertLess(log.index('record cleanup (start)'), log.index('record cleanup (exit)'))
+        self.assertLess(log.index('record cleanup (exit)'), log.index('keep exited'))
+
+    def test_records_are_cleaned_when_keep_is_stopped(self):
+        self.env.up(1)
+        proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                env=self.plain(POOL_KEEP_INTERVAL='1', POOL_KEEP_IDLE='600', POOL_KEEP_SWEEP='600'))
+        self.addCleanup(proc.kill)
+        self.wait_for(lambda: 'status target=1' in (self.env.keep_log.read_text() if self.env.keep_log.exists() else ''))
+        self.assertEqual(len(self.env.sweeps()), 1)
+        self.assertEqual(self.env.run('keep', 'stop').returncode, 0)
+        self.assertEqual(proc.wait(timeout=10), 0)
+        self.assertEqual(len(self.env.sweeps()), 2)
+        log = self.env.keep_log.read_text()
+        self.assertLess(log.index('record cleanup (exit)'), log.index('keep exited: stopped'))
+
+    def test_an_unreachable_jump_host_never_makes_cleanup_revoke_live_runners(self):
+        pathlib.Path(str(self.env.up_file) + '.fail').touch()
+        for pool in ('linuxpool', 'macpool', 'winpool'):
+            with self.subTest(pool=pool):
+                self.env.log.write_text('')
+                proc = subprocess.Popen(['bash', str(HERE / f'{pool}.sh'), 'keep', '1'], stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL,
+                                        env=self.plain(POOL_KEEP_INTERVAL='1', POOL_KEEP_IDLE='600', POOL_KEEP_SWEEP='600'))
+                self.addCleanup(proc.kill)
+                time.sleep(3)
+                proc.send_signal(signal.SIGTERM)
+                proc.wait(timeout=30)
+                self.assertNotIn('cleanup', self.env.log.read_text())  # neither at the start nor at the exit
+                self.assertNotEqual(self.env.run('sweep', pool=pool).returncode, 0)
+                self.assertNotIn('cleanup', self.env.log.read_text())
 
     def test_adopt_takes_a_runner_keep_started(self):
         self.env.up(3)
