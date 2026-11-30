@@ -138,7 +138,7 @@ func TestPostgresVaultTeamTenThousandMembers(t *testing.T) {
 	third, _ := ParsePasswordVaultMetadata(thirdRaw, issuer, owner)
 	scopeDigest := sha256.Sum256(scopeRaw)
 	rotation := VaultTeamRotate{OperationID: "rotate_" + suffix, ExpectedTeamGeneration: state.Generation, RemoveAccountIDs: []string{},
-		ScopeEnvelope: b64Vault(vaultScopeFixture(t, fixtureScopeHeader(team, "team", owner, 3, 2, 2, scopeDigest[:]), 11)), VaultEnvelope: b64Vault(thirdRaw)}
+		ScopeEnvelope: b64Vault(vaultScopeFixture(t, fixtureScopeHeader(team, "team", owner, 2, 2, 2, scopeDigest[:]), 11)), VaultEnvelope: b64Vault(thirdRaw)}
 	rotation.GrantEnvelopes = append(rotation.GrantEnvelopes, b64Vault(vaultGrantFixture(t, fixtureGrantClaims(team, rotation.OperationID, 2, 1, third, third), 11)))
 	for i := range members {
 		rotation.GrantEnvelopes = append(rotation.GrantEnvelopes, b64Vault(vaultGrantFixture(t, fixtureGrantClaims(team, rotation.OperationID, 2, 1, third, recipients[i]), 11)))
