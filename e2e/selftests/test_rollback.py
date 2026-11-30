@@ -148,17 +148,17 @@ class Cache(unittest.TestCase):
                 self.assertNotIn('sabotage', script)
 
     def test_only_a_run_with_a_row_that_needs_it_builds_the_candidate(self):
-        for tests, wanted in (('G-25', ['x']), ('G-04', [])):
+        for tests, wanted in (('G-25', list(candidate.VARIANTS)), ('G-04', [])):
             asked, seen = [], []
             with mock.patch.object(build, 'ensure', return_value=Path('/nonexistent/manifest.json')), \
-                    mock.patch.object(build, 'ensure_broken', lambda m: asked.append('x') or '/nonexistent/broken.json'), \
+                    mock.patch.object(build, 'ensure_broken', lambda m, name: asked.append(name) or f'/none/{name}'), \
                     mock.patch.object(cli.runner, 'run', lambda run_dir, *a: (run_dir / 'report.md').write_text('') or
                                       seen.append(os.environ.get('E2E_BUILD_BROKEN')) or []), \
                     mock.patch.object(cli.V, 'worst', return_value=V.PASS), mock.patch('builtins.print'), \
-                    mock.patch.dict(os.environ, {'E2E_BUILD_BROKEN': '/stale/of/another/run'}):
+                    mock.patch.dict(os.environ, {'E2E_BUILD_BROKEN': '/stale/of/another/run', 'E2E_G25_VARIANT': ''}):
                 cli.main(['run', '--tests', tests, '--copies', '1', '--run-dir', str(temporary(self))])
             self.assertEqual(asked, wanted, tests)
-            self.assertEqual(seen, ['/nonexistent/broken.json' if wanted else None], tests)
+            self.assertEqual(seen, [os.pathsep.join(f'/none/{name}' for name in wanted) or None], tests)
 
 
 class Clock:
@@ -235,7 +235,8 @@ class BuildMode(unittest.TestCase):
         t.account, t.machine, t.device = lambda *a: account, lambda *a, **k: peer, lambda *a, **k: Device()
         released = AssertionError('the build mode must not touch published releases')
         with mock.patch.dict(os.environ, {g25.ROLLBACK_ONLY: mode}), \
-                mock.patch.object(build, 'broken', return_value='broken-manifest'), \
+                mock.patch.object(build, 'broken', lambda name: f'broken-{name}'), \
+                mock.patch.dict(os.environ, {'E2E_G25_VARIANT': ''}), \
                 mock.patch.object(build, 'manifest', return_value='build-manifest'), \
                 mock.patch.object(build, 'check_published', side_effect=released), \
                 mock.patch.object(build, 'release_before', side_effect=released), \
@@ -247,14 +248,15 @@ class BuildMode(unittest.TestCase):
                 mock.patch.object(g25.lifecycle, 'expect_version', lambda t, d, v: events.append(f'version {v}')), \
                 mock.patch.object(g25.lifecycle, 'hostd_up', lambda t, d, **k: events.append('hostd up')), \
                 mock.patch.object(g25, 'broken_update_rolls_back',
-                                  lambda t, p, d, name, version, manifest: events.append(f'rollback {version} {manifest}')):
+                                  lambda t, p, d, name, version, manifests: events.append(
+                                      f'rollback {version} {" ".join(manifests.values())}')):
             g25.run(t)
         return events, t
 
     def test_it_installs_the_build_proves_it_healthy_and_runs_only_the_rollback(self):
         events, t = self.run_row('build')
         self.assertEqual(events, ['install build-manifest', 'pair', 'version dev-aaaaaaaaa', 'hostd up', 'exec',
-                                  'rollback dev-aaaaaaaaa broken-manifest'])
+                                  'rollback dev-aaaaaaaaa ' + ' '.join(f'broken-{n}' for n in candidate.VARIANTS)])
         self.assertIn('NOT run', t.notes['g25_mode'])
 
     def test_any_other_value_is_refused_and_unset_runs_the_whole_row(self):
@@ -267,7 +269,7 @@ class BuildMode(unittest.TestCase):
 class Step(unittest.TestCase):
     EXEC, HOSTD, VERSION, UPDATE = 'pb exec works', 'old hostd is running', 'version is unchanged', 'says it rolled back'
 
-    def run_step(self, answers_after=0, **product):
+    def run_step(self, answers_after=0, variants=(candidate.NAME,), **product):
         clock = Clock()
         directory = temporary(self)
         manifest = artifacts_in(directory / 'build', COMMIT, sabotage=candidate.NAME)
@@ -285,7 +287,7 @@ class Step(unittest.TestCase):
             return base.Result(0, 'rolled-back\n', '') if up else base.Result(1, '', 'machine unreachable')
         peer = mock.Mock(pb=peer_pb)
         with mock.patch('time.monotonic', clock.monotonic), mock.patch('time.sleep', clock.sleep):
-            g25.broken_update_rolls_back(t, peer, machine, 'g25-box', LATEST, manifest)
+            g25.broken_update_rolls_back(t, peer, machine, 'g25-box', LATEST, {name: manifest for name in variants})
         return t, machine, [step['step'] for step in t.failed_steps]
 
     def failed(self, steps, *wanted):
@@ -299,12 +301,38 @@ class Step(unittest.TestCase):
         update = next(args for args in machine.ran if args[:2] == ('update', '--from'))
         self.assertEqual(update[3:], ('--force', '--json'))
         self.assertTrue(update[2].startswith('/tmp/pb-rollback-'))
-        self.assertEqual(t.notes['rollback_update_seconds'], 40)
-        self.assertGreaterEqual(t.notes['rollback_exec_seconds'], 6)
-        self.assertGreaterEqual(t.notes['rollback_hostd_proven_seconds'], 12)
+        self.assertEqual(t.notes['rollback_update_seconds hostd-exits'], 40)
+        self.assertGreaterEqual(t.notes['rollback_exec_seconds hostd-exits'], 6)
+        self.assertGreaterEqual(t.notes['rollback_hostd_proven_seconds hostd-exits'], 12)
         for _, action in t._cleanups:
             action()
         self.assertEqual(machine.removed, [f'rm -f {update[2]}'])
+
+    def updates(self, machine):
+        return [args for args in machine.ran if args[:2] == ('update', '--from')]
+
+    def test_every_candidate_runs_when_each_is_rolled_back(self):
+        t, machine, steps = self.run_step(variants=candidate.VARIANTS)
+        self.assertEqual(steps, [])
+        self.assertEqual(len(self.updates(machine)), 3)
+        self.assertNotIn('rollback_candidates_not_run', t.notes)
+        for name in candidate.VARIANTS:
+            self.assertIn(f'rollback_update_seconds {name}', t.notes)
+
+    def test_a_wrong_answer_on_an_intact_machine_does_not_hide_the_others(self):
+        _, machine, steps = self.run_step(variants=candidate.VARIANTS, update=(0, '{"ok":true}'))
+        self.assertEqual(len(self.updates(machine)), 3)
+        self.failed(steps, self.UPDATE, self.UPDATE, self.UPDATE)
+        for step, why in zip(steps, ('exits at once', 'exits 6 s after', 'names the old version')):
+            self.assertIn(why, step)
+
+    def test_a_machine_left_changed_judges_no_further_candidate(self):
+        for broken in ({'version': BROKEN_VERSION}, {'pids': [0]}):
+            with self.subTest(broken=list(broken)):
+                t, machine, _ = self.run_step(variants=candidate.VARIANTS, **broken)
+                self.assertEqual(len(self.updates(machine)), 1)
+                self.assertIn('hostd-exits-late, hostd-old-version: hostd-exits did not leave',
+                              t.notes['rollback_candidates_not_run'])
 
     def test_success_reported_for_a_dead_hostd_fails(self):
         _, _, steps = self.run_step(update=(0, json.dumps({'ok': True, 'data': {}})))
@@ -341,7 +369,8 @@ class Step(unittest.TestCase):
     def test_the_row_declares_the_candidate_and_runs_the_step_after_the_good_update(self):
         test = meta.collect()['G-25']
         self.assertIn('broken-candidate', test.needs)
-        self.assertEqual(test.timeout, 3000)
+        self.assertEqual(test.timeout, 3600)
+        self.assertEqual(set(g25.WHY), set(candidate.VARIANTS))
 
 
 if __name__ == '__main__':

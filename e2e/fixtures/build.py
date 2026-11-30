@@ -31,6 +31,8 @@ DSN_FILE = Path(os.environ.get('PB_DEV_SENTRY_DSN_FILE') or '~/.config/paperboat
 BINARIES = ('pb-linux-amd64', 'pb-linux-arm64', 'pb-darwin-arm64', 'pb-windows-amd64.exe')
 RELEASE_REPO = os.environ.get('E2E_RELEASE_REPO', 'pinksaucepasta/paperboat')
 BUILD_SECONDS = 1500
+# macOS is left at hostd-exits: each further candidate is one more update and rollback on a scarce, paid machine
+ALL_VARIANTS_ON = (P.LINUX, P.WINDOWS)
 BUILD_HOSTS = ('pbvm2', 'hermes')  # the only names E2E_BUILD_HOST takes
 BUILD_HOST_MINUTES = 40
 BUILD_HOST_FREE_KB = 5 * 1024 * 1024
@@ -132,10 +134,18 @@ def broken_name():
     return name
 
 
-def ensure_broken(manifest_path):
-    """The manifest of G-25's broken update candidate, built from the same commit as the build under test."""
+def rollback_variants(platform):
+    """The broken candidates a G-25 cell of `platform` runs, in order: E2E_G25_VARIANT alone; else all of them on
+    Linux and Windows, and hostd-exits on the rest."""
+    if os.environ.get('E2E_G25_VARIANT', '').strip():
+        return (broken_name(),)
+    return broken_candidate.VARIANTS if platform in ALL_VARIANTS_ON else (broken_candidate.NAME,)
+
+
+def ensure_broken(manifest_path, name=None):
+    """The manifest of one of G-25's broken update candidates, built from the same commit as the build under test."""
     commit = json.loads(Path(manifest_path).read_text())['commit']
-    name = broken_name()
+    name = name or broken_name()
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / f'.lock-{commit}-{name}', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -352,15 +362,16 @@ def mark_sabotaged(path, commit, patched, sabotage):
     path.write_text(json.dumps(dict(data, commit=commit, patched_commit=patched, sabotage=sabotage)))
 
 
-def broken():
-    """The manifest of the broken update candidate the runner exported (E2E_BUILD_BROKEN), checked to be intact and
-    built on top of the very commit under test."""
-    path = os.environ.get('E2E_BUILD_BROKEN')
-    if not path or not Path(path).is_file():
-        raise V.SetupError('E2E_BUILD_BROKEN does not name the broken update candidate (python3 -m e2e run builds it for '
-                           'rows that need broken-candidate)')
-    verify(path, json.loads(manifest().read_text())['commit'], broken_name())
-    return Path(path)
+def broken(name=None):
+    """The manifest of the broken update candidate `name` among those the runner exported (E2E_BUILD_BROKEN, a path
+    list), checked to be intact and built on top of the very commit under test."""
+    name = name or broken_name()
+    for path in filter(None, os.environ.get('E2E_BUILD_BROKEN', '').split(os.pathsep)):
+        if Path(path).is_file() and json.loads(Path(path).read_text()).get('sabotage') == name:
+            verify(path, json.loads(manifest().read_text())['commit'], name)
+            return Path(path)
+    raise V.SetupError(f'E2E_BUILD_BROKEN does not name the broken update candidate {name} (python3 -m e2e run builds '
+                       'them for rows that need broken-candidate)')
 
 
 def manifest():

@@ -4,8 +4,9 @@ Only an official install can check for and download updates (a hand-built pb has
 installs the release before the latest with the published installer and updates it to the latest, which has to be a
 release of the build under test (else SETUP-FAIL; E2E_ALLOW_STALE_RELEASE=1 only dry-runs it).
 
-Then the rollback: `pb update --from` a candidate of the build under test whose hostd exits at once
-(fixtures/broken_candidate.py; E2E_G25_VARIANT=<name> runs one of its other candidates instead; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
+Then the rollbacks: `pb update --from` broken candidates of the build under test, one after the other: hostd exits at
+once; on Linux and Windows also hostd exits 6 s after it started, and hostd stays up naming the old version
+(fixtures/broken_candidate.py; E2E_G25_VARIANT=<name> runs that one alone, on any platform; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
 update_rolled_back and leave the machine on the release it had, its old hostd running and reachable.
 
 Which pb is judged: `pb update --from` and its rollback are run by the pb already installed (it starts the privileged
@@ -39,6 +40,8 @@ HEALTH_CHECK_BOUND = 720  # "up to 10 minutes" (cli update messages) plus 2
 ROLLBACK_ONLY = 'E2E_G25_ROLLBACK_ONLY'
 ROLLBACK_EXEC_BOUND = 30  # from the moment the failed update returns until pb exec works again
 ROLLED_BACK = 'update_rolled_back'  # pb --json: the new version did not start and the previous one was restored
+WHY = {'hostd-exits': 'hostd exits at once', 'hostd-exits-late': 'hostd exits 6 s after it started',
+       'hostd-old-version': 'hostd names the old version'}
 
 
 def update_status(t, device):
@@ -54,8 +57,10 @@ def update_status(t, device):
                  'an exec that was running during the update finishes completely, or ends and a new one works within 90 s',
                  'pb update status agrees: current version is the new one and nothing is pending',
                  'pb update --from a candidate whose hostd exits at once fails and says it rolled back',
-                 'after it pb exec works within 30 s, hostd itself runs and the version is unchanged'],
-        timeout=3000, needs=['account', 'devices:2', 'published-release', 'broken-candidate'],
+                 'on Linux and Windows the same for a hostd that exits 6 s after it started, and for one that stays up '
+                 'naming the old version',
+                 'after each, pb exec works within 30 s, hostd itself runs and the version is unchanged'],
+        timeout=3600, needs=['account', 'devices:2', 'published-release', 'broken-candidate'],
         breaks={'daemon-stopped-after-update': 'the daemon is stopped right after the update installed'})
 def run(t):
     mode = os.environ.get(ROLLBACK_ONLY, '').strip()
@@ -65,8 +70,8 @@ def run(t):
         latest = build.check_published(t)
         previous = build.release_before(latest)
         t.note('update_from_to', f'{previous} -> {latest}')
-    with t.setup('the broken update candidate of the build under test'):
-        broken = build.broken()
+    with t.setup('the broken update candidates of the build under test'):
+        broken = candidates(t)
     account = t.account()
     peer = t.machine(account, 'peer', platform=P.LINUX)
     with t.setup('pb login on the peer'):
@@ -167,8 +172,8 @@ def rollback_on_the_build(t, mode):
         if mode != 'build':
             raise V.SetupError(f'{ROLLBACK_ONLY}={mode!r}: the only value is "build" (unset runs the whole row)')
         t.note('g25_mode', 'ROLLBACK ONLY on the build under test: updating from a published release was NOT run')
-    with t.setup('the build under test and its broken update candidate'):
-        broken = build.broken()
+    with t.setup('the build under test and its broken update candidates'):
+        broken = candidates(t)
         version = manifest_version(build.manifest())
     account = t.account()
     peer = t.machine(account, 'peer', platform=P.LINUX)
@@ -195,12 +200,32 @@ def rollback_on_the_build(t, mode):
     broken_update_rolls_back(t, peer, device, name, version, broken)
 
 
-def broken_update_rolls_back(t, peer, device, name, latest, manifest):
+def candidates(t):
+    """{name: manifest} of the broken candidates this cell runs, in order."""
+    return {variant: build.broken(variant) for variant in build.rollback_variants(t.platform)}
+
+
+def broken_update_rolls_back(t, peer, device, name, latest, manifests):
+    """Each candidate in turn on the same machine. The next one is only judged on a machine the last one left as it
+    was; otherwise the rest are noted as not run (the cell has failed by then)."""
+    waiting = list(manifests)
+    t.note('rollback_candidates', ', '.join(waiting))
+    while waiting:
+        variant = waiting.pop(0)
+        if not one_rolls_back(t, peer, device, name, latest, variant, manifests[variant]) and waiting:
+            t.note('rollback_candidates_not_run',
+                   f'{", ".join(waiting)}: {variant} did not leave the machine on {latest} and working')
+            return
+
+
+def one_rolls_back(t, peer, device, name, latest, variant, manifest):
     """`pb update --from` a candidate that cannot run must fail and leave a working machine on `latest`. Every step is
     independent: one failure does not hide the others, and the cell's cleanup (uninstall check included) runs on
-    whatever state this leaves."""
-    t.note('rollback_candidate', build.broken_name())
-    with t.setup('copy the broken update candidate to the machine'):
+    whatever state this leaves. True when the machine is still on `latest` and working."""
+    def note(key, value):
+        t.note(f'{key} {variant}', value)
+
+    with t.setup(f'copy the broken update candidate {variant} to the machine'):
         suffix = secrets.token_hex(3)
         # Windows takes a name under the user's profile and returns the full path
         staged = device.stage_build(manifest, f'pb-rollback-{suffix}.exe' if device.is_windows
@@ -210,51 +235,53 @@ def broken_update_rolls_back(t, peer, device, name, latest, manifest):
         copied = device.sha256(staged)
         t.check(copied in {entry['sha256'] for entry in artifacts.values()},
                 f'the file on the machine is not a binary of the broken candidate (sha256 {copied})')
-        t.note('broken_candidate_sha256', copied)
+        note('broken_candidate_sha256', copied)
 
     started = returned = time.monotonic()
-    with t.step('pb update --from a candidate whose hostd exits at once fails and says it rolled back', independent=True):
+    with t.step(f'pb update --from a candidate whose {WHY[variant]} fails and says it rolled back', independent=True):
         result = device.pb('update', '--from', staged, '--force', '--json', timeout=UPDATE_TIMEOUT)
         returned = time.monotonic()
-        t.note('rollback_update_seconds', round(returned - started))
-        t.note('rollback_update_exit', result.code)
+        note('rollback_update_seconds', round(returned - started))
+        note('rollback_update_exit', result.code)
         t.check(result.code != 124, f'pb update neither succeeded nor failed within {UPDATE_TIMEOUT} s')
-        t.check(result.code != 0, f'pb update reported success for a candidate whose hostd exits at once: '
+        t.check(result.code != 0, f'pb update reported success for a candidate whose {WHY[variant]}: '
                                   f'{result.output[-1500:]}')
         reply = common.document(result.stdout or result.stderr)
         error = (reply.get('error') or {}) if isinstance(reply, dict) else {}
-        t.note('rollback_error', f'{error.get("code")} failed_step={error.get("failed_step", "")}: '
-                                 f'{str(error.get("message", ""))[:400]}')
+        note('rollback_error', f'{error.get("code")} failed_step={error.get("failed_step", "")}: '
+                               f'{str(error.get("message", ""))[:400]}')
         # any other refusal may come before anything was replaced, and then the checks below would prove nothing
         t.check(isinstance(reply, dict) and reply.get('ok') is False and error.get('code') == ROLLED_BACK,
                 f'the failure is not {ROLLED_BACK}: {result.output[-1500:]}')
 
-    with t.step(f'after the failed update pb exec works within {ROLLBACK_EXEC_BOUND} s', independent=True):
+    before = len(t.failed_steps)  # what fails from here on says the machine is not as it was
+    with t.step(f'after the failed update ({variant}) pb exec works within {ROLLBACK_EXEC_BOUND} s', independent=True):
         def reply_arrives():
             answer = peer.pb('exec', name, '--timeout', '20s', '--', *device.echo('rolled-back'), timeout=30)
             assert answer.code == 0 and 'rolled-back' in answer.stdout, answer.output[-600:]
             return True
         t.wait_until(reply_arrives, ROLLBACK_EXEC_BOUND, 'pb exec after the failed update', interval=2)
         took = time.monotonic() - returned
-        t.note('rollback_exec_seconds', round(took, 1))
+        note('rollback_exec_seconds', round(took, 1))
         t.check(took <= ROLLBACK_EXEC_BOUND, f'pb exec first answered {took:.0f} s after the failed update returned')
 
-    with t.step('after the failed update the old hostd is running', independent=True):
+    with t.step(f'after the failed update ({variant}) the old hostd is running', independent=True):
         # the hostd-exits candidates cannot stay up, so a process that stays is the previous version's;
         # hostd-old-version stays up, so for it only the version step below tells which one is installed
         lifecycle.hostd_up(t, device, 'the old hostd running after the failed update', timeout=ROLLBACK_EXEC_BOUND)
-        t.note('rollback_hostd_proven_seconds', round(time.monotonic() - returned, 1))
+        note('rollback_hostd_proven_seconds', round(time.monotonic() - returned, 1))
 
-    with t.step('after the failed update the version is unchanged', independent=True):
+    with t.step(f'after the failed update ({variant}) the version is unchanged', independent=True):
         said = device.pb('--version', timeout=90).ok().stdout
         broken_version = json.loads(manifest.read_text())['version']
         t.check(broken_version not in said, f'pb is the broken candidate: {said[-300:]}')
         t.equal(lifecycle.installed_version(t, device), latest, 'installed version after the failed update')
         status = update_status(t, device)
-        t.note('rollback_update_status', str({key: status.get(key) for key in
-                                              ('cli_version', 'activation_pending', 'activation_failure',
-                                               'failed_update', 'last_failure')})[:900])
+        note('rollback_update_status', str({key: status.get(key) for key in
+                                            ('cli_version', 'activation_pending', 'activation_failure',
+                                             'failed_update', 'last_failure')})[:900])
         t.equal(status.get('cli_version'), latest, 'pb update status cli_version after the failed update')
+    return len(t.failed_steps) == before
 
 
 def remove(device, path):

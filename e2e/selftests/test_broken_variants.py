@@ -132,6 +132,30 @@ class Selected(unittest.TestCase):
         with self.assertRaisesRegex(V.SetupError, 'the candidates are hostd-exits, '):
             build.broken_name()
 
+    def test_linux_and_windows_run_all_three_and_the_variable_runs_one(self):
+        self.environment('')
+        for platform in ('linux', 'windows'):
+            self.assertEqual(build.rollback_variants(platform), candidate.VARIANTS, platform)
+        self.assertEqual(build.rollback_variants('macos'), ('hostd-exits',))
+        os.environ['E2E_G25_VARIANT'] = 'hostd-old-version'
+        for platform in ('linux', 'windows', 'macos'):
+            self.assertEqual(build.rollback_variants(platform), ('hostd-old-version',))
+        os.environ['E2E_G25_VARIANT'] = 'all'
+        with self.assertRaises(V.SetupError):
+            build.rollback_variants('linux')
+
+    def test_the_row_takes_each_exported_candidate_by_name(self):
+        good = artifacts_in(self.root / COMMIT / 'dev-a', COMMIT)
+        made = [artifacts_in(build.cache_of(COMMIT, name) / 'dev-b', COMMIT, sabotage=name, patched_commit=PATCHED)
+                for name in candidate.VARIANTS]
+        with mock.patch.dict(os.environ, {'E2E_BUILD': str(good),
+                                          'E2E_BUILD_BROKEN': os.pathsep.join(map(str, made))}):
+            for name, path in zip(candidate.VARIANTS, made):
+                self.assertEqual(build.broken(name), path)
+        with mock.patch.dict(os.environ, {'E2E_BUILD': str(good), 'E2E_BUILD_BROKEN': str(made[0])}), \
+                self.assertRaisesRegex(V.SetupError, 'candidate hostd-exits-late'):
+            build.broken('hostd-exits-late')
+
     def test_each_is_built_locked_and_cached_under_its_own_name(self):
         good = artifacts_in(self.root / COMMIT / 'dev-a', COMMIT)
         self.environment('')
@@ -153,7 +177,7 @@ class Selected(unittest.TestCase):
                 self.assertEqual(build.broken(), first)
                 other = next(value for value in candidate.VARIANTS if value != name)
                 with mock.patch.dict(os.environ, {'E2E_G25_VARIANT': other}), \
-                        self.assertRaisesRegex(V.SetupError, 'sabotaged'):
+                        self.assertRaisesRegex(V.SetupError, 'does not name'):
                     build.broken()
 
     def test_the_builder_is_told_which_patch(self):

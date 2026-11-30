@@ -84,8 +84,11 @@ def main(argv=None):
     manifest = build.ensure(run_dir, build_platforms(cells), args.build or None)
     os.environ['E2E_BUILD'] = str(manifest)
     os.environ.pop('E2E_BUILD_BROKEN', None)  # never one inherited from another run
-    if any('broken-candidate' in test.needs for test, _, _ in cells):
-        os.environ['E2E_BUILD_BROKEN'] = str(build.ensure_broken(manifest))
+    wanted = [name for test, platform, _ in cells if 'broken-candidate' in test.needs
+              for name in build.rollback_variants(platform)]
+    if wanted:
+        os.environ['E2E_BUILD_BROKEN'] = os.pathsep.join(str(build.ensure_broken(manifest, name))
+                                                         for name in dict.fromkeys(wanted))
     print(f'run {run_id}: {len(cells)} cells, {args.jobs} at a time, evidence under {run_dir}', flush=True)
     records = runner.run(run_dir, run_id, cells, args.jobs, broken)
     print((run_dir / 'report.md').read_text(), end='')
