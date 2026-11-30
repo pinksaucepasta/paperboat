@@ -332,5 +332,14 @@ class Build(unittest.TestCase):
             t.note.assert_any_call('stale_release', '2026.11.27.3')
 
 
+class ControlTransport(unittest.TestCase):
+    def test_a_terminal_session_passes_the_detach_keys_through(self):
+        from e2e.platforms.ssh import SshHost
+        argv = SshHost('host').argv('cmd', tty=True)
+        self.assertEqual(argv[argv.index('-e') + 1], 'none')
+        self.assertLess(argv.index('-e'), argv.index('host'))
+        self.assertNotIn('-tt', SshHost('host').argv('cmd'))
+
+
 if __name__ == '__main__':
     unittest.main()

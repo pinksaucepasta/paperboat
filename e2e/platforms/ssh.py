@@ -22,7 +22,8 @@ class SshHost:
         self.options = [*OPTIONS, *options]
 
     def argv(self, command, tty=False):
-        return ['ssh', *self.options, *(['-tt'] if tty else []), self.alias, command]
+        # -e none: a test types pb's own detach keys (Enter ~ .); this ssh must pass them on, not disconnect itself.
+        return ['ssh', *self.options, *(['-tt', '-e', 'none'] if tty else []), self.alias, command]
 
     def run(self, command, timeout=60, input=None):
         """command is one remote shell string. A timeout is code 124, a lost connection is ssh's 255."""

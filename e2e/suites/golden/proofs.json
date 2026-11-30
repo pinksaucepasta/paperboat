@@ -49,6 +49,16 @@
    "verdict": "FAIL"
   }
  ],
+ "G-14": [
+  {
+   "break": "remote-changed",
+   "platform": "linux",
+   "verdict": "FAIL",
+   "step": "pb scp up and down (linux -> linux)",
+   "run": "20261130T152137Z-3202225",
+   "sha": "a8bc1cf76d64c7ba01bee0c956c1b8418fc06213"
+  }
+ ],
  "G-16": [
   {
    "break": "origin-down",
@@ -97,6 +107,16 @@
    "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
    "step": "billing and usage of a fresh account",
    "verdict": "FAIL"
+  }
+ ],
+ "G-21": [
+  {
+   "break": "not-revoked",
+   "platform": "linux",
+   "verdict": "FAIL",
+   "step": "revoke ends it at once",
+   "run": "20261130T152137Z-3202317",
+   "sha": "a8bc1cf76d64c7ba01bee0c956c1b8418fc06213"
   }
  ],
  "G-24": [
