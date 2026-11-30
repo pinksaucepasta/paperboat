@@ -90,12 +90,16 @@ func (e uninstallCleanupError) Error() string {
 	if len(steps) == 0 {
 		return "Paperboat local removal was incomplete. Retry `pb uninstall`."
 	}
-	return "Paperboat local removal was incomplete after attempting every step. Failed: " + strings.Join(steps, ", ") + "." + purgeIncompleteDetail(e.err) + uninstallRetryHint(steps)
+	return "Paperboat local removal was incomplete after attempting every step. Failed: " + strings.Join(steps, ", ") + "." + purgeIncompleteDetail(e.err) + uninstallRetryHint(e.err, steps)
 }
 
 // uninstallRetryHint: when the system runtime was not removed, user state is kept for the retry, and that retry needs
 // root on macOS and Linux, so it says so.
-func uninstallRetryHint(steps []string) string {
+func uninstallRetryHint(err error, steps []string) string {
+	var sudoNeeded *hostruntimecmd.AdministratorRequiredError
+	if errors.As(err, &sudoNeeded) {
+		return "" // its own text says how to get the rights (sudo may not even be installed)
+	}
 	if runtime.GOOS != "windows" && slices.Contains(steps, uninstallSystemRuntimeStep) {
 		return " Run `sudo pb uninstall` to finish removing Paperboat."
 	}
@@ -110,6 +114,10 @@ func purgeIncompleteDetail(err error) string {
 	var needed *localdaemon.AdministratorRequiredError
 	if errors.As(err, &needed) {
 		detail += " " + needed.Error()
+	}
+	var sudoNeeded *hostruntimecmd.AdministratorRequiredError
+	if errors.As(err, &sudoNeeded) {
+		detail += " " + sudoNeeded.Error() + "."
 	}
 	var pathErr *fs.PathError
 	if errors.As(err, &pathErr) && pathErr.Path != "" {

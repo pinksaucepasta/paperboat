@@ -52,9 +52,14 @@ func sudoRefusal(step string, runErr error, stderr string) error {
 	if runErr == nil {
 		return nil
 	}
+	// Missing sudo: a bare name fails the PATH lookup (*exec.Error); the absolute /usr/bin/sudo fails to start
+	// (*fs.PathError, "fork/exec"). The start error's path is sudo's, not a file the step failed on, so it is not
+	// carried: a caller would show it as one ("Could not remove /usr/bin/sudo").
 	var started *exec.Error
-	if errors.As(runErr, &started) && errors.Is(started.Err, fs.ErrNotExist) {
-		return refusal(step, "sudo is not installed on this machine", runErr)
+	var notStarted *fs.PathError
+	if errors.As(runErr, &started) && errors.Is(started.Err, fs.ErrNotExist) || errors.As(runErr, &notStarted) && errors.Is(notStarted.Err, fs.ErrNotExist) {
+		typed := &AdministratorRequiredError{Step: step, Reason: "sudo is not installed on this machine"}
+		return runtimeFailure(typed.Error(), typed)
 	}
 	lower := strings.ToLower(stderr)
 	for _, known := range sudoRefusalReasons {

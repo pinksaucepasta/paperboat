@@ -5,10 +5,12 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -51,6 +53,14 @@ func TestSudoRefusalNamesTheStepForEveryKindOfRefusal(t *testing.T) {
 	if err := sudoRefusal("Doing the step", &exec.Error{Name: "sudo", Err: os.ErrNotExist}, ""); err == nil || !strings.Contains(err.Error(), "sudo is not installed") {
 		t.Fatalf("missing sudo binary: %v (%v)", err, missing)
 	}
+	// golden G-07 debian: the absolute /usr/bin/sudo that is not installed fails to start with a *fs.PathError, and
+	// its path must not reach the message as a file the step failed to remove.
+	absolute := sudoRefusal("Doing the step", &fs.PathError{Op: "fork/exec", Path: "/usr/bin/sudo", Err: syscall.ENOENT}, "")
+	var pathErr *fs.PathError
+	if absolute == nil || !strings.Contains(absolute.Error(), "sudo is not installed") || errors.As(absolute, &pathErr) {
+		t.Fatalf("missing absolute sudo: %v", absolute)
+	}
+	requireAdministratorFailure(t, absolute, "Doing the step")
 	if sudoRefusal("Doing the step", failed, "mkdir: cannot create directory: No space left on device") != nil || sudoRefusal("Doing the step", nil, "sudo: a password is required") != nil {
 		t.Fatal("only a failed sudo is a refusal")
 	}
@@ -66,6 +76,9 @@ func TestInventoryUnderARefusedSudoNamesSudoNotAnInvalidResult(t *testing.T) {
 
 func TestPurgeUnderARefusedSudoNamesSudo(t *testing.T) {
 	refusingSudo(t, "sudo: a password is required")
+	previous := systemInstallationPresentFor
+	systemInstallationPresentFor = func(string, int) bool { return true } // a system install that needs root
+	t.Cleanup(func() { systemInstallationPresentFor = previous })
 	_, err := runPurge(t.Context(), nil, nil, nil, nil)
 	requireAdministratorFailure(t, err, "Removing the Paperboat system runtime")
 }
@@ -87,5 +100,22 @@ func TestInstallUnderARefusedSudoReportsOneSudoSentence(t *testing.T) {
 	requireAdministratorFailure(t, err, "Installing the supplied Paperboat executable")
 	if strings.Count(err.Error(), "needs administrator rights") != 1 {
 		t.Fatalf("the install and its inventory both refused, one sentence expected: %v", err)
+	}
+}
+
+// A system install on a machine without sudo: the purge says sudo is not installed (golden G-07 named
+// "/usr/bin/sudo" as a file it could not remove).
+func TestPurgeWithoutSudoNamesTheMissingSudo(t *testing.T) {
+	previous, previousRoot, previousPresent := sudoExecutable, runningAsRoot, systemInstallationPresentFor
+	sudoExecutable, runningAsRoot = filepath.Join(t.TempDir(), "missing"), func() bool { return false }
+	systemInstallationPresentFor = func(string, int) bool { return true }
+	t.Cleanup(func() {
+		sudoExecutable, runningAsRoot, systemInstallationPresentFor = previous, previousRoot, previousPresent
+	})
+	_, err := runPurge(t.Context(), nil, nil, nil, nil)
+	requireAdministratorFailure(t, err, "Removing the Paperboat system runtime")
+	var pathErr *fs.PathError
+	if !strings.Contains(err.Error(), "sudo is not installed") || errors.As(err, &pathErr) {
+		t.Fatalf("err = %v", err)
 	}
 }

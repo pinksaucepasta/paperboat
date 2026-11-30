@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/user"
@@ -43,6 +44,11 @@ func runPurge(ctx context.Context, args []string, _ io.Reader, _, stderr io.Writ
 	executable, err = filepath.EvalSymlinks(executable)
 	if err != nil {
 		return nil, err
+	}
+	// A user-mode install (its runtime is the detached user supervisor in the user's home) has nothing root-owned:
+	// asking for root then failed the uninstall on a machine without sudo and kept the user's files.
+	if !runningAsRoot() && !systemInstallationPresentFor(runtime.GOOS, os.Getuid()) {
+		return nil, nil
 	}
 	arguments := append([]string{"--", "/usr/bin/env", "PAPERBOAT_INVOKING_UID=" + strconv.Itoa(os.Getuid()), executable, "__runtime-service", "purge"}, args...)
 	command := sudoCommand(ctx, arguments...)
@@ -1001,4 +1007,32 @@ func cutField(line string) (string, string) {
 		return line, ""
 	}
 	return line[:index], strings.TrimLeft(line[index:], " \t")
+}
+
+// systemInstallationPresentFor reports whether anything of uid's system (root-owned) installation exists: its
+// service definitions, payload and state paths, or its installer record. Anything it cannot rule out counts as present.
+var systemInstallationPresentFor = func(platform string, uid int) bool {
+	plan, err := newUnixPurgePlan(platform, uid)
+	if err != nil {
+		return true
+	}
+	return systemInstallationPresent(plan)
+}
+
+func systemInstallationPresent(plan unixPurgePlan) bool {
+	paths := append(append([]string{}, plan.definitions...), plan.payloadPaths...)
+	if plan.accountRecords != "" {
+		paths = append(paths, filepath.Join(plan.accountRecords, plan.instance))
+	}
+	for _, path := range paths {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	for _, pattern := range append(append([]string{}, plan.definitionGlobs...), plan.payloadGlobs...) {
+		if matches, err := filepath.Glob(pattern); err != nil || len(matches) > 0 {
+			return true
+		}
+	}
+	return false
 }

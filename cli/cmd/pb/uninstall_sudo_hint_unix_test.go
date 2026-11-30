@@ -34,3 +34,13 @@ func TestUninstallNamesTheCauseOfAFailedSystemStage(t *testing.T) {
 		t.Fatalf("message = %q", message)
 	}
 }
+
+// A missing sudo is named as such: no "Could not remove /usr/bin/sudo" and no "Run `sudo pb uninstall`" hint.
+func TestUninstallWithoutSudoNamesTheMissingSudo(t *testing.T) {
+	missing := &hostruntimecmd.AdministratorRequiredError{Step: "Removing the Paperboat system runtime", Reason: "sudo is not installed on this machine"}
+	failed := uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: missing}}
+	message := failed.Error()
+	if !strings.Contains(message, "sudo is not installed on this machine") || strings.Contains(message, "Could not remove") || strings.Contains(message, "Run `sudo pb uninstall`") {
+		t.Fatalf("message = %q", message)
+	}
+}
