@@ -1,0 +1,264 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/coreos/go-systemd/v22/unit"
+)
+
+// SystemdAvailable reports whether this Linux host runs systemd. It is a variable so tests choose the answer.
+var SystemdAvailable = func() bool {
+	_, err := os.Stat("/run/systemd/system")
+	return err == nil
+}
+
+// detachedLogLimit bounds the detached daemon's log: a start that finds it larger begins a new one.
+const detachedLogLimit = 4 << 20
+
+// DetachedController runs a user's own daemon on a Linux host with no systemd (a container started as a non-root
+// user), the way systemd would run its user unit: the Installer still writes the unit file, and this controller reads
+// ExecStart and Environment from it and starts that command in its own session (setsid), so it outlives the pb
+// command that started it. A pid file beside the unit names the process; nothing here needs privileges.
+type DetachedController struct {
+	// Definition is the unit file, for callers that pass no path (Inspect and Stop from update checks).
+	Definition string
+}
+
+var _ NativeLifecycleController = DetachedController{}
+
+func (c DetachedController) path(definitionPath string) string {
+	if definitionPath == "" {
+		return c.Definition
+	}
+	return definitionPath
+}
+
+func detachedPIDPath(definitionPath string) string { return definitionPath + ".pid" }
+func detachedLogPath(definitionPath string) string { return definitionPath + ".log" }
+
+// detachedCommand reads the command and environment the unit declares. Only files this user owns and others
+// cannot write are trusted, as for the unit systemd itself would load.
+func detachedCommand(definitionPath string) (string, []string, []string, error) {
+	file, err := os.OpenFile(definitionPath, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", nil, nil, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != os.Geteuid() || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || info.Size() > 64<<10 {
+		return "", nil, nil, ErrInvalidDefinition
+	}
+	body, err := io.ReadAll(io.LimitReader(file, 64<<10))
+	if err != nil {
+		return "", nil, nil, err
+	}
+	options, err := unit.DeserializeOptions(bytes.NewReader(body))
+	if err != nil {
+		return "", nil, nil, err
+	}
+	var argv, environment []string
+	for _, option := range options {
+		if option.Section != "Service" {
+			continue
+		}
+		switch option.Name {
+		case "ExecStart":
+			if argv, err = splitSystemdWords(option.Value); err != nil {
+				return "", nil, nil, err
+			}
+		case "Environment":
+			words, err := splitSystemdWords(option.Value)
+			if err != nil || len(words) != 1 || !strings.Contains(words[0], "=") {
+				return "", nil, nil, ErrInvalidDefinition
+			}
+			environment = append(environment, words[0])
+		}
+	}
+	if len(argv) == 0 || !filepath.IsAbs(argv[0]) {
+		return "", nil, nil, ErrInvalidDefinition
+	}
+	if err := safeExecutable(argv[0]); err != nil {
+		return "", nil, nil, err
+	}
+	return argv[0], argv[1:], environment, nil
+}
+
+// splitSystemdWords reverses systemdEscape for a line of space-separated quoted words.
+func splitSystemdWords(line string) ([]string, error) {
+	var words []string
+	for line = strings.TrimSpace(line); line != ""; line = strings.TrimSpace(line) {
+		if line[0] != '"' {
+			return nil, ErrInvalidDefinition
+		}
+		end := 1
+		for ; end < len(line); end++ {
+			if line[end] == '\\' {
+				end++
+				continue
+			}
+			if line[end] == '"' {
+				break
+			}
+		}
+		if end >= len(line) {
+			return nil, ErrInvalidDefinition
+		}
+		raw := line[1:end]
+		var word strings.Builder
+		for i := 0; i < len(raw); i++ {
+			if raw[i] == '\\' && i+1 < len(raw) && (raw[i+1] == '\\' || raw[i+1] == '"') {
+				i++
+			}
+			word.WriteByte(raw[i])
+		}
+		words = append(words, strings.ReplaceAll(strings.ReplaceAll(word.String(), "%%", "%"), "$$", "$"))
+		line = line[end+1:]
+	}
+	return words, nil
+}
+
+// detachedPID is the running process the pid file names, or 0. A pid reused by an unrelated process is not ours:
+// its executable must be the one the unit declares.
+func detachedPID(definitionPath string) int {
+	body, err := os.ReadFile(detachedPIDPath(definitionPath))
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
+	if err != nil || pid <= 1 {
+		return 0
+	}
+	if syscall.Kill(pid, 0) != nil {
+		return 0
+	}
+	executable, _, _, err := detachedCommand(definitionPath)
+	if err != nil {
+		return 0
+	}
+	running, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe")
+	if err != nil || strings.TrimSuffix(running, " (deleted)") != executable {
+		return 0
+	}
+	if stat, err := os.Stat("/proc/" + strconv.Itoa(pid)); err != nil || int(stat.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
+		return 0
+	}
+	return pid
+}
+
+func (c DetachedController) start(definitionPath string) error {
+	definitionPath = c.path(definitionPath)
+	if detachedPID(definitionPath) != 0 {
+		return nil
+	}
+	executable, arguments, environment, err := detachedCommand(definitionPath)
+	if err != nil {
+		return err
+	}
+	logPath := detachedLogPath(definitionPath)
+	flags := os.O_WRONLY | os.O_CREATE | os.O_APPEND | syscall.O_NOFOLLOW
+	if info, err := os.Lstat(logPath); err == nil && info.Size() > detachedLogLimit {
+		flags |= os.O_TRUNC
+	}
+	logFile, err := os.OpenFile(logPath, flags, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	command := exec.Command(executable, arguments...)
+	command.Env = append(withoutServiceManagerProtocol(os.Environ()), environment...)
+	command.Stdout, command.Stderr = logFile, logFile
+	command.Dir = "/"
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	pid := command.Process.Pid
+	_ = command.Process.Release() // it belongs to its own session now; init reaps it
+	if err := writeServiceDefinition(detachedPIDPath(definitionPath), []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+		return err
+	}
+	// A daemon that cannot start exits at once (bad config, a second instance): report it instead of a start that
+	// looked fine.
+	time.Sleep(500 * time.Millisecond)
+	if detachedPID(definitionPath) == 0 {
+		return fmt.Errorf("the Paperboat daemon exited right after it started; see %s", logPath)
+	}
+	return nil
+}
+
+func (c DetachedController) stop(ctx context.Context, definitionPath string) error {
+	definitionPath = c.path(definitionPath)
+	pid := detachedPID(definitionPath)
+	if pid == 0 {
+		_ = os.Remove(detachedPIDPath(definitionPath))
+		return nil
+	}
+	_ = syscall.Kill(pid, syscall.SIGTERM)
+	deadline := time.Now().Add(processStopLimit)
+	for time.Now().Before(deadline) && syscall.Kill(pid, 0) == nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if syscall.Kill(pid, 0) == nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+	if err := os.Remove(detachedPIDPath(definitionPath)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (c DetachedController) Apply(ctx context.Context, definitionPath string, upgrading bool) error {
+	if upgrading {
+		if err := c.stop(ctx, definitionPath); err != nil {
+			return err
+		}
+	}
+	return c.start(definitionPath)
+}
+
+func (c DetachedController) Remove(ctx context.Context, definitionPath string) error {
+	definitionPath = c.path(definitionPath)
+	if err := c.stop(ctx, definitionPath); err != nil {
+		return err
+	}
+	if err := os.Remove(definitionPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (c DetachedController) Inspect(_ context.Context, definitionPath string) (NativeControllerStatus, error) {
+	definitionPath = c.path(definitionPath)
+	_, err := os.Lstat(definitionPath)
+	running := detachedPID(definitionPath) != 0
+	return NativeControllerStatus{Registered: err == nil, Enabled: err == nil, Running: running, Ready: running}, nil
+}
+
+func (DetachedController) Enable(context.Context, string) error  { return nil }
+func (DetachedController) Disable(context.Context, string) error { return nil }
+func (c DetachedController) Start(_ context.Context, definitionPath string) error {
+	return c.start(definitionPath)
+}
+func (c DetachedController) Stop(ctx context.Context, definitionPath string) error {
+	return c.stop(ctx, definitionPath)
+}

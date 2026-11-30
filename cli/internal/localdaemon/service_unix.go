@@ -107,7 +107,8 @@ func removeService(ctx context.Context, config serviceConfig) error {
 	if config.Platform == "darwin" {
 		definition.Controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.ConfigLabel, UserDomain: true}
 	} else {
-		definition.Controller = hostservice.UserSystemdController(config.Runner, hostservice.ConfigUnit, config.UID)
+		definition.Controller = userDaemonController(config.Runner, hostservice.ConfigUnit, config.UID,
+			filepath.Join(filepath.Dir(updateServiceDefinitionPath(config.Platform, config.Home, config.UID)), hostservice.ConfigUnit))
 	}
 	return hostservice.Remove(ctx, definition)
 }
@@ -195,7 +196,7 @@ func serviceDefinition(config serviceConfig) (hostservice.Config, error) {
 	case "darwin":
 		controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.DaemonLabel, UserDomain: true}
 	case "linux":
-		controller = hostservice.UserSystemdController(config.Runner, "paperboatd.service", config.UID)
+		controller = userDaemonController(config.Runner, "paperboatd.service", config.UID, updateServiceDefinitionPath(config.Platform, config.Home, config.UID))
 	default:
 		return hostservice.Config{}, hostservice.ErrUnsupportedPlatform
 	}

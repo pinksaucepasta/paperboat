@@ -126,7 +126,8 @@ func updateDaemonController() service.NativeLifecycleController {
 	if runtime.GOOS == "darwin" {
 		return service.LaunchdController{Runner: service.ExecRunner{}, UID: os.Geteuid(), Label: service.DaemonLabel, UserDomain: true}
 	}
-	return service.UserSystemdController(service.ExecRunner{}, "paperboatd.service", os.Geteuid())
+	home, _ := os.UserHomeDir()
+	return userDaemonController(service.ExecRunner{}, "paperboatd.service", os.Geteuid(), updateServiceDefinitionPath(runtime.GOOS, home, os.Geteuid()))
 }
 
 func updateServiceEnvironment(platform, home string, uid int) (map[string]string, error) {
