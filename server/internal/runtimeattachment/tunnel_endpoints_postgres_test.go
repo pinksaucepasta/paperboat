@@ -24,6 +24,8 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
@@ -393,6 +395,19 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 		decision.ProcessGeneration != b.ProcessGeneration || decision.ConfigGeneration != b.ConfigGeneration || decision.AssignmentGeneration != uint64(row.AssignmentGeneration) ||
 		decision.Binding.Hostname != endpointID+".tunnels.example.test" || decision.Binding.OriginAddress != "127.0.0.1:3000" || decision.Binding.Audience != "public" {
 		t.Fatalf("engine ingress decision = %+v (of %d)", decision, len(decisions))
+	}
+	// 2026-11-30 (support_7dd7f9b5…): the owner of a Free plan public tunnel signed in, and every page load answered
+	// 503: the gated sign-in decision asked the public projection's accounting with no quota checker. It resolves
+	// to the route's decision as a private grant.
+	now := time.Now().UTC()
+	gated, err := (&browseringress.Service{DB: f.database, Quota: openQuota{}}).Resolve(f.ctx, browseraccess.Authorization{
+		AccountID: f.account, OwnerAccountID: f.account, ResourceKind: "tunnel", ResourceID: tunnel,
+		ResourceGeneration: int64(decision.Binding.ResourceGeneration), RouteID: route, RouteGeneration: int64(decision.Binding.RouteGeneration),
+		ViewerPolicyGeneration: int64(decision.PolicyGeneration), Hostname: decision.Binding.Hostname, AccessMode: "private",
+		GrantID: "bag_gated_owner_" + endpointID[:8], IssuedAt: now, ExpiresAt: now.Add(time.Minute), SessionExpiresAt: now.Add(time.Hour), NavigationGated: true,
+	}, f.node, f.edge.ProcessEpoch)
+	if err != nil || gated.Binding.Audience != "private" || gated.Binding.RouteID != route || gated.PrincipalID != f.account {
+		t.Fatalf("gated owner decision = %+v, %v", gated.Binding, err)
 	}
 	// A replacement server's warm-up projects read-only: the same decisions, and no accounting binding written, so it
 	// never queues on the session lock the serving server's desired-state answer takes (deploys 2026-11-12 19:54Z/19:57Z).

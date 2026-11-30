@@ -70,7 +70,12 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		policyGeneration = a.ViewerPolicyGeneration
 		source := ingressprojection.SQLIngressSource{DB: s.DB}
 		if a.NavigationGated {
-			// Free plan: the route is public at the edge; this sign-in only lets a page load through its gate.
+			// Free plan: the route is public at the edge; this sign-in only lets a page load through its gate. The
+			// public projection keeps its entitlement check but records no public accounting binding here (ReadOnly):
+			// this decision's own grant binding is recorded below (recordUsage). Without it the projection asked an
+			// accounting authority it has no quota checker for, and every owner sign-in on a Free tunnel answered 503
+			// (2026-11-30, support_7dd7f9b5…).
+			source.ReadOnly = true
 			d, err = source.NavigationGatedRoute(ctx, node, epoch, a.RouteID, a.Hostname)
 		} else {
 			d, err = source.RestrictedRoute(ctx, node, epoch, a.AccessMode, a.RouteID, a.Hostname)
@@ -84,7 +89,7 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		if err == pgx.ErrNoRows || err == wire.ErrIngressDenied {
 			return d, refused(ctx, a, "no_edge_decision")
 		}
-		return d, err
+		return d, failed(ctx, a, "edge_decision", err)
 	}
 	if a.ResourceKind == "tunnel" && d.PolicyGeneration != uint64(a.ViewerPolicyGeneration) {
 		return wire.IngressDecision{}, refused(ctx, a, "viewer_policy_generation")
@@ -121,7 +126,10 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		return wire.IngressDecision{}, err
 	}
 	if err := s.recordUsage(ctx, a, d); err != nil {
-		return wire.IngressDecision{}, err
+		if errors.Is(err, wire.ErrIngressDenied) {
+			return wire.IngressDecision{}, refused(ctx, a, "usage_binding")
+		}
+		return wire.IngressDecision{}, failed(ctx, a, "usage", err)
 	}
 	if s.Visitor != nil && a.AccessMode != "public" && a.AccountID != "" {
 		var email string
@@ -225,6 +233,13 @@ WHERE p.id=$1 AND p.account_id=$2 AND a.route_id=$3 AND a.edge_node_id=$4 AND a.
  AND identity.issued_at<=$6 AND identity.expires_at>$6
  AND ((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$6)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$6) AND n.last_heartbeat_at>$6::timestamptz-interval '2 minutes'
 LIMIT 1`
+
+// failed logs the step and cause of a browser ingress decision that could not be made (the edge sees 503), then
+// returns the error unchanged. The cause is the error text, never a credential.
+func failed(ctx context.Context, a browseraccess.Authorization, step string, err error) error {
+	slog.WarnContext(ctx, "browser ingress failed", "step", step, "resource_kind", a.ResourceKind, "resource_id", a.ResourceID, "route_id", a.RouteID, "cause", err.Error())
+	return err
+}
 
 // refused logs which check refused a browser ingress decision (no credentials), then answers the
 // ordinary denial; the edge cannot tell the steps apart, operators can.
