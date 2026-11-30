@@ -152,7 +152,8 @@ func uninstallValidated(ctx context.Context, request Request, paths installPaths
 	if err != nil {
 		return withUninstallStage("uninstall_prepare", errors.Join(ErrInvalidRequest, err))
 	}
-	activationLock, err := updated.LockUnixActivationForUninstall(paths.updateState)
+	controller := service.UnixUpdateActivator{Platform: request.Platform, UID: request.UID, Runner: service.ExecRunner{}}
+	activationLock, err := updated.LockUnixActivationForUninstall(ctx, paths.updateState, controller.RemoveForUninstall)
 	if err != nil {
 		return withUninstallStage("uninstall_lock", err)
 	}
@@ -162,7 +163,6 @@ func uninstallValidated(ctx context.Context, request Request, paths installPaths
 		}()
 	}
 
-	controller := service.UnixUpdateActivator{Platform: request.Platform, UID: request.UID, Runner: service.ExecRunner{}}
 	if activationLock != nil {
 		if err := updated.RetireUnixActivationForUninstall(ctx, paths.updateState, controller); err != nil {
 			return withUninstallStage("uninstall_recover", err)

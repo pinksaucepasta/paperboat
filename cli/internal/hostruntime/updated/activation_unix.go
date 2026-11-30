@@ -921,16 +921,33 @@ func (g *unixParticipantReadiness) probe(ctx context.Context, version string) er
 	return unixParticipantReady(probe, version, g.handoff.Baseline, g.handoff.RequireInventory)
 }
 
+// uninstallLockWait bounds how long uninstall waits for the activation lock
+// after stopping the helper; short holders (check, download) finish well inside it.
+var uninstallLockWait = 60 * time.Second
+
+const uninstallLockPoll = 200 * time.Millisecond
+
 // LockUnixActivationForUninstall holds the same ownership lock through native
-// job removal and installed-file deletion. An active update leaves uninstall
-// untouched and returns an actionable retry, rather than killing recovery.
-func LockUnixActivationForUninstall(root string) (io.Closer, error) {
+// job removal and installed-file deletion. An update whose helper holds the
+// lock (the post-update health check holds it for its whole stability window)
+// is taken over: stopHelper retires the activation job so nothing restarts it
+// and waits for the helper process to exit, then uninstall takes the lock. The
+// helper is never killed while uninstall runs alongside it, and with its job
+// retired no rollback can start after uninstall (G-25: uninstall during the
+// health check failed at uninstall_lock).
+func LockUnixActivationForUninstall(ctx context.Context, root string, stopHelper func(context.Context) error) (io.Closer, error) {
 	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
 	lock, err := unixActivationLock(root)
+	if errors.Is(err, ErrActivationPending) && stopHelper != nil {
+		if stopErr := stopHelper(ctx); stopErr != nil {
+			return nil, fmt.Errorf("stop the pending update before uninstalling: %w", errors.Join(err, stopErr))
+		}
+		lock, err = waitUnixActivationLock(ctx, root, uninstallLockWait)
+	}
 	if errors.Is(err, ErrActivationPending) {
 		return nil, fmt.Errorf("finish the pending update before uninstalling: %w", err)
 	}
@@ -942,6 +959,23 @@ func LockUnixActivationForUninstall(root string) (io.Closer, error) {
 		return nil, err
 	}
 	return lock, nil
+}
+
+func waitUnixActivationLock(ctx context.Context, root string, wait time.Duration) (*os.File, error) {
+	deadline := time.Now().Add(wait)
+	ticker := time.NewTicker(uninstallLockPoll)
+	defer ticker.Stop()
+	for {
+		lock, err := unixActivationLock(root)
+		if !errors.Is(err, ErrActivationPending) || !time.Now().Before(deadline) {
+			return lock, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ErrActivationPending, ctx.Err())
+		case <-ticker.C:
+		}
+	}
 }
 
 // RetireUnixActivationForUninstall drops any activation handoff, committed or not, so uninstall can finish from a
