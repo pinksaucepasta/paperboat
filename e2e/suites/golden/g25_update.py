@@ -45,8 +45,8 @@ def run(t):
             device.hostname = name
             devices.published_install(t, device, config.install_url(), environment={'PB_VERSION': previous}).ok()
         elif device.is_windows:
-            devices.published_install(t, device, config.install_url().rstrip('/') + '/install.ps1',
-                                      environment={'PB_VERSION': previous}).ok()
+            # the address users are given, as is: it redirects by client; an appended /install.ps1 is a 404
+            devices.published_install(t, device, config.install_url(), environment={'PB_VERSION': previous}).ok()
         else:
             devices.published_install(t, device, config.install_url(), options='--no-setup',
                                       environment={'PB_VERSION': previous}).ok()
