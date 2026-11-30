@@ -416,12 +416,26 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 			writeErrorPage(writer, http.StatusBadGateway, originRedirectLoopMessage)
 			return
 		}
+		// A tunnel route the edge holds as still starting (pending) is forwarded, since its carrier usually serves it
+		// already; when the device ends the stream before answering, the tunnel is starting, not broken (panel event D,
+		// 2026-11-28: a first request right after pb tunnel create got 502 and the route activated about 1 s later).
+		if matched, ok := request.Context().Value(routeMatchContextKey{}).(route.RouteMatch); ok && matched.Rule.Kind == route.TunnelHTTPSWSS && tunnelRouteStarting(matched.Rule.ObservedState) {
+			writer.Header().Set("X-Paperboat-Error", "tunnel_starting")
+			writer.Header().Set("Retry-After", "1")
+			writeErrorPage(writer, http.StatusServiceUnavailable, tunnelStartingMessage)
+			return
+		}
 		// A visitor hitting an address whose app is not running should learn that, not just "Bad Gateway".
 		// The reason is deliberately generic: it never carries the underlying cause.
 		writer.Header().Set("X-Paperboat-Error", "upstream_unavailable")
 		writeErrorPage(writer, http.StatusBadGateway, upstreamUnavailableMessage)
 	}
 }
+
+const tunnelStartingMessage = "This tunnel is starting. Retry in a moment."
+
+// tunnelRouteStarting reports a tunnel route state that is staged but not yet active.
+func tunnelRouteStarting(state string) bool { return state == "pending" || state == "registering" }
 
 const originTimeoutMessage = "The app took longer than 100 seconds to start answering, so Paperboat ended the request. A slow page should stream its response or report progress."
 
