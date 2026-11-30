@@ -176,7 +176,8 @@ with `kind=`, for a row that measures two stops; `what=` names the stop in the f
 for an unplanned loss, or to set up a sabotage.
 
 G-25 ends with a rollback check: `pb update --from` a candidate whose hostd exits at once. A row that declares the
-need `broken-candidate` makes `run` also build it (`fixtures/broken_candidate.py`: one local commit on the builder on
+need `broken-candidate` makes `run` also build it (`E2E_G25_VARIANT` picks which of `hostd-exits` (default),
+`hostd-exits-late` and `hostd-old-version`; each is built, locked and cached under its own name; `fixtures/broken_candidate.py`: one local commit on the builder on
 top of the commit under test, built by `build_devices.py`), cached apart under `~/e2e-builds/<sha>/sabotage-*` with a
 manifest every other path refuses, exported as `E2E_BUILD_BROKEN`, never published, copied only to that row's machine.
 The installed pb runs the update and its rollback, so the whole row judges the latest published release.

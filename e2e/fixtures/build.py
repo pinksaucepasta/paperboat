@@ -124,13 +124,22 @@ def ensure(run_dir, platforms, manifest_path=None):
         return cached(commit) or build(commit)
 
 
+def broken_name():
+    """The broken candidate this run uses: E2E_G25_VARIANT, else hostd-exits."""
+    name = os.environ.get('E2E_G25_VARIANT', '').strip() or broken_candidate.NAME
+    if name not in broken_candidate.VARIANTS:
+        raise V.SetupError(f'E2E_G25_VARIANT={name[:60]!r}: the candidates are {", ".join(broken_candidate.VARIANTS)}')
+    return name
+
+
 def ensure_broken(manifest_path):
     """The manifest of G-25's broken update candidate, built from the same commit as the build under test."""
     commit = json.loads(Path(manifest_path).read_text())['commit']
+    name = broken_name()
     CACHE.mkdir(parents=True, exist_ok=True)
-    with open(CACHE / f'.lock-{commit}-{broken_candidate.NAME}', 'w') as lock:
+    with open(CACHE / f'.lock-{commit}-{name}', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return cached(commit, broken_candidate.NAME) or build(commit, broken_candidate.NAME)
+        return cached(commit, name) or build(commit, name)
 
 
 def say(text):
@@ -297,7 +306,8 @@ def build_in(host, remote, commit, api, sabotage):
         if host.run(f'cat > {remote}/sabotage.py', input=Path(broken_candidate.__file__).read_bytes(),
                     timeout=90).code:
             raise V.SetupError('could not place the sabotage script on the build host')
-        patch, revision = f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit}; ', '"$(git -C src rev-parse HEAD)"'
+        patch = f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit} {shlex.quote(sabotage)}; '
+        revision = '"$(git -C src rev-parse HEAD)"'
     cache = OWN_GO_CACHE if isinstance(host, BuildHost) else ''  # a pool runner keeps its warm one
     script = (f'set -e; cd {remote}; git clone --quiet -b build src.git src; '
               + GO_PATH + cache + 'go version; ' + patch +
@@ -349,7 +359,7 @@ def broken():
     if not path or not Path(path).is_file():
         raise V.SetupError('E2E_BUILD_BROKEN does not name the broken update candidate (python3 -m e2e run builds it for '
                            'rows that need broken-candidate)')
-    verify(path, json.loads(manifest().read_text())['commit'], broken_candidate.NAME)
+    verify(path, json.loads(manifest().read_text())['commit'], broken_name())
     return Path(path)
 
 

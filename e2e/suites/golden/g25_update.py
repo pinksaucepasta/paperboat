@@ -5,7 +5,7 @@ installs the release before the latest with the published installer and updates 
 release of the build under test (else SETUP-FAIL; E2E_ALLOW_STALE_RELEASE=1 only dry-runs it).
 
 Then the rollback: `pb update --from` a candidate of the build under test whose hostd exits at once
-(fixtures/broken_candidate.py; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
+(fixtures/broken_candidate.py; E2E_G25_VARIANT=<name> runs one of its other candidates instead; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
 update_rolled_back and leave the machine on the release it had, its old hostd running and reachable.
 
 Which pb is judged: `pb update --from` and its rollback are run by the pb already installed (it starts the privileged
@@ -199,6 +199,7 @@ def broken_update_rolls_back(t, peer, device, name, latest, manifest):
     """`pb update --from` a candidate that cannot run must fail and leave a working machine on `latest`. Every step is
     independent: one failure does not hide the others, and the cell's cleanup (uninstall check included) runs on
     whatever state this leaves."""
+    t.note('rollback_candidate', build.broken_name())
     with t.setup('copy the broken update candidate to the machine'):
         suffix = secrets.token_hex(3)
         # Windows takes a name under the user's profile and returns the full path
@@ -239,7 +240,8 @@ def broken_update_rolls_back(t, peer, device, name, latest, manifest):
         t.check(took <= ROLLBACK_EXEC_BOUND, f'pb exec first answered {took:.0f} s after the failed update returned')
 
     with t.step('after the failed update the old hostd is running', independent=True):
-        # the candidate's hostd cannot stay up, so a process that stays is the previous version's
+        # the hostd-exits candidates cannot stay up, so a process that stays is the previous version's;
+        # hostd-old-version stays up, so for it only the version step below tells which one is installed
         lifecycle.hostd_up(t, device, 'the old hostd running after the failed update', timeout=ROLLBACK_EXEC_BOUND)
         t.note('rollback_hostd_proven_seconds', round(time.monotonic() - returned, 1))
 
