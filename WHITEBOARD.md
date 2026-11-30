@@ -46,6 +46,9 @@ slow" builds and predicate-lock pressure on a 100+ machine account are really go
 ### At launch: rehearsal DB backups (30 Nov)
 At launch: clear the rehearsal DB backups on coolify.
 
+### Edge: send a WebSocket close frame when a preview stream ends (30 Nov)
+When an edge restarts or a carrier ends, visitors' WebSockets get a bare TCP close (EOF) with no close frame. Send 1001 (going away) on edge shutdown and 1011 when the carrier is lost, so clients can tell a restart from an error. Close frames are written only at upgrade time today (edge/internal/edgehttp/policy.go writeWebSocketClose). Most clients reconnect either way.
+
 ### Before real users: a proper log plan (30 Nov)
 Server logs one line per request, about 90% of the volume, and it grows in step with the number of devices. Decide sampling, levels and retention before real traffic. User: not now, plan it then.
 
