@@ -187,8 +187,8 @@ func TestCaptureFailureRetainsSafeCauseWhenSentryIsDisabled(t *testing.T) {
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "request_42")
 	wrapped := &privateDiagnosticError{cause: syscall.ETIMEDOUT}
 	fault := CaptureFromContext(ctx, "paperboat-server", "http_previews", "http_handler", "billing_unavailable", WithDiagnosticStatus(http.StatusServiceUnavailable, wrapped))
-	if wrapped.calls != 0 || fault.SupportReference != ref || fault.CorrelationID != "request_42" || fault.Cause != "network_timeout" {
-		t.Fatalf("capture lost safe cause/correlation or formatted error: %+v, calls=%d", fault, wrapped.calls)
+	if fault.ErrorMessage != "<redacted> diagnostic text" || fault.SupportReference != ref || fault.CorrelationID != "request_42" || fault.Cause != "network_timeout" {
+		t.Fatalf("capture lost safe cause/correlation or leaked error text: %+v", fault)
 	}
 	queued := <-s.queue
 	if !queued.unexpected || queued.record.Reporting != "disabled" || queued.record.Cause != "network_timeout" || queued.record.ErrorType != fault.ErrorType || queued.record.Errno != int(syscall.ETIMEDOUT) || queued.record.Severity != "error" {
@@ -327,8 +327,8 @@ func TestCaptureFromContextWithoutReporterLogsSafeProjectionAndSource(t *testing
 	ctx = WithFailureIdentity(ctx, "user_a", "request_fallback_42", NewReference())
 	err := &privateDiagnosticError{cause: syscall.ETIMEDOUT}
 	fault := CaptureFromContext(ctx, "paperboat-server", "http_previews", "http_handler", "internal_error", WithDiagnosticStatus(http.StatusServiceUnavailable, err))
-	if err.calls != 0 || fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.CorrelationID != "request_fallback_42" {
-		t.Fatalf("local fallback lost safe cause/correlation or formatted private error: %+v, calls=%d", fault, err.calls)
+	if fault.ErrorMessage != "<redacted> diagnostic text" || fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.CorrelationID != "request_fallback_42" {
+		t.Fatalf("local fallback lost safe cause/correlation or leaked private error text: %+v", fault)
 	}
 	if strings.ContainsAny(fault.SourceFile, "/\\") || len(fault.SourceFile) > 128 || len(fault.SourceFunction) > 64 || fault.SourceLine < 0 || fault.SourceLine > 1_000_000 {
 		t.Fatalf("local fallback source identity was not bounded: %+v", fault)

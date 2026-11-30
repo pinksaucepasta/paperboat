@@ -82,7 +82,10 @@ func TestServerErrorLogBecomesOneFilteredEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leaked := range []string{"person@example.com", "duplicate key", "break-glass"} {
+	if got := event.Tags["error_message"]; got != "duplicate key <email>" {
+		t.Errorf("error_message=%q", got)
+	}
+	for _, leaked := range []string{"person@example.com", "break-glass"} {
 		if strings.Contains(string(encoded), leaked) {
 			t.Errorf("exported events carry %q", leaked)
 		}

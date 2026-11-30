@@ -63,7 +63,8 @@ Expected 4xx rejections are not error events; operational logs/metrics record th
 raw panic values are not logged or reported. The SDK event is reconstructed from approved
 reference/component/stage/code/release fields and code frame identity, removing absolute
 paths, source context, locals, hostnames, requests, headers, bodies, cookies, URLs, user
-profiles, raw error messages and arbitrary breadcrumbs. The response explanation remains
+profiles, raw error messages and arbitrary breadcrumbs. The cause is reported as `error_message`: the error's text
+reduced to the programs' own wording, with every value replaced (`shared/redact.ErrorText`). The response explanation remains
 separate from internal source evidence. Sentry grouping includes the stack, so unrelated
 `internal_error` locations are not merged solely because they share an HTTP error code.
 
@@ -120,7 +121,8 @@ Server support records retain only bounded `operation`, `stage`, producer-owned 
 classified `cause`, named Go `error_type`/`error_chain`, bounded `errno`, outcome, severity,
 and request correlation. An HTTP response status is stored numerically in `http_status`,
 while its cause uses the same finite classifications as other failures. Raw `Error()` text
-is not stored or exported. The support reference is stable across the request; HTTP status
+is not stored or exported; the log record and the Sentry event carry the reduced
+`error_message`, which the stored support record does not. The support reference is stable across the request; HTTP status
 and PostgreSQL/network causes remain useful when Sentry is disabled. A worker failure is recorded on the first iteration and again only
 when its failure class changes or a successful iteration recovers. Cleanup counts include
 each failed cleanup pass; its support record and log are emitted on failure and recovery

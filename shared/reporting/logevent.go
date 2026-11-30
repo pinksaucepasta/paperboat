@@ -4,9 +4,10 @@ package reporting
 // LogEvent and hands it to the component's reporter, so a failure that is only logged still reaches Sentry.
 //
 // A LogEvent carries no text of the record: not its message, which a program may format with names, addresses or
-// tokens, and no attribute value or error text. An event is where it was logged (file, function, line), what the
-// record's error attribute says through its Projection (cause and type names), and a well formed support reference.
-// Its title and grouping are built from those at the export boundary (FinishLogEvent).
+// tokens, and no attribute value. An event is where it was logged (file, function, line), what the record's error
+// attribute says through its Projection (cause and type names) and through ErrorMessage (its text with every value
+// replaced), and a well formed support reference. Its title and grouping are built from all but ErrorMessage at the
+// export boundary (FinishLogEvent).
 
 import (
 	"context"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 )
 
 const (
@@ -33,6 +35,8 @@ type LogEvent struct {
 	SourceLine       int
 	// Projection reads the record's first error attribute; it is {Cause: "internal", ErrorType: "error"} without one.
 	Projection Projection
+	// ErrorMessage is that error's text as ErrorMessage gives it.
+	ErrorMessage string
 	// Suppressed counts records held back (repeated, over the limit or dropped from a full queue) before this one.
 	Suppressed uint64
 }
@@ -121,6 +125,9 @@ func (r *Reporter) CaptureLog(entry LogEvent) {
 	}
 	if entry.Warning {
 		tags["log_level"] = "warning"
+	}
+	if message := redact.ErrorText(entry.ErrorMessage); message != "" {
+		tags["error_message"] = message
 	}
 	if chain := strings.Join(entry.Projection.ErrorChain, ","); validTypeChain(chain) {
 		tags["error_chain"] = chain

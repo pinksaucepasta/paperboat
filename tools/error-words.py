@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Write shared/redact/errorwords.txt: the words an error text may keep when it leaves a machine (redact.ErrorText).
+
+The list is the wording of the programs' own error strings (the literals of errors.New, Errorf and error constructors
+in non-test Go files) plus the fixed wording of the Go runtime, standard library and network dependencies below. A word
+that is not listed is redacted, so a missing word costs detail, never privacy. Never add a word that could name a
+person, an organisation, a machine or a customer's resource.
+
+Run from the repository root after adding error strings worth reading in reports, and review the diff.
+"""
+import re
+import subprocess
+
+# Fixed wording of errno, io, context, net, TLS, x509, DNS, HTTP, JSON, SQL, QUIC, multiplexer and process errors.
+LIBRARY = """
+a accept accepted access address after alert already an and any application are argument at authentication authority
+available await awaiting bad be because been before begin bind binding blocked body broken buffer busy but by bytes
+call can cancel canceled cancelled cannot certificate chain channel check child cipher cleanup client close closed
+closing code commit committed compatible complete completed concurrent condition configuration conflict conn connect
+connected connection connectex constraint content context continue control copy corrupt count create created
+credential crypto data database datagram dead deadline decode decoding default defined delete denied descriptor
+destination detected deadlock device dial did directory disabled disconnected disk does domain done down downgrade
+duplicate during each empty encode encoding end endpoint entity entry eof error escape established exceeded exchange
+exec executable exist exists exit exited expected expired expiry extension fail failed failure fatal fetch field file
+files find finished first flag flight flow for forbidden format found frame from full function gateway get getting
+given goaway going gone group handler handshake has have header headers host hostname hung i idle if illegal in
+incompatible incomplete inconsistent incorrect index inet initial input insecure insufficient integer integrity
+interface internal interrupted into invalid io is issued it key keepalive kill killed large last length level
+lifetime limit line link listen listener load local lock locked long lookup lost malformed many map match maximum may
+memory message method mismatch missing mode module more msg multiple must mux name need needed negative negotiate
+network new next nil no non none not nothing now null number object of off offset old on once one only open opened
+operation or order other out outside over overflow owner packet panic parameter parent parse parsing part party path
+payload peer pending permission permitted pipe placed please point policy pool port premature present previous
+primary private privileges process program protocol provided proxy public query queue quic quota range rate read
+reading reason receive received record recv redirect redirects refused rejected relation release remaining remote
+removed replaced reply request required reset resolve resolver resource response result retry return returned reused
+revoked rolled root round route row rows run running safe scan scheme second security see seek segment select send
+sending sent sequence serialize server service session set settings shorter shut shutdown signal signed size skipped
+socket software some source space specified stage stale start started starting state statement status still stop
+stopped storage stream streams string structure subject success such sum supplied support supported switch symbolic
+sync syntax system table tag target tcp temporary terminated terminating test than that the their them then there
+they this through time timed timeout timer timestamp tls to token too total transaction transfer transport trip
+true truncated trust trusted try tunnel type udp unable unauthorized unavailable unexpected unix unknown unmarshal
+unreachable unrecognized unsupported until up update upgrade upstream usage use used user using value version via
+violates violation wait waiting want was way when where which while wildcard will window with within without work
+worker would write writing wrong yet you your zero
+x509 sqlstate http https h2 h2c h3 ipv4 ipv6 tcp4 tcp6 udp4 udp6 dns doh dot ssh sftp grpc websocket wss ws derp stun
+turn ocsp crl san sni alpn mtu nat acme jwt jwks oauth oidc pem der rsa ecdsa ed25519 sha256 hmac aes gcm chacha20
+poly1305 tls1 utf8 json yaml toml sql postgres pgx smtp ntp wsarecv wsasend getaddrinfow getaddrinfo readfrom writeto
+sendto recvfrom setsockopt getsockopt fork flock fsync rename unlink mkdir rmdir stat lstat chmod chown openat
+syscall errno stdin stdout stderr systemd launchd docker container image
+"""
+EXTRA = {"i/o", "http/1.0", "http/1.1", "http/2", "http/2.0", "http/3", "and/or", "read/write", "tls/ssl",
+         "can't", "couldn't", "doesn't", "don't", "isn't", "wasn't", "won't", "aren't", "didn't", "hasn't"}
+# Names that appear as examples in the programs' error strings.
+DENY = {"zoe", "zoe-build"}
+
+CONSTRUCTORS = r"(?:errors\.New|[A-Za-z]*Errorf|[A-Za-z]*[Ee]rror(?:String)?|commandError|safeJobMonitorFailure|usageError)\(\s*"
+LITERAL = r"(\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`)"
+WORD = re.compile(r"[A-Za-z]+(?:[-_][A-Za-z0-9]+)*")
+
+
+def words_of(text):
+    text = re.sub(r"\\.", " ", text)
+    text = re.sub(r"%[-+# 0-9.*\[\]]*[a-zA-Z]", " ", text)
+    # Quoted parts of an error literal are examples or names, and ErrorText removes quoted text anyway.
+    text = re.sub(r"'[^']*'|\"[^\"]*\"", " ", text)
+    for token in text.split():
+        token = token.strip(".,:;!?()[]{}<>")
+        if "." in token or "/" in token or "@" in token:
+            continue
+        for match in WORD.finditer(token):
+            word = match.group(0).lower()
+            if len(word) > 1 and len(word) <= 32 and not re.search(r"\d", word):
+                yield word
+
+
+def main():
+    files = subprocess.run(["git", "ls-files", "-z", "--", "shared", "server", "edge", "relay", "helper", "cli"],
+                           check=True, capture_output=True, text=True).stdout.split("\0")
+    words = set(LIBRARY.split()) | EXTRA
+    call = re.compile(CONSTRUCTORS + LITERAL)
+    for name in files:
+        if not name.endswith(".go") or name.endswith("_test.go") or "/testdata/" in name or "test/" in name:
+            continue
+        with open(name, encoding="utf-8") as source:
+            for match in call.finditer(source.read()):
+                words.update(words_of(match.group(1)[1:-1]))
+    words -= DENY
+    with open("shared/redact/errorwords.txt", "w", encoding="ascii") as out:
+        out.write("".join(word + "\n" for word in sorted(words) if word.isascii()))
+
+
+if __name__ == "__main__":
+    main()

@@ -18,24 +18,27 @@ import (
 )
 
 // Fault is a structured, privacy-safe projection of a service failure. Err
-// values are classified by type only; their Error strings are never emitted.
+// values are classified by type, and their Error strings are emitted only as
+// ErrorMessage reduces them.
 type Fault struct {
-	Schema           string    `json:"schema"`
-	At               time.Time `json:"at"`
-	Severity         string    `json:"severity"`
-	Component        string    `json:"component"`
-	Operation        string    `json:"operation"`
-	Stage            string    `json:"stage"`
-	Name             string    `json:"name"`
-	Code             string    `json:"code"`
-	Cause            string    `json:"cause"`
-	ErrorType        string    `json:"error_type"`
-	ErrorChain       []string  `json:"error_chain,omitempty"`
-	Outcome          string    `json:"outcome"`
-	SupportReference string    `json:"support_reference"`
-	CorrelationID    string    `json:"correlation_id"`
-	Errno            int       `json:"errno,omitempty"`
-	HTTPStatus       int       `json:"http_status,omitempty"`
+	Schema    string    `json:"schema"`
+	At        time.Time `json:"at"`
+	Severity  string    `json:"severity"`
+	Component string    `json:"component"`
+	Operation string    `json:"operation"`
+	Stage     string    `json:"stage"`
+	Name      string    `json:"name"`
+	Code      string    `json:"code"`
+	Cause     string    `json:"cause"`
+	ErrorType string    `json:"error_type"`
+	// ErrorMessage names the cause: the error's text with every value replaced (see ErrorMessage).
+	ErrorMessage     string   `json:"error_message,omitempty"`
+	ErrorChain       []string `json:"error_chain,omitempty"`
+	Outcome          string   `json:"outcome"`
+	SupportReference string   `json:"support_reference"`
+	CorrelationID    string   `json:"correlation_id"`
+	Errno            int      `json:"errno,omitempty"`
+	HTTPStatus       int      `json:"http_status,omitempty"`
 	// Path is the control API path a failed request used (a fixed route, never an id or query).
 	Path string `json:"path,omitempty"`
 	// Responder and ResponseBody say who answered a refused control request and a short filtered excerpt of it.
@@ -210,6 +213,9 @@ func (r *Reporter) captureFaultLog(ctx context.Context, fault Fault) {
 		attribute.String("support_reference", fault.SupportReference), attribute.String("correlation_id", fault.CorrelationID),
 		attribute.String("error_chain", strings.Join(fault.ErrorChain, ",")),
 	}
+	if fault.ErrorMessage != "" {
+		attrs = append(attrs, attribute.String("error_message", fault.ErrorMessage))
+	}
 	if fault.Errno > 0 {
 		attrs = append(attrs, attribute.String("errno", strconv.Itoa(fault.Errno)))
 	}
@@ -260,6 +266,7 @@ func projectFault(component string, definition Definition, reference string, err
 		fault.Responder, fault.ResponseBody = answered.DiagnosticResponse()
 	}
 	fault.Cause, fault.ErrorType, fault.ErrorChain, fault.Errno, fault.HTTPStatus = p.Cause, p.ErrorType, p.ErrorChain, p.Errno, p.HTTPStatus
+	fault.ErrorMessage = ErrorMessage(err)
 	if located != nil && safeRoutePath(located.DiagnosticPath()) {
 		fault.Path = located.DiagnosticPath()
 	}
@@ -408,6 +415,9 @@ func safeSourceFile(value string) string {
 
 func addFaultTags(tags map[string]string, fault Fault) {
 	tags["correlation_id"] = fault.CorrelationID
+	if fault.ErrorMessage != "" {
+		tags["error_message"] = fault.ErrorMessage
+	}
 	if len(fault.ErrorChain) > 0 {
 		tags["error_chain"] = strings.Join(fault.ErrorChain, ",")
 	}
@@ -463,6 +473,9 @@ func writeLocalFault(fault Fault) {
 		slog.String("cause", fault.Cause), slog.String("error_type", fault.ErrorType),
 		slog.Any("error_chain", fault.ErrorChain), slog.String("outcome", fault.Outcome),
 		slog.String("support_reference", fault.SupportReference), slog.String("correlation_id", fault.CorrelationID),
+	}
+	if fault.ErrorMessage != "" {
+		attrs = append(attrs, slog.String("error_message", fault.ErrorMessage))
 	}
 	if fault.Errno > 0 {
 		attrs = append(attrs, slog.Int("errno", fault.Errno))

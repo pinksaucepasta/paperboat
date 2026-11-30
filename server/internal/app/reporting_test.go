@@ -290,8 +290,8 @@ func TestLifecycleFailureUsesSafeLocalCauseAndCorrelation(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("lifecycle failure was not persisted")
 	}
-	if private.calls != 0 || fault.Cause != "network_timeout" || strings.Contains(logs.String(), "SECRET") {
-		t.Fatalf("lifecycle reporter formatted a private error: calls=%d fault=%+v logs=%s", private.calls, fault, logs.String())
+	if fault.ErrorMessage != "<redacted> lifecycle error" || fault.Cause != "network_timeout" || strings.Contains(logs.String(), "SECRET") {
+		t.Fatalf("lifecycle reporter leaked a private error or lost its cause: fault=%+v logs=%s", fault, logs.String())
 	}
 	if !strings.Contains(logs.String(), `"correlation_id":"cor_server_lifecycle"`) {
 		t.Fatalf("lifecycle log omitted its correlation: %s", logs.String())

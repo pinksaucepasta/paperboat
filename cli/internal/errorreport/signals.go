@@ -3,6 +3,7 @@ package errorreport
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"net/http"
 	"net/url"
@@ -389,6 +390,10 @@ func cleanAttributes(in map[string]attribute.Value, metric bool) map[string]attr
 		case "error_type":
 			if !metric && reporting.ValidErrorType(s) {
 				out[k] = v
+			}
+		case "error_message":
+			if message := redact.ErrorText(s); !metric && message != "" {
+				out[k] = attribute.StringValue(message)
 			}
 		case "error_chain":
 			if !metric && validTypeChain(s) {

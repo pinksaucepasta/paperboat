@@ -73,7 +73,7 @@ func SafeSourceFunction(value string) string { return safeSourceFunction(value) 
 
 // RequiredFaultFields is the field set every consumer's Fault must carry.
 var RequiredFaultFields = []string{
-	"component", "operation", "stage", "code", "cause", "error_type", "outcome", "severity",
+	"component", "operation", "stage", "code", "cause", "error_type", "error_message", "outcome", "severity",
 	"support_reference", "error_chain", "errno", "http_status", "source_file", "source_function", "source_line",
 }
 

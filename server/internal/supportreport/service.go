@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"log/slog"
 	"net/http"
@@ -796,6 +797,9 @@ func faultTags(fault Fault) map[string]string {
 	for key, value := range safeDispatchTags(fault.Dispatch) {
 		tags[key] = value
 	}
+	if fault.ErrorMessage != "" {
+		tags["error_message"] = fault.ErrorMessage
+	}
 	return tags
 }
 
@@ -894,6 +898,9 @@ func sanitize(e *sentry.Event) *sentry.Event {
 			break
 		}
 		out.Exception = append(out.Exception, sentry.Exception{Type: e.Tags["error_type"], Value: e.Tags["cause"], Stacktrace: cleanStack(ex.Stacktrace)})
+	}
+	if message := redact.ErrorText(e.Tags["error_message"]); message != "" {
+		out.Tags["error_message"] = message
 	}
 	if out.Tags["code"] == logCode {
 		reporting.FinishLogEvent(out, e)

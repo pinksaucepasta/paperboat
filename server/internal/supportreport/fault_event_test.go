@@ -19,7 +19,7 @@ func TestFaultEventBuilderUsesProjectedCauseAndBoundedSourceOnly(t *testing.T) {
 		t.Fatal("shared fault event lost original cause or identity")
 	}
 	encoded, err := json.Marshal(event)
-	if err != nil || strings.Contains(string(encoded), "SECRET") || original.calls != 0 {
+	if err != nil || strings.Contains(string(encoded), "SECRET") || event.Tags["error_message"] != "<redacted> diagnostic text" {
 		t.Fatal("shared fault builder exposed private error or stack data")
 	}
 	event.Message = "SECRET"

@@ -27,12 +27,15 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 const (
 	queueDepth = 64
+	// queuedErrorText bounds the error text a queued record holds; redact.ErrorText reads no more than this.
+	queuedErrorText = 4096
 	// closeLimit bounds how long Close waits for queued records, so a stalled sink cannot hold a process exit.
 	closeLimit = 500 * time.Millisecond
 
@@ -72,8 +75,11 @@ type item struct {
 	event reporting.LogEvent
 	sink  reporting.LogSink
 	// pc is the record's call site; the worker resolves it to a source line.
-	pc      uintptr
-	barrier chan struct{}
+	pc uintptr
+	// errorText is the record's error's own text, read on the caller's goroutine. It never leaves the bridge: the
+	// worker reduces it to the event's ErrorMessage.
+	errorText string
+	barrier   chan struct{}
 }
 
 // New returns a bridge; sink may be nil until Attach (records before that are not reported).
@@ -202,6 +208,7 @@ func (b *Bridge) send(next item) {
 	dropped := b.dropped.Load()
 	event.Suppressed = uint64(suppressed) + dropped - b.reportedDrops
 	b.reportedDrops = dropped
+	event.ErrorMessage = redact.ErrorText(next.errorText)
 	b.deliver(next.sink, event)
 }
 
@@ -346,12 +353,14 @@ func (h *handler) forward(ctx context.Context, record slog.Record) {
 	if reporting.Reported(ctx) || !box.sink.LogReporting() {
 		return
 	}
-	if b.delivering.Load() && insideDelivery() {
-		return
-	}
 	// Under a flood the queue is full: count the loss before spending anything on the record.
 	if len(b.queue) == cap(b.queue) {
 		b.dropped.Add(1)
+		return
+	}
+	// Only while the worker is in the sink can this record come from there. The stack walk costs a few microseconds,
+	// so it comes after the queue check: a stalled sink keeps delivering set for as long as the queue stays full.
+	if b.delivering.Load() && insideDelivery() {
 		return
 	}
 	next, ok := b.read(ctx, record, h.preset)
@@ -401,6 +410,10 @@ func (b *Bridge) read(ctx context.Context, record slog.Record, values preset) (i
 	if reference == "" {
 		reference = values.reference
 	}
+	errorText := reporting.RawErrorText(values.err)
+	if len(errorText) > queuedErrorText {
+		errorText = strings.Clone(errorText[:queuedErrorText])
+	}
 	event := reporting.LogEvent{At: record.Time, SupportReference: reference, Projection: projection}
-	return item{event: event, pc: record.PC}, true
+	return item{event: event, pc: record.PC, errorText: errorText}, true
 }

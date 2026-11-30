@@ -1,0 +1,77 @@
+package reporting_test
+
+// Every report names its cause in the program's own words, with the values taken out.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
+)
+
+func TestFailureReportNamesTheWrappedCause(t *testing.T) {
+	transport := &bridgeTransport{}
+	reporter, bridge, logger := bridged(t, transport)
+	failure := fmt.Errorf("sync durable: %w", errors.New("lease conflict"))
+	// An observed failure (the local record and the Sentry log), a captured one and a logged one.
+	observed, err := json.Marshal(reporter.ObserveFailure(context.Background(), "carrier_handler", failure))
+	if err != nil || !strings.Contains(string(observed), "sync durable: lease conflict") {
+		t.Errorf("observed failure does not name its cause: %s %v", observed, err)
+	}
+	reporter.CaptureFailure(context.Background(), "service_run", failure)
+	logger.Error("carrier handler failed", "error", failure)
+	bridge.Flush(context.Background())
+	events := transport.all()
+	if len(events) != 2 {
+		t.Fatalf("events=%d", len(events))
+	}
+	for _, event := range events {
+		if got := event.Tags["error_message"]; got != "sync durable: lease conflict" {
+			t.Errorf("%s event error_message=%q", event.Tags["code"], got)
+		}
+	}
+}
+
+func TestFailureReportRedactsValuesInTheCause(t *testing.T) {
+	transport := &bridgeTransport{}
+	reporter, bridge, logger := bridged(t, transport)
+	failure := fmt.Errorf("sync durable for marta@example.com on orchid-laptop: %w",
+		errors.New("dial tcp 203.0.113.7:443: connection refused"))
+	const want = "sync durable for <email> on <redacted>: dial tcp <ip>: connection refused"
+	observed := reporter.ObserveFailure(context.Background(), "control_request", failure)
+	encodedObserved, _ := json.Marshal(observed)
+	reporter.CaptureFailure(context.Background(), "service_run", failure)
+	logger.Error("carrier handler failed", "error", failure)
+	bridge.Flush(context.Background())
+	events := transport.all()
+	if len(events) != 2 {
+		t.Fatalf("events=%d", len(events))
+	}
+	for _, event := range events {
+		if got := event.Tags["error_message"]; got != want {
+			t.Errorf("%s event error_message=%q want %q", event.Tags["code"], got, want)
+		}
+	}
+	encoded, _ := json.Marshal(events)
+	for _, leaked := range []string{"marta", "example.com", "orchid", "203.0.113.7"} {
+		if strings.Contains(string(encoded)+string(encodedObserved), leaked) {
+			t.Errorf("a report carries %q", leaked)
+		}
+	}
+}
+
+// The export filter applies the same reduction to whatever reaches it.
+func TestExportFilterRedactsAnUnreducedCause(t *testing.T) {
+	transport := &bridgeTransport{}
+	reporter, _, _ := bridged(t, transport)
+	reporter.CaptureLog(reporting.LogEvent{SourceFile: "main.go", SourceFunction: "main.serve", SourceLine: 7,
+		ErrorMessage: "lookup db.customer.example.com for marta: no such host"})
+	events := transport.all()
+	if len(events) != 1 || events[0].Tags["error_message"] != "lookup <host> for <redacted>: no such host" {
+		t.Fatalf("events=%+v", events)
+	}
+}

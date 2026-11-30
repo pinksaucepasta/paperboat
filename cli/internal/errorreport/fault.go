@@ -17,7 +17,8 @@ import (
 )
 
 // Fault contains only producer-owned classifications and metadata derived from
-// error types. It never contains an error message, address, path or payload.
+// error types, and ErrorMessage, the error's text reduced to the programs' own wording. It never contains an
+// address, path, name or payload.
 type Fault struct {
 	Component, Operation, Stage, Code, Cause, ErrorType, SupportReference string
 	ServiceComponent                                                      string
@@ -27,6 +28,7 @@ type Fault struct {
 	ErrorChain                                                            []string
 	Errno                                                                 int
 	HTTPStatus                                                            int
+	ErrorMessage                                                          string
 }
 
 type faultObserver struct{ observe func(context.Context, Fault) }
@@ -45,7 +47,7 @@ func InstallFaultObserver(observe func(context.Context, Fault)) func() {
 }
 
 // ProjectFault traverses at most sixteen error nodes, including joined errors.
-// The finite traversal also handles cyclic wrappers without calling Error().
+// The finite traversal also handles cyclic wrappers.
 func ProjectFault(ctx context.Context, component, operation, stage, code string, err error) (f Fault) {
 	if err == nil || !safeComponent(component) || !safeClassification(stage) || !safeClassification(code) {
 		return Fault{}
@@ -82,6 +84,7 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 		}
 	}})
 	f.Cause, f.ErrorType, f.ErrorChain, f.Errno, f.HTTPStatus = p.Cause, p.ErrorType, p.ErrorChain, p.Errno, p.HTTPStatus
+	f.ErrorMessage = reporting.ErrorMessage(err)
 	if p.Rejected {
 		f.Outcome, f.Severity = "rejected", "warning"
 	}
@@ -186,6 +189,9 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Faul
 		if f.ServiceComponent != "" {
 			logger.SetAttributes(attribute.String("service_component", f.ServiceComponent))
 		}
+		if f.ErrorMessage != "" {
+			logger.SetAttributes(attribute.String("error_message", f.ErrorMessage))
+		}
 		if f.Errno != 0 {
 			logger.SetAttributes(attribute.String("errno", strconv.Itoa(f.Errno)))
 		}
@@ -233,6 +239,9 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Faul
 	event.Tags["source_file"], event.Tags["source_function"], event.Tags["source_line"] = f.SourceFile, f.SourceFunction, strconv.Itoa(f.SourceLine)
 	if f.ServiceComponent != "" {
 		event.Tags["service_component"] = f.ServiceComponent
+	}
+	if f.ErrorMessage != "" {
+		event.Tags["error_message"] = f.ErrorMessage
 	}
 	if f.Errno != 0 {
 		event.Tags["errno"] = strconv.Itoa(f.Errno)

@@ -2,8 +2,8 @@ package errorreport
 
 // The CLI's side of the log bridge (shared/logging): an Error log record becomes one error event. A record's message
 // and attributes may carry upstream URLs, names, credentials or payloads, so neither is exported: the event is its
-// source line and, for an error attribute, the error's cause and type names (see reporting.LogEvent). The local
-// diagnostic record is the log handler's own.
+// source line and, for an error attribute, the error's cause and type names and its text reduced to the programs' own
+// wording (see reporting.LogEvent). The local diagnostic record is the log handler's own.
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -62,6 +63,9 @@ func (s logSink) CaptureLog(entry reporting.LogEvent) {
 	}
 	if file, function := entry.SourceFile, reporting.SafeSourceFunction(entry.SourceFunction); validSourceFile(file) && function != "" && entry.SourceLine > 0 {
 		tags["source_file"], tags["source_function"], tags["source_line"] = file, function, line
+	}
+	if message := redact.ErrorText(entry.ErrorMessage); message != "" {
+		tags["error_message"] = message
 	}
 	if chain := strings.Join(entry.Projection.ErrorChain, ","); chain != "" && validTypeChain(chain) {
 		tags["error_chain"] = chain

@@ -5,6 +5,7 @@ package errorreport
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"math"
 	"net/http"
@@ -393,6 +394,9 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 		if number, err := strconv.ParseUint(value, 10, 32); err == nil && number != 0 {
 			tags["errno"] = strconv.FormatUint(number, 10)
 		}
+	}
+	if message := redact.ErrorText(event.Tags["error_message"]); message != "" {
+		tags["error_message"] = message
 	}
 	if value := event.Tags["suppressed_events"]; validErrno(value) {
 		tags["suppressed_events"] = value

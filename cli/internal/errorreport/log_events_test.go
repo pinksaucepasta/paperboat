@@ -41,6 +41,9 @@ func TestCLIErrorLogBecomesOneEventWithoutItsText(t *testing.T) {
 	if !strings.HasPrefix(event.Message, "log_events_test.go:") || !strings.HasSuffix(event.Message, "TestCLIErrorLogBecomesOneEventWithoutItsText: permission_denied (errorString)") || len(event.Exception) != 1 || event.Exception[0].Type != "error_log" || event.Exception[0].Value != event.Message || len(event.Fingerprint) != 7 || event.Fingerprint[0] != "paperboat-error-log" {
 		t.Fatalf("event=%+v", event)
 	}
+	if got := event.Tags["error_message"]; got != "open <path>: permission denied" {
+		t.Errorf("error_message=%q", got)
+	}
 	encoded, err := json.Marshal(transport.events)
 	if err != nil {
 		t.Fatal(err)

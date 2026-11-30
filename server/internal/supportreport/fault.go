@@ -30,6 +30,7 @@ type Fault struct {
 	Code             string   `json:"code"`
 	Cause            string   `json:"cause"`
 	ErrorType        string   `json:"error_type"`
+	ErrorMessage     string   `json:"error_message,omitempty"`
 	SourceFile       string   `json:"source_file,omitempty"`
 	SourceFunction   string   `json:"source_function,omitempty"`
 	SourceLine       int      `json:"source_line,omitempty"`
@@ -65,6 +66,7 @@ func (f Fault) LogAttrs() []any {
 		"code", f.Code,
 		"cause", f.Cause,
 		"error_type", f.ErrorType,
+		"error_message", f.ErrorMessage,
 		"source_file", f.SourceFile,
 		"source_function", f.SourceFunction,
 		"source_line", f.SourceLine,
@@ -142,8 +144,9 @@ func WithFailureIdentity(ctx context.Context, owner, request string, reference .
 }
 
 // ProjectFault maps a wrapped Go error and producer-owned dimensions to a
-// small fixed vocabulary. Unknown stages/codes collapse to safe values; error
-// text and arbitrary error fields are never inspected.
+// small fixed vocabulary. Unknown stages/codes collapse to safe values;
+// arbitrary error fields are never inspected, and the error's text appears only
+// as reporting.ErrorMessage reduces it.
 func ProjectFault(ctx context.Context, component, operation, stage, code string, err error) Fault {
 	if ctx == nil {
 		ctx = context.Background()
@@ -211,7 +214,7 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 	sourceFile, sourceFunction, sourceLine := sourceCaller(1)
 	return Fault{
 		Component: component, Operation: operation, Stage: stage, Code: code,
-		Cause: cause, ErrorType: errorType, SourceFile: sourceFile, SourceFunction: sourceFunction, SourceLine: sourceLine, SupportReference: reference,
+		Cause: cause, ErrorType: errorType, ErrorMessage: reporting.ErrorMessage(err), SourceFile: sourceFile, SourceFunction: sourceFunction, SourceLine: sourceLine, SupportReference: reference,
 		CorrelationID: correlation, ErrorChain: chain, Errno: errno,
 		HTTPStatus: boundedHTTPStatus(status),
 		Outcome:    outcome, Severity: severity, Dispatch: dispatch,
