@@ -27,7 +27,9 @@ def ready(t, process, windows, token):
 def detach(t, process):
     process.send('\r')
     t.pause(0.5, 'the escape is read only at the start of a line')
-    process.send(DETACH)
+    for key in DETACH:  # as typed: pb arms ~ only when it arrives alone (a pasted '~.' is plain input)
+        process.send(key)
+        t.pause(0.2, 'each detach key is a keystroke of its own')
     result = process.wait(30)
     t.equal(result.code, 0, 'exit code of a detach')
 
