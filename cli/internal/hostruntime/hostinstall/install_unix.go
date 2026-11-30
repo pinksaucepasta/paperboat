@@ -260,23 +260,7 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 				return carrierUpgrade.confirmServing(ctx, carrierServingWait)
 			})
 		}
-		if intent == unixPreparedUpdate {
-			return commitValidatedPreparedUpdate(ctx, request, paths, validate)
-		}
-		journal.Stage, journal.UpdatedAt = "services_started", time.Now().UTC()
-		if err := writeJournal(paths.journal, journal); err != nil {
-			return err
-		}
-		if intent == unixSuppliedInstall {
-			// Nothing is committed yet, so failing here restores the previous installation.
-			if err := validate(ctx); err != nil {
-				return UpdateNotReady(err)
-			}
-		} else if err := confirmCandidateHostd(ctx, request, paths); err != nil {
-			// Every other install (enrollment, installer re-run) commits only with its own hostd running too.
-			return err
-		}
-		return commitPreparedInstallationLocked(ctx, request, paths, true)
+		return commitUnixCutover(ctx, intent, request, paths, journal, validate)
 	})
 	resultErr = errors.Join(resultErr, carrierUpgrade.finish(ctx, resultErr != nil))
 	if resultErr != nil {
@@ -341,4 +325,26 @@ func unixInstallGate(ctx context.Context, request Request, paths installPaths, v
 		return err
 	}
 	return confirmCandidateHostd(ctx, request, paths)
+}
+
+// commitUnixCutover decides an activated cutover: it commits only through the gate (validate for an update, the new
+// hostd for any other install); an error leaves the previous installation for the lifecycle to restore.
+func commitUnixCutover(ctx context.Context, intent unixInstallIntent, request Request, paths installPaths, journal installJournal, validate func(context.Context) error) error {
+	if intent == unixPreparedUpdate {
+		return commitValidatedPreparedUpdate(ctx, request, paths, validate)
+	}
+	journal.Stage, journal.UpdatedAt = "services_started", time.Now().UTC()
+	if err := writeJournal(paths.journal, journal); err != nil {
+		return err
+	}
+	if intent == unixSuppliedInstall {
+		// Nothing is committed yet, so failing here restores the previous installation.
+		if err := validate(ctx); err != nil {
+			return UpdateNotReady(err)
+		}
+	} else if err := confirmCandidateHostd(ctx, request, paths); err != nil {
+		// Every other install (enrollment, installer re-run) commits only with its own hostd running too.
+		return err
+	}
+	return commitPreparedInstallationLocked(ctx, request, paths, true)
 }
