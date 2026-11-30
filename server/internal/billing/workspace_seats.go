@@ -137,7 +137,7 @@ func (s *WorkspaceService) ChangeSeats(ctx context.Context, account, team string
 		if e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, `INSERT INTO billing_workspace_operations(idempotency_key,workspace_id,actor_user_id,kind,request_hash,state,request_ciphertext) VALUES($1,$2,$3,'seats',$4,'pending',$5)`, key, first.workspaceID, account, hash, cipher); e != nil {
+		if e = insertPendingOperationTx(ctx, tx, key, first.workspaceID, account, "seats", hash, cipher); e != nil {
 			return e
 		}
 		_, e = tx.Exec(ctx, `UPDATE billing_workspaces SET pending_seat_capacity=$2 WHERE id=$1`, first.workspaceID, quantity)

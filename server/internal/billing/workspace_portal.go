@@ -112,7 +112,7 @@ func (s *WorkspaceService) preparePortal(ctx context.Context, account, team, key
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO billing_workspace_operations(idempotency_key,workspace_id,actor_user_id,kind,request_hash,state,request_ciphertext) VALUES($1,$2,$3,'portal',$4,'pending',$5)`, key, w.ID, account, hash, ciphertext)
+		err = insertPendingOperationTx(ctx, tx, key, w.ID, account, "portal", hash, ciphertext)
 		return err
 	})
 	return out, err

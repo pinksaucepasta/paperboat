@@ -355,7 +355,7 @@ func (s *WorkspaceService) Checkout(ctx context.Context, account, email, team, p
 		if e != nil {
 			return e
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO billing_workspace_operations(idempotency_key,workspace_id,actor_user_id,kind,request_hash,state,request_ciphertext) VALUES($1,$2,$3,'checkout',$4,'pending',$5)`, key, workspace.ID, account, requestHash, cipher)
+		err = insertPendingOperationTx(ctx, tx, key, workspace.ID, account, "checkout", requestHash, cipher)
 		return err
 	})
 	if err != nil {
