@@ -1,6 +1,7 @@
 """G-07: a stock container without systemd becomes a Paperboat machine that survives a restart."""
 import contextlib
 import re
+import shlex
 import types
 
 from e2e.core import config, platforms as P
@@ -10,6 +11,8 @@ from e2e.suites.golden import common, g13_ssh, lifecycle, sshsetup
 
 SIZE = 1 << 20
 USER = 'pbuser'
+RUN_UID = 4711  # `docker run --user`
+FOREIGN_UID = 4242  # nobody in either container: what the sabotage gives the inbox to
 
 
 @contextlib.contextmanager
@@ -39,10 +42,16 @@ def not_run(t, part, why):
                  'pb login run by that user, approved in the browser, alone makes the account list the machine Online; '
                  'pb exec and pb ssh work from the user to another machine, and from that machine to the user\'s, as '
                  'that user',
-                 'non-root: in a fresh container, pb daemon --foreground run by an ordinary user with the one-shot token '
-                 'brings the machine Online'],
+                 'non-root: in a fresh `docker run --user` container, pb daemon --foreground run by that user with the '
+                 'one-shot token brings the machine Online',
+                 'in both containers whose daemon is not root (the stock one, whose hostd drops to its own user, and '
+                 'the --user one), pb inbox path and pb send exec\'d as root work, the inbox stays the daemon user\'s, '
+                 'and the same bytes arrive'],
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
-        breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart'})
+        breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart',
+                'root-inbox-foreign': 'stock container: a third user owns the inbox when root asks for its path',
+                'userrun-inbox-foreign': '--user container: a third user owns the inbox when root asks for its path',
+                'root-send-altered': 'stock container: the file root sent is changed in the receiving inbox'})
 def run(t):
     account = t.account()
     peer = t.machine(account, 'peer', platform=P.LINUX)
@@ -54,7 +63,7 @@ def run(t):
     # one run checks all three: no part builds on another
     root(t, account, peer, box)
     non_root(t, account, peer, user_box)
-    non_root_foreground(t, account, foreground_box)
+    non_root_foreground(t, account, peer, foreground_box)
 
 
 def root(t, account, peer, box):
@@ -113,6 +122,8 @@ def root(t, account, peer, box):
         t.wait_until(delivered, 90, 'the sent file in the inbox', interval=3)
         t.equal(box.sha256(arrived), digest, 'sha256 of the received file')
 
+    root_cli(t, account, peer, box, 'stock container', 'root-inbox-foreign', send_break='root-send-altered')
+
     with checked(t, 'state survives docker restart') as restarted:
         box.restart_container()
         if t.broken('state-lost'):
@@ -138,6 +149,61 @@ def root(t, account, peer, box):
             t.check(box.exists(arrived) and box.sha256(arrived) == digest, 'the received file did not survive the restart')
     else:
         not_run(t, 'root_file_after_restart', 'no file was received to look for after the restart')
+
+
+def root_cli(t, account, peer, box, where, inbox_break, send_break=None):
+    """`docker exec` is root's by default, while the daemon it talks to is not: pb inbox path and pb send from there."""
+    cli_uid = daemon_uid = 'unknown'
+
+    def uid_of(path):
+        done = box.sh(f'stat -c %u {shlex.quote(path)}', timeout=60)
+        return done.stdout.strip() if done.code == 0 else 'unknown'
+
+    def inbox_path():
+        """(result, the directory pb names: its answer, or the one its refusal is about)."""
+        result = box.pb('inbox', 'path', '--json', timeout=90)
+        if result.code == 0:
+            return result, common.payload(common.document(result.stdout)).get('path', '')
+        refused = re.search(r'Inbox folder (/[^"]*?) cannot be used', result.output)
+        return result, refused[1] if refused else ''
+
+    key = where.split()[0].strip('-')
+    with t.step(f'{where}: pb inbox path as root, the daemon not root', independent=True):
+        cli_uid = box.sh('id -u', timeout=60).ok().stdout.strip()
+        hostd = box.hostd_state()
+        daemon_uid = uid_of(f'/proc/{hostd["pid"]}') if hostd['pid'] else 'unknown'
+        result, directory = inbox_path()
+        if t.broken(inbox_break):
+            t.check(directory, f'no inbox directory to sabotage: {result.output[-600:]}')
+            box.sh(f'chown {FOREIGN_UID} {shlex.quote(directory)}', timeout=60).ok()
+            result, directory = inbox_path()
+        owner = uid_of(directory) if directory else 'unknown'
+        uids = f'CLI id -u={cli_uid}; hostd uid={daemon_uid}; inbox {directory or "(not named)"} stat -c %u={owner}'
+        t.note(f'uids_{key}', uids)
+        t.equal(cli_uid, '0', 'the CLI runs as root')
+        t.check(daemon_uid not in ('0', 'unknown'),
+                f'this step needs a daemon that is not root: {uids}; {hostd["detail"]}')
+        t.equal(result.code, 0, f'pb inbox path as root ({uids}): {result.output[-900:]}')
+        t.check(directory.startswith('/'), f'pb inbox path names no directory ({uids})')
+        t.equal(owner, daemon_uid, f'the inbox belongs to the daemon\'s user ({uids})')
+
+    with t.step(f'{where}: pb send as root, the daemon not root', independent=True):
+        common.sign_in(t, box, account)
+        filename = f'{t.unique("g07root")}.bin'
+        source = box.path(box.workdir, filename)
+        digest = common.random_file(box, source, SIZE)
+        sent = box.pb('send', source, '--to', peer.name, '--json', timeout=300)
+        t.equal(sent.code, 0, f'pb send as root (CLI id -u={cli_uid}; hostd uid={daemon_uid}): {sent.output[-1500:]}')
+        inbox = common.pb_json(t, peer, 'inbox', 'path', '--json', timeout=90).get('path', '')
+        arrived = peer.path(inbox, filename)
+
+        def delivered():
+            assert peer.exists(arrived), f'{arrived} is not there'
+            return True
+        t.wait_until(delivered, 90, 'the file root sent, in the other machine\'s inbox', interval=3)
+        if send_break and t.broken(send_break):
+            peer.sh(f'echo changed >> {shlex.quote(arrived)}', timeout=60).ok()
+        t.equal(peer.sha256(arrived), digest, 'sha256 of the file root sent')
 
 
 def install_as_user(t, box):
@@ -227,13 +293,14 @@ def non_root(t, account, peer, box):
             ssh_works(t, peer, box, user=USER)
 
 
-def non_root_foreground(t, account, box):
-    """The other non-root way in: a fresh container whose command is `pb daemon --foreground`, run by an ordinary user
-    (docker exec -u here, as the root part starts its daemon)."""
+def non_root_foreground(t, account, peer, box):
+    """The other non-root way in: a fresh container started with `docker run --user`, whose user runs
+    `pb daemon --foreground` (docker exec here, as the root part starts its daemon)."""
     with t.setup('name the third container'):
         box.hostname = t.unique('g07fg')
+        box.run_uid = RUN_UID
 
-    with t.step('non-root: pb daemon --foreground as an ordinary user brings a fresh machine Online', independent=True):
+    with checked(t, 'non-root: pb daemon --foreground as an ordinary user brings a fresh machine Online') as online:
         install_as_user(t, box)
         before = {m.get('id') for m in account.machines()}
         box.launch_user_foreground(USER, t.secret(account.enrollment_token()))
@@ -246,3 +313,6 @@ def non_root_foreground(t, account, box):
         box.name, box.machine_id = item.get('alias') or item.get('name'), item.get('id')
         t.check(box.foreground_exit() is None, f'pb daemon --foreground stopped: {box.daemon_log(60)[-1500:]}')
         lifecycle.hostd_up(t, box)
+    if not online.passed:
+        return not_run(t, 'userrun_root_cli', 'pb inbox path and pb send as root: the --user daemon never came online')
+    root_cli(t, account, peer, box, '--user container', 'userrun-inbox-foreign')

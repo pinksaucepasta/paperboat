@@ -123,6 +123,7 @@ class ContainerDevice(PosixDevice):
         self.container = f'pbe2e-{platform}-{secrets.token_hex(4)}'
         self.pb_path = 'pb'  # resolved on PATH until an install says where it is
         self.user = None  # the account commands run as; None is root, as in `docker run -it`
+        self.run_uid = None  # set before the first command: the container is `docker run --user` with this uid
         self.owner = None  # the account this box's pb was installed for, whose evidence collect() gathers
         self.hostname = self.container
         self.created = False
@@ -131,8 +132,12 @@ class ContainerDevice(PosixDevice):
     def _docker(self, arguments, timeout=60, input=None):
         return self.host.run(f'{self.docker} {arguments}', timeout=timeout, input=input)
 
+    def _root_flag(self):
+        """What makes a `docker exec` root's: nothing, unless the container itself runs as someone else."""
+        return '' if self.run_uid is None else '-u 0 '
+
     def _flags(self, user=None):
-        return '-e HOME=/root' if user is None else f'-u {user} -e HOME=/home/{user}'
+        return f'{self._root_flag()}-e HOME=/root' if user is None else f'-u {user} -e HOME=/home/{user}'
 
     def _prelude(self):
         # Where pb is installed. A `docker exec` shell has no login profile that would add it.
@@ -201,10 +206,15 @@ class ContainerDevice(PosixDevice):
         # The main process follows the daemon log, so `docker logs` holds what pb daemon printed.
         main = f'mkdir -p /var/log/pbe2e && : >> {DAEMON_LOG} && exec tail -n +1 -f {DAEMON_LOG}'
         self.created = True  # before the run: cleanup must remove a half-made container
-        run = self._docker(f'run -d --init --name {self.container} --hostname {self.hostname} --label pbe2e=1 '
+        as_whom = ''
+        if self.run_uid is not None:  # it cannot make the log's directory: root does, below; tail waits for the file
+            as_whom, main = f'--user {self.run_uid}:{self.run_uid} ', f'exec tail -F -n +1 {DAEMON_LOG}'
+        run = self._docker(f'run -d --init {as_whom}--name {self.container} --hostname {self.hostname} --label pbe2e=1 '
                            f'{shlex.quote(self.image)} sh -c {shlex.quote(main)}', timeout=300)
         if run.code:
             raise V.SetupError(f'stock container {self.image} did not start on {self.host.alias}: {run.stderr[-800:]}')
+        if self.run_uid is not None:
+            self.sh(f'mkdir -p /var/log/pbe2e && : >> {DAEMON_LOG}', timeout=60).ok()
         digest = self._docker(f"image inspect --format '{{{{index .RepoDigests 0}}}}' {shlex.quote(self.image)}")
         self.image_digest = digest.stdout.strip()
 
@@ -243,7 +253,8 @@ class ContainerDevice(PosixDevice):
 
     def add_user(self, user):
         """An ordinary account with a home and no sudo, as the image's own tools make one."""
-        make = f'adduser -D {user}' if self.platform == P.ALPINE else f'useradd -m -s /bin/sh {user}'
+        uid = '' if self.run_uid is None else f'-u {self.run_uid} '  # the account the container already runs as
+        make = f'adduser -D {uid}{user}' if self.platform == P.ALPINE else f'useradd -m {uid}-s /bin/sh {user}'
         self.sh(f'id -u {user} >/dev/null 2>&1 || {make}', timeout=120).ok()
 
     def install_build_as_user(self, manifest, user):
@@ -287,7 +298,8 @@ class ContainerDevice(PosixDevice):
             return
         # sethostname(2) needs CAP_SYS_ADMIN, which only this one exec gets.
         script = f'hostname {name} && printf "127.0.1.1 %s\\n" {name} >> /etc/hosts && [ "$(hostname)" = {name} ]'
-        done = self._docker(f'exec --privileged {self.container} sh -c {shlex.quote(script)}', timeout=60)
+        done = self._docker(f'exec --privileged {self._root_flag()}{self.container} sh -c {shlex.quote(script)}',
+                            timeout=60)
         if done.code:
             raise V.SetupError(f'could not set the container hostname to {name}: {done.stderr[-500:]}')
         self.hostname = name
@@ -388,7 +400,7 @@ class ContainerDevice(PosixDevice):
                 timeout=60)
 
     def launch_user_foreground(self, user, token):
-        """`pb daemon --foreground` run by an ordinary user, as in a container started with --user: detached, its output
+        """`pb daemon --foreground` run by an ordinary user (the container's own with `run_uid`): detached, its output
         in the daemon log. The caller decides whether it serves (the account's view); foreground_exit() says if it left."""
         token_file = f'/home/{user}/.pbe2e-enrollment-{secrets.token_hex(4)}'
         self.sh(f'umask 077; cat > {token_file}', input=token, timeout=60, user=user).ok()
