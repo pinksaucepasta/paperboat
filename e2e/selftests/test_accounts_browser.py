@@ -14,9 +14,9 @@ from e2e.core.context import T
 from e2e.fixtures import accounts, browser, build, teams
 
 
-def cell(directory, body=lambda t: None):
-    test = meta.Test('G-02', 'self test', ('web',), ('x',), 60, (), {'switch': 'x'}, False, __name__, body)
-    return T(test, 'web', 'selftest', 1, Path(directory) / 'cell')
+def cell(directory, body=lambda t: None, platform='web', needs=()):
+    test = meta.Test('G-02', 'self test', (platform,), ('x',), 60, needs, {'switch': 'x'}, False, __name__, body)
+    return T(test, platform, 'selftest', 1, Path(directory) / 'cell')
 
 
 class FakeRunner:
@@ -224,21 +224,42 @@ class ConsoleSkew(unittest.TestCase):
         self.git('commit', '--quiet', '-m', name)
         return self.git('rev-parse', 'HEAD')
 
-    def check(self, deployed, built):
-        with mock.patch.object(browser, 'deployed_console_sha', lambda: deployed), \
+    def check(self, deployed, built, t=None):
+        answer = mock.Mock(side_effect=deployed) if isinstance(deployed, BaseException) else (lambda: deployed)
+        with mock.patch.object(browser, 'deployed_console_sha', answer), \
                 mock.patch.object(build, 'info', lambda: {'commit': built}):
-            return browser.check_console(self.t)
+            browser.check_console(t or self.t)
+
+    def other_cell(self, platform, needs):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        return cell(directory.name, platform=platform, needs=needs)
 
     def test_the_same_a_newer_or_an_equivalent_console_is_fresh_and_noted(self):
         for deployed, built in ((self.old, self.old), (self.console_change, self.old), (self.old, self.go_test_only)):
-            self.assertEqual(self.check(deployed, built), deployed)
-            self.assertEqual(self.t.notes['console_sha'], deployed)
+            self.check(deployed, built)
+            self.assertEqual((self.t.notes['console_sha'], self.t.notes['build_sha']), (deployed, built))
+            self.assertNotIn('console_stale_fixture', self.t.notes)
 
     def test_an_older_console_whose_inputs_changed_is_setup_fail(self):
         for built in (self.wasm_input, self.console_change):
             with self.assertRaisesRegex(V.SetupError, 'stale console'):
                 self.check(self.old, built)
         self.assertEqual(self.t.notes['console_sha'], self.old)
+
+    def test_a_cell_that_needs_the_browser_is_strict_on_every_platform(self):
+        with self.assertRaisesRegex(V.SetupError, 'stale console'):
+            self.check(self.old, self.console_change, self.other_cell('linux', ('account', 'browser')))
+
+    def test_a_cell_that_only_signs_up_through_the_console_notes_it_and_goes_on(self):
+        for deployed, noted in ((self.old, self.old), ('0' * 40, '0' * 40), (V.SetupError('cannot read'), 'unknown')):
+            t = self.other_cell('macos', ('account', 'devices:2'))
+            self.check(deployed, self.console_change, t)
+            self.assertEqual((t.notes['console_sha'], t.notes['build_sha']), (noted, self.console_change))
+            self.assertIs(t.notes['console_stale_fixture'], True)
+        fresh = self.other_cell('linux', ('account',))
+        self.check(self.console_change, self.console_change, fresh)
+        self.assertNotIn('console_stale_fixture', fresh.notes)
 
     def test_a_commit_the_repository_does_not_have_is_setup_fail(self):
         with self.assertRaisesRegex(V.SetupError, 'does not have'):

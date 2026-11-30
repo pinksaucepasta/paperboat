@@ -10,9 +10,10 @@ A driver ends exactly one of three ways: a result, a failed assertion (CheckFail
 (SetupError). Screenshots and a sanitised HAR are always written on the runner and pulled into the cell's
 evidence when the cell does not pass.
 
-Before a cell gets a browser, the console actually served must not be older than the build under test: the
-commit it was built from (the sentry release its own pages carry) is noted as console_sha, and an older, unknown
-or unreadable one is SETUP-FAIL (check_console).
+Before a cell gets a browser, the commit the served console was built from (the sentry release its own pages
+carry) is noted as console_sha beside build_sha. For a console cell (the web platform, or a test that needs
+'browser') a console older than the build under test, unknown or unreadable is SETUP-FAIL. Any other cell only
+signs up and approves through the console: it notes console_stale_fixture and goes on (check_console).
 """
 import base64
 import http.client
@@ -28,7 +29,7 @@ import threading
 import time
 import urllib.request
 
-from e2e.core import config, verdict as V
+from e2e.core import config, platforms as P, verdict as V
 from e2e.core.context import SUPPORT_REF
 from e2e.fixtures import build
 
@@ -77,13 +78,30 @@ def deployed_console_sha():
     return found.pop()
 
 
+def console_cell(t):
+    """Whether the console is what this cell tests, not only how it gets its account."""
+    return t.platform == P.WEB or 'browser' in t.test.needs
+
+
 def check_console(t):
-    """Note console_sha and refuse a served console that is older than the build under test: it must be built from
-    that commit or a later one, or from one whose console inputs are the same."""
+    """Note console_sha and build_sha. A console cell is refused a served console that is older than the build under
+    test; any other cell notes that its fixture console is stale (or unreadable) and goes on."""
     built = build.info()['commit']
+    t.note('build_sha', built)
+    try:
+        require_fresh_console(t, built)
+    except V.SetupError as problem:
+        if console_cell(t):
+            raise
+        t.note('console_stale_fixture', True)
+        t.note('console_stale_reason', str(problem))
+
+
+def require_fresh_console(t, built):
+    """The served console is built from `built` or a later commit, or from one whose console inputs are the same."""
+    t.note('console_sha', 'unknown')
     deployed = deployed_console_sha()
     t.note('console_sha', deployed)
-    t.note('build_sha', built)
     if deployed == built:
         return deployed
     known = lambda: build.git('cat-file', '-e', f'{deployed}^{{commit}}', check=False).returncode == 0
@@ -269,7 +287,7 @@ def host_for(t):
     with _HOSTS_LOCK:
         host = getattr(t, '_browser_host', None)
         if host is None:
-            with t.setup('the served console is not older than the build under test'):
+            with t.setup('which console is served'):
                 check_console(t)
             with t.setup('claim a linux runner for the browser'):
                 from e2e.fixtures import devices
