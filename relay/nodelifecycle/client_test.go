@@ -464,3 +464,22 @@ func TestRelayStartAcceptsLargeLease(t *testing.T) {
 		t.Fatal("relay did not receive the complete lease")
 	}
 }
+
+func TestControlRequestsCarryPaperboatUserAgent(t *testing.T) {
+	var got string
+	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.UserAgent()
+		_ = json.NewEncoder(w).Encode(Lease{NodeID: "relay", Generation: 2, ProcessEpoch: "epoch", ExpiresAt: time.Now().Add(10 * time.Second).Unix()})
+	}))
+	defer api.Close()
+	client, err := New(Config{URL: api.URL, HTTP: api.Client(), Credential: strings.Repeat("test", 16), NodeID: "relay", Version: "1.2.3", ExpectedGeneration: 1, StatePath: filepath.Join(t.TempDir(), "state")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.post(context.Background(), "/v1/relay/nodes/observe", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if got != "paperboat/1.2.3" {
+		t.Fatalf("User-Agent=%q, want paperboat/1.2.3", got)
+	}
+}

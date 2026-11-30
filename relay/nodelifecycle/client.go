@@ -220,6 +220,7 @@ func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resu
 		req.Header.Set("Support-Reference", reference)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "paperboat/"+c.cfg.Version)
 	resp, err := c.cfg.HTTP.Do(req)
 	if err != nil {
 		return out, failure(err, 0, false)
