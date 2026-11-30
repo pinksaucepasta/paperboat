@@ -141,7 +141,7 @@ func captureSupportFault(r *http.Request, status int, code string, stack *sentry
 		} else if fault.Severity == "info" {
 			level = slog.LevelInfo
 		}
-		serverdiagnostics.LoggerWithRequest(r.Context(), sc.logger).Log(r.Context(), level, "HTTP operation failed", append(fault.LogAttrs(), attrs...)...)
+		requestLogger(r.Context(), sc.logger, fault.SupportReference).Log(r.Context(), level, "HTTP operation failed", append(fault.LogAttrs(), attrs...)...)
 	}
 }
 
@@ -178,7 +178,7 @@ func logHTTPRejection(r *http.Request, status int, code string, err error) {
 	ctx := supportreport.WithFailureIdentity(r.Context(), "", requestIDFromContext(r.Context()), sc.reference)
 	fault := supportreport.ProjectFault(ctx, "paperboat-server", supportOperation(r.URL.Path), "http_handler", code, supportreport.WithDiagnosticStatus(status, err))
 	fault.Outcome, fault.Severity = "rejected", "warning"
-	serverdiagnostics.LoggerWithRequest(r.Context(), logger).WarnContext(r.Context(), "HTTP request rejected", fault.LogAttrs()...)
+	requestLogger(r.Context(), logger, fault.SupportReference).WarnContext(r.Context(), "HTTP request rejected", fault.LogAttrs()...)
 }
 
 // supportUploadLookup tells whether the caller uploaded a diagnostic bundle under a support reference.

@@ -63,9 +63,12 @@ func (f Fault) LogAttrs() []any {
 	if f.HTTPStatus >= 400 && f.HTTPStatus <= 599 {
 		attrs = append(attrs, "http_status", f.HTTPStatus)
 	}
+	attrs = append(attrs, "support_reference", f.SupportReference)
+	// A correlation equal to the reference (the server minted both) is not repeated on the line.
+	if f.CorrelationID == "" || f.CorrelationID != f.SupportReference {
+		attrs = append(attrs, "correlation_id", f.CorrelationID)
+	}
 	attrs = append(attrs,
-		"support_reference", f.SupportReference,
-		"correlation_id", f.CorrelationID,
 		"outcome", f.Outcome,
 		"severity", f.Severity,
 	)

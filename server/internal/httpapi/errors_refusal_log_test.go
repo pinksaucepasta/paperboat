@@ -23,7 +23,7 @@ func TestRefusalsLogTheirCode(t *testing.T) {
 	handler := supportMiddleware(nil, logger, accessLog(logger, mux, matchedRoute(mux)))
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/machines/machine_x/exec-descriptor", nil))
 	line := buf.String()
-	for _, want := range []string{"msg=http_request", "status=409", "code=machine_not_ready", "path=/v1/machines/{machine_id}/exec-descriptor", "support_reference=support_", "correlation_id=", "duration_ms="} {
+	for _, want := range []string{"msg=http_request", "status=409", "code=machine_not_ready", "path=/v1/machines/{machine_id}/exec-descriptor", "support_reference=support_", "duration_ms="} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("end line lacks %s: %q", want, line)
 		}

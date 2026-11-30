@@ -1128,12 +1128,15 @@ func accessLog(logger *slog.Logger, routes *http.ServeMux, next http.Handler) ht
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		ctx, stages := serverdiagnostics.WithStages(r.Context())
+		creds := captureCredentialLog(r)
+		ctx = context.WithValue(ctx, credentialLogContextKey{}, creds)
 		r = r.WithContext(ctx)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, ctx: r.Context()}
 		next.ServeHTTP(rec, r)
 		sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
+		reference := supportReference(r.Context())
 		attrs := []any{
-			"support_reference", supportReference(r.Context()),
+			"support_reference", reference,
 			"method", r.Method,
 			"path", logRoute(r, routes),
 			"status", rec.status,
@@ -1141,15 +1144,31 @@ func accessLog(logger *slog.Logger, routes *http.ServeMux, next http.Handler) ht
 			// Body bytes only (no headers or TLS): the per-client API byte budget is summed from these.
 			"request_bytes", max(r.ContentLength, 0),
 			"response_bytes", rec.bytes,
-			"client", logClient(r.UserAgent()),
 		}
+		if ip := resolvedRequestNetwork(r); ip != "" {
+			attrs = append(attrs, "client_ip", ip)
+		}
+		attrs = append(attrs, creds.attrs()...)
+		attrs = append(attrs, "client", logClient(r.UserAgent()))
 		if code := sc.marks().Code(); code != "" {
 			// The code is otherwise only in the response body, which made account-wide 409s untraceable.
 			attrs = append(attrs, "code", code)
 		}
 		// client stays last of the fixed fields: tools/loadtest/request_mix.py reads it at the end of the line.
-		serverdiagnostics.LoggerWithRequest(r.Context(), logger).Info("http_request", append(attrs, stages.Attrs()...)...)
+		requestLogger(r.Context(), logger, reference).Info("http_request", append(attrs, stages.Attrs()...)...)
 	})
+}
+
+// requestLogger is serverdiagnostics.LoggerWithRequest without a correlation_id equal to the line's support
+// reference: the support middleware makes them the same unless the client sent its own, and the copy is dead weight.
+func requestLogger(ctx context.Context, logger *slog.Logger, reference string) *slog.Logger {
+	if requestID := serverdiagnostics.RequestID(ctx); requestID != "" {
+		logger = logger.With("request_id", requestID)
+	}
+	if correlationID := serverdiagnostics.CorrelationID(ctx); correlationID != "" && correlationID != reference {
+		logger = logger.With("correlation_id", correlationID)
+	}
+	return logger
 }
 
 // logClient is the caller's User-Agent for the access log ("paperboat/<version>" from pb, or a browser's), with

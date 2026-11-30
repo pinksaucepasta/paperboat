@@ -138,6 +138,7 @@ func helperEnrollmentExchange(service *controlplane.EnrollmentService) http.Hand
 		if !decodeClientJSON(w, r, &input) {
 			return
 		}
+		noteBodyCredential(r.Context(), input.Credential)
 		publicKey, decodeErr := base64.RawURLEncoding.DecodeString(input.PublicKey)
 		if decodeErr != nil {
 			noStore(w)

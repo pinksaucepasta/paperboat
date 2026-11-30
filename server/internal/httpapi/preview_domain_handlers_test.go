@@ -173,7 +173,7 @@ func TestPreviewDomainMixedConflictAndStorageFailureRemainsUnavailable(t *testin
 	if err := json.Unmarshal(logs.Bytes(), &logRecord); err != nil {
 		t.Fatalf("expected one structured failure log: %v; logs=%q", err, logs.String())
 	}
-	if logRecord["stage"] != "http_handler" || logRecord["code"] != "internal_error" || logRecord["cause"] != "system_error" || logRecord["support_reference"] != reference || logRecord["correlation_id"] != reference || logRecord["errno"] != float64(syscall.EIO) || strings.Contains(logs.String(), "private transaction detail") {
+	if logRecord["stage"] != "http_handler" || logRecord["code"] != "internal_error" || logRecord["cause"] != "system_error" || logRecord["support_reference"] != reference || logRecord["correlation_id"] != nil || logRecord["errno"] != float64(syscall.EIO) || strings.Contains(logs.String(), "private transaction detail") {
 		t.Fatalf("structured failure log lost safe cause or request identity: %s", logs.String())
 	}
 
