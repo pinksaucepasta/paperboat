@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -174,6 +175,11 @@ func readPurgeSummary(data []byte, processErr error) (removedByName, warnings []
 		}
 		retained = append(retained, f)
 		incomplete.Stages = append(incomplete.Stages, f.Stage)
+		cause := f.Stage + ": " + f.Cause
+		if f.Errno != 0 {
+			cause += " (errno " + strconv.Itoa(f.Errno) + ")"
+		}
+		incomplete.Causes = append(incomplete.Causes, cause)
 	}
 	return result.RemovedByName, nil, errors.Join(append(retained, incomplete, processErr)...)
 }

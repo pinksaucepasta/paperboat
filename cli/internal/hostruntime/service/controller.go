@@ -170,19 +170,47 @@ func (c SystemdController) Remove(ctx context.Context, definitionPath string) er
 		}
 		return values
 	}
-	if err := c.Runner.Run(ctx, "systemctl", args("disable", "--now", c.unit())...); err != nil && !systemdUnitAbsent(err) {
-		return err
+	// Removal is idempotent (uninstall's sessions stage failed on a normal install): a unit that is absent, already
+	// stopped or still deactivating counts as removed once systemd shows it is not running; a failure is retried once.
+	if err := c.Runner.Run(ctx, "systemctl", args("disable", "--now", c.unit())...); err != nil && !c.absent(err) {
+		if retryErr := c.retryRemoval(ctx, args("disable", "--now", c.unit())); retryErr != nil {
+			return retryErr
+		}
 	}
 	if err := os.Remove(definitionPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := c.Runner.Run(ctx, "systemctl", args("daemon-reload")...); err != nil {
+	if err := c.Runner.Run(ctx, "systemctl", args("daemon-reload")...); err != nil && !(c.User && systemdUserManagerAbsent(err)) {
 		return err
 	}
-	if err := c.Runner.Run(ctx, "systemctl", args("reset-failed", c.unit())...); err != nil && !systemdUnitAbsent(err) {
+	if err := c.Runner.Run(ctx, "systemctl", args("reset-failed", c.unit())...); err != nil && !c.absent(err) && !c.stopped(ctx) {
 		return err
 	}
 	return nil
+}
+
+// systemdRemovalRetryDelay spaces the one retry of a refused stop (a unit still deactivating settles in it).
+var systemdRemovalRetryDelay = 500 * time.Millisecond
+
+func (c SystemdController) absent(err error) bool {
+	return systemdUnitAbsent(err) || c.User && systemdUserManagerAbsent(err)
+}
+
+// retryRemoval repeats a refused `disable --now` once; a unit that systemd then shows is not running is removed
+// whatever the retry said.
+func (c SystemdController) retryRemoval(ctx context.Context, arguments []string) error {
+	timer := time.NewTimer(systemdRemovalRetryDelay)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return ctx.Err()
+	case <-timer.C:
+	}
+	err := c.Runner.Run(ctx, "systemctl", arguments...)
+	if err == nil || c.absent(err) || c.stopped(ctx) {
+		return nil
+	}
+	return err
 }
 
 func systemdUnitAbsent(err error) bool {

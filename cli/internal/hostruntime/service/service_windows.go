@@ -1152,3 +1152,6 @@ func windowsServiceArgumentsMatch(name string, arguments []string) bool {
 	}
 	return true
 }
+
+// stopped: systemd units do not exist on Windows.
+func (SystemdController) stopped(context.Context) bool { return false }

@@ -7,6 +7,8 @@ import "strings"
 type PurgeIncomplete struct {
 	Stages    []string
 	Remaining []string
+	// Causes names each failed stage's cause, "<stage>: <cause> (errno N)", so the user sees why it failed.
+	Causes []string
 }
 
 func (e PurgeIncomplete) Error() string {

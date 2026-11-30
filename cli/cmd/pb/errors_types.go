@@ -120,6 +120,9 @@ func purgeIncompleteDetail(err error) string {
 		return detail
 	}
 	detail += " System cleanup stages that failed: " + strings.Join(incomplete.Stages, ", ") + "."
+	if len(incomplete.Causes) > 0 {
+		detail += " Causes: " + strings.Join(incomplete.Causes, "; ") + "."
+	}
 	if len(incomplete.Remaining) > 0 {
 		detail += " Still present: " + strings.Join(incomplete.Remaining, ", ") + "."
 	}

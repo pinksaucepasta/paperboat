@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
 // When the system runtime was not removed, uninstall keeps user state for the retry, and the retry needs root: the
@@ -20,6 +22,15 @@ func TestUninstallNamesSudoWhenTheSystemRuntimeWasNotRemoved(t *testing.T) {
 	}
 	other := uninstallCleanupError{err: uninstallStepFailure{name: "stop local daemon", err: errors.New("busy")}}
 	if message := other.Error(); !strings.HasSuffix(message, "Retry `pb uninstall`.") || strings.Contains(message, "sudo") {
+		t.Fatalf("message = %q", message)
+	}
+}
+
+// A failed system cleanup stage says why, not only which stage: the sessions failure showed no cause.
+func TestUninstallNamesTheCauseOfAFailedSystemStage(t *testing.T) {
+	report := hostruntimecmd.PurgeIncomplete{Stages: []string{"uninstall_sessions"}, Causes: []string{"uninstall_sessions: conflict (errno 39)"}}
+	failed := uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: report}}
+	if message := failed.Error(); !strings.Contains(message, "System cleanup stages that failed: uninstall_sessions. Causes: uninstall_sessions: conflict (errno 39).") {
 		t.Fatalf("message = %q", message)
 	}
 }

@@ -316,3 +316,12 @@ var (
 	_ NativeLifecycleController = SystemdController{}
 	_ NativeLifecycleController = LaunchdController{}
 )
+
+// stopped reports that systemd shows the unit not loaded or not active. An unreadable state is not stopped.
+func (c SystemdController) stopped(ctx context.Context) bool {
+	if _, ok := c.Runner.(OutputRunner); !ok {
+		return false
+	}
+	status, err := c.Inspect(ctx, "")
+	return err == nil && !status.Running
+}
