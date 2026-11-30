@@ -223,6 +223,12 @@ func runtimeFailureMessage(err error) string {
 		return "An unfinished earlier enrollment on this machine used a different enrollment. Run `pb reset` with this enrollment token file to discard it, then pair again."
 	case errors.Is(err, bootstrap.ErrPairingDenied):
 		return "The machine pairing was denied. Create a new enrollment with Add machine if this machine should be added."
+	case errors.Is(err, bootstrap.ErrMachineNameTaken):
+		return machineNameTakenMessage
+	}
+	var serverRefusal *bootstrap.ServerRefusal
+	if errors.As(err, &serverRefusal) && serverRefusal.Error() != "" {
+		return "The server refused this pairing: " + strings.TrimSuffix(serverRefusal.Error(), ".") + ". Create a new enrollment with Add machine if the reason says so, then retry."
 	}
 	var refused *api.APIError
 	if errors.As(err, &refused) && api.PlanLimitRefusal(refused.Status, refused.Code, nil) != nil {
@@ -336,3 +342,7 @@ func longRunningRuntimeService(operation string) bool {
 	}
 	return false
 }
+
+// machineNameTakenMessage: a container restarted with fresh state re-enrolls under its old name (its hostname).
+const machineNameTakenMessage = "A machine with this name is already in your account. Pair with another name (pb pair --name <name>), " +
+	"or remove the old machine with `pb machine revoke <name>`, then create a new enrollment and retry."
