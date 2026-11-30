@@ -32,7 +32,7 @@ type Stats struct {
 	Draining       bool
 	// DeniedBy and DroppedBy split Denied and Dropped by reason (RefusalReasonNames, DropReasonNames).
 	DeniedBy  [refusalReasons]uint64
-	DroppedBy [dropReasons]uint64
+	DroppedBy [packetDropReasons]uint64
 }
 type Server struct {
 	service                                              *localService
@@ -60,7 +60,7 @@ type Server struct {
 	workers                                              sync.WaitGroup
 	accepted, denied, forwarded, dropped, bytesForwarded atomic.Uint64
 	deniedBy                                             [refusalReasons]atomic.Uint64
-	droppedBy                                            [dropReasons]atomic.Uint64
+	droppedBy                                            [packetDropReasons]atomic.Uint64
 	lastRefusalLog                                       atomic.Int64
 	mesh                                                 *Mesh // nil: this relay is not linked to others (SetMesh)
 	// preGrant bounds one source address's connections that have not authenticated yet. It bounds an address,
@@ -896,13 +896,13 @@ const (
 	DroppedShaping
 	DroppedInvalidLease
 	DroppedService
-	dropReasons
+	packetDropReasons
 )
 
 // RefusalReasonNames and DropReasonNames are the fixed metric label values, indexed by reason.
 var (
 	RefusalReasonNames = [refusalReasons]string{"draining", "admission_limit", "session_rejected"}
-	DropReasonNames    = [dropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease", "service"}
+	DropReasonNames    = [packetDropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease", "service"}
 )
 
 func (s *Server) deny(reason int) { s.denied.Add(1); s.deniedBy[reason].Add(1) }
