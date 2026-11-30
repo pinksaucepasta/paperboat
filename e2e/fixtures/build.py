@@ -205,14 +205,6 @@ def unusable(host):
     return None
 
 
-def free_build_host(claim):
-    """Never raises: a build that succeeded is kept, and a lock that would not go expires by itself."""
-    try:
-        claim.release()
-    except (AssertionError, OSError, subprocess.TimeoutExpired) as problem:
-        say(f'COULD NOT FREE the build host {claim.name} (its lock expires by itself): {problem}')
-
-
 def take_build_host(commit):
     """(claim, BuildHost) of the first free and usable build host, or None."""
     purpose = f'e2e golden build {commit[:12]}'
@@ -232,12 +224,12 @@ def take_build_host(commit):
         except Exception as problem:
             why = f'{type(problem).__name__}: {problem}'
         except BaseException:
-            free_build_host(claim)
+            pool.free_quietly(claim, say)
             raise
         if why is None:
             return claim, host
         say(f'build host {name} is not usable: {why}')
-        free_build_host(claim)
+        pool.free_quietly(claim, say)
     return None
 
 
@@ -253,7 +245,7 @@ def build(commit, sabotage=''):
             say(f'{label} on the build host {claim.name}')
             return build_on(host, commit, api, sabotage)
         finally:
-            free_build_host(claim)
+            pool.free_quietly(claim, say)
 
     def prepare(name):
         host = pool.golden_host(name)
@@ -271,7 +263,7 @@ def build(commit, sabotage=''):
         say(f'{label} on {claim.name}')
         return build_on(host, commit, api, sabotage)
     finally:
-        claim.release()
+        pool.free_quietly(claim, say)  # a build that is ready stays ready, and a failed one says why it failed
 
 
 def build_on(host, commit, api, sabotage=''):

@@ -282,6 +282,16 @@ class Claim:
             raise AssertionError(f'runner free {self.name} failed: {done.stderr[-300:]}')
 
 
+def free_quietly(claim, log):
+    """release() that never raises, for where a raise would replace a result or hide the error that matters. A lock
+    that would not go expires by itself."""
+    try:
+        claim.release()
+    except Exception as problem:
+        log(f'COULD NOT FREE the runner lock on {claim.name} (it expires by itself): '
+            f'{type(problem).__name__}: {problem}')
+
+
 def try_claim(name, purpose, log=lambda text: None):
     """The Claim, or None when another lane got there first (or the machine went down). A machine that is not golden
     is never locked (SetupError)."""
@@ -347,10 +357,10 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
         except V.SetupError as problem:
             last = rejected[claim.name] = f'{claim.name}: {problem}'[:600]
             log(f'rejected runner {last}')
-            claim.release()
+            free_quietly(claim, log)
             return False, None
         except BaseException:
-            claim.release()
+            free_quietly(claim, log)
             raise
 
     while True:

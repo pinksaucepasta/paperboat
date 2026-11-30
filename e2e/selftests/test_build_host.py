@@ -60,6 +60,7 @@ class Hosts(unittest.TestCase):
         dsn = Path(directory.name) / 'dsn'
         dsn.write_text('not-a-real-dsn\n')
         self.answers, self.built, self.pooled, self.said = {}, [], [], []
+        self.pool_claim = mock.Mock()
         self.build_on = lambda host, *a: self.built.append(host.alias) or 'manifest'
 
         def answer(host, command, timeout=60, input=None):
@@ -70,7 +71,7 @@ class Hosts(unittest.TestCase):
 
         def claim_prepared(name, *a, **k):
             self.pooled.append(name)
-            claim = mock.Mock()
+            claim = self.pool_claim
             claim.name = 'linuxpool-7'
             return claim, mock.Mock(alias='linuxpool-7')
 
@@ -165,7 +166,58 @@ class Hosts(unittest.TestCase):
     def test_a_free_that_fails_is_said_and_keeps_the_build(self):
         Runner(self, free_code=1)
         self.assertEqual(self.run_build(), 'manifest')
-        self.assertIn('COULD NOT FREE the build host pbvm2', ' '.join(self.said))
+        self.assertIn('COULD NOT FREE the runner lock on pbvm2', ' '.join(self.said))
+
+    def test_a_pool_runner_that_will_not_free_keeps_the_build_and_hides_no_error(self):
+        Runner(self)
+        for problem in (AssertionError('runner free linuxpool-7 failed: x'), OSError('no runner tool'),
+                        subprocess.TimeoutExpired('runner', 60), RuntimeError('anything')):
+            with self.subTest(problem=type(problem).__name__):
+                self.pool_claim.release.side_effect = problem
+                self.said.clear()
+                self.build_on = lambda *a: 'manifest'
+                self.assertEqual(self.run_build(''), 'manifest')
+                self.assertIn('COULD NOT FREE the runner lock on linuxpool-7', ' '.join(self.said))
+
+                def fail(*a):
+                    raise V.SetupError('go build failed')
+                self.build_on = fail
+                with self.assertRaisesRegex(V.SetupError, 'go build failed'):
+                    self.run_build('')
+
+    def test_an_own_host_that_will_not_free_hides_no_build_error(self):
+        Runner(self, free_code=1)
+
+        def fail(*a):
+            raise V.SetupError('go build failed')
+        self.build_on = fail
+        with self.assertRaisesRegex(V.SetupError, 'go build failed'):
+            self.run_build()
+        self.assertIn('COULD NOT FREE', ' '.join(self.said))
+
+
+class RejectedRunner(unittest.TestCase):
+    """claim_prepared(), which build() takes its pool runner with."""
+
+    def claim(self, prepare_error):
+        claim = mock.Mock()
+        claim.name = 'linuxpool-7'
+        claim.release.side_effect = AssertionError('runner free linuxpool-7 failed: x')
+        said = []
+        with mock.patch.object(pool, 'candidates', return_value=['linuxpool-7']), \
+                mock.patch.object(pool, 'try_claim', return_value=claim):
+            def prepare(name):
+                raise prepare_error
+            try:
+                pool.claim_prepared('linuxpool', 60, 'p', prepare, wait=0, log=said.append)
+            finally:
+                self.assertIn('COULD NOT FREE the runner lock on linuxpool-7', ' '.join(said))
+
+    def test_a_failing_free_changes_neither_the_rejection_nor_the_error(self):
+        with self.assertRaisesRegex(V.SetupError, 'no usable linuxpool runner.*no Go toolchain'):
+            self.claim(V.SetupError('no Go toolchain'))
+        with self.assertRaises(KeyboardInterrupt):
+            self.claim(KeyboardInterrupt())
 
 
 class StillNotGolden(unittest.TestCase):
