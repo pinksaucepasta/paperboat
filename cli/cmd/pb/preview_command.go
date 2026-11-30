@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	servepkg "github.com/pinksaucepasta/paperboat/cli/internal/serve"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -448,6 +449,15 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 		}
 		return previewFailure("preview stopped with an error", consoleErr, outcome.err, waitErr, err)
 	}
+	if foreground.Lease.State == "origin_unavailable" {
+		// The URL is live but the app behind it is not answering: say so at once (stderr, so --json
+		// stdout stays one lease) instead of waiting, as ngrok and Tailscale serve report a dead origin.
+		if err := writePreviewOriginDown(command.Context(), command.ErrOrStderr(), carrier, target); err != nil {
+			cancel()
+			waitErr := foreground.Wait()
+			return previewFailure("preview output failed", err, waitErr)
+		}
+	}
 	var domainObserverCancel context.CancelFunc
 	var domainObserverDone <-chan error
 	if jsonOutput {
@@ -728,4 +738,28 @@ func writePreviewLeaseTable(writer io.Writer, items []api.PreviewLease) error {
 		}
 	}
 	return nil
+}
+
+// writePreviewOriginDown names the app address the owner reported down and, from one local dial,
+// why it is not answering.
+func writePreviewOriginDown(ctx context.Context, writer io.Writer, carrier any, target preview.LeaseTarget) error {
+	reason := "not answering"
+	if checker, ok := carrier.(interface {
+		CheckOrigin(context.Context, preview.LeaseTarget) error
+	}); ok {
+		err := checker.CheckOrigin(ctx, target)
+		if err == nil {
+			return nil // it came back since the owner's report; the lease turns ready on its own
+		}
+		switch originhealth.Classify(err) {
+		case originhealth.ReasonRefused:
+			reason = "connection refused"
+		case originhealth.ReasonTimeout:
+			reason = "timed out"
+		case originhealth.ReasonUnreachable:
+			reason = "unreachable"
+		}
+	}
+	_, err := fmt.Fprintf(writer, "Your app at %s isn't answering (%s); the preview shows 'App not responding' until it does, and recovers on its own.\n", target.Address, reason)
+	return err
 }

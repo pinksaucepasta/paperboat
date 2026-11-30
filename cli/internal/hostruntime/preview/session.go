@@ -735,7 +735,7 @@ func (s *Session) markReady(lease Lease) error {
 	if !sameLeaseIdentity(current, lease) {
 		return fmt.Errorf("%w: carrier changed the lease identity", ErrSessionInvalid)
 	}
-	if lease.State != "ready" || lease.AllocationState != "ready" || lease.EdgeState != "ready" || lease.OriginState != "ready" {
+	if !isPublishedLease(lease) && (lease.State != "ready" || lease.AllocationState != "ready" || lease.EdgeState != "ready" || lease.OriginState != "ready") {
 		return fmt.Errorf("%w: carrier reported readiness before all dimensions were ready", ErrSessionInvalid)
 	}
 	if lease.ETag == "" {
@@ -935,7 +935,7 @@ func (s *Session) WaitReady(ctx context.Context) (Lease, error) {
 func (s *Session) URL() (string, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if !s.readySet || !isReadyLease(s.lease) {
+	if !s.readySet || !isPublishedLease(s.lease) {
 		return "", false
 	}
 	return s.lease.Endpoint, true

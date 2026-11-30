@@ -753,6 +753,18 @@ func isReadyLease(lease Lease) bool {
 	return lease.State == "ready" && lease.AllocationState == "ready" && lease.EdgeState == "ready" && lease.OriginState == "ready" && lease.EndpointState == "ready" && validPreviewHTTPSURL(lease.Endpoint)
 }
 
+// isPublishedLease is a lease whose public URL is live: ready, or ready except that the owner
+// reported its app down (origin_unavailable). Like ngrok, cloudflared and Tailscale serve, a dead
+// local app does not hold the URL back: visitors see "App not responding" until it starts, and
+// the CLI says so. Waiting for the origin instead raced the owner's down report, so a preview
+// whose app was not answering hung until the readiness timeout (hang-r2 2026-11-30).
+func isPublishedLease(lease Lease) bool {
+	if isReadyLease(lease) {
+		return true
+	}
+	return lease.State == "origin_unavailable" && lease.AllocationState == "ready" && lease.EdgeState == "ready" && (lease.OriginState == "unavailable" || lease.OriginState == "down") && lease.EndpointState == "ready" && validPreviewHTTPSURL(lease.Endpoint)
+}
+
 func sameLeaseIdentity(left, right Lease) bool {
 	return right.Schema == left.Schema && right.Kind == left.Kind && right.ID == left.ID && right.AccountID == left.AccountID && right.ActorID == left.ActorID && right.OwnerMachineID == left.OwnerMachineID && right.OwnerSessionID == left.OwnerSessionID && right.OwnerSessionKind == left.OwnerSessionKind && right.Target == left.Target && right.AccessMode == left.AccessMode && right.Persistent == left.Persistent && right.CreatedAt.Equal(left.CreatedAt) && equalOptionalTime(right.UserDeadline, left.UserDeadline)
 }

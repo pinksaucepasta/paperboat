@@ -335,7 +335,7 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 		}
 		lease = result.lease
 		readyLease = lease
-		if lease.EndpointState != "ready" || lease.Endpoint == "" || lease.State != "ready" {
+		if lease.EndpointState != "ready" || lease.Endpoint == "" || lease.State != "ready" && lease.State != "origin_unavailable" {
 			return nil, cleanup(errors.New("preview became ready without a public URL"))
 		}
 		emit("readiness", "ok", startedAt)

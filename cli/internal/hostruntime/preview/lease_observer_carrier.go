@@ -218,7 +218,7 @@ func (c *LeaseObserverCarrier) Run(ctx context.Context, lease Lease, ready func(
 		}
 		observed.CreateOperationID = lease.CreateOperationID
 		switch {
-		case isReadyLease(observed):
+		case isPublishedLease(observed):
 			if observed.ETag != lastETag {
 				if err := ready(observed); err != nil {
 					return err
