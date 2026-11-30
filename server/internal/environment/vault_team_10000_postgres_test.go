@@ -66,13 +66,18 @@ func TestPostgresVaultTeamTenThousandMembers(t *testing.T) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	work := make(chan int)
-	for w := 0; w < 16; w++ {
+	for w := 0; w < 8; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for i := range work {
 				raw := passwordVaultFixture(t, issuer, members[i], 1, make([]byte, 32))
+				// Parallel first vaults conflict under serializable isolation; a real client retries.
 				_, err := service.PutPasswordVault(ctx, members[i], raw)
+				for attempt := 0; err != nil && strings.Contains(err.Error(), "40001") && attempt < 50; attempt++ {
+					time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
+					_, err = service.PutPasswordVault(ctx, members[i], raw)
+				}
 				if err == nil {
 					recipients[i], err = ParsePasswordVaultMetadata(raw, issuer, members[i])
 				}
