@@ -351,7 +351,7 @@ func (d *Dispatcher) attempt(requestCtx context.Context, timing *dispatchTiming,
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Accept", "application/json")
 	httpRequest.Header.Set("Cache-Control", "no-store")
-	if reference := supportref.FromContext(ctx); reference != "" {
+	if reference := supportref.FromContext(requestCtx); reference != "" {
 		// The API request's reference, so the edge's and the device's lines about this launch carry it.
 		httpRequest.Header.Set(supportref.Header, reference)
 	}
