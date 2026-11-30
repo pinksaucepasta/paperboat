@@ -39,6 +39,8 @@ PUBLISHED_PACKAGES = {
     P.ALPINE: 'apk add --no-cache -q ca-certificates curl',
 }
 
+ROOT_INSTALL_DIR = '/usr/local/bin'
+
 # Inside the container.
 DAEMON_LOG = '/var/log/pbe2e/daemon.log'
 DAEMON_PID = '/var/log/pbe2e/daemon.pid'
@@ -118,7 +120,7 @@ class ContainerDevice(PosixDevice):
         self.host = host
         self.image = P.CONTAINER_IMAGES[platform]
         self.container = f'pbe2e-{platform}-{secrets.token_hex(4)}'
-        self.pb_path = '"$HOME/.local/bin/pb"'
+        self.pb_path = 'pb'  # resolved on PATH until an install says where it is
         self.hostname = self.container
         self.created = False
         self.installed = False
@@ -127,15 +129,16 @@ class ContainerDevice(PosixDevice):
     def _docker(self, arguments, timeout=60, input=None):
         return self.host.run(f'{self.docker} {arguments}', timeout=timeout, input=input)
 
-    def _flags(self):
-        return '-e HOME=/root'
+    def _flags(self, user=None):
+        return '-e HOME=/root' if user is None else f'-u {user} -e HOME=/home/{user}'
 
     def _prelude(self):
         # Where pb is installed. A `docker exec` shell has no login profile that would add it.
         return 'PATH="$HOME/.local/bin:$PATH"; export PATH\n'
 
-    def sh(self, script, timeout=60, input=None, env=None):
-        """env values travel on stdin, never on a command line (they may be secrets)."""
+    def sh(self, script, timeout=60, input=None, env=None, user=None):
+        """As root, as in `docker run -it`; `user` runs it as that account instead. env values travel on stdin, never
+        on a command line (they may be secrets)."""
         body = self._prelude() + script
         data = input.encode() if isinstance(input, str) else input
         if env:
@@ -146,7 +149,7 @@ class ContainerDevice(PosixDevice):
             data = exports + (data or b'')
         interactive = '-i ' if data is not None else ''
         # `timeout` inside the container: killing the ssh client alone would leave the command running.
-        command = (f'exec {interactive}{self._flags()} {self.container} '
+        command = (f'exec {interactive}{self._flags(user)} {self.container} '
                    f'timeout -k 5 {int(timeout)} sh -c {shlex.quote(body)}')
         result = self._docker(command, timeout=timeout + 30, input=data)
         result.command = script
@@ -199,8 +202,8 @@ class ContainerDevice(PosixDevice):
             raise V.SetupError(f'could not prepare stock {self.image} (packages, before pb): exit {done.code} '
                                f'{done.output[-800:]}')
 
-    def install_build(self, manifest):
-        """The build's binary for this arch, copied in and installed with `pb install` as the installer does it."""
+    def _copy_build(self, manifest):
+        """The build's binary for this arch at /tmp/pb-new in the container, mode 755."""
         self.create()
         self._packages(PACKAGES)
         machine = self.sh('uname -m', timeout=60).ok().stdout.strip()
@@ -213,23 +216,54 @@ class ContainerDevice(PosixDevice):
         self.host.run(f'rm -f {staged}', timeout=60)
         if copied.code:
             raise V.SetupError(f'docker cp failed: {copied.stderr[-500:]}')
-        done = self.sh('chmod 755 /tmp/pb-new && /tmp/pb-new install --install-dir "$HOME/.local/bin" --json; rc=$?; '
-                       'rm -f /tmp/pb-new; exit $rc', timeout=300)
+        self.sh('chmod 755 /tmp/pb-new').ok()
+
+    def install_build(self, manifest):
+        """The build under test, copied in and installed with `pb install` the way the installer does it as root
+        (cli/tools/install.sh: root installs into /usr/local/bin)."""
+        self._copy_build(manifest)
+        done = self.sh(f'/tmp/pb-new install --install-dir {ROOT_INSTALL_DIR} --json; rc=$?; rm -f /tmp/pb-new; exit $rc',
+                       timeout=300)
         if done.code == 0:
-            self.installed = True
+            self.installed, self.pb_path = True, f'{ROOT_INSTALL_DIR}/pb'
         return done
 
-    def install_published(self, url, options='', environment=None):
-        """`curl -fsSL URL | sh`, the published one-liner, in the stock image."""
+    def add_user(self, user):
+        """An ordinary account with a home and no sudo, as the image's own tools make one."""
+        make = f'adduser -D {user}' if self.platform == P.ALPINE else f'useradd -m -s /bin/sh {user}'
+        self.sh(f'id -u {user} >/dev/null 2>&1 || {make}', timeout=120).ok()
+
+    def install_build_as_user(self, manifest, user):
+        """The same, run by an ordinary user: the installer's non-root layout, ~/.local/bin."""
+        self._copy_build(manifest)
+        self.add_user(user)
+        done = self.sh('/tmp/pb-new install --install-dir "$HOME/.local/bin" --json', timeout=300, user=user)
+        self.sh('rm -f /tmp/pb-new', timeout=60)
+        if done.code == 0:
+            self.installed, self.pb_path = True, f'/home/{user}/.local/bin/pb'
+        return done
+
+    def install_published(self, url, options='', environment=None, user=None):
+        """`curl -fsSL URL | sh`, the published one-liner, in the stock image (as root, or as `user`)."""
         if not URL.fullmatch(url):
             raise V.SetupError(f'not an https installer URL: {url!r}')
         self.create()
-        self._packages(PUBLISHED_PACKAGES)
+        # an ordinary user cannot install packages: the administrator has put the installer's own needs there
+        self._packages(PACKAGES if user else PUBLISHED_PACKAGES)
+        if user:
+            self.add_user(user)
         suffix = f' -s -- {options}' if options else ''
-        result = self.sh(f'curl -fsSL {shlex.quote(url)} | sh{suffix}', timeout=900, env=environment)
+        result = self.sh(f'curl -fsSL {shlex.quote(url)} | sh{suffix}', timeout=900, env=environment, user=user)
         if result.code == 0:
-            self.installed = True
+            found = self.sh('command -v pb', timeout=60, user=user).stdout.strip()
+            if not found.startswith('/'):
+                return Result(1, result.stdout, result.stderr + '\nthe installer exited 0 but left no pb on PATH or in '
+                              '~/.local/bin', result.seconds, result.command)
+            self.installed, self.pb_path = True, found
         return result
+
+    def installed_binary(self):
+        return self.sh('command -v ' + self.pb_path, timeout=60).ok().stdout.strip()
 
     def set_hostname(self, name):
         """The foreground enrollment names the machine after the hostname, so it is set before the first start."""
@@ -365,7 +399,7 @@ class ContainerDevice(PosixDevice):
             return [f'container {self.container} on {self.host.alias}']
         return []
 
-    INSIDE = ('for p in /root/.local/bin/pb /usr/local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
+    INSIDE = ('for p in /root/.local/bin/pb /usr/local/bin/pb /home/*/.local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
               'for d in /var/lib/paperboat /etc/paperboat /run/paperboat-hostd /run/paperboat-updated /root/.config/paperboat '
               '/root/.local/state/paperboat; do [ -e "$d" ] && echo "state $d $(find "$d" 2>/dev/null | wc -l) entries"; done; '
               'for p in /proc/[0-9]*; do c=$(cat "$p/comm" 2>/dev/null); '

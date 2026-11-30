@@ -1,6 +1,7 @@
 """A real Linux host with systemd over ssh (a linuxpool runner): pb installed and run the way a user runs it."""
 import json
 from pathlib import Path
+import re
 import secrets
 import shlex
 import subprocess
@@ -178,17 +179,29 @@ class LinuxDevice(PosixDevice):
     def running(self):
         return self._services() + [line for line in self.sh(self.PROCESSES, timeout=90).ok().stdout.splitlines() if line]
 
-    def _units(self, verb, services):
-        for scope, command in (('user', 'systemctl --user'), ('system', 'sudo -n systemctl')):
-            units = [entry.split()[1] for entry in services if entry.startswith(scope + ' ')]
+    def _units(self, services):
+        """[(systemctl, journalctl, [unit])] per scope of the recorded services."""
+        for scope, control, journal in (('user', 'systemctl --user', 'journalctl --user'),
+                                        ('system', 'sudo -n systemctl', 'sudo -n journalctl')):
+            units = [shlex.quote(entry.split()[1]) for entry in services if entry.startswith(scope + ' ')]
             if units:
-                self.sh(f'{command} {verb} ' + ' '.join(shlex.quote(unit) for unit in units), timeout=180).ok()
+                yield control, journal, units
 
     def _stop_services(self, services):
-        self._units('stop', services)
+        for control, _, units in self._units(services):
+            self.sh(f'{control} stop ' + ' '.join(units), timeout=180).ok()
 
     def _start_services(self, services):
-        self._units('start', services)
+        since = self.sh('date +%s', timeout=60).stdout.strip() or '0'
+        for control, journal, units in self._units(services):
+            result = self.sh(f'{control} start ' + ' '.join(units), timeout=180)
+            if result.code:
+                # the units systemctl names, and any not active right now, with their own account of why
+                named = ' '.join(shlex.quote(unit) for unit in re.findall(r'paperboat[A-Za-z0-9@._-]*\.service', result.output))
+                self._start_failed(result, f'for u in {named} {" ".join(units)}; do '
+                                   f'{control} is-active "$u" >/dev/null 2>&1 && case " {named} " in *" $u "*) ;; *) continue;; esac; '
+                                   f'echo "=== $u"; {control} status --no-pager -l "$u" 2>&1 | head -n 40; '
+                                   f'{journal} -u "$u" --since=@{since} --no-pager -o short-iso 2>&1 | tail -n 150; done; true')
 
     def _not_started(self, services):
         active = set(self._services())

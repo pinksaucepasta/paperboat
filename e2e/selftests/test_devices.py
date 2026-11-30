@@ -132,6 +132,41 @@ class Fresh(unittest.TestCase):
         self.assertEqual(device.calls, ['uninstall', 'purge'])
 
 
+class ComingOnline(unittest.TestCase):
+    def device(self, start_code, active_after):
+        from e2e.platforms.linux import LinuxDevice
+
+        class Host:
+            alias = 'fake'
+            asked = 0
+
+            def run(self, command, timeout=60, input=None):
+                if 'list-units' in command:
+                    Host.asked += 1
+                    return base.Result(0, 'system paperboat-hostd.service\n' if Host.asked >= active_after else '', '')
+                if 'systemctl start' in command and 'status' not in command:
+                    return base.Result(start_code, '', 'Job for paperboat-hostd.service failed')
+                return base.Result(0, 'unit journal line', '')
+        device = LinuxDevice('machine-fake', 'linux', Host())
+        device.problems = []
+        device.record_problem = lambda what, text: device.problems.append(text)
+        device._offline = ['system paperboat-hostd.service']
+        return device
+
+    def test_a_failed_start_is_recorded_even_when_the_service_comes_back(self):
+        device = self.device(start_code=1, active_after=2)
+        with mock.patch('e2e.platforms.base.time.sleep'):
+            device.come_online(timeout=30)
+        self.assertEqual(len(device.problems), 1)
+        self.assertIn('unit journal line', device.problems[0])
+
+    def test_a_service_that_never_comes_back_fails_the_check_with_the_failure_recorded(self):
+        device = self.device(start_code=1, active_after=10 ** 6)
+        with mock.patch('e2e.platforms.base.time.sleep'), self.assertRaises(V.CheckFailed):
+            device.come_online(timeout=0)
+        self.assertEqual(len(device.problems), 1)
+
+
 class Receipts(unittest.TestCase):
     def test_the_last_pretty_printed_object_wins(self):
         text = 'step one\n{"a": 1}\nmore\n{\n  "ok": true,\n  "data": {"x": 2}\n}\n'

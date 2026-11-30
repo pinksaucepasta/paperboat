@@ -98,6 +98,8 @@ class Device(abc.ABC):
         self.label, self.platform, self._log = label, platform, log
         self._procs, self._servers, self._workdir = [], {}, None
         self._offline = None  # what go_offline stopped, until come_online
+        # (what, text): something the product did that must reach the result even if a later step recovers
+        self.record_problem = lambda what, text: None
 
     @property
     def is_windows(self):
@@ -216,6 +218,17 @@ class Device(abc.ABC):
                 raise V.CheckFailed(f'{self.label}: did not come back within {timeout}s: {missing}')
             time.sleep(3)
         self._offline = None
+
+    def _start_failed(self, result, diagnostics):
+        """A start command that exited non-zero is not decided here (come_online's deadline decides whether the
+        services come back), but it is never lost: the command, its output and the service's own status and logs, read
+        at once, go into the result."""
+        try:
+            detail = self.sh(diagnostics, timeout=150).output[-60_000:]
+        except Exception as problem:
+            detail = f'could not read the service status: {type(problem).__name__}: {problem}'
+        self.record_problem('service start failed', f'$ {result.command}\nexit {result.code}\n{result.output[-4000:]}\n'
+                            f'--- status and logs ---\n{detail}')
 
     def _until_stopped(self, timeout):
         deadline = time.monotonic() + timeout

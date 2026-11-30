@@ -1,122 +1,152 @@
 {
-  "G-01": [
-    {
-      "break": "state-lost",
-      "platform": "web",
-      "run": "20261130T140026Z-1905696",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
-      "step": "sign up and land on the first-run page",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-02": [
-    {
-      "break": "return-lost",
-      "platform": "web",
-      "run": "20261130T140026Z-1905696",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
-      "step": "sign out, sign in again, expire",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-03": [
-    {
-      "break": "forgot-account",
-      "platform": "linux",
-      "run": "20261130T135344Z-1854398",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
-      "step": "the wrong account approves and pb refuses",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-16": [
-    {
-      "break": "origin-down",
-      "platform": "linux",
-      "run": "20261130T140359Z-1937728",
-      "sha": "c3a3501b",
-      "step": "the public URL returns the local body",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-17": [
-    {
-      "break": "origin-down",
-      "platform": "linux",
-      "run": "20261130T140359Z-1937728",
-      "sha": "c3a3501b",
-      "step": "the public URL returns the local body",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-18": [
-    {
-      "break": "origin-down",
-      "platform": "linux",
-      "run": "20261130T140021Z-1904615",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
-      "step": "chromium: the owner gets the origin",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-20": [
-    {
-      "break": "wrong-allowance",
-      "platform": "web",
-      "run": "20261130T140535Z-1949653",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
-      "step": "billing and usage of a fresh account",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-24": [
-    {
-      "break": "never-paid",
-      "platform": "web",
-      "run": "20261130T134946Z-1800882",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
-      "step": "upgrade to Pro",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-28": [
-    {
-      "break": "docs-gone",
-      "platform": "web",
-      "run": "20261130T135737Z-1888098",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
-      "step": "the marketing site",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-29": [
-    {
-      "break": "domains-api-down",
-      "platform": "web",
-      "run": "20261130T134752Z-1766647",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
-      "step": "the network page of a new account",
-      "verdict": "FAIL"
-    }
-  ],
-  "G-19": [
-    {
-      "break": "machine-removed",
-      "platform": "web",
-      "verdict": "FAIL",
-      "step": "every first-session page renders with data",
-      "run": "20261130T141616Z-2071175",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f"
-    }
-  ],
-  "G-30": [
-    {
-      "break": "machine-not-added",
-      "platform": "web",
-      "verdict": "FAIL",
-      "step": "the first events appear in order without per-row polling",
-      "run": "20261130T141616Z-2071175",
-      "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f"
-    }
-  ]
+ "G-01": [
+  {
+   "break": "state-lost",
+   "platform": "web",
+   "run": "20261130T140026Z-1905696",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "sign up and land on the first-run page",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-02": [
+  {
+   "break": "return-lost",
+   "platform": "web",
+   "run": "20261130T140026Z-1905696",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "sign out, sign in again, expire",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-03": [
+  {
+   "break": "forgot-account",
+   "platform": "linux",
+   "run": "20261130T135344Z-1854398",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "the wrong account approves and pb refuses",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-04": [
+  {
+   "break": "service-stopped",
+   "platform": "linux",
+   "run": "20261130T140754Z-1969218",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "service active and started by systemd",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-10": [
+  {
+   "break": "machine-offline",
+   "platform": "linux",
+   "run": "20261130T142730Z-2246450",
+   "sha": "d791d06b0f1e8ad1b38cb0bd28b4904c1e2f78f9",
+   "step": "chromium: a new tab reattaches with history, then close",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-16": [
+  {
+   "break": "origin-down",
+   "platform": "linux",
+   "run": "20261130T140359Z-1937728",
+   "sha": "c3a3501b",
+   "step": "the public URL returns the local body",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-17": [
+  {
+   "break": "origin-down",
+   "platform": "linux",
+   "run": "20261130T140359Z-1937728",
+   "sha": "c3a3501b",
+   "step": "the public URL returns the local body",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-18": [
+  {
+   "break": "origin-down",
+   "platform": "linux",
+   "run": "20261130T140021Z-1904615",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "chromium: the owner gets the origin",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-19": [
+  {
+   "break": "machine-removed",
+   "platform": "web",
+   "run": "20261130T141616Z-2071175",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "every first-session page renders with data",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-20": [
+  {
+   "break": "wrong-allowance",
+   "platform": "web",
+   "run": "20261130T140535Z-1949653",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "billing and usage of a fresh account",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-24": [
+  {
+   "break": "never-paid",
+   "platform": "web",
+   "run": "20261130T134946Z-1800882",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "upgrade to Pro",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-26": [
+  {
+   "break": "binary-left",
+   "platform": "linux",
+   "run": "20261130T140754Z-1969300",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "nothing of pb is left",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-28": [
+  {
+   "break": "docs-gone",
+   "platform": "web",
+   "run": "20261130T135737Z-1888098",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "the marketing site",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-29": [
+  {
+   "break": "domains-api-down",
+   "platform": "web",
+   "run": "20261130T134752Z-1766647",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "the network page of a new account",
+   "verdict": "FAIL"
+  }
+ ],
+ "G-30": [
+  {
+   "break": "machine-not-added",
+   "platform": "web",
+   "run": "20261130T141616Z-2071175",
+   "sha": "c3a3501b66f752c6cb21999a41e1d6d692a7733f",
+   "step": "the first events appear in order without per-row polling",
+   "verdict": "FAIL"
+  }
+ ]
 }

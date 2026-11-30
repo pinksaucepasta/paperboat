@@ -62,9 +62,15 @@ true
         self.sh(script + '; true', timeout=180)
 
     def _start_services(self, services):
-        script = '; '.join(f'sudo -n launchctl bootstrap {domain} {shlex.quote(path)}'
-                           for domain, _, path in map(self._job, services))
-        self.sh(script + '; true', timeout=180)
+        script = 'rc=0; ' + ''.join(f'sudo -n launchctl bootstrap {domain} {shlex.quote(path)} || {{ rc=$?; '
+                                   f'echo "bootstrap {label} failed: $rc" >&2; }}; '
+                                   for domain, label, path in map(self._job, services))
+        result = self.sh(script + 'exit $rc', timeout=180)
+        if result.code:
+            self._start_failed(result, ''.join(f'echo "=== {label}"; sudo -n launchctl print {domain}/{label} 2>&1 | head -n 40; '
+                                               for domain, label, _ in map(self._job, services))
+                               + '/usr/bin/log show --last 5m --style compact --predicate \'process CONTAINS[c] "paperboat" OR '
+                                 'eventMessage CONTAINS[c] "com.pinksaucepasta"\' 2>&1 | tail -n 200; true')
 
     def _not_started(self, services):
         loaded = {self._job(entry)[1] for entry in self._services()}

@@ -268,7 +268,12 @@ class WindowsDevice(Device):
 
     def _start_services(self, services):
         names = ','.join(ps_quote(entry.split()[1]) for entry in reversed(services))
-        self.sh(f'foreach ($n in {names}) {{ Start-Service -Name $n -ErrorAction SilentlyContinue }}; exit 0', timeout=240)
+        result = self.sh(f'$rc = 0; foreach ($n in {names}) {{ try {{ Start-Service -Name $n -ErrorAction Stop }} catch {{ "start $n failed: $_"; $rc = 1 }} }}; '
+                         'exit $rc', timeout=240)
+        if result.code:
+            self._start_failed(result, "Get-CimInstance Win32_Service -Filter \"Name like 'Paperboat%'\" | Format-List Name,State,ExitCode,ServiceSpecificExitCode | Out-String -Width 300; "
+                               "Get-WinEvent -FilterHashtable @{ LogName = 'System','Application'; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 400 -ErrorAction SilentlyContinue | "
+                               "Where-Object { $_.Message -match '(?i)paperboat' } | Select-Object -First 80 | ForEach-Object { \"$($_.TimeCreated.ToString('o')) $($_.ProviderName) $($_.Id): $($_.Message)\" }; exit 0")
 
     def _not_started(self, services):
         running = set(self._services())

@@ -90,6 +90,8 @@ def run(t):
 def installed_path(device):
     if device.is_windows:
         return device.exe()
+    if device.os == 'container':
+        return device.installed_binary()
     return device.sh('printf %s "$HOME/.local/bin/pb"').ok().stdout.strip()
 
 

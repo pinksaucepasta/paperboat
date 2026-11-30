@@ -1,5 +1,6 @@
 """t.device and t.machine: a freshly claimed, clean machine per role, and the build under test paired on it."""
 import os
+import secrets
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import build, pool
@@ -71,6 +72,12 @@ def acquire(t, role, platform):
         finally:
             claim.release()
 
+    def record_problem(what, text):
+        path = t.dir / f'problem-{device.label}-{secrets.token_hex(2)}.log'
+        path.write_text(t.redact(text), encoding='utf-8')
+        t.note(f'{what} on {device.label}', f'{path.name}: {text[:700]}')
+
+    device.record_problem = record_problem
     t.devices.append(device)
     t.cleanup(release, f'clean and free {device.label}')
     if os.environ.get('E2E_BUILD'):
