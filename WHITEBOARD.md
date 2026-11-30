@@ -351,6 +351,10 @@ Tailscale control plane. Dropping Tailscale itself is a rewrite; dropping the fo
 `cli/upstream/PATCHES.md` names fork commit
 ac1095ce while both go.mod files pin 2d32e5f0.
 
+### Hermetic E2E layer, like Tailscale's testcontrol + vnet — after launch (2026-11-30)
+
+An in-process control server using the real control protocol and real `pb` binaries over a simulated network, for fast parallel logic tests on every PR. It does NOT replace the real-device L/M/W suite, which stays as the top layer, because our past failures came from real OS/network behaviour that fakes didn't model. Research: paperboat-private/research/e2e-practices-20261130.md.
+
 ### Held for after launch — decided 2026-11-18
 
 - **Server breach readiness** (decided 2026-11-18): one break-glass operator action that rotates every account's
