@@ -556,7 +556,7 @@ var metricCatalog = map[string]metricSpec{
 }
 
 var operations = values("relay_admission", "relay_session", "relay_service", "service_lifecycle", "dependency_health", "control_reconcile", "connector_admission", "connector_attach", "connector_stream", "usage_delivery", "capacity", "backlog")
-var codes = values("control_request_failed", "ready", "ok", "internal", "invalid", "unauthorized", "capacity", "unavailable", "timeout", "shutdown", "recovered", "service_failed", "service_setup_failed", "service_start_failed", "process_panic", "report_test", "internal_failure", "http_server_error")
+var codes = values("control_request_failed", "ready", "ok", "internal", "invalid", "unauthorized", "capacity", "unavailable", "timeout", "shutdown", "recovered", "service_failed", "service_setup_failed", "service_start_failed", "process_panic", "report_test", "internal_failure", "http_server_error", logCode)
 
 // Observe emits a bounded fixed-cardinality operation log, trace, and counter.
 func (r *Reporter) Observe(ctx context.Context, operation, outcome, code, reference string, duration time.Duration) {
