@@ -103,6 +103,20 @@ def published_install(t, device, url, user=None, **how):
     return done
 
 
+def published_paired_install(t, device, url, name, token, environment=None):
+    """The console's Add-machine command in PowerShell (console/lib/enrollment.ts installCommand): $env:PB_TOKEN and
+    $env:PB_NAME, then `irm URL | iex`, which installs and pairs in one go. (Without a token the one-liner ends in
+    `pb login`, which waits for someone to approve it.) The token travels as every secret does here, inside the script
+    sent on ssh's stdin, never on a command line or in the logged command; it is registered before it travels, and
+    the answer is redacted before anything can cut or quote it."""
+    t.secret(token)
+    done = published_install(t, device, url, environment=dict(environment or {}, PB_TOKEN=token, PB_NAME=name))
+    done.stdout, done.stderr = t.redact(done.stdout), t.redact(done.stderr)
+    if done.code == 0:
+        device.name = name
+    return done
+
+
 def install(t, device):
     """The build under test (or, in a published run, the one-liner in a stock image)."""
     if device.platform in P.CONTAINERS and published():

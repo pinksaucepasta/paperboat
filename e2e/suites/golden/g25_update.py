@@ -3,6 +3,9 @@
 Only an official install can check for and download updates (a hand-built pb has no release source), so this row
 installs the release before the latest with the published installer and updates it to the latest, which has to be a
 release of the build under test (else SETUP-FAIL; E2E_ALLOW_STALE_RELEASE=1 only dry-runs it).
+
+On Windows the installer is run as the console's Add-machine command runs it, with the enrollment token, so it pairs
+by itself; browser approval of a bare one-liner is G-03's and G-10's.
 """
 from e2e.core import platforms as P
 from e2e.core.meta import golden
@@ -41,17 +44,20 @@ def run(t):
     with t.setup(f'install release {previous} with the published installer and pair it'):
         common.sign_in(t, peer, account)
         t.note('install', f'published {previous}')
-        if device.os == 'container':
-            device.hostname = name
-            devices.published_install(t, device, config.install_url(), environment={'PB_VERSION': previous}).ok()
-        elif device.is_windows:
+        if device.is_windows:
             # the address users are given, as is: it redirects by client; an appended /install.ps1 is a 404
-            devices.published_install(t, device, config.install_url(), environment={'PB_VERSION': previous}).ok()
+            devices.published_paired_install(t, device, config.install_url(), name, account.enrollment_token(),
+                                             environment={'PB_VERSION': previous}).ok()
         else:
-            devices.published_install(t, device, config.install_url(), options='--no-setup',
-                                      environment={'PB_VERSION': previous}).ok()
-        device.pair(name, t.secret(account.enrollment_token())).ok()
-        devices.wait_online(t, account, name)
+            how = {}
+            if device.os == 'container':
+                device.hostname = name
+            else:
+                how['options'] = '--no-setup'
+            devices.published_install(t, device, config.install_url(), environment={'PB_VERSION': previous}, **how).ok()
+            device.pair(name, t.secret(account.enrollment_token())).ok()
+        online = devices.wait_online(t, account, name)
+        device.machine_id = device.machine_id or online.get('id', '')
         t.equal(lifecycle.installed_version(t, device), previous, 'installed release before the update')
 
     ticking = None

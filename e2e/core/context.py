@@ -70,11 +70,12 @@ class T:
 
     def command(self, where, result):
         """Every command every device runs lands here (bounded per command)."""
-        out, err = result.stdout[-6000:], result.stderr[-3000:]
+        # redacted before it is cut: a secret lying across the cut would not be recognised afterwards
+        out, err = self.redact(result.stdout)[-6000:], self.redact(result.stderr)[-3000:]
         self.log(f'[{where}] $ {result.command[:2000]}\n  exit={result.code} {result.seconds:.1f}s'
                  + (f'\n  stdout: {out.rstrip()}' if out.strip() else '')
                  + (f'\n  stderr: {err.rstrip()}' if err.strip() else ''))
-        for ref in SUPPORT_REF.findall(self.redact(out + '\n' + err)):
+        for ref in SUPPORT_REF.findall(out + '\n' + err):
             if ref not in self.support_refs:
                 self.support_refs.append(ref)
 
