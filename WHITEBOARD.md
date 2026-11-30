@@ -392,6 +392,7 @@ An in-process control server using the real control protocol and real `pb` binar
   `$device_type` with their events; retention needs new explicit events (privacy decision first).
 - **TUI:** `huh` forms only if a real multi-field form appears (e.g. `pb env set` name + hidden value); a real Windows
   console check of the narrow-terminal hint (headless runs are fixed at 120 columns).
+- Post-launch: delete the unused hardened connector reader in shared/connectorprotocol (ReadFrame/ReadFrameAllowed/HandleFrame/ApplySnapshot): added with tests only (2d7557333), no shipped binary calls it (F21-35).
 
 ### From the final launch batch (26 Nov)
 
