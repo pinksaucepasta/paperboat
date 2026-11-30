@@ -357,8 +357,7 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   `runner take --blacksmith macos|windows "lane: purpose"` (`--min M` for a longer run, lease 2 h, at most 3) requests
   one with `macpool.sh|winpool.sh ondemand` (Macs in slots 1-5; Windows in 13 or 14, which keep leaves free, else any
   free slot), waits for SSH and locks it; `take macpool|winpool` never hands one out. `runner free NAME`
-  cancels its GitHub run (`<pool>.sh destroy N`), which destroys the VM; another lane's is refused without
-  `PB_BOARD_HELD=1`. A job on a Blacksmith label also ends by itself after 20 min without an SSH session; `renew` and a
+  cancels its GitHub run (`<pool>.sh destroy N`), which destroys the VM. A job on a Blacksmith label also ends by itself after 20 min without an SSH session; `renew` and a
   running test's `keep` log in to it, so a held and used one stays.
 - Blacksmith (paid by the minute) in `keep`, Linux only: with a `bs N` line in `linuxpool.caps` (`linuxpool-gh`
   switched off), `keep` also has range `bs` (at most N jobs, slots 1-20), which runs this repository's workflow with
@@ -381,6 +380,11 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
 - In `~/.local/state/paperboat-dev/pool-keep.log` (all pools, rotated at 1 MB): one line per action, one status line per
   round (target, wanted, fresh, coming, held, jobs queued per runner repository) and one line for each runner whose lease
   is about to end, with its holder.
+- `runner free NAME` works only for the session that holds the lock (the T3 thread id, else the OpenCode or Claude
+  session id, else the process session); an expired or DEAD lock, or none, anyone may free. Another session's lock needs
+  `--force --holder "<its owner text, exactly>"`, on its owner's or the coordinator's word, and is logged in
+  `runner-force.log` beside the locks. `PB_BOARD_HELD=1` does not free (it still lets `guard` and `keep` use a parent's
+  lock).
 - The controller's `runner` tool reads what `keep` leaves in `$CLAIMS`: `N.end` (the lease end read from the job),
   `N.lease` (the dispatch note `<epoch> <hours>`, which keep rewrites from the job of every up runner, as job start and
   hours: the e2e golden claim reads only this),

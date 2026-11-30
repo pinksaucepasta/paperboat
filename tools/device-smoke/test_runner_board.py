@@ -40,7 +40,7 @@ class Base(unittest.TestCase):
     def env(self, **extra):
         return {**os.environ, 'HOME': str(self.home), 'PATH': f'{self.bin}:{os.environ["PATH"]}', 'STUB_UP': str(self.up_file),
                 'STUB_LOG': str(self.log), 'RUNNER_LOCKS': str(self.locks), 'RUNNER_FLOCK': str(self.root / 'flock'), 'RUNNER_UP_TTL': '0',
-                'T3CODE_THREAD_ID': 'me', 'PB_BOARD_HELD': '', 'POOL_KEEP_LOG': str(self.root / 'keep.log'),
+                'T3CODE_THREAD_ID': 'me', 'OPENCODE_SESSION_ID': '', 'CLAUDE_CODE_SESSION_ID': '', 'PB_BOARD_HELD': '', 'POOL_KEEP_LOG': str(self.root / 'keep.log'),
                 'WINPOOL_JUMP': 'jump', **extra}
 
     def lock(self, name, why, minutes=30, session='me'):
@@ -367,6 +367,96 @@ class SupervisorTest(Base):
         self.assertNotIn('systemd-run', self.log.read_text())
 
 
+@unittest.skipUnless(RUNNER.exists(), f'no {RUNNER}')
+class FreeOwnershipTest(Base):
+    def runner(self, *args, new_session=False, **extra):
+        return subprocess.run(['bash', str(RUNNER), *args], env=self.env(**extra), capture_output=True, text=True,
+                              timeout=60, start_new_session=new_session)
+
+    def setUp(self):
+        super().setUp()
+        self.up(1, 2)
+
+    def take(self, why='lane a: suite', **extra):
+        done = self.runner('take', 'linuxpool-1', '30', why, **extra)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def held(self):
+        return (self.locks / 'linuxpool-1').is_dir()
+
+    def forced(self):
+        log = self.root / 'runner-force.log'
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_only_the_session_that_holds_a_lock_frees_it(self):
+        self.take()
+        for extra in ({'T3CODE_THREAD_ID': 'other'}, {'T3CODE_THREAD_ID': 'other', 'PB_BOARD_HELD': '1'},
+                      {'T3CODE_THREAD_ID': ''}):
+            with self.subTest(extra=extra):
+                done = self.runner('free', 'linuxpool-1', **extra)
+                self.assertEqual(done.returncode, 3, done.stdout)
+                self.assertIn('not freed: another session holds it', done.stderr)
+                self.assertIn('lane a: suite', done.stderr)
+                self.assertNotIn('--force', done.stderr)  # no recipe for getting past the refusal
+                self.assertTrue(self.held())
+        done = self.runner('free', 'linuxpool-1')
+        self.assertEqual((done.returncode, done.stdout), (0, 'linuxpool-1 free\n'), done.stderr)
+        self.assertFalse(self.held())
+        self.assertEqual(self.forced(), [])
+
+    def test_agent_sessions_without_a_thread_id_are_told_apart(self):
+        spark = {'T3CODE_THREAD_ID': '', 'OPENCODE_SESSION_ID': 'ses_a'}
+        self.take(**spark)
+        for other in ({'T3CODE_THREAD_ID': '', 'OPENCODE_SESSION_ID': 'ses_b'}, {'T3CODE_THREAD_ID': ''},
+                      {'T3CODE_THREAD_ID': 'ses_a'}):
+            self.assertEqual(self.runner('free', 'linuxpool-1', **other).returncode, 3, other)
+        self.assertEqual(self.runner('free', 'linuxpool-1', **spark).returncode, 0)
+
+    def test_with_no_agent_session_the_process_session_holds_the_lock(self):
+        none = {'T3CODE_THREAD_ID': ''}
+        self.take(**none)
+        self.assertEqual(self.runner('free', 'linuxpool-1', new_session=True, **none).returncode, 3)
+        self.assertEqual(self.runner('free', 'linuxpool-1', **none).returncode, 0)
+
+    def test_a_lock_without_a_recorded_session_needs_force(self):
+        self.lock('linuxpool-1', 'old lane', session='')
+        self.assertEqual(self.runner('free', 'linuxpool-1').returncode, 3)
+        self.assertTrue(self.held())
+
+    def test_force_needs_the_exact_holder_text_and_is_logged(self):
+        self.take('lane a: suite 2faa')
+        other = {'T3CODE_THREAD_ID': 'other'}
+        for args, code in ((('--force',), 2), (('--holder', 'lane a: suite 2faa'), 2), (('--force', '--holder'), 2),
+                           (('--force', '--holder', 'lane a: suite'), 3), (('--force', '--holder', ''), 3),
+                           (('--force', '--holder', 'LANE A: SUITE 2FAA'), 3), (('--yes',), 2)):
+            with self.subTest(args=args):
+                self.assertEqual(self.runner('free', 'linuxpool-1', *args, **other).returncode, code)
+                self.assertTrue(self.held())
+        self.assertEqual(self.forced(), [])
+        done = self.runner('free', 'linuxpool-1', '--force', '--holder', 'lane a: suite 2faa', **other)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse(self.held())
+        self.assertEqual(len(self.forced()), 1)
+        self.assertRegex(self.forced()[0], r'^\S+Z forced free of linuxpool-1 by session other; it was held by session me: lane a: suite 2faa$')
+
+    def test_an_expired_or_missing_lock_frees_as_before(self):
+        other = {'T3CODE_THREAD_ID': 'other'}
+        self.lock('linuxpool-1', 'lane gone', minutes=-1)
+        self.assertEqual(self.runner('free', 'linuxpool-1', **other).returncode, 0)
+        self.assertFalse(self.held())
+        self.assertEqual(self.runner('free', 'linuxpool-1', **other).returncode, 0)
+        self.assertEqual(self.forced(), [])
+
+    def test_a_test_runs_own_guard_lock_is_still_released(self):
+        spark = {'T3CODE_THREAD_ID': '', 'OPENCODE_SESSION_ID': 'ses_a'}
+        self.assertEqual(self.runner('guard', 'linuxpool-1', 'remote-test: x', str(os.getpid()), **spark).stdout, 'taken\n')
+        self.assertEqual(self.runner('guard', 'linuxpool-1', 'remote-test: y', str(os.getpid()), **spark).stdout, 'mine\n')
+        self.runner('unguard', 'linuxpool-1', str(os.getpid()), T3CODE_THREAD_ID='', OPENCODE_SESSION_ID='ses_b')
+        self.assertTrue(self.held())
+        self.runner('unguard', 'linuxpool-1', str(os.getpid()), **spark)
+        self.assertFalse(self.held())
+
+
 # macpool.sh as the board calls it: logs the call; `ondemand` names $STUB_ONDEMAND, or fails without it.
 MACPOOL = '''#!/bin/bash
 echo "macpool $* owner=$MACPOOL_OWNER" >> "$STUB_LOG"
@@ -458,7 +548,9 @@ class BlacksmithTest(Base):
         self.assertEqual(done.returncode, 3)
         self.assertEqual(self.calls(), [])
         self.assertTrue((self.locks / 'macpool-2').is_dir())
-        self.assertEqual(self.runner('free', 'macpool-2', T3CODE_THREAD_ID='someone else', PB_BOARD_HELD='1').returncode, 0)
+        self.assertEqual(self.runner('free', 'macpool-2', '--force', '--holder', 'lane a',
+                                     T3CODE_THREAD_ID='someone else').returncode, 0)
+        self.assertEqual(self.calls(), ['macpool destroy 2 owner=/home/ubuntu/paperboat'])
 
     def test_windows_on_demand_is_taken_kept_from_others_and_destroyed(self):
         self.up_file.write_text(''.join(f'127.0.0.1:{22200 + n} \n' for n in (6, 13)))
