@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -71,5 +72,18 @@ func TestRelayReadinessRejectsFailureAndCancellation(t *testing.T) {
 	}
 	if err := waitReady(context.Background(), func() bool { return true }, failures); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVersionNamesTheSourceCommit(t *testing.T) {
+	saved, savedCommit := version, commit
+	t.Cleanup(func() { version, commit = saved, savedCommit })
+	version, commit = "2026.01.02.3", ""
+	if got := versionLine(); got != "paperboat-relay 2026.01.02.3" {
+		t.Fatal(got)
+	}
+	commit = strings.Repeat("a", 40)
+	if got := versionLine(); got != "paperboat-relay 2026.01.02.3 (revision "+commit+")" {
+		t.Fatal(got)
 	}
 }

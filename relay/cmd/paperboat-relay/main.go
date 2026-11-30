@@ -40,13 +40,23 @@ import (
 
 var version = "development"
 
+// commit is the 40-hex source commit, set by the image build; empty in a local build.
+var commit string
+
+func versionLine() string {
+	if commit == "" {
+		return "paperboat-relay " + version
+	}
+	return "paperboat-relay " + version + " (revision " + commit + ")"
+}
+
 func runContext(processCtx context.Context, reporters ...*reporting.Reporter) error {
 	var reporter *reporting.Reporter
 	if len(reporters) > 0 {
 		reporter = reporters[0]
 	}
 	if len(os.Args) == 2 && (os.Args[1] == "version" || os.Args[1] == "--version") {
-		fmt.Fprintf(os.Stdout, "paperboat-relay %s\n", version)
+		fmt.Fprintln(os.Stdout, versionLine())
 		return nil
 	}
 	if generated, handled, err := selfhost.RuntimeArgs(os.Args[1:]); handled {

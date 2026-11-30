@@ -50,6 +50,9 @@ import (
 
 var version = "development"
 
+// commit is the 40-hex source commit, set by the image build; empty in a local build.
+var commit string
+
 func main() {
 	reporter, err := reporting.NewOrDisabled("paperboat-edge")
 	if err != nil {
@@ -125,9 +128,16 @@ func failureStage(definition string) string {
 	}
 }
 
+func versionLine() string {
+	if commit == "" {
+		return "paperboat-edge " + version
+	}
+	return "paperboat-edge " + version + " (revision " + commit + ")"
+}
+
 func runContext(processCtx context.Context, args []string, reporters ...*reporting.Reporter) error {
 	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		fmt.Fprintf(os.Stdout, "paperboat-edge %s\n", version)
+		fmt.Fprintln(os.Stdout, versionLine())
 		return nil
 	}
 	if generated, handled, err := selfhost.RuntimeArgs(args); handled {

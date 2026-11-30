@@ -66,9 +66,37 @@ class MainOnlyTest(unittest.TestCase):
 
     def test_a_commit_on_main_passes_and_one_off_main_is_refused(self):
         calls = self.run_with(0)
-        self.assertIn(['git', 'merge-base', '--is-ancestor', 'abcdef0123456789abcdef0123456789abcdef01', 'origin/main'], calls)
+        self.assertIn(['git', 'merge-base', '--is-ancestor', 'abcdef0123456789abcdef0123456789abcdef01', 'refs/remotes/origin/main'], calls)
         with self.assertRaisesRegex(SystemExit, 'not on origin/main'):
             self.run_with(1)
+
+    def test_every_target_is_built_only_from_a_commit_on_main(self):
+        original = (staging.subprocess.run, staging.ssh, staging.source_archive)
+        touched = []
+        staging.source_archive = lambda commit: ('abcdef0', 'abcdef0123456789abcdef0123456789abcdef01', b'')
+        staging.subprocess.run = lambda command, **k: touched.append(command[0]) or type('Done', (), {'returncode': 1 if 'merge-base' in command else 0, 'stderr': b''})()
+        staging.ssh = lambda host, script, **k: touched.append('ssh')
+        try:
+            for target in ('server', 'edge', 'relay'):
+                with self.assertRaisesRegex(SystemExit, 'not on origin/main'):
+                    staging.build('HEAD', target)
+        finally:
+            staging.subprocess.run, staging.ssh, staging.source_archive = original
+        self.assertEqual(set(touched), {'git'})  # nothing was copied to or built on the staging host
+
+    def test_an_edge_or_relay_image_off_main_is_refused_before_anything_changes(self):
+        from unittest.mock import patch
+
+        def refuse(image):
+            raise SystemExit(f'{image} is not on origin/main')
+        remote = []
+        for deploy in (staging.edge, staging.relay):
+            with patch.object(staging, 'image_revision', refuse), patch.object(staging, 'remote', lambda *a, **k: remote.append(a)), \
+                    patch.object(staging, 'sql', lambda *a: remote.append(a)), patch.object(staging, 'api_url', lambda: 'https://stg.example.test'), \
+                    patch.object(staging, 'domain', lambda: 'stg.example.test'):
+                with self.assertRaisesRegex(SystemExit, 'not on origin/main'):
+                    deploy('paperboat-image:branch')
+        self.assertEqual(remote, [])
 
     def test_up_refuses_an_image_without_a_main_revision(self):
         original = staging.ssh, staging.subprocess.run
@@ -200,6 +228,7 @@ class RegistrationTest(unittest.TestCase):
             statements.append(statement)
             return 't' if statement.startswith('SELECT') else ''
         with patch.object(staging, 'remote', remote), patch.object(staging, 'sql', sql), \
+                patch.object(staging, 'image_revision', lambda image: 'c' * 40), \
                 patch.object(staging, 'read_remote_env', lambda *_: {'PAPERBOAT_ENCRYPTION_KEY': 'test-key'}), \
                 patch.object(staging, 'domain', lambda: 'stg.example.test'), patch.object(staging, 'api_url', lambda: 'https://vantage-b.stg.example.test:18443'):
             function(image)

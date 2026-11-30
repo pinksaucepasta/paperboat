@@ -27,6 +27,16 @@ import (
 
 var version = "development"
 
+// commit is the 40-hex source commit, set by deploy/package-selfhost.sh; empty in a local build.
+var commit string
+
+func versionLine() string {
+	if commit == "" {
+		return "pbh " + version
+	}
+	return "pbh " + version + " (revision " + commit + ")"
+}
+
 // Official helper packages receive the configured address endpoint at build time.
 var defaultAddressURL string
 var defaultRelayImage string
@@ -121,7 +131,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		fmt.Fprintln(out, "Supported self-host operating system and architecture.")
 		return nil
 	case "version", "--version":
-		fmt.Fprintf(out, "pbh %s\n", version)
+		fmt.Fprintln(out, versionLine())
 		return nil
 	case "install":
 		return install(ctx, args[1:], out)

@@ -40,7 +40,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 	switch args[1] {
 	case "version", "--version":
-		_, err := fmt.Fprintf(stdout, "paperboat-server %s\n", buildinfo.Version)
+		revision := ""
+		if buildinfo.Commit != "unknown" && buildinfo.Commit != "" {
+			revision = " (revision " + buildinfo.Commit + ")"
+		}
+		_, err := fmt.Fprintf(stdout, "paperboat-server %s%s\n", buildinfo.Version, revision)
 		return err
 	case "serve":
 		return runServe(args[2:], stdout, stderr)

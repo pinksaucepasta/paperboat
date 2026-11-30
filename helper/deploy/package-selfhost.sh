@@ -15,10 +15,15 @@ case "$arch" in amd64|arm64) ;; *) echo 'Architecture must be amd64 or arm64.' >
 case "$output" in /*/.build/*) ;; *) echo 'Output must be an absolute path beneath an ignored .build directory.' >&2; exit 2;; esac
 case "$version" in *[!A-Za-z0-9._-]*|'') echo 'Invalid version.' >&2; exit 2;; esac
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+# pbh is released only from a clean checkout of a commit on origin/main (deploy/main_commit.py); `pbh version` names it.
+commit=$(git -C "$repo" rev-parse --verify HEAD)
+python3 "$repo/deploy/main_commit.py" check "$commit" >/dev/null
+changes=$(git -C "$repo" status --porcelain)
+if [ -n "$changes" ]; then echo "refused: the checkout has uncommitted changes, so pbh would not be built from $commit" >&2; exit 1; fi
 mkdir -p "$output"
 package_tmp=$(mktemp -d "$output/.package.XXXXXX")
 trap 'rm -rf "$package_tmp"' EXIT HUP INT TERM
-(cd "$repo/helper" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$version -X main.defaultAddressURL=$address_url -X main.defaultRelayImage=$relay_image -X main.defaultEdgeImage=$edge_image" -o "$package_tmp/pbh" ./cmd/pbh)
+(cd "$repo/helper" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.defaultAddressURL=$address_url -X main.defaultRelayImage=$relay_image -X main.defaultEdgeImage=$edge_image" -o "$package_tmp/pbh" ./cmd/pbh)
 cp "$repo/LICENSE" "$package_tmp/LICENSE"
 (cd "$repo/relay" && cp "$(go list -m -f '{{.Dir}}' tailscale.com)/LICENSE" "$package_tmp/tailscale.LICENSE")
 printf '{"version":"%s","os":"linux","arch":"%s"}\n' "$version" "$arch" > "$package_tmp/manifest.json"

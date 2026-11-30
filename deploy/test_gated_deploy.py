@@ -83,13 +83,13 @@ class Fake:
         return status(self.after.pop(0) if self.after else False, self.clock)
 
 
-def gate(fake, status_file, force='', wait=300, stage=None, publish=None):
+def gate(fake, status_file, force='', wait=300, stage=None, publish=None, commit=('2' * 40,), require_main=lambda c: c):
     args = SimpleNamespace(what='W4 server 2', server_host='root@control', directory='/opt/paperboat',
-                           edge=['local'], wait=wait, force=force, canary_status=status_file)
+                           edge=['local'], wait=wait, force=force, canary_status=status_file, commit=list(commit))
     out = []
     g = gated.Gate(args, fake.sh, fake.deploy, fake.canary, wall=lambda: fake.clock, mono=lambda: fake.clock,
                    say=out.append, stage=stage, skew_status=lambda c, ctx: fake.skew.get((c, ctx), ''),
-                   alert=fake.alerts.append, report=lambda *r: fake.reports.append(r),
+                   alert=fake.alerts.append, report=lambda *r: fake.reports.append(r), require_main=require_main,
                    publish=publish or (lambda commit, version: fake.published.append((commit, version)) or (True, 'recorded')))
     return g.run(), out
 
@@ -203,7 +203,7 @@ class GatedDeployTest(unittest.TestCase):
     def test_the_default_wait_covers_two_canary_runs_with_a_websocket_hold(self):
         with mock.patch.object(gated, 'Gate') as made:
             made.return_value.run.return_value = 0
-            gated.main(['--what', 'x', '--deploy', 'true', '--server-host', 'h'])
+            gated.main(['--what', 'x', '--deploy', 'true', '--server-host', 'h', '--commit', 'a' * 40])
         self.assertEqual(made.call_args.args[0].wait, 420)
 
     def test_red_after_switch_rolls_back_server_and_edge_together(self):
@@ -325,6 +325,39 @@ class GatedDeployTest(unittest.TestCase):
             gate(fake, self.status)
         self.assertIsNone(fake.lock)
         self.assertFalse(fake.deployed)
+
+    def test_a_commit_off_main_is_refused_before_staging_prod_or_the_lock(self):
+        fake, staged = Fake([True]), []
+
+        def off_main(commit):
+            if commit == '3' * 40:
+                raise gated.main_commit.NotOnMain(f'{commit[:12]} is not on origin/main')
+        code, out = gate(fake, self.status, force='reason', commit=('2' * 40, '3' * 40), require_main=off_main,
+                         stage=lambda: staged.append(1) or 0)
+        self.assertEqual((code, staged, fake.calls, fake.deployed), (8, [], [], False))
+        self.assertIn('not on origin/main', out[0])
+
+    def test_a_switched_image_that_is_not_a_declared_commit_is_rolled_back(self):
+        # The canary would be green: only the revision label says the image is not what was declared.
+        fake = Fake([True, True])
+        code, out = gate(fake, self.status, commit=('4' * 40,))
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.images, {'server': 'paperboat-server:1', 'local': ('paperboat-relay:1', 'paperboat-edge:1')})
+        self.assertEqual(fake.published, [])
+        reason = next(line for line in out if line.startswith('rolling back'))
+        self.assertIn('paperboat-server:2, built from ' + '2' * 40, reason)
+
+    def test_an_edge_only_switch_is_checked_with_sudo_and_without_a_revision_is_rolled_back(self):
+        fake = Fake([True, True])
+        deploy, sh = fake.deploy, fake.sh
+        fake.deploy = lambda: (deploy(), fake.images.update(server='paperboat-server:1'))[0]
+        fake.sh = lambda t, s: (fake.calls.append((t, s)) or (0, '\n')) if 'image inspect' in s else sh(t, s)
+        code, out = gate(fake, self.status)
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.images['local'], ('paperboat-relay:1', 'paperboat-edge:1'))
+        self.assertTrue(any(t == 'local' and s.startswith('sudo -n docker image inspect') for t, s in fake.calls))
+        self.assertIn('paperboat-edge:2, built from an unknown commit',
+                      next(line for line in out if line.startswith('rolling back')))
 
     def test_parse_edge(self):
         self.assertEqual(gated.parse_edge('paperboat-pbh-1-relay r:1\npaperboat-pbh-1-edge t:2\nother x\n'),

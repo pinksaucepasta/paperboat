@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 )
 
 func TestRunAdminRejectsUnknownOperation(t *testing.T) {
@@ -43,5 +45,21 @@ func TestRunAdminProvisionUsageKeyValidatesTimestampsBeforeConfiguration(t *test
 	}, &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || err.Error() != "not-before must be RFC3339" {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestVersionNamesTheSourceCommit(t *testing.T) {
+	version, commit := buildinfo.Version, buildinfo.Commit
+	t.Cleanup(func() { buildinfo.Version, buildinfo.Commit = version, commit })
+	sha := strings.Repeat("a", 40)
+	for built, want := range map[string]string{
+		sha:       "paperboat-server 2026.01.02.3 (revision " + sha + ")\n",
+		"unknown": "paperboat-server 2026.01.02.3\n",
+	} {
+		buildinfo.Version, buildinfo.Commit = "2026.01.02.3", built
+		var out bytes.Buffer
+		if err := run([]string{"paperboat-server", "--version"}, &out, &out); err != nil || out.String() != want {
+			t.Fatalf("commit %q: %q, %v", built, out.String(), err)
+		}
 	}
 }

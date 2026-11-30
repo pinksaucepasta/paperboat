@@ -2,7 +2,10 @@
 """Canary-gated deploy of the server and/or tunnel edges with automatic rollback (deploy/README.md step 6).
 
 Runs on build host, next to the production canary (tools/probe/canary.py, user unit paperboat-canary):
-  0. with --stage CMD: runs it first (deploy the candidate to staging and require a green staging canary,
+  0. refuses (exit 8) unless every --commit (the commits whose images the deploy ships) is on origin/main, fetched
+     now. After the deploy command, every server, relay or edge image it switched to must carry one of them as its
+     org.opencontainers.image.revision label; any other image is rolled back like a failed deploy;
+     with --stage CMD: runs it first (deploy the candidate to staging and require a green staging canary,
      deploy/staging.py + deploy/staging-canary.sh); a failing stage refuses the deploy before prod or the lock is touched;
   1. refuses when the canary is red before the deploy (--force "<reason>" overrides);
   2. takes the deploy lock on the control-plane host and holds it to the end;
@@ -17,7 +20,8 @@ Runs on build host, next to the production canary (tools/probe/canary.py, user u
 Exit: 0 kept, 1 rolled back and green again, 2 rolled back and still red (or rollback failed),
 3 refused (canary red before), 4 deploy lock held by someone else, 5 refused (staging failed),
 6 red but the server was kept on the migrated schema: roll forward,
-7 kept and green, but the deployed/<version> branch could not be recorded (tools/check_migrations.py reads it).
+7 kept and green, but the deployed/<version> branch could not be recorded (tools/check_migrations.py reads it),
+8 refused (a --commit is not on origin/main).
 After a kept deploy the serving server's commit is pushed to origin as a new branch deployed/<version> (the image tag), never
 forced: skipped when it already points at that commit, a failure when it points anywhere else.
 """
@@ -26,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import health_report
+import main_commit
 
 STATUS = Path.home() / ".local/state/paperboat-canary/status.json"
 UNIT = "paperboat-canary.service"
@@ -56,12 +61,13 @@ def parse_edge(text):
 
 class Gate:
     def __init__(self, args, sh, deploy, canary, wall=time.time, mono=time.monotonic, say=print, stage=None,
-                 skew_status=None, alert=None, report=None, publish=None):
+                 skew_status=None, alert=None, report=None, publish=None, require_main=None):
         self.a, self.sh, self.deploy, self.canary, self.stage = args, sh, deploy, canary, stage
         self.wall, self.mono, self.say = wall, mono, say
         self.skew_status, self.alert = skew_status or github_skew_status, alert or send_alert
         self.report = report or health_report.push
         self.publish = publish or publish_deployed
+        self.require_main = require_main or main_commit.require
 
     def record_deployed(self):
         """Push the serving server's commit as origin's deployed/<version>; (ok, message). Never raises."""
@@ -99,6 +105,22 @@ class Gate:
                 raise RuntimeError(f"could not read the relay and edge images on edge {edge}")
             images[edge] = parsed
         return images
+
+    def undeclared(self, before):
+        """Why the switch is refused: an image it switched to was not built from a --commit ('' when all were)."""
+        now = self.images()
+        switched = []
+        if now["server"] != before["server"]:
+            switched.append((self.a.server_host, "", now["server"]))
+        for edge in self.a.edge:
+            switched += [(edge, "sudo -n ", image) for role, image in now[edge].items() if image != before[edge][role]]
+        for host, sudo, image in switched:
+            rc, out = self.sh(host, sudo + REVISION.format(shlex.quote(image)))
+            revision = out.strip() if rc == 0 else ""
+            if revision not in self.a.commit:
+                built = revision if re.fullmatch(r"[0-9a-f]{40}", revision) else "an unknown commit"
+                return f"{host} switched to {image}, built from {built}, which is not a --commit of this deploy"
+        return ""
 
     def wait_green(self, after):
         """(True, run) once a canary run that started at or after `after` (epoch seconds) passes, within --wait; else
@@ -143,6 +165,12 @@ class Gate:
         return ok, kept
 
     def run(self):
+        for commit in self.a.commit:
+            try:
+                self.require_main(commit)
+            except main_commit.NotOnMain as error:
+                self.say(f"refused: {error}; prod was not touched")
+                return 8
         if self.stage is not None and (code := self.stage()) != 0:
             self.say(f"refused: the staging step failed (exit {code}); fix staging or the build first, prod was not touched")
             return 5
@@ -168,8 +196,16 @@ class Gate:
             self.say(f"before: {json.dumps(before)}")
             code = self.deploy()
             switched = self.wall()
+            stray = ""
+            if code == 0:
+                try:
+                    stray = self.undeclared(before)
+                except RuntimeError as error:
+                    stray = f"the switched images could not be checked: {error}"
             if code != 0:
                 reason = f"the deploy command failed (exit {code})"
+            elif stray:
+                reason = stray
             else:
                 green, run = self.wait_green(switched)
                 if green:
@@ -279,6 +315,8 @@ def main(argv=None):
     p.add_argument("--what", required=True, help="worktree and what is deployed, written into the deploy lock")
     p.add_argument("--stage", default="", help="staging step, run with sh -c before anything else; must exit 0")
     p.add_argument("--deploy", required=True, help="the deploy command, run with sh -c on this host")
+    p.add_argument("--commit", action="append", required=True,
+                   help="full sha of a commit whose images the deploy command switches to (repeatable); must be on origin/main")
     p.add_argument("--server-host", required=True, help="ssh target of the control-plane host")
     p.add_argument("--directory", default="/opt/paperboat", help="deployment directory on the control-plane host")
     p.add_argument("--edge", action="append", default=[], help="edge host: 'local' or an ssh target (repeatable)")

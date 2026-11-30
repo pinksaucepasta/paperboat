@@ -117,17 +117,30 @@ separate lifecycle and must also retain its admitted streams.
 ## Building and deploying images
 
 Every image builds from the repository root as its context (the Go modules reference each other
-through `go.work`), taken from a clean checkout of the commit being deployed:
+through `go.work`), taken from the commit being deployed.
+
+**A server, edge, relay or pbh image is built and deployed only from a commit on `origin/main`.** Take every build
+context from `deploy/main_commit.py archive <commit>`: it fetches main, refuses (exit 1, no output) any commit
+`git merge-base --is-ancestor <sha> origin/main` does not accept, and writes the context. Never feed `docker build` from a
+checkout or from `git archive` directly. The sha is the image's `org.opencontainers.image.revision` label and
+`--version` prints it (`paperboat-edge <version> (revision <sha>)`).
 
 ```sh
-git archive HEAD -- . ':!console' ':!marketing' ':!tools' | tar x -C "$dir"
-cd "$dir" && docker build --build-arg PAPERBOAT_VERSION=<YYYY.MM.DD.N> -t <name>:<tag> -f <service>/deploy/Dockerfile .
+C=$(python3 deploy/main_commit.py check <commit>) || exit 1
+python3 deploy/main_commit.py archive $C | tar x -C "$dir"
+cd "$dir" && docker build --build-arg PAPERBOAT_VERSION=<YYYY.MM.DD.N> --build-arg PAPERBOAT_COMMIT=$C \
+  -t <name>:<tag> -f <service>/deploy/Dockerfile .
 ```
+
+The same check runs in `staging.py` (every build, and before it starts any image), in the release workflows and in
+`helper/deploy/package-selfhost.sh` (which also refuses a checkout with uncommitted changes). The server and edge hosts
+have no git clone, so `rollout-server.py` and `pbh install` cannot run it there: `gated-deploy.py` does, from this
+checkout (step 6).
 
 **Never build or compile on the server host while a deploy gate or watch runs** (2026-11-16: a server image build on deployment-host ran while `/v1/edge/*` answered in 2-9 s during an edge gate): build the amd64 server image on an x86_64 Docker host (linux-test-vm-2) and move it with `docker save <image> | ssh root@<server host> docker load`; build the arm64 edge and relay images on database-test-host.
 
-The server also needs `--build-arg PAPERBOAT_COMMIT=<40-hex HEAD>`; it is the commit that
-`GET /v1/server-version` reports and the image build refuses anything else. Take a database backup
+`PAPERBOAT_COMMIT` is also the commit that the server's
+`GET /v1/server-version` reports, and the image build refuses anything that is not 40 hex. Take a database backup
 (`systemctl start paperboat-backup` on the database host) and rehearse any new migration against a restored copy in the isolated
 test PostgreSQL before rolling out. Never run test suites against the production database.
 
@@ -196,8 +209,8 @@ rollouts cannot switch traffic together even if this file is ignored.
 
 ```sh
 V=2026.10.22.N                                   # next free tag: docker images paperboat-server
-C=$(git rev-parse origin/main)                   # the commit you deploy
-D=$(mktemp -d); git -C <your clone> archive $C -- . ':!console' ':!marketing' ':!tools' | tar x -C $D
+C=$(python3 deploy/main_commit.py check origin/main) || exit 1   # the commit you deploy, on origin/main
+D=$(mktemp -d); python3 <your clone>/deploy/main_commit.py archive $C | tar x -C $D
 docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
   -t paperboat-server:$V -f $D/server/deploy/Dockerfile $D        # or copy the archive to deployment-host first
 ssh <database host> systemctl start paperboat-backup              # always, before the migration runs
@@ -267,11 +280,14 @@ managed node `curl -s 127.0.0.1:7278/metrics` and `curl -s 127.0.0.1:7280/metric
 
 ```sh
 python3 deploy/gated-deploy.py --what 'W4 server 2026.11.11.10 + build-host edge' \
-  --server-host tester@deployment-host --edge local --edge tester@database-test-host \
+  --commit $C --server-host tester@deployment-host --edge local --edge tester@database-test-host \
   --deploy "PROBE='...' SQL='...' deploy/check-edges.sh --deploy '<the step 3 or 4 command>' local=<ip> database-test-host=<ip>"
 ```
 
-It refuses (exit 3) when the production canary is red before the deploy; `--force '<reason>'` overrides
+Name with `--commit` (full sha, repeatable) every commit whose images the command switches to: it refuses (exit 8,
+nothing touched, `--force` does not override) unless each is on `origin/main`, and after the command it reads the
+revision label of every server, relay or edge image that changed on the listed hosts; one that is not a `--commit`
+is rolled back like a failed deploy. It refuses (exit 3) when the production canary is red before the deploy; `--force '<reason>'` overrides
 and writes the reason into the lock. It notes the serving server image and both edges' relay/edge images,
 runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then triggers canary runs
 until one that started after the switch passes, for up to `--wait` (420) seconds. A failed command or no

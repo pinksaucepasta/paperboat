@@ -87,3 +87,16 @@ func TestHelpDescribesEveryCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionNamesTheSourceCommit(t *testing.T) {
+	saved, savedCommit := version, commit
+	t.Cleanup(func() { version, commit = saved, savedCommit })
+	version, commit = "2026.01.02.3", ""
+	if got := versionLine(); got != "pbh 2026.01.02.3" {
+		t.Fatal(got)
+	}
+	commit = strings.Repeat("a", 40)
+	if got := versionLine(); got != "pbh 2026.01.02.3 (revision "+commit+")" {
+		t.Fatal(got)
+	}
+}

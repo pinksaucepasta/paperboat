@@ -29,7 +29,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
 sys.path.insert(0, str(REPO / 'tools/device-smoke'))
+sys.path.insert(0, str(ROOT))
 from dev_targets import get_setting
+import main_commit
 
 HOST = os.environ.get("STAGING_HOST") or get_setting("staging_host")
 PROD = os.environ.get("STAGING_PROD_HOST") or get_setting("deployment_host")
@@ -249,24 +251,25 @@ def source_archive(commit):
     git = lambda *args: subprocess.run(["git", *args], capture_output=True, check=True, cwd=REPO).stdout
     full = git("rev-parse", commit).decode().strip()
     short = git("rev-parse", "--short", full).decode().strip()
-    return short, full, git("archive", full, "--", ".", ":!console", ":!marketing", ":!tools")
+    return short, full, git("archive", full, "--", *main_commit.CONTEXT)
 
 
 def require_main(full, what):
-    """Staging only ever runs migrations that main holds: a branch's migrations may be renumbered before they land, and goose compares only
-    numbers (2026-11-18: staging applied a branch's 421/422, main later reused the numbers, and the real objects were never created)."""
-    git = lambda *args: subprocess.run(["git", *args], capture_output=True, cwd=REPO)
-    if git("fetch", "-q", "origin", "main").returncode or git("merge-base", "--is-ancestor", full, "origin/main").returncode:
-        raise SystemExit(f"staging: {what} ({full[:9]}) is not on origin/main, so its migrations are not final. Land and renumber the change on main, "
-                         "then build from that commit; staging never migrates from a branch.")
+    """Every image staging builds or runs is from origin/main (main_commit.py). This also keeps migrations final: a branch's may be
+    renumbered before they land, and goose compares only numbers (2026-11-18: staging applied a branch's 421/422, main later reused the
+    numbers, and the real objects were never created)."""
+    try:
+        main_commit.require(full, REPO)
+    except main_commit.NotOnMain as error:
+        raise SystemExit(f"staging: {what} is refused: {error}. Land the change on main, then build from that commit; staging never "
+                         "runs or migrates from a branch.") from None
 
 
 def build(commit, target="server"):
-    """Build paperboat-server:stg-<short> (target 'server') or paperboat-edge:stg-<short> (target 'edge') on HOST (a server build only from a commit on main)."""
+    """Build paperboat-<target>:stg-<short> (server, edge or relay) on HOST, only from a commit on origin/main."""
     dockerfile = {"server": "server/deploy/Dockerfile", "edge": "edge/deploy/Dockerfile", "relay": "relay/deploy/Dockerfile"}[target]
     short, full, tar = source_archive(commit)
-    if target == "server":
-        require_main(full, "the commit")
+    require_main(full, "the commit")
     src = f"pb-stg-src-{short}"
     done = subprocess.run(["ssh", "-o", "BatchMode=yes", HOST, f"rm -rf ~/{src} && mkdir ~/{src} && tar x -C ~/{src}"], input=tar, capture_output=True, timeout=300)
     if done.returncode:
@@ -282,7 +285,7 @@ def build(commit, target="server"):
 
 
 def image_revision(image):
-    """The commit the image was built from, refused unless it is on origin/main (every migrate runs from an image)."""
+    """The commit the image was built from, refused unless it is on origin/main (every deploy and migrate of an image checks this)."""
     revision = ssh(HOST, f"docker image inspect {image} --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}'").strip()
     require_main(revision or "0" * 40, f"the image {image} (revision {revision or 'unknown'})")
     return revision
@@ -458,6 +461,7 @@ def edge(image, second=False):
     host_web = os.environ.get("STAGING_EDGE_HOST_WEB", "")
     if host_web not in ("", "0", "1"):
         raise SystemExit("staging: STAGING_EDGE_HOST_WEB must be 0 or 1")
+    image_revision(image)
     EDGE_NAME, EDGE_DIR, EDGE_PORT, EDGE_QUIC_PORT = globals()["EDGE_NAME"], globals()["EDGE_DIR"], globals()["EDGE_PORT"], globals()["EDGE_QUIC_PORT"]
     https_port, http_port, edge_node = 18446, 18447, "stg_managed_edge"
     # One installation (and its pool) per node, as a claim makes it: the server finds a node by its installation's
@@ -605,6 +609,7 @@ def relay(image):
     flow for capability 'relay' (server/internal/selfhost/enrollment.go); a relay needs no usage key and no 443 ingress probe."""
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ed25519
+    image_revision(image)
     host, api = f"{REGION}.{domain()}", api_url()
     cert_pem, key_pem, pin = carrier_certificate(host)
     raw_pub = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
