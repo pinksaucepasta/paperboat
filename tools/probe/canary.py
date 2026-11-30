@@ -7,6 +7,8 @@ State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
   browser-history.jsonl  independently bounded browser runs (browser_canary.py, run on another host)
   status.json    the last run, consecutive failures per step, red/green, and the steps already alerted
   alerts.log     every alert and recovery line, also sent to the coordinator thread (CANARY_ALERT_THREAD)
+                 status.json also holds health_push_red: the admin panel report failed in three runs in a row
+                 (alerts; never "red", the deploy gate does not read it)
   failures.jsonl every failed step with its evidence (status, headers, body, support reference, edge, UTC time; no
                  credentials), newest last, at most FAILURES_MAX; kept after history.jsonl has moved on
 A preview step (preview, edge_<address>, ws_<address>) alerts on its first failure: it judges the first visit of a
@@ -123,7 +125,7 @@ def advance(status, run):
         return status.get(key) if now_red and status.get(flag) else (run["started"] if now_red else None)
 
     access = group == "access"
-    new = {"updated": run["finished"] if access else status.get("updated"),
+    new = {**status, "updated": run["finished"] if access else status.get("updated"),
            "last": run if access else status.get("last"),
            "account_last": run if group == "account" else status.get("account_last"),
            "browser_last": run if group == "browser" and not run.get("collector") else status.get("browser_last"),
@@ -171,13 +173,51 @@ def record(run, alert):
             status = {}
         status, messages = advance(status, run)
         write(status_path, json.dumps(status, indent=1) + "\n")
-        if messages:
-            with open(STATE / "alerts.log", "a") as log:
-                log.write("".join(m + "\n" for m in messages))
-    push_health("canary", health_payload(status))
+        log_alerts(messages)
+    health = push_health("canary", health_payload(status))
+    status, health_messages = mark_health_push(status, health)
+    messages = messages + health_messages
     if messages:  # network delivery cannot hold the state lock or delay the other unit
         alert("\n".join(messages))
     return status
+
+
+def log_alerts(messages):
+    if messages:
+        with open(STATE / "alerts.log", "a") as log:
+            log.write("".join(m + "\n" for m in messages))
+
+
+HEALTH_PUSH_ALERT_AFTER = 3
+
+
+def advance_health(status, error):
+    """One admin panel push: error is None on success. Three failed runs in a row set health_push_red and alert once;
+    the first success after that clears it with one recovery line. Never touches "red" or "browser_red"."""
+    if error is None:
+        messages = ["canary RECOVERED: its report reaches the admin panel again"] if status.get("health_push_red") else []
+        status["health_push_failures"], status["health_push_red"] = 0, False
+        return status, messages
+    failures = status.get("health_push_failures", 0) + 1
+    status["health_push_failures"] = failures
+    if failures >= HEALTH_PUSH_ALERT_AFTER and not status.get("health_push_red"):
+        status["health_push_red"] = True
+        return status, [f"canary can't post its report to the admin panel: {error[:200]}"]
+    return status, []
+
+
+def mark_health_push(status, error):
+    """Record the push outcome in the stored status under the state lock, log its alert. Returns (status, alert lines)."""
+    status_path = STATE / "status.json"
+    with record_lock():
+        try:
+            stored = json.loads(status_path.read_text())
+        except (OSError, ValueError):
+            return status, []
+        stored, messages = advance_health(stored, error)
+        write(status_path, json.dumps(stored, indent=1) + "\n")
+        log_alerts(messages)
+    return stored, messages
 
 
 def write(path, text):  # atomic, so the status page and the deploy gate never read half a file
@@ -200,10 +240,11 @@ def send_alert(message):
 def push_health(source, payload):
     """Latest state for the admin panel, through the operator API as an operations operator (deploy/health_report.py:
     PAPERBOAT_HEALTH_REPORT_URL and PAPERBOAT_HEALTH_REPORT_OPERATOR_FILE, both optional). Best effort: the panel shows
-    a report that stopped arriving as stale, so a failed push must not fail the run."""
+    a report that stopped arriving as stale, so a failed push must not fail the run. Returns None when the report
+    arrived (or none is configured), else the error text, which record() alerts on after repeated failures."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy"))
     import health_report
-    health_report.push(source, payload)
+    return health_report.push(source, payload)
 
 
 def health_payload(status):

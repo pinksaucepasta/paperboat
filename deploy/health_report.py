@@ -78,12 +78,16 @@ class Operator:
 
 
 def push(source, payload):
+    """None when the report arrived or nothing is configured; otherwise the error text. Never raises."""
     url, credential_file = os.environ.get("PAPERBOAT_HEALTH_REPORT_URL"), os.environ.get("PAPERBOAT_HEALTH_REPORT_OPERATOR_FILE")
     if not url or not credential_file:
-        return
+        return None
     try:
         operator = Operator(url, credential_file)
         operator.login()
         operator.report(source, payload)
+        return None
     except Exception as error:  # never mask the caller's own result
-        print(f"health report failed: {error}", file=sys.stderr)
+        message = str(error) or type(error).__name__
+        print(f"health report failed: {message}", file=sys.stderr)
+        return message

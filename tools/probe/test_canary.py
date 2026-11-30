@@ -236,5 +236,73 @@ class Record(unittest.TestCase):
                          ["2026-11-11T10:02:00Z", "2026-11-11T10:03:00Z", "2026-11-11T10:04:00Z"])
 
 
+class HealthPush(unittest.TestCase):
+    """The admin panel push: three failed runs in a row alert once (health_push_red, never red), one success recovers."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        canary.STATE = Path(self.dir.name)
+        self.sent = []
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def record(self, error, started="2026-11-11T10:00:00Z"):
+        with patch.object(canary, "push_health", return_value=error):
+            return canary.record(run([OK], 0, started), self.sent.append)
+
+    def test_three_failed_pushes_alert_once_and_stay_off_the_deploy_gate(self):
+        self.record("HTTP 503")
+        self.record("HTTP 503")
+        self.assertEqual(self.sent, [])
+        status = self.record("HTTP 503")
+        self.assertEqual(self.sent, ["canary can't post its report to the admin panel: HTTP 503"])
+        self.assertTrue(status["health_push_red"])
+        self.assertFalse(status["red"])
+        self.assertFalse(status.get("browser_red", False))
+        self.record("HTTP 503")
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(canary.health_payload(status)["red"], False)
+
+    def test_first_success_clears_the_flag_with_one_recovery_line(self):
+        for _ in range(3):
+            self.record("refused")
+        status = self.record(None)
+        self.assertFalse(status["health_push_red"])
+        self.assertEqual(status["health_push_failures"], 0)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("RECOVERED", self.sent[1])
+        self.record(None)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_two_failures_then_success_never_alert(self):
+        self.record("refused")
+        self.record("refused")
+        status = self.record(None)
+        self.assertEqual(self.sent, [])
+        self.assertFalse(status.get("health_push_red", False))
+
+    def test_unconfigured_push_never_alerts(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PAPERBOAT_HEALTH_REPORT_URL", None)
+            os.environ.pop("PAPERBOAT_HEALTH_REPORT_OPERATOR_FILE", None)
+            for _ in range(4):
+                canary.record(run([OK], 0), self.sent.append)
+        self.assertEqual(self.sent, [])
+
+    def test_reporter_returns_the_error_text_instead_of_raising(self):
+        sys.path.insert(0, str(Path(canary.__file__).resolve().parents[2] / "deploy"))
+        import health_report
+        env = {"PAPERBOAT_HEALTH_REPORT_URL": "https://example.invalid",
+               "PAPERBOAT_HEALTH_REPORT_OPERATOR_FILE": str(Path(self.dir.name) / "missing-credentials")}
+        with patch.dict(os.environ, env), patch("sys.stderr"):
+            error = health_report.push("canary", {})
+        self.assertIsInstance(error, str)
+        self.assertIn("missing-credentials", error)
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PAPERBOAT_HEALTH_REPORT_URL", None)
+            self.assertIsNone(health_report.push("canary", {}))
+
+
 if __name__ == "__main__":
     unittest.main()

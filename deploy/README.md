@@ -453,6 +453,7 @@ access run then collects the newest browser run into the canary state (`browser-
 `alerts.log`, the alert thread, the admin panel, the progress page); a `browser_*` step alerts on one failure, and no run
 for 20 minutes alerts as step `browser`. Browser failures set `browser_red`, not `red`: the deploy gate reads only `red`,
 because a browser result that is minutes old would refuse or roll back the deploy that fixes it.
+A canary report the admin panel refuses or drops three runs in a row alerts once and sets `health_push_red`, also never `red`.
 
 Not covered yet: the browser terminal attach (needs a signed-in browser), a machine behind NAT or forced
 onto the relay (both canaries are on public cloud hosts and usually connect directly), macOS and Windows
