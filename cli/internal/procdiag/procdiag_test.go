@@ -95,6 +95,10 @@ func TestCollectReadsEveryProfileOfARunningProcess(t *testing.T) {
 		if name == "heap" && !bytes.HasPrefix(profile.Text, []byte("heap profile: ")) {
 			t.Fatalf("heap profile lost its header:\n%.300s", profile.Text)
 		}
+		// A bundle and a peer's answer are sanitized again: nothing may be lost the second time.
+		if again, _ := Sanitize(profile.Text, MaximumProfileBytes); !bytes.Equal(again, profile.Text) {
+			t.Fatalf("%s: sanitizing again changes the text:\n%.600s", name, again)
+		}
 		if name == "mutex" && !bytes.HasPrefix(profile.Text, []byte("--- mutex:\n")) {
 			t.Fatalf("mutex profile:\n%.300s", profile.Text)
 		}

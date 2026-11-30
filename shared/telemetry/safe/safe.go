@@ -31,17 +31,34 @@ var secretStringRedactions = []redact.Rule{
 	{Pattern: regexp.MustCompile(`\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b`), Replacement: RedactedValue},
 }
 
+// emailRule is the one definition of an email address to mask.
+var emailRule = redact.Rule{Pattern: regexp.MustCompile(`(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b`), Replacement: RedactedValue}
+
+// MaskEmails replaces every email address in value: an address is never kept in anything that leaves the machine.
+func MaskEmails(value string) string {
+	value, _ = redact.Apply(value, []redact.Rule{emailRule})
+	return value
+}
+
 // firstTokenRule is where secretStringRedactions turns to plain token shapes (JWT, AWS, GitHub, Slack, Stripe). The rules before it need a
 // space, quote, '=', ':' or '-----BEGIN' and cannot match text of OpaqueID's alphabet ([A-Za-z0-9_-]); safe_test.go checks that.
 const firstTokenRule = 5
 
 var safeStringRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), []redact.Rule{
-	{Pattern: regexp.MustCompile(`(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b`), Replacement: RedactedValue},
+	emailRule,
 	{Pattern: regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s]+`), Replacement: RedactedValue},
 	{Pattern: regexp.MustCompile(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^\s,;]+`), Replacement: RedactedValue},
 	{Pattern: regexp.MustCompile(`\b(?:account|actor|assignment|certificate|connector|correlation|machine|domain|edge|host|operation|process|request|resource|route|session|tunnel)_[A-Za-z0-9_.:-]+\b`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b`), Replacement: RedactedValue},
+	{Pattern: domainPattern, Replacement: RedactedValue},
 }...)
+
+// domainPattern is the one definition of a word that reads as a domain or host name.
+var domainPattern = regexp.MustCompile(`(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b`)
+
+// ReplaceDomains replaces every domain-shaped word in value with replace's answer.
+func ReplaceDomains(value string, replace func(string) string) string {
+	return domainPattern.ReplaceAllStringFunc(value, replace)
+}
 
 // Redact returns a bounded, printable, secret-safe form of value. It never
 // returns an error, so it is safe for last-resort logging paths.

@@ -84,6 +84,8 @@ var (
 	createdLine   = regexp.MustCompile(`^created by (\S+)( in goroutine \d+)?$`)
 	locationLine  = regexp.MustCompile(`^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?(?: fp=.*)?$`)
 	frameLine     = regexp.MustCompile(`^#\s+0x[0-9a-f]+\s+(\S+?)(\+0x[0-9a-f]+)?\s+(\S.*):(\d+)$`)
+	// keptFrameLine is frameLine as Sanitize writes it, so that sanitizing again keeps it.
+	keptFrameLine = regexp.MustCompile(`^#\t([A-Za-z0-9_./()*\[\]{}·%~-]{1,256}(?:\+0x[0-9a-f]+)?)\t(?:[A-Za-z0-9_.-]{1,128}|\?):\d+$`)
 	sampleLine    = regexp.MustCompile(`^(\d+: \d+ \[\d+: \d+\]|\d+ \d+) @(?: 0x[0-9a-f]+)*$`)
 	headerLine    = regexp.MustCompile(`^(?:heap profile: \d+: \d+ \[\d+: \d+\] @ heap/\d+|--- (?:mutex|contention):|cycles/second=\d+|sampling period=\d+|# runtime\.MemStats|# [A-Za-z]{1,32} = (?:true|false|\[[0-9 ]*\]|[0-9][0-9 ./]*))$`)
 	functionName  = regexp.MustCompile(`^[A-Za-z0-9_./()*\[\]{}·%~+-]{1,256}$`)
@@ -132,6 +134,9 @@ func sanitizeLine(line string) (string, bool) {
 	}
 	if m := locationLine.FindStringSubmatch(line); m != nil {
 		return "\t" + baseName(m[1]) + ":" + m[2], true
+	}
+	if keptFrameLine.MatchString(line) {
+		return line, true
 	}
 	if m := frameLine.FindStringSubmatch(line); m != nil {
 		return "#\t" + m[1] + m[2] + "\t" + baseName(m[3]) + ":" + m[4], functionName.MatchString(m[1])

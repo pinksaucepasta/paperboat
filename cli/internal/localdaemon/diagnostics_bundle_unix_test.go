@@ -111,3 +111,21 @@ func TestBugreportBundleHoldsProfilesAndDropCounts(t *testing.T) {
 		t.Errorf("report=%+v err=%v", report, err)
 	}
 }
+
+// Health prose names peers by alias; a bug report numbers them, and the daemon's own snapshot keeps the names.
+func TestBugreportStatusNumbersPeerAliasesInHealth(t *testing.T) {
+	snapshot := localapi.Snapshot{Machines: []localapi.MachineStatus{{Alias: "studio"}, {Alias: "studio-mac", Health: []localapi.HealthItem{{Title: "No path to studio-mac", Recovery: "check studio studio-mac, then studio."}}}},
+		Health: []localapi.HealthItem{{Title: "studio-mac is identical to studio's key", Recovery: "studios stay"}}}
+	raw, err := bugreportStatus(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"No path to machine-2", "check machine-1 machine-2, then machine-1.", "machine-2 is identical to machine-1's key", "studios stay"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("status lacks %q: %s", want, raw)
+		}
+	}
+	if snapshot.Health[0].Title != "studio-mac is identical to studio's key" || snapshot.Machines[1].Health[0].Title != "No path to studio-mac" {
+		t.Error("the daemon's snapshot was changed")
+	}
+}

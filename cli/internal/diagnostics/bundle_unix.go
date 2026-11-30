@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/cli/internal/anonymize"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -91,14 +93,14 @@ type manifestProfile struct {
 	Unavailable bool   `json:"unavailable,omitempty"`
 }
 
-type bundleEntry struct {
+type archiveEntry struct {
 	name string
 	data []byte
 }
 
 // profileEntries lays out the profiles within maximumProfileExport; what does not fit is cut at a line.
-func profileEntries(profiles []procdiag.Collected) ([]bundleEntry, []manifestProfile) {
-	var entries []bundleEntry
+func profileEntries(profiles []procdiag.Collected) ([]archiveEntry, []manifestProfile) {
+	var entries []archiveEntry
 	var listed []manifestProfile
 	remaining := maximumProfileExport
 	for _, collected := range profiles {
@@ -107,15 +109,37 @@ func profileEntries(profiles []procdiag.Collected) ([]bundleEntry, []manifestPro
 			text, truncated := procdiag.Sanitize(collected.Profile.Text, min(remaining, procdiag.MaximumProfileBytes))
 			remaining -= len(text)
 			item.Bytes, item.Truncated = len(text), truncated || collected.Profile.Truncated
-			entries = append(entries, bundleEntry{name: "profiles/" + collected.Process + "-" + collected.Profile.Name + ".txt", data: text})
+			entries = append(entries, archiveEntry{name: "profiles/" + collected.Process + "-" + collected.Profile.Name + ".txt", data: text})
 		}
 		listed = append(listed, item)
 	}
 	return entries, listed
 }
 
+// anonymizeEntries rewrites every entry before it is written. Every bundle can be uploaded, so there is no
+// unanonymized one. One redactor serves the whole bundle: a value has the same placeholder in every entry.
+func anonymizeEntries(entries []archiveEntry, status json.RawMessage) []archiveEntry {
+	redactor := anonymize.NewRedactor()
+	// A bare domain is only recognized once it is known: take the ones the status names in its own field.
+	var named struct {
+		SSHDomain string `json:"ssh_domain"`
+	}
+	if json.Unmarshal(status, &named) == nil && named.SSHDomain != "" {
+		redactor.AddDomain(named.SSHDomain)
+	}
+	result := make([]archiveEntry, len(entries))
+	for i, entry := range entries {
+		if strings.HasSuffix(entry.name, ".txt") {
+			result[i] = archiveEntry{entry.name, redactor.Text(entry.data)}
+		} else {
+			result[i] = archiveEntry{entry.name, redactor.JSON(entry.data)}
+		}
+	}
+	return result
+}
+
 // writeArchive zips the entries within MaximumBundleBytes.
-func writeArchive(entries []bundleEntry) ([]byte, error) {
+func writeArchive(entries []archiveEntry) ([]byte, error) {
 	var output boundedBundleBuffer
 	archive := zip.NewWriter(&output)
 	for _, entry := range entries {
@@ -192,7 +216,7 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 		if err != nil {
 			return nil, err
 		}
-		return writeArchive(append([]bundleEntry{{"manifest.json", append(manifest, '\n')}, {"recent-events.ndjson", recent}, {"events.ndjson", events}, {"status.json", append(bytes.TrimSpace(config.Status), '\n')}}, extra...))
+		return writeArchive(anonymizeEntries(append([]archiveEntry{{"manifest.json", append(manifest, '\n')}, {"recent-events.ndjson", recent}, {"events.ndjson", events}, {"status.json", append(bytes.TrimSpace(config.Status), '\n')}}, extra...), config.Status))
 	}
 	output, err := build(config.Profiles)
 	if err != nil && len(config.Profiles) > 0 {
