@@ -18,6 +18,11 @@ func TestPurgeOfAUserModeInstallNeedsNoSudo(t *testing.T) {
 	if systemInstallationPresentFor(runtime.GOOS, os.Getuid()) {
 		t.Skip("this machine has a system Paperboat installation for the test user")
 	}
+	// A non-root user on a machine without sudo, whatever user runs the suite: as root the skip was not taken and the
+	// real /usr/bin/sudo re-ran this test binary as "__runtime-service purge" and waited on it (30 min hang).
+	previous, previousRoot := sudoExecutable, runningAsRoot
+	sudoExecutable, runningAsRoot = filepath.Join(t.TempDir(), "missing-sudo"), func() bool { return false }
+	t.Cleanup(func() { sudoExecutable, runningAsRoot = previous, previousRoot })
 	t.Setenv("PATH", t.TempDir()) // no sudo anywhere
 	removed, err := runPurge(context.Background(), nil, nil, io.Discard, io.Discard)
 	if err != nil || removed != nil {
