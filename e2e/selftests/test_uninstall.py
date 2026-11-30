@@ -1,7 +1,10 @@
 """Cleanup's `pb uninstall` check: a product failure only where pb had a fair chance, judged on the machine as the test
 left it. Real drivers and the real claim and verdict code over a scripted shell. No ssh, no runners."""
 import json
+import os
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 import time
 import unittest
@@ -513,6 +516,49 @@ class Containers(unittest.TestCase):
         self.assertEqual(self.ran, [])
         t.cleanup_failure.assert_not_called()
         self.assertIn('could not run: SetupError', t.note.call_args.args[1])
+
+
+class ContainerUserLeftovers(unittest.TestCase):
+    """The real in-container check, run by sh over a made-up filesystem: an ordinary user's directories count too."""
+
+    def left(self, *present, xdg=None):
+        with tempfile.TemporaryDirectory() as made:
+            for path in present:
+                (Path(made) / path.lstrip('/')).mkdir(parents=True)
+                (Path(made) / path.lstrip('/') / 'a.file').write_text('content never read')
+            script = re.sub(r'(?<![A-Za-z0-9_}.])/(root|home|run|tmp|var|etc|usr)/', lambda found: f'{made}/{found[1]}/',
+                            ContainerDevice.INSIDE)
+            environment = {'PATH': os.environ.get('PATH', '/usr/bin:/bin')}
+            if xdg:
+                environment['XDG_RUNTIME_DIR'] = made + xdg
+            done = subprocess.run(['sh', '-c', script], capture_output=True, text=True, env=environment, timeout=60)
+            self.assertNotIn('never read', done.stdout)
+            # this machine's own processes are not the made-up one's
+            return [line.replace(made, '') for line in done.stdout.splitlines() if not line.startswith('process ')]
+
+    def one(self, path, **how):
+        self.assertEqual(self.left(path, **how), [f'state {path} 2 entries'])
+
+    def test_nothing_there_is_nothing_left(self):
+        self.assertEqual(self.left(), [])
+
+    def test_the_users_config(self):
+        self.one('/home/pbuser/.config/paperboat')
+
+    def test_the_users_state(self):
+        self.one('/home/pbuser/.local/state/paperboat')
+
+    def test_the_runtime_directory_xdg_names(self):
+        self.one('/srv/xdg-1000/paperboat', xdg='/srv/xdg-1000')
+
+    def test_the_default_xdg_runtime_directory(self):
+        self.one('/run/user/1000/paperboat')
+
+    def test_the_runtime_directory_without_xdg(self):
+        self.one('/tmp/paperboat-1000')
+
+    def test_roots_and_unrelated_tmp_names_are_not_the_users(self):
+        self.assertEqual(self.left('/tmp/paperboat-0', '/tmp/paperboat-notes', '/run/user/0/paperboat'), [])
 
 
 class TeamMemberDeletion(unittest.TestCase):

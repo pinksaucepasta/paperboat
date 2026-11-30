@@ -439,7 +439,11 @@ class ContainerDevice(PosixDevice):
 
     INSIDE = ('for p in /root/.local/bin/pb /usr/local/bin/pb /home/*/.local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
               'for d in /var/lib/paperboat /etc/paperboat /run/paperboat-hostd /run/paperboat-updated /root/.config/paperboat '
-              '/root/.local/state/paperboat; do [ -e "$d" ] && echo "state $d $(find "$d" 2>/dev/null | wc -l) entries"; done; '
+              '/root/.local/state/paperboat /home/*/.config/paperboat /home/*/.local/state/paperboat '
+              # an ordinary user's sockets: $XDG_RUNTIME_DIR/paperboat (by default under /run/user), else /tmp/paperboat-<uid>
+              '/run/user/[1-9]*/paperboat "${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/paperboat}" '
+              '$(for t in /tmp/paperboat-*; do case "${t#/tmp/paperboat-}" in 0|*[!0-9]*|"") ;; *) echo "$t";; esac; done); '
+              'do [ -e "$d" ] && echo "state $d $(find "$d" 2>/dev/null | wc -l) entries"; done; '
               'for p in /proc/[0-9]*; do c=$(cat "$p/comm" 2>/dev/null); '
               'case "$c" in pb|paperboat*) echo "process ${p#/proc/} $c";; esac; done; true')
 
