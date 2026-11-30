@@ -20,7 +20,8 @@ from e2e.platforms import guard
 
 LIMIT = 2_000_000  # bytes kept per collected stream: the newest ones
 LISTED = 1000      # entries named per leftover directory
-SESSIONS_END = 10  # seconds the processes of sessions the harness itself just ended may take to be gone
+GONE_BY = 30       # Linux, macOS: seconds after `pb uninstall` returned by which nothing of pb may be left
+SESSIONS_END = 10  # Windows: seconds the processes of sessions the harness itself just ended may take to be gone
 MACHINE_ID = re.compile(r'machine_[0-9a-f-]{36}')
 NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,62}')
 
@@ -97,7 +98,9 @@ def _removes_pb(method):
     @functools.wraps(method)
     def uninstalling(device, *args, **kwargs):
         device.pb_installs.pop(getattr(device, 'user', None), None)
-        return method(device, *args, **kwargs)
+        done = method(device, *args, **kwargs)
+        device.uninstall_returned = time.monotonic()
+        return done
     return uninstalling
 
 
@@ -126,8 +129,10 @@ class Device(abc.ABC):
         # whose pb installs are fully in place: {user (None: the device's own): pb path}; an install that exits 0 adds
         # one, pb uninstall removes it. What cleanup holds `pb uninstall` to account for (fixtures/uninstall.py).
         self.pb_installs = {}
-        self.uninstall_note = ''      # what the last uninstall() reported about finishing, where it finishes later
-        self.uninstall_unjudged = ''  # why its outcome cannot be judged
+        self.uninstall_returned = 0.0     # time.monotonic() when the last uninstall() returned
+        self.uninstall_note = ''          # what it reported about finishing, where it finishes later
+        self.uninstall_status = ''        # the content of the product's own status file, where it writes one
+        self.uninstall_reported_left = []  # what the product itself said it left
         self.stopped_at = None  # time.monotonic() when go_offline's stop command returned
         # (what, text): something the product did that must reach the result even if a later step recovers
         self.record_problem = lambda what, text: None
@@ -366,16 +371,11 @@ class Device(abc.ABC):
     def listing(self, leftovers):
         """File names under the leftover directories, for the evidence. Only reads."""
 
-    def after_uninstall(self, read, sessions):
-        """read() at once, as `pb uninstall` has returned. Only when the harness has just ended sessions of its own
-        may their processes take SESSIONS_END to go."""
-        deadline = time.monotonic() + SESSIONS_END
-        remaining = read()
-        while sessions and remaining and all(item.startswith('process ') for item in remaining) \
-                and time.monotonic() < deadline:
-            time.sleep(1)
-            remaining = read()
-        return remaining
+    def wait_after_uninstall(self):
+        """Linux and macOS: nothing may be left GONE_BY seconds after `pb uninstall` returned; that is when it is read."""
+        delay = self.uninstall_returned + GONE_BY - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
 
     def _kill_procs(self):
         left = []

@@ -5,6 +5,7 @@ inside it, never on argv. pb itself is started with .NET's Process so its argume
 byte for byte (PowerShell's own native pipes re-encode them).
 """
 import base64
+import json
 from pathlib import Path
 import re
 import secrets
@@ -12,16 +13,19 @@ import subprocess
 import time
 
 from e2e.core import verdict as V
-from e2e.platforms.base import LIMIT, MACHINE_ID, NAME, Device, Result
+from e2e.platforms.base import LIMIT, MACHINE_ID, NAME, SESSIONS_END, Device, Result
 from e2e.platforms.linux import manifest_version
 from e2e.platforms.ssh import SshProc
 
 EXE_GLOB = r'C:\Program Files\Paperboat\users\*\bin\pb.exe'
-# `pb uninstall` returns while its elevated helper still removes things; the helper says in the receipt's status file
-# when it has finished. Its plan expires 5 minutes after it is made (cli/cmd/pb/uninstall_product_windows.go), so by
-# 6 minutes after the command returned a healthy one has reached a final state.
-HELPER_LIMIT = 360
+# `pb uninstall` returns while its elevated helper still removes things; the status file its receipt names says when
+# the helper has finished. The helper's plan expires 5 minutes after it is made (cli/cmd/pb/uninstall_product_windows.go).
+HELPER_LIMIT = 300
 HELPER_PROCESS = 'paperboat-uninstall-helper'
+STATUS_SCHEMA = 'paperboat.windows-uninstall-status/v1'
+STATUS_BYTES = 65536
+# what the receipt's path must look like before anything is read from it: a local status.json in a helper's directory
+STATUS_PATH = r'^[a-z]:\\([^\\/:*?"<>|]+\\)*Paperboat Uninstall\\[0-9a-f]{32}\\status\.json$'
 HELPER_SAID = re.compile(r'(?m)^pbe2e-uninstall-helper state=(\S*) running=(\S+) seconds=(\d+) status=(.*?)\r?$')
 POWERSHELL = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -'
 HTTP_SERVER = r'''
@@ -332,39 +336,67 @@ Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|
         return [line.strip() for line in out.stdout.splitlines() if line.strip()]
 
     def uninstall(self):
-        """`pb uninstall`, then its detached helper: Windows finishes after the command returns. Waits until the status
-        file names a final state and the helper process is gone, at most HELPER_LIMIT; code 0 only for `completed`. How
-        long that took, and what the helper reported, goes to stderr and uninstall_note."""
-        self.uninstall_note = self.uninstall_unjudged = ''
-        script = (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName; '
-                  'if (-not $e) { exit 0 }; '
-                  "$o = & $e uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname ([System.Net.Dns]::GetHostName()) --json | Out-String; $o; "
-                  'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; '
-                  'try { $status = ($o | ConvertFrom-Json).data.completion_status_path } catch { $status = $null }; '
-                  'if (-not $status) { foreach ($i in 1..180) { if (-not (Test-Path -LiteralPath $e)) { exit 0 }; Start-Sleep 2 }; '
-                  "'pb.exe still there 360 s after uninstall'; exit 1 }; "
-                  "$w = [Diagnostics.Stopwatch]::StartNew(); $state = 'unreadable'; $s = $null; "
-                  'while ($true) { '
-                  'try { $s = Get-Content -Raw -LiteralPath $status -ErrorAction Stop | ConvertFrom-Json; $state = [string]$s.state } catch { }; '
-                  f"$running = [bool](Get-Process -Name '{HELPER_PROCESS}' -ErrorAction SilentlyContinue); "
-                  "if (($state -in 'completed', 'failed', 'timed_out') -and -not $running) { break }; "
-                  f'if ($w.Elapsed.TotalSeconds -ge {HELPER_LIMIT}) {{ break }}; Start-Sleep 2 }}; '
-                  "$told = if ($s) { $s | ConvertTo-Json -Compress -Depth 6 } else { '' }; "
-                  '[Console]::Error.WriteLine("pbe2e-uninstall-helper state=$state running=$running '
-                  'seconds=$([int]$w.Elapsed.TotalSeconds) status=$told"); '
-                  "if ($state -eq 'completed' -and -not $running) { exit 0 }; exit 1")
-        result = self.sh(script, timeout=600)
-        said = HELPER_SAID.search(result.stderr)
-        if said:
-            state, running, seconds, status = said.groups()
-            self.uninstall_note = (f'Windows helper: state {state or "none"}, process '
-                                   f'{"still running" if running == "True" else "gone"}, {seconds}s after pb uninstall '
-                                   f'returned (limit {HELPER_LIMIT}s); status {status[:700]}')
-            if state == 'unreadable':
-                self.uninstall_unjudged = 'the uninstall helper\'s status file could not be read'
+        """`pb uninstall`, then its detached helper: Windows finishes after the command returns. A receipt that says
+        `pending` names a status file; its path is checked, then it is polled until it says completed, failed or
+        timed_out and the helper process is gone, at most HELPER_LIMIT. Code 0 only for `completed` (or a receipt that
+        already says uninstalled). A missing or unreadable status, a bad path or no final state in time is code 1. How
+        long it took and the file's content go to stderr, uninstall_note and uninstall_status."""
+        self.uninstall_note = self.uninstall_status = ''
+        self.uninstall_reported_left = []
+        result = self.sh(self.uninstall_script(), timeout=600)
+        self.read_helper(result.stderr)
         if result.code == 0:
             self.pb_path = ''
         return result
+
+    def uninstall_script(self):
+        return (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName; '
+                'if (-not $e) { exit 0 }; '
+                "$o = & $e uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname ([System.Net.Dns]::GetHostName()) --json | Out-String; $o; "
+                'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; '
+                '$w = [Diagnostics.Stopwatch]::StartNew(); '
+                'function Say($state, $running, $told) { [Console]::Error.WriteLine("pbe2e-uninstall-helper state=$state '
+                'running=$running seconds=$([int]$w.Elapsed.TotalSeconds) status=$told") }; '
+                'try { $r = $o | ConvertFrom-Json; if ($null -ne $r.data) { $r = $r.data } } catch { $r = $null }; '
+                "if ($null -eq $r) { Say 'no-receipt' $false ''; exit 1 }; "
+                "if ($r.state -ne 'pending') { if ($r.uninstalled -eq $true) { exit 0 }; Say 'bad-receipt' $false ''; exit 1 }; "
+                '$p = [string]$r.completion_status_path; '
+                "if (-not $p) { Say 'no-status-path' $false ''; exit 1 }; "
+                f"if ($p -notmatch {ps_quote(STATUS_PATH)} -or $p.Contains('\\..\\') -or $p.Contains('\\.\\')) "
+                "{ Say 'bad-status-path' $false $p; exit 1 }; "
+                "$state = 'missing'; $raw = ''; "
+                'while ($true) { '
+                f"$running = [bool](Get-Process -Name '{HELPER_PROCESS}' -ErrorAction SilentlyContinue); "
+                '$i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; '
+                "if (-not $i) { $state = 'missing' } "
+                f"elseif (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $i.Length -gt {STATUS_BYTES}) {{ $state = 'unreadable' }} "
+                'else { try { $raw = [string](Get-Content -Raw -LiteralPath $p -ErrorAction Stop); $s = $raw | ConvertFrom-Json; '
+                f"if ($s.schema -eq '{STATUS_SCHEMA}') {{ $state = [string]$s.state }} else {{ $state = 'unreadable' }} }} "
+                "catch { $state = 'unreadable' } }; "
+                "if (($state -in 'completed', 'failed', 'timed_out') -and -not $running) { break }; "
+                f'if ($w.Elapsed.TotalSeconds -ge {HELPER_LIMIT}) {{ break }}; Start-Sleep 2 }}; '
+                "Say $state $running (($raw -replace '[\\r\\n]+', ' ').Trim()); "
+                "if ($state -eq 'completed' -and -not $running) { exit 0 }; exit 1")
+
+    def read_helper(self, stderr):
+        said = HELPER_SAID.search(stderr)
+        if not said:
+            return
+        state, running, seconds, status = said.groups()
+        self.uninstall_note = (f'Windows helper: state {state or "none"}, process '
+                               f'{"still running" if running == "True" else "gone"}, {seconds}s after pb uninstall '
+                               f'returned (limit {HELPER_LIMIT}s)')
+        self.uninstall_status = status
+        if state != 'completed':
+            return
+        try:
+            told = json.loads(status)
+        except ValueError:
+            self.uninstall_reported_left = ['the helper\'s completed status cannot be parsed']
+            return
+        self.uninstall_reported_left = [f'the helper reports it left: {item}' for item in told.get('leftover') or []]
+        if told.get('removal_at_restart'):
+            self.uninstall_reported_left.append('the helper reports files that stay until a restart')
 
     PURGE = r'''
 Get-Service -Name 'Paperboat*' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Service -Force -Name $_.Name -ErrorAction SilentlyContinue; sc.exe delete $_.Name | Out-Null }
@@ -391,10 +423,15 @@ exit 0
         return remaining
 
     def remaining_after_uninstall(self, sessions=0):
-        """At once when the helper has reported (uninstall() waited for it); without a report, give it a minute."""
-        if not self.uninstall_note:
-            return self.settle_leftovers()
-        return self.after_uninstall(self.leftovers, sessions)
+        """At once: uninstall() has waited for the helper. What the helper says it left counts too. Only processes of
+        sessions the harness itself just ended may take SESSIONS_END to go."""
+        deadline = time.monotonic() + SESSIONS_END
+        remaining = self.leftovers()
+        while sessions and remaining and all(item.startswith('process ') for item in remaining) \
+                and time.monotonic() < deadline:
+            time.sleep(1)
+            remaining = self.leftovers()
+        return remaining + self.uninstall_reported_left
 
     def listing(self, leftovers):
         paths = [line[len('state '):] for line in leftovers if line.startswith('state ')]

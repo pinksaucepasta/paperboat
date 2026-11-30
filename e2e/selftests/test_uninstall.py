@@ -1,5 +1,6 @@
 """Cleanup's `pb uninstall` check: a product failure only where pb had a fair chance, judged on the machine as the test
 left it. Real drivers and the real claim and verdict code over a scripted shell. No ssh, no runners."""
+import json
 from pathlib import Path
 import tempfile
 import time
@@ -92,7 +93,7 @@ class Cell(unittest.TestCase):
     def setUp(self):
         self.world = World(self)
         for patcher in (mock.patch.object(devices, 'make', self.make), mock.patch.object(linux, 'time', Clock()),
-                        mock.patch.object(windows, 'time', Clock())):
+                        mock.patch.object(windows, 'time', Clock()), mock.patch.object(base, 'time', Clock())):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -118,7 +119,8 @@ class Cell(unittest.TestCase):
     def skipped(self, record):
         return [str(value) for key, value in record['notes'].items() if key.startswith('uninstall_not_checked_')]
 
-    def assert_not_judged(self, record, why, verdict=V.PASS):
+    def assert_not_judged(self, record, why, verdict=V.SETUP_FAIL):
+        """Nothing is held against pb; by default the check could not be made, so the cell does not pass either."""
         self.assertEqual(record['verdict'], verdict, record['reason'])
         self.assertNotIn(uninstall.STEP, [failed['step'] for failed in record['failed_steps']])
         self.assertRegex(' '.join(self.skipped(record)), why)
@@ -196,18 +198,17 @@ class AsTheTestLeftItOnWindows(AsTheTestLeftIt):
     driver = Windows
 
 
-class NotJudged(Cell):
-    def test_a_setup_fail_cell_stays_setup_fail(self):
-        def body(t, device):
-            device.after, device.code = [STATE], 1
-            raise V.SetupError('no account')
-        self.assert_not_judged(self.run_cell(body), 'SETUP-FAIL', verdict=V.SETUP_FAIL)
+class CannotBeChecked(Cell):
+    """No fault of pb, and no PASS either: a cell whose uninstall could not be checked is SETUP-FAIL."""
 
     def test_a_machine_that_does_not_answer(self):
         def body(t, device):
             device.after = [STATE]
             device.host.probe.return_value = False
-        self.assert_not_judged(self.run_cell(body), 'does not answer')
+        record = self.run_cell(body)
+        self.assert_not_judged(record, 'does not answer')
+        self.assertEqual((record['step'], record['unverified']), (uninstall.STEP, True))
+        self.assertIn('could not be checked', record['reason'])
         self.assertEqual(self.machine.sent.count(self.machine.PURGE), 1)  # cleanup still tries to leave it clean
 
     def test_a_machine_that_goes_away_during_the_uninstall(self):
@@ -233,9 +234,51 @@ class NotJudged(Cell):
             device.remaining_after_uninstall = mock.Mock(side_effect=V.SetupError('cannot inspect'))
         self.assert_not_judged(self.run_cell(body), 'could not run: SetupError: cannot inspect')
 
+    def test_a_failed_cell_stays_fail(self):
+        def body(t, device):
+            device.during_uninstall = lambda: setattr(device.host.probe, 'return_value', False)
+            device.after = [STATE]
+            with t.step('the row'):
+                t.check(False, 'the row broke')
+        self.assert_not_judged(self.run_cell(body), 'does not answer', verdict=V.FAIL)
+
+    def two_machines(self, first_released, second_released):
+        """Cleanup releases the newest machine first."""
+        def body(t, device):
+            other = t.device('peer', platform=P.LINUX)
+            other.installed()
+            first_released(other)
+            second_released(device)
+        return self.run_cell(body)
+
+    @staticmethod
+    def silent(device):
+        device.host.probe.return_value = False
+
+    @staticmethod
+    def leaves(device):
+        device.after = [STATE]
+
+    def test_a_proven_failure_on_another_machine_wins_in_either_order(self):
+        for first, second in ((self.silent, self.leaves), (self.leaves, self.silent)):
+            record = self.two_machines(first, second)
+            self.assertEqual((record['verdict'], record['step']), (V.FAIL, uninstall.STEP), record['reason'])
+            self.assertEqual(len(record['failed_steps']), 1)
+            self.assertNotIn('unverified', record)
+
+
+class NotChecked(Cell):
+    """Where there is nothing to hold pb to, the verdict stays what the row made it."""
+
+    def test_a_setup_fail_cell_stays_setup_fail(self):
+        def body(t, device):
+            device.after, device.code = [STATE], 1
+            raise V.SetupError('no account')
+        self.assert_not_judged(self.run_cell(body), 'SETUP-FAIL')
+
     def test_a_sabotage_run(self):
         record = self.run_cell(lambda t, device: setattr(device, 'after', [STATE]), broken='x')
-        self.assert_not_judged(record, 'sabotage')
+        self.assert_not_judged(record, 'sabotage', verdict=V.PASS)
 
     def test_pb_never_fully_installed(self):
         record = self.run_cell(lambda t, device: setattr(device, 'after', [STATE]), installed=False)
@@ -257,66 +300,157 @@ class NotJudged(Cell):
         self.assertEqual(self.run_cell(body)['verdict'], V.FAIL)
 
 
-class StraightAfterItReturns(unittest.TestCase):
-    """Linux and macOS: `pb uninstall` is done when it returns, so nothing is given time to disappear."""
-
-    def read(self, sessions, *answers):
-        device = LinuxDevice('x', P.LINUX, mock.Mock())
-        device.leftovers = mock.Mock(side_effect=list(answers))
-        with mock.patch.object(base, 'time', Clock()):
-            return device.remaining_after_uninstall(sessions), device.leftovers.call_count
-
-    def test_what_is_there_at_once_is_left_behind(self):
-        self.assertEqual(self.read(0, [STATE], []), ([STATE], 1))
-        self.assertEqual(self.read(0, ['process 7 pb'], []), (['process 7 pb'], 1))
-
-    def test_only_processes_of_sessions_the_harness_just_ended_get_a_moment(self):
-        with mock.patch.object(base, 'SESSIONS_END', 1000):
-            self.assertEqual(self.read(1, ['process 7 pb'], []), ([], 2))
-            self.assertEqual(self.read(1, [STATE], []), ([STATE], 1))
+WINDOWS_STATE = r'state C:\Users\r\AppData\Local\Paperboat'
 
 
 class TheWindowsHelper(Cell):
     """Windows finishes uninstalling after the command returns: its helper is waited for, bounded, before anything is
-    called left behind."""
+    called left behind. Only `completed` with nothing left passes."""
     driver = Windows
 
-    def helper(self, state, left=(), code=0, running='False'):
-        def body(t, device):
-            device.after, device.code = list(left), code
-            device.stderr = (f'pbe2e-uninstall-helper state={state} running={running} seconds=12 '
-                             'status={"state":"' + state + '"}\r\n')
-            device.sent.clear()
-        return self.run_cell(body)
+    def helper(self, state, left=(), code=None, running='False', told=None, body=lambda t: None):
+        status = json.dumps(dict({'schema': windows.STATUS_SCHEMA, 'state': state}, **(told or {})))
+        if state in ('missing', 'no-status-path'):
+            status = ''
 
-    def test_a_finished_helper_is_judged_at_once_and_its_time_is_recorded(self):
+        def run(t, device):
+            body(t)
+            device.after = list(left)
+            device.code = code if code is not None else int(state != 'completed')
+            device.stderr = f'pbe2e-uninstall-helper state={state} running={running} seconds=12 status={status}\r\n'
+            device.sent.clear()
+        return self.run_cell(run)
+
+    def test_completed_with_nothing_left_passes_and_records_the_time(self):
         record = self.helper('completed')
         self.assertEqual(record['verdict'], V.PASS, record['reason'])
         note = next(v for k, v in record['notes'].items() if k.startswith('uninstall_finished_'))
-        self.assertIn('state completed, process gone, 12s after pb uninstall returned (limit 360s)', note)
+        self.assertIn('state completed, process gone, 12s after pb uninstall returned (limit 300s)', note)
 
-    def test_what_a_finished_helper_leaves_is_left_behind_without_more_waiting(self):
-        record = self.helper('completed', left=[r'state C:\Users\r\AppData\Local\Paperboat'])
-        self.assertEqual(record['verdict'], V.FAIL)
-        self.assertIn('12s after pb uninstall returned', record['failed_steps'][0]['reason'])
+    def assert_product_fail(self, record, *said):
+        self.assertEqual((record['verdict'], record['step']), (V.FAIL, uninstall.STEP), record['reason'])
+        reason = record['failed_steps'][0]['reason']
+        for part in said:
+            self.assertIn(part, reason)
+
+    def status_attached(self, record):
+        note = next(v for k, v in record['notes'].items() if k.startswith('uninstall_status_'))
+        kept = next((self.t.dir / 'evidence').glob('uninstall-*-status.json')).read_text()
+        return note, kept
+
+    def test_anything_left_after_completed_is_left_behind_without_more_waiting(self):
+        record = self.helper('completed', left=[WINDOWS_STATE])
+        self.assert_product_fail(record, '12s after pb uninstall returned', 'AppData')
         sent = self.machine.sent
         purge = sent.index(self.machine.PURGE)
         self.assertEqual(sent[:purge].count(self.machine.LEFTOVERS), 2)  # the check's one look, and cleanup's first
+        note, kept = self.status_attached(record)
+        self.assertEqual((json.loads(note)['state'], json.loads(kept)['state']), ('completed', 'completed'))
 
-    def test_a_helper_that_has_not_finished_within_the_limit_fails(self):
-        record = self.helper('removing', code=1, running='True')
-        self.assertEqual(record['verdict'], V.FAIL)
-        self.assertIn('state removing, process still running', record['reason'])
+    def test_what_the_helper_itself_says_it_left_counts(self):
+        for told, said in (({'leftover': [r'C:\ProgramData\Paperboat\elevation\request-1']}, 'reports it left'),
+                           ({'removal_at_restart': True}, 'stay until a restart')):
+            with self.subTest(told=told):
+                self.world.events.clear()
+                self.assert_product_fail(self.helper('completed', told=told), said)
 
-    def test_a_status_that_cannot_be_read_is_not_judged(self):
-        self.assert_not_judged(self.helper('unreadable', code=1), 'status file could not be read')
+    def test_failed_and_timed_out_fail_with_the_status_attached(self):
+        for state in ('failed', 'timed_out'):
+            with self.subTest(state=state):
+                self.world.events.clear()
+                record = self.helper(state, told={'failure': {'cause': 'access_denied', 'detail': 'remove: denied'}})
+                self.assert_product_fail(record, f'state {state}', 'pb uninstall exited 1', 'access_denied')
+                self.assertIn('remove: denied', self.status_attached(record)[1])
 
-    def test_the_script_waits_for_a_final_state_and_the_process_up_to_the_limit(self):
+    def test_no_final_state_in_time_or_no_status_to_read_never_passes(self):
+        for state, running in (('removing', 'True'), ('scheduled', 'False'), ('missing', 'False'),
+                               ('unreadable', 'False'), ('no-status-path', 'False'), ('bad-status-path', 'False'),
+                               ('no-receipt', 'False'), ('completed', 'True')):
+            with self.subTest(state=state, running=running):
+                self.world.events.clear()
+                self.assert_product_fail(self.helper(state, code=1, running=running), f'state {state}')
+
+    def test_on_a_dead_runner_the_same_outcomes_are_setup_fail(self):
+        def body(t):
+            self.machine.during_uninstall = lambda: setattr(self.machine.host.probe, 'return_value', False)
+        self.assert_not_judged(self.helper('missing', code=1, body=body), 'does not answer')
+
+    def test_the_attached_status_is_redacted(self):
+        record = self.helper('failed', told={'failure': {'detail': 'request with hunter2-secret-value failed'}},
+                             body=lambda t: t.secret('hunter2-secret-value'))
+        everything = json.dumps(record) + ''.join(
+            path.read_text() for path in self.t.dir.rglob('*') if path.is_file())
+        self.assertNotIn('hunter2-secret-value', everything)
+        self.assertIn('request with', self.status_attached(record)[1])
+
+    def test_the_script_checks_the_path_before_reading_and_waits_five_minutes(self):
         self.helper('completed')
         script = next(line for line in self.machine.sent if UNINSTALL in line)
-        for part in ('completion_status_path', "'completed', 'failed', 'timed_out'", "-Name 'paperboat-uninstall-helper'",
-                     '$w.Elapsed.TotalSeconds -ge 360', 'ConvertTo-Json -Compress'):
+        for part in ('$r.completion_status_path', "'completed', 'failed', 'timed_out'",
+                     "-Name 'paperboat-uninstall-helper'", '$w.Elapsed.TotalSeconds -ge 300', windows.STATUS_SCHEMA,
+                     'ReparsePoint', '65536'):
             self.assertIn(part, script)
+        self.assertLess(script.index('-notmatch'), script.index('Get-Item -LiteralPath $p'))
+        self.assertLess(script.index('-notmatch'), script.index('Get-Content -Raw'))
+
+    def test_only_a_status_file_in_a_helpers_directory_is_accepted(self):
+        good = (r'C:\Users\runneradmin\AppData\Local\Temp\Paperboat Uninstall'
+                r'\0123456789abcdef0123456789abcdef\status.json')
+        self.assertRegex(good, '(?i)' + windows.STATUS_PATH)
+        for bad in ('status.json', good.replace('status.json', 'plan.json'), r'\\server\share' + good[2:],
+                    good.replace('0123456789abcdef0123456789abcdef', '0123'), good.replace('C:', ''),
+                    r'C:\Users\r\.ssh\id_ed25519', good + '.bak'):
+            self.assertNotRegex(bad, '(?i)' + windows.STATUS_PATH, bad)
+
+
+class Time:
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class ThirtySecondsAfter(unittest.TestCase):
+    """Linux, macOS and containers: nothing may be left 30 s after `pb uninstall` returned."""
+
+    def read(self, gone_after, busy=0):
+        clock, looks = Time(), []
+        device = LinuxDevice('x', P.LINUX, mock.Mock(claimed_as='linuxpool-1', alias='linuxpool-1'))
+
+        def command(script, **_):
+            clock.sleep(7)  # the command itself takes time: the 30 s count from its return
+            return base.Result(0, '', '')
+
+        def leftovers():
+            looks.append(clock.now - returned)
+            return [] if clock.now - returned >= gone_after else [STATE]
+        device.sh, device.leftovers = command, leftovers
+        with mock.patch.object(base, 'time', clock), mock.patch.object(guard, 'require_wipeable'):
+            device.uninstall()
+            returned = clock.now
+            self.assertEqual(device.uninstall_returned, returned)
+            clock.sleep(busy)
+            return device.remaining_after_uninstall(), looks
+
+    def test_one_look_at_thirty_seconds(self):
+        self.assertEqual(self.read(gone_after=29), ([], [30]))
+        self.assertEqual(self.read(gone_after=31), ([STATE], [30]))
+
+    def test_time_the_harness_already_spent_counts(self):
+        self.assertEqual(self.read(gone_after=0, busy=12), ([], [30]))
+        self.assertEqual(self.read(gone_after=0, busy=45), ([], [45]))
+
+    def test_a_container_waits_the_same(self):
+        clock = Time()
+        box = ContainerDevice('x', P.DEBIAN, mock.Mock())
+        box.uninstall_returned = clock.now
+        box.installed_leftovers = lambda: [f'at {clock.now - 1000:.0f}']
+        with mock.patch.object(base, 'time', clock):
+            self.assertEqual(box.remaining_after_uninstall(), ['at 30'])
 
 
 class WhatCountsAsInstalled(unittest.TestCase):

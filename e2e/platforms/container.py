@@ -466,7 +466,8 @@ class ContainerDevice(PosixDevice):
         return results
 
     def remaining_after_uninstall(self, sessions=0):
-        return self.after_uninstall(self.installed_leftovers, sessions)
+        self.wait_after_uninstall()
+        return self.installed_leftovers()
 
     def uninstall(self):
         """The user's own removal: stop the main command, then `pb uninstall`."""

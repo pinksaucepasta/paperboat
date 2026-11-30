@@ -35,13 +35,17 @@ Refresh it with `python3 -m e2e.tools.measure_durations <run root>`.
 
 **Uninstall is part of every row.** Cleanup first runs `pb uninstall` (the user's command, with its confirmation) on
 every machine pb was fully installed on, as the test left it: nothing is restarted, stopped or purged before. Linux and
-macOS are checked as soon as it returns; Windows once its elevated helper has reported a final state and exited (at most
-360 s; the time is recorded in the notes). Unless it exits 0 and the leftovers check is empty, the cell is FAIL at
-`cleanup: pb uninstall leaves nothing behind` (one more failed step if it already failed). The failure names every entry
-left, and `evidence/uninstall-<device>.log` keeps them (names only). The purge follows, so the host ends clean. Not
-judged (noted as `uninstall_not_checked_<device>`): SETUP-FAIL cells, sabotage runs, a row that removed pb itself, a
-machine that does not answer or whose lease is over. A row that installs with its own commands calls
-`device.installed()` once the install exits 0.
+macOS: nothing may be left 30 s after it returns. Windows: the receipt's `completion_status_path` (its shape is checked
+first) is polled until `completed`, `failed` or `timed_out` and the helper process is gone, 5 minutes at most; anything
+left after `completed` counts, by the leftovers check or by the status file itself. `failed`, `timed_out`, no final state
+in time and a missing or unreadable status are all FAIL. The cell is FAIL at `cleanup: pb uninstall leaves nothing
+behind` (one more failed step if it already failed). The failure names every entry left; `evidence/uninstall-<device>.log`
+and, on Windows, `uninstall-<device>-status.json` keep the rest. The purge follows, so the host ends clean.
+
+Not checked: SETUP-FAIL cells, sabotage runs, a row that removed pb itself. Where the check cannot be made (a machine
+that does not answer or whose lease is over, ssh failing) nothing is held against pb and a cell that had passed is
+SETUP-FAIL (`uninstall_not_checked_<device>`). A row that installs with its own commands calls `device.installed()` once
+the install exits 0.
 
 There is no skip, retry or rerun. A group (test x platform) passes only when every copy passes (`3/3`).
 

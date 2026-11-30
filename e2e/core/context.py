@@ -255,16 +255,29 @@ class T:
         as one more failed step. A SETUP-FAIL cell stays what it is."""
         reason = self.redact(reason)[:2000]
         record = self.record
-        if record is None or record['verdict'] == V.SETUP_FAIL:
+        # `unverified`: SETUP-FAIL only because an earlier cleanup check could not be made; a proven failure wins
+        if record is None or (record['verdict'] == V.SETUP_FAIL and not record.get('unverified')):
             self.note(f'not judged: {step}', reason)
             return
         self.failed_steps.append({'step': step, 'reason': reason})
         self.log(f'step failed in cleanup: {step}: {reason}')
-        if record['verdict'] == V.PASS:
-            record.update(verdict=V.FAIL, step=step, reason=f'1 step(s) failed: [{step}] {reason[:700]}')
-        else:
+        if record['verdict'] == V.FAIL:
             record['reason'] = f'{record["reason"]} | [{step}] {reason[:700]}'
+        else:
+            earlier = f' | also: {record["reason"][:700]}' if record.pop('unverified', False) else ''
+            record.update(verdict=V.FAIL, step=step, reason=f'1 step(s) failed: [{step}] {reason[:700]}{earlier}')
         self._write(record)  # at once: the cell may not get through the rest of its cleanup
+
+    def cleanup_unverified(self, step, why):
+        """A check cleanup owes the row could not be made: a cell that passed is SETUP-FAIL, never an unchecked PASS.
+        A FAIL stays FAIL."""
+        record = self.record
+        if record is None or record['verdict'] != V.PASS:
+            return
+        record.update(verdict=V.SETUP_FAIL, unverified=True, step=step,
+                      reason=f'[{step}] could not be checked: {self.redact(why)[:700]}')
+        self.log(f'verdict PASS -> SETUP-FAIL, not checked: {step}: {why}')
+        self._write(record)
 
     # ---- cleanup and evidence
     def cleanup(self, action, what):

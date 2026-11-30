@@ -307,9 +307,8 @@ true
             raise AssertionError(f'LEFT BEHIND on {self.label}: ' + '; '.join(left))
 
     def remaining_after_uninstall(self, sessions=0):
-        """`pb uninstall` is done when it returns."""
-        return self.after_uninstall(lambda: [item for item in self.leftovers()
-                                             if not self.expected_after_uninstall(item)], sessions)
+        self.wait_after_uninstall()
+        return [item for item in self.leftovers() if not self.expected_after_uninstall(item)]
 
     def settle_leftovers(self, timeout=60):
         deadline = time.monotonic() + timeout
