@@ -623,7 +623,8 @@ func readSSHHostPublicKeysUnix() ([]string, error) {
 	if len(paths) == 0 {
 		return nil, errors.New("no SSH host public key is published")
 	}
-	inventory, err := managedssh.ReadHostPublicKeys(paths, 0)
+	// sshd's host keys are root's, or in user mode the user's own sshd's (usermode.SSHHostKeyDir).
+	inventory, err := managedssh.ReadHostPublicKeys(paths, uint32(usermode.OwnerUID()))
 	if err != nil {
 		return nil, err
 	}
