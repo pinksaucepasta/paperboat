@@ -1,14 +1,17 @@
 """The browser and account fixtures must never turn a broken driver into a PASS, leak a driver's answer into the
 transcript, or lose an account they could not delete. No device, browser or network is used."""
+import io
 import json
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
-from e2e.core import meta, verdict as V
+from e2e.core import config, meta, verdict as V
 from e2e.core.context import T
-from e2e.fixtures import accounts, browser, teams
+from e2e.fixtures import accounts, browser, build, teams
 
 
 def cell(directory, body=lambda t: None):
@@ -187,6 +190,97 @@ class InvitationMail(unittest.TestCase):
         for bad in ('', "invitation_x' or '1'='1", 'mail_1234567890', None):
             with self.assertRaises(V.CheckFailed):
                 teams.recorded_invitation(None, bad)
+
+
+class ConsoleSkew(unittest.TestCase):
+    """A stale, unknown or unreadable served console never gets a browser, so no cell can PASS on it."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.t = cell(directory.name)
+        repo = tempfile.TemporaryDirectory()
+        self.addCleanup(repo.cleanup)
+        self.repo = Path(repo.name)
+        self.git('init', '--quiet')
+        self.old = self.commit('console/a.ts', '1')
+        self.cli_only = self.commit('cli/cmd/pb/main.go', '1')
+        self.go_test_only = self.commit('shared/recipe/x_test.go', '1')
+        self.wasm_input = self.commit('shared/recipe/x.go', '1')
+        self.console_change = self.commit('console/a.ts', '2')
+        patcher = mock.patch.object(config, 'REPO', self.repo)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def git(self, *arguments):
+        done = subprocess.run(['git', '-C', str(self.repo), '-c', 'user.name=t', '-c', 'user.email=t@example.test',
+                               *arguments], capture_output=True, text=True, check=True, timeout=30)
+        return done.stdout.strip()
+
+    def commit(self, name, text):
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / name).write_text(text)
+        self.git('add', '-A')
+        self.git('commit', '--quiet', '-m', name)
+        return self.git('rev-parse', 'HEAD')
+
+    def check(self, deployed, built):
+        with mock.patch.object(browser, 'deployed_console_sha', lambda: deployed), \
+                mock.patch.object(build, 'info', lambda: {'commit': built}):
+            return browser.check_console(self.t)
+
+    def test_the_same_a_newer_or_an_equivalent_console_is_fresh_and_noted(self):
+        for deployed, built in ((self.old, self.old), (self.console_change, self.old), (self.old, self.go_test_only)):
+            self.assertEqual(self.check(deployed, built), deployed)
+            self.assertEqual(self.t.notes['console_sha'], deployed)
+
+    def test_an_older_console_whose_inputs_changed_is_setup_fail(self):
+        for built in (self.wasm_input, self.console_change):
+            with self.assertRaisesRegex(V.SetupError, 'stale console'):
+                self.check(self.old, built)
+        self.assertEqual(self.t.notes['console_sha'], self.old)
+
+    def test_a_commit_the_repository_does_not_have_is_setup_fail(self):
+        with self.assertRaisesRegex(V.SetupError, 'does not have'):
+            self.check('0' * 40, self.old)
+
+    def test_an_unreadable_or_silent_console_is_setup_fail(self):
+        def page(body):
+            return mock.patch.object(browser.urllib.request, 'urlopen', lambda *a, **k: io.BytesIO(body.encode()))
+        with mock.patch.object(config, 'console_origin', lambda: 'https://console.example.test'):
+            with page(f'<meta content="sentry-release={self.old},sentry-release={self.old}">'):
+                self.assertEqual(browser.deployed_console_sha(), self.old)
+            for body in ('<html></html>', f'sentry-release={self.old} sentry-release={self.cli_only}',
+                         f'sentry-release={self.old}ab', 'sentry-release=dev'):
+                with page(body), self.assertRaises(V.SetupError):
+                    browser.deployed_console_sha()
+            with mock.patch.object(browser.urllib.request, 'urlopen', side_effect=OSError('down')), \
+                    self.assertRaisesRegex(V.SetupError, 'cannot read'):
+                browser.deployed_console_sha()
+
+    def test_a_stale_console_stops_the_cell_before_a_runner_is_claimed(self):
+        from e2e.fixtures import devices
+        with mock.patch.object(browser, 'check_console', side_effect=V.SetupError('stale console')), \
+                mock.patch.object(devices, 'acquire') as acquire, self.assertRaises(V.SetupError):
+            browser.host_for(self.t)
+        acquire.assert_not_called()
+
+    def test_the_listed_console_inputs_cover_every_package_the_wasm_programs_import(self):
+        root = Path(__file__).resolve().parents[2]
+        todo, seen = ['cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm'], set()
+        while todo:
+            directory = todo.pop()
+            if directory in seen:
+                continue
+            seen.add(directory)
+            sources = [p for p in (root / directory).glob('*.go') if not p.name.endswith('_test.go')]
+            self.assertTrue(sources, directory)
+            for source in sources:
+                header = source.read_text().split('\nfunc ')[0]
+                todo += [f'{module}/{rest}' for module, rest in
+                         re.findall(r'"github\.com/pinksaucepasta/paperboat/(\w+)/([\w/.-]+)"', header)]
+        covered = lambda d: any(d == i or d.startswith(i + '/') for i in browser.CONSOLE_INPUTS)
+        self.assertEqual(sorted(d for d in seen if not covered(d)), [])
 
 
 if __name__ == '__main__':

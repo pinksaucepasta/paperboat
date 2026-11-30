@@ -9,8 +9,13 @@ transcript; only the driver's step lines (scrubbed on the runner) and its verdic
 A driver ends exactly one of three ways: a result, a failed assertion (CheckFailed) or harness trouble
 (SetupError). Screenshots and a sanitised HAR are always written on the runner and pulled into the cell's
 evidence when the cell does not pass.
+
+Before a cell gets a browser, the console actually served must not be older than the build under test: the
+commit it was built from (the sentry release its own pages carry) is noted as console_sha, and an older, unknown
+or unreadable one is SETUP-FAIL (check_console).
 """
 import base64
+import http.client
 import io
 import itertools
 import json
@@ -21,9 +26,11 @@ import subprocess
 import tarfile
 import threading
 import time
+import urllib.request
 
 from e2e.core import config, verdict as V
 from e2e.core.context import SUPPORT_REF
+from e2e.fixtures import build
 
 # pinned: the drivers and both browser engines come from exactly this release
 PW_VERSION = '1.65.1'
@@ -38,6 +45,64 @@ SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAli
        '-o', 'ServerAliveCountMax=4']
 
 _HOSTS_LOCK = threading.Lock()
+
+# a public page of the console that carries the commit it was built from (next.config.ts bakes it into the build)
+CONSOLE_RELEASE_PAGE = '/auth/failed'
+CONSOLE_RELEASE = re.compile(r'sentry-release=([0-9a-f]{40})(?![0-9a-f])')
+# everything the console is built from: its own tree, the API description it checks against, and its two WASM
+# programs with every package of this repository they import (the selftests prove this list covers the imports)
+CONSOLE_INPUTS = (
+    'console', 'server/docs/openapi.json', 'cli/go.mod', 'cli/go.sum', 'shared/go.mod', 'shared/go.sum',
+    'cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm', 'cli/internal/environmente2ee',
+    'cli/internal/hostruntime/browserbroadcast', 'cli/internal/hostruntime/protocol', 'cli/internal/recording',
+    'shared/clockleeway', 'shared/connectorprotocol', 'shared/envname', 'shared/peernetwork',
+    'shared/peertransport/endpointidentity', 'shared/policy', 'shared/recipe', 'shared/recording',
+    'shared/relaylimits', 'shared/schemagen', 'shared/serverclock', 'shared/supportref', 'shared/teambucket',
+    'shared/terminalend', 'shared/terminalprotocol', 'shared/vaultprotocol')
+
+
+def deployed_console_sha():
+    """The commit the console served right now was built from."""
+    request = urllib.request.Request(config.console_origin() + CONSOLE_RELEASE_PAGE,
+                                     headers={'User-Agent': 'pb-e2e', 'Cache-Control': 'no-cache'})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            page = answer.read(4_000_000).decode('utf-8', 'replace')
+    except (OSError, http.client.HTTPException) as problem:
+        raise V.SetupError(f'cannot read the served console to learn its build: {type(problem).__name__}') from None
+    found = set(CONSOLE_RELEASE.findall(page))
+    if len(found) != 1:
+        raise V.SetupError(f'the served console does not say which commit it was built from: {len(found)} releases '
+                           f'in {CONSOLE_RELEASE_PAGE}')
+    return found.pop()
+
+
+def check_console(t):
+    """Note console_sha and refuse a served console that is older than the build under test: it must be built from
+    that commit or a later one, or from one whose console inputs are the same."""
+    built = build.info()['commit']
+    deployed = deployed_console_sha()
+    t.note('console_sha', deployed)
+    t.note('build_sha', built)
+    if deployed == built:
+        return deployed
+    known = lambda: build.git('cat-file', '-e', f'{deployed}^{{commit}}', check=False).returncode == 0
+    if not known():
+        build.git('fetch', '--quiet', 'origin', 'main', check=False)
+        if not known():
+            raise V.SetupError(f'the served console is built from {deployed[:12]}, a commit origin/main does not have')
+    newer = build.git('merge-base', '--is-ancestor', built, deployed, check=False).returncode
+    if newer == 0:
+        return deployed
+    differs = build.git('diff', '--quiet', deployed, built, '--', *CONSOLE_INPUTS,
+                        ':(exclude,glob)**/*_test.go', check=False).returncode
+    if newer == 1 and differs == 0:
+        return deployed
+    if newer == 1 and differs == 1:
+        raise V.SetupError(f'stale console: it serves {deployed[:12]}, the build under test is {built[:12]} and the '
+                           'console was changed in between')
+    raise V.SetupError(f'cannot compare the served console {deployed[:12]} with the build {built[:12]} '
+                       f'(git exit {newer}/{differs})')
 
 
 def ssh_alias(device):
@@ -204,6 +269,8 @@ def host_for(t):
     with _HOSTS_LOCK:
         host = getattr(t, '_browser_host', None)
         if host is None:
+            with t.setup('the served console is not older than the build under test'):
+                check_console(t)
             with t.setup('claim a linux runner for the browser'):
                 from e2e.fixtures import devices
                 host = BrowserHost(t, devices.acquire(t, 'browser', 'linux'))
