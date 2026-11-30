@@ -39,14 +39,17 @@ func (f *warmFixture) tunnel(t *testing.T) (*PeerTerminalTunnel, clientauthority
 	}
 	k := identity.TrustedKeys[0]
 	keys := []api.E2EEKey{{KeyID: k.KeyID, PublicKey: base64.RawURLEncoding.EncodeToString(k.PublicKey), Fingerprint: hex.EncodeToString(k.Fingerprint[:]), Generation: 1}}
+	// Build the certificate document now: a failed native build clears the authority it was handed (the test's
+	// opens hand it this identity), and a handler reading the identity later would serve zeroed bytes.
+	c := identity.LocalCertificate
+	certificate := api.EndpointCertificateDocument{Version: 1, AccountID: c.Claims.AccountID, KeyID: k.KeyID, EndpointID: c.Claims.EndpointID, Role: "cli", Generation: 1, Serial: c.Claims.Serial, IssuedAt: c.Claims.IssuedAt.Format(time.RFC3339), ExpiresAt: c.Claims.ExpiresAt.Format(time.RFC3339), Certificate: base64.RawURLEncoding.EncodeToString(identity.LocalCertificateRaw), CertificateFingerprint: c.Fingerprint()}
 	httpClient := &http.Client{Transport: substrateTransport(func(r *http.Request) (*http.Response, error) {
 		var data any
 		switch r.URL.Path {
 		case "/v1/peer-keys":
 			data = api.PeerTransportKeySet{Version: 1, TrustedKeys: keys}
 		case "/v1/endpoints/cli_connected/certificates/1":
-			c := identity.LocalCertificate
-			data = api.EndpointCertificateDocument{Version: 1, AccountID: c.Claims.AccountID, KeyID: k.KeyID, EndpointID: c.Claims.EndpointID, Role: "cli", Generation: 1, Serial: c.Claims.Serial, IssuedAt: c.Claims.IssuedAt.Format(time.RFC3339), ExpiresAt: c.Claims.ExpiresAt.Format(time.RFC3339), Certificate: base64.RawURLEncoding.EncodeToString(identity.LocalCertificateRaw), CertificateFingerprint: c.Fingerprint()}
+			data = certificate
 		default:
 			f.builds.Add(1)
 			n := f.inFlight.Add(1)
