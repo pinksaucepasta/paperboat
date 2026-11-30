@@ -18,8 +18,8 @@ func capacity(ctx context.Context, tx *db.Tx, account, team string) error {
 	if err != nil {
 		return err
 	}
-	if users >= MaximumMembers {
-		return &LimitError{Kind: "team", Used: users, Limit: MaximumMembers}
+	if users >= MaximumTeamsPerAccount {
+		return &LimitError{Kind: "team", Used: users, Limit: MaximumTeamsPerAccount}
 	}
 	if members >= MaximumMembers {
 		return &LimitError{Kind: "member", Used: members, Limit: MaximumMembers}

@@ -140,8 +140,8 @@ func teamCreateCommand() *cobra.Command {
 		}
 		seats, _ := c.Flags().GetInt("seats")
 		interval, _ := c.Flags().GetString("interval")
-		if seats < 1 || seats > 128 {
-			return localArgumentError("--seats must be between 1 and 128; the owner uses one seat")
+		if seats < 1 || seats > 10000 {
+			return localArgumentError("--seats must be between 1 and 10000; the owner uses one seat")
 		}
 		if interval != "month" && interval != "year" {
 			return localArgumentError("--interval must be month or year")
@@ -173,7 +173,7 @@ func teamCreateCommand() *cobra.Command {
 		timeout, _ := c.Flags().GetDuration("wait-timeout")
 		return waitForPaidTeam(c, client, args[0], timeout, jsonOutput)
 	}}
-	c.Flags().Int("seats", 1, "seats to buy, including the owner's (1-128)")
+	c.Flags().Int("seats", 1, "seats to buy, including the owner's (1-10000)")
 	c.Flags().String("interval", "month", "billing interval: month or year")
 	c.Flags().Bool("accept-terms", false, "agree to the no-refund terms the command prints; required to pay")
 	c.Flags().Bool("no-wait", false, "print the Checkout link and return without waiting for payment")

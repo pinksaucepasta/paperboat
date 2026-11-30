@@ -33,8 +33,14 @@ var (
 	ErrReservedSlug    = errors.New("team slug 'personal' is reserved for the personal workspace")
 )
 
-const MaximumMembers = 128
-const MaximumInvitations = 128
+// MaximumMembers is how many people one team holds (product rule: 10,000).
+const MaximumMembers = 10000
+
+// MaximumInvitations bounds a team's open invitations; it matches the member limit.
+const MaximumInvitations = 10000
+
+// MaximumTeamsPerAccount is how many teams one account may belong to.
+const MaximumTeamsPerAccount = 128
 
 // LimitError is ErrLimit with the count a client names: Used of Limit held team entries of the
 // same group as Kind, refused while adding one of Kind.

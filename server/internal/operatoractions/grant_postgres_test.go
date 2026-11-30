@@ -83,7 +83,7 @@ func TestPlanGrantAndRevokeThroughTheWorkspaceRow(t *testing.T) {
 	if _, err := run(admin, "g-off-"+x, "plan_grant", personal, Input{Revision: 1, ProductCode: off, Days: 30}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("inactive product: %v", err)
 	}
-	if _, err := run(admin, "g-many-"+x, "plan_grant", teamWorkspace, Input{Revision: 1, ProductCode: teamPlan, Days: 30, Quantity: 129}); !errors.Is(err, ErrInvalid) {
+	if _, err := run(admin, "g-many-"+x, "plan_grant", teamWorkspace, Input{Revision: 1, ProductCode: teamPlan, Days: 30, Quantity: 10001}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("more seats than a team can have: %v", err)
 	}
 	if _, err := run(admin, "g-seats-"+x, "plan_grant", teamWorkspace, Input{Revision: 1, ProductCode: teamPlan, Days: 30}); !errors.Is(err, ErrInvalid) {

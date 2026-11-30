@@ -397,7 +397,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 func (s *Service) List(ctx context.Context, account string) ([]Team, error) {
 	out := []Team{}
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT t.team_id,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END FROM teams t JOIN team_members m USING(team_id) WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL ORDER BY t.team_id LIMIT 129`, account)
+		rows, err := tx.Query(ctx, `SELECT t.team_id,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END FROM teams t JOIN team_members m USING(team_id) WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL ORDER BY t.team_id LIMIT $2`, account, MaximumTeamsPerAccount+1)
 		if err != nil {
 			return err
 		}
@@ -415,8 +415,8 @@ func (s *Service) List(ctx context.Context, account string) ([]Team, error) {
 		if err != nil {
 			return err
 		}
-		if len(ids) > MaximumMembers {
-			return &LimitError{Kind: "team", Used: len(ids), Limit: MaximumMembers}
+		if len(ids) > MaximumTeamsPerAccount {
+			return &LimitError{Kind: "team", Used: len(ids), Limit: MaximumTeamsPerAccount}
 		}
 		for _, id := range ids {
 			t, err := readSummaryTx(ctx, tx, id)

@@ -15,7 +15,7 @@ func TestPaidTeamCreationRejectsInvalidPurchase(t *testing.T) {
 	}{
 		{"free request", func(in *billing.TeamCreationInput) { in.Seats = 0 }},
 		{"negative seats", func(in *billing.TeamCreationInput) { in.Seats = -1 }},
-		{"seat bound", func(in *billing.TeamCreationInput) { in.Seats = 129 }},
+		{"seat bound", func(in *billing.TeamCreationInput) { in.Seats = 10001 }},
 		{"reserved personal", func(in *billing.TeamCreationInput) { in.TeamID = "personal" }},
 		{"invalid slug", func(in *billing.TeamCreationInput) { in.TeamID = "Upper Case" }},
 		{"missing operation", func(in *billing.TeamCreationInput) { in.OperationID = "" }},

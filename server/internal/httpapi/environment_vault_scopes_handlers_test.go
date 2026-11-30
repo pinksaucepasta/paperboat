@@ -85,3 +85,12 @@ func TestVaultScopeResultDoesNotMaskMixedOperationalFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestVaultTeamTooLargeIsATypedConflict(t *testing.T) {
+	response := httptest.NewRecorder()
+	writeVaultScopeResult(response, httptest.NewRequest(http.MethodPost, "/v1/environment/teams/team_a/rotate", nil), nil, environment.ErrVaultTeamTooLarge)
+	body := response.Body.String()
+	if response.Code != http.StatusConflict || !strings.Contains(body, `"vault_team_too_large"`) || !strings.Contains(body, "up to 128 members") {
+		t.Fatalf("status %d body %s", response.Code, body)
+	}
+}

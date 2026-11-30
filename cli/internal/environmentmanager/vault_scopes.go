@@ -559,6 +559,15 @@ func (v PasswordVault) RotateTeam(ctx context.Context, teamID string, remove []s
 		if err != nil {
 			return err
 		}
+		recipients := 0
+		for _, member := range team.Members {
+			if member.Active && !removed[member.AccountID] && (member.EnvPermission == "read" || member.EnvPermission == "write") {
+				recipients++
+			}
+		}
+		if recipients > MaximumVaultTeamMembers || len(removed) > MaximumVaultTeamMembers {
+			return ErrVaultTeamTooLarge
+		}
 		grants := make([]string, 0, len(team.Members))
 		var ownMembership uint64
 		for _, member := range team.Members {

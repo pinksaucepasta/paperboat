@@ -296,6 +296,12 @@ Release builds are ad-hoc signed only (`.github/workflows/release.yml`), so macO
 
 ## Servers and scale
 
+### Large teams (10,000 members) — scale risks (2026-11-30)
+
+- Every team write takes the team lock and loads all members and grants (`server/internal/teams/store.go` mutation load, ~lines 86-150 and 452). At 10,000 members each change reads the whole team. Idea: an auth-only fast path that checks the actor's own row and loads the rest only when the change needs it.
+- `policy_store.go` recomputes per member on every membership change (recording_key_grants, vault re-grant): O(members) work inside the request. Batch it and move it to background work.
+- The console team page and `pb team` read the full team eagerly (members, grants, machines: up to 100 pages of 200). Make them lazy: page on scroll or on demand.
+
 ### Self-hosted control server through pbh — after launch (user 2026-11-19)
 
 - `pbh` already installs self-hosted relays and edges. Extend it to install the whole server (API, database, console), so a company can run Paperboat entirely on its own machines.

@@ -532,6 +532,8 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		return envCommandError(err, "No personal ENV key rotation is in progress; nothing was changed.")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultLocked) }):
 		return envCommandError(err, "ENV vault is locked; run `pb env unlock` before changing variables")
+	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultTeamTooLarge) }):
+		return envCommandError(err, environmentmanager.ErrVaultTeamTooLarge.Error())
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultChanged) }):
 		return envCommandError(err, "ENV vault changed; unlock the current vault and retry")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVariableNotConfigured) }):
@@ -550,6 +552,8 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 			return envCommandError(err, "environment variable scope changed; fetch it and retry")
 		case "vault_conflict":
 			return envCommandError(err, "ENV vault changed on the server; unlock the current vault and retry")
+		case "vault_team_too_large":
+			return envCommandError(err, environmentmanager.ErrVaultTeamTooLarge.Error())
 		case "rotation_required":
 			return envCommandError(err, "ENV key rotation is required; use `pb env rotate` for personal ENV or `pb env team rotate <team>` for team ENV before retrying")
 		case "key_authorization_required":

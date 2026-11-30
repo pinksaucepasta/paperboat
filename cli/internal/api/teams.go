@@ -151,8 +151,8 @@ type TeamPage[T any] struct {
 	Total      int    `json:"total"`
 }
 
-// teamPagesMax bounds a walk through one list (200 rows a page).
-const teamPagesMax = 50
+// teamPagesMax is a safety cap on one list walk (200 rows a page): 20,000 rows, room for a 10,000-member team.
+const teamPagesMax = 100
 
 func allTeamRows[T any](ctx context.Context, c *Client, id, list string) ([]T, error) {
 	var rows []T

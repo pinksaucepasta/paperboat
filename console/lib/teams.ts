@@ -79,7 +79,8 @@ const freshGeneration = async (team: Pick<TeamSummary, "team_id">) => (await api
 async function teamRows<T>(team: string, list: string, signal: AbortSignal): Promise<T[]> {
   const rows: T[] = []
   let cursor = ""
-  for (let page = 0; page < 50; page++) {
+  // Safety cap: 100 pages of 200 rows, room for a 10,000-member team.
+  for (let page = 0; page < 100; page++) {
     const query = new URLSearchParams({ limit: "200", ...(cursor && { cursor }) })
     const next = await api<{ items: T[]; next_cursor?: string }>(`${teamPath(team)}/${list}?${query}`, { signal })
     rows.push(...next.items)

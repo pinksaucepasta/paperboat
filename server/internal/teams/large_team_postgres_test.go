@@ -1,0 +1,155 @@
+package teams
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+)
+
+func (f *policyFixture) addMembers(prefix string, count int) {
+	f.t.Helper()
+	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT $1||g,$1||g,$1||g||'@example.test','active' FROM generate_series(1,$2::int) g`, prefix, count)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT $1,$2||g,1,'member',true FROM generate_series(1,$3::int) g`, f.team, prefix, count)
+	f.t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_members WHERE account_id LIKE $1`, prefix+"%")
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id LIKE $1`, prefix+"%")
+	})
+}
+
+func (f *policyFixture) memberCount() int {
+	f.t.Helper()
+	var n int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.team_members WHERE team_id=$1`, f.team).Scan(&n); err != nil {
+		f.t.Fatal(err)
+	}
+	return n
+}
+
+// A team past the old 128-member cap admits another member (the product limit is 10,000 per team).
+func TestPostgresTeamAdmitsMemberPastTheOld128Cap(t *testing.T) {
+	f := newPolicyFixture(t)
+	f.addMembers(f.team+"_x", 129-f.memberCount())
+	if n := f.memberCount(); n != 129 {
+		t.Fatalf("fixture: %d members", n)
+	}
+	err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return capacity(ctx, tx, "someone-new", f.team) })
+	if err != nil {
+		t.Fatalf("a team of 129 members refused the next one: %v", err)
+	}
+}
+
+// The per-account limit is unchanged: an account in MaximumTeamsPerAccount teams cannot join one more.
+func TestPostgresAccountRefusesTheTeamOverThePerAccountLimit(t *testing.T) {
+	f := newPolicyFixture(t)
+	prefix := f.team + "_acct"
+	joiner := prefix + "_user"
+	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, joiner)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_members WHERE team_id LIKE $1 OR account_id=$2`, prefix+"%", joiner)
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id LIKE $1`, prefix+"%")
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, joiner)
+	})
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) SELECT $1||g,$2,1 FROM generate_series(1,$3::int) g`, prefix+"_t", f.owner, MaximumTeamsPerAccount)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT $1||g,$2,1,'member',true FROM generate_series(1,$3::int) g`, prefix+"_t", joiner, MaximumTeamsPerAccount)
+	err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return capacity(ctx, tx, joiner, f.team) })
+	var limit *LimitError
+	if !errors.Is(err, ErrLimit) || !errors.As(err, &limit) || limit.Kind != "team" || limit.Limit != MaximumTeamsPerAccount {
+		t.Fatalf("joining team %d: %v, want a team LimitError of %d", MaximumTeamsPerAccount+1, err, MaximumTeamsPerAccount)
+	}
+}
+
+// F21-42 at the 10,000-member target: the team list runs the same statements as for a small team, the member
+// pages equal the full read, the team holds exactly MaximumMembers and refuses the next, and a team write is timed.
+func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("seeds 10,000 members")
+	}
+	f := newPolicyFixture(t)
+	var statements atomic.Int64
+	f.store.SetQueryObserver(func(ctx context.Context) (context.Context, func(string)) {
+		statements.Add(1)
+		return ctx, func(string) {}
+	})
+	count := func() (int64, int) {
+		statements.Store(0)
+		out, err := f.service.List(f.ctx, f.owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return statements.Load(), out[0].MemberCount
+	}
+	small, _ := count()
+	f.addMembers(f.team+"_big", MaximumMembers-1-f.memberCount())
+	large, members := count()
+	if members != MaximumMembers-1 || large != small {
+		t.Fatalf("team list with %d members ran %d statements, small team %d", members, large, small)
+	}
+
+	var full Team
+	if err := f.store.InReadOnlySnapshot(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		var err error
+		full, err = readTx(ctx, tx, f.team, "", false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var paged []Member
+	cursor := ""
+	for pages := 0; ; pages++ {
+		if pages > 100 {
+			t.Fatal("member pages never end")
+		}
+		p, err := f.service.Members(f.ctx, f.owner, f.team, cursor, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Total != len(full.Members) {
+			t.Fatalf("page total %d, full read %d", p.Total, len(full.Members))
+		}
+		paged = append(paged, p.Items...)
+		if p.NextCursor == "" {
+			break
+		}
+		cursor = p.NextCursor
+	}
+	if len(paged) != len(full.Members) {
+		t.Fatalf("paged %d members, full read %d", len(paged), len(full.Members))
+	}
+	for i := range paged {
+		if !reflect.DeepEqual(paged[i], full.Members[i]) {
+			t.Fatalf("member %d: paged %+v, full %+v", i, paged[i], full.Members[i])
+		}
+	}
+
+	// A team write at 10,000 members (it loads every member and grant under the team lock).
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'env',$1,$2)`, f.team, f.owner)
+	f.exec(`INSERT INTO paperboat.environment_vault_teams(team_id,key_epoch) VALUES($1,1)`, f.team)
+	f.exec(`INSERT INTO paperboat.environment_vault_team_members(team_id,account_id,grant_epoch) VALUES($1,$2,1)`, f.team, f.owner)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_resource_grants WHERE team_id=$1`, f.team)
+	})
+	var generation uint64
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if _, err := f.service.Grant(f.ctx, f.owner, f.team, GrantRequest{OperationID: "large_team_grant", ExpectedGeneration: generation, AccountID: f.member, ResourceKind: "env", ResourceID: f.team, Permission: "read", Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	elapsed := time.Since(started)
+	t.Logf("team write at %d members: %s", members, elapsed)
+	if elapsed > 30*time.Second {
+		t.Fatalf("team write at %d members took %s", members, elapsed)
+	}
+
+	f.addMembers(f.team+"_last", 1)
+	err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return capacity(ctx, tx, "someone-new", f.team) })
+	if !errors.Is(err, ErrLimit) {
+		t.Fatalf("a team of %d members admitted another: %v", MaximumMembers, err)
+	}
+}

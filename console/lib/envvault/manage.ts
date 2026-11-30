@@ -21,6 +21,11 @@ import {
  * reset of a vault whose password is lost.
  */
 
+/** Team ENV vault operations carry at most this many members (server code vault_team_too_large). */
+export const MAXIMUM_VAULT_TEAM_MEMBERS = 128
+export const VAULT_TEAM_TOO_LARGE =
+  "Team ENV supports teams of up to 128 members; this team has more, so its ENV keys cannot be rotated or shared yet. Nothing was changed."
+
 export type VaultTeam = Data<"/v1/environment/teams/{team_id}">
 export type TeamMember = VaultTeam["members"][number]
 type Sharing = Data<"/v1/environment/users/{account_id}/sharing">
@@ -181,9 +186,14 @@ export async function rotateTeamVault(team: string, options: { remove?: string[]
   const [vault, state] = await Promise.all([currentVault(), readTeamVault(team)])
   if (!state) throw new Error("This team has no vault yet.")
   const removed = new Set(remove)
+  const recipients = state.members.filter(
+    (member) => member.active && !removed.has(member.account_id) && ["read", "write"].includes(member.env_permission),
+  )
+  if (recipients.length > MAXIMUM_VAULT_TEAM_MEMBERS || removed.size > MAXIMUM_VAULT_TEAM_MEMBERS) {
+    throw new Error(VAULT_TEAM_TOO_LARGE)
+  }
   const sharing = await Promise.all(
-    state.members
-      .filter((member) => member.active && !removed.has(member.account_id) && ["read", "write"].includes(member.env_permission))
+    recipients
       .map((member) =>
         api<Sharing>(`environment/users/${encodeURIComponent(member.account_id)}/sharing?workspace=personal`),
       ),

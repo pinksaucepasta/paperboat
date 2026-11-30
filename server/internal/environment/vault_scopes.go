@@ -505,8 +505,11 @@ func (s *Service) GrantVaultTeamMember(ctx context.Context, account, teamID stri
 
 func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, request VaultTeamRotate) (VaultTeamState, error) {
 	var out VaultTeamState
-	if request.RemoveAccountIDs == nil || request.GrantEnvelopes == nil || len(request.RemoveAccountIDs) > MaximumVaultTeamMembers || len(request.GrantEnvelopes) > MaximumVaultTeamMembers {
+	if request.RemoveAccountIDs == nil || request.GrantEnvelopes == nil {
 		return out, ErrProtocolInvalid
+	}
+	if len(request.RemoveAccountIDs) > MaximumVaultTeamMembers || len(request.GrantEnvelopes) > MaximumVaultTeamMembers {
+		return out, ErrVaultTeamTooLarge
 	}
 	scopeRaw, err := DecodeCanonicalBase64URL(request.ScopeEnvelope, MaximumVaultScopeBytes)
 	if err != nil {
@@ -699,7 +702,7 @@ func (s *Service) ListVaultGrants(ctx context.Context, account string) ([]VaultG
 			out = append(out, grant)
 		}
 		if len(out) > MaximumVaultTeamMembers {
-			return ErrLimitExceeded
+			return ErrVaultTeamTooLarge
 		}
 		return rows.Err()
 	})

@@ -1000,7 +1000,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_billing", periodicPreviewTunnelWorker(time.Minute, func(ctx context.Context) error {
 			billingContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
 			defer cancel()
-			err := workspaceBilling.ReconcileMemberships(billingContext, teams.MaximumMembers)
+			err := workspaceBilling.ReconcileMemberships(billingContext, 128)
 			workers.IterationFailure(ctx, "team_billing_reconcile", "team_billing_failed", err)
 			outcome := "success"
 			if err != nil {

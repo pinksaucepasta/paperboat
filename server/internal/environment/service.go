@@ -38,6 +38,8 @@ var (
 	ErrInvalidScope                  = errors.New("environment scope is invalid")
 	ErrInvalidName                   = errors.New("environment variable name is invalid")
 	ErrLimitExceeded                 = errors.New("environment E2EE document exceeds a bound")
+	// ErrVaultTeamTooLarge: the team has more members than one team ENV vault operation carries (MaximumVaultTeamMembers).
+	ErrVaultTeamTooLarge = errors.New("team ENV supports at most 128 members")
 	ErrVersionConflict               = errors.New("environment scope version conflicts")
 	ErrAuthorityConflict             = errors.New("environment authority conflicts")
 	ErrTransitionInProgress          = errors.New("environment authority transition is in progress")

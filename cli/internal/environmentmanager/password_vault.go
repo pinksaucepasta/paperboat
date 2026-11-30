@@ -10,6 +10,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 )
 
+// ErrVaultTeamTooLarge: team ENV operations carry at most MaximumVaultTeamMembers members (server code vault_team_too_large).
+var ErrVaultTeamTooLarge = errors.New("Team ENV supports teams of up to 128 members; this team has more, so its ENV keys cannot be rotated or shared yet. Nothing was changed.")
+
+// MaximumVaultTeamMembers matches the server's team ENV vault bound.
+const MaximumVaultTeamMembers = 128
+
 var ErrVaultChanged = errors.New("ENV vault changed; unlock the current vault before retrying")
 var ErrVaultLocked = errors.New("ENV vault is locked; run `pb env unlock` before changing ENV keys or values")
 var ErrVaultPending = errors.New("ENV vault publication is pending; run `pb env resume` before retrying")

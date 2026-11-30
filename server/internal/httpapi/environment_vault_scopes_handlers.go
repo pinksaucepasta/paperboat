@@ -103,6 +103,10 @@ func writeVaultScopeResult(w http.ResponseWriter, r *http.Request, result any, e
 		writeError(w, r, http.StatusForbidden, "team_entitlement_required", "Activate this team's subscription in Billing before using team ENV scopes.")
 		return
 	}
+	if expectedHTTPErrorOnly(err, environment.ErrVaultTeamTooLarge) {
+		writeError(w, r, http.StatusConflict, "vault_team_too_large", "Team ENV supports teams of up to 128 members; this team has more, so its ENV keys cannot be rotated or shared yet. Nothing was changed.")
+		return
+	}
 	if expectedHTTPErrorOnly(err, environment.ErrVaultRotationRequired) {
 		writeError(w, r, http.StatusConflict, "rotation_required", "Rotate the affected personal or team ENV keys on an unlocked authorized machine before writing or provisioning hosts.")
 		return
