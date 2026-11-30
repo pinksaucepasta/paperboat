@@ -623,11 +623,17 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 			return refusedAuthorize(ctx, ErrNotAuthorized, "selector_mismatch", kind, id, route, skind, sid, storedRoute)
 		}
 		if !admitted && (!expiry.After(now) || !absolute.After(now) || !authExpiry.After(now)) {
-			return refusedAuthorize(ctx, ErrNotAuthorized, "session_expired", kind, id, route, "", "", "")
+			// A real session that ran out: the browser signs in again (401), it is not a missing name.
+			return refusedAuthorize(ctx, ErrExpired, "session_expired", kind, id, route, "", "", "")
 		}
 		var currentSessionExpiry time.Time
 		if err := tx.QueryRow(ctx, `SELECT expires_at FROM sessions WHERE id=$1 AND user_id=$2 AND version=$3 AND revoked_at IS NULL AND ($5 OR expires_at>$4)`, trustedSessionID, account, sessionVersion, now, admitted).Scan(&currentSessionExpiry); err != nil {
-			return refusedAuthorize(ctx, mapMissing(err), "parent_session", kind, id, route, "", "", "")
+			// The console session this grant stood on ended or was replaced (the owner signed in again): sign in again,
+			// do not answer "your account cannot open it". Only a grant that exists gets here, so no name is revealed.
+			if err == pgx.ErrNoRows {
+				err = ErrExpired
+			}
+			return refusedAuthorize(ctx, err, "parent_session", kind, id, route, "", "", "")
 		}
 		authExpiry = minTime(authExpiry, currentSessionExpiry)
 		a, err := resolveBrowserBound(ctx, tx, account, host, kind, id, route, now)
@@ -1016,7 +1022,7 @@ func redeemDenied(ctx context.Context, tx *db.Tx, id, host string, sh, hh [32]by
 // refusedAuthorize logs which check refused a browser session's authorize (identifiers only, never the
 // token), then returns err unchanged; the edge cannot tell the steps apart, operators can.
 func refusedAuthorize(ctx context.Context, err error, step, kind, id, route, storedKind, storedID, storedRoute string) error {
-	if errors.Is(err, ErrNotAuthorized) {
+	if errors.Is(err, ErrNotAuthorized) || errors.Is(err, ErrExpired) {
 		slog.WarnContext(ctx, "browser authorize refused", "step", step, "kind", kind, "resource_id", id, "route_id", route, "stored_kind", storedKind, "stored_resource_id", storedID, "stored_route_id", storedRoute)
 	}
 	return err

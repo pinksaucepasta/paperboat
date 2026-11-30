@@ -244,10 +244,11 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 		edit     func(*http.Request)
 		err      error
 	}{
-		"duplicate cookie":   {true, dupCookie, control.ErrBrowserDenied},
-		"malformed token":    {true, badToken, control.ErrBrowserDenied},
-		"anonymous no page":  {false, noPage, control.ErrBrowserDenied},
-		"unknown session":    {true, nil, control.ErrBrowserUnauthenticated},
+		"duplicate cookie":  {true, dupCookie, control.ErrBrowserDenied},
+		"malformed token":   {true, badToken, control.ErrBrowserDenied},
+		"anonymous no page": {false, noPage, control.ErrBrowserDenied},
+		// Control answers 404 (denied) for a session token it never issued; 401 only for a real one that ended.
+		"unknown session":    {true, nil, control.ErrBrowserDenied},
 		"unknown machine id": {true, machine, control.ErrBrowserUnauthenticated},
 	} {
 		authority.failure, controlErr = tc.err, tc.err

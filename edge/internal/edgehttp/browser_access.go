@@ -186,15 +186,20 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request) {
 // "Use a different account" starts a fresh sign-in with switch=1 for the console to offer an account change; without a
 // new transaction the page has no link.
 func (b *BrowserAccess) notFoundPage(ctx context.Context, w http.ResponseWriter, host string) {
+	b.switchAccountPage(ctx, w, host, http.StatusNotFound, "")
+}
+
+// switchAccountPage is an error page with status and message whose link starts a fresh sign-in (switch=1).
+func (b *BrowserAccess) switchAccountPage(ctx context.Context, w http.ResponseWriter, host string, status int, message string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	tx, err := b.Authority.Begin(ctx, host, "/")
 	if err != nil || tx.TransactionID == "" || tx.State == "" || strings.Contains(tx.TransactionID, ".") || !tx.ExpiresAt.After(time.Now()) || !validLoginOrigin(tx.LoginOrigin) {
-		writeErrorPage(w, http.StatusNotFound, "")
+		writeErrorPage(w, status, message)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: browserHandoffCookie, Value: tx.TransactionID + "." + tx.State, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode, Expires: tx.ExpiresAt})
-	writeErrorPageLink(w, http.StatusNotFound, "", "Use a different account", tx.LoginOrigin+"/.paperboat/access/login?switch=1&transaction_id="+url.QueryEscape(tx.TransactionID))
+	writeErrorPageLink(w, status, message, "Use a different account", tx.LoginOrigin+"/.paperboat/access/login?switch=1&transaction_id="+url.QueryEscape(tx.TransactionID))
 }
 
 // invalidCredentials answers 401 for a request whose own cookies or access token are malformed, before any name is looked
@@ -378,6 +383,9 @@ func browserDecisionMatches(d connectorprotocol.IngressDecision, m route.RouteMa
 	return d.Validate(time.Now().UTC()) == nil && d.Binding.Hostname == m.Host && d.Binding.RouteID == id && d.Binding.RouteGeneration >= generation && d.Binding.AccountID == r.AccountID && ((r.ResourceKind == "preview" && d.Binding.PublicationID == r.TunnelID) || (r.ResourceKind != "preview" && d.Binding.TunnelID == r.TunnelID)) && d.Binding.Audience == r.AccessMode && (r.ViewerPolicyGeneration == 0 || d.PolicyGeneration == r.ViewerPolicyGeneration) && d.EdgeNodeID == r.Node && d.EdgeProcessEpoch == r.EdgeProcessEpoch && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration
 }
 
+// navigationGateKey marks a request whose authorize is the Free plan's page-load gate on a public route.
+type navigationGateKey struct{}
+
 // authorize owns one request's refresh loop. Context cancellation closes the
 // transport's body and upgraded stream; permission is never cached across users.
 func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m route.RouteMatch) (*http.Request, func(), bool) {
@@ -433,7 +441,21 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	lookup, stop := context.WithTimeout(r.Context(), 2*time.Second)
 	d, err := b.Authority.Authorize(lookup, input)
 	stop()
-	// A session control no longer knows (expired, revoked, made up) answers like a denial, as it does for a missing name.
+	// A real session that ended (it ran out, or the console session under it was replaced by a new sign-in) answers
+	// 401: a page load drops the dead cookie and signs in again. Control answers 401 only for a grant it issued, so a
+	// made-up cookie still gets what a missing name gets.
+	if errors.Is(err, control.ErrBrowserUnauthenticated) && !machine && browserNavigation(r) {
+		http.SetCookie(w, &http.Cookie{Name: browserEdgeCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+		b.begin(w, r, m.Host)
+		return r, func() {}, false
+	}
+	// A Free plan public link is no secret (APIs and webhooks reach it), so a signed-in visitor who is not on its list
+	// is told why instead of the 404 a private name gets.
+	if errors.Is(err, control.ErrBrowserDenied) && !machine && r.Context().Value(navigationGateKey{}) != nil && browserNavigation(r) {
+		b.switchAccountPage(r.Context(), w, m.Host, http.StatusForbidden, freeNotListedMessage)
+		return r, func() {}, false
+	}
+	// A session control no longer knows (revoked, made up) answers like a denial, as it does for a missing name.
 	if errors.Is(err, control.ErrBrowserDenied) || errors.Is(err, control.ErrBrowserUnauthenticated) {
 		b.navigationNotFound(w, r, m.Host)
 		return r, func() {}, false
@@ -455,7 +477,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	input.GrantID, input.Token = d.GrantID, ""
 	stopWatch := lease.Poll(func(check context.Context) error {
 		next, e := b.Authority.Authorize(check, input)
-		if errors.Is(e, control.ErrBrowserDenied) {
+		if errors.Is(e, control.ErrBrowserDenied) || errors.Is(e, control.ErrBrowserUnauthenticated) {
 			return runtimeadmission.ErrRevoked
 		}
 		if e != nil {

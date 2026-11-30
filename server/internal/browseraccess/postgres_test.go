@@ -157,8 +157,13 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if _, err := svc.AuthorizeGrant(ctx, admitted.GrantID, host, "tunnel", tunnel, route); err == nil {
 		t.Fatal("signed-out session retained admitted browser authority")
 	}
-	if _, e := svc.Authorize(ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route}); e == nil {
-		t.Fatal("rotated trusted session retained old grant")
+	// The owner signed in again (a new session version): the old grant answers "sign in again" (401 at the edge,
+	// which restarts sign-in), not "not authorized" (404, "your account cannot open it").
+	if _, e := svc.Authorize(ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route}); !errors.Is(e, ErrExpired) {
+		t.Fatalf("rotated trusted session: %v, want ErrExpired", e)
+	}
+	if _, e := svc.Authorize(ctx, AuthorizeRequest{Token: "bat_made_up_token_never_issued", Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route}); !errors.Is(e, ErrNotAuthorized) {
+		t.Fatalf("a token never issued: %v, want ErrNotAuthorized (404, like a missing name)", e)
 	}
 	rotatedBegin, _ := svc.Begin(ctx, BeginRequest{Host: host, ReturnPath: "/rotated"})
 	if _, e := svc.Issue(ctx, IssueRequest{TransactionID: rotatedBegin.TransactionID, Principal: auth.Session{ID: session, UserID: owner}}); e != nil {

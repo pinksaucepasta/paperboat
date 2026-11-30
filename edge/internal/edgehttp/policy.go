@@ -800,7 +800,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		gated.Rule.AccessMode = "private"
 		var finish func()
 		var ok bool
-		r, finish, ok = p.config.BrowserAccess.authorize(w, r, gated)
+		r, finish, ok = p.config.BrowserAccess.authorize(w, r.WithContext(context.WithValue(r.Context(), navigationGateKey{}, true)), gated)
 		if !ok {
 			return
 		}

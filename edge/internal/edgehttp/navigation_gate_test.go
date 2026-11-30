@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
@@ -135,5 +136,70 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	before = calls
 	if got := serve("paid.customer.test", "GET", navigate, false); got.Code != http.StatusOK || calls != before+1 {
 		t.Fatalf("unmarked host navigation: %d calls %d", got.Code, calls-before)
+	}
+}
+
+// The owner's browser keeps an edge cookie whose console session was replaced by a new sign-in. Control answers 401
+// (the grant ended): the page load drops the cookie and signs in again, never the "cannot open it" 404. A signed-in
+// stranger gets the free-plan rule (403), not a 404.
+func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
+	match, decision := browserTestMatch()
+	host := match.Host
+	rule := match.Rule
+	rule.AccessMode = "public"
+	rule.MatchType, rule.Hostname, rule.PathPrefix, rule.Target = route.MatchExact, host, "/", rule.ID
+	rule.Protocol, rule.OriginScheme, rule.HostID, rule.ObservedState = "http", "http", decision.Binding.HostID, "ready"
+	rule.ConfigContentHash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	rule.EdgeFailureDomain, rule.AssignmentID, rule.AssignmentGeneration = "region_01", "assignment_01", 1
+	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	authority := &browserAuthorityTest{decision: decision}
+	var calls int
+	canonical := durablePolicyRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
+	})
+	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+		BrowserAccess:   &BrowserAccess{Authority: authority},
+		NavigationGated: func(h string) bool { return h == host }},
+		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	navigate := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest("GET", "https://"+host+"/page", nil)
+		request.Host, request.RemoteAddr = host, "198.51.100.7:4000"
+		request.Header.Set("Sec-Fetch-Mode", "navigate")
+		request.Header.Set("Sec-Fetch-Dest", "document")
+		request.Header.Set("Sec-Fetch-Site", "none")
+		request.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "session"})
+		recorder := httptest.NewRecorder()
+		policy.ServeHTTP(recorder, request)
+		return recorder
+	}
+	authority.failure = control.ErrBrowserUnauthenticated
+	got := navigate()
+	if got.Code != http.StatusSeeOther || !strings.HasPrefix(got.Header().Get("Location"), testLoginOrigin) || calls != 0 {
+		t.Fatalf("ended session: %d %q calls %d body %q", got.Code, got.Header().Get("Location"), calls, got.Body.String())
+	}
+	cleared := false
+	for _, c := range got.Result().Cookies() {
+		if c.Name == browserEdgeCookie && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatalf("ended session cookie was not dropped: %v", got.Header().Values("Set-Cookie"))
+	}
+	// A signed-in stranger is told the free-plan rule, not "Page not found".
+	authority.failure = control.ErrBrowserDenied
+	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "free plan") || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
+		t.Fatalf("stranger: %d calls %d body %q", got.Code, calls, got.Body.String())
+	}
+	authority.failure = nil
+	if got := navigate(); got.Code != http.StatusOK || calls != 1 {
+		t.Fatalf("owner after signing in again: %d calls %d body %q", got.Code, calls, got.Body.String())
 	}
 }
