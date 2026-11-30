@@ -25,5 +25,5 @@ await drive(async (h) => {
   h.step("join the team")
   await join(h, page, h.args.slug)
   h.noServerErrors("accepting the invitation")
-  return { signed_up: fresh, code_resent: Boolean(identity.resent), email: identity.email, stored_email: identity.stored_email ?? "", account_id: account?.id ?? identity.account_id ?? "" }
+  return { signed_up: fresh, code_resent: Boolean(identity.resent), password_resubmitted: Boolean(identity.password_resubmitted), email: identity.email, stored_email: identity.stored_email ?? "", account_id: account?.id ?? identity.account_id ?? "" }
 })

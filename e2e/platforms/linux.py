@@ -222,7 +222,7 @@ class LinuxDevice(PosixDevice):
         window = f'--since=@{int(since)}'
         self._collect(directory, {
             'journal-user': f'journalctl --user {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier" | tail -c {LIMIT}; true',
-            'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|hostd|carrier|session-owner" | tail -c {LIMIT}; true',
+            'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|hostd|carrier|session-owner|sshd" | tail -c {LIMIT}; true',
             'service': 'pb service status --json 2>&1; systemctl --user list-units "paperboat*" --all --no-pager 2>&1; '
                        'sudo -n systemctl list-units "paperboat*" --all --no-pager 2>&1; true',
             'doctor': 'timeout 90 pb doctor --json 2>&1; true',

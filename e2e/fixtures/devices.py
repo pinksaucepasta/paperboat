@@ -40,7 +40,7 @@ def ensure_clean(t, device):
 def acquire(t, role, platform):
     if platform not in pool.POOLS:
         raise V.SetupError(f'no device pool for platform {platform!r}')
-    purpose = f'golden {t.test.id} {platform}#{t.copy} {t.tag} {role}'
+    purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} {role} {platform}'  # the cell, then this machine
     need = SETUP_SECONDS + t.test.timeout + LEASE_MARGIN
 
     def prepare(name):

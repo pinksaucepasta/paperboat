@@ -8,5 +8,5 @@ await drive(async (h) => {
   h.step("sign up")
   const page = await h.page()
   await signUp(h.origin, page, h.args.identity, identity, { resend: true })
-  return { email: identity.email, stored_email: identity.stored_email, account_id: identity.account_id, code_resent: Boolean(identity.resent) }
+  return { email: identity.email, stored_email: identity.stored_email, account_id: identity.account_id, code_resent: Boolean(identity.resent), password_resubmitted: Boolean(identity.password_resubmitted) }
 })

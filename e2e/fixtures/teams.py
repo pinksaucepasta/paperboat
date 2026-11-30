@@ -120,6 +120,8 @@ def accept(t, member, team_id, link=None):
         raise
     if result.get('code_resent'):
         t.note(f'signup_code_resent_{member.role}', 'the first verification code never arrived; one resend was used')
+    if result.get('password_resubmitted'):
+        t.note(f'signup_password_resubmitted_{member.role}', 'the hosted password step did not advance; submitted once more')
     if result.get('signed_up'):
         member.learned(result)
         member.adopt_session(session)

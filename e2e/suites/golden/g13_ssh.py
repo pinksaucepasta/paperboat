@@ -7,6 +7,19 @@ from e2e.suites.golden import common, sshsetup
 
 PENDING = re.compile(r'pb ssh trust-host (\S+) --fingerprint ([^\s`"\']+)')
 KEY_BOUND = 180  # the restarted host runtime reports the new key; keys reach the target after trust
+# the managed fragment's line per machine (cli/internal/managedssh: formatOwnedOpenSSH)
+MANAGED_MATCH = re.compile(r'Match host (\S+) user "([^"]*)" exec \S.*')
+
+
+def managed_login(config, name):
+    """(user, host) for machine `name`: the first user of the fragment's `Match host <host> user "<user>[,...]"`
+    line whose host is the machine's. None without a readable line."""
+    for line in config.splitlines():
+        found = MANAGED_MATCH.fullmatch(line.strip())
+        if found and (found[1] == name or found[1].split('.')[0] == name):
+            user = found[2].split(',')[0]
+            return (user, found[1]) if user and user == user.strip() else None
+    return None
 
 
 def remote_ssh(client, target, command, timeout=90):
@@ -60,7 +73,8 @@ def rotate_host_key(t, target):
 @golden('G-13', title='pb ssh shell, plain ssh through the managed target, host identity trusted once', platforms=P.HOSTS,
         asserts=['`pb ssh <m> -- cmd` returns the exact output and exit code 37',
                  '`pb ssh <m>` opens an interactive shell that exits 0',
-                 'plain `ssh <managed host>` runs a command on the machine without any prompt',
+                 'plain `ssh <user>@<managed host>`, with the user pb\'s managed config names for that host, runs a '
+                 'command on the machine without any prompt',
                  'a changed host identity is refused and named with its fingerprint; a wrong fingerprint is refused; '
                  'trusting the right one once is enough for the next connections (not run against a Windows target)'],
         timeout=1200, needs=['account', 'devices:2'],
@@ -120,24 +134,23 @@ def run(t):
 
 
 def plain_ssh(t, client, target):
-    """The managed OpenSSH config pb keeps on the client names the host; plain ssh then needs nothing else."""
+    """`ssh <user>@<alias>` (CHECKLIST F5-04, F5-11): pb's managed OpenSSH config on the client names the machine's
+    host and the account to sign in as; plain ssh then needs nothing else. Without the user, OpenSSH would send the
+    client's own account name, so there is no fallback to a bare host."""
     read = ('Get-Content "$env:USERPROFILE\\.ssh\\paperboat_config"' if client.is_windows
             else 'cat "$HOME/.ssh/paperboat_config"')
 
-    def host():
+    def login():
         result = client.sh(read, timeout=30)
         assert result.code == 0, 'no managed ssh config yet'
-        names = [word for line in result.stdout.splitlines() if line.strip().lower().startswith(('host ', 'match '))
-                 for word in line.split()[1:]]
-        found = [name for name in names if name.split('.')[0] == target.name or name == target.name]
-        if found:
-            return found[0]
-        patterns = [name[2:] for name in names if name.startswith('*.')]
-        assert patterns, f'the managed ssh config names neither {target.name} nor a domain: {names}'
-        return f'{target.name}.{patterns[0]}'
-    alias = t.wait_until(host, 90, 'the managed ssh config to cover the target', interval=3)
+        found = managed_login(result.stdout, target.name)
+        hosts = [line.split()[1:3] for line in result.stdout.splitlines() if line.startswith(('Host ', 'Match '))]
+        assert found, f'the managed ssh config has no readable `Match host ... user "..."` line for {target.name}: {hosts}'
+        return found
+    user, alias = t.wait_until(login, 90, 'the managed ssh config to name the target and its user', interval=3)
+    destination = f'{user}@{alias}'
     marker = f'PB_PLAIN_{t.unique("p")}'
-    result = client.sh(f'ssh -o BatchMode=yes -o ConnectTimeout=30 {common.quoted(client, alias)} echo {marker}',
+    result = client.sh(f'ssh -o BatchMode=yes -o ConnectTimeout=30 {common.quoted(client, destination)} echo {marker}',
                        timeout=90)
-    t.equal(result.code, 0, f'plain ssh {alias} exit code ({result.stderr[-600:]})')
+    t.equal(result.code, 0, f'plain ssh {destination} exit code ({result.stderr[-600:]})')
     t.equal(result.stdout.strip(), marker, 'plain ssh output')

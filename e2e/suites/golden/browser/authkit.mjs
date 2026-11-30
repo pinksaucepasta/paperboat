@@ -56,22 +56,69 @@ const CODE_INPUTS = 'input[inputmode="numeric"]:visible, input[name="code"]:visi
 
 const sixDigits = (message) => (message.text ?? "").match(/\b(\d{6})\b/)?.[1]
 
-/** The hosted sign-up form (as tools/device-smoke/console_signup.mjs drives it) and the emailed code. With `resend`,
- * a code that has not come after 75s (delivered ones take 20-40s; a lost one never comes) is asked for again once,
- * and identity.resent records it. */
-async function signUpForm(page, identity, seen, resend) {
+const EMAIL = 'input[name="email"]:visible'
+const PASSWORD = 'input[type="password"]:visible'
+const CODE_BOXES = 'input[inputmode="numeric"], input[name="code"], input[autocomplete="one-time-code"]'
+const CODE_STEP_WAIT = 45000
+export const PASSWORD_STALL = "the hosted sign-up page did not advance past the password step"
+
+const present = async (page, selector) => (await page.locator(selector).count().catch(() => 0)) > 0
+
+/** The hosted page is asking for the emailed code. Its boxes can be visually hidden, so without a visible one they
+ * count only once the password field is gone. */
+const asksForCode = async (page) => (await present(page, CODE_INPUTS)) || (!(await present(page, PASSWORD)) && (await present(page, CODE_BOXES)))
+
+async function reaches(page, condition, timeout) {
+  for (const end = Date.now() + timeout; ; await page.waitForTimeout(500)) {
+    if (await condition()) return true
+    if (Date.now() >= end) return false
+  }
+}
+
+// a hosted step collects its browser signals first: what is typed or sent the moment it appears can be lost
+const STEP_SETTLE = 3000
+
+async function submitPassword(page, identity) {
+  await page.waitForTimeout(STEP_SETTLE)
+  await page.fill(PASSWORD, identity.password)
+  await page.keyboard.press("Enter")
+}
+
+/** Sign up -> email and name -> password -> the page that asks for the emailed code. Each step is waited for. A
+ * password step that stays is submitted once more only for a fixture sign-up (`resubmit`), which records it. */
+export async function toCodeStep(page, file, identity, resubmit, wait = CODE_STEP_WAIT) {
   await page.getByRole("link", { name: "Sign up" }).click()
-  await page.waitForTimeout(3000)
+  await reaches(page, () => present(page, EMAIL), wait)
+  await page.waitForTimeout(STEP_SETTLE)
   for (const [selector, value] of [['input[name="email"]', identity.email], ['input[name="first_name"]', "Golden"], ['input[name="last_name"]', "Path"]]) {
     if (await page.locator(selector).count()) await page.fill(selector, value)
   }
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(4000)
-  if (await page.locator('input[type="password"]').count()) {
-    await page.fill('input[type="password"]', identity.password)
-    await page.keyboard.press("Enter")
-    await page.waitForTimeout(5000)
+  await reaches(page, async () => (await present(page, PASSWORD)) || (await asksForCode(page)), wait)
+  if (await present(page, PASSWORD)) {
+    await submitPassword(page, identity)
+    if (!(await reaches(page, () => asksForCode(page), wait)) && resubmit && (await present(page, PASSWORD))) {
+      identity.password_resubmitted = true
+      saveIdentity(file, identity)
+      console.error(`step: ${PASSWORD_STALL}: submitting it once more`)
+      await submitPassword(page, identity)
+      await reaches(page, () => asksForCode(page), wait)
+    }
   }
+  if (await asksForCode(page)) return
+  if (await present(page, PASSWORD)) {
+    // a fixture sign-up that cannot get past the hosted page is setup trouble; a row's own sign-up fails
+    if (resubmit) throw new HarnessError(PASSWORD_STALL)
+    throw new Error(PASSWORD_STALL)
+  }
+  throw new Error("the hosted sign-up page never asked for the emailed code")
+}
+
+/** The hosted sign-up form (as tools/device-smoke/console_signup.mjs drives it) and the emailed code. With `resend`
+ * (a fixture sign-up), a password step that stays is submitted once more, and a code that has not come after 75s
+ * (delivered ones take 20-40s; a lost one never comes) is asked for again once; the identity records both. */
+async function signUpForm(page, file, identity, seen, resend) {
+  await toCodeStep(page, file, identity, resend)
   let mail = await waitMessage(identity.mailToken, seen, sixDigits, resend ? 75000 : 150000)
   if (!mail && resend) {
     const again = page.getByRole("button", { name: /resend/i }).or(page.getByRole("link", { name: /resend/i })).first()
@@ -80,7 +127,7 @@ async function signUpForm(page, identity, seen, resend) {
   }
   if (!mail) {
     // lost mail only when the hosted page really is waiting for the code; any other stall is judged as usual
-    if (await page.locator(CODE_INPUTS).count()) throw new HarnessError("mail_lost: the sign-in page waits for the code but none reached the disposable inbox")
+    if (await asksForCode(page)) throw new HarnessError("mail_lost: the sign-in page waits for the code but none reached the disposable inbox")
     throw new Error("no verification code arrived in the disposable inbox")
   }
   const code = sixDigits(mail)
@@ -101,7 +148,7 @@ export async function completeSignUp(origin, page, file, identity, seen = new Se
   identity.stage = "submitted"
   saveIdentity(file, identity)
   try {
-    await signUpForm(page, identity, seen, resend)
+    await signUpForm(page, file, identity, seen, resend)
     await page.waitForURL((url) => onConsole(origin, url), { waitUntil: "domcontentloaded", timeout: 180000 })
   } catch (error) {
     const limited = await throttled(page)

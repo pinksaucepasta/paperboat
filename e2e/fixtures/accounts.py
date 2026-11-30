@@ -240,4 +240,6 @@ def create(t, role='owner'):
             'account_signup', args={'identity': account.identity_path}, state=account.state_path, timeout=480))
     if result.get('code_resent'):
         t.note(f'signup_code_resent_{role}', 'the first verification code never arrived; one resend was used')
+    if result.get('password_resubmitted'):
+        t.note(f'signup_password_resubmitted_{role}', 'the hosted password step did not advance; submitted once more')
     return account.learned(result)
