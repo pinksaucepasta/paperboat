@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -191,7 +192,9 @@ func (running *windowsNativeServer) stop() error {
 		select {
 		case running.stopErr = <-running.done:
 		case <-time.After(5 * time.Second):
-			running.stopErr = errors.New("native named-pipe server did not stop")
+			stack := make([]byte, 1<<20)
+			stack = stack[:runtime.Stack(stack, true)]
+			running.stopErr = fmt.Errorf("native named-pipe server did not stop; goroutines:\n%s", stack)
 		}
 	})
 	return running.stopErr
