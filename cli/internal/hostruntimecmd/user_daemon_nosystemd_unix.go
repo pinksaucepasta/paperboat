@@ -27,7 +27,12 @@ func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) error 
 	if err := awaitBoundDaemon(waitCtx, localdaemon.ProbeCurrentUserForUpdate, buildinfo.Version); err != nil {
 		return err
 	}
-	fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so Paperboat runs as this user's own background daemon.")
+	// The machine itself (online presence, exec and ssh into it) runs in the same user-mode supervisor
+	// `pb daemon --foreground` runs, started detached on this state.
+	if err := startUserSupervisorDetached(ctx, cfg.ServerURL); err != nil {
+		return runtimeFailure("starting the Paperboat machine service for this user failed", err)
+	}
+	fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so Paperboat runs as this user's own background service.")
 	fmt.Fprintln(stderr, pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate))
 	return nil
 }

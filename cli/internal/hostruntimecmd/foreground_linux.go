@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -39,6 +40,9 @@ var (
 	foregroundHostdDir   = "/run/paperboat-hostd"
 	foregroundUpdatedDir = "/run/paperboat-updated"
 	foregroundHost       = foregroundState + "/host"
+	// foregroundRuntime holds the enrolled machine's identity. User mode uses the same state root as pb login and
+	// pb pair, so a machine they enrolled is the one the supervisor runs (no second enrollment).
+	foregroundRuntime = foregroundState + "/runtime"
 )
 
 const (
@@ -53,7 +57,7 @@ func ForegroundDiagnosticsDirectory() string { return foregroundState + "/diagno
 
 // ForegroundRuntimeRoot is where pb daemon --foreground keeps the enrolled machine's runtime state (owned by the
 // runtime user), so root CLI commands in the same container can find it.
-func ForegroundRuntimeRoot() string { return foregroundState + "/runtime" }
+func ForegroundRuntimeRoot() string { return foregroundRuntime }
 
 // NoSystemd reports a Linux machine that cannot run Paperboat as a service, typically a container. It is a
 // variable so tests choose the answer.
@@ -139,7 +143,7 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 	if err := runtimeCanExecute(executable, account); !userMode && err != nil {
 		return fail(err)
 	}
-	runtimeRoot, tokenFile := filepath.Join(foregroundState, "runtime"), filepath.Join(foregroundState, "hostd", "token")
+	runtimeRoot, tokenFile := foregroundRuntime, filepath.Join(foregroundState, "hostd", "token")
 	if err := prepareForegroundState(runtimeRoot, tokenFile); err != nil {
 		return fail(err)
 	}
@@ -481,6 +485,14 @@ func applyUserForegroundLayout(environ func(string) string) error {
 	foregroundState, foregroundWorkspace = state, filepath.Clean(home)
 	foregroundHostdDir, foregroundUpdatedDir = filepath.Join(runBase, "hostd"), filepath.Join(runBase, "updated")
 	foregroundHost = filepath.Join(state, "host")
+	runtimeRoot, err := helperconfig.DefaultStateRoot(environ)
+	if err != nil {
+		return err
+	}
+	if root := environ("PAPERBOAT_RUNTIME_STATE_ROOT"); filepath.IsAbs(root) {
+		runtimeRoot = root
+	}
+	foregroundRuntime = filepath.Clean(runtimeRoot)
 	return os.Setenv(usermode.Env, "1")
 }
 

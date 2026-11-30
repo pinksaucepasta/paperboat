@@ -154,5 +154,10 @@ func validateBootstrapEnrollmentBinding(registration identity.Registration, acco
 }
 
 func unixBootstrapSSHFields(username string) (string, uint16) {
-	return bootstrapSSHFields(username, usermode.SSHPort())
+	port := usermode.SSHPort()
+	if NoSystemd() && os.Geteuid() != 0 {
+		// A non-root user without systemd runs the user-mode supervisor after enrolling: its own sshd on the user port.
+		port = usermode.UserSSHPort
+	}
+	return bootstrapSSHFields(username, port)
 }

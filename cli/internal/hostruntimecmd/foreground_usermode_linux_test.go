@@ -64,3 +64,46 @@ func TestLoginShellPathIsNotResolved(t *testing.T) {
 		t.Fatalf("loginShellPath() = %q", shell)
 	}
 }
+
+// pb login/pair (non-root, no systemd) start the user-mode supervisor from a unit the detached controller reads:
+// the same pb daemon --foreground, on the state root they enrolled into.
+func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", "")
+	environment := map[string]string{"HOME": home}
+	path, err := userSupervisorDefinition(func(key string) string { return environment[key] }, "/opt/pb/pb", "https://api.example.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "[Service]\nExecStart=\"/opt/pb/pb\" \"daemon\" \"--foreground\"\n" +
+		"Environment=\"PAPERBOAT_RUNTIME_STATE_ROOT=" + filepath.Join(home, ".local", "state", "paperboat", "runtime") + "\"\n" +
+		"Environment=\"PAPERBOAT_CONTROL_URL=https://api.example.test\"\n"
+	if string(body) != want {
+		t.Fatalf("unit = %q\nwant %q", body, want)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Fatalf("unit mode %v", info.Mode().Perm())
+	}
+}
+
+// User mode runs the machine pb login enrolled: the runtime root is the login state root, not a second one.
+func TestForegroundUserLayoutUsesTheLoginStateRoot(t *testing.T) {
+	saveForegroundLayout(t)
+	runtime := foregroundRuntime
+	t.Cleanup(func() { foregroundRuntime = runtime })
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", "")
+	environment := map[string]string{"HOME": home}
+	if err := applyUserForegroundLayout(func(key string) string { return environment[key] }); err != nil {
+		t.Fatal(err)
+	}
+	if foregroundRuntime != filepath.Join(home, ".local", "state", "paperboat", "runtime") {
+		t.Fatalf("user runtime root = %s", foregroundRuntime)
+	}
+}
