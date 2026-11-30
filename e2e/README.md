@@ -88,7 +88,13 @@ containers are the stock official ones, installed with the published one-liner, 
 `E2E_BUILD_SHA=<commit on origin/main>` pins a frozen commit instead of the tip (a release under test); every
 platform builds from it and every result records it.
 
-One build per run, from current `origin/main` (`fixtures/build.py`, built on a pool runner with
+`E2E_BUILD_HOST=pbvm2,hermes` (only these two names; unset: none) builds on the first of these own hosts that
+`runner take <name> 40` gives us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
+else a pool runner as usual. They run live pb installs, so they are build-only: the golden guard still refuses both for
+every device, peer, browser and cleanup, and a build there touches only its own `~/e2e-build-<sha>[-sabotage]-<pid>`
+and its own Go cache `~/.cache/e2e-go-build` (never the host's shared one).
+
+One build per run, from current `origin/main` (`fixtures/build.py`, built on a pool runner or such a build host with
 `tools/device-smoke/build_devices.py`; the SHA is recorded in every result as `build_sha`). Every platform runs
 that build. In containers the same binary is copied into the stock image and used as a user would right after
 installing: `pb daemon --foreground` with the one-shot token.
