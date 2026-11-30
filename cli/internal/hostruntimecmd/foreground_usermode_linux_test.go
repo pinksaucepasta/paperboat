@@ -105,5 +105,14 @@ func TestForegroundUserLayoutUsesTheLoginStateRoot(t *testing.T) {
 	}
 	if foregroundRuntime != filepath.Join(home, ".local", "state", "paperboat", "runtime") {
 		t.Fatalf("user runtime root = %s", foregroundRuntime)
+// User mode spawns the session owner as itself without a credential (setgroups is refused to non-root); another
+// account still gets the switch.
+func TestOwnerSpawnAttributesByAccount(t *testing.T) {
+	if attributes := ownerSpawnAttributes(os.Geteuid(), os.Getegid()); attributes != nil {
+		t.Fatalf("own account got %+v; want no credential", attributes)
+	}
+	other := ownerSpawnAttributes(os.Geteuid()+1, os.Getegid())
+	if other == nil || other.Credential == nil || int(other.Credential.Uid) != os.Geteuid()+1 {
+		t.Fatalf("other account got %+v; want a credential switch", other)
 	}
 }
