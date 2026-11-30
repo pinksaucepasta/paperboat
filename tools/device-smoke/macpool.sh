@@ -3,6 +3,8 @@
 # Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22301-22315.
 # GitHub runs 5 macOS jobs per repository owner at once, so the 15 slots are three owners' runner repositories:
 #   1-5 linuxpool-gh (second account), 6-10 winpool-gh (third owner), 11-15 this checkout's repository (shares its 5 with CI)
+# With linuxpool-gh switched off and a "bs N" line in macpool.caps, keep (never start) runs 1-8 on paid Blacksmith Macs
+# from this checkout's repository, and winpool-gh has 9-10.
 #
 #   macpool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
 #   macpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5): start it with pools-keep.sh
@@ -72,16 +74,21 @@ pending() { # machine numbers whose GitHub job is still queued or starting: GitH
   done
 }
 
-# Slot ranges, 5 per owner (GitHub's macOS limit per owner). KEY "-": the second account's runner repository when this
+BLACKSMITH_LABEL=blacksmith-6vcpu-macos-26
+
+# Slot ranges, 5 per GitHub owner (GitHub's macOS limit per owner). KEY "-": the second account's runner repository when this
 # controller has one (else this repository); winpool-gh: the third owner, only with its .repo file; own: this repository.
 pool_ranges() {
+  local from=6
   pool_off linuxpool-gh || echo "- 1-5 asc"
-  [ ! -s "$HOME/.config/paperboat-dev/winpool-gh.repo" ] || echo "winpool-gh 6-10 asc"
+  if pool_off linuxpool-gh && pool_bs_on; then echo "bs 1-8 asc"; from=9; fi
+  [ ! -s "$HOME/.config/paperboat-dev/winpool-gh.repo" ] || echo "winpool-gh $from-10 asc"
   echo "own 11-15 asc"
 }
 pool_range_gh() { # KEY ARGS...: gh against that range's runner repository
   local key=$1; shift
   case $key in
+    bs) pool_bs_gh "$BLACKSMITH_LABEL" "$@" ;;
     own) (cd "$HERE" && gh "$@") ;; # gh takes "this repository" from the working directory
     -) POOL_GH='' pool_gh "$@" ;;
     *) POOL_GH=$key pool_gh "$@" ;;
@@ -104,7 +111,7 @@ start() {
   flock -w 60 9 || die "start lock held by another start for >60s"
   busy=$(up; pending; find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n')
   local key span _ ranges
-  ranges=$(pool_ranges)
+  ranges=$(pool_ranges | grep -v '^bs ') # paid runners are requested only by keep, within its cap
   while read -r key span _; do # only slots whose runner repository this controller has
     for n in $(seq "${span%-*}" "${span#*-}"); do grep -qx "$n" <<<"$busy" || free+=("$n"); done
   done <<<"$ranges"

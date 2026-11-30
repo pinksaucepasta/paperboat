@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import re
 import signal
 import subprocess
 import tempfile
@@ -33,7 +34,7 @@ elif args[:2] == ['run', 'list']:
 elif args[:2] == ['api', 'repos/{owner}/{repo}']:
     owner = state.get('owners', {}).get(repo, 'main' if repo == 'own' else repo.split('/')[0])
     print(f'{owner} {owner}/{repo.replace("/", "-")}')
-elif args[0] == 'api' and 'labels' in line:  # the main owner's running and queued jobs
+elif args[0] == 'api' and 'labels' in line and 'created_at' not in line:  # the main owner's running and queued jobs
     wanted = int(re.search(r'runs/(\d+)/jobs', line).group(1))
     for run in state['runs'].get(repo, []):
         if run['id'] == wanted:
@@ -46,6 +47,8 @@ elif args[0] == 'api':
     for run in state['runs'].get(repo, []):
         if run['id'] == wanted:
             for job in run['jobs']:
+                if 'labels' in line:
+                    job = job + [run.get('labels', 'ubuntu-latest')]
                 print('|'.join(job))
 '''
 BOARD = '#!/bin/bash\ncat "$STUB_BOARD"\n'
@@ -248,6 +251,7 @@ class KeepTest(unittest.TestCase):
     def test_a_run_whose_job_started_after_the_round_began_is_not_cancelled(self):
         # the second look at the run's jobs (right before the cancel) finds it running
         self.env.github({'own': [{'id': 7, 'jobs': [job('linuxpool', 1, 'queued', age=25)]}]})
+        self.assertIn("'|'.join(job)", GH)  # what the replacement below changes
         (self.env.bin / 'gh').write_text(GH.replace(
             "    wanted = int", "    seen = os.environ['STUB_GH'] + '.api'\n"
             "    again = os.path.exists(seen)\n    open(seen, 'a').close()\n    wanted = int").replace(
@@ -622,6 +626,64 @@ class KeepTest(unittest.TestCase):
         self.env.github({'own': [{'id': 1, 'jobs': [job('macpool', 2, 'queued', age=40)]}]})
         self.env.once(self, 3, pool='macpool')
         self.assertEqual((self.env.started(), self.env.cancelled()), ([('b/r', 6), ('own', 11)], [1]))
+
+    def blacksmith(self, pool, cap):
+        self.switch_off_the_default_account()
+        (self.env.home / '.config' / 'paperboat-dev' / f'{pool}.caps').write_text(cap)
+
+    def dispatch_lines(self):
+        return [c for c in self.env.log.read_text().splitlines() if ' workflow run ' in c]
+
+    def test_blacksmith_needs_a_cap_and_is_never_asked_for_without_one(self):
+        self.switch_off_the_default_account()
+        for cap in (None, 'bs 0\n'):
+            with self.subTest(cap=cap):
+                self.env.log.write_text('')
+                if cap:
+                    (self.env.home / '.config' / 'paperboat-dev' / 'macpool.caps').write_text(cap)
+                self.env.once(self, 15, pool='macpool')
+                self.assertTrue(self.dispatch_lines())
+                self.assertFalse([c for c in self.dispatch_lines() if 'runner=' in c], self.dispatch_lines())
+                for path in self.env.claims('macpool').glob('*.lease'):
+                    path.unlink()
+
+    def test_blacksmith_runners_take_none_of_the_main_owners_jobs_and_stop_at_their_cap(self):
+        for pool, label, top in (('macpool', 'blacksmith-6vcpu-macos-26', 8), ('linuxpool', 'blacksmith-4vcpu-ubuntu-2404', 20)):
+            with self.subTest(pool=pool):
+                self.env = Env(self, named_ranges=False)
+                self.blacksmith(pool, 'bs 6\n')
+                (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').unlink(missing_ok=True)
+                self.env.github({'own': [self.ci(20)]})  # the main owner is full
+                self.env.once(self, 8, pool=pool)
+                lines = self.dispatch_lines()
+                self.assertEqual(len(lines), 6, self.env.keep_log.read_text())
+                for line in lines:
+                    self.assertTrue(line.startswith('own ') and line.endswith(f' -f runner={label}'), line)
+                self.assertFalse([s for _, s in self.env.started() if s > top], self.env.started())
+                self.assertIn('main owner 20/20 jobs', self.usage())
+
+    def test_running_blacksmith_jobs_count_for_their_cap_not_for_the_main_owner(self):
+        self.blacksmith('macpool', 'bs 3\nwinpool-gh 0\n')
+        self.env.up(1, 2, base=22300)
+        runs = [{'id': n, 'labels': 'blacksmith-6vcpu-macos-26', 'title': f'macpool {n} (5h)',
+                 'jobs': [job('macpool', n, age=10)]} for n in (1, 2)]
+        self.env.github({'own': runs})
+        self.env.once(self, 4, pool='macpool', POOL_KEEP_MAIN_MAC_SPARE='5')  # no GitHub Mac may be requested
+        self.assertEqual([('runner=' in c) for c in self.dispatch_lines()], [True], self.dispatch_lines())
+        self.assertIn('main owner 0/20 jobs, 0/5 macOS', self.usage())
+
+    def test_mac_start_never_asks_for_a_paid_runner(self):
+        self.blacksmith('macpool', 'bs 6\n')
+        done = self.env.run('start', '2', '1', pool='macpool', MACPOOL_OWNER='/work/a')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.dispatched(), [('b/r', '9,10')])
+
+    def test_pool_workflows_take_the_blacksmith_label_and_default_to_github(self):
+        for pool, default in (('macpool', 'macos-latest'), ('linuxpool', 'ubuntu-latest')):
+            text = (HERE.parents[1] / '.github' / 'workflows' / f'{pool}.yml').read_text()
+            label = re.search(r'^BLACKSMITH_LABEL=(\S+)', (HERE / f'{pool}.sh').read_text(), re.M).group(1)
+            self.assertIn(f'options: ["{default}", "{label}"]', text)
+            self.assertIn(f"runs-on: ${{{{ inputs.runner || '{default}' }}}}", text)
 
     def test_windows_runs_go_to_its_own_repository(self):
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('w/r')

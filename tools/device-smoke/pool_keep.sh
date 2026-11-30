@@ -48,6 +48,17 @@ pool_keep_say() {
   KEEP_SAID[$1]=$2
 }
 
+# Blacksmith (paid by the minute): slot range "bs" runs this repository's workflow on a Blacksmith runner. The range
+# exists only while <pool>.caps has a "bs N" line with N above 0, and N bounds its jobs. These runners are not GitHub's,
+# so they take none of the main owner's jobs.
+pool_bs_on() { local n; n=$(pool_keep_cap bs); [ "${n:-0}" -gt 0 ]; }
+pool_bs_gh() { # LABEL ARGS...: gh against this repository; a dispatch names the Blacksmith runner
+  local label=$1
+  shift
+  [ "$1 ${2:-}" != 'workflow run' ] || set -- "$@" -f "runner=$label"
+  (cd "$HERE" && gh "$@")
+}
+
 pool_keep_gh() { # KEY args...; "own" is the checkout's repository, where older copies of the scripts dispatch
   local key=$1; shift
   if [ "$key" = own ]; then gh "$@"; else pool_range_gh "$key" "$@"; fi
@@ -56,10 +67,11 @@ pool_keep_gh() { # KEY args...; "own" is the checkout's repository, where older 
 # Fills KEEP_JOBS (slot|status|created|started|run|repository key|run title) with every unfinished job of this pool in
 # every runner repository, and KEEP_BAD with the keys of the repositories that could not be read.
 pool_keep_scan() {
-  local key keys list jobs id title name status created started seen=' '
+  local key keys list jobs id title name status created started labels jkey seen=' '
   KEEP_JOBS=() KEEP_BAD=' '
   keys=$(pool_ranges | cut -d' ' -f1)
   for key in $keys own; do
+    [ "$key" != bs ] || continue # its runs are listed with "own", and told apart by their runner label
     if ! list=$(pool_keep_gh "$key" run list --workflow "$POOL.yml" --limit 200 --json databaseId,status,displayTitle \
       --jq '.[] | select(.status != "completed") | "\(.databaseId)|\(.displayTitle)"' 2>&1); then
       case $list in *'not found on the default branch'*) continue ;; esac # no such workflow there: nothing queued
@@ -70,14 +82,16 @@ pool_keep_scan() {
       [[ $id =~ ^[0-9]+$ ]] || continue
       [[ $seen != *" $id "* ]] || continue # two keys can name one repository
       if ! jobs=$(pool_keep_gh "$key" api "repos/{owner}/{repo}/actions/runs/$id/jobs?per_page=100" \
-        --jq '.jobs[] | select(.status != "completed") | "\(.name)|\(.status)|\(.created_at)|\(.started_at // "")"'); then
+        --jq '.jobs[] | select(.status != "completed") | "\(.name)|\(.status)|\(.created_at)|\(.started_at // "")|\(.labels // [] | join(","))"'); then
         KEEP_BAD+="$key "
         continue
       fi
       seen+="$id "
-      while IFS='|' read -r name status created started; do
+      while IFS='|' read -r name status created started labels; do
         [[ $name =~ ^$POOL-([0-9]+)$ ]] || continue
-        KEEP_JOBS+=("${BASH_REMATCH[1]}|$status|$created|$started|$id|$key|$title")
+        jkey=$key
+        [[ ${labels,,} != *blacksmith* ]] || jkey=bs
+        KEEP_JOBS+=("${BASH_REMATCH[1]}|$status|$created|$started|$id|$jkey|$title")
       done <<<"$jobs"
     done <<<"$list"
   done
@@ -181,6 +195,7 @@ pool_keep_repo() { # NAME GH...: sets KEEP_REPO[NAME]="OWNER OWNER/REPOSITORY" f
 }
 
 pool_keep_is_main() { # KEY: the runners of this slot range are the main owner's jobs; unknown counts as yes
+  [ "$1" != bs ] || return 1
   pool_keep_repo own gh && pool_keep_repo "range:$1" pool_keep_gh "$1" || return 0
   [ "${KEEP_REPO[range:$1]%% *}" = "${KEEP_REPO[own]%% *}" ]
 }
@@ -225,7 +240,7 @@ pool_keep_main_count() {
     printf '%s' "$jobs" > "$cache"
   fi
   while IFS='|' read -r name _ labels; do
-    [ -n "$name" ] && [[ $labels != *self-hosted* ]] || continue
+    [ -n "$name" ] && [[ $labels != *self-hosted* && ${labels,,} != *blacksmith* ]] || continue
     used=$((used + 1))
     [[ ${labels,,} != *macos* ]] || mac=$((mac + 1))
   done <<<"$jobs"

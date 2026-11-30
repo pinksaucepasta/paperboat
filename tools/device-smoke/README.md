@@ -353,6 +353,12 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   account off; its slot ranges are left out and nothing, `start` and the main-owner count included, asks GitHub about it.
   `<pool>.caps`, lines `KEY N` (`winpool-gh 4`; winpool's own range is `-`), caps the jobs, running or waiting, `keep` may
   have in that range's repository; read every round.
+- Blacksmith (paid by the minute): with `linuxpool-gh` switched off and a `bs N` line in `macpool.caps` or
+  `linuxpool.caps`, `keep` also has range `bs` (at most N jobs), which runs this repository's workflow with
+  `-f runner=blacksmith-6vcpu-macos-26` (Macs, slots 1-8; `winpool-gh` then has 9-10) or `blacksmith-4vcpu-ubuntu-2404`
+  (Linux, slots 1-20). These jobs take none of the main owner's jobs or macOS slots. No `bs` line: nothing paid is ever
+  requested, and `start` never requests it. `keep` leaves idle runners to expire, so they are billed to the end of their
+  lease: remove the `bs` line to stop new requests, `POOL_END=1 <pool>.sh stop N` ends one.
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
   runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
   this repository 11-15; winpool: `winpool-gh` 1-5, this repository 6-14).

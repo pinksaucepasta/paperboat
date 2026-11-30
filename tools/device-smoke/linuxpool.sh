@@ -72,6 +72,8 @@ up() { # machine numbers whose tunnel port listens on the jump host
 pool_ranges() {
   local g conf
   pool_off linuxpool-gh || echo "- 1-$PRIMARY_MAX asc"
+  # the switched-off account's slots, on paid Blacksmith runners (keep only, within linuxpool.caps "bs N")
+  if pool_off linuxpool-gh && pool_bs_on; then echo "bs 1-$PRIMARY_MAX asc"; fi
   for g in winpool-gh linuxpool-org-gh; do
     conf=$HOME/.config/paperboat-dev/$g
     if [ -s "$conf.repo" ] && [ -s "$conf.slots" ] && [[ $(<"$conf.slots") =~ ^$SLOT_RE-$SLOT_RE$ ]]; then
@@ -80,7 +82,14 @@ pool_ranges() {
   done
 }
 
-pool_range_gh() { local g=$1; shift; [ "$g" != - ] || g=; POOL_GH=$g pool_gh "$@"; }
+BLACKSMITH_LABEL=blacksmith-4vcpu-ubuntu-2404 # GitHub's ubuntu-latest has 4 vCPUs
+pool_range_gh() {
+  local g=$1
+  shift
+  if [ "$g" = bs ]; then pool_bs_gh "$BLACKSMITH_LABEL" "$@"; return; fi
+  [ "$g" != - ] || g=
+  POOL_GH=$g pool_gh "$@"
+}
 
 answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "linuxpool-$1" true 2>/dev/null </dev/null; }
 

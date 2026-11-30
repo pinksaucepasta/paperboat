@@ -18,13 +18,18 @@ on:
         type: choice
         options: ["1", "2", "3", "4", "5"]
         default: "2"
+      runner:
+        description: The runner image; a blacksmith label is paid by the minute (macpool.sh keep sets it)
+        type: choice
+        options: ["macos-latest", "blacksmith-6vcpu-macos-26"]
+        default: macos-latest
 
 permissions: {} # no checkout, no token use
 
 jobs:
   machine:
     name: macpool-${{ matrix.slot }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: ${{ fromJSON('{"1":75,"2":135,"3":195,"4":255,"5":315}')[inputs.hours] }} # hours + 15 min
     concurrency: macpool-${{ matrix.slot }} # one machine per tunnel port
     strategy:

@@ -19,13 +19,18 @@ on:
         type: choice
         options: ["1", "2", "3", "4", "5"]
         default: "2"
+      runner:
+        description: The runner image; a blacksmith label is paid by the minute (linuxpool.sh keep sets it)
+        type: choice
+        options: ["ubuntu-latest", "blacksmith-4vcpu-ubuntu-2404"]
+        default: ubuntu-latest
 
 permissions: {} # no checkout, no token use
 
 jobs:
   host:
     name: linuxpool-${{ matrix.slot }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: ${{ fromJSON('{"1":75,"2":135,"3":195,"4":255,"5":315}')[inputs.hours] }} # hours + 15 min, under GitHub's 6 h cap
     concurrency: linuxpool-${{ matrix.slot }} # one host per tunnel port
     strategy:
