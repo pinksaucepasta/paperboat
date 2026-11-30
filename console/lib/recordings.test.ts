@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingRules, recordingScope, recordsSessions, SegmentFramer, toBase64 } from "@/lib/recordings"
+import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsEnv, recordingRules, recordingScope, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
 
 const policy = `{
   "tags": { "tag:prod": [] },
@@ -113,4 +113,26 @@ test("recordsSessions reads the parsed policy, not its text", () => {
     "rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["record"]}]
   }`)).toBe(false)
   expect(recordsSessions(`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["recording_view"]}]}`)).toBe(false)
+})
+
+test("starting a recording with no ENV vault refuses with the ENV sentence and makes no key", async () => {
+  const realFetch = globalThis.fetch
+  const requests: string[] = []
+  // The team has no recording key and no viewer with an ENV vault, so the key cannot be made.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(`${init?.method ?? "GET"} ${String(input)}`)
+    return new Response(JSON.stringify({ data: { key: null, manual_start: "anyone", viewers: [] } }), { status: 200, headers: { "content-type": "application/json" } })
+  }) as typeof fetch
+  try {
+    await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
+    expect(requests.every((request) => request.startsWith("GET "))).toBe(true)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test("a recording the machine accepts starts without making a key", async () => {
+  const sent: string[] = []
+  expect(await startRecording(async (action) => (sent.push(action), undefined), "team-1")).toBeUndefined()
+  expect(sent).toEqual(["record-start"])
 })

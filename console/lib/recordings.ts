@@ -160,6 +160,26 @@ export async function ensureRecordingKey(teamId: string): Promise<boolean> {
   }
 }
 
+/**
+ * Starts a recording. A workspace with no recording key gets generation 1 here first (ensureRecordingKey), then the
+ * start is retried while the machine picks the new key up from its policy (the server publishes it at once). Resolves
+ * the refusal code, or nothing when the machine started it; rejects when the key cannot be made (recordingNeedsEnv).
+ */
+export async function startRecording(
+  control: (action: "record-start") => Promise<string | undefined>,
+  teamId: string | undefined,
+): Promise<string | undefined> {
+  const code = await control("record-start")
+  if (code !== "recording_unavailable" || !teamId) return code
+  if (!(await ensureRecordingKey(teamId))) return code
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    const retried = await control("record-start")
+    if (retried !== "recording_unavailable") return retried
+  }
+  return "recording_unavailable"
+}
+
 /** Seals the caller's own copy (opened in the unlocked vault) for the viewers still waiting. */
 export async function grantRecordingKey(teamId: string, state: RecordingKeyState) {
   if (!state.key || !state.my_key) throw new Error(recordingSentences.recording_key_pending)
