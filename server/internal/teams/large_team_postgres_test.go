@@ -165,7 +165,7 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	}
 
 	f.addMembers(f.team+"_last", 1)
-	err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return capacity(ctx, tx, "someone-new", f.team) })
+	err = f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return capacity(ctx, tx, "someone-new", f.team) })
 	if !errors.Is(err, ErrLimit) {
 		t.Fatalf("a team of %d members admitted another: %v", MaximumMembers(), err)
 	}
