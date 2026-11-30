@@ -18,6 +18,20 @@ LOG_RETENTION_SECONDS = 7 * 24 * 3600
 # on the containerd image store (Docker 29) size bounds (--keep-storage, --max-used-space) free
 # nothing, so the whole cache goes: the next build re-downloads Go modules (about a minute).
 PREVIOUS_IMAGES_KEPT = 2
+# The server's logs must outlive its container and cover a week: compose.yaml's rotated json files held about 3 hours
+# (2026-11-30). The rule of the edge and relay containers (helper/internal/containers/logdriver.go): journald when the
+# daemon has the driver and the host keeps a persistent journal, else those json files (50m x 5). A rollout never fails
+# over logging. The server also waits for the host's one-time deploy/setup-server-journal.sh: without it the journal
+# holds little, and rsyslog would write the server's lines a second time into /var/log/syslog until the disk filled.
+JOURNAL_SETUP = '/etc/systemd/journald.conf.d/50-paperboat-server.conf'  # written last by that script
+JOURNAL_SOCKET = '/run/systemd/journal/socket'
+JOURNAL_DIRECTORY = '/var/log/journal'  # without it the journal is in memory and lost on reboot
+JOURNAL_OVERRIDE = 'compose.journald.yaml'  # written by each rollout that uses it (JSON is YAML)
+JOURNAL_LOGGING = {'services': {'server': {'logging': {'driver': 'journald', 'options': {'tag': 'paperboat-server'}}}}}
+
+
+def journal_on_host():
+    return Path(JOURNAL_SOCKET).is_socket() and Path(JOURNAL_DIRECTORY).is_dir()
 
 
 class RolloutError(Exception):
@@ -109,6 +123,21 @@ class Rollout:
         except (RolloutError, subprocess.TimeoutExpired):
             return False
 
+    def server_compose_files(self):
+        """The -f options that start the server: with journald, an override that sends its logs to the host journal."""
+        if not Path(JOURNAL_SETUP).is_file():
+            print('Warning: the server logs to rotated json files (hours of history, lost with the container). '
+                  'Run setup-server-journal.sh on this host (deploy/README.md), then roll out again.')
+            return []
+        try:
+            if not journal_on_host() or b'"journald"' not in self.run(
+                    ['docker', 'info', '--format', '{{json .Plugins.Log}}'], timeout=30):
+                return []
+        except (OSError, RolloutError, subprocess.TimeoutExpired):
+            return []
+        self.save(self.root / JOURNAL_OVERRIDE, JOURNAL_LOGGING)
+        return ['-f', 'compose.yaml', '-f', JOURNAL_OVERRIDE]
+
     def reload(self):
         self.run(['docker', 'compose', 'exec', '-T', 'proxy', 'caddy', 'reload',
                   '--config', '/etc/caddy/Caddyfile'], timeout=30)
@@ -126,15 +155,19 @@ class Rollout:
                     retained.append(name)
                     continue
                 self.run(['docker', 'stop', '--time', '30', name], timeout=40)
-            self.keep_logs(name)
+            driver = ((info.get('HostConfig') or {}).get('LogConfig') or {}).get('Type')
+            self.keep_logs(name, journaled=driver == 'journald')
             self.run(['docker', 'rm', name])
         state['retired'] = retained
         self.save(self.state_path, state)
         return len(retained)
 
-    def keep_logs(self, name):
+    def keep_logs(self, name, journaled=False):
         # A request answered by a draining server must stay traceable after the
-        # container is removed. Best effort: a failed copy never blocks retirement.
+        # container is removed. The host journal already keeps a journald
+        # container's lines, and copying them out (`docker logs` reads the whole
+        # journal history) would be unbounded. Best effort: a failed copy never
+        # blocks retirement.
         logs = self.root / 'rollout-logs'
         try:
             logs.mkdir(mode=0o700, exist_ok=True)
@@ -142,6 +175,8 @@ class Rollout:
             for old in logs.glob('*.log'):
                 if old.stat().st_mtime < cutoff:
                     old.unlink()
+            if journaled:
+                return
             with open(logs / (name + '.log'), 'wb', opener=lambda p, f: os.open(p, f, 0o600)) as out:
                 subprocess.run(['docker', 'logs', name], cwd=self.root, stdout=out,
                                stderr=subprocess.STDOUT, timeout=120)
@@ -245,7 +280,7 @@ class Rollout:
         else:
             raise RolloutError('Replacement container names are all taken; run --reap after the draining sessions finish. Nothing was removed.')
         try:
-            self.run(['docker', 'compose', 'run', '-d', '--no-deps', '--name', candidate,
+            self.run(['docker', 'compose', *self.server_compose_files(), 'run', '-d', '--no-deps', '--name', candidate,
                       'server'], image=image)
             for _ in range(60):
                 if self.ready(candidate):

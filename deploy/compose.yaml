@@ -9,7 +9,9 @@ services:
     command: [paperboat-server, migrate]
     restart: "no"
   server:
-    logging: {driver: json-file, options: {max-size: "50m", max-file: "4"}}
+    # The fallback without journald: rollout-server.py starts the server with the journald driver (tag paperboat-server)
+    # when the host has a persistent journal, so its logs outlive the container (README 'Server, edge and relay logs').
+    logging: {driver: json-file, options: {max-size: "50m", max-file: "5"}}
     image: ${PAPERBOAT_SERVER_IMAGE:?set PAPERBOAT_SERVER_IMAGE}
     restart: unless-stopped
     env_file: [server.env]

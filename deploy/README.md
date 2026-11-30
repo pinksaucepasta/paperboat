@@ -464,6 +464,32 @@ or `Storage=persistent` is set in `/etc/systemd/journald.conf` — else the jour
 eu-1 and anvit have `/var/log/journal` (Docker 29.10.1 and 26.0.2). Containers pick up the driver on their next
 pbh start (install/update), not before.
 
+## Server logs are kept for a week
+
+The server container is replaced by every rollout, and its json files (compose.yaml: `50m` x 5) held only about three
+hours (2026-11-30). `rollout-server.py` therefore starts each server with Docker's `journald` driver
+(`tag=paperboat-server`, through the generated `compose.journald.yaml`) when the host was set up (below), the daemon
+has the driver and the host keeps a persistent journal; otherwise the json files stay (with a warning when the host was
+not set up), and a rollout never fails over logging. Read history, also of
+replaced containers, with `journalctl -t paperboat-server --since '-2 days'` (or `CONTAINER_NAME=<name>`); `docker logs`
+still works for a container that exists. For a journald container the rollout copies nothing to `rollout-logs/`.
+
+**One-time step on the server host (by hand, as root).** Copy `setup-server-journal.sh`, `compose.yaml` and
+`rollout-server.py` from `deploy/` to `/opt/paperboat` and run `sh setup-server-journal.sh`; the running server moves to
+journald at the next rollout. The script keeps `paperboat-server` lines out of `/var/log/syslog` (journald forwards to
+rsyslog, which would store them twice), then caps the journal (`SystemMaxUse=32G`, `SystemKeepFree=15G`; override with
+`SERVER_JOURNAL_MAX_USE_GB` / `SERVER_JOURNAL_KEEP_FREE_GB`) in place of the default 10 % of the disk, at most 4 GB. It
+restarts only rsyslog and systemd-journald.
+
+**A week needs disk.** Measured 2026-11-30: 137,000 server lines an hour (91 % the per-request `http_request` line),
+1,274 bytes each in the journal, so 7 days are about 27 GiB. The control-plane host then had 25 GB free of 75, which
+holds about 3 days under the 15 GB reserve. A week at that rate needs about 20 GB more disk or less than half the lines.
+`sh setup-server-journal.sh check` prints the cap, the free space, the oldest server line and how many days fit now,
+and warns below 7.
+
+Not covered by this repository: the database host's PostgreSQL logs (OS logrotate), and GlitchTip's hand-managed
+compose project in `/opt/glitchtip`.
+
 ## Edge failover
 
 Every workspace is served by an edge set of two edges in distinct failure domains (managed pool, or

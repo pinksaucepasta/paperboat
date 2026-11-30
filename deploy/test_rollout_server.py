@@ -25,6 +25,92 @@ class ServerRolloutTest(unittest.TestCase):
         self.assertEqual((logs / 'paperboat-server-old.log').read_bytes(), b'request log line\n')
         self.assertFalse(stale.exists())
 
+    def deploy_on(self, journal_host, plugins, set_up=True):
+        def docker(args, image=None, timeout=120, extra_env=None):
+            if args[:2] == ['docker', 'info']:
+                if isinstance(plugins, Exception):
+                    raise plugins
+                return plugins
+            return self.docker(args, image, timeout, extra_env)
+        marker = self.root / 'journald-dropin.conf'
+        if set_up:
+            marker.write_text('[Journal]\n')
+        with patch.object(self.rollout, 'run', side_effect=docker), patch.object(module, 'JOURNAL_SETUP', str(marker)), \
+                patch.object(module, 'journal_on_host', return_value=journal_host):
+            self.rollout.deploy('new-image', commit=self.commit)
+        return next(a for a in self.operations if a[:2] == ['docker', 'compose'] and '-d' in a and a[-1] == 'server')
+
+    def test_the_server_logs_to_the_journal_when_the_host_has_one(self):
+        started = self.deploy_on(True, b'["awslogs","journald","json-file"]\n')
+        self.assertEqual(started, ['docker', 'compose', '-f', 'compose.yaml', '-f', 'compose.journald.yaml', 'run', '-d',
+                                   '--no-deps', '--name', self.candidate, 'server'])
+        self.assertEqual(json.loads((self.root / 'compose.journald.yaml').read_text()), {'services': {'server': {
+            'logging': {'driver': 'journald', 'options': {'tag': 'paperboat-server'}}}}})
+
+    def test_without_a_journal_or_when_in_doubt_the_server_keeps_the_json_files_and_the_rollout_goes_on(self):
+        plain = ['docker', 'compose', 'run', '-d', '--no-deps', '--name', self.candidate, 'server']
+        for host, plugins in ((False, b'["journald"]'), (True, b'["json-file"]'),
+                              (True, module.RolloutError('docker info failed')),
+                              (True, module.subprocess.TimeoutExpired('docker', 30))):
+            with self.subTest(host=host, plugins=plugins):
+                self.setUp()
+                self.assertEqual(self.deploy_on(host, plugins), plain)
+                self.assertFalse((self.root / 'compose.journald.yaml').exists())
+                self.assertIn(self.candidate, (self.root / 'Caddyfile').read_text())
+
+    def test_the_server_stays_off_the_journal_until_the_host_was_set_up(self):
+        with patch('builtins.print') as said:
+            started = self.deploy_on(True, b'["journald"]', set_up=False)
+        self.assertNotIn('-f', started)
+        self.assertIn('setup-server-journal.sh', said.call_args_list[0].args[0])
+
+    def test_the_setup_script_writes_the_marker_after_keeping_this_tag_out_of_syslog(self):
+        script = Path(__file__).with_name('setup-server-journal.sh').read_text()
+        tag = module.JOURNAL_LOGGING['services']['server']['logging']['options']['tag']
+        self.assertIn(f'dropin={module.JOURNAL_SETUP}\n', script)
+        rule = f':programname, isequal, "{tag}" stop'
+        self.assertIn(rule, script)
+        self.assertLess(script.index(rule), script.index('> "$dropin"'))
+
+    def test_a_host_journal_needs_the_socket_and_the_persistent_directory(self):
+        regular = self.root / 'socket'
+        regular.write_text('')
+        for socket_path, directory in ((regular, self.root), (self.root / 'absent', self.root)):
+            with patch.object(module, 'JOURNAL_SOCKET', str(socket_path)), patch.object(module, 'JOURNAL_DIRECTORY', str(directory)):
+                self.assertFalse(module.journal_on_host())
+        with patch.object(module.Path, 'is_socket', return_value=True):
+            with patch.object(module, 'JOURNAL_DIRECTORY', str(self.root / 'absent')):
+                self.assertFalse(module.journal_on_host())
+            with patch.object(module, 'JOURNAL_DIRECTORY', str(self.root)):
+                self.assertTrue(module.journal_on_host())
+
+    def test_compose_falls_back_to_the_same_rotation_as_edge_and_relay(self):
+        compose = Path(__file__).with_name('compose.yaml').read_text()
+        server = compose.split('\n  server:\n')[1].split('\n  diagnostics:')[0]
+        self.assertIn('logging: {driver: json-file, options: {max-size: "50m", max-file: "5"}}', server)
+
+    def test_a_retired_journald_server_is_removed_without_copying_the_journal(self):
+        logs = self.root / 'rollout-logs'
+        logs.mkdir()
+        stale = logs / 'paperboat-server-stale.log'
+        stale.write_text('old')
+        old = module.time.time() - module.LOG_RETENTION_SECONDS - 60
+        module.os.utime(stale, (old, old))
+
+        def docker(args, image=None, timeout=120, extra_env=None):
+            self.operations.append(args)
+            if args[:2] == ['docker', 'inspect']:
+                driver = 'journald' if args[2].endswith('journaled') else 'json-file'
+                return json.dumps([{'State': {'Running': False}, 'HostConfig': {'LogConfig': {'Type': driver}}}]).encode()
+            return b''
+        with patch.object(self.rollout, 'run', side_effect=docker), patch.object(module.subprocess, 'run') as copy:
+            self.rollout.reap({'active': 'a', 'retired': ['paperboat-server-journaled']})
+            copy.assert_not_called()
+            self.rollout.reap({'active': 'a', 'retired': ['paperboat-server-files']})
+            self.assertEqual(copy.call_args.args[0], ['docker', 'logs', 'paperboat-server-files'])
+        self.assertIn(['docker', 'rm', 'paperboat-server-journaled'], self.operations)
+        self.assertFalse(stale.exists())
+
     def test_prune_keeps_deployed_running_and_two_previous_images(self):
         listing = ('paperboat-server:5 2026-10-23 10:00:00 +0000 UTC\n'
                    'paperboat-server:4 2026-10-23 09:00:00 +0000 UTC\n'
