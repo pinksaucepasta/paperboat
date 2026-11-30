@@ -976,4 +976,10 @@ func (s *Server) Wait() {
 	}
 }
 
-func (p *peerConn) Close() error { p.end(ErrAdmission.Code, "relay authority revoked"); return nil }
+// Close is what the carrier's lease calls: on a revocation, and also when the carrier's own context ends, often
+// before the read loop has seen the error that ended it.
+func (p *peerConn) Close() error {
+	p.failContext()
+	p.end(ErrAdmission.Code, "relay authority revoked")
+	return nil
+}

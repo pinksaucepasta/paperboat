@@ -36,6 +36,24 @@ func TestPeerEndFailureCoversBothTransports(t *testing.T) {
 	}
 }
 
+// The lease closes a carrier whose connection has just broken, often before the read loop sees the error: that
+// close must not pass the break off as this relay's own doing. A revocation closes a live carrier, and is.
+func TestLeaseCloseKeepsTheBreakThatEndedTheCarrier(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(&quic.ApplicationError{Remote: true, ErrorCode: 7})
+	broken := &peerConn{ctx: ctx, closeFn: func(uint64, string) {}}
+	_ = broken.Close()
+	if failure := broken.ended.failure.Load(); failure == nil || failure.Reason != "peer_closed_with_error" || failure.Code != 7 {
+		t.Errorf("a broken carrier's failure = %v", failure)
+	}
+	revoked := &peerConn{ctx: context.Background(), closeFn: func(uint64, string) {}}
+	_ = revoked.Close()
+	revoked.fail(&quic.IdleTimeoutError{})
+	if failure := revoked.ended.failure.Load(); failure != nil {
+		t.Errorf("a revoked carrier's failure = %v", failure)
+	}
+}
+
 // captureFailureLines collects the failure lines written during the test, with a fresh rate limit.
 func captureFailureLines(t *testing.T) func() []string {
 	t.Helper()

@@ -71,6 +71,7 @@ func TestStreamRouterLogsOneLineForAFailedSessionAndNoneForACleanEnd(t *testing.
 			previous := slog.Default()
 			slog.SetDefault(slog.New(handler))
 			defer slog.SetDefault(previous)
+			peerquic.ResetRouterFailureLimit()
 			router, err := peerquic.NewStreamRouter(server, peerquic.DevelopmentStreamRouterConfig())
 			if err != nil {
 				t.Fatal(err)
