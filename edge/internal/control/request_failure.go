@@ -4,12 +4,13 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 )
 
 // RequestFailure carries a compile-time control path, status and fixed category. For an HTTP answer it also
-// keeps who answered (the server's Request-Id, else a proxy's Via/Server header) and a short, character-filtered
-// excerpt of the body, so a refusal names its responder; credentials and transport error text are excluded.
+// keeps who answered (the server's Request-Id, else a proxy's Via/Server header) and a short excerpt of the body,
+// both passed through the redactor of every report (shared/redact), so a refusal names its responder.
 type RequestFailure struct {
 	Path             string
 	Status           int
@@ -37,18 +38,7 @@ func responseFailure(ctx context.Context, path string, response *http.Response, 
 		responder = "server header " + server
 	}
 	return &RequestFailure{Path: path, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx),
-		Responder: excerpt(responder), Body: excerpt(string(head[:n])), Err: ErrControlUnavailable}
-}
-
-// excerpt keeps printable ASCII only, so a log line cannot be forged or carry binary, and caps the length.
-func excerpt(value string) string {
-	value = strings.Map(func(r rune) rune {
-		if r < 0x20 || r > 0x7e {
-			return ' '
-		}
-		return r
-	}, value)
-	return strings.TrimSpace(value[:min(len(value), responseExcerptBytes)])
+		Responder: redact.ErrorText(responder), Body: redact.ResponseText(string(head[:n])), Err: ErrControlUnavailable}
 }
 
 func (e *RequestFailure) Error() string   { return "control request failed" }

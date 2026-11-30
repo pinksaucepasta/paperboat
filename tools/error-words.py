@@ -2,7 +2,7 @@
 """Write shared/redact/errorwords.txt: the words an error text may keep when it leaves a machine (redact.ErrorText).
 
 The list is the wording of the programs' own error strings (the literals of errors.New, Errorf and error constructors
-in non-test Go files) plus the fixed wording of the Go runtime, standard library and network dependencies below. A word
+in non-test Go files), their snake_case literals (error codes and the like) and package names, plus the fixed wording of the Go runtime, standard library and network dependencies below. A word
 that is not listed is redacted, so a missing word costs detail, never privacy. Never add a word that could name a
 person, an organisation, a machine or a customer's resource.
 
@@ -49,7 +49,17 @@ turn ocsp crl san sni alpn mtu nat acme jwt jwks oauth oidc pem der rsa ecdsa ed
 poly1305 tls1 utf8 json yaml toml sql postgres pgx smtp ntp wsarecv wsasend getaddrinfow getaddrinfo readfrom writeto
 sendto recvfrom setsockopt getsockopt fork flock fsync rename unlink mkdir rmdir stat lstat chmod chown openat
 syscall errno stdin stdout stderr systemd launchd docker container image
+nginx cloudflare caddy envoy
 """
+# Standard library and dependency packages whose names show up in errors (shared/redact/gopackages.txt).
+LIBRARY_PACKAGES = """
+bufio bytes context crypto/tls crypto/x509 database/sql encoding/json errors fmt io io/fs log/slog main mime
+mime/multipart net net/http net/http/httputil net/netip net/url os os/exec os/signal os/user path/filepath runtime
+strconv strings sync sync/atomic syscall testing time
+"""
+MODULES = ["shared", "server", "edge", "relay", "helper", "cli"]
+# A snake_case string literal in the programs' code: their error codes, causes, stages and field names.
+CODE = re.compile(r"\"([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\"")
 EXTRA = {"i/o", "http/1.0", "http/1.1", "http/2", "http/2.0", "http/3", "and/or", "read/write", "tls/ssl",
          "can't", "couldn't", "doesn't", "don't", "isn't", "wasn't", "won't", "aren't", "didn't", "hasn't"}
 # Names that appear as examples in the programs' error strings.
@@ -76,17 +86,33 @@ def words_of(text):
 
 
 def main():
-    files = subprocess.run(["git", "ls-files", "-z", "--", "shared", "server", "edge", "relay", "helper", "cli"],
+    files = subprocess.run(["git", "ls-files", "-z", "--", *MODULES],
                            check=True, capture_output=True, text=True).stdout.split("\0")
+    modules = {}
+    for name in files:
+        if name == "go.mod" or name.endswith("/go.mod"):
+            with open(name, encoding="utf-8") as source:
+                modules[name.rpartition("/")[0]] = re.search(r"^module (\S+)", source.read(), re.M).group(1)
+    packages = set(LIBRARY_PACKAGES.split())
     words = set(LIBRARY.split()) | EXTRA
     call = re.compile(CONSTRUCTORS + LITERAL)
     for name in files:
         if not name.endswith(".go") or name.endswith("_test.go") or "/testdata/" in name or "test/" in name:
             continue
+        directory = name.rpartition("/")[0]
+        root = max((m for m in modules if directory == m or directory.startswith(m + "/")), key=len)
+        packages.add(modules[root] + directory[len(root):])
+        base = directory.rpartition("/")[2]
+        if re.fullmatch(r"[a-z][a-z0-9]+", base):
+            words.add(base)
         with open(name, encoding="utf-8") as source:
-            for match in call.finditer(source.read()):
-                words.update(words_of(match.group(1)[1:-1]))
+            text = source.read()
+        for match in call.finditer(text):
+            words.update(words_of(match.group(1)[1:-1]))
+        words.update(code for code in CODE.findall(text) if len(code) <= 64)
     words -= DENY
+    with open("shared/redact/gopackages.txt", "w", encoding="ascii") as out:
+        out.write("".join(package + "\n" for package in sorted(packages)))
     with open("shared/redact/errorwords.txt", "w", encoding="ascii") as out:
         out.write("".join(word + "\n" for word in sorted(words) if word.isascii()))
 

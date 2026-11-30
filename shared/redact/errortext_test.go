@@ -60,6 +60,71 @@ func TestErrorTextKeepsTheWordingAndAddressesAndNothingElse(t *testing.T) {
 	}
 }
 
+const testUUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+// The programs' own record IDs, error codes and Go names are what a report is debugged by.
+func TestErrorTextNeverEatsOurIDsErrorCodesOrGoNames(t *testing.T) {
+	for _, kept := range []string{
+		"machine_" + testUUID, "preview_" + testUUID, "route_" + testUUID, "support_" + testUUID, "request_" + testUUID,
+		"correlation_" + testUUID, "tunnel_" + testUUID, "rte_tunnel_" + testUUID + "_default",
+		"operation_0123456789abcdef0123456789abcdef",
+		"billing_unavailable", "runtime_carrier_stale", "operator_unavailable", "connection_refused",
+		"context.Canceled", "sql.ErrNoRows", "main.run", "net/http.(*Transport).RoundTrip", "net/http.(*conn).serve",
+		"datacarrier.(*Session).open", "datacarrier",
+		"github.com/pinksaucepasta/paperboat/shared/redact",
+		"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier.(*Session).open.func1",
+	} {
+		input := "failed " + kept + ": lease conflict"
+		if got := ErrorText(input); got != input {
+			t.Errorf("ErrorText(%q) = %q", input, got)
+		}
+	}
+	for _, path := range strings.Fields(goPackageList) {
+		if symbol := path + ".(*Type).method"; len(symbol) <= MaxErrorText && ErrorText(symbol) != symbol {
+			t.Errorf("ErrorText(%q) = %q", symbol, ErrorText(symbol))
+		}
+	}
+	for input, want := range map[string]string{
+		"open /var/lib/paperboat/machine_" + testUUID + ".json: EOF": "open /var/lib/paperboat/machine_" + testUUID + ".json: EOF",
+		// An ID of a kind that may act as a credential or names a user, and a name that only starts like an ID.
+		"token_" + testUUID:   "<id>",
+		"session_" + testUUID: "<id>",
+		"user_" + testUUID:    "<id>",
+		"machine_marta":       "<redacted>",
+		"marta_laptop":        "<redacted>",
+		// Host names are not Go names.
+		"server.example.com": "<host>",
+		"api.marta.local":    "<host>",
+		"main.example.com":   "<host>",
+		"http.marta":         "<host>",
+	} {
+		if got := ErrorText(input); got != want {
+			t.Errorf("ErrorText(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestResponseTextKeepsTheCodeOfAJSONAnswerAndNoValue(t *testing.T) {
+	for input, want := range map[string]string{
+		`{"code":"invalid_request"}`: "{code: invalid_request}",
+		`{"code":"conflict","message":"tunnel \"orchid\" exists","request_id":"request_` + testUUID + `"}`: "{code: conflict, message: tunnel <value> exists, request_id: request_" + testUUID + "}",
+		"upstream said \"orchid\"": "upstream said <value>",
+	} {
+		if got := ResponseText(input); got != want {
+			t.Errorf("ResponseText(%q) = %q, want %q", input, got, want)
+		}
+	}
+	got := ResponseText(`{"email":"marta@example.com","host":"files.acme-payroll.dev","path":"/home/marta/x","token":"pbt_9f8e7d6c","at":"203.0.113.7:443`)
+	for _, leaked := range []string{"marta", "acme-payroll", "pbt_9f8e7d6c"} {
+		if strings.Contains(got, leaked) {
+			t.Errorf("%q came out: %q", leaked, got)
+		}
+	}
+	if !strings.Contains(got, "203.0.113.7:443") {
+		t.Errorf("the address was lost: %q", got)
+	}
+}
+
 func TestErrorTextIsBoundedAndStable(t *testing.T) {
 	for _, input := range []string{
 		// Found by FuzzErrorText: one pass over the result of one pass changed it.
@@ -112,9 +177,20 @@ func FuzzErrorText(f *testing.F) {
 			if again := ErrorText(got); again != got {
 				t.Fatalf("not stable: %q -> %q -> %q", text, got, again)
 			}
-			if !strings.Contains(strings.ToLower(input), "zqx") && strings.Contains(strings.ToLower(got), "zqx") {
+			if !strings.Contains(strings.ToLower(input), "zqx") && strings.Contains(strings.ToLower(withoutGoNames(got)), "zqx") {
 				t.Fatalf("a value came out of %q as %q", text, got)
 			}
 		}
 	})
+}
+
+// withoutGoNames drops the words kept because they are written as Go names.
+func withoutGoNames(text string) string {
+	var out []string
+	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" :,;=[]{}", r) }) {
+		if !goName(strings.TrimRight(strings.TrimLeft(word, openingPunct), closingPunct)) {
+			out = append(out, word)
+		}
+	}
+	return strings.Join(out, " ")
 }

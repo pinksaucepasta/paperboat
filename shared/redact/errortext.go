@@ -2,7 +2,8 @@ package redact
 
 // An error's text is the one thing that names a failure's cause, and it is also where programs format paths,
 // identities, credentials and the names customers gave their things. ErrorText keeps what is needed to debug the
-// failure. IP addresses stay, as they do in Tailscale's logs. No list of patterns finds a name or every token, so
+// failure. IP addresses stay, as they do in Tailscale's logs, and so do the opaque IDs the programs give their own
+// records (ownID), the programs' error codes and the names of Go packages and functions. No list of patterns finds a name or every token, so
 // other text works the other way round: a word leaves the machine only when it is part of the programs' own error
 // wording (errorwords.txt, written by tools/error-words.py from the error strings in this repository and the fixed
 // wording of the Go libraries). Email addresses, the user name in a home directory path, credentials, URLs (all but
@@ -34,6 +35,74 @@ const (
 
 //go:embed errorwords.txt
 var errorWordList string
+
+// goPackageList is the import paths of the programs' own packages and of the standard library packages whose names
+// show up in errors, written by tools/error-words.py.
+//
+//go:embed gopackages.txt
+var goPackageList string
+
+// goPackages holds the import paths; goPackageNames their last elements, as in "context.Canceled".
+var goPackages, goPackageNames = func() (map[string]bool, map[string]bool) {
+	paths, names := make(map[string]bool, 512), make(map[string]bool, 512)
+	for _, path := range strings.Fields(goPackageList) {
+		paths[path] = true
+		names[path[strings.LastIndexByte(path, '/')+1:]] = true
+	}
+	return paths, names
+}()
+
+const uuidPattern = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
+
+var (
+	// ownID is an identifier a program makes for one of its own records: a listed kind and a random UUID. Such an ID
+	// finds the record and opens nothing. Kinds whose value is or may act as a credential (token, session, grant,
+	// nonce, invitation and the like) and user IDs are not listed.
+	ownID = regexp.MustCompile(`^(?:(?:attachment|carrier|correlation|domain|endpoint|event|installation|lease|machine|node|operation|preview|request|route|stream|support|terminal|transaction|transfer|tunnel)_` +
+		uuidPattern + `|operation_[0-9a-f]{32}|rte_tunnel_` + uuidPattern + `_default)$`)
+	goIdentifier = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*|\(\*?[A-Za-z_][A-Za-z0-9_]*\))$`)
+	goClosure    = regexp.MustCompile(`^(?:func)?[0-9]+$`)
+)
+
+// goName reports a Go import path of a listed package, alone or before a symbol, or a symbol after a listed package's
+// name. A host name can look like the short form ("server.example.com"), so there every part must be something host
+// names are not written as: a name with a capital, a method after its "(*Type)", or a closure's number.
+func goName(word string) bool {
+	if !isASCII(word) {
+		return false
+	}
+	if strings.Contains(word, "/") && goPackages[word] {
+		return true
+	}
+	slash := strings.LastIndexByte(word, '/')
+	dot := strings.IndexByte(word[slash+1:], '.')
+	if dot < 0 {
+		return false
+	}
+	pkg, symbol := word[:slash+1+dot], word[slash+2+dot:]
+	full := slash >= 0
+	if full && !goPackages[pkg] || !full && !goPackageNames[pkg] {
+		return false
+	}
+	if pkg == "main" && (symbol == "main" || symbol == "run" || symbol == "init") {
+		return true
+	}
+	method := false
+	for _, part := range strings.Split(symbol, ".") {
+		if goClosure.MatchString(part) && (full || method) {
+			continue
+		}
+		if !goIdentifier.MatchString(part) {
+			return false
+		}
+		if strings.HasPrefix(part, "(*") {
+			method = true
+		} else if !full && !method && part == strings.ToLower(part) {
+			return false
+		}
+	}
+	return true
+}
 
 var errorWords = func() map[string]bool {
 	words := make(map[string]bool, 4096)
@@ -98,6 +167,19 @@ func ErrorText(text string) string {
 		reduced = again
 	}
 	return redactedWord
+}
+
+// jsonQuoting turns a JSON body's own quotes into plain text. A quote inside a string ("\"") stays a quote, so the
+// value it surrounds is still replaced as one.
+var jsonQuoting = strings.NewReplacer(`\"`, `"`, `":`, `: `, `,"`, `, `, `"`, "")
+
+// ResponseText is ErrorText for the start of an HTTP answer's body. JSON writes its field names and codes in quotes,
+// which in an error's text mark a value; they are read as words here, each kept or replaced like any other.
+func ResponseText(body string) string {
+	if trimmed := strings.TrimSpace(body); strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		body = jsonQuoting.Replace(trimmed)
+	}
+	return ErrorText(body)
 }
 
 // reduceText is one pass of ErrorText.
@@ -244,7 +326,7 @@ func redactCore(core string) string {
 	switch {
 	case len(core) > maxErrorWord:
 		return redactedWord
-	case isASCII(core) && errorWords[lower] && !shouted(core):
+	case isASCII(core) && errorWords[lower] && !shouted(core), ownID.MatchString(core), goName(core):
 		return core
 	case isNumber(core):
 		// Status codes, small counts and exit codes; anything longer may identify something.
@@ -322,7 +404,7 @@ func redactPathPart(part string) string {
 		return part
 	}
 	name := strings.TrimPrefix(part, ".")
-	if ownPathWord(name) {
+	if ownPathWord(name) || ownID.MatchString(strings.TrimSuffix(name, ".json")) {
 		return part
 	}
 	if dot := strings.LastIndexByte(name, '.'); dot > 0 && pathExtensions[strings.ToLower(name[dot+1:])] && ownPathWord(name[:dot]) {

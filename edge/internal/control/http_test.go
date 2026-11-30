@@ -627,8 +627,9 @@ func TestRefusedControlRequestKeepsResponderAndBodyExcerpt(t *testing.T) {
 		client          *HTTPClient
 		responder, body string
 	}{
-		{answer("Request-Id", "req_abc", `{"code":"invalid_request"}`+"\n\x1b[31m"+strings.Repeat("y", 400)), "server request req_abc", `{"code":"invalid_request"}`},
-		{answer("Via", "1.1 proxy", "<html>Bad Request</html>"), "via 1.1 proxy", "<html>Bad Request</html>"},
+		{answer("Request-Id", "request_0f8fad5b-d9cb-469f-a165-70867728950e", `{"code":"invalid_request"}`+"\n\x1b[31m"+strings.Repeat("y", 400)),
+			"server request request_0f8fad5b-d9cb-469f-a165-70867728950e", `{code: invalid_request}`},
+		{answer("Via", "1.1 proxy", "bad request"), "via <id> proxy", "bad request"},
 	} {
 		_, err := tc.client.ReportUsage(context.Background(), report)
 		var failure *RequestFailure
@@ -639,6 +640,29 @@ func TestRefusedControlRequestKeepsResponderAndBodyExcerpt(t *testing.T) {
 		if responder != tc.responder || !strings.HasPrefix(body, tc.body) || len(body) > responseExcerptBytes || strings.ContainsAny(body, "\n\x1b") {
 			t.Fatalf("responder %q body %q", responder, body)
 		}
+	}
+}
+
+// The excerpt goes to the journal and to error reports, so no value in an answer may be in it.
+func TestRefusedControlRequestExcerptCarriesNoValues(t *testing.T) {
+	client := controlClient(t, func(*http.Request) (*http.Response, error) {
+		r := response(http.StatusBadRequest, `{"code":"invalid_request","message":"marta@example.com used pbt_9f8e7d6c on files.acme-payroll.dev from 203.0.113.7: open /home/marta/key"}`)
+		r.Header.Set("Server", "gateway.acme-payroll.dev")
+		return r, nil
+	})
+	_, err := client.ReportUsage(context.Background(), UsageReport{OperationID: "op", Interval: [2]time.Time{time.Unix(1, 0), time.Unix(2, 0)}})
+	var failure *RequestFailure
+	if !errors.As(err, &failure) {
+		t.Fatalf("err = %v", err)
+	}
+	responder, body := failure.DiagnosticResponse()
+	for _, leaked := range []string{"marta", "acme-payroll", "pbt_9f8e7d6c"} {
+		if strings.Contains(responder+body, leaked) {
+			t.Errorf("%q came out: responder %q body %q", leaked, responder, body)
+		}
+	}
+	if !strings.Contains(body, "invalid_request") || !strings.Contains(body, "203.0.113.7") || responder != "server header <host>" {
+		t.Errorf("the refusal is not named: responder %q body %q", responder, body)
 	}
 }
 
