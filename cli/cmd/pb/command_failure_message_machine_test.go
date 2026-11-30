@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -54,5 +56,13 @@ func TestRefusedRouteRuleNamesTheHeader(t *testing.T) {
 	message := commandFailureMessage(err, failure)
 	if failure.kind != commandRejected || !strings.Contains(message, "X-Forwarded-For") || strings.Contains(message, "could not finish") {
 		t.Fatalf("kind=%v message=%q", failure.kind, message)
+	}
+}
+
+// A command that cannot reach this computer's own service says so, not "could not finish the command" (G-07).
+func TestLocalServiceUnavailableIsExplained(t *testing.T) {
+	err := fmt.Errorf("pb exec: %w", errors.Join(localapi.ErrTransportUnavailable, errors.New("dial unix /run/user/1000/paperboat/daemon.sock: connect: no such file or directory")))
+	if message := commandFailureMessage(err, classifyCommandFailure(err)); message != localServiceUnavailableMessage {
+		t.Fatalf("message = %q", message)
 	}
 }

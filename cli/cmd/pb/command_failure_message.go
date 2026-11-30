@@ -77,6 +77,11 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if message := sshFailureMessage(err); message != "" {
 		return message
 	}
+	if boundedErrorWalk(err, func(leaf error) bool { return leaf == localapi.ErrTransportUnavailable }) {
+		// The command never left this computer: its own Paperboat service is not answering (G-07: a non-root
+		// container login that started none). Say that instead of the generic line.
+		return localServiceUnavailableMessage
+	}
 	// A terminal whose access was withdrawn ends with the reason, not the generic message (X-21).
 	var ended accessEndedError
 	if boundedErrorWalk(err, func(e error) bool { v, ok := e.(accessEndedError); ended = v; return ok }) {
@@ -514,3 +519,5 @@ func localPathFailure(err *os.PathError) string {
 	}
 	return ""
 }
+
+const localServiceUnavailableMessage = "This computer's Paperboat service is not running, so the command could not be sent. Run `pb login` to start it (or `pb doctor` to see why it stopped), then retry."
