@@ -263,7 +263,7 @@ reaches a machine with `ProxyJump` through its own login on the jump host (`WINP
 
 ## Linux test hosts that stay up (linuxpool)
 
-`linuxpool.sh` keeps up to twelve GitHub-hosted `ubuntu-latest` runners alive for 1-5 hours as SSH test hosts, so a
+`linuxpool.sh` keeps up to sixty GitHub-hosted `ubuntu-latest` runners alive for 1-5 hours as SSH test hosts, so a
 heavy suite does not wait for a new runner and set it up on every `tools/ci-test.sh` run. Each host has Go 1.27.4, gcc
 (for `-race`), passwordless sudo and a `postgres:17` container behind `~/.pb-test-pg-dsn`, which is what
 `tools/remote-test.sh` expects.
@@ -275,13 +275,26 @@ tools/device-smoke/linuxpool.sh stop 1        # hands it back; it stays up for t
 ```
 
 - Same design, controller key, tunnel secrets and claim records as winpool/macpool; host `linuxpool-N` is user `runner` on
-  the jump host's loopback port `22400+N` (1-12), written to `~/.ssh/linuxpool.conf`. Start and stop only from the controller.
-- The jump host's `winpool` tunnel account must allow ports 22401-22412 in both `70-winpool.conf` and the key's `permitlisten=`.
+  the jump host's loopback port `22400+N` (1-60), written to `~/.ssh/linuxpool.conf` (1-20), `linuxpool-ext.conf` (21-30)
+  and `linuxpool-60.conf` (31-60), so an older copy of the script cannot drop the higher hosts. Start and stop only from the controller.
+- GitHub runs about 20 jobs per owner at once, so 60 hosts use two accounts and the organization. The caller picks one
+  with `POOL_GH`; each starts only the slots its tunnel key allows, from `<POOL_GH>.slots` next to its `.repo` file in
+  `~/.config/paperboat-dev` (`.token` optional: without it, the controller's `gh` login):
+
+  | command | repository (`.repo`) | slots |
+  |---|---|---|
+  | `linuxpool.sh start N` | `linuxpool-gh` (second account) | 1-20 |
+  | `POOL_GH=winpool-gh linuxpool.sh start N` | `winpool-gh` (third owner, also runs winpool) | 21-40 |
+  | `POOL_GH=linuxpool-org-gh linuxpool.sh start N` | `linuxpool-org-gh` (the organization, also runs CI) | 41-60 |
+
+- Each slot must be allowed three times: by the repository's copy of `linuxpool.yml` (1-60; the organization runs the one on
+  `main`), by the repository's tunnel key (`permitlisten=` in `~winpool/.ssh/authorized_keys` on the jump host) and by
+  `PermitListen` in the jump host's `70-winpool.conf` (then `sshd -t` and `systemctl reload ssh`; open tunnels stay up).
 - `remote-test.sh` runs one job per host at a time (host lock); start several hosts to run suites in parallel.
 - Run tests on any pool host (linuxpool, macpool, winpool) only through `tools/remote-test.sh` or `tools/win-remote-test.sh`, never `go test` over SSH; macOS and Windows hosts run cli and shared only.
 - With `~/.config/paperboat-dev/linuxpool-gh.{repo,token}` (0600) on the controller, `start` (macpool.sh too) dispatches the same workflow in that
-  repository, whose account has its own job limit and its own tunnel key (`permitlisten=` 22301-22308 and 22401-22412 only).
-  After changing `linuxpool.yml` or `macpool.yml`, copy it there.
+  repository, whose account has its own job limit and its own tunnel key (`permitlisten=` 22301-22308 and 22401-22420 only).
+  After changing `linuxpool.yml` or `macpool.yml`, copy it to every runner repository that runs it.
 - Windows has its own file, `~/.config/paperboat-dev/winpool-gh.repo` (plus an optional `.token`): a third owner's runner repository, so the main
   repository keeps its job limit for CI and releases. GitHub runs 20 jobs per owner at once. Each tunnel key and the jump host's `PermitListen` list
   the ports it may open: a new slot number needs its port in both.
