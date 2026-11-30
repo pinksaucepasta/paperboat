@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 )
@@ -136,10 +137,21 @@ func (c *Client) GrantVaultTeamMember(ctx context.Context, team string, in Vault
 	err = scoped.vaultDataRequest(ctx, http.MethodPost, "/v1/environment/teams/"+url.PathEscape(team)+"/members", in, &out)
 	return out, err
 }
+
+// vaultTeamRotateTimeout bounds one team rotate request (server read window plus commit).
+const vaultTeamRotateTimeout = 6 * time.Minute
+
 func (c *Client) RotateVaultTeam(ctx context.Context, team string, in VaultTeamRotate) (VaultTeamState, error) {
 	scoped, err := c.teamWorkspace(team)
 	if err != nil {
 		return VaultTeamState{}, err
+	}
+	// A 10,000-member rotate uploads up to ~60 MiB and commits every grant in one transaction:
+	// it gets the server's 5-minute read window instead of the 30-second default.
+	if scoped.http != nil && scoped.http.Timeout != 0 && scoped.http.Timeout < vaultTeamRotateTimeout {
+		long := *scoped.http
+		long.Timeout = vaultTeamRotateTimeout
+		scoped.http = &long
 	}
 	var out VaultTeamState
 	err = scoped.vaultDataRequest(ctx, http.MethodPost, "/v1/environment/teams/"+url.PathEscape(team)+"/rotate", in, &out)

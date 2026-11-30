@@ -340,7 +340,7 @@ export const grantPermissions: Record<GrantKind, { id: string; label: string }[]
 
 /** Gives a member a permission on an attached resource (the team's ENV is its own ID), or takes it away. */
 export async function setResourceGrant(
-  team: TeamSummary,
+  team: Pick<TeamSummary, "team_id">,
   grant: { account: string; kind: GrantKind; resource: string; permission: string },
   active: boolean,
 ) {

@@ -36,8 +36,8 @@ type grantState struct {
 	Writer     string `json:"sender_writer_public"`
 }
 
-// errVaultTeamTooLarge: team ENV operations carry at most 128 members (server code vault_team_too_large).
-var errVaultTeamTooLarge = errors.New("Team ENV supports teams of up to 128 members; this team has more, so its ENV keys cannot be rotated or shared yet. Nothing was changed.")
+// errVaultTeamTooLarge: team ENV operations carry at most 10,000 members (server code vault_team_too_large).
+var errVaultTeamTooLarge = errors.New("Team ENV supports teams of up to 10,000 members; this team has more, so its ENV keys cannot be rotated or shared. Nothing was changed.")
 
 func (t teamState) actor(account, permission string) (teamMember, bool) {
 	for _, m := range t.Members {

@@ -701,7 +701,7 @@ func (s *Service) ListVaultGrants(ctx context.Context, account string) ([]VaultG
 			grant.SenderWriterPublic = base64.RawURLEncoding.EncodeToString(writer)
 			out = append(out, grant)
 		}
-		if len(out) > MaximumVaultTeamMembers() {
+		if len(out) > maximumVaultGrantsListed {
 			return ErrVaultTeamTooLarge
 		}
 		return rows.Err()

@@ -69,8 +69,8 @@ func defaults(p Plan) Limits {
 		ViewersPerSharedTerminal: 50,
 		TeamsPerAccount:          128,
 		PendingInvites:           128,
-		VaultMembers:             128,
-		VaultRotate:              128,
+		VaultMembers:             10000, // the team member limit (user rule)
+		VaultRotate:              10000,
 		Variables:                128,
 		ActiveCredentials:        128,
 		Favorites:                5,

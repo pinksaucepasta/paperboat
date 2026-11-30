@@ -12,7 +12,7 @@ import {
   rotateTeamVault,
   type VaultTeam,
 } from "@/lib/envvault/manage"
-import { teamQuery } from "@/lib/teams"
+import { setResourceGrant, teamQuery } from "@/lib/teams"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/ui/button"
@@ -99,7 +99,7 @@ function TeamRow({ team, unlocked }: { team: Workspace; unlocked: boolean }) {
               <Button variant="outline" size="sm" disabled={!unlocked} onClick={() => setDialog("grant")}>
                 Give key…
               </Button>
-              <Button variant="outline" size="sm" disabled={!unlocked} onClick={() => setDialog("remove")}>
+              <Button variant="outline" size="sm" onClick={() => setDialog("remove")}>
                 Remove access…
               </Button>
               <Button variant="outline" size="sm" disabled={!unlocked} onClick={() => setDialog("rotate")}>
@@ -153,7 +153,20 @@ function TeamRow({ team, unlocked }: { team: Workspace; unlocked: boolean }) {
           confirmName={team.id}
           members={state.members.filter((member) => member.active && member.env_permission && (owner || member.role === "member"))}
           empty="No members to remove."
-          run={(account) => rotateTeamVault(team.id, { remove: [account] })}
+          // Removing access revokes the member's ENV permission and deletes their copy of the team key on
+          // the server at once; it does not re-key. Replace the key below to also lock out a copy they cached.
+          run={(account) =>
+            setResourceGrant(
+              { team_id: team.id },
+              {
+                account,
+                kind: "env",
+                resource: team.id,
+                permission: state.members.find((member) => member.account_id === account)?.env_permission || "read",
+              },
+              false,
+            )
+          }
           onClose={() => setDialog(null)}
           onDone={refresh}
         />
