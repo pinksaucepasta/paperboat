@@ -105,7 +105,8 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 		if err != nil {
 			return err
 		}
-		t, err := ReadTx(ctx, tx, team)
+		accounts := writeAccounts(account, request)
+		t, err := readForWriteTx(ctx, tx, team, accounts)
 		if err != nil {
 			return err
 		}
@@ -149,7 +150,7 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 		if err = advance(ctx, tx, team); err != nil {
 			return err
 		}
-		out, err = ReadTx(ctx, tx, team)
+		out, err = readForWriteTx(ctx, tx, team, accounts)
 		if err != nil {
 			return err
 		}
@@ -196,6 +197,36 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 		return save(ctx, tx, account, op, digest, out)
 	})
 	return out, err
+}
+
+// writeAccounts lists the accounts a team write decides on: the caller and the request's target account. nil means
+// the write needs every member (a machine write checks its owner, read inside the write) and takes the full read.
+func writeAccounts(account string, request any) []string {
+	target := ""
+	switch r := request.(type) {
+	case MutationRequest:
+		target = r.AccountID
+	case GrantRequest:
+		target = r.AccountID
+	case MachineGrantRequest:
+		target = r.AccountID
+	case TerminalSessionGrantRequest:
+		target = r.AccountID
+	case AttachRequest:
+	case []any:
+		if len(r) != 2 {
+			return nil
+		}
+		if _, ok := r[1].(MutationRequest); !ok {
+			return nil
+		}
+	default:
+		return nil
+	}
+	if target == "" || target == account {
+		return []string{account}
+	}
+	return []string{account, target}
 }
 func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRequest) (Team, error) {
 	if r.Action == "delete" {
@@ -363,7 +394,7 @@ func (s *Service) Invite(ctx context.Context, account, team string, r InviteRequ
 		if err != nil {
 			return err
 		}
-		t, err := ReadTx(ctx, tx, team)
+		t, err := readForWriteTx(ctx, tx, team, writeAccounts(account, MutationRequest{AccountID: r.AccountID}))
 		if err != nil {
 			return err
 		}
@@ -455,7 +486,7 @@ func (s *Service) Accept(ctx context.Context, account, id string, r AcceptReques
 			return err
 		}
 		if done {
-			current, e := ReadTx(ctx, tx, out.TeamID)
+			current, e := readForWriteTx(ctx, tx, out.TeamID, []string{account})
 			if e != nil {
 				return e
 			}
@@ -485,7 +516,7 @@ func (s *Service) Accept(ctx context.Context, account, id string, r AcceptReques
 		if !usable {
 			return ErrExpired
 		}
-		t, err := ReadTx(ctx, tx, team)
+		t, err := readForWriteTx(ctx, tx, team, []string{account})
 		if err != nil {
 			return err
 		}
@@ -510,7 +541,7 @@ func (s *Service) Accept(ctx context.Context, account, id string, r AcceptReques
 		if err = advance(ctx, tx, team); err != nil {
 			return err
 		}
-		out, err = ReadTx(ctx, tx, team)
+		out, err = readForWriteTx(ctx, tx, team, []string{account})
 		if err != nil {
 			return err
 		}

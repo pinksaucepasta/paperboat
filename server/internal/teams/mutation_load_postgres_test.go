@@ -52,7 +52,8 @@ func TestLoadTeamMutations(t *testing.T) {
 	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
-	teamsN, seconds := 40, 20
+	// Every team is seeded at the member limit (10,000): 4 full teams keep the seed to 40,000 members.
+	teamsN, seconds := 4, 20
 	if v, err := strconv.Atoi(os.Getenv("PAPERBOAT_LOAD_TEAMS")); err == nil && v > 0 {
 		teamsN = v
 	}

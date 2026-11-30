@@ -87,6 +87,17 @@ func ReadTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
 	return readTx(ctx, tx, id, " FOR UPDATE", false)
 }
 
+// readForWriteTx is ReadTx for a write that decides on a few accounts only: it locks the team row the same way and
+// reads everything ReadTx reads except the member rows, of which it keeps only accounts' (member, currentMember and
+// check then decide exactly as on the full read). MemberCount counts every member row. A write at 10,000 members
+// would otherwise load them all under the team lock.
+func readForWriteTx(ctx context.Context, tx *db.Tx, id string, accounts []string) (Team, error) {
+	if accounts == nil {
+		return ReadTx(ctx, tx, id)
+	}
+	return readTxFor(ctx, tx, id, " FOR UPDATE", false, accounts)
+}
+
 // readSummaryTx reads a team without locking it, inside a read-only snapshot, and without its member, grant
 // and machine rows: it carries their counts, and clients page the rows (pages.go).
 func readSummaryTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
@@ -97,6 +108,10 @@ func readSummaryTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
 const grantRowFilter = `resource_kind<>'env' AND permission NOT IN ('inspect','replay')`
 
 func readTx(ctx context.Context, tx *db.Tx, id, lock string, summary bool) (Team, error) {
+	return readTxFor(ctx, tx, id, lock, summary, nil)
+}
+
+func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, accounts []string) (Team, error) {
 	out := Team{TeamID: id, Members: []Member{}, Grants: []Grant{}, Machines: []MachineBinding{}, MachineGrants: []MachineGrant{}, MachineRequests: []MachineAdmission{}, TerminalSessionGrants: []TerminalSessionGrant{}}
 	err := tx.QueryRow(ctx, `SELECT sso_required,approve_new_machines,env_names_listable,coalesce((SELECT p.allow_private_access FROM workspace_policies p WHERE p.team_id=$1),false),coalesce(display_name,team_id),coalesce(display_name,team_id),owner_account,generation,deleted_at IS NOT NULL,suspended,CASE WHEN deleted_at IS NOT NULL THEN 'deleted' WHEN suspended THEN 'suspended' ELSE coalesce((SELECT 'ready' FROM environment_vault_teams WHERE team_id=$1),'not_initialized') END FROM teams WHERE team_id=$1`+lock, id).Scan(&out.SSORequired, &out.ApproveNewMachines, &out.ENVNamesListable, &out.AllowPrivateAccess, &out.Name, &out.DisplayName, &out.OwnerAccount, &out.Generation, &out.Deleted, &out.Suspended, &out.ENVStatus)
 	if err != nil {
@@ -109,7 +124,7 @@ func readTx(ctx context.Context, tx *db.Tx, id, lock string, summary bool) (Team
 		if err != nil {
 			return out, err
 		}
-	} else if err = readMembersAndGrantsTx(ctx, tx, id, &out); err != nil {
+	} else if err = readMembersAndGrantsTx(ctx, tx, id, accounts, &out); err != nil {
 		return out, err
 	}
 	teamPolicy, err := teamPolicyTx(ctx, tx, id)
@@ -143,6 +158,11 @@ func readTx(ctx context.Context, tx *db.Tx, id, lock string, summary bool) (Team
 			return out, err
 		}
 		out.MemberCount, out.GrantCount, out.MachineCount = len(out.Members), len(out.Grants), len(out.Machines)
+		if accounts != nil {
+			if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_members WHERE team_id=$1`, id).Scan(&out.MemberCount); err != nil {
+				return out, err
+			}
+		}
 	}
 	out.MachineGrants = machineGrants(teamPolicy)
 	err = readMachineRequestsTx(ctx, tx, id, &out)
@@ -448,8 +468,13 @@ func pruneInvitationsTx(ctx context.Context, tx *db.Tx, team string) error {
 	return err
 }
 
-func readMembersAndGrantsTx(ctx context.Context, tx *db.Tx, id string, out *Team) error {
-	rows, err := tx.Query(ctx, `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=$2 THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,m.sso_exempt FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 ORDER BY m.account_id`, id, out.OwnerAccount)
+// readMembersAndGrantsTx reads every member row, or only accounts' when accounts is not nil.
+func readMembersAndGrantsTx(ctx context.Context, tx *db.Tx, id string, accounts []string, out *Team) error {
+	query, args := `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=$2 THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,m.sso_exempt FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1`, []any{id, out.OwnerAccount}
+	if accounts != nil {
+		query, args = query+` AND m.account_id=ANY($3::text[])`, append(args, accounts)
+	}
+	rows, err := tx.Query(ctx, query+` ORDER BY m.account_id`, args...)
 	if err != nil {
 		return err
 	}

@@ -142,14 +142,81 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	elapsed := time.Since(started)
-	t.Logf("team write at %d members: %s", members, elapsed)
-	if elapsed > 30*time.Second {
-		t.Fatalf("team write at %d members took %s", members, elapsed)
+	t.Logf("team write (ENV grant) at %d members: %s", members, elapsed)
+	if elapsed > 100*time.Millisecond {
+		t.Errorf("team write (ENV grant) at %d members took %s, want under 100ms", members, elapsed)
+	}
+	// A membership write (role change) reads only the caller's and the target's member rows.
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	started = time.Now()
+	out, err := f.service.Mutate(f.ctx, f.owner, f.team, MutationRequest{OperationID: "large_team_role", ExpectedGeneration: generation, Action: "role", AccountID: f.member, Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	elapsed = time.Since(started)
+	t.Logf("team write (role) at %d members: %s", members, elapsed)
+	if elapsed > 100*time.Millisecond {
+		t.Errorf("team write (role) at %d members took %s, want under 100ms", members, elapsed)
+	}
+	if out.MemberCount != members || out.Generation != generation+1 {
+		t.Errorf("role write answered member_count %d generation %d, want %d and %d", out.MemberCount, out.Generation, members, generation+1)
 	}
 
 	f.addMembers(f.team+"_last", 1)
 	err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return capacity(ctx, tx, "someone-new", f.team) })
 	if !errors.Is(err, ErrLimit) {
 		t.Fatalf("a team of %d members admitted another: %v", MaximumMembers(), err)
+	}
+}
+
+// The write read (readForWriteTx) authorizes exactly like the full read for the owner, an admin, a member and a
+// non-member, acting on themselves and on each other.
+func TestPostgresWriteReadAuthorizesLikeFullRead(t *testing.T) {
+	f := newPolicyFixture(t)
+	f.exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.team, f.other)
+	f.addMembers(f.team+"_pad", 20)
+	accounts := []string{f.owner, f.admin, f.member, f.other, "nobody-" + f.team}
+	type decision struct {
+		Actor  Member
+		Err    error
+		Target Member
+		Found  bool
+		Role   string
+	}
+	decide := func(t0 Team, actor, target string, expected uint64) decision {
+		m, err := check(t0, actor, expected)
+		tm, found := member(t0, target)
+		return decision{m, err, tm, found, viewerRole(t0, actor)}
+	}
+	err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		full, err := ReadTx(ctx, tx, f.team)
+		if err != nil {
+			return err
+		}
+		for _, actor := range accounts {
+			for _, target := range append(accounts, "") {
+				fast, err := readForWriteTx(ctx, tx, f.team, writeAccounts(actor, MutationRequest{AccountID: target}))
+				if err != nil {
+					return err
+				}
+				if fast.MemberCount != full.MemberCount || fast.Generation != full.Generation || len(fast.Members) > 2 {
+					t.Errorf("%s on %q: fast read count %d generation %d members %d, full %d %d", actor, target, fast.MemberCount, fast.Generation, len(fast.Members), full.MemberCount, full.Generation)
+				}
+				for _, expected := range []uint64{full.Generation, full.Generation + 1} {
+					if a, b := decide(fast, actor, target, expected), decide(full, actor, target, expected); !reflect.DeepEqual(a, b) {
+						t.Errorf("%s on %q (generation %d): fast %+v, full %+v", actor, target, expected, a, b)
+					}
+				}
+				if a, b := replayAuthority(fast, fast, actor, "role", MutationRequest{AccountID: target}), replayAuthority(full, full, actor, "role", MutationRequest{AccountID: target}); a != b {
+					t.Errorf("%s on %q: replay authority fast %v, full %v", actor, target, a, b)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
