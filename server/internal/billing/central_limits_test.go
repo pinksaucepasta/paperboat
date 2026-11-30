@@ -31,9 +31,10 @@ func TestOverviewReportsCentralLimits(t *testing.T) {
 		*got[planlimits.Seats].Limit != 9 || *got[planlimits.Seats].Min != 1 || got[planlimits.Seats].Used != 5 || *got[planlimits.TeamsPerAccount].Limit != 4 {
 		t.Fatalf("team overview limits = %+v", got)
 	}
-	for _, k := range []planlimits.Kind{planlimits.PendingInvites, planlimits.VaultMembers, planlimits.Variables, planlimits.ActiveCredentials, planlimits.VaultRotate} {
-		if got[k].Limit == nil || *got[k].Limit != 128 {
-			t.Fatalf("%s = %+v, want limit 128", k, got[k])
+	central := limits.Teams()
+	for k, want := range map[planlimits.Kind]int{planlimits.PendingInvites: central.PendingInvites, planlimits.VaultMembers: central.VaultMembers, planlimits.Variables: central.Variables, planlimits.ActiveCredentials: central.ActiveCredentials, planlimits.VaultRotate: central.VaultRotate} {
+		if got[k].Limit == nil || *got[k].Limit != want {
+			t.Fatalf("%s = %+v, want limit %d (server/internal/limits)", k, got[k], want)
 		}
 	}
 	personal := Workspace{}
@@ -43,7 +44,7 @@ func TestOverviewReportsCentralLimits(t *testing.T) {
 			t.Fatalf("a personal (free/pro) overview has %s; teams exist only on the team plan", k)
 		}
 	}
-	if *personal.Limits[planlimits.TeamsPerAccount].Limit != 128 {
+	if *personal.Limits[planlimits.TeamsPerAccount].Limit != limits.ForPlan(limits.Free).TeamsPerAccount {
 		t.Fatalf("personal teams_per_account = %+v", personal.Limits[planlimits.TeamsPerAccount])
 	}
 }
