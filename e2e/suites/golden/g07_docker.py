@@ -4,7 +4,7 @@ import re
 from e2e.core import config, platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import build, devices
-from e2e.suites.golden import common, lifecycle
+from e2e.suites.golden import common, g13_ssh, lifecycle, sshsetup
 
 SIZE = 1 << 20
 USER = 'pbuser'
@@ -20,8 +20,9 @@ USER = 'pbuser'
                  'and exec works',
                  'non-root: an ordinary user can install (the published installer, without a terminal, says to run pb '
                  'login from a terminal); pb daemon --foreground run by that user is refused at once saying it must '
-                 'start as root; pb login run by that user, approved in the browser, signs them in, and from there pb '
-                 'exec reaches another machine of the account'],
+                 'start as root; pb login run by that user, approved in the browser, makes the account list the machine '
+                 'Online; from another machine pb exec answers as that user and pb ssh works as that user; from the '
+                 'user\'s side pb exec reaches the other machine'],
         timeout=1500, needs=['account', 'devices:3'],
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart'})
 def run(t):
@@ -108,7 +109,7 @@ def non_root(t, account, peer, box):
 
     with t.step('non-root: an ordinary user installs'):
         if devices.published():
-            done = box.install_published(config.install_url(), user=USER)  # no terminal: it must not wait on a link
+            done = devices.published_install(t, box, config.install_url(), user=USER)  # no terminal: must not wait
             t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
             t.check(re.search(r'pb login\b', done.output),
                     f'the installer does not tell a user without a terminal to run pb login: {done.output[-1500:]!r}')
@@ -126,16 +127,39 @@ def non_root(t, account, peer, box):
         t.check(refused.code not in (0, 124), f'neither refused nor serving in time: exit {refused.code}')
         t.check(re.search(r'(?i)\broot\b', refused.output), f'the refusal does not say it needs root: {refused.output[-800:]!r}')
 
+    sshsetup.ensure_sshd(t, box)  # a stock image serves no SSH: what any machine reachable by pb ssh has
+    before = {m.get('id') for m in account.machines()}
     box.pb_path = user_pb
     with box.as_user(USER):
         with t.step('non-root: pb login as the user, approved in the browser, signs them in'):
             common.sign_in(t, box, account)
+
+        with t.step('non-root: the account lists the user\'s machine Online'):
+            def added():
+                new = [m for m in account.machines() if m.get('id') not in before]
+                assert any(m.get('online') is True for m in new), \
+                    f'machines added by the sign-in: {[(m.get("alias"), m.get("online"), m.get("state")) for m in new]}'
+                return next(m for m in new if m.get('online') is True)
+            item = t.wait_until(added, devices.ONLINE_TIMEOUT, 'a new Online machine after pb login', interval=3)
+            box.name, box.machine_id = item.get('alias') or item.get('name'), item.get('id')
+
+        with t.step('non-root: pb exec from another machine answers as the user'):
+            def as_the_user():
+                result = peer.pb('exec', box.name, '--timeout', '60s', '--', 'sh', '-c', 'id -un; exit 7', timeout=120)
+                assert result.code == 7 and result.stdout.strip() == USER, f'exit {result.code}: {result.output[-800:]}'
+                return True
+            t.wait_until(as_the_user, 90, 'pb exec to the user\'s machine: the user\'s name and exit 7', interval=5)
+
         with t.step('non-root: pb exec from the user reaches another machine of the account'):
             def reply():
                 result = box.pb('exec', peer.name, '--timeout', '60s', '--', 'sh', '-c', 'echo hi; exit 7', timeout=120)
                 assert result.code == 7 and result.stdout.strip() == 'hi', f'exit {result.code}: {result.output[-800:]}'
                 return True
             t.wait_until(reply, 90, 'pb exec from the ordinary user: hi and exit 7', interval=5)
-        # recorded, not asserted: whether this computer itself is listed after a sign-in without systemd
-        listed = sorted(m.get('alias') or '' for m in account.machines())
-        t.note('non_root_machines_after_login', ' '.join(listed))
+
+        # last: its known refusal on a non-root machine without systemd then hides nothing else
+        with t.step('non-root: pb ssh from another machine works as the user'):
+            g13_ssh.first_connect(t, peer, box)
+            answer = g13_ssh.remote_ssh(peer, box, 'id -un; exit 37')
+            t.equal(answer.code, 37, f'pb ssh exit code ({(answer.stderr or answer.stdout)[-600:]})')
+            t.equal(answer.stdout.strip(), USER, 'the account pb ssh runs as')

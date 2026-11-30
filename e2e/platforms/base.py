@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
+import secrets
 import shlex
 import time
 
@@ -27,6 +28,7 @@ class Result:
     stderr: str
     seconds: float = 0.0
     command: str = ''
+    installer_sha256: str = ''  # of the published installer script that ran (install_published only)
 
     def ok(self):
         if self.code != 0:
@@ -316,6 +318,17 @@ class PosixDevice(Device):
     def pb(self, *args, timeout=60, input=None, env=None):
         command = self.pb_path + ''.join(' ' + shlex.quote(str(arg)) for arg in args)
         return self.sh(command, timeout=timeout, input=input, env=env)
+
+    def piped_installer(self, url, options='', environment=None, **how):
+        """`curl -fsSL URL | sh`, the published one-liner. `tee` keeps exactly what sh was fed long enough to hash it,
+        so the result names the installer revision whether or not the install worked; the exit code stays sh's."""
+        copy = f'/tmp/pbe2e-installer-{secrets.token_hex(4)}.sh'
+        suffix = f' -s -- {options}' if options else ''
+        result = self.sh(f'curl -fsSL {shlex.quote(url)} | tee {copy} | sh{suffix}', timeout=900, env=environment, **how)
+        hashed = self.sh(f'[ -s {copy} ] && {{ sha256sum {copy} 2>/dev/null || shasum -a 256 {copy}; }}; rm -f {copy}',
+                         timeout=60, **how).stdout.split()
+        result.installer_sha256 = hashed[0] if hashed else ''
+        return result
 
     def shell(self, script):
         return ['sh', '-c', script]

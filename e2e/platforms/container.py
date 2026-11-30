@@ -264,13 +264,12 @@ class ContainerDevice(PosixDevice):
         self._packages(PACKAGES if user else PUBLISHED_PACKAGES)
         if user:
             self.add_user(user)
-        suffix = f' -s -- {options}' if options else ''
-        result = self.sh(f'curl -fsSL {shlex.quote(url)} | sh{suffix}', timeout=900, env=environment, user=user)
+        result = self.piped_installer(url, options, environment, user=user)
         if result.code == 0:
             found = self.sh('command -v pb', timeout=60, user=user).stdout.strip()
             if not found.startswith('/'):
                 return Result(1, result.stdout, result.stderr + '\nthe installer exited 0 but left no pb on PATH or in '
-                              '~/.local/bin', result.seconds, result.command)
+                              '~/.local/bin', result.seconds, result.command, result.installer_sha256)
             self.installed, self.pb_path = True, found
         return result
 

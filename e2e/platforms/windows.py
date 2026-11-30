@@ -211,9 +211,16 @@ class WindowsDevice(Device):
         return done
 
     def install_published(self, url, options='', environment=None):
-        """`irm URL | iex`, the published one-liner."""
+        """`irm URL | iex`, the published one-liner. The script is held in a variable on the way, so its hash is
+        printed before it runs and is known whether or not the install works."""
         self.pb_path = ''
-        return self.sh(f'irm {ps_quote(url)} | iex', timeout=900, env=environment)
+        result = self.sh(f'$s = irm {ps_quote(url)}; '
+                         "if ($s) { 'pbe2e-installer-sha256 ' + [BitConverter]::ToString([Security.Cryptography.SHA256]::Create()."
+                         "ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$s))).Replace('-', '').ToLower() }; "
+                         '$s | iex', timeout=900, env=environment)
+        found = re.search(r'(?m)^pbe2e-installer-sha256 ([0-9a-f]{64})\s*$', result.stdout)
+        result.installer_sha256 = found[1] if found else ''
+        return result
 
     def pair(self, name, token, timeout=600):
         """The token file pb accepts on Windows: owned by this account, only it and SYSTEM, full control, not inherited."""

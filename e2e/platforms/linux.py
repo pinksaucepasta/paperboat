@@ -139,9 +139,8 @@ class LinuxDevice(PosixDevice):
 
     def install_published(self, url, options='', environment=None):
         """`curl -fsSL URL | sh`, the published one-liner, as this host's user."""
-        suffix = f' -s -- {options}' if options else ''
         self.prepare_service_manager()
-        return self.sh(f'curl -fsSL {shlex.quote(url)} | sh{suffix}', timeout=900, env=environment)
+        return self.piped_installer(url, options, environment)
 
     def pair(self, name, token, timeout=600):
         """The token goes over stdin into a 0600 file that is removed after the pair; never argv or logs."""

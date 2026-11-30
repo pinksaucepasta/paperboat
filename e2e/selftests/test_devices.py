@@ -1,6 +1,8 @@
 """Device, pool and build fixtures against fakes: no ssh, no runners."""
 import hashlib
 import json
+import subprocess
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -223,6 +225,48 @@ class PoweringOff(unittest.TestCase):
             with self.assertRaises(V.CheckFailed) as raised:
                 result.ok()
             self.assertEqual(V.classify(raised.exception, False), V.FAIL)
+
+
+class PublishedInstaller(unittest.TestCase):
+    """The one-liner with a real local shell and a file:// installer."""
+
+    class Local:
+        """Only what piped_installer uses of a device: a shell."""
+
+        def __init__(self):
+            self.commands = []
+
+        def sh(self, script, timeout=60, input=None, env=None):
+            self.commands.append(script)
+            done = subprocess.run(['sh', '-c', script], capture_output=True, text=True, timeout=timeout,
+                                  env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL)
+            return base.Result(done.returncode, done.stdout, done.stderr, 0.0, script)
+
+    def run_installer(self, script, options=''):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'install.sh'
+            source.write_text(script)
+            device = self.Local()
+            result = base.PosixDevice.piped_installer(device, source.as_uri(), options)
+        return device, result
+
+    def test_the_exit_code_stays_shs_and_the_hash_is_of_what_ran_also_on_failure(self):
+        script = 'main() { echo "ran $1"; exit 3; }\nmain "$@"\n'
+        device, result = self.run_installer(script, '--no-setup')
+        self.assertEqual((result.code, result.stdout), (3, 'ran --no-setup\n'))
+        self.assertEqual(result.installer_sha256, hashlib.sha256(script.encode()).hexdigest())
+        copy = device.commands[0].split('| tee ')[1].split()[0]
+        self.assertFalse(Path(copy).exists())
+
+    def test_the_revision_is_noted_per_kind_of_user_before_anyone_checks_the_result(self):
+        t = mock.Mock()
+        device = mock.Mock(os='container')
+        device.install_published.return_value = base.Result(1, '', 'boom', installer_sha256='ab' * 32)
+        self.assertEqual(devices.published_install(t, device, 'https://x/i').code, 1)
+        devices.published_install(t, device, 'https://x/i', user='pbuser')
+        device.install_published.assert_called_with('https://x/i', user='pbuser')
+        self.assertEqual([call.args for call in t.note.call_args_list],
+                         [('installer_sha256_root', 'ab' * 32), ('installer_sha256_user', 'ab' * 32)])
 
 
 class FakeDevice:

@@ -43,11 +43,13 @@ def run(t):
         t.note('install', f'published {previous}')
         if device.os == 'container':
             device.hostname = name
-            device.install_published(config.install_url(), environment={'PB_VERSION': previous}).ok()
+            devices.published_install(t, device, config.install_url(), environment={'PB_VERSION': previous}).ok()
         elif device.is_windows:
-            device.install_published(config.install_url().rstrip('/') + '/install.ps1', environment={'PB_VERSION': previous}).ok()
+            devices.published_install(t, device, config.install_url().rstrip('/') + '/install.ps1',
+                                      environment={'PB_VERSION': previous}).ok()
         else:
-            device.install_published(config.install_url(), options='--no-setup', environment={'PB_VERSION': previous}).ok()
+            devices.published_install(t, device, config.install_url(), options='--no-setup',
+                                      environment={'PB_VERSION': previous}).ok()
         device.pair(name, t.secret(account.enrollment_token())).ok()
         devices.wait_online(t, account, name)
         t.equal(lifecycle.installed_version(t, device), previous, 'installed release before the update')

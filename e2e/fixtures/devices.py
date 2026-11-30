@@ -90,12 +90,23 @@ def published():
     return os.environ.get('E2E_CONTAINER_INSTALL') == 'published'
 
 
+def published_install(t, device, url, user=None, **how):
+    """The published installer on `device` (as `user` in a container), with the revision that ran noted in the result
+    per kind of user, whether or not the install worked."""
+    if user:
+        how['user'] = user
+    done = device.install_published(url, **how)
+    kind = 'user' if user or device.os != 'container' else 'root'
+    t.note(f'installer_sha256_{kind}', done.installer_sha256 or 'unavailable')
+    return done
+
+
 def install(t, device):
     """The build under test (or, in a published run, the one-liner in a stock image)."""
     if device.platform in P.CONTAINERS and published():
         release = build.check_published(t)
         t.note('install', f'published {release}')
-        return device.install_published(config.install_url())
+        return published_install(t, device, config.install_url())
     t.note('install', 'build')
     return device.install_build(build.manifest())
 
