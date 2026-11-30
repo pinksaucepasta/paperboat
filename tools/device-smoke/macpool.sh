@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Temporary macOS test machines on GitHub-hosted runners (.github/workflows/macpool.yml), see README.md.
-# Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22301-22308.
+# Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22301-22315.
+# GitHub runs 5 macOS jobs per repository owner at once, so the 15 slots are three owners' runner repositories:
+#   1-5 linuxpool-gh (second account), 6-10 winpool-gh (third owner), 11-15 this checkout's repository (shares its 5 with CI)
 #
 #   macpool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
 #   macpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5; keep stop ends it): pool_keep.sh
@@ -20,7 +22,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 
 JUMP=${WINPOOL_JUMP:-$(python3 "$(dirname "$0")/dev_targets.py" pool_jump)}
 [ -n "$JUMP" ] || { echo 'configure pool_jump in local development targets' >&2; exit 2; }
-MAX=8
+MAX=15
+SLOT_RE='([1-9]|1[0-5])' # 1-MAX
 CONF=$HOME/.ssh/macpool.conf
 KNOWN=$HOME/.ssh/macpool_known_hosts
 PORT_BASE=22300
@@ -40,41 +43,58 @@ configure() {
     # Every runner is a new machine with a new host key: kept in its own file, forgotten at each start.
     printf 'Host macpool-*\n  HostName 127.0.0.1\n  User runner\n  ProxyJump %s\n  IdentityFile ~/.ssh/winpool_controller\n' "$JUMP"
     printf '  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  StrictHostKeyChecking accept-new\n' "$KNOWN"
-    for n in $(seq "$MAX"); do printf 'Host macpool-%d\n  Port %d\n' "$n" $((22300 + n)); done
+    for n in $(seq 8); do printf 'Host macpool-%d\n  Port %d\n' "$n" $((22300 + n)); done
   } > "$CONF"
+  # 9-MAX in their own file: an older copy of this script rewrites macpool.conf with 1-8 only. Their other settings come
+  # from the macpool-* block above.
+  for n in $(seq 9 "$MAX"); do printf 'Host macpool-%d\n  Port %d\n' "$n" $((22300 + n)); done > "${CONF%.conf}-ext.conf"
   touch "$HOME/.ssh/config" && chmod 600 "$HOME/.ssh/config" "$CONF"
   grep -qxF 'Include macpool.conf' "$HOME/.ssh/config" || sed -i '1i Include macpool.conf' "$HOME/.ssh/config"
+  chmod 600 "${CONF%.conf}-ext.conf"
+  grep -qxF 'Include macpool-ext.conf' "$HOME/.ssh/config" || sed -i '1i Include macpool-ext.conf' "$HOME/.ssh/config"
 }
 
 up() { # machine numbers whose tunnel port listens on the jump host
   local listening
   listening=$(timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
-  grep -oE '127\.0\.0\.1:2230[1-8] ' <<<"$listening" | sed -E 's/.*:2230([1-8]) /\1/' | sort -n || true
+  grep -oE '127\.0\.0\.1:223(0[1-9]|1[0-5]) ' <<<"$listening" | sed -E 's/.*:223([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
 pending() { # machine numbers whose GitHub job is still queued or starting: GitHub's Mac queue can outlast any claim age
-  local run status account
-  for account in gh pool_gh; do # start dispatches to the second account's repository when there is one
+  local run status key
+  for key in $(pool_ranges | cut -d' ' -f1) own; do # every runner repository, and this one, where older copies dispatch
     for status in queued in_progress; do
-      for run in $("$account" run list --workflow macpool.yml --status "$status" --limit 20 --json databaseId --jq '.[].databaseId'); do
-        "$account" api "repos/{owner}/{repo}/actions/runs/$run/jobs" --jq '.jobs[] | select(.status != "completed") | .name' |
-          sed -nE 's/^macpool-([1-8])$/\1/p'
+      for run in $(pool_range_gh "$key" run list --workflow macpool.yml --status "$status" --limit 20 --json databaseId --jq '.[].databaseId'); do
+        pool_range_gh "$key" api "repos/{owner}/{repo}/actions/runs/$run/jobs" --jq '.jobs[] | select(.status != "completed") | .name' |
+          sed -nE "s/^macpool-$SLOT_RE\$/\1/p"
       done
     done
   done
 }
 
-# keep's slots: one range, in the second account's runner repository when this controller has one.
-pool_ranges() { echo "- 1-$MAX asc"; }
-pool_range_gh() { shift; POOL_GH='' pool_gh "$@"; }
+# Slot ranges, 5 per owner (GitHub's macOS limit per owner). KEY "-": the second account's runner repository when this
+# controller has one (else this repository); winpool-gh: the third owner, only with its .repo file; own: this repository.
+pool_ranges() {
+  echo "- 1-5 asc"
+  [ ! -s "$HOME/.config/paperboat-dev/winpool-gh.repo" ] || echo "winpool-gh 6-10 asc"
+  echo "own 11-15 asc"
+}
+pool_range_gh() { # KEY ARGS...: gh against that range's runner repository
+  local key=$1; shift
+  case $key in
+    own) (cd "$HERE" && gh "$@") ;; # gh takes "this repository" from the working directory
+    -) POOL_GH='' pool_gh "$@" ;;
+    *) POOL_GH=$key pool_gh "$@" ;;
+  esac
+}
 
 answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "macpool-$1" true 2>/dev/null </dev/null; }
 
-slot() { [[ ${1:-} =~ ^[1-8]$ ]] || die "machine number must be 1-$MAX"; }
+slot() { [[ ${1:-} =~ ^$SLOT_RE$ ]] || die "machine number must be 1-$MAX"; }
 
 start() {
   local count=${1:-} hours=${2:-2} busy free=() n deadline
-  [[ $count =~ ^[1-8]$ ]] || die "usage: macpool.sh start N [HOURS] (N 1-$MAX)"
+  [[ $count =~ ^$SLOT_RE$ ]] || die "usage: macpool.sh start N [HOURS] (N 1-$MAX)"
   [[ $hours =~ ^[1-5]$ ]] || die "HOURS must be 1-5"
   # One start at a time on this controller, and a machine that was just started is taken before its tunnel is up:
   # two worktrees starting seconds apart otherwise pick the same numbers.
@@ -82,16 +102,29 @@ start() {
   exec 9>"$CLAIMS/lock"
   echo "macpool: waiting for the start lock…" >&2
   flock -w 60 9 || die "start lock held by another start for >60s"
-  busy=$(up; pending; find "$CLAIMS" -regextype posix-extended -regex '.*/[1-8]' -mmin -15 -printf '%f\n')
-  for n in $(seq "$MAX"); do grep -qx "$n" <<<"$busy" || free+=("$n"); done
+  busy=$(up; pending; find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n')
+  local key span _ ranges
+  ranges=$(pool_ranges)
+  while read -r key span _; do # only slots whose runner repository this controller has
+    for n in $(seq "${span%-*}" "${span#*-}"); do grep -qx "$n" <<<"$busy" || free+=("$n"); done
+  done <<<"$ranges"
   [ "${#free[@]}" -ge "$count" ] || die "only ${#free[@]} of $MAX machines are free (macpool.sh list)"
   free=("${free[@]:0:count}")
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22300 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
   echo "macpool: dispatching the GitHub workflow for slots ${free[*]} (holding the start lock)…" >&2
-  # bounded: a hung GitHub call must not hold the start lock forever
-  POOL_GH="${POOL_GH:-}" POOL=macpool timeout 60 bash -c "$(declare -f pool_gh); pool_gh \"\$@\"" _ workflow run macpool.yml -f slots="$(IFS=,; echo "${free[*]}")" -f hours="$hours" >/dev/null || die "GitHub did not take the workflow dispatch within 60 s (or it failed): gh run list --workflow macpool.yml"
-  # Dated at the lease's end, so the age check above keeps the slot for its owner until then (stop and release remove it).
-  for n in "${free[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; touch -d "+$hours hours" "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
+  # One dispatch per runner repository that has some of these slots.
+  local batch started=()
+  while read -r key span _ <&3; do
+    batch=()
+    for n in "${free[@]}"; do [ "$n" -lt "${span%-*}" ] || [ "$n" -gt "${span#*-}" ] || batch+=("$n"); done
+    [ ${#batch[@]} -gt 0 ] || continue
+    # bounded: a hung GitHub call must not hold the start lock forever
+    HERE="$HERE" POOL=macpool timeout 60 bash -c "$(declare -f pool_gh pool_range_gh); pool_range_gh \"\$@\"" _ "$key" workflow run macpool.yml -f slots="$(IFS=,; echo "${batch[*]}")" -f hours="$hours" >/dev/null ||
+      die "GitHub did not take the workflow dispatch for slots ${batch[*]} within 60 s (or it failed); already started: ${started[*]:-none}. gh run list --workflow macpool.yml"
+    # Dated at the lease's end, so the age check above keeps the slot for its owner until then (stop and release remove it).
+    for n in "${batch[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; touch -d "+$hours hours" "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done
+    started+=("${batch[@]}")
+  done 3<<<"$ranges"
   flock -u 9
   pool_revoke "${free[@]}" || echo "macpool: could not revoke the previous machine records of ${free[*]}; sweep retries" >&2 # leftovers of the runner that held these slots
   echo "started machines ${free[*]} for ${hours} h; waiting for SSH (about 3 minutes)" >&2
@@ -161,7 +194,7 @@ sweep() { # runners that are not up (lease over) leave their machine records onl
   mkdir -p "$CLAIMS"
   # A caller may run this with errexit off (keep does): without the jump host's answer every slot would look dead.
   ups=$(up) || return 1
-  busy=$(echo "$ups"; pending; find "$CLAIMS" -regextype posix-extended -regex '.*/[1-8]' -mmin -15 -printf '%f\n') # a runner still starting is not dead
+  busy=$(echo "$ups"; pending; find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n') # a runner still starting is not dead
   for n in $(seq "$MAX"); do grep -qx "$n" <<<"$busy" || dead+=("$n"); done
   pool_revoke "${dead[@]}"
 }
@@ -178,5 +211,5 @@ case "$command" in
   record) configure; record "$@" ;;
   sweep) configure; sweep ;;
   keep) configure; pool_keep "$@" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

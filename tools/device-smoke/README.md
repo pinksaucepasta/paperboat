@@ -337,15 +337,16 @@ stops or releases a runner.
   If any of those repositories, the jump host or the board cannot be read, that round does nothing (after an hour of
   that, `keep` exits with an error).
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
-  runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool 1-8; winpool 1-14).
+  runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
+  this repository 11-15; winpool 1-14).
 - A runner that is down, or still not up 20 minutes after its job began, with no holder, has its run cancelled once it
   has stayed silent for 3 minutes, and is replaced. A run is cancelled only if every unfinished job in it is like that
   (otherwise the log says why it stays, and what is missing starts on other slots). If 3 or more runners are silent and
   they outnumber the answering ones, the jump host or tunnels are suspected and nothing is cancelled or started.
   A request queued over 20 minutes with no holder is cancelled and replaced only when another range has room and nothing
   queued, or once it is 60 minutes old; until then it stays and counts, so requests never pile up. A cancelled request with
-  a second one queued behind it on its slot adds nothing. macpool and winpool have one range (GitHub also runs only a few
-  macOS jobs per account at once), so their queued requests stay for the 60 minutes.
+  a second one queued behind it on its slot adds nothing. winpool has one range, so its queued requests stay for the 60
+  minutes.
 - GitHub's API does not return a lease's length: it comes from the run title `(Nh)` (`run-name` in the three workflows,
   once the runner repositories have that copy), else from the note `$CLAIMS/N.lease` that `start` and `keep` write, else 5 h.
 - One log line per action in `~/.local/state/paperboat-dev/pool-keep.log` (all pools, rotated at 1 MB).
@@ -370,7 +371,7 @@ stops the runner but exits non-zero. `POOL_REVOKE=0` turns it off. Self-test: `p
 
 ## Extra macOS machines (macpool)
 
-`macpool.sh` is `winpool.sh` for macOS: up to eight GitHub-hosted `macos-latest` runners (arm64, macOS 26, 3 cores) as
+`macpool.sh` is `winpool.sh` for macOS: up to fifteen GitHub-hosted `macos-latest` runners (arm64, macOS 26, 3 cores) as
 temporary Mac test machines, so worktrees need not queue on the single macos-test VM.
 
 ```sh
@@ -387,12 +388,17 @@ tools/device-smoke/macpool.sh stop 1        # then revoke the machine record by 
   keychain works: `pb install`, `pb pair` and `pb doctor` are healthy, as in the Mac's own Terminal. A plain sshd login on
   macOS is a Background session where the keychain refuses ("User interaction is not allowed", `pb pair` fails). The
   daemon itself runs as a system LaunchDaemon, so `pb exec` into the machine has no keychain.
-- Limits: 8 slots, at most 5 hours, GitHub's macOS concurrency (5 jobs at once, shared with every workflow; extra
-  jobs queue, and macOS arm64 runners can queue for minutes). Nothing survives the run. No reboot, sleep or logout
+- Limits: 15 slots, at most 5 hours. GitHub runs 5 macOS jobs per repository owner at once, shared with every workflow
+  of that owner, so each owner gets 5 slots: 1-5 in the `linuxpool-gh` repository (without that file: this repository),
+  6-10 in the `winpool-gh` repository (without its `.repo` file they are not started), 11-15 in this repository, where
+  CI's macOS jobs share the 5. Extra jobs queue, and macOS arm64 runners can queue for minutes. Nothing survives the run. No reboot, sleep or logout
   (the tunnel dies), no LAN, no second OS user, no Spotlight/GUI-app rows. The final macOS pass stays on macos-test.
 - Name the Paperboat machine `macpool-…` so the cleanup finds it (`cleanup_test_account.py --prefix macpool- --apply`).
 - Wiring: `.github/workflows/macpool.yml` (manual dispatch only) reuses the winpool secrets and variable; the jump
-  host's `winpool` user also lists loopback ports 22301-22308 (`70-winpool.conf` and `permitlisten=` in its `authorized_keys`).
+  host's `winpool` user also lists loopback ports 22301-22315 (`70-winpool.conf` and `permitlisten=` in its
+  `authorized_keys`): each runner repository's tunnel key needs the ports of the slots it runs. Both other runner
+  repositories need their own copy of `macpool.yml`, the three `WINPOOL_TUNNEL_*` secrets and
+  `WINPOOL_CONTROLLER_PUBKEY`. `ssh` hosts 9-15 are in `~/.ssh/macpool-ext.conf`.
 
 ## SSO from the Windows CLI (F19-03, F19-04)
 

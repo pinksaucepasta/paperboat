@@ -26,7 +26,8 @@ elif repo in state.get('broken', []):
     sys.exit('HTTP 502')
 elif args[:2] == ['run', 'list']:
     for run in state['runs'].get(repo, []):
-        print(f"{run['id']}|{run.get('title', 'pool')}")
+        # with --status the caller asks for bare ids (macpool.sh pending)
+        print(run['id'] if '--status' in args else f"{run['id']}|{run.get('title', 'pool')}")
 elif args[0] == 'api':
     wanted = int(re.search(r'runs/(\\d+)/jobs', line).group(1))
     for run in state['runs'].get(repo, []):
@@ -381,15 +382,57 @@ class KeepTest(unittest.TestCase):
         done = self.env.run('adopt', '3', LINUXPOOL_OWNER='/work/a')
         self.assertEqual(done.stdout.split(), ['linuxpool-3'], done.stderr)
 
+    def three_mac_owners(self):
+        conf = self.env.home / '.config' / 'paperboat-dev'
+        (conf / 'linuxpool-gh.repo').write_text('a/r')
+        (conf / 'linuxpool-gh.token').write_text('t')
+
+    def dispatched(self):
+        """(repository, slots) of every workflow run."""
+        return [(c.split()[0], c.split('slots=')[1].split()[0]) for c in self.env.log.read_text().splitlines()
+                if ' workflow run ' in c]
+
+    def test_fifteen_macs_are_five_on_each_of_three_owners(self):
+        self.three_mac_owners()
+        self.env.once(self, 15, pool='macpool')
+        owners = {}
+        for repo, slot in self.env.started():
+            owners.setdefault(repo, []).append(slot)
+        self.assertEqual({r: sorted(s) for r, s in owners.items()},
+                         {'a/r': [1, 2, 3, 4, 5], 'b/r': [6, 7, 8, 9, 10], 'own': [11, 12, 13, 14, 15]})
+
+    def test_mac_start_dispatches_each_slot_to_its_owner(self):
+        self.three_mac_owners()
+        self.env.github({'b/r': [{'id': 9, 'jobs': [['macpool-6']]}]})  # queued there: never dispatched again
+        done = self.env.run('start', '12', '1', pool='macpool', MACPOOL_OWNER='/work/a')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.dispatched(), [('a/r', '1,2,3,4,5'), ('b/r', '7,8,9,10'), ('own', '11,12,13')])
+        self.assertEqual(done.stdout.split()[-1], 'macpool-13')
+        ext = (self.env.home / '.ssh' / 'macpool-ext.conf').read_text()
+        self.assertIn('Host macpool-15\n  Port 22315\n', ext)
+
+    def test_mac_slots_of_a_missing_third_owner_are_not_started(self):
+        (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').unlink()
+        done = self.env.run('start', '11', '1', pool='macpool', MACPOOL_OWNER='/work/a')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('only 10 of 15', done.stderr)
+
     def test_mac_and_windows_pools(self):
-        for pool, base, top, repo in (('macpool', 22300, 8, 'own'), ('winpool', 22200, 14, 'b/r')):  # win_gh: winpool-gh
+        # one Mac up and one queued: the third goes to the next owner (macpool) or the one Windows repository
+        for pool, base, top, repo, slot in (('macpool', 22300, 15, 'b/r', 6), ('winpool', 22200, 14, 'b/r', 3)):
             with self.subTest(pool=pool):
                 env = Env(self)
                 env.up(1, base=base)
-                env.github({'own': [{'id': 1, 'jobs': [job(pool, 2, 'queued', age=40)]}]})
+                env.github({'own': [{'id': 1, 'jobs': [job(pool, 2, 'queued', age=10)]}]})
                 env.once(self, 3, pool=pool)
-                self.assertEqual((env.started(), env.cancelled()), ([(repo, 3)], []))  # one up, one queued: one more
+                self.assertEqual((env.started(), env.cancelled()), ([(repo, slot)], []))  # one up, one queued: one more
                 self.assertNotEqual(env.run('keep', str(top + 1), pool=pool).returncode, 0)
+
+    def test_a_mac_request_stuck_on_a_full_owner_moves_to_one_with_room(self):
+        self.env.up(1, base=22300)
+        self.env.github({'own': [{'id': 1, 'jobs': [job('macpool', 2, 'queued', age=40)]}]})
+        self.env.once(self, 3, pool='macpool')
+        self.assertEqual((self.env.started(), self.env.cancelled()), ([('b/r', 6), ('own', 11)], [1]))
 
     def test_windows_runs_go_to_its_own_repository(self):
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('w/r')

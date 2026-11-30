@@ -162,7 +162,7 @@ class PoolRevokeTest(unittest.TestCase):
         self.assertTrue(any(c.endswith('--apply') for c in self.env.calls()))
 
     def test_sweep_with_every_runner_up_does_nothing(self):
-        up = '\n'.join(f'127.0.0.1:{22300 + n} ' for n in range(1, 9))
+        up = '\n'.join(f'127.0.0.1:{22300 + n} ' for n in range(1, 16))
         done = self.env.run('macpool', 'sweep', up=up)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertFalse(any(c.startswith('cleanup') for c in self.env.calls()))
