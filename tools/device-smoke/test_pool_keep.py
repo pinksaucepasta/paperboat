@@ -660,11 +660,32 @@ class KeepTest(unittest.TestCase):
     def dispatch_lines(self):
         return [c for c in self.env.log.read_text().splitlines() if ' workflow run ' in c]
 
-    def test_keep_never_asks_for_a_blacksmith_mac_even_with_a_cap(self):
-        self.blacksmith('macpool', 'bs 6\n')
-        self.env.once(self, 15, pool='macpool')
-        self.assertTrue(self.dispatch_lines())
-        self.assertFalse([c for c in self.dispatch_lines() if 'runner=' in c], self.dispatch_lines())
+    def test_keep_never_asks_for_a_blacksmith_runner_even_with_a_cap(self):
+        for pool in ('linuxpool', 'macpool'):
+            with self.subTest(pool=pool):
+                self.env = Env(self)
+                self.blacksmith(pool, 'bs 6\n')
+                self.env.once(self, 12, pool=pool)
+                self.assertTrue(self.dispatch_lines())
+                self.assertFalse([c for c in self.dispatch_lines() if 'runner=' in c], self.dispatch_lines())
+
+    def test_on_demand_linux_hosts_take_the_switched_off_accounts_slots(self):
+        self.assertNotEqual(self.env.run('ondemand').returncode, 0)  # slots 1-20 are the linuxpool-gh account's
+        self.switch_off_the_default_account()
+        self.env.up(1)
+        self.env.github({'own': [{'id': 4, 'labels': 'blacksmith-4vcpu-ubuntu-2404', 'jobs': [job('linuxpool', 2)]}]})
+        done = self.env.run('ondemand', LINUXPOOL_OWNER='/work/a')
+        self.assertEqual((done.returncode, done.stdout), (0, 'linuxpool-3\n'), done.stderr)
+        self.assertEqual(self.dispatch_lines(),
+                         ['own workflow run linuxpool.yml -f slots=3 -f hours=2 -f runner=blacksmith-4vcpu-ubuntu-2404'])
+        done = self.env.run('destroy', '2')
+        self.assertEqual((done.returncode, self.env.cancelled()), (0, [4]), done.stderr)
+
+    def test_a_blacksmith_linux_job_ends_when_idle(self):
+        text = (HERE.parents[1] / '.github' / 'workflows' / 'linuxpool.yml').read_text()
+        self.assertIn("IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}", text)
+        self.assertIn('-E "$dir/sshd.log"', text)
+        self.assertIn('&& ! idle; }', text)
 
     def ondemand(self, *args, **extra):
         return self.env.run('ondemand', *args, pool='macpool', MACPOOL_OWNER='/work/a', **extra)
@@ -726,40 +747,6 @@ class KeepTest(unittest.TestCase):
         self.assertIn("IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}", text)
         self.assertIn('touch "$(dirname "$0")/last-ssh"', text)  # every login counts
         self.assertIn('&& ! idle; }', text)
-
-    def test_blacksmith_needs_a_cap_and_is_never_asked_for_without_one(self):
-        self.switch_off_the_default_account()
-        for cap in (None, 'bs 0\n'):  # Linux, as an example of a pool keep may use it for
-            with self.subTest(cap=cap):
-                self.env.log.write_text('')
-                if cap:
-                    (self.env.home / '.config' / 'paperboat-dev' / 'linuxpool.caps').write_text(cap)
-                self.env.once(self, 25)
-                self.assertTrue(self.dispatch_lines())
-                self.assertFalse([c for c in self.dispatch_lines() if 'runner=' in c], self.dispatch_lines())
-                for path in self.env.claims().glob('*.lease'):
-                    path.unlink()
-
-    def test_blacksmith_runners_take_none_of_the_main_owners_jobs_and_stop_at_their_cap(self):
-        self.env = Env(self, named_ranges=False)
-        self.blacksmith('linuxpool', 'bs 6\n')
-        self.env.github({'own': [self.ci(20)]})  # the main owner is full
-        self.env.once(self, 8)
-        lines = self.dispatch_lines()
-        self.assertEqual(len(lines), 6, self.env.keep_log.read_text())
-        for line in lines:
-            self.assertTrue(line.startswith('own ') and line.endswith(' -f runner=blacksmith-4vcpu-ubuntu-2404'), line)
-        self.assertFalse([s for _, s in self.env.started() if s > 20], self.env.started())
-        self.assertIn('main owner 20/20 jobs', self.usage())
-
-    def test_running_blacksmith_jobs_count_for_their_cap_not_for_the_main_owner(self):
-        self.blacksmith('linuxpool', 'bs 3\nwinpool-gh 0\nlinuxpool-org-gh 0\n')
-        self.env.up(1, 2)
-        self.env.github({'own': [{'id': n, 'labels': 'blacksmith-4vcpu-ubuntu-2404', 'title': f'linuxpool {n} (5h)',
-                                  'jobs': [job('linuxpool', n, age=10)]} for n in (1, 2)]})
-        self.env.once(self, 4)
-        self.assertEqual([('runner=' in c) for c in self.dispatch_lines()], [True], self.dispatch_lines())
-        self.assertIn('main owner 0/20 jobs', self.usage())
 
     def test_keep_never_asks_for_a_blacksmith_windows_runner_even_with_a_cap(self):
         self.blacksmith('winpool', 'bs 10\n')

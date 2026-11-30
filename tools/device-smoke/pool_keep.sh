@@ -48,10 +48,8 @@ pool_keep_say() {
   KEEP_SAID[$1]=$2
 }
 
-# Blacksmith (paid by the minute): slot range "bs" runs this repository's workflow on a Blacksmith runner. The range
-# exists only while <pool>.caps has a "bs N" line with N above 0, and N bounds its jobs. These runners are not GitHub's,
-# so they take none of the main owner's jobs.
-pool_bs_on() { local n; n=$(pool_keep_cap bs); [ "${n:-0}" -gt 0 ]; }
+# Blacksmith runners (paid by the minute) are only asked for on demand (pool_ondemand.sh): their jobs carry the key "bs",
+# take none of the main owner's jobs, and keep leaves their slots alone.
 pool_bs_gh() { # LABEL ARGS...: gh against this repository; a dispatch names the Blacksmith runner
   local label=$1
   shift
@@ -137,11 +135,10 @@ pool_keep_note_job() {
   echo "$(($2 - $3 * 3600)) $3" > "$CLAIMS/$1.lease"
 }
 
-# pool_keep_on_demand SLOT KEY: a Blacksmith runner on a slot that is not in keep's own paid range was asked for on
-# demand (pool_ondemand.sh): keep neither counts nor replaces it. Its mark covers the time GitHub does not list it yet.
+# pool_keep_on_demand SLOT: a Blacksmith runner was asked for on demand (pool_ondemand.sh): keep neither counts nor
+# replaces it. Its mark covers the time GitHub does not list it yet.
 pool_keep_on_demand() {
   local job end=''
-  [ "$2" != bs ] || return 1
   for job in ${KEEP_JOBS[@]+"${KEEP_JOBS[@]}"}; do
     [[ $job != "$1|"*"|bs|"* ]] || return 0
   done
@@ -219,7 +216,6 @@ pool_keep_repo() { # NAME GH...: sets KEEP_REPO[NAME]="OWNER OWNER/REPOSITORY" f
 }
 
 pool_keep_is_main() { # KEY: the runners of this slot range are the main owner's jobs; unknown counts as yes
-  [ "$1" != bs ] || return 1
   pool_keep_repo own gh && pool_keep_repo "range:$1" pool_keep_gh "$1" || return 0
   [ "${KEEP_REPO[range:$1]%% *}" = "${KEEP_REPO[own]%% *}" ]
 }
@@ -351,7 +347,7 @@ pool_keep_tick() {
     if [ "$order" = desc ]; then order=$(seq "$last" -1 "$first"); else order=$(seq "$first" "$last"); fi
     for n in $order; do
       if [ -n "${POOL_KEEP_SLOTS:-}" ]; then [[ " $POOL_KEEP_SLOTS " == *" $n "* ]] || continue; fi
-      ! pool_keep_on_demand "$n" "$key" || continue
+      ! pool_keep_on_demand "$n" || continue
       range[$n]=$key
       running='' waiting='' rcreated='' rstarted='' rtitle='' wcreated='' wrun='' wkey=''
       for job in "${KEEP_JOBS[@]}"; do

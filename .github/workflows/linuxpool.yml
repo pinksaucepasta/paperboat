@@ -62,6 +62,8 @@ jobs:
         env:
           SLOT: ${{ matrix.slot }}
           HOURS: ${{ inputs.hours }}
+          # A Blacksmith host is paid by the minute: it ends once nothing has used its sshd for this long. 0: never.
+          IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}
           CONTROLLER_PUBKEY: ${{ vars.WINPOOL_CONTROLLER_PUBKEY }}
           TUNNEL_KEY: ${{ secrets.WINPOOL_TUNNEL_KEY }}
           TUNNEL_HOST: ${{ secrets.WINPOOL_TUNNEL_HOST }}
@@ -94,14 +96,25 @@ jobs:
           [ "$(grep -c '^listenaddress ' <<<"$effective")" = 1 ] && grep -qx 'listenaddress 127.0.0.1:2222' <<<"$effective" &&
             grep -qx 'passwordauthentication no' <<<"$effective" && grep -qx 'kbdinteractiveauthentication no' <<<"$effective" ||
             { echo "sshd would listen beyond loopback or accept passwords:"; grep -E '^(listenaddress|passwordauthentication|kbdinteractiveauthentication|port) ' <<<"$effective"; exit 1; }
-          sudo /usr/sbin/sshd -f "$dir/sshd_config" # forks into the background
+          # sshd's own log changes at every login and logout: its time is when a session last began or ended.
+          : > "$dir/sshd.log"
+          sudo /usr/sbin/sshd -f "$dir/sshd_config" -E "$dir/sshd.log" # forks into the background
 
           key=~/.ssh/linuxpool_tunnel; known=~/.ssh/linuxpool_known_hosts
           (umask 077; printf '%s\n' "$TUNNEL_KEY" | tr -d '\r' > "$key")
           printf '%s\n' "$TUNNEL_KNOWN_HOSTS" > "$known"
           stop=/tmp/linuxpool-stop # linuxpool.sh stop creates it
           deadline=$((SECONDS + HOURS * 3600))
-          running() { [ $SECONDS -lt $deadline ] && [ ! -e "$stop" ]; }
+          idle_since=$(date +%s)
+          idle() { # no login for IDLE_MINUTES and no session open now
+            [ "$IDLE_MINUTES" -gt 0 ] || return 1
+            if [ -n "$(ss -Htn state established '( sport = :2222 )')" ]; then idle_since=$(date +%s); return 1; fi
+            local logged; logged=$(sudo stat -c %Y "$dir/sshd.log")
+            [ "$logged" -le "$idle_since" ] || idle_since=$logged
+            [ $(($(date +%s) - idle_since)) -ge $((IDLE_MINUTES * 60)) ] || return 1
+            echo "no SSH session for $IDLE_MINUTES minutes: ending"
+          }
+          running() { [ $SECONDS -lt $deadline ] && [ ! -e "$stop" ] && ! idle; }
           trap 'rm -f "$key"; sudo kill "$(cat "$dir/sshd.pid")" 2>/dev/null || true' EXIT
           while running; do
             ssh -N -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \

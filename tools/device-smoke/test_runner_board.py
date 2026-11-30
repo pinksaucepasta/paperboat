@@ -474,7 +474,7 @@ class BlacksmithTest(Base):
         self.mac = self.home / '.ssh' / 'macpool-claims'
         self.mac.mkdir()
         (self.root / 'pool').mkdir()
-        for pool in ('macpool', 'winpool'):
+        for pool in ('linuxpool', 'macpool', 'winpool'):
             (self.root / 'pool' / f'{pool}.sh').write_text(MACPOOL.replace('"macpool $*', f'"{pool} $*'))
         self.win = self.home / '.ssh' / 'winpool-claims'
         self.win.mkdir()
@@ -486,7 +486,7 @@ class BlacksmithTest(Base):
                                            **extra))
 
     def calls(self):
-        return [line for line in self.log.read_text().splitlines() if line.startswith(('macpool ', 'winpool '))]
+        return [line for line in self.log.read_text().splitlines() if line.startswith(('linuxpool ', 'macpool ', 'winpool '))]
 
     def mark(self, slot):
         (self.mac / f'{slot}.ondemand').write_text(f'{int(time.time()) + 3600}\n')
@@ -513,7 +513,7 @@ class BlacksmithTest(Base):
                 self.runner('take', '--min', minutes, '--blacksmith', 'macos', 'lane')
                 self.assertEqual(self.calls(), [f'macpool ondemand {hours} owner=/home/ubuntu/paperboat'])
         self.log.write_text('')
-        for args in (('take', '--min', '200', '--blacksmith', 'windows', 'lane'), ('take', '--blacksmith', 'linux', 'lane'),
+        for args in (('take', '--min', '200', '--blacksmith', 'windows', 'lane'), ('take', '--blacksmith', 'bsd', 'lane'),
                      ('take', '--blacksmith', 'macos')):
             self.assertEqual(self.runner(*args).returncode, 2, args)
         self.assertEqual(self.calls(), [])
@@ -564,6 +564,18 @@ class BlacksmithTest(Base):
         self.assertEqual(self.runner('free', 'winpool-13').returncode, 0)
         self.assertEqual(len(self.calls()), 1)
         self.assertTrue(self.calls()[0].startswith('winpool destroy 13 '), self.calls())
+
+    def test_linux_on_demand_is_taken_kept_from_others_and_destroyed(self):
+        self.linux = self.home / '.ssh' / 'linuxpool-claims'
+        self.up(3, 25)
+        done = self.runner('take', '--blacksmith', 'linux', 'golden: G-13 linux', mac='linuxpool-3')
+        self.assertEqual((done.returncode, done.stdout), (0, 'linuxpool-3\n'), done.stderr)
+        self.assertEqual(self.calls(), ['linuxpool ondemand 2 owner=/home/ubuntu/paperboat'])
+        (self.linux / '3.ondemand').write_text(f'{int(time.time()) + 7200}\n')
+        self.assertEqual(self.runner('take', 'linuxpool', '30', 'other').stdout, 'linuxpool-25\n')
+        self.log.write_text('')
+        self.assertEqual(self.runner('free', 'linuxpool-3').returncode, 0)
+        self.assertTrue(self.calls() and self.calls()[0].startswith('linuxpool destroy 3 '), self.calls())
 
     def test_free_of_other_hosts_asks_nothing(self):
         for name in ('macpool-7', 'linuxpool-2', 'macpool-12', 'winpool-6'):

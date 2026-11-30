@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Blacksmith runners on demand: `macpool.sh|winpool.sh ondemand [HOURS]` and `destroy N`, which `runner take
-# --blacksmith macos|windows` and `runner free` call. They are paid by the minute, so keep never has a Mac or Windows one:
+# Blacksmith runners on demand: `<pool>.sh ondemand [HOURS]` and `destroy N`, which `runner take
+# --blacksmith linux|macos|windows` and `runner free` call. They are paid by the minute, so keep never has one:
 # each is asked for when needed, destroyed when freed, and its job ends by itself after 20 minutes without an SSH session.
 #
 # Sourced after pool_keep.sh. The caller defines BLACKSMITH_LABEL, ONDEMAND_SLOTS (machine numbers in the order to try
@@ -52,7 +52,7 @@ ondemand() {
   cd "$HERE" || die "no $HERE" # gh takes "this repository" from the working directory, wherever the caller is
   mkdir -p "$CLAIMS"
   exec 9>"$CLAIMS/lock"
-  flock -w 60 9 || die "start lock held by another start for >60s"
+  flock -w 600 9 || die "start lock held for >600s" # each request lists the runs under it, and many may be asked for at once
   ups=$(up) || die "cannot see which slots are up: nothing requested"
   declare -ga KEEP_JOBS=()
   pool_keep_scan # a slot with a job still waiting would later put a second runner on its port

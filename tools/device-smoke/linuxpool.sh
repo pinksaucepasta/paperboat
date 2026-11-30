@@ -2,6 +2,8 @@
 # Temporary Linux test hosts on GitHub-hosted runners (.github/workflows/linuxpool.yml), see README.md.
 # Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22401-22460.
 #
+#   linuxpool.sh ondemand [HOURS]  one paid Blacksmith Linux host (lease HOURS 1-3, default 2): `runner take --blacksmith`
+#   linuxpool.sh destroy N       cancel the Blacksmith run behind host N; does nothing to any other (`runner free`)
 #   linuxpool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
 #   linuxpool.sh keep N [HOURS]    keep N runners up while work needs them (HOURS default 5): start it with pools-keep.sh
 #   linuxpool.sh list              machines whose tunnel is up, and who started them
@@ -32,6 +34,10 @@ OWNER=${LINUXPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 POOL=linuxpool
 . "$HERE/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
 . "$HERE/pool_keep.sh"
+. "$HERE/pool_ondemand.sh"
+BLACKSMITH_LABEL=blacksmith-4vcpu-ubuntu-2404 # GitHub's ubuntu-latest has 4 vCPUs
+ONDEMAND_SLOTS='1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20' # the linuxpool-gh account's, while it is switched off
+ondemand_check() { pool_off linuxpool-gh || die "on-demand Linux hosts use slots 1-20, which are the linuxpool-gh account's unless it is switched off"; }
 
 die() { echo "linuxpool: $*" >&2; exit 1; }
 
@@ -72,8 +78,6 @@ up() { # machine numbers whose tunnel port listens on the jump host
 pool_ranges() {
   local g conf
   pool_off linuxpool-gh || echo "- 1-$PRIMARY_MAX asc"
-  # the switched-off account's slots, on paid Blacksmith runners (keep only, within linuxpool.caps "bs N")
-  if pool_off linuxpool-gh && pool_bs_on; then echo "bs 1-$PRIMARY_MAX asc"; fi
   for g in winpool-gh linuxpool-org-gh; do
     conf=$HOME/.config/paperboat-dev/$g
     if [ -s "$conf.repo" ] && [ -s "$conf.slots" ] && [[ $(<"$conf.slots") =~ ^$SLOT_RE-$SLOT_RE$ ]]; then
@@ -82,7 +86,6 @@ pool_ranges() {
   done
 }
 
-BLACKSMITH_LABEL=blacksmith-4vcpu-ubuntu-2404 # GitHub's ubuntu-latest has 4 vCPUs
 pool_range_gh() {
   local g=$1
   shift
@@ -209,5 +212,7 @@ case "$command" in
   record) configure; record "$@" ;;
   sweep) configure; sweep ;;
   keep) configure; pool_keep "$@" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  ondemand) configure; ondemand "$@" ;;
+  destroy) configure; destroy "$@" ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

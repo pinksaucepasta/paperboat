@@ -353,17 +353,12 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   account off; its slot ranges are left out and nothing, `start` and the main-owner count included, asks GitHub about it.
   `<pool>.caps`, lines `KEY N` (`winpool-gh 4`; winpool's own range is `-`), caps the jobs, running or waiting, `keep` may
   have in that range's repository; read every round.
-- Blacksmith Macs and Windows runners are never kept: they are on demand (the user's rule, their minutes are few).
-  `runner take --blacksmith macos|windows "lane: purpose"` (`--min M` for a longer run, lease 2 h, at most 3) requests
-  one with `macpool.sh|winpool.sh ondemand` (Macs in slots 1-5; Windows in 13 or 14, which keep leaves free, else any
+- Blacksmith runners are never kept: they are on demand (the user's rule, their minutes are few).
+  `runner take --blacksmith linux|macos|windows "lane: purpose"` (`--min M` for a longer run, lease 2 h, at most 3) requests
+  one with `<pool>.sh ondemand` (Linux in slots 1-20, 4 vCPU, many at once; Macs in slots 1-5; Windows in 13 or 14, which keep leaves free, else any
   free slot), waits for SSH and locks it; `take macpool|winpool` never hands one out. `runner free NAME`
   cancels its GitHub run (`<pool>.sh destroy N`), which destroys the VM. A job on a Blacksmith label also ends by itself after 20 min without an SSH session; `renew` and a
   running test's `keep` log in to it, so a held and used one stays.
-- Blacksmith (paid by the minute) in `keep`, Linux only: with a `bs N` line in `linuxpool.caps` (`linuxpool-gh`
-  switched off), `keep` also has range `bs` (at most N jobs, slots 1-20), which runs this repository's workflow with
-  `-f runner=blacksmith-4vcpu-ubuntu-2404`. These jobs take none of the main owner's jobs or macOS slots. No `bs` line: nothing paid is ever
-  requested, and `start` never requests it. `keep` leaves idle runners to expire, so they are billed to the end of their
-  lease: remove the `bs` line to stop new requests, `POOL_END=1 <pool>.sh stop N` ends one.
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
   runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
   this repository 11-15; winpool: `winpool-gh` 1-5, this repository 6-12).
