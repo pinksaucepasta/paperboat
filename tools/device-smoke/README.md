@@ -363,6 +363,8 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   queue, shows when each host ends and marks a held host that ends within 45 minutes; a host that is down with its job
   over is `DEAD`, its lock is void and `renew`, `keep` and `guard` fail for it. `runner expiring [min]` (30) lists hosts
   ending soon with their holder; `runner take --min M` refuses a host with less than M+20 minutes left or an unknown end.
+  Concurrent calls share one probe of the jump host (20 s); reads take the board lock shared, changes exclusively and only
+  for the state write; a wait over 60 s (exit 5) or hosts that cannot be listed (exit 6) say so and change nothing.
 - It runs the pool's record cleanup (`sweep`) when it starts, when it exits and every 10 minutes between. Records of
   runners that expire after it exited are revoked by the next `keep` of that pool, or by the next start of their slot.
 - The earlier keeper on oracle, the user units `paperboat-runner-pool.timer` and `.service` (never in this repository),

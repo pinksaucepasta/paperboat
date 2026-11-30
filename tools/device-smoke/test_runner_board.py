@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
 
     def env(self, **extra):
         return {**os.environ, 'HOME': str(self.home), 'PATH': f'{self.bin}:{os.environ["PATH"]}', 'STUB_UP': str(self.up_file),
-                'STUB_LOG': str(self.log), 'RUNNER_LOCKS': str(self.locks), 'RUNNER_FLOCK': str(self.root / 'flock'),
+                'STUB_LOG': str(self.log), 'RUNNER_LOCKS': str(self.locks), 'RUNNER_FLOCK': str(self.root / 'flock'), 'RUNNER_UP_TTL': '0',
                 'T3CODE_THREAD_ID': 'me', 'PB_BOARD_HELD': '', 'POOL_KEEP_LOG': str(self.root / 'keep.log'),
                 'WINPOOL_JUMP': 'jump', **extra}
 
@@ -155,6 +155,88 @@ class BoardTest(Base):
         self.assertEqual(out[0], f'# linuxpool keep: pid {os.getpid()} target 60 | last round 21:00 IST target=60 want=60 '
                                  'fresh=40 queued: default=2(oldest 90m)')
         self.assertEqual(out[1:3], ['# macpool keep: NOT RUNNING', '# winpool keep: NOT RUNNING'])
+
+
+# A jump host that takes 2 s to answer and counts its probes; STUB_UP.fail makes it unreachable.
+SLOW_SSH = '#!/bin/bash\necho probe >> "$STUB_LOG.probes"\nsleep "${STUB_SSH_SECONDS:-2}"\n[ ! -e "$STUB_UP.fail" ] || exit 255\ncat "$STUB_UP"\n'
+
+
+@unittest.skipUnless(RUNNER.exists(), f'no {RUNNER}')
+class ConcurrencyTest(Base):
+    def setUp(self):
+        super().setUp()
+        (self.bin / 'ssh').write_text(SLOW_SSH)
+
+    def start(self, *args, **extra):
+        return subprocess.Popen(['bash', str(RUNNER), *args], env=self.env(**{'RUNNER_UP_TTL': '60', **extra}),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def finish(self, proc):
+        out, err = proc.communicate(timeout=90)
+        return proc.returncode, out, err
+
+    def probes(self):
+        path = pathlib.Path(str(self.log) + '.probes')
+        return len(path.read_text().splitlines()) if path.exists() else 0
+
+    def test_forty_calls_at_once_share_one_probe_and_never_share_a_host(self):
+        self.up(*range(1, 21))
+        for slot in range(31, 36):
+            self.lock(f'linuxpool-{slot}', 'lane: older')
+        calls = ([('take', 'linuxpool', '30', f'lane: {n}') for n in range(20)] + [('board',)] * 10 +
+                 [('renew', f'linuxpool-{slot}', '45') for slot in range(31, 36)] +
+                 [('free', f'linuxpool-{slot}') for slot in range(41, 43)] +
+                 [('guard', 'pbvm2', 'p', '1'), ('guard', 'pbvm3', 'p', '1'), ('expiring',)])
+        self.assertEqual(len(calls), 40)
+        begun = time.time()
+        results = [self.finish(p) for p in [self.start(*call) for call in calls]]
+        took = time.time() - begun
+        for call, (code, out, err) in zip(calls, results):
+            self.assertEqual(code, 0, (call, out, err))
+        taken = [out.strip() for call, (_, out, _) in zip(calls, results) if call[0] == 'take']
+        self.assertEqual(sorted(taken), sorted(f'linuxpool-{n}' for n in range(1, 21)))
+        for slot in taken:
+            self.assertTrue((self.locks / slot / 'owner').read_text().startswith('lane: '))
+        for call, (_, out, _) in zip(calls, results):
+            if call[0] == 'board':
+                self.assertIn('\nlinuxpool-31 down held ', out)
+        self.assertEqual(self.probes(), 1)
+        self.assertLess(took, 40, f'{took:.0f}s: the calls queued behind each other')
+
+    def test_a_probe_runs_without_the_board_lock(self):
+        self.lock('linuxpool-7', 'lane: x')
+        slow = self.start('board', STUB_SSH_SECONDS='8')
+        self.addCleanup(slow.kill)
+        time.sleep(1)
+        begun = time.time()
+        self.assertEqual(self.finish(self.start('free', 'linuxpool-7', RUNNER_LOCK_WAIT='3'))[0], 0)
+        self.assertLess(time.time() - begun, 3)
+        self.assertEqual(self.finish(slow)[0], 0)
+
+    def test_reads_share_the_lock_and_a_wait_too_long_says_so(self):
+        self.up(1)
+        with open(self.root / 'flock', 'a') as held:
+            fcntl.flock(held, fcntl.LOCK_SH)  # another reader
+            code, out, err = self.finish(self.start('board', RUNNER_LOCK_WAIT='1', STUB_SSH_SECONDS='0'))
+            self.assertEqual(code, 0, err)
+            fcntl.flock(held, fcntl.LOCK_EX)  # a writer that does not let go
+            for args in (('board',), ('take', 'linuxpool', '30', 'lane')):
+                code, out, err = self.finish(self.start(*args, RUNNER_LOCK_WAIT='1'))
+                self.assertEqual((code, out), (5, ''), args)
+                self.assertIn('gave up after 1 s waiting for the board lock', err)
+        self.assertFalse((self.locks / 'linuxpool-1').exists())
+
+    def test_an_unreachable_jump_host_is_an_error_not_an_empty_pool(self):
+        self.lock('linuxpool-1', 'lane: x')
+        (self.claims / '1.dead').write_text(f'{int(time.time())}\n')
+        pathlib.Path(str(self.up_file) + '.fail').touch()
+        for args in (('board',), ('take', 'linuxpool', '30', 'lane'), ('renew', 'linuxpool-1', '30'), ('keep', 'linuxpool-1'),
+                     ('guard', 'linuxpool-1', 'p', '1'), ('expiring',)):
+            with self.subTest(args=args):
+                code, out, err = self.finish(self.start(*args, STUB_SSH_SECONDS='0'))
+                self.assertEqual((code, out), (6, ''), err)
+                self.assertIn('cannot list the hosts', err)
+        self.assertFalse((self.locks / 'linuxpool-1' / 'dead').exists())
 
 
 class SupervisorTest(Base):
