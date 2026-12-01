@@ -43,7 +43,9 @@ func prepareSharedState(ctx context.Context, config Config) (SetupResult, error)
 		result, err = verifyInstalledResult(ctx, config)
 	} else {
 		result, err = Provision(ctx, config)
-		if err == nil && inventory.Class == InstallationMissing {
+		// Missing, or only the Windows OpenSSH capability (System32): nothing was in Program Files and winget listed
+		// no package, so the package Provision just installed is Paperboat's (G-33: runners have the capability).
+		if err == nil && paperboatInstalls(inventory.Class) {
 			// Best effort: the record only lets pb uninstall say it kept OpenSSH; pairing never fails on it.
 			_ = writeInstallRecord(config)
 		}
@@ -172,4 +174,10 @@ func paperboatServiceExecutable(configured string) (string, error) {
 		return "", errors.Join(ErrServiceOwnership, err)
 	}
 	return filepath.Clean(path), nil
+}
+
+// paperboatInstalls reports whether Provision from this class installs the package itself: nothing was in Program Files
+// and winget listed no package (missing, or only the System32 Windows capability).
+func paperboatInstalls(class InstallationClass) bool {
+	return class == InstallationMissing || class == InstallationWindowsCapability
 }

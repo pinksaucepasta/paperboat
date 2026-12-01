@@ -111,3 +111,23 @@ func TestSpinnerFramesFollowTheLocale(t *testing.T) {
 		}
 	}
 }
+
+// G-33: pb login runs the bootstrap through a tee (terminal + failure tail); its steps must still spin on a console.
+func TestTerminalTeeKeepsTheTerminalAnswer(t *testing.T) {
+	t.Setenv("TERM", "xterm")
+	var copy bytes.Buffer
+	if writerIsTerminal(TerminalTee(fakeTerminal{&bytes.Buffer{}}, &copy)) != true {
+		t.Fatal("a tee to a terminal reports no terminal")
+	}
+	if writerIsTerminal(TerminalTee(&bytes.Buffer{}, &copy)) {
+		t.Fatal("a tee to a buffer reports a terminal")
+	}
+	tee := TerminalTee(fakeTerminal{&bytes.Buffer{}}, &copy)
+	if _, err := tee.Write([]byte("x")); err != nil || copy.String() != "x" {
+		t.Fatalf("copy %q, err %v", copy.String(), err)
+	}
+}
+
+type fakeTerminal struct{ *bytes.Buffer }
+
+func (fakeTerminal) IsTerminal() bool { return true }
