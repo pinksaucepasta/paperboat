@@ -15,7 +15,7 @@ import (
 //   - on a terminal, spin shows "  [⠙] <text> (12s)" (braille frames on a UTF-8 locale, | / - \ otherwise) and
 //     the elapsed seconds, and end
 //     replaces it with "  [ok] <text> (Ns)" or "  [failed] <text> (Ns)";
-//   - off a terminal, the plain line is printed at once, spin adds "  still waiting (Ns)" every 10 s, and end
+//   - off a terminal, the plain line is printed at once, spin adds "  still waiting (Ns)" every 5 s (well under the 10 s a person reads as hung), and end
 //     prints "  ok (Ns)" or "  failed (Ns)". No control characters.
 //
 // spin must come only after any approval prompt has returned. Nothing else may write to the terminal between
@@ -106,7 +106,7 @@ func newPairStepFor(w io.Writer, text string, tty bool) *pairStep {
 	if !tty {
 		fmt.Fprintln(w, text)
 	}
-	return &pairStep{w: w, text: text, tty: tty, started: time.Now(), frames: spinnerFramesFor(os.Getenv), every: 10 * time.Second, frame: 100 * time.Millisecond}
+	return &pairStep{w: w, text: text, tty: tty, started: time.Now(), frames: spinnerFramesFor(os.Getenv), every: 5 * time.Second, frame: 100 * time.Millisecond}
 }
 
 func (s *pairStep) elapsed() int { return int(time.Since(s.started) / time.Second) }
