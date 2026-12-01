@@ -590,6 +590,91 @@ class FakeDevice:
         self.calls.append('purge')
 
 
+class WindowsWorkdir(unittest.TestCase):
+    """The test's directory on Windows goes even when a session the test left open stands in it until pb uninstall."""
+
+    def device(self, held_until_uninstall, never=False):
+        from e2e.platforms.windows import WindowsDevice
+        ran = []
+
+        class Device(WindowsDevice):
+            def sh(self, script, timeout=60, input=None, env=None):
+                if 'pbe2e.0123abcd' in script:
+                    ran.append('remove')
+                    held = never or (held_until_uninstall and 'uninstall' not in ran)
+                    return base.Result(1, 'The process cannot access the file\n', '') if held else base.Result(0, '', '')
+                raise AssertionError(f'unexpected: {script[:80]}')
+
+            def uninstall(self):
+                ran.append('uninstall')
+                return base.Result(0, '', '')
+
+            def settle_leftovers(self, timeout=60):
+                return []
+
+            def come_online(self):
+                pass
+        device = Device('machine-winpool-1', 'windows', mock.Mock(alias='winpool-1'), lambda result: None)
+        device._workdir = r'C:\Users\r\AppData\Local\Temp\pbe2e.0123abcd'
+        return device, ran
+
+    def test_a_directory_that_goes_at_once_is_removed_once(self):
+        device, ran = self.device(False)
+        device.cleanup()
+        self.assertEqual(ran, ['remove', 'uninstall'])
+
+    def test_one_a_session_stands_in_is_removed_after_the_uninstall(self):
+        device, ran = self.device(True)
+        device.cleanup()
+        self.assertEqual(ran, ['remove', 'uninstall', 'remove'])
+        self.assertIsNone(device._workdir)
+
+    def test_one_that_stays_after_the_uninstall_is_left_behind_with_windows_reason(self):
+        device, ran = self.device(True, never=True)
+        with self.assertRaisesRegex(AssertionError, 'pbe2e.0123abcd.*still there after pb uninstall.*cannot access'):
+            device.cleanup()
+        self.assertEqual(ran, ['remove', 'uninstall', 'remove'])
+
+
+class RemovingTheCandidate(unittest.TestCase):
+    """G-25's staged candidate: a lost connection is tried again, a real failure is not hidden."""
+
+    def remove(self, *answers, windows=True):
+        from e2e.suites.golden import g25_update as g25
+        sent, answers = [], list(answers)
+
+        def sh(script, **_):
+            sent.append(script)
+            answer = answers.pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            return base.Result(answer, '', 'ssh: Could not resolve hostname anvit' if answer == 255 else '')
+        with mock.patch.object(g25.time, 'sleep') as slept:
+            try:
+                g25.remove(mock.Mock(is_windows=windows, sh=sh), r'C:\Users\r\pb-rollback-0a.exe')
+            finally:
+                self.sent, self.slept = sent, slept.call_count
+
+    def test_a_lost_connection_is_tried_again(self):
+        for windows in (True, False):
+            for first in (255, V.CheckFailed('stopped answering during: ...')):
+                self.remove(first, 0, windows=windows)
+                self.assertEqual((len(self.sent), self.slept), (2, 1))
+                self.assertEqual(self.sent[0], self.sent[1])
+
+    def test_one_that_stays_lost_fails(self):
+        with self.assertRaisesRegex(Exception, 'Could not resolve hostname'):
+            self.remove(255, 255, 255, 255)
+        self.assertEqual(len(self.sent), 4)
+        with self.assertRaisesRegex(V.CheckFailed, 'stopped answering'):
+            self.remove(*[V.CheckFailed('stopped answering')] * 4)
+
+    def test_a_real_failure_is_not_retried(self):
+        with self.assertRaises(Exception):
+            self.remove(1, 0)
+        self.assertEqual((len(self.sent), self.slept), (1, 0))
+
+
 class Fresh(unittest.TestCase):
     def test_a_clean_machine_is_not_touched(self):
         device = FakeDevice([[]])

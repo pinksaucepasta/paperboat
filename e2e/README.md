@@ -38,7 +38,7 @@ Refresh it with `python3 -m e2e.tools.measure_durations <run root>`.
 **Uninstall is part of every row.** Cleanup first runs `pb uninstall` (the user's command, with its confirmation) on
 every machine pb was fully installed on, as the test left it: nothing is restarted, stopped or purged before. Linux and
 macOS: nothing may be left 30 s after it returns. Windows: the receipt's `completion_status_path` (its shape is checked
-first) is polled until `completed`, `failed` or `timed_out` and the helper process is gone, 5 minutes at most; anything
+first) is polled until `completed`, `failed` or `timed_out` and the helper process is gone, 6 minutes at most; anything
 left after `completed` counts, by the leftovers check or by the status file itself. `failed`, `timed_out`, no final state
 in time and a missing or unreadable status are all FAIL. The cell is FAIL at `cleanup: pb uninstall leaves nothing
 behind` (one more failed step if it already failed). The failure names every entry left; `evidence/uninstall-<device>.log`

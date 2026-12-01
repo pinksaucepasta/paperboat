@@ -328,7 +328,7 @@ class TheWindowsHelper(Cell):
         record = self.helper('completed')
         self.assertEqual(record['verdict'], V.PASS, record['reason'])
         note = next(v for k, v in record['notes'].items() if k.startswith('uninstall_finished_'))
-        self.assertIn('state completed, process gone, 12s after pb uninstall returned (limit 300s)', note)
+        self.assertIn('state completed, process gone, 12s after pb uninstall returned (limit 360s)', note)
 
     def assert_product_fail(self, record, *said):
         self.assertEqual((record['verdict'], record['step']), (V.FAIL, uninstall.STEP), record['reason'])
@@ -386,11 +386,24 @@ class TheWindowsHelper(Cell):
         self.assertNotIn('hunter2-secret-value', everything)
         self.assertIn('request with', self.status_attached(record)[1])
 
-    def test_the_script_checks_the_path_before_reading_and_waits_five_minutes(self):
+    def test_a_directory_that_stays_after_completed_keeps_its_status_and_a_listing_with_owners(self):
+        record = self.helper('completed', left=[WINDOWS_STATE],
+                             body=lambda t: setattr(self.machine, 'listing_text',
+                                                    r'C:\Users\r\AppData\Local\Paperboat\x.db owner=PC\runneradmin'))
+        self.assert_product_fail(record, 'AppData', 'owner=PC')
+        self.assertIn('completed', self.status_attached(record)[1])
+        kept = next((self.t.dir / 'evidence').glob('uninstall-*.log')).read_text()
+        self.assertIn(r'x.db owner=PC\runneradmin', kept)
+        listed = next(script for script in self.machine.sent if 'Get-ChildItem -Force -Recurse' in script)
+        self.assertIn('(Get-Acl -LiteralPath $_.FullName -ErrorAction Stop).Owner', listed)
+        self.assertNotIn('Get-Content', listed)  # names and owners, never a file's content
+        self.assertLess(self.machine.sent.index(listed), self.machine.sent.index(self.machine.PURGE))
+
+    def test_the_script_checks_the_path_before_reading_and_waits_six_minutes(self):
         self.helper('completed')
         script = next(line for line in self.machine.sent if UNINSTALL in line)
         for part in ('$r.completion_status_path', "'completed', 'failed', 'timed_out'",
-                     "-Name 'paperboat-uninstall-helper'", '$w.Elapsed.TotalSeconds -ge 300', windows.STATUS_SCHEMA,
+                     "-Name 'paperboat-uninstall-helper'", '$w.Elapsed.TotalSeconds -ge 360', windows.STATUS_SCHEMA,
                      'ReparsePoint', '65536'):
             self.assertIn(part, script)
         self.assertLess(script.index('-notmatch'), script.index('Get-Item -LiteralPath $p'))

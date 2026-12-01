@@ -20,7 +20,7 @@ from e2e.platforms.ssh import SshProc
 EXE_GLOB = r'C:\Program Files\Paperboat\users\*\bin\pb.exe'
 # `pb uninstall` returns while its elevated helper still removes things; the status file its receipt names says when
 # the helper has finished. The helper's plan expires 5 minutes after it is made (cli/cmd/pb/uninstall_product_windows.go).
-HELPER_LIMIT = 300
+HELPER_LIMIT = 360  # the helper gives itself 5 minutes from its plan; a minute more for it to say how that ended
 HELPER_PROCESS = 'paperboat-uninstall-helper'
 STATUS_SCHEMA = 'paperboat.windows-uninstall-status/v1'
 STATUS_BYTES = 65536
@@ -410,7 +410,7 @@ Get-Service -Name 'Paperboat*' -ErrorAction SilentlyContinue | ForEach-Object { 
 Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|paperboat.*)$' } | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 3
 foreach ($d in "C:\Program Files\Paperboat", "$env:LOCALAPPDATA\Paperboat", "$env:ProgramData\Paperboat") { if (Test-Path -LiteralPath $d) { cmd /c "takeown /F `"$d`" /R /D Y >nul 2>&1 & icacls `"$d`" /grant Administrators:F /T /C >nul 2>&1"; Remove-Item -Recurse -Force -LiteralPath $d -ErrorAction SilentlyContinue } }
-Remove-Item -Force -ErrorAction SilentlyContinue "$env:USERPROFILE\.pb-e2e-token-*", "$env:USERPROFILE\pb-new-*.exe"
+Remove-Item -Force -ErrorAction SilentlyContinue "$env:USERPROFILE\.pb-e2e-token-*", "$env:USERPROFILE\pb-new-*.exe", "$env:USERPROFILE\pb-rollback-*.exe"
 exit 0
 '''
 
@@ -444,9 +444,21 @@ exit 0
         paths = [line[len('state '):] for line in leftovers if line.startswith('state ')]
         if not paths:
             return 'no directory among the leftovers'
-        return self.sh(f'foreach ($d in {", ".join(map(ps_quote, paths))}) {{ "== $d"; Get-ChildItem -Force -Recurse -Depth 3 '
-                       '-LiteralPath $d -ErrorAction SilentlyContinue | Select-Object -First 100 -ExpandProperty FullName }',
-                       timeout=120).output
+        # names and owners only: no file is opened
+        return self.sh(f'foreach ($d in {", ".join(map(ps_quote, paths))}) {{ "== $d"; '
+                       '@(Get-Item -Force -LiteralPath $d -ErrorAction SilentlyContinue) + '
+                       '@(Get-ChildItem -Force -Recurse -Depth 3 -LiteralPath $d -ErrorAction SilentlyContinue | '
+                       'Select-Object -First 100) | ForEach-Object { $o = "unreadable"; '
+                       'try { $o = (Get-Acl -LiteralPath $_.FullName -ErrorAction Stop).Owner } catch {}; '
+                       '"$($_.FullName) owner=$o" } }', timeout=120).output
+
+    def _remove_workdir(self):
+        """None once the test's directory is gone, else what Windows said."""
+        path = ps_quote(self._workdir)
+        gone = self.sh(f'try {{ Remove-Item -Recurse -Force -LiteralPath {path} -ErrorAction Stop }} '
+                       f'catch {{ "$($_.Exception.Message)" }}; if (Test-Path -LiteralPath {path}) {{ exit 1 }}',
+                       timeout=120)
+        return (gone.output.strip()[-300:] or f'exit {gone.code}') if gone.code else None
 
     def cleanup(self):
         left = self._kill_procs()
@@ -460,12 +472,9 @@ exit 0
                 self.stop_http(port)
             except Exception as problem:
                 left.append(f'fixture server on port {port}: {problem}')
-        if self._workdir:
-            gone = self.sh(f'Remove-Item -Recurse -Force -LiteralPath {ps_quote(self._workdir)} -ErrorAction SilentlyContinue; '
-                           f'if (Test-Path -LiteralPath {ps_quote(self._workdir)}) {{ exit 1 }}', timeout=120)
-            if gone.code:
-                left.append(self._workdir)
-            self._workdir = None
+        # a session the test left open can stand in its directory, and Windows removes no directory that is a process's
+        # current one. pb uninstall ends the sessions, so a directory that would not go is tried once more after it
+        held = bool(self._workdir) and self._remove_workdir() is not None
         removed = self.uninstall()
         if removed.code:
             left.append(f'pb uninstall exited {removed.code}: {removed.output[-400:]}')
@@ -473,5 +482,10 @@ exit 0
         if remaining:
             self.purge()
             left.append(f'after pb uninstall (purged by the harness): {remaining}; still there: {self.leftovers()}')
+        if held:
+            why = self._remove_workdir()
+            if why is not None:
+                left.append(f'{self._workdir} (still there after pb uninstall): {why}')
+        self._workdir = None
         if left:
             raise AssertionError(f'LEFT BEHIND on {self.label}: ' + '; '.join(left))

@@ -39,6 +39,7 @@ BACK_BOUND = 180
 HEALTH_CHECK_BOUND = 720  # "up to 10 minutes" (cli update messages) plus 2
 ROLLBACK_ONLY = 'E2E_G25_ROLLBACK_ONLY'
 ROLLBACK_EXEC_BOUND = 30  # from the moment the failed update returns until pb exec works again
+REMOVE_ATTEMPTS, REMOVE_PAUSE = 4, 10
 ROLLED_BACK = 'update_rolled_back'  # pb --json: the new version did not start and the previous one was restored
 WHY = {'hostd-exits': 'hostd exits at once', 'hostd-exits-late': 'hostd exits 6 s after it started',
        'hostd-old-version': 'hostd names the old version'}
@@ -284,7 +285,18 @@ def one_rolls_back(t, peer, device, name, latest, variant, manifest):
 
 
 def remove(device, path):
-    if device.is_windows:
-        device.sh(f'Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath {ps_quote(path)}').ok()
-    else:
-        device.sh(f'rm -f {shlex.quote(path)}').ok()
+    """Delete the staged candidate. Removing twice is harmless, so a lost connection (ssh's own 255: seen when the jump
+    host's name did not resolve for a moment, so nothing ran) is tried again."""
+    script = (f'Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath {ps_quote(path)}' if device.is_windows
+              else f'rm -f {shlex.quote(path)}')
+    for attempt in range(1, REMOVE_ATTEMPTS + 1):
+        try:
+            done = device.sh(script)
+        except V.CheckFailed:  # the driver's "stopped answering": the follow-up probe did not get through either
+            if attempt == REMOVE_ATTEMPTS:
+                raise
+        else:
+            if done.code != 255 or attempt == REMOVE_ATTEMPTS:
+                done.ok()
+                return
+        time.sleep(REMOVE_PAUSE)
