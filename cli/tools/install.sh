@@ -127,6 +127,7 @@ Usage: install.sh [options]
   --ssh-port PORT               Existing SSH port used by managed SSH
   --recovery-output FILE        Save the recovery key during setup
   --no-setup                    Install only; do not add this computer to your account
+  --no-modify-path              Do not add pb's directory to shell startup files (also PB_NO_MODIFY_PATH=1)
   -h, --help                    Show this help
 EOF
 }
@@ -148,6 +149,7 @@ while [ "$#" -gt 0 ]; do
     --setup) setup=true; shift ;;
     --pair) pair=true; shift ;;
     --no-setup) setup=false; pair=false; join=false; shift ;;
+    --no-modify-path) PB_NO_MODIFY_PATH=1; export PB_NO_MODIFY_PATH; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "pb installer: unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -368,12 +370,17 @@ fi
 case "$target" in /*) ;; *) echo "pb installer: install returned a non-absolute executable path" >&2; exit 1 ;; esac
 [ -x "$target" ] || { echo "pb installer: installed executable is unavailable at $target" >&2; exit 1; }
 [ "$resume" = true ] || echo "Installed pb to $target" >&2
-# The shell that piped this installer cannot pick up a new PATH entry, so say exactly how to reach pb now
-# (a bare `pb` would be "command not found"); pb's own hints name the full path in that case too.
+# pb install added pb's directory to the shell startup files (unless PB_NO_MODIFY_PATH), so new terminals find pb;
+# the shell that piped this installer cannot pick that up, so say how to use pb in it now.
 target_dir=$(dirname "$target")
 case ":${PATH}:" in
   *":${target_dir}:"*) ;;
-  *) echo "pb is not on this shell's PATH yet. Run it as $target, or add it for this shell with: export PATH=\"$target_dir:\$PATH\"" >&2 ;;
+  *)
+    if [ -n "${PB_NO_MODIFY_PATH:-}" ] && [ "${PB_NO_MODIFY_PATH}" != 0 ]; then
+      echo "pb is not on PATH (--no-modify-path). Run it as $target, or add $target_dir to PATH." >&2
+    else
+      echo "pb is on PATH in new terminals. To use it in this terminal now, run: export PATH=\"$target_dir:\$PATH\"" >&2
+    fi ;;
 esac
 
 set --

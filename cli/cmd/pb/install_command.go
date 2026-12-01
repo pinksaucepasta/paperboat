@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -47,6 +48,21 @@ func platformInstallCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			noModifyPath, _ := c.Flags().GetBool("no-modify-path")
+			if os.Getenv("PB_NO_MODIFY_PATH") != "" && os.Getenv("PB_NO_MODIFY_PATH") != "0" {
+				noModifyPath = true
+			}
+			var pathFiles []string
+			var pathErr error
+			if add := installDependenciesOf(c.Context()).addToShellPath; add != nil {
+				pathFiles, pathErr = add(filepath.Dir(installed), noModifyPath)
+			}
+			if pathErr != nil {
+				fmt.Fprintf(c.ErrOrStderr(), "pb: could not add %s to every shell startup file (%v); add it to PATH yourself.\n", filepath.Dir(installed), pathErr)
+			}
+			if len(pathFiles) > 0 {
+				fmt.Fprintf(c.ErrOrStderr(), "Added %s to PATH for new terminals (%s).\n", filepath.Dir(installed), strings.Join(pathFiles, ", "))
+			}
 			result := map[string]any{"executable": installed, "version": source.Version, "distribution": source.Distribution, "automatic_update_checks": source.AutomaticUpdates, "sha256": source.SHA256, "enrollment": "unchanged"}
 			warnings := installedTrustWarnings(c.Context())
 			if len(warnings) > 0 {
@@ -76,6 +92,7 @@ func platformInstallCommand() *cobra.Command {
 		}}
 	command.Flags().String("install-dir", "", "absolute directory for the Unix pb command")
 	command.Flags().Bool("json", false, "print installation result as JSON")
+	command.Flags().Bool("no-modify-path", false, "do not add the pb directory to shell startup files (also PB_NO_MODIFY_PATH=1)")
 	return command
 }
 

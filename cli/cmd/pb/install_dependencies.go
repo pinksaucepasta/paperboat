@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -39,6 +40,8 @@ type installDependencies struct {
 	disconnectMachine  func(*command.Context) error
 	awaitingEnrollment func(context.Context) bool // the local daemon says this computer is signed out or not added
 	inheritedServer    func() (string, bool)      // saved or installed server a plain pb install keeps (known=false: cannot tell)
+	// addToShellPath adds the pb directory to the user's shell startup files (nil: leave them alone, as in tests).
+	addToShellPath func(directory string, optOut bool) ([]string, error)
 }
 
 func defaultInstallDependencies() installDependencies {
@@ -58,6 +61,7 @@ func defaultInstallDependencies() installDependencies {
 		applyLocalAccess:   applyLocalAccessConfig,
 		disconnectMachine:  disconnectOwnMachine,
 		awaitingEnrollment: localDaemonAwaitingEnrollment,
+		addToShellPath:     addCurrentUserShellPath,
 		inheritedServer:    inheritedInstallServer,
 	}
 }
@@ -83,4 +87,12 @@ func inheritedInstallServer() (string, bool) {
 		return "", false
 	}
 	return hostruntimecmd.InheritedInstallServer()
+}
+
+func addCurrentUserShellPath(directory string, optOut bool) ([]string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, nil
+	}
+	return addInstallDirToShellPath(home, directory, os.Getenv("PATH"), os.Geteuid(), optOut)
 }

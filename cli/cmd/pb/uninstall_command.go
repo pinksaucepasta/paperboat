@@ -110,6 +110,13 @@ func uninstallCommand() *cobra.Command {
 					_, err := removeEnvHookFromRCFiles(home)
 					return err
 				}},
+				{name: "remove pb from shell PATH startup files", run: func() error {
+					if homeErr != nil {
+						return homeErr
+					}
+					_, err := removeShellPathBlocks(home, os.Geteuid())
+					return err
+				}},
 				{name: "resolve Paperboat Inbox preservation", run: func() error { return inboxErr }},
 				{name: "stop local daemon", run: func() error {
 					if executableErr != nil {
