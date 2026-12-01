@@ -596,6 +596,7 @@ func filesystemRoot(path string) bool {
 // uninstallJSONResult is the success result of `pb uninstall --json`. removed_by_name lists what the cleanup removed by
 // known names because Paperboat's service state could not be read, so agents see it as well as the stderr line.
 func uninstallJSONResult(hostname string, removedByName []string) map[string]any {
+	// inbox_preserved: no file in the Inbox was deleted (an empty Inbox is removed; inbox_kept lists a kept one).
 	result := map[string]any{"uninstalled": true, "hostname": hostname, "inbox_preserved": true}
 	if len(removedByName) > 0 {
 		result["removed_by_name"] = removedByName

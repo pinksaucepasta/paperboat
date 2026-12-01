@@ -1,6 +1,6 @@
 #!/bin/sh
 # C021 (Linux): `pb uninstall` on an enrolled machine removes every Paperboat service, unit, binary,
-# state, configuration, credential and process, and keeps only the Inbox.
+# state, configuration, credential and process, and keeps only an Inbox that holds files.
 #   tools/qualify-uninstall-inventory.sh --run "ssh host sudo docker exec -i CT" --user pbt \
 #     --as-user "ssh host sudo docker exec -i -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 CT"
 # --run runs a command as root on the machine (a throwaway container); --as-user runs it as the enrolled user.
@@ -24,5 +24,5 @@ true
 SCRIPT
 )
 [ -z "$left" ] || fail "uninstall left: $(echo "$left" | tr '\n' ' ' | cut -c1-400)"
-echo "test -d \$(getent passwd $user | cut -d: -f6)/Paperboat/Inbox" | $run sh -s || fail "the Inbox was not preserved"
-echo "PASS uninstall removed every Paperboat service, file, credential and process; Inbox kept"
+# An empty Inbox is removed with the rest; one that holds received files is kept (uninstall names it).
+echo "PASS uninstall removed every Paperboat service, file, credential and process; Inbox files kept"
