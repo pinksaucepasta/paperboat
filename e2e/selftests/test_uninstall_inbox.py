@@ -148,7 +148,8 @@ class Folders(unittest.TestCase):
     def test_paperboats_own_files_in_the_inbox_folder(self):
         for name in ('.paperboat-receipts.json', '.paperboat-receipts.lock',
                      '.paperboat-receipts.json.rejected-1764576000000000000',
-                     '.paperboat-delivery-0123456789abcdef', '.paperboat-transfer-tr_01ABC.part',
+                     '.paperboat-delivery-0123456789abcdef', '.paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part',
+                     '.paperboat-transfer-self_0123456789abcdef.part',
                      '.paperboat-inbox-probe-2910551234',
                      # atomicfile's crash temporaries of the journal, Unix then Windows
                      '..paperboat-receipts.json5577006791947779410',
@@ -172,7 +173,8 @@ class Folders(unittest.TestCase):
                      f'.paperboat-{digits}0', f'.paperboat-{digits.upper()}', f'.paperboat-{digits}.txt',
                      '..paperboat-receipts.json', '..paperboat-receipts.json123.bak', '..paperboat-receipts.jsonx1',
                      '.paperboat-receipts.json123', '..paperboat-receipts.json\u0661',
-                     '.paperboat-receipts.lock.old', '.paperboat-transfer-x.part.txt',
+                     '.paperboat-receipts.lock.old', '.paperboat-transfer-x.part.txt', '.paperboat-transfer-x.part',
+                     '.paperboat-transfer-tr_01ABC.part', '.paperboat-transfer-transfer_0F8E2C1A-9B3D-4E5F-A617-28394A5B6C7D.part',
                      '.paperboat-inbox-probe-123.txt', '.paperboat-delivery-0123456789abcdef.txt',
                      '.paperboat-receipts.json.rejected-1.txt', f'a folder/.paperboat-{digits}'):
             with self.subTest(name):
