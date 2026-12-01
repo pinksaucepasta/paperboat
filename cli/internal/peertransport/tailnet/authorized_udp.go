@@ -292,7 +292,7 @@ func (a *Authority) Listen(region *tailcfg.DERPRegion) (*UDPServer, error) {
 	a.relay.mu.Unlock()
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].NodeID < nodes[j].NodeID })
 	if len(nodes) > 0 {
-		if err := server.SetRelayRegions(relayRegionsSelectedFirst(nodes, a.relay.node.NodeID)); err != nil {
+		if err := server.SetRelayRegions(relayRegionsSelectedFirst(nodes, a.homeFor(nodes, a.relay.node.NodeID))); err != nil {
 			return nil, err
 		}
 	}

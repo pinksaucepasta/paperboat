@@ -52,6 +52,7 @@ func TestNativeTransportReachesTheSnapshot(t *testing.T) {
 	native := tunnel.NativeTransport{
 		Paths: map[string]string{"machine_direct": "direct", "machine_relay": "regional_relay"},
 		Relay: tailnet.RegionalStatus{NodeID: "relay_fra_2", Region: "eu-central", LocalTransport: "derp_quic", Reason: "selected_node_unreachable", ProbeFailures: map[string]string{"relay_fra_1": "timeout"}},
+		Home:  tailnet.HomeRelay{NodeID: "relay_fra_2", Region: "eu-central"},
 	}
 	source := snapshotSource{Inventory: inventory, transport: func() tunnel.NativeTransport { return native }}
 	snapshot, err := source.Snapshot(context.Background())
@@ -76,6 +77,7 @@ func TestNativeTransportReachesTheSnapshot(t *testing.T) {
 
 	// This engine cannot use any relay: a warning with the reason; WebSocket relay transport is reported as wss.
 	native.Relay = tailnet.RegionalStatus{Reason: "regional_admission_denied", ProbeFailures: map[string]string{"relay_b": "udp_blocked", "relay_a": "timeout"}}
+	native.Home = tailnet.HomeRelay{}
 	snapshot, _ = source.Snapshot(context.Background())
 	if snapshot.HomeRelay != nil {
 		t.Fatalf("no relay is selected, yet the home relay is %+v", snapshot.HomeRelay)
@@ -228,5 +230,22 @@ func TestFailedDialMakesANoPathHealthItem(t *testing.T) {
 		if m.ID == "machine_failed" && (noPath(m) != nil || m.SelectedPath != "direct") {
 			t.Fatalf("machine with a path = %+v", m)
 		}
+	}
+}
+
+// G-32: the home relay is this machine's own nearest relay, not the relay its current peer pair uses. An EU machine
+// talking to a US peer through the US relay still shows home relay eu, and the peer's path shows the US relay.
+func TestHomeRelayIsTheMachinesOwnNotThePairRelay(t *testing.T) {
+	snapshot := localapi.Snapshot{Machines: []localapi.MachineStatus{{ID: "machine_us", Alias: "us", SelectedPath: "none"}}}
+	applyNativeTransport(&snapshot, tunnel.NativeTransport{
+		Paths: map[string]string{"machine_us": "regional_relay"},
+		Relay: tailnet.RegionalStatus{NodeID: "relay_us_1", Region: "us", LocalTransport: "derp_quic"},
+		Home:  tailnet.HomeRelay{NodeID: "relay_eu_1", Region: "eu"},
+	})
+	if snapshot.HomeRelay == nil || snapshot.HomeRelay.NodeID != "relay_eu_1" || snapshot.HomeRelay.Region != "eu" {
+		t.Fatalf("home relay %+v, want the machine's own relay_eu_1 (eu)", snapshot.HomeRelay)
+	}
+	if got := snapshot.Machines[0].RelayRegion; got != "us" {
+		t.Fatalf("the peer's relay path is %q, want us", got)
 	}
 }

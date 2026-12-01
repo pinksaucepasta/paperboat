@@ -307,3 +307,32 @@ func selfhostTestInventoryJSON(itemsJSON string) string {
 	}
 	return string(data)
 }
+
+// G-32: an idle machine's signed inventory is minutes old, so the control plane's observation alone made every
+// relay "unavailable" although this machine reached both a minute ago. Its own fresh probe counts, and its time is
+// the latency shown; a relay whose probe is old and whose observation is old stays unavailable.
+func TestRelayListIdleMachineShowsProbedRelaysReady(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	relay := func(node, region string, rtt, probedAgo int64) localapi.RelayCandidate {
+		c := localapi.RelayCandidate{NodeID: node, Region: region, State: "ready", ObservedAt: now.Unix() - 600, ExpiresAt: now.Unix() + 3600, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, RTTMillis: rtt}
+		if rtt > 0 {
+			c.ProbedAt = now.Unix() - probedAgo
+		}
+		return c
+	}
+	inventory := localapi.RelayInventory{Candidates: []localapi.RelayCandidate{relay("relay_eu", "eu", 57, 40), relay("relay_us", "us", 169, 40), relay("relay_ap", "ap", 0, 0), relay("relay_old", "old", 80, 3600)}}
+	results := relayListResults(inventory, nil, nil, "mixed", now)
+	want := map[string]string{"eu": "reported_ready", "us": "reported_ready", "ap": "unavailable", "old": "unavailable"}
+	for _, r := range results {
+		if r.Status != want[r.Region] {
+			t.Fatalf("%s is %s, want %s (all %+v)", r.Region, r.Status, want[r.Region], results)
+		}
+	}
+	if results[0].LatencyMillis == nil || *results[0].LatencyMillis != 57 || results[1].LatencyMillis == nil || *results[1].LatencyMillis != 169 {
+		t.Fatalf("latency not from this machine's probes: %+v", results)
+	}
+	setRelayLatency(results, []api.MachineLatency{{Role: "relay", Region: "eu", RTTMillis: 900}})
+	if *results[0].LatencyMillis != 57 {
+		t.Fatalf("the server's older report replaced this machine's own probe: %d", *results[0].LatencyMillis)
+	}
+}

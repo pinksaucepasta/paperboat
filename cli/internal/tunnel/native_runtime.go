@@ -673,6 +673,34 @@ func (t *PeerTerminalTunnel) NativeRelayCandidates(ctx context.Context) ([]tailn
 	return runtime.authority.RegionalNodes(t.config.Now().UTC())
 }
 
+// ObserveRelayLatencies hands one round of this machine's own relay latency probes to the native runtime, which
+// chooses the home relay from them. Without a runtime it does nothing.
+func (t *PeerTerminalTunnel) ObserveRelayLatencies(at time.Time, probed []string, rtts map[string]time.Duration) {
+	if t == nil {
+		return
+	}
+	t.nativeMu.Lock()
+	runtime := t.nativeRuntime
+	t.nativeMu.Unlock()
+	if runtime != nil && runtime.authority != nil {
+		runtime.authority.SetRelayLatencies(at, probed, rtts)
+	}
+}
+
+// NativeRelayLatencies is the native runtime's latest round of relay latency probes and when it ran.
+func (t *PeerTerminalTunnel) NativeRelayLatencies() (map[string]time.Duration, time.Time) {
+	if t == nil {
+		return nil, time.Time{}
+	}
+	t.nativeMu.Lock()
+	runtime := t.nativeRuntime
+	t.nativeMu.Unlock()
+	if runtime == nil || runtime.authority == nil {
+		return nil, time.Time{}
+	}
+	return runtime.authority.RelayLatencies()
+}
+
 func (r *cliNativeRuntime) alive() bool {
 	if r == nil || r.done == nil {
 		return false
@@ -889,6 +917,8 @@ type NativeTransport struct {
 	NoPath map[string]time.Time
 	// Reached and Failed are when each machine was last dialed successfully and unsuccessfully, kept for the process's life.
 	Reached, Failed map[string]time.Time
+	// Home is the relay this machine advertises as its home: its own lowest latency relay (tailnet.HomeRelay).
+	Home tailnet.HomeRelay
 }
 
 // noPathWindow is how long a failed dial keeps its machine reported as having no path: longer than the gap
@@ -915,5 +945,5 @@ func (t *PeerTerminalTunnel) NativeTransport() NativeTransport {
 		}
 		return true
 	})
-	return NativeTransport{Paths: runtime.authority.PeerPaths(), Relay: runtime.authority.RegionalStatus(), NoPath: noPath, Reached: reached, Failed: failed}
+	return NativeTransport{Paths: runtime.authority.PeerPaths(), Relay: runtime.authority.RegionalStatus(), NoPath: noPath, Reached: reached, Failed: failed, Home: runtime.authority.HomeRelay()}
 }

@@ -17,6 +17,10 @@ type regionalSelection struct {
 	offered     string
 	lastSeen    time.Time // the last sweep that measured the selected node
 	misses      int       // sweeps in a row that did not
+	// homeRegion is the region of this machine's own preferred relay (home_relay.go), or empty. A new selection takes
+	// it over a region whose pair RTT is not clearly better: a pair score that only differs by noise kept a far
+	// relay although the near one worked.
+	homeRegion string
 }
 
 func (s *regionalSelection) current() string { return s.selected }
@@ -58,6 +62,16 @@ func (s *regionalSelection) choose(now time.Time, scores []regionalScore, mayMis
 	ranked := slices.Clone(scores)
 	rankRegional(ranked)
 	best := ranked[0]
+	if rtts := regionRTTs(ranked); s.homeRegion != "" && best.node.Region != s.homeRegion {
+		if homeRTT, ok := rtts[s.homeRegion]; ok && !clearlyBetter(rtts[best.node.Region], homeRTT) {
+			for _, score := range ranked {
+				if score.node.Region == s.homeRegion {
+					best = score
+					break
+				}
+			}
+		}
+	}
 	var active regionalScore
 	for _, score := range ranked {
 		if score.node.NodeID == s.selected {
@@ -84,9 +98,7 @@ func (s *regionalSelection) choose(now time.Time, scores []regionalScore, mayMis
 	// session); the server's least-loaded-first order applies only when a node is needed.
 	// Hysteresis applies to the region: the active node's region against the best region.
 	rtts := regionRTTs(ranked)
-	currentQuality, bestQuality := float64(rtts[active.node.Region]), float64(rtts[best.node.Region])
-	gain := currentQuality - bestQuality
-	if best.node.Region == active.node.Region || gain < float64(10*time.Millisecond) || gain < currentQuality*0.15 {
+	if best.node.Region == active.node.Region || !clearlyBetter(rtts[best.node.Region], rtts[active.node.Region]) {
 		s.clearCandidate()
 		return active, "healthy_choice_retained"
 	}
@@ -147,4 +159,10 @@ func regionalBackup(chosen RegionalNode, scores []regionalScore) (string, Redund
 		}
 	}
 	return backup, RedundancyReduced
+}
+
+// clearlyBetter says rtt beats current by the selection's hysteresis: at least 10 ms and 15%.
+func clearlyBetter(rtt, current time.Duration) bool {
+	gain := float64(current - rtt)
+	return gain >= float64(10*time.Millisecond) && gain >= float64(current)*0.15
 }

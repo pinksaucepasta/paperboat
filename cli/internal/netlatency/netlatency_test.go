@@ -166,3 +166,26 @@ func TestReporterSmoothsOverTheLastRounds(t *testing.T) {
 		t.Fatalf("after three newer rounds = %v, want a=70 (20 left the window) and b restarted at 50", got)
 	}
 }
+
+// The watcher hands every round to Observe with every relay probed, so a relay that did not answer is named as
+// failed, and on demand (Once) it measures at once.
+func TestWatcherObservesEveryProbedRelay(t *testing.T) {
+	var probed []string
+	var got []Measurement
+	w := &Watcher{
+		Targets: func(context.Context) ([]Target, error) { return []Target{{"eu", "eu:1"}, {"us", "us:1"}}, nil },
+		Dial: func(_ context.Context, address string) error {
+			if address == "us:1" {
+				return errors.New("timeout")
+			}
+			return nil
+		},
+		Observe: func(_ time.Time, p []string, m []Measurement) { probed, got = p, m },
+	}
+	if !w.Once(t.Context()) {
+		t.Fatal("a relay answered, yet the round failed")
+	}
+	if len(probed) != 2 || len(got) != 1 || got[0].NodeID != "eu" {
+		t.Fatalf("probed %v measured %+v", probed, got)
+	}
+}

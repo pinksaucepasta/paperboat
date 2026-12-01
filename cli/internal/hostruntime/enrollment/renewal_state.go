@@ -195,13 +195,6 @@ func (b *renewalBackoff) fail(err error, retryAfter time.Duration, clockAnswer b
 	writeStateFile(b.root, renewalBackoffFile, renewalBackoffRecord{Failures: b.failures, RetryAt: b.retryAt.UTC()})
 }
 
-// failed reports whether this attempt follows failed ones (a retry after backoff).
-func (b *renewalBackoff) failed() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.failures > 0
-}
-
 func (b *renewalBackoff) succeed(root string) {
 	clearRenewalRefusal(root)
 	b.mu.Lock()

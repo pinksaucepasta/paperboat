@@ -137,17 +137,21 @@ type Reporter struct {
 // smooth replaces each measurement with the fastest of the node's last SmoothingRounds rounds and
 // forgets nodes that did not answer this round.
 func (r *Reporter) smooth(measurements []Measurement) []Measurement {
+	return smoothWindow(&r.recent, measurements)
+}
+
+func smoothWindow(recent *map[string][]int64, measurements []Measurement) []Measurement {
 	next := make(map[string][]int64, len(measurements))
 	out := make([]Measurement, 0, len(measurements))
 	for _, m := range measurements {
-		window := append(r.recent[m.NodeID], m.RTTMillis)
+		window := append((*recent)[m.NodeID], m.RTTMillis)
 		if len(window) > SmoothingRounds {
 			window = window[len(window)-SmoothingRounds:]
 		}
 		next[m.NodeID] = window
 		out = append(out, Measurement{NodeID: m.NodeID, RTTMillis: slices.Min(window)})
 	}
-	r.recent = next
+	*recent = next
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].RTTMillis != out[j].RTTMillis {
 			return out[i].RTTMillis < out[j].RTTMillis
@@ -222,4 +226,70 @@ func (r *Reporter) once(ctx context.Context) bool {
 		return fail("report", err)
 	}
 	return true
+}
+
+// WatchInterval is the usual time between a Watcher's rounds, like Tailscale's periodic netcheck: frequent enough
+// that this machine's home relay follows the network and an idle machine always has a fresh latency per relay.
+const WatchInterval = time.Minute
+
+// Watcher probes the relays on a schedule for this machine's own use (its home relay, pb relay list) and hands each
+// round to Observe: every relay probed and the smoothed time of each that answered. Nothing is sent anywhere.
+type Watcher struct {
+	Targets func(context.Context) ([]Target, error)
+	Observe func(at time.Time, probed []string, measurements []Measurement)
+	Dial    Dial
+	First   time.Duration // zero means 5 s
+	Every   time.Duration // zero means WatchInterval
+
+	mu     sync.Mutex
+	recent map[string][]int64
+}
+
+// Run blocks until ctx ends. A failed round is retried at the next interval.
+func (w *Watcher) Run(ctx context.Context) {
+	wait := cmpOr(w.First, 5*time.Second)
+	for {
+		timer := time.NewTimer(jittered(wait))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		w.Once(ctx)
+		wait = cmpOr(w.Every, WatchInterval)
+	}
+}
+
+// Once runs one round now (also on demand, when a fresh number is asked for) and reports whether any relay answered.
+func (w *Watcher) Once(ctx context.Context) bool {
+	targets, err := w.Targets(ctx)
+	if err != nil || len(targets) == 0 {
+		return false
+	}
+	if len(targets) > MaxTargets {
+		targets = targets[:MaxTargets]
+	}
+	measurements := Probe(ctx, targets, w.Dial)
+	if ctx.Err() != nil {
+		return false
+	}
+	probed := make([]string, len(targets))
+	for i, target := range targets {
+		probed[i] = target.NodeID
+	}
+	w.mu.Lock()
+	smoothed := smoothWindow(&w.recent, measurements)
+	w.mu.Unlock()
+	if w.Observe != nil {
+		w.Observe(time.Now(), probed, smoothed)
+	}
+	return len(smoothed) > 0
+}
+
+func cmpOr(d, fallback time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return fallback
 }

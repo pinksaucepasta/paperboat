@@ -796,10 +796,10 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			return refused && at != leaseGeneration
 		})
 		if len(open) < len(nodes) {
-			_ = r.engine.SetRelayRegions(relayRegionsSelectedFirst(open, selection.current()))
+			_ = r.engine.SetRelayRegions(relayRegionsSelectedFirst(open, r.authority.homeFor(open, selection.current())))
 			maps.DeleteFunc(refusedAt, func(_ string, at uint64) bool { return at != leaseGeneration })
 		}
-		if err = r.engine.SetRelayRegions(relayRegionsSelectedFirst(nodes, selection.current())); err != nil {
+		if err = r.engine.SetRelayRegions(relayRegionsSelectedFirst(nodes, r.authority.homeFor(nodes, selection.current()))); err != nil {
 			timer.Reset(regionalProbeDelay())
 			continue
 		}
@@ -947,6 +947,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		now := time.Now()
 		_, listed := position[selected]
 		_, selectedRefused := refusedAt[selected]
+		selection.homeRegion = r.authority.preferredRegion()
 		chosen, reason := selection.choose(now, scores, listed && !selectedRefused && peer == seenPeer)
 		if chosen.node.NodeID == "" {
 			if selection.misses > 0 {

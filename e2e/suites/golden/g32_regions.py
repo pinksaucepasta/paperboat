@@ -26,17 +26,12 @@ OBSERVE = 75           # how long tunnel and preview must serve with one edge cu
 BACK_BOUND = 90        # the cut-off edge serves again, from the moment it is reachable
 RETURN_WATCH = 180     # how long the home relay is watched after the unblock; nothing promises it returns
 HOLD = 600             # the longest a connection is held open while a machine's home relay is read
-SETTLE = 15            # a home relay just chosen can still change (10 s dwell and a sweep): it must hold this long
 PROBE_LIMIT = 480      # the visitor's request loop ends by itself after this
 MIN_SAMPLES = 15       # requests per publication that must fall inside the observation
 # A machine's path to a peer in pb status: a client's own report (transport_consumers: direct, peer_relay,
 # regional_relay) when one exists, else the daemon's selected_path: direct, relay or wss (a relay over WebSocket).
 RELAYED = ('relay', 'wss', 'regional_relay')
 PATHS = ('direct', 'peer_relay', *RELAYED)
-
-
-class Precondition(V.SetupError):
-    """Relay failover cannot be asked of this machine now, and nothing was cut. The row's later part still runs."""
 
 
 class Side(NamedTuple):
@@ -152,15 +147,12 @@ def carried_by(t, client, target, homes):
 
 
 @contextlib.contextmanager
-def cut_off(t, device, addresses, what, just_before=None):
+def cut_off(t, device, addresses, what):
     """`device` cannot reach `addresses` inside the with; yields when the rules went on. Proven both ways: they
-    answered before, they do not now, and the block is still there when the body ends. just_before() runs when
-    nothing but the block itself is left to do, and cuts nothing if it raises."""
+    answered before, they do not now, and the block is still there when the body ends."""
     answering = [address for address in addresses if netblock.reaches(device, address)]
     if not answering:
         raise V.SetupError(f'a cut of {what} cannot be proven: none of {addresses} answers {device.label} on 443')
-    if just_before:
-        just_before()
     with netblock.blocked(t, device, addresses, what) as block:
         at = time.monotonic()
         still = [address for address in answering if netblock.reaches(device, address)]
@@ -261,8 +253,8 @@ def judge(t, found, since, hosts):
                  'a relay in one of the two home regions',
                  'pb status, pb doctor, pb relay list, pb edge list, the console Network page and the machine page '
                  'show both regions',
-                 'with the relay pb status names as its home cut off, whichever of the two regions that is, the EU '
-                 "machine moves its home to the other region's relay within 90 s and exec still works both ways",
+                 'with its home relay cut off, a machine moves its home to the other region within 90 s and exec still '
+                 'works both ways',
                  'with one edge cut off from the machines and the visitor, the tunnel and the preview serve through the '
                  'other edge without one failed request, and the cut-off edge serves both again within 90 s of being '
                  'reachable'],
@@ -297,14 +289,8 @@ def run(t):
 
     with t.setup('which node may be cut off from the test machines'):
         lost, survivor, addresses, keep = choose(t, sides)
-    unmet = None
-    try:
-        relay_failover(t, eu, us, addresses, keep)
-    except Precondition as problem:
-        unmet = problem  # nothing was cut: edge failover does not depend on it
+    relay_failover(t, lost, survivor, addresses, keep)
     edge_failover(t, eu, us, lost, survivor, addresses, keep)
-    if unmet:
-        raise unmet
 
 
 def cross_region(t, sides, homes):
@@ -389,7 +375,7 @@ def choose(t, sides):
     for side in sides:
         if reasons[side.label]:
             t.note(f'NOT COVERED: losing the {side.label} node', f'it cannot be blocked: {"; ".join(reasons[side.label])}')
-    t.note('edge cut in this run', f'the {lost.label} node {addresses[lost.label]}')
+    t.note('cut off in this run', f'the {lost.label} node {addresses[lost.label]}')
     return lost, survivor, addresses, keep
 
 
@@ -401,94 +387,31 @@ def also_cut(t, device, addresses, keep, what):
     return cut_off(t, device, addresses, what)
 
 
-def settled_home(t, side):
-    """The region pb status names as `side`'s home relay once it has held for SETTLE seconds."""
-    def probe():
-        first = home_region(t, side.device)
-        assert first, 'pb status names no home relay'
-        t.pause(SETTLE, 'a home relay just chosen can still change')
-        again = home_region(t, side.device)
-        assert again == first, f'the home relay moved from {first!r} to {again!r}'
-        return first
-    return t.wait_until(probe, HOME_BOUND, f'a settled home relay on the {side.label} machine', interval=3)
-
-
-def relay_to_cut(t, subject, peer, addresses, keep):
-    """(the home region, the side whose node serves it, the side to move to): the relay pb status names as the
-    subject's home, in whichever of the two regions it is. Raises Precondition, with nothing cut, when no home is
-    named, it is neither of the two, cutting it would take something the harness or the subject needs, or there is
-    no other relay to move to."""
-    who = f'the {subject.label} machine'
-    try:
-        home = settled_home(t, subject)
-    except V.CheckFailed as problem:
-        raise Precondition(f'relay failover, nothing cut: {who} named no home relay while it held its own pb exec '
-                           f'({problem})') from None
-    by_region = {side.region: side for side in (subject, peer)}
-    if home not in by_region:
-        raise Precondition(f'relay failover, nothing cut: {who} has its home in region {home!r}, which is neither of '
-                           f'the two whose nodes this run knows ({sorted(by_region)})')
-    cut = by_region[home]
-    other = peer if cut is subject else subject
-    what = f'the {cut.label} relay (region {home}), the home of {who}'
-    refused = netblock.clashes(addresses[cut.label], keep)
-    if refused:
-        raise Precondition(f'relay failover, nothing cut: cutting {what}, would take what the harness or the machine '
-                           f'needs for something else: {"; ".join(refused)}')
-    both = sorted(set(addresses[cut.label]) & set(addresses[other.label]))
-    if both:
-        raise Precondition(f'relay failover, nothing cut: cutting {what}, would cut the {other.label} relay too: {both}')
-    if not any(netblock.reaches(subject.device, address) for address in addresses[other.label]):
-        raise Precondition(f'relay failover, nothing cut: {who} cannot reach the {other.label} relay '
-                           f'{addresses[other.label]}, so there is no relay to move to from {what}')
-    return home, cut, other
-
-
-def relay_failover(t, eu, us, addresses, keep):
-    subject, peer = eu, us
+def relay_failover(t, lost, survivor, addresses, keep):
     moved = False
-    with connected(t, subject, peer):  # the home relay exists, and can be seen to move, only while this is open
-        try:
-            home, cut, other = relay_to_cut(t, subject, peer, addresses, keep)
-
-            def still_home():
-                now = home_region(t, subject.device)
-                if now != home:
-                    problem = (f'relay failover, nothing cut: the home relay moved from {home!r} to {now!r} by itself '
-                               'just before the cut')
-                    t.note('relay_failover', problem)
-                    raise Precondition(problem)
-        except Precondition as problem:
-            t.note('relay_failover', str(problem))
-            raise
-        where = 'its own region' if home == subject.region else f'NOT its own region {subject.region}'
-        with t.step(f'relay failover: the {subject.label} machine, home in region {home} ({where}), loses the '
-                    f'{cut.label} relay and moves to the {other.label} relay within {MOVE_BOUND} s', independent=True):
-            with cut_off(t, subject.device, addresses[cut.label], f'the {cut.label} home relay',
-                         just_before=still_home) as at:
-                t.note('relay_cut', f'cut the {cut.label} relay {addresses[cut.label]} on the {subject.label} machine '
-                                    f'only; its home was region {home}, {where}')
-                if not any(netblock.reaches(subject.device, address) for address in addresses[other.label]):
-                    raise V.SetupError(f'the cut of the {cut.label} relay also lost the {other.label} relay')
-                second = contextlib.nullcontext()
-                if t.broken('both-relays-blocked'):
-                    second = also_cut(t, subject.device, addresses[other.label], keep,
-                                      f'the {other.label} relay (sabotage)')
-                with second:
-                    require_home(t, subject, other.region, max(1, MOVE_BOUND - (time.monotonic() - at)),
-                                 f'the home relay to move to {other.region!r} within {MOVE_BOUND} s of the cut')
-                    t.note('relay_failover_seconds', round(time.monotonic() - at, 1))
-                    exec_works(t, subject.device, peer.device)
-                    exec_works(t, peer.device, subject.device)
-                    moved = True
+    with t.step(f'relay failover: the {lost.label} machine loses its home relay and moves to the {survivor.label} '
+                f'relay within {MOVE_BOUND} s', independent=True):
+        with connected(t, lost, survivor):
+            require_home(t, lost, lost.region, RETURN_WATCH, f'the {lost.label} machine to be home before the cut')
+            second = contextlib.nullcontext()
+            if t.broken('both-relays-blocked'):
+                second = also_cut(t, lost.device, addresses[survivor.label], keep,
+                                  f'the {survivor.label} relay (sabotage)')
+            with cut_off(t, lost.device, addresses[lost.label], f'the {lost.label} home relay') as at, second:
+                require_home(t, lost, survivor.region, max(1, MOVE_BOUND - (time.monotonic() - at)),
+                             f'the home relay to move to {survivor.region!r} within {MOVE_BOUND} s of the cut')
+                t.note('relay_failover_seconds', round(time.monotonic() - at, 1))
+                exec_works(t, lost.device, survivor.device)
+                exec_works(t, survivor.device, lost.device)
+                moved = True
     if not moved:
         return
     # no promise to hold the product to: it picks by measured delay, so the old relay can win again. Recorded only.
     started = time.monotonic()
     try:
-        with connected(t, subject, peer):
-            require_home(t, subject, home, RETURN_WATCH, 'the home relay to return after the unblock')
-        t.note('after the unblock', f'home returned to {home} after {time.monotonic() - started:.0f}s')
+        with connected(t, lost, survivor):
+            require_home(t, lost, lost.region, RETURN_WATCH, 'the home relay to return after the unblock')
+        t.note('after the unblock', f'home returned to {lost.region} after {time.monotonic() - started:.0f}s')
     except V.CheckFailed as problem:
         t.note('after the unblock', f'home had not returned within {RETURN_WATCH}s (not asserted): {problem}'[:600])
 

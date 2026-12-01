@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -53,4 +54,29 @@ func relayTargets(nodes []tailnet.RegionalNode) []netlatency.Target {
 		targets = append(targets, netlatency.Target{NodeID: node.NodeID, Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort)))})
 	}
 	return targets
+}
+
+// relayInventoryProbeMaxAge is how old this machine's own relay probes may be when pb relay list asks; older, the
+// inventory probes once before answering.
+const relayInventoryProbeMaxAge = 2 * netlatency.WatchInterval
+
+// newRelayWatcher probes this machine's relays about every minute and hands each round to observe, which chooses the
+// home relay from it (tailnet.Authority.SetRelayLatencies) and keeps a fresh latency for pb relay list.
+func newRelayWatcher(relays func(context.Context) ([]tailnet.RegionalNode, error), observe func(time.Time, []string, map[string]time.Duration)) *netlatency.Watcher {
+	return &netlatency.Watcher{
+		Targets: func(ctx context.Context) ([]netlatency.Target, error) {
+			nodes, err := relays(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return relayTargets(nodes), nil
+		},
+		Observe: func(at time.Time, probed []string, measurements []netlatency.Measurement) {
+			rtts := make(map[string]time.Duration, len(measurements))
+			for _, m := range measurements {
+				rtts[m.NodeID] = time.Duration(m.RTTMillis) * time.Millisecond
+			}
+			observe(at, probed, rtts)
+		},
+	}
 }

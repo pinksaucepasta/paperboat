@@ -31,6 +31,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
@@ -428,6 +430,11 @@ func localDaemonCommand() *cobra.Command {
 					defer safego.Report()
 					latency.Run(ctx)
 				}()
+				relayWatch := newRelayWatcher(peerTunnel.NativeRelayCandidates, peerTunnel.ObserveRelayLatencies)
+				go func() {
+					defer safego.Report()
+					relayWatch.Run(ctx)
+				}()
 				// A paired worker forwards invalidations over the existing local socket.
 				// User-only installations retain the credential wait; no machine id polls.
 				events, eventsErr := newDaemonMachineEvents(source.SourceMachineID, daemonHasWorker(), machineevents.UserWaiter(func(waitCtx context.Context, known map[string]int64) (map[string]int64, error) {
@@ -516,13 +523,25 @@ func localDaemonCommand() *cobra.Command {
 						if err != nil {
 							return localapi.RelayInventory{}, err
 						}
+						rtts, probedAt := peerTunnel.NativeRelayLatencies()
+						if time.Since(probedAt) > relayInventoryProbeMaxAge {
+							// No fresh probe (the watcher has not run yet): measure now rather than show a reachable relay as unavailable.
+							probe, cancel := context.WithTimeout(ctx, netlatency.ProbeTimeout+time.Second)
+							newRelayWatcher(func(context.Context) ([]tailnet.RegionalNode, error) { return nodes, nil }, peerTunnel.ObserveRelayLatencies).Once(probe)
+							cancel()
+							rtts, probedAt = peerTunnel.NativeRelayLatencies()
+						}
 						inventory := localapi.RelayInventory{Schema: localapi.RelayInventorySchemaV1, Candidates: make([]localapi.RelayCandidate, 0, len(nodes))}
 						for _, node := range nodes {
 							state := "unavailable"
 							if node.State == "ready" {
 								state = "ready"
 							}
-							inventory.Candidates = append(inventory.Candidates, localapi.RelayCandidate{NodeID: node.NodeID, Region: node.Region, State: state, ObservedAt: node.ObservedAt, ExpiresAt: node.ExpiresAt, Roles: node.Roles, Transports: node.Transports})
+							candidate := localapi.RelayCandidate{NodeID: node.NodeID, Region: node.Region, State: state, ObservedAt: node.ObservedAt, ExpiresAt: node.ExpiresAt, Roles: node.Roles, Transports: node.Transports}
+							if rtt, ok := rtts[node.NodeID]; ok && rtt > 0 && rtt <= time.Minute && !probedAt.IsZero() {
+								candidate.RTTMillis, candidate.ProbedAt = max(1, rtt.Milliseconds()), probedAt.Unix()
+							}
+							inventory.Candidates = append(inventory.Candidates, candidate)
 						}
 						return inventory, nil
 					},

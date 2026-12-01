@@ -186,6 +186,10 @@ type RelayCandidate struct {
 	ExpiresAt  int64    `json:"expires_at"`
 	Roles      []string `json:"roles"`
 	Transports []string `json:"transports"`
+	// RTTMillis and ProbedAt are this machine's own latest connect time to the relay and when it was measured
+	// (netlatency.Watcher); absent while the relay has not answered a probe.
+	RTTMillis int64 `json:"rtt_ms,omitempty"`
+	ProbedAt  int64 `json:"probed_at,omitempty"`
 }
 
 type RelayInventory struct {
@@ -198,7 +202,7 @@ func (v RelayInventory) Validate() error {
 		return ErrInvalidConfig
 	}
 	for _, candidate := range v.Candidates {
-		if !safeValue(candidate.NodeID) || !safeValue(candidate.Region) || !oneOf(candidate.State, "ready", "draining", "unavailable") || candidate.ObservedAt <= 0 || candidate.ExpiresAt <= candidate.ObservedAt || len(candidate.Roles) > 8 || len(candidate.Transports) > 8 {
+		if !safeValue(candidate.NodeID) || !safeValue(candidate.Region) || !oneOf(candidate.State, "ready", "draining", "unavailable") || candidate.ObservedAt <= 0 || candidate.ExpiresAt <= candidate.ObservedAt || candidate.RTTMillis < 0 || candidate.RTTMillis > 60_000 || candidate.ProbedAt < 0 || len(candidate.Roles) > 8 || len(candidate.Transports) > 8 {
 			return ErrInvalidConfig
 		}
 	}
@@ -390,8 +394,8 @@ type Snapshot struct {
 	Machines      []MachineStatus `json:"machines"`
 	// SSHDomain is the alias domain of the managed OpenSSH configuration (<alias>.<domain>), once it is installed.
 	SSHDomain string `json:"ssh_domain,omitempty"`
-	// HomeRelay is the relay this machine advertises as its home to its peers: the selected (lowest latency) one.
-	// Absent while no relay is selected (no peer dialed yet, or no relay is usable).
+	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
+	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
 }
 

@@ -125,14 +125,18 @@ func relayListResults(inventory localapi.RelayInventory, selfhost []api.Selfhost
 		if poolMode == "self-hosted-only" && (!isSelfhost || installation.ScopeKind == "global" || !installation.Selected) {
 			continue
 		}
-		ready := candidate.State == "ready" && candidate.ObservedAt <= nowUnix && nowUnix-candidate.ObservedAt <= 15 && candidate.ExpiresAt > nowUnix
+		// Ready when the control plane saw it lately or this machine's own probe reached it lately: an idle machine's
+		// signed inventory is minutes old, and judging only that showed every reachable relay as unavailable (G-32).
+		observed := candidate.ObservedAt <= nowUnix && nowUnix-candidate.ObservedAt <= 15
+		probed := candidate.RTTMillis > 0 && candidate.ProbedAt <= nowUnix && nowUnix-candidate.ProbedAt <= relayProbeFreshSeconds
+		ready := candidate.State == "ready" && (observed || probed) && candidate.ExpiresAt > nowUnix
 		status := "unavailable"
 		if ready {
 			status = "reported_ready"
 		}
 		seen[candidate.NodeID] = true
 		if isSelfhost && installation.ScopeKind != "global" {
-			results = append(results, relayListResult{RelayID: candidate.NodeID, Name: installation.Name, Region: candidate.Region, Source: "self-hosted", Status: status, ObservedAt: candidate.ObservedAt})
+			results = append(results, relayListResult{RelayID: candidate.NodeID, Name: installation.Name, Region: candidate.Region, Source: "self-hosted", Status: status, ObservedAt: candidate.ObservedAt, LatencyMillis: localRTT(candidate, probed, nil)})
 			continue
 		}
 		i, ok := regions[candidate.Region]
@@ -145,6 +149,7 @@ func relayListResults(inventory localapi.RelayInventory, selfhost []api.Selfhost
 		if ready {
 			results[i].Status, results[i].ObservedAt = status, max(results[i].ObservedAt, candidate.ObservedAt)
 		}
+		results[i].LatencyMillis = localRTT(candidate, probed, results[i].LatencyMillis)
 	}
 	for _, installation := range selfhost {
 		if installation.Selected && installation.ScopeKind != "global" && !seen[installation.NodeID] {
@@ -152,6 +157,19 @@ func relayListResults(inventory localapi.RelayInventory, selfhost []api.Selfhost
 		}
 	}
 	return results
+}
+
+// relayProbeFreshSeconds is how old this machine's own probe of a relay may be to count it reachable (the daemon
+// probes about every minute).
+const relayProbeFreshSeconds = 300
+
+// localRTT is the faster of best and this machine's own fresh probe of candidate.
+func localRTT(candidate localapi.RelayCandidate, probed bool, best *int64) *int64 {
+	if !probed || best != nil && *best <= candidate.RTTMillis {
+		return best
+	}
+	rtt := candidate.RTTMillis
+	return &rtt
 }
 
 // addRelayLatency fills in this machine's latest connect time to each relay, as its daemon reported it to the server.
@@ -182,7 +200,7 @@ func setRelayLatency(results []relayListResult, items []api.MachineLatency) {
 		}
 	}
 	for i := range results {
-		if rtt, ok := best[key{results[i].Region, results[i].Source == "self-hosted"}]; ok {
+		if rtt, ok := best[key{results[i].Region, results[i].Source == "self-hosted"}]; ok && results[i].LatencyMillis == nil { // this machine's own probe first
 			results[i].LatencyMillis = &rtt
 		}
 	}

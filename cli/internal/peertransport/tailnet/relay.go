@@ -64,6 +64,7 @@ type relayAuthority struct {
 	// relay that is not self-hosted (PathEligibility).
 	hostedData map[key.NodePublic]chan struct{}
 	recovery   *regionalRecovery
+	probes     homeProbes // this machine's own relay latency probes and its preferred (home) relay (home_relay.go)
 	// regionalRecoveryConfigured distinguishes dynamic regional recovery from
 	// the single fixed-node mode when a stopped worker has been detached.
 	regionalRecoveryConfigured bool

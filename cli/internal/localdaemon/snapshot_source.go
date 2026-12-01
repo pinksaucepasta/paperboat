@@ -152,10 +152,12 @@ func applyNativeTransport(snapshot *localapi.Snapshot, native tunnel.NativeTrans
 	if item, ok := relayFailoverHealth(native.Relay); ok {
 		snapshot.Health = append(snapshot.Health, item)
 	}
-	if home := native.Relay.NodeID; localapi.ValidRelayRegion(home) {
+	// The home relay is this machine's own (its lowest latency relay, as Tailscale's preferred DERP), not the relay
+	// of the current peer pair, which each machine's RelayRegion shows.
+	if home := native.Home.NodeID; localapi.ValidRelayRegion(home) {
 		snapshot.HomeRelay = &localapi.HomeRelay{NodeID: home}
-		if localapi.ValidRelayRegion(native.Relay.Region) {
-			snapshot.HomeRelay.Region = native.Relay.Region
+		if localapi.ValidRelayRegion(native.Home.Region) {
+			snapshot.HomeRelay.Region = native.Home.Region
 		}
 	}
 }

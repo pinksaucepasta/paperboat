@@ -6,8 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -74,55 +72,23 @@ func NewRenewingTokenSource(config RenewingTokenConfig) (*RenewingTokenSource, e
 func (s *RenewingTokenSource) Token(ctx context.Context) (string, error) {
 	if rejected := s.rejected.Load(); rejected != nil {
 		if current, err := LoadRuntimeIdentityForRenewal(s.config.StateRoot, s.config.Clock().UTC()); err == nil && current.Credential == *rejected {
-			token, err := s.token(ctx, renewalReasonRejected)
+			token, err := s.token(ctx, true)
 			if err == nil {
 				s.rejected.Store(nil)
 			}
 			return token, err
 		}
 	}
-	return s.token(ctx, "")
+	return s.token(ctx, false)
 }
 
 // Renew renews the runtime credential now, proving possession of the machine key alone: it recovers a
 // credential the server stopped accepting (a withdrawn signing key) even before its expiry.
 func (s *RenewingTokenSource) Renew(ctx context.Context) (string, error) {
-	return s.token(ctx, renewalReasonForced)
+	return s.token(ctx, true)
 }
 
-// Why a renewal attempt started, logged with every attempt (G-32: a backoff file appeared with no renewal due and
-// none reaching the server, and nothing said why one had run).
-const (
-	renewalReasonExpiry     = "expiry"     // the credential is within RenewBefore of expiry
-	renewalReasonGeneration = "generation" // stored for another installation generation (stg-m1)
-	renewalReasonRejected   = "rejected"   // a caller reported the credential refused (401)
-	renewalReasonForced     = "forced"     // Renew: machine-control recovery after a refused mint
-)
-
-// renewalAttempted is set by the first attempt in this process: a renewal right after daemon start logs as such.
-var renewalAttempted atomic.Bool
-
-// renewalErrorClass names a local failure without its text (no URL, address or credential in the log).
-func renewalErrorClass(err error) string {
-	var dns *net.DNSError
-	var op *net.OpError
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout"
-	case errors.Is(err, context.Canceled):
-		return "canceled"
-	case errors.As(err, &dns):
-		return "dns"
-	case errors.As(err, &op):
-		return "connect"
-	case errors.Is(err, errEnrollmentRedirect):
-		return "redirect"
-	}
-	return "transport"
-}
-
-func (s *RenewingTokenSource) token(ctx context.Context, reason string) (token string, resultErr error) {
-	force := reason != ""
+func (s *RenewingTokenSource) token(ctx context.Context, force bool) (token string, resultErr error) {
 	attemptCtx, cancel := context.WithTimeout(ctx, s.config.Timeout)
 	defer cancel()
 	defer func() {
@@ -145,9 +111,6 @@ func (s *RenewingTokenSource) token(ctx context.Context, reason string) (token s
 			return "", unavailableEnrollment(err)
 		}
 		return current.Credential, nil
-	}
-	if !force {
-		reason = s.dueReason(current, now)
 	}
 	if renewalRefused(s.config.StateRoot, current) {
 		return "", refusedRenewalError()
@@ -206,10 +169,8 @@ func (s *RenewingTokenSource) token(ctx context.Context, reason string) (token s
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
-	slog.Info("identity renewal attempt", "reason", reason, "after_backoff", retry.failed(), "first_in_process", !renewalAttempted.Swap(true))
 	response, err := s.client.Do(request)
 	if err != nil {
-		slog.Warn("identity renewal failed locally", "reason", reason, "error_class", renewalErrorClass(err), "caller_canceled", ctx.Err() != nil)
 		if ctx.Err() == nil { // the caller giving up is not the control plane failing
 			retry.fail(err, 0, false)
 		}
@@ -272,18 +233,7 @@ func (s *RenewingTokenSource) fresh(current RuntimeIdentity, now time.Time) bool
 	// 0 is a credential stored before the machine had a registration (its first enrollment) or by an
 	// older build: its generation is unknown, so only expiry renews it. Renewing it at once added a
 	// renewal to every fresh pair.
-	// A registration that cannot be read (0) is unknown too: a missing or briefly unreadable
-	// machine-registration.json must not start a renewal that is not due.
-	registered := registeredGeneration(s.config.StateRoot)
-	return current.InstallationGeneration == 0 || registered == 0 || current.InstallationGeneration == registered
-}
-
-// dueReason is why a renewal that was not forced is due: fresh returned false.
-func (s *RenewingTokenSource) dueReason(current RuntimeIdentity, now time.Time) string {
-	if !current.ExpiresAt.After(now.Add(s.config.RenewBefore)) {
-		return renewalReasonExpiry
-	}
-	return renewalReasonGeneration
+	return current.InstallationGeneration == 0 || current.InstallationGeneration == registeredGeneration(s.config.StateRoot)
 }
 
 var _ interface {
