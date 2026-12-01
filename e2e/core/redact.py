@@ -7,7 +7,7 @@ SHAPES = [
     (re.compile(r'(?i)\b(authorization|proxy-authorization|cookie|set-cookie)(["\']?\s*[:=]\s*)[^\r\n]+'),
      r'\1\2[redacted]'),
     # JSON or key=value fields that carry a secret
-    (re.compile(r'(?i)("(?:[a-z_]*(?:token|secret|password|credential|private_key|client_secret|dsn|api_key)[a-z_]*)"'
+    (re.compile(r'(?i)("(?:[a-z_]*(?:token|secret|password|credential|private_key|client_secret|dsn|api_key|device_code|user_code)[a-z_]*)"'
                 r'\s*:\s*)"(?:[^"\\]|\\.)*"'), r'\1"[redacted]"'),
     (re.compile(r'(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|DSN|API_KEY)[A-Z0-9_]*=)\S+'), r'\1[redacted]'),
     # JWT, private keys, Paperboat and Stripe key shapes, sentry DSNs, URLs with credentials

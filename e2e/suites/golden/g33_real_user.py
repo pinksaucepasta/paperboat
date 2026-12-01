@@ -20,7 +20,7 @@ import time
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices, macsudo, uninstall, uninstall_inbox, windows_openssh
+from e2e.fixtures import build, devices, macsudo, removal_logs, uninstall, uninstall_inbox, windows_openssh
 from e2e.platforms import terminal as T
 from e2e.platforms.base import GONE_BY
 from e2e.platforms.linux import stage
@@ -212,12 +212,18 @@ class Person:
             self.t.cleanup_unverified(uninstall.STEP, f'the throwaway user\'s uninstall check could not run: '
                                                       f'{type(problem).__name__}: {problem}'[:600])
 
+    def save_logs(self):
+        """Theirs is typed at their terminal, not run by the device driver, so pb's logs are saved from here."""
+        removal_logs.save(self.t, self.device, "the throwaway user's own pb uninstall", force=True)
+
     def _uninstall_check(self):
         installed = f'{self.home}/.local/bin/pb'
         if self.device.sh(f'sudo -n test -e {installed}', timeout=60).code:
+            self.save_logs()  # what a failed install left goes with the account
             return self.t.note('uninstall_not_checked_person', 'pb was never installed for the throwaway user')
         why = uninstall.not_wanted(self.t)
         inbox_before, unread = ({}, None) if why else uninstall.read_inbox(self.device, home=self.home)
+        self.save_logs()
         window = self.shell()
         window.send(f'"$HOME/.local/bin/pb" {UNINSTALL}; echo "PBE2E-END-$?"\r')
         said = T.converse(window, 420, password=self.password)

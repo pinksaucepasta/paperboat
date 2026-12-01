@@ -8,6 +8,7 @@ import subprocess
 import time
 
 from e2e.core import config, verdict as V
+from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT, MACHINE_ID, NAME, PosixDevice, Result
 from e2e.platforms.ssh import SshProc
 
@@ -236,35 +237,44 @@ class LinuxDevice(PosixDevice):
         return dict(line.split('=', 1) for line in out.splitlines() if '=' in line)
 
     # ---- evidence
-    # the host runtime's renewal records and startup errors. Of the backoff record only its two fields, which hold no
-    # secret; of the refusal record only that it is there (it names the credential it refused).
-    RUNTIME_STATE = r'''
-for d in "$HOME/.local/state/paperboat" /var/lib/paperboat; do
-  sudo -n find "$d" -name renewal-backoff.json 2>/dev/null | head -5 | while read -r f; do
-    echo "$f modified $(sudo -n stat -c %y "$f")"
-    sudo -n cat "$f" | python3 -I -c 'import json,sys; v=json.load(sys.stdin); print("  failures", v.get("failures"), "retry_at", v.get("retry_at"))'
-  done
-  sudo -n find "$d" -name renewal-refused.json 2>/dev/null | head -5 | while read -r f; do
-    echo "$f present, modified $(sudo -n stat -c %y "$f") (not read)"; done
-  sudo -n find "$d" -name '*startup-error.log' 2>/dev/null | head -5 | while read -r f; do
-    echo "== $f"; sudo -n tail -c 4000 "$f"; done
-done
-true
-'''
-
     @staticmethod
-    def unit_journals(since):
-        """Every line of Paperboat's own services, system units (hostd, carrier, ...) and the user's daemon, unfiltered:
-        a keyword filter drops the lines that say why something failed."""
-        return (f'echo "== system units"; sudo -n journalctl {since} -u "paperboat*" --no-pager -o short-iso 2>&1 | '
-                f'tail -c {LIMIT}; echo "== user units"; journalctl --user {since} -u "paperboat*" --no-pager '
-                f'-o short-iso 2>&1 | tail -c {LIMIT}; true')
+    def unit_journal_commands(since):
+        """(system, user): every line of Paperboat's own services, system units (hostd, carrier, ...) and the user's
+        daemon, unfiltered: a keyword filter drops the lines that say why something failed."""
+        options = f'{since} -u "paperboat*" --no-pager -o short-iso'
+        return f'sudo -n journalctl {options}', f'journalctl --user {options}'
 
-    def before_uninstall(self, directory):
-        self._collect(directory, {'renewal-state': self.RUNTIME_STATE,
-                                  'paperboat-units': self.unit_journals('--since=-90min')}, timeout=60)
-        stem = re.sub(r'[^A-Za-z0-9._-]+', '-', self.label)
-        return (Path(directory) / f'{stem}.renewal-state.log').read_text(encoding='utf-8', errors='replace')
+    @classmethod
+    def unit_journals(cls, since):
+        system, user = cls.unit_journal_commands(since)
+        return (f'echo "== system units"; {system} 2>&1 | tail -c {LIMIT}; echo "== user units"; {user} 2>&1 | '
+                f'tail -c {LIMIT}; true')
+
+    # a user unit of another account (a throwaway user's daemon) is in neither journal above
+    @staticmethod
+    def other_accounts_journals(since):
+        return f'''found=
+for home in /home/*; do
+  who=${{home#/home/}}
+  [ "$who" = "$(id -un)" ] && continue
+  sudo -n test -d "$home/.local/state/paperboat" || sudo -n test -d "$home/.config/paperboat" || continue
+  uid=$(id -u "$who") || continue
+  found=1; echo "== $who (uid $uid)"
+  sudo -n journalctl {since} --no-pager -o short-iso _UID="$uid" | tail -c 400000
+  [ "${{PIPESTATUS[0]}}" = 0 ] || echo "NOT COLLECTED: the journal of $who"
+done
+[ -n "$found" ] || echo "no other account has pb state"'''
+
+    def removal_streams(self, since):
+        window = f'--since=@{int(since)}'
+        system, user = self.unit_journal_commands(window)
+
+        def plain(script, seconds):
+            return self.sh(script, timeout=seconds)
+        return {'system-units': pblogs.posix_stream(plain, system),
+                'user-units': pblogs.posix_stream(plain, user),
+                'other-accounts-units': pblogs.posix_stream(plain, self.other_accounts_journals(window)),
+                **pblogs.posix_file_streams(lambda script, seconds: plain(pblogs.as_root(script), seconds))}
 
     def collect(self, directory, since):
         window = f'--since=@{int(since)}'
@@ -272,12 +282,12 @@ true
             'journal-user': f'journalctl --user {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier" | tail -c {LIMIT}; true',
             'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier|session-owner|sshd" | tail -c {LIMIT}; true',
             'paperboat-units': self.unit_journals(window),
-            'renewal-state': self.RUNTIME_STATE,
+            'logs': pblogs.as_root(pblogs.log_files_script()),
+            'renewal-state': pblogs.as_root(pblogs.renewal_state_script()),
             'service': 'pb service status --json 2>&1; systemctl --user list-units "paperboat*" --all --no-pager 2>&1; '
                        'sudo -n systemctl list-units "paperboat*" --all --no-pager 2>&1; true',
             'doctor': 'timeout 90 pb doctor --json 2>&1; true',
-            'diagnostics': 'for d in "$HOME/.local/state/paperboat" /var/lib/paperboat; do sudo -n find "$d" -path "*diagnostics*" -type f '
-                           '-not -name "*.zip" 2>/dev/null | head -20; done | while read -r f; do echo "== $f"; sudo -n tail -c 150000 "$f"; done; true',
+            'diagnostics': pblogs.as_root(pblogs.diagnostics_script()),
             'processes': 'ps -eo pid,ppid,user,lstart,args | grep -iE "paperboat|[ /]pb( |$)" | grep -v grep; ss -ltnp 2>/dev/null | head -40; true',
         })
 

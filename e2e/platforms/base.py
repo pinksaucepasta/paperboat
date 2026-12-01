@@ -20,6 +20,7 @@ from e2e.platforms import guard
 
 LIMIT = 2_000_000  # bytes kept per collected stream: the newest ones
 LISTED = 1000      # entries named per leftover directory
+REMOVALS = {'uninstall': 'pb uninstall', 'purge': "the harness's purge"}  # pb's logs are saved before each
 GONE_BY = 30       # Linux, macOS: seconds after `pb uninstall` returned by which nothing of pb may be left
 SESSIONS_END = 10  # Windows: seconds the processes of sessions the harness itself just ended may take to be gone
 MACHINE_ID = re.compile(r'machine_[0-9a-f-]{36}')
@@ -94,6 +95,14 @@ class Proc(abc.ABC):
         """Everything printed so far."""
 
 
+def _saves_logs_first(what, method):
+    @functools.wraps(method)
+    def saving(device, *args, **kwargs):
+        device.save_logs_before(what)
+        return method(device, *args, **kwargs)
+    return saving
+
+
 def _removes_pb(method):
     @functools.wraps(method)
     def uninstalling(device, *args, **kwargs):
@@ -113,13 +122,16 @@ class Device(abc.ABC):
 
     def __init_subclass__(cls, **kwargs):
         """Every platform's uninstall, purge and cleanup is guarded where it is defined: none can be left out. So is
-        the note that pb is no longer installed once anyone, a row's own step included, ran uninstall."""
+        the note that pb is no longer installed once anyone, a row's own step included, ran uninstall, and the saving
+        of pb's logs before any uninstall or purge."""
         super().__init_subclass__(**kwargs)
         for name in guard.DESTRUCTIVE:
             method = cls.__dict__.get(name)
             if method and not getattr(method, '__isabstractmethod__', False):
                 if name == 'uninstall':
                     method = _removes_pb(method)
+                if name in REMOVALS:  # before the install is forgotten: what there is to save depends on it
+                    method = _saves_logs_first(REMOVALS[name], method)
                 setattr(cls, name, guard.wipes(method))
 
     def __init__(self, label, platform, log=lambda result: None):
@@ -370,10 +382,22 @@ class Device(abc.ABC):
     def forget_offline(self):
         self._offline = None
 
-    def before_uninstall(self, directory):
-        """Save into directory what `pb uninstall` is about to remove and a later question needs (read only), and
-        return the facts worth putting in the result. Linux only so far."""
-        return ''
+    # ---- pb's logs before anything removes them (fixtures/removal_logs.py)
+    keep_logs = None  # set by the claim: callable(device, what)
+
+    def save_logs_before(self, what):
+        if self.keep_logs:
+            self.keep_logs(self, what)
+
+    def logs_reachable(self):
+        return self.answers()
+
+    def has_pb_state(self):
+        return bool(self.leftovers())
+
+    def removal_streams(self, since):
+        """{name: callable(seconds) -> (text, why it failed or '')}, read only (platforms/pblogs.py)."""
+        return {}
 
     def uninstall_installs(self):
         """[(who, Result)]: `pb uninstall` for what is installed, as the user who installed it."""

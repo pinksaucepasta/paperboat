@@ -4,6 +4,7 @@ import shlex
 import time
 
 from e2e.core import verdict as V
+from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT
 from e2e.platforms.linux import LinuxDevice
 
@@ -94,6 +95,11 @@ true
     def _kill_processes(self):
         self.sh('sudo -n pkill -9 -x pb; sudo -n pkill -9 "^paperboat"; true', timeout=60)
 
+    def removal_streams(self, since):
+        """launchd keeps no journal: hostd and the system services write /var/log/<label>.log, the daemon
+        ~/Library/Logs/Paperboat, and both are among the files."""
+        return pblogs.posix_file_streams(lambda script, seconds: self.sh(pblogs.as_root(script), timeout=seconds))
+
     def collect(self, directory, since):
         start = shlex.quote(time.strftime('%Y-%m-%d %H:%M:%S+0000', time.gmtime(since)))
         self._collect(directory, {
@@ -102,9 +108,8 @@ true
                         f'2>&1 | tail -c {LIMIT}',
             'service': 'pb service status --json 2>&1; launchctl list | grep -i paperboat; sudo -n launchctl list | grep -i paperboat; true',
             'doctor': 'pb doctor --json 2>&1; true',
-            'diagnostics': 'for d in "$HOME/Library/Application Support/Paperboat" "$HOME/Library/Logs/Paperboat" /Library/Logs/Paperboat; do '
-                           'sudo -n find "$d" \\( -path "*diagnostics*" -o -name "*.log" \\) -type f -not -name "*.zip" 2>/dev/null; done '
-                           '| head -30 | while read -r f; do echo "== $f"; sudo -n tail -c 150000 "$f"; done; true',
+            'diagnostics': pblogs.as_root(pblogs.diagnostics_script()),
+            'logs': pblogs.as_root(pblogs.log_files_script()),
             'processes': 'ps -axo pid,ppid,user,lstart,command | grep -iE "paperboat|[ /]pb( |$)" | grep -v grep; true',
             # every launchd job's state and the files it logs to (daemon, hostd, updated), wherever they are
             'launchd': 'for p in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat* /Library/LaunchDaemons/*paperboat*; do '

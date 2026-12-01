@@ -29,6 +29,20 @@ with `result.json`, `transcript.log`, `process.log` and, when the cell did not p
 cleanup is over, `result.json` says `"verdict": "PROVISIONAL"` (`provisional_verdict`: what it is so far); cleanup can
 still fail a cell. `failed_steps`, and `report.md` line by line, list every failure, cleanup's included.
 
+**pb's logs are saved before anything removes them**, in every cell whatever the verdict:
+`evidence/before-removal/<nn>-<machine>/` (`fixtures/removal_logs.py`; what is read: `platforms/pblogs.py`). The drivers
+do it immediately before every `uninstall` and `purge` and before a container is removed (diagnostic events, renewal
+lines and renewal records are read last; each directory's newest file comes before any older one): the cleanup check, a row's own uninstall,
+a finished lane's leftovers; G-33 does it before the person's own uninstall. A second removal saves again only if
+something of pb is still there. Linux: Paperboat's system and user unit journals since the cell started (hostd among
+them) and other accounts'; containers: `docker logs` and the daemon log; macOS and Windows: the service log files. All:
+`logs`, `diagnostics`, `renewal-lines` and `renewal-state`. pb keeps of a log record only its place in the code, so on
+the machine a renewal attempt is a diagnostic event from `renewal.go` without its message or reason, and a failure also
+one with operation `identity_renewal`; of `renewal-backoff.json` only `failures` and `retry_at` are read. Redacted before
+it is written; 2 MB per file, 240 s per save. `CUT SHORT` says what was left out and
+`NOT COLLECTED` what could not be read, in the file and in the result's notes; neither stops the uninstall or changes
+the verdict.
+
 ## Verdicts
 
 Every cell ends as exactly one of:

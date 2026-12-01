@@ -14,7 +14,7 @@ from unittest import mock
 from e2e.core import platforms as P, verdict as V
 from e2e.core.context import T
 from e2e.fixtures import devices, teams, uninstall
-from e2e.platforms import base, guard, linux, windows
+from e2e.platforms import base, guard, linux, pblogs, windows
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.windows import WindowsDevice
@@ -38,6 +38,11 @@ class Clock:
         pass
 
 
+def is_log_read(script):
+    """One of the reads that save pb's logs before a removal (platforms/pblogs.py), POSIX or Windows."""
+    return pblogs.READ_END in script or 'function Read-End(' in script
+
+
 class Shell:
     """What the scripted machine answers; every command is kept in order."""
 
@@ -51,6 +56,8 @@ class Shell:
 
     def sh(self, script, timeout=60, input=None, env=None, **_):
         self.sent.append(script)
+        if is_log_read(script):
+            return base.Result(0, f'a saved log line\n\n{pblogs.READ_END} 0\n', '')
         if 'PBE2E-INBOX-READ' in script:
             listed = self.inbox.pop(0) if self.inbox else []
             return base.Result(0, ''.join(line + '\n' for line in [*listed, 'PBE2E-INBOX-READ']), '')
@@ -151,7 +158,7 @@ class Judged(Cell):
         self.assertEqual(len(record['leftovers']), 1)  # the harness's own note that it had to purge
         self.assertIn('entries: /home/runner/.local/state/paperboat/foreign.file', record['failed_steps'][0]['reason'])
         listed = [line for line in self.machine.sent
-                  if 'foreign' not in line and ' find ' in line and line != LinuxDevice.RUNTIME_STATE]
+                  if 'foreign' not in line and ' find ' in line and not is_log_read(line)]
         self.assertEqual(len(listed), 1)
         self.assertNotIn('cat ', listed[0])  # names only, never contents
         self.assertLess(self.machine.sent.index(listed[0]), self.machine.sent.index(self.machine.PURGE))
@@ -262,11 +269,10 @@ class TheInbox(Cell):
 class AsTheTestLeftIt(Cell):
     def order(self, device):
         kinds = {device.LEFTOVERS: 'leftovers', device.PURGE: 'PURGE', 'END THE TEST SESSION': 'end sessions'}
-        if isinstance(device, LinuxDevice):  # saved before uninstall removes them; both only read
-            kinds.update({device.RUNTIME_STATE: 'read the renewal state',
-                          device.unit_journals('--since=-90min'): "read the services' logs"})
-        return [kinds.get(line, 'uninstall' if UNINSTALL in line else
-                          'read the Inbox' if 'PBE2E-INBOX-READ' in line else line) for line in device.sent]
+        named = ['save pb logs' if is_log_read(line) else
+                 kinds.get(line, 'uninstall' if UNINSTALL in line else
+                           'read the Inbox' if 'PBE2E-INBOX-READ' in line else line) for line in device.sent]
+        return [kind for at, kind in enumerate(named) if not (kind == 'save pb logs' and named[at - 1:at] == [kind])]
 
     def check_order(self):
         def body(t, device):
@@ -278,11 +284,11 @@ class AsTheTestLeftIt(Cell):
             record = self.run_cell(body)
         self.assertEqual(record['verdict'], V.PASS, record['reason'])
         sent = self.order(self.machine)
-        # nothing before uninstall but reads (on Linux what uninstall is about to remove, then the Inbox): no restart,
-        # kill, stop or purge; after it the harness only reads, and its later `if pb is there, uninstall` finds nothing
-        saved = (['read the renewal state', "read the services' logs"] if isinstance(self.machine, LinuxDevice) else [])
-        self.assertEqual(sent, [*saved, 'read the Inbox', 'uninstall', 'end sessions', 'leftovers', 'read the Inbox',
-                                'uninstall', 'leftovers'])
+        # nothing before uninstall but reads (the Inbox, then pb's logs, which uninstall is about to remove): no
+        # restart, kill, stop or purge; after it the harness only reads, and its later `if pb is there, uninstall` finds
+        # nothing. Before that second one it only looks whether anything of pb is left to save logs of
+        self.assertEqual(sent, ['read the Inbox', 'save pb logs', 'uninstall', 'end sessions', 'leftovers',
+                                'read the Inbox', 'leftovers', 'uninstall', 'leftovers'])
 
     def test_linux_uninstall_runs_first_on_the_stopped_service(self):
         self.check_order()
@@ -437,7 +443,9 @@ class TheWindowsHelper(Cell):
         self.assert_product_fail(record, '12s after pb uninstall returned', 'AppData')
         sent = self.machine.sent
         purge = sent.index(self.machine.PURGE)
-        self.assertEqual(sent[:purge].count(self.machine.LEFTOVERS), 2)  # the check's one look, and cleanup's first
+        # the check's one look and cleanup's first; before cleanup's uninstall and before the purge one more each: is
+        # anything of pb left whose logs are to be saved?
+        self.assertEqual(sent[:purge].count(self.machine.LEFTOVERS), 4)
         note, kept = self.status_attached(record)
         self.assertEqual((json.loads(note)['state'], json.loads(kept)['state']), ('completed', 'completed'))
 

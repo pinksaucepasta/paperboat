@@ -19,6 +19,7 @@ import subprocess
 import time
 
 from e2e.core import platforms as P, verdict as V
+from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT, MACHINE_ID, NAME, PosixDevice, Result
 from e2e.platforms.linux import stage
 from e2e.platforms.ssh import SshProc
@@ -455,6 +456,26 @@ class ContainerDevice(PosixDevice):
                          '"$HOME/.local/state/paperboat-container" "$HOME/.config/paperboat" 2>&1; true',
             })
 
+    # ---- pb's logs before it is removed, or the container with it
+    def logs_reachable(self):
+        """The runner answers: an exited container's `docker logs` can still be read."""
+        return self.created and self.host.probe()
+
+    def has_pb_state(self):
+        return self.created and bool(self.installed_leftovers())
+
+    def removal_streams(self, since):
+        def inside(script, seconds):
+            with self.as_user(None):  # root's, whoever the row is acting as
+                return self.sh(script, timeout=seconds)
+
+        def outside(script, seconds):
+            return self.host.run(script, timeout=seconds)
+        return {'docker': pblogs.posix_stream(outside, f'{self.docker} logs --timestamps --since {int(since)} '
+                                                       f'{self.container}'),
+                'daemon': pblogs.posix_stream(inside, pblogs.one_file_script(DAEMON_LOG)),
+                **pblogs.posix_file_streams(inside, also=(DAEMON_LOG,))}
+
     def leftovers(self):
         if not self.created:
             return []
@@ -543,6 +564,7 @@ class ContainerDevice(PosixDevice):
         """The container goes, and is proven gone (the account fixture removes the machine record)."""
         left = self._kill_procs()
         if self.created:
+            self.save_logs_before('docker rm')
             removed = self._docker(f'rm -f -v {self.container}', timeout=180)
             if self.leftovers():
                 left.append(f'container {self.container} on {self.host.alias} not proven gone: {removed.output[-500:]}')

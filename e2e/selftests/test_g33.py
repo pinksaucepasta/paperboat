@@ -805,9 +805,11 @@ class PersonsUninstall(unittest.TestCase):
         person = self.person()
         person.device.sh.return_value.code = 0
         person.t.tag = 'x'
-        window = mock.MagicMock()
+        window, order = mock.MagicMock(), []
         window.screen.return_value = '{"inbox_preserved":true,"uninstalled":true}'
+        window.send.side_effect = lambda text: order.append('typed')
         with mock.patch.object(g33.uninstall, 'not_wanted', return_value=None), \
+                mock.patch.object(person, 'save_logs', lambda: order.append('save pb logs')), \
                 mock.patch.object(g33.uninstall, 'keep') as kept, mock.patch.object(g33.time, 'sleep'), \
                 mock.patch.object(g33.T, 'converse', return_value={'code': 0}), \
                 mock.patch.object(g33.uninstall_inbox, 'read', side_effect=[before, after]) as read, \
@@ -818,7 +820,15 @@ class PersonsUninstall(unittest.TestCase):
         if not isinstance(before, Exception):
             self.assertIn('inbox-person.log', [call.args[1] for call in kept.call_args_list])
         window.send.assert_called_once()  # pb uninstall was typed
+        self.assertEqual(order, ['save pb logs', 'typed'])
         return person.t
+
+    def test_what_a_failed_install_left_is_saved_though_there_is_no_uninstall_to_check(self):
+        person = self.person()
+        person.device.sh.return_value.code = 1  # no pb binary in their home
+        with mock.patch.object(person, 'save_logs') as save:
+            person._uninstall_check()
+        save.assert_called_once_with()
 
     def test_gone_is_clean(self):
         t = self.check({})

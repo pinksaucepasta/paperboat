@@ -13,6 +13,7 @@ import subprocess
 import time
 
 from e2e.core import verdict as V
+from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT, MACHINE_ID, NAME, SESSIONS_END, Device, Result
 from e2e.platforms.linux import manifest_version
 from e2e.platforms.ssh import SshProc
@@ -311,6 +312,16 @@ class WindowsDevice(Device):
                 'Stop-Process -Force -ErrorAction SilentlyContinue; exit 0', timeout=90)
 
     # ---- evidence
+    def removal_streams(self, since):
+        def read(script):
+            def stream(seconds):
+                result = self.sh(script, timeout=seconds)
+                if result.code:
+                    return result.output, f'the read exited {result.code}'
+                return result.stdout, ''
+            return stream
+        return {name: read(script) for name, script in pblogs.windows_scripts().items()}
+
     def collect(self, directory, since):
         start = f'[DateTimeOffset]::FromUnixTimeSeconds({int(since)}).LocalDateTime'
         events = (f'$since = {start}; foreach ($log in "Application","System") {{ "== $log"; '

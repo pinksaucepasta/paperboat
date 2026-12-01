@@ -1,0 +1,449 @@
+"""pb's logs are saved before anything removes them, on every platform: bounded, redacted, saying what is missing, and
+never in the removal's way. The POSIX reads run for real over a made-up home. No ssh, no runners."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from e2e.core import platforms as P
+from e2e.core.redact import Redactor
+from e2e.fixtures import removal_logs
+from e2e.platforms import base, pblogs
+from e2e.platforms.container import ContainerDevice
+from e2e.platforms.linux import LinuxDevice
+from e2e.platforms.macos import MacDevice
+from e2e.platforms.windows import WindowsDevice
+
+EMAIL = 'person@example.com'
+
+
+def temporary(case):
+    directory = tempfile.TemporaryDirectory()
+    case.addCleanup(directory.cleanup)
+    return Path(directory.name)
+
+
+class Facts:
+    """The few things of a cell that saving logs uses."""
+
+    def __init__(self, directory):
+        self.dir, self.started, self.notes, self.logged, self.support_refs = directory, 1000.0, {}, [], ['own-ref']
+        self.redact = Redactor()
+
+    def note(self, key, value):
+        self.notes[key] = self.redact(value)
+
+    def log(self, text):
+        self.logged.append(text)
+
+
+class Box:
+    label = 'eu-host:1'
+
+    def __init__(self, streams=None, installed=True, state=False, reachable=True):
+        self.pb_installs = {None: 'pb'} if installed else {}
+        self.streams, self.state, self.reachable = streams or {}, state, reachable
+
+    def has_pb_state(self):
+        if isinstance(self.state, Exception):
+            raise self.state
+        return self.state
+
+    def logs_reachable(self):
+        return self.reachable
+
+    def removal_streams(self, since):
+        self.since = since
+        return self.streams
+
+
+def says(text, failed=''):
+    return lambda seconds: (text, failed)
+
+
+def breaks(seconds):
+    raise RuntimeError('the read broke')
+
+
+class Saving(unittest.TestCase):
+    def setUp(self):
+        self.t = Facts(temporary(self))
+
+    def files(self):
+        root = self.t.dir / 'evidence' / 'before-removal'
+        return {str(path.relative_to(root)): path.read_text() for path in sorted(root.rglob('*.log'))}
+
+    def note(self, start):
+        return ' | '.join(value for key, value in self.t.notes.items() if key.startswith(start))
+
+    def test_each_read_is_a_file_of_the_cells_evidence_and_a_second_save_keeps_the_first(self):
+        box = Box({'logs': says('hostd line\n'), 'renewal-state': says('"failures": 2\n')})
+        removal_logs.save(self.t, box, 'pb uninstall')
+        removal_logs.save(self.t, box, 'docker rm')
+        files = self.files()
+        self.assertEqual(sorted(files), ['01-eu-host-1/logs.log', '01-eu-host-1/renewal-state.log',
+                                         '02-eu-host-1/logs.log', '02-eu-host-1/renewal-state.log'])
+        self.assertIn('saved before pb uninstall, ', files['01-eu-host-1/logs.log'])
+        self.assertIn('hostd line', files['01-eu-host-1/logs.log'])
+        self.assertEqual(box.since, 1000.0)
+        self.assertEqual(self.note('renewal_state_before_removal_01_'), '"failures": 2')
+        self.assertEqual(self.note('removal_logs_'), '')
+
+    def test_secrets_addresses_and_sign_in_links_are_not_written(self):
+        said = (f'user {EMAIL}\nAuthorization: Bearer abcdefghijkl\n{{"access_token":"tok-123456789","user_code":'
+                '"WDJB-MJHT","device_code":"dc-9999999"}\nOpen this link on any device to sign in and approve this '
+                'computer:\n  https://app.example/approve/zzz\n')
+        self.t.redact.add('registered-secret-value')
+        removal_logs.save(self.t, Box({'logs': says(said + 'registered-secret-value\n')}), 'pb uninstall')
+        (text,) = self.files().values()
+        for secret in (EMAIL, 'abcdefghijkl', 'tok-123456789', 'WDJB-MJHT', 'dc-9999999', 'approve/zzz',
+                       'registered-secret-value'):
+            self.assertNotIn(secret, text)
+
+    def test_a_read_that_fails_says_not_collected_and_the_others_are_still_made(self):
+        box = Box({'system-units': says('partial\n', 'the read exited 1'), 'logs': breaks,
+                   'diagnostics': says('NOT COLLECTED: /x could not be read\n'), 'renewal-state': says('fine\n')})
+        removal_logs.save(self.t, box, 'pb uninstall')
+        files = {name.split('/')[1]: text for name, text in self.files().items()}
+        self.assertIn('partial', files['system-units.log'])
+        self.assertIn('NOT COLLECTED: the read exited 1', files['system-units.log'])
+        self.assertIn('NOT COLLECTED: RuntimeError: the read broke', files['logs.log'])
+        self.assertIn('fine', files['renewal-state.log'])
+        note = self.note('removal_logs_not_collected_01_')
+        for wanted in ('before pb uninstall', 'system-units: the read exited 1', 'logs: RuntimeError',
+                       'diagnostics: /x could not be read'):
+            self.assertIn(wanted, note)
+        self.assertNotIn('renewal-state:', note)
+
+    def test_a_longer_read_keeps_the_newest_whole_lines_and_says_so(self):
+        lines = ''.join(f'line {number:04d}\n' for number in range(100))
+        with mock.patch.object(removal_logs, 'LIMIT', 105):
+            removal_logs.save(self.t, Box({'logs': says(lines)}), 'pb uninstall')
+        (text,) = self.files().values()
+        self.assertIn('CUT SHORT: only the last 105 characters', text)
+        self.assertEqual(text.split('missing\n')[1], lines[-100:])  # the line the cut fell in is dropped whole
+        self.assertIn('logs', self.note('removal_logs_cut_short_01_'))
+
+    def test_a_file_the_machine_cut_is_said_in_the_result_too(self):
+        removal_logs.save(self.t, Box({'logs': says('== /a.log (CUT SHORT: the last 5 of 9 bytes)\nabc\n')}), 'x')
+        self.assertIn('logs', self.note('removal_logs_cut_short_01_'))
+
+    def test_a_machine_that_does_not_answer_is_not_collected_and_nothing_is_asked_of_it(self):
+        removal_logs.save(self.t, Box({'logs': breaks}, reachable=False), 'pb uninstall')
+        self.assertEqual(list(self.files()), ['01-eu-host-1/nothing.log'])
+        self.assertIn('does not answer', self.note('removal_logs_not_collected_01_'))
+
+    def test_the_time_for_one_save_is_bounded(self):
+        clock = mock.Mock(**{'monotonic.side_effect': [0, 1, 140, 237], 'strftime': time.strftime,
+                             'gmtime': time.gmtime})
+        asked = []
+
+        def stream(seconds):
+            asked.append(seconds)
+            return 'ok\n', ''
+        with mock.patch.object(removal_logs, 'time', clock):
+            removal_logs.save(self.t, Box({'a': stream, 'b': stream, 'c': stream}), 'pb uninstall')
+        self.assertEqual(asked, [90, 40])  # 100 s were left for the second: it leaves 60 of them to the late reads
+        self.assertIn('c: the 240 s for these logs were used up', self.note('removal_logs_not_collected_01_'))
+
+    def test_what_uninstall_destroys_is_read_last_and_not_starved_by_what_comes_first(self):
+        now = [0]
+        clock = mock.Mock(**{'monotonic.side_effect': lambda: now[0], 'strftime': time.strftime, 'gmtime': time.gmtime})
+        asked = []
+
+        def stream(name, takes):
+            def read(seconds):
+                asked.append((name, seconds))
+                now[0] += takes
+                return 'ok\n', ''
+            return read
+        streams = {name: stream(name, takes) for name, takes in
+                   (('renewal-state', 1), ('system-units', 90), ('diagnostics', 90), ('user-units', 90),
+                    ('logs', 90), ('renewal-lines', 5))}
+        with mock.patch.object(removal_logs, 'time', clock):
+            removal_logs.save(self.t, Box(streams), 'pb uninstall')
+        # given in the order the dict has them, the late ones last
+        self.assertEqual([name for name, _ in asked],
+                         ['system-units', 'user-units', 'renewal-state', 'diagnostics', 'renewal-lines'])
+        self.assertEqual(dict(asked)['renewal-state'], 60)  # what the others had to leave
+        self.assertEqual((dict(asked)['diagnostics'], dict(asked)['renewal-lines']), (59, 20))
+        self.assertIn('logs: the 240 s for these logs were used up', self.note('removal_logs_not_collected_01_'))
+
+    def test_whatever_goes_wrong_it_does_not_raise(self):
+        box = Box()
+        box.removal_streams = mock.Mock(side_effect=RuntimeError('no'))
+        removal_logs.save(self.t, box, 'pb uninstall')
+        self.assertIn('before pb uninstall: RuntimeError: no', self.note('removal_logs_not_collected_eu'))
+
+    def test_nothing_is_saved_when_nothing_of_pb_is_there_and_unknown_counts_as_there(self):
+        removal_logs.save(self.t, Box({'logs': says('x')}, installed=False), 'pb uninstall')
+        self.assertFalse((self.t.dir / 'evidence').exists())
+        for box in (Box({'logs': says('x')}, installed=False, state=True),
+                    Box({'logs': says('x')}, installed=False, state=RuntimeError('cannot inspect'))):
+            removal_logs.save(self.t, box, 'pb uninstall')
+        removal_logs.save(self.t, Box({'logs': says('x')}, installed=False), 'by hand', force=True)
+        self.assertEqual(len(self.files()), 3)
+
+    def test_old_support_references_in_the_logs_do_not_become_the_cells(self):
+        def stream(seconds):
+            self.t.support_refs.append('from-an-old-log-line')
+            return 'x\n', ''
+        removal_logs.save(self.t, Box({'logs': stream}), 'pb uninstall')
+        self.assertEqual(self.t.support_refs, ['own-ref'])
+
+
+def claimed():
+    host = mock.Mock()
+    host.claimed_as = host.alias = 'linuxpool-1'
+    return host
+
+
+DRIVERS = [(LinuxDevice, P.LINUX), (MacDevice, P.MACOS), (WindowsDevice, P.WINDOWS), (ContainerDevice, P.DEBIAN)]
+
+
+class EveryRemoval(unittest.TestCase):
+    def device(self, driver, platform):
+        device = driver(f'x-{platform}', platform, claimed(), lambda result: None)
+        self.events = []
+        device.sh = lambda script, *a, **k: self.events.append(('sh', script)) or base.Result(0, '', '')
+        if driver is WindowsDevice:
+            device.wait_uninstall = mock.Mock()
+        device.pb_path = 'pb'
+        device.keep_logs = lambda box, what: self.events.append(('save', what, dict(box.pb_installs)))
+        return device
+
+    def test_uninstall_and_purge_of_every_driver_save_first_while_the_install_is_still_known(self):
+        for driver, platform in DRIVERS:
+            removals = [('uninstall', 'pb uninstall')]
+            if hasattr(driver, 'purge'):
+                removals.append(('purge', "the harness's purge"))
+            for name, what in removals:
+                with self.subTest(driver=driver.__name__, removal=name):
+                    device = self.device(driver, platform)
+                    device.installed()
+                    try:
+                        getattr(device, name)()
+                    except Exception:
+                        pass  # the empty answers are not what a driver expects after its command
+                    self.assertEqual(self.events[0], ('save', what, {None: 'pb'}))
+
+    def test_a_container_saves_before_it_is_removed(self):
+        device = self.device(ContainerDevice, P.DEBIAN)
+        device.created = True
+        device._docker = lambda arguments, **k: self.events.append(('docker', arguments)) or base.Result(0, '', '')
+        device.leftovers = lambda: []
+        device.cleanup()
+        kinds = [event[1] for event in self.events if event[0] != 'sh']
+        self.assertEqual(kinds[0], 'docker rm')
+        self.assertTrue(kinds[1].startswith('rm -f -v '), kinds)
+
+    def test_every_driver_has_something_to_read_for_hostd_and_for_renewals(self):
+        for driver, platform in DRIVERS:
+            with self.subTest(driver=driver.__name__):
+                streams = self.device(driver, platform).removal_streams(100)
+                self.assertLessEqual({'logs', 'diagnostics', 'renewal-lines', 'renewal-state'}, set(streams))
+        self.assertIn('system-units', self.device(LinuxDevice, P.LINUX).removal_streams(100))
+        self.assertLessEqual({'docker', 'daemon'}, set(self.device(ContainerDevice, P.DEBIAN).removal_streams(100)))
+        self.assertNotIn('system-units', self.device(MacDevice, P.MACOS).removal_streams(100))
+
+    def test_a_containers_reads_are_roots_even_while_the_row_acts_as_a_user(self):
+        device = ContainerDevice('c', P.DEBIAN, claimed(), lambda result: None)
+        users = []
+        device.sh = lambda script, **k: users.append(device.user) or base.Result(0, '', '')
+        with device.as_user('alice'):
+            device.removal_streams(100)['logs'](30)
+            self.assertEqual(device.user, 'alice')
+        self.assertEqual(users, [None])
+
+    def test_the_removal_goes_on_when_every_read_fails(self):
+        t = Facts(temporary(self))
+        device = LinuxDevice('eu', P.LINUX, claimed(), lambda result: None)
+        sent = []
+
+        def sh(script, **k):
+            sent.append(script)
+            if pblogs.READ_END in script:
+                raise RuntimeError('ssh is slow')
+            return base.Result(0, '', '')
+        device.sh = sh
+        device.answers = lambda: True
+        device.keep_logs = lambda box, what: removal_logs.save(t, box, what)
+        device.installed()
+        self.assertEqual(device.uninstall().code, 0)
+        self.assertIn('uninstall --confirmation', sent[-1])
+        self.assertIn('ssh is slow', ' '.join(t.notes.values()))
+
+
+class PosixReads(unittest.TestCase):
+    """The scripts themselves, with `sh` and every BusyBox there is, over a made-up home with a space in a path."""
+
+    def setUp(self):
+        self.home = temporary(self) / 'home'
+        state = self.home / '.local/state/paperboat/runtime'
+        mac = self.home / 'Library/Application Support/Paperboat/runtime/diagnostics'
+        for directory in (state / 'diagnostics', mac, self.home / 'Library/Logs/Paperboat'):
+            directory.mkdir(parents=True)
+        (self.home / 'Library/Logs/Paperboat/paperboatd.log').write_text('daemon started\n')
+        (state / 'hostd-startup-error.log').write_text('hostd could not start: reason\n')
+        (state / 'diagnostics/events-01.ndjson').write_text(
+            '{"operation":"identity_renewal","code":"control_request_failed"}\n{"operation":"other"}\n')
+        (mac / 'events-02.ndjson').write_text('{"operation":"identity_renewal","stage":"mac"}\n')
+        (state / 'renewal-backoff.json').write_text(json.dumps(
+            {'failures': 3, 'retry_at': '2026-12-01T12:30:00Z', 'token': 'must-not-appear'}))
+        (state / 'renewal-refused.json').write_text('{"credential": "must-not-appear-either"}')
+        (state / 'runtime-identity.json').write_text('{"secret": "never-read"}')
+        for name, value in (('HOMES', '"$HOME"'), ('SYSTEM_DIRECTORIES', ()), ('LOOSE_LOGS', ())):
+            patcher = mock.patch.object(pblogs, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def shells(self):
+        busybox = shutil.which('busybox')
+        return [['sh'], ['bash']] + ([[busybox, 'sh']] if busybox else [])
+
+    def run_read(self, script, shell):
+        done = subprocess.run([*shell, '-c', pblogs.posix_wrap(script)], capture_output=True, text=True, timeout=60,
+                              env=dict(os.environ, HOME=str(self.home)))
+        text, failed = pblogs.posix_result(base.Result(done.returncode, done.stdout, done.stderr))
+        self.assertEqual(failed, '', done.stdout)
+        self.assertNotIn('never-read', text)
+        return text
+
+    def test_logs_and_diagnostics_are_read_whole_and_apart(self):
+        for shell in self.shells():
+            with self.subTest(shell=shell):
+                logs = self.run_read(pblogs.log_files_script(), shell)
+                for wanted in ('daemon started', 'hostd could not start: reason', 'paperboatd.log (15 bytes)'):
+                    self.assertIn(wanted, logs)
+                self.assertNotIn('identity_renewal', logs)
+                events = self.run_read(pblogs.diagnostics_script(), shell)
+                for wanted in ('"operation":"other"', '"stage":"mac"', 'events-01.ndjson', 'events-02.ndjson'):
+                    self.assertIn(wanted, events)
+                self.assertNotIn('must-not-appear', logs + events)
+                self.assertNotIn('NOT COLLECTED', logs + events)
+
+    def test_the_renewal_lines_come_from_every_log_and_event_file(self):
+        for shell in self.shells():
+            with self.subTest(shell=shell):
+                text = self.run_read(pblogs.renewal_lines_script(), shell)
+                self.assertIn('"code":"control_request_failed"', text)
+                self.assertIn('"stage":"mac"', text)
+                self.assertNotIn('"operation":"other"', text)
+                self.assertIn('Every line that names a renewal', text)
+                self.assertNotIn('must-not-appear', text)
+
+    def test_a_cap_on_files_keeps_the_newest_of_every_directory(self):
+        busy = self.home / '.local/state/paperboat/runtime/diagnostics'
+        quiet = self.home / '.config/paperboat/diagnostics'
+        quiet.mkdir(parents=True)
+        (quiet / 'events-hostd.ndjson').write_text('the quiet service\n')
+        os.utime(quiet / 'events-hostd.ndjson', (500, 500))  # older than every file of the busy one
+        for number in range(6):
+            (busy / f'events-9{number}.ndjson').write_text(f'busy {number}\n')
+            os.utime(busy / f'events-9{number}.ndjson', (2000 + number, 2000 + number))
+        os.utime(busy / 'events-01.ndjson', (100, 100))
+        for path in (self.home / 'Library').rglob('*.ndjson'):
+            os.utime(path, (50, 50))
+        for shell in self.shells():
+            with self.subTest(shell=shell):
+                text = self.run_read(pblogs.log_files_script(pblogs.DIAGNOSTIC_NAMES, most=3, loose=False), shell)
+                for wanted in ('busy 5', 'the quiet service', '"stage":"mac"'):
+                    self.assertIn(wanted, text)
+                self.assertNotIn('busy 4', text)
+                self.assertIn('CUT SHORT: only 3 of 9 files are here', text)
+
+    def test_a_cap_on_renewal_lines_keeps_the_latest(self):
+        events = self.home / '.local/state/paperboat/runtime/diagnostics'
+        (events / 'events-01.ndjson').write_text(''.join(f'identity_renewal old {n}\n' for n in range(4)))
+        os.utime(events / 'events-01.ndjson', (100, 100))
+        (events / 'events-99.ndjson').write_text(''.join(f'identity_renewal new {n}\n' for n in range(3)))
+        for path in (self.home / 'Library').rglob('*.ndjson'):
+            os.utime(path, (50, 50))
+        (self.home / '.local/state/paperboat/runtime/hostd-startup-error.log').write_text('nothing of that here\n')
+        with mock.patch.object(pblogs, 'RENEWAL_LINES', 4):
+            for shell in self.shells():
+                with self.subTest(shell=shell):
+                    text = self.run_read(pblogs.renewal_lines_script(), shell)
+                    for wanted in ('old 3', 'new 0', 'new 2', 'CUT SHORT: the last 4 of 8 lines'):
+                        self.assertIn(wanted, text)
+                    for gone in ('old 2', '"stage":"mac"'):
+                        self.assertNotIn(gone, text)
+
+    def test_of_the_renewal_records_only_the_backoffs_two_fields_are_read(self):
+        for shell in self.shells():
+            with self.subTest(shell=shell):
+                text = self.run_read(pblogs.renewal_state_script(), shell)
+                for wanted in ('"failures": 3', '"retry_at": "2026-12-01T12:30:00Z"', 'renewal-refused.json is present'):
+                    self.assertIn(wanted, text)
+                self.assertNotIn('must-not-appear', text)
+
+    def test_what_is_left_out_is_said(self):
+        logs = self.home / '.local/state/paperboat'
+        big = logs / 'big.log'
+        big.write_text(''.join(f'big line {number:05d}\n' for number in range(2000)))
+        for number in range(4):
+            old = logs / f'old{number}.log'
+            old.write_text(f'old {number}\n')
+            os.utime(old, (1000 + number, 1000 + number))
+        for shell in self.shells():
+            with self.subTest(shell=shell):
+                text = self.run_read(pblogs.log_files_script(most=3, each=1000), shell)
+                self.assertIn('big.log (CUT SHORT: the last 1000 of 30000 bytes)', text)
+                self.assertIn('big line 01999', text)
+                self.assertNotIn('big line 00000', text)
+                self.assertIn('CUT SHORT: only 3 of 7 files are here', text)
+                self.assertNotIn('old 0', text)  # the oldest go first
+
+    def test_the_files_of_one_read_together_stay_under_the_limit(self):
+        for number in range(3):
+            (self.home / f'.local/state/paperboat/n{number}.log').write_text('y' * 79 + '\n')
+        with mock.patch.object(pblogs, 'FILES_LIMIT', 100):
+            text = self.run_read(pblogs.log_files_script(), ['sh'])
+        self.assertIn('CUT SHORT: only', text)
+        self.assertLess(len(text), 600)
+
+    @unittest.skipIf(os.geteuid() == 0, 'root reads everything')
+    def test_a_file_that_cannot_be_read_is_not_collected(self):
+        locked = self.home / '.local/state/paperboat/locked.log'
+        locked.write_text('x\n')
+        locked.chmod(0)
+        text = self.run_read(pblogs.log_files_script(), ['sh'])
+        self.assertIn(f'NOT COLLECTED: {locked} could not be read', text)
+        self.assertIn('daemon started', text)
+
+    def test_a_machine_with_nothing_says_so(self):
+        shutil.rmtree(self.home)
+        self.home.mkdir()
+        self.assertIn('no such file', self.run_read(pblogs.log_files_script(), ['sh']))
+        self.assertIn('no line names a renewal (0 files searched)', self.run_read(pblogs.renewal_lines_script(), ['sh']))
+        self.assertIn('no renewal-backoff.json', self.run_read(pblogs.renewal_state_script(), ['sh']))
+        self.assertIn('no such file', self.run_read(pblogs.one_file_script(str(self.home / 'daemon.log')), ['sh']))
+
+    def test_the_exit_code_of_a_read_is_not_lost_in_the_bound(self):
+        done = subprocess.run(['sh', '-c', pblogs.posix_wrap('echo half; exit 3')], capture_output=True, text=True)
+        self.assertEqual(pblogs.posix_result(base.Result(done.returncode, done.stdout, done.stderr)),
+                         ('half\n', 'the read exited 3'))
+        self.assertIn('did not finish', pblogs.posix_result(base.Result(124, 'half', 'timed out'))[1])
+
+    def test_the_services_journals_are_read_without_a_keyword_filter(self):
+        system, user = LinuxDevice.unit_journal_commands('--since=@100')
+        self.assertEqual(system, 'sudo -n journalctl --since=@100 -u "paperboat*" --no-pager -o short-iso')
+        self.assertEqual(user, 'journalctl --user --since=@100 -u "paperboat*" --no-pager -o short-iso')
+
+    def test_the_windows_reads_are_whole_scripts(self):
+        scripts = pblogs.windows_scripts()
+        self.assertEqual(sorted(scripts), ['diagnostics', 'logs', 'renewal-lines', 'renewal-state'])
+        for name, script in scripts.items():
+            with self.subTest(read=name):
+                self.assertNotRegex(script, '@[A-Z]+@')
+                self.assertIn('ProgramData', script)
+                self.assertIn('AppData\\Local\\Paperboat', script)
+
+
+if __name__ == '__main__':
+    unittest.main()

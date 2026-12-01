@@ -1,11 +1,12 @@
 """t.device and t.machine: a freshly claimed, clean machine per role, and the build under test paired on it."""
+import functools
 import os
 import re
 import secrets
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import blacksmith, build, durations, hostbudget, hostmark, netblock, pool, uninstall
+from e2e.fixtures import blacksmith, build, durations, hostbudget, hostmark, netblock, pool, removal_logs, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -78,6 +79,8 @@ def acquire(t, role, platform, among=None, unused=False):
                 raise V.SetupError('does not answer over ssh')
             device = make(platform, label, host, lambda result: t.command(label, result))
         guard.require_wipeable(host)  # an az- machine says who it is before anything else touches it
+        # before ensure_clean below, which may already remove pb: every removal saves pb's logs into this cell first
+        device.keep_logs = functools.partial(removal_logs.save, t)
         if platform not in P.CONTAINERS:
             netblock.sweep(host, name, t.log)  # a block an earlier cell left: lifted and verified, or not this host
         left = pool.require_lease(host, name, need, t.log)
