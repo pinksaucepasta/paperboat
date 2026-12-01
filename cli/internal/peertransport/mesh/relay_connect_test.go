@@ -67,9 +67,9 @@ func relayConnectsWhileAllDown(t *testing.T, peers int, window time.Duration) in
 		select {
 		case <-closed:
 		case <-time.After(10 * time.Second):
-			// Pre-existing, also on the code before this test: wireguard-go's BindClose waits on a UDP receive
-			// that never returns once the engine's relays went away. Reported separately; not this test's subject.
-			t.Log("the engine did not close within 10 s after its relays went away (known, reported)")
+			// wireguard-go's BindClose waited on a receive blocked in a blockForeverConn that a rebind had replaced
+			// without closing (magicsock bindSocket under TS_DEBUG_ALWAYS_USE_DERP; fixed in the tailscale fork).
+			t.Error("the engine did not close within 10 s after its relays went away")
 		}
 	})
 	if err := s.SetPeerContacts(contacts); err != nil {
