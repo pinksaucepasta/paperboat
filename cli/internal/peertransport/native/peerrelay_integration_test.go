@@ -198,6 +198,19 @@ func testAutomaticPeerRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
+	// Failure-time evidence for every failure, not only the restart phase's (CPU starvation, macOS d598de6: the
+	// terminal attach went unanswered for 30 s while the client's QUIC probes were never acknowledged): each side's
+	// magicsock endpoint state and bestAddr history, and what each filter passed and dropped.
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		t.Logf("client path to server at %s:\n%s", time.Now().Format("15:04:05.000"), clientAuthority.DebugPeerPath(serverBinding.EndpointID))
+		t.Logf("server path to client at %s:\n%s", time.Now().Format("15:04:05.000"), serverAuthority.DebugPeerPath(clientBinding.EndpointID))
+		t.Logf("filters: client data=%d handshake=%d dropped=%d; server data=%d handshake=%d dropped=%d",
+			clientFilter.relayData.Load(), clientFilter.relayHandshake.Load(), clientFilter.dropped.Load(),
+			serverFilter.relayData.Load(), serverFilter.relayHandshake.Load(), serverFilter.dropped.Load())
+	})
 	clientConfig := testConfiguration(now.Unix(), 1, clientBinding, serverBinding, "dial")
 	serverConfig := testConfiguration(now.Unix(), 1, serverBinding, clientBinding, "accept")
 	applyTestConfiguration(t, clientAuthority, signerPrivate, clientConfig)
