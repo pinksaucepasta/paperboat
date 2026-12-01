@@ -346,12 +346,19 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 				return &installationStageError{Stage: "service_readiness", Cause: fmt.Errorf("checkpoint existing runtime finalization: %w", err)}
 			}
 			starting.end(true)
-			if err := authorizeServiceOperation(ctx, executable, "commit", installRequest, stdout, stderr); err != nil {
+			// The commit runs the privileged helper again and can take over 10 s (13.9 s silent on a G-33 Mac),
+			// so it is its own live step.
+			finishing := newPairStep(stderr, "Finishing the machine service installation...")
+			finishing.spin()
+			if err := authorizeServiceOperation(ctx, executable, "commit", installRequest, finishing.stopOnWrite(stdout), finishing.stopOnWrite(stderr)); err != nil {
+				finishing.end(false)
 				return &installationStageError{Stage: "service_readiness", Cause: runtimeFailure("installation commit could not be confirmed; keep the installed files and run pb doctor before retrying", err)}
 			}
 			if err := workerCommand.Commit(); err != nil {
+				finishing.end(false)
 				return &installationStageError{Stage: "service_install", Cause: fmt.Errorf("remove previous pb command backup: %w", err)}
 			}
+			finishing.end(true)
 			// Runtime startup and commit may consume their readiness budget.
 			// Canonical daemon cutover gets its own bounded readiness window.
 			connecting := newPairStep(stderr, "Connecting to Paperboat...")
