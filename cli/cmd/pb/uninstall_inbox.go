@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
 // settleInboxes applies the uninstall rule for the Paperboat Inbox (~/Paperboat/Inbox) on every platform: an Inbox
@@ -37,7 +39,7 @@ func settleInboxes(inboxes []string) (kept []string) {
 }
 
 // inboxClutter reports a file that is not a user file: OS clutter (.DS_Store, ._* AppleDouble, .localized, Icon\r,
-// desktop.ini, Thumbs.db) or the Inbox's own receipt journal, its lock and partial transfers. Coordinator decision
+// desktop.ini, Thumbs.db) or a file the Inbox keeps itself (inbox.OwnedFileName, including atomicfile temporaries). Coordinator decision
 // 2026-12-01; everything else, other dotfiles and symlinks included, is a user file.
 func inboxClutter(entry fs.DirEntry) bool {
 	if !entry.Type().IsRegular() {
@@ -49,12 +51,8 @@ func inboxClutter(entry fs.DirEntry) bool {
 		return true
 	case strings.EqualFold(name, "desktop.ini"), strings.EqualFold(name, "Thumbs.db"):
 		return true
-	case name == ".paperboat-receipts.json", name == ".paperboat-receipts.lock":
-		return true
-	case strings.HasPrefix(name, ".paperboat-transfer-") && strings.HasSuffix(name, ".part"):
-		return true
 	}
-	return false
+	return inbox.OwnedFileName(name)
 }
 
 // directoryHoldsFiles reports whether a user file is under root. Symlinks are not followed.

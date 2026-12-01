@@ -42,7 +42,7 @@ func TestUninstallRemovesAnEmptyInboxAndKeepsOneWithFiles(t *testing.T) {
 
 // Each kind of non-user file is removed with the Inbox; each kind of user file keeps it (coordinator list 2026-12-01).
 func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
-	clutter := []string{".DS_Store", "._report.pdf", ".localized", "Icon\r", "desktop.ini", "Thumbs.db", ".paperboat-receipts.json", ".paperboat-receipts.lock", ".paperboat-transfer-abc.part"}
+	clutter := []string{".DS_Store", "._report.pdf", ".localized", "Icon\r", "desktop.ini", "Thumbs.db", ".paperboat-receipts.json", ".paperboat-receipts.lock", ".paperboat-transfer-abc.part", ".paperboat-receipts.json5577006791947779410", ".paperboat-0123456789abcdef0123456789abcdef"}
 	for _, name := range clutter {
 		if name == "Icon\r" && runtime.GOOS == "windows" {
 			continue // not a valid Windows file name
