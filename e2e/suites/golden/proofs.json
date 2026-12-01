@@ -381,6 +381,14 @@
    "step": "a new login shell runs plain pb status",
    "run": "20261201T110423Z-1686924",
    "sha": "8d681b0d7c8fcfcf58b10804745699cc2e7d770e"
+  },
+  {
+   "break": "path-removed",
+   "platform": "windows",
+   "verdict": "FAIL",
+   "step": "a new PowerShell runs plain pb status",
+   "run": "20261201T111950Z-1743685",
+   "sha": "8d681b0d7c8fcfcf58b10804745699cc2e7d770e"
   }
  ]
 }
