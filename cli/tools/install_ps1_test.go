@@ -355,7 +355,8 @@ func TestInstallPowerShellStepShowsLiveProgress(t *testing.T) {
 		command := exec.Command(shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'\n"+fn+"\n"+body)
 		command.Env = append(os.Environ(), "PB_INSTALL_STEP_TTY="+tty, "PB_INSTALL_STEP_EVERY=1")
 		out, err := command.CombinedOutput()
-		return string(out), err
+		// WriteLine ends lines with CRLF on Windows; a bare CR is still caught below.
+		return strings.ReplaceAll(string(out), "\r\n", "\n"), err
 	}
 	out, err := run("0", "$v = Invoke-PaperboatStep 'Downloading pb' { Start-Sleep -Milliseconds 2600; 'value' }; [Console]::Out.WriteLine('got ' + $v)")
 	if err != nil || !strings.Contains(out, "Downloading pb...\n") || !strings.Contains(out, "  still waiting (1s)\n") || !strings.Contains(out, "  still waiting (2s)\n") ||
