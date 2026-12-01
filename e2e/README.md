@@ -49,6 +49,11 @@ console) is SETUP-FAIL when the served console is older than the build under tes
 is not final, `E2E_CONSOLE_SKEW=record` runs it anyway: `result.json` then has `console_unverified`, and `report.md` says
 so at the top and beside the verdict.
 
+**What may stay on Windows (G-33's PATH check).** Microsoft's OpenSSH and its one Machine PATH entry
+`C:\\Program Files\\OpenSSH\\`, only when Paperboat installed it in that cell (`fixtures/windows_openssh.py`: absent
+before; the install record read before `pb uninstall`; the approved, signed package). `report.md` lists each allowance
+under "Allowed to stay after pb uninstall"; without proof the entry is a leftover that says why.
+
 **Uninstall is part of every row.** Cleanup first runs `pb uninstall` (the user's command, with its confirmation) on
 every machine pb was fully installed on, as the test left it: nothing is restarted, stopped or purged before. Linux and
 macOS: nothing may be left 30 s after it returns. Windows: the receipt's `completion_status_path` (its shape is checked

@@ -216,6 +216,12 @@ def write_report(run_dir, records, planned):
                   *failed_lines(r),
                   f'- support refs: {", ".join(r.get("support_refs", [])) or "none seen"}',
                   f'- evidence: {r.get("directory", "")}']
+    allowed = [(r, r['notes']['allowed_leftover']) for r in records if r.get('notes', {}).get('allowed_leftover')]
+    if allowed:
+        lines += ['', '## Allowed to stay after pb uninstall']
+        lines += [f'- {r["id"]} {r["platform"]} #{r["copy"]}: {said}'
+                  for r, said in sorted(allowed, key=lambda pair: (pair[0]['id'], pair[0]['platform'],
+                                                                   pair[0]['copy']))]
     leftovers = [(r, item) for r in records for item in r.get('leftovers', [])]
     if leftovers:
         lines += ['', '## Left behind (cleanup failed; remove by hand)']

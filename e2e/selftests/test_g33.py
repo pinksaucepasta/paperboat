@@ -1,6 +1,8 @@
 """G-33 must say FAIL for what a person would see go wrong, step by step, and its build mode must install exactly the
 build it serves."""
+import base64
 import contextlib
+import json
 import os
 from pathlib import Path
 import re
@@ -13,8 +15,8 @@ import types
 import unittest
 from unittest import mock
 
-from e2e.core import redact, verdict as V
-from e2e.fixtures import build, macsudo
+from e2e.core import redact, runner, verdict as V
+from e2e.fixtures import build, macsudo, windows_openssh
 from e2e.platforms import base, guard, terminal as T
 from e2e.suites.golden import g33_real_user as g33
 
@@ -478,11 +480,142 @@ class WindowsPath(unittest.TestCase):
 
     def test_an_entry_left_after_uninstall_is_a_leftover_of_the_ordinary_check(self):
         device = types.SimpleNamespace(remaining_after_uninstall=lambda sessions=0: ['binary x'])
-        g33.judge_path_after_uninstall(device, self.BEFORE)
+        g33.judge_path_after_uninstall(device, self.BEFORE, windows_openssh.Proof(mock.MagicMock(), device))
         with mock.patch.object(g33, 'windows_path', lambda device: self.BEFORE + ['User|C:\\pb']):
             self.assertEqual(device.remaining_after_uninstall(1), ['binary x', 'PATH entry User|C:\\pb'])
         with mock.patch.object(g33, 'windows_path', lambda device: self.BEFORE):
             self.assertEqual(device.remaining_after_uninstall(), ['binary x'])
+
+
+class OpenSshAllowance(unittest.TestCase):
+    """Only the OpenSSH Paperboat installed in this cell, and only its one PATH entry, may stay."""
+    ENTRY = 'Machine|C:\\Program Files\\OpenSSH\\'
+    OWN_BIN = 'Machine|C:\\Program Files\\Paperboat\\users\\u1\\bin'
+    BEFORE = ['Machine|C:\\Windows\\System32\\OpenSSH\\', 'User|C:\\tools']
+
+    def setUp(self):
+        self.began, self.until = '2026-12-01T08:53:00.1234567Z', '2026-12-01T08:56:00.0000001Z'
+        self.folder = 'False'
+        self.records = [self.record('2026-12-01T08:54:10.123456789Z', '2026-12-01T08:54:50.5Z')]
+        self.version = '10.0.0.0'
+        self.signature = 'Valid\tCN=Microsoft Corporation, O=Microsoft Corporation, C=US'
+        self.code, self.t = 0, mock.MagicMock()
+        self.device = types.SimpleNamespace(sh=self.sh, remaining_after_uninstall=lambda sessions=0: [])
+
+    @staticmethod
+    def record(first, second, schema='paperboat.windows-openssh-firewall/v1'):
+        return json.dumps({'schema': schema, 'before': {'captured_at': first}, 'after': {'captured_at': second},
+                           'owned': []}).encode()
+
+    def sh(self, script, **_):
+        if script == windows_openssh.BEFORE:
+            rows, code = [f'now\t{self.began}', f'folder\t{self.folder}'], 0
+        elif script == windows_openssh.RECORD:
+            rows = [f'now\t{self.until}'] + [f'record\t{base64.b64encode(raw).decode()}' for raw in self.records]
+            code = self.code
+        else:
+            self.assertEqual(script, windows_openssh.PACKAGE)
+            rows, code = [f'now\t{self.until}'], 0
+            if self.version:
+                rows += [f'version\t{self.version}', f'signature\t{self.signature}']
+        end = [] if code else ['PBE2E-OPENSSH-READ']
+        return base.Result(code, ''.join(row + '\r\n' for row in rows + end), 'Access is denied' if code else '')
+
+    def left(self, added=None, before=None, read=True):
+        before = self.BEFORE if before is None else before
+        proof = windows_openssh.Proof(self.t, self.device)
+        proof.before_install(before)
+        g33.judge_path_after_uninstall(self.device, before, proof)
+        if read:
+            proof.read_record()
+        after = before + ([self.ENTRY] if added is None else added)
+        with mock.patch.object(g33, 'windows_path', lambda device: after):
+            return self.device.remaining_after_uninstall()
+
+    def refused(self, why, **how):
+        left = self.left(**how)
+        self.assertEqual(len(left), 1, left)
+        self.assertTrue(left[0].startswith(f'PATH entry {self.ENTRY} (not allowed to stay: '), left[0])
+        self.assertIn(why, left[0])
+        self.assertNotIn('allowed_leftover', [call.args[0] for call in self.t.note.call_args_list])
+
+    def test_allowed_when_paperboat_installed_it_here_and_it_says_so(self):
+        self.assertEqual(self.left(), [])
+        key, said = self.t.note.call_args.args
+        self.assertEqual(key, 'allowed_leftover')
+        for part in ('OpenSSH 10.0.0.0', self.ENTRY, 'Paperboat installed them in this cell'):
+            self.assertIn(part, said)
+
+    def test_any_other_entry_still_fails_beside_the_allowed_one(self):
+        other = 'Machine|C:\\Program Files\\Other\\bin'
+        self.assertEqual(self.left([self.ENTRY, self.OWN_BIN, other]),
+                         [f'PATH entry {self.OWN_BIN}', f'PATH entry {other}'])
+
+    def test_a_second_copy_or_another_spelling_or_scope_is_not_the_allowed_entry(self):
+        self.assertEqual(self.left([self.ENTRY, self.ENTRY]), [f'PATH entry {self.ENTRY}'])
+        for other in (self.ENTRY.rstrip('\\'), self.ENTRY.replace('Machine|', 'User|'), self.ENTRY + 'bin'):
+            with self.subTest(other):
+                self.setUp()
+                self.assertEqual(self.left([other]), [f'PATH entry {other}'])
+
+    def test_openssh_that_was_there_before_is_not_ours_whatever_the_install_changed(self):
+        self.folder = 'True'  # and Paperboat's installer then ran over it: a fresh record and a new entry
+        self.refused('already had the folder')
+        self.setUp()
+        self.refused('already had its PATH entry', before=self.BEFORE + ['User|c:\\program files\\openssh'])
+
+    def test_a_record_that_is_not_an_install_of_this_cell_proves_nothing(self):
+        same = '2026-12-01T08:54:10.5Z'
+        cases = {'one moment twice': self.record(same, same),
+                 'not of this cell': self.record('2026-12-01T07:00:00Z', '2026-12-01T07:00:40Z'),
+                 'has the schema': self.record('2026-12-01T08:54:10Z', '2026-12-01T08:54:50Z', 'other/v2')}
+        for why, raw in cases.items():
+            with self.subTest(why):
+                self.setUp()
+                self.records = [raw]
+                self.refused(why)
+
+    def test_a_later_end_than_the_read_or_a_reversed_pair_proves_nothing(self):
+        for first, second in (('2026-12-01T08:54:10Z', '2026-12-01T08:59:00Z'),
+                              ('2026-12-01T08:54:50Z', '2026-12-01T08:54:10Z')):
+            with self.subTest(second):
+                self.setUp()
+                self.records = [self.record(first, second)]
+                self.refused('not of this cell')
+
+    def test_an_unreadable_or_missing_record_fails(self):
+        self.code = 1
+        self.refused('could not be read')
+        self.setUp()
+        for raw in (b'not json', b'{}', self.record('yesterday', 'today'), b'[]'):
+            with self.subTest(raw[:20]):
+                self.setUp()
+                self.records = [raw]
+                self.refused('could not be read' if raw != b'{}' else 'has the schema')
+        self.setUp()
+        self.records = []
+        self.refused('no install record')
+        self.setUp()
+        self.refused('not read before pb uninstall', read=False)
+
+    def test_what_stays_has_to_be_that_package(self):
+        cases = {'no sshd.exe': {'version': ''}, "version '9.5.0.0'": {'version': '9.5.0.0'},
+                 'not validly signed': {'signature': 'HashMismatch\tCN=Microsoft Corporation'},
+                 'validly signed by Microsoft': {'signature': 'Valid\tCN=Someone Else'}}
+        for why, change in cases.items():
+            with self.subTest(why):
+                self.setUp()
+                vars(self).update(change)
+                self.refused(why)
+
+    def test_the_report_lists_the_allowance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            record = {'id': 'G-33', 'platform': 'windows', 'copy': 1, 'verdict': V.PASS,
+                      'notes': {'allowed_leftover': 'Microsoft OpenSSH 10.0.0.0 stays'}}
+            runner.write_report(directory, [record], 1)
+            report = (Path(directory) / 'report.md').read_text()
+        self.assertIn('## Allowed to stay after pb uninstall\n- G-33 windows #1: Microsoft OpenSSH 10.0.0.0 stays',
+                      report)
 
 
 class SudoRule(unittest.TestCase):

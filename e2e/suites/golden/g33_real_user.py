@@ -20,7 +20,7 @@ import time
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices, macsudo, uninstall, uninstall_inbox
+from e2e.fixtures import build, devices, macsudo, uninstall, uninstall_inbox, windows_openssh
 from e2e.platforms import terminal as T
 from e2e.platforms.base import GONE_BY
 from e2e.platforms.linux import stage
@@ -443,12 +443,13 @@ def windows_take_back(device, added):
                   f"{{ $_ -and ($gone -cnotcontains $_) }}) -join ';'), '{scope}')", timeout=90).ok()
 
 
-def judge_path_after_uninstall(device, before):
-    """The ordinary uninstall check also asks that no PATH entry the install added is still in the registry."""
+def judge_path_after_uninstall(device, before, openssh):
+    """The ordinary uninstall check also asks that no PATH entry the install added is still in the registry, but for
+    the one of an OpenSSH Paperboat installed in this cell (openssh: windows_openssh.Proof)."""
     ordinary = device.remaining_after_uninstall
 
     def with_path(sessions=0):
-        return ordinary(sessions) + [f'PATH entry {entry}' for entry in added_entries(before, windows_path(device))]
+        return ordinary(sessions) + openssh.allow(added_entries(before, windows_path(device)))
     device.remaining_after_uninstall = with_path
 
 
@@ -482,7 +483,11 @@ def windows(t, account, device):
     device.pb_path = ''
     with t.setup('PATH before the install'):
         before = windows_path(device)
-        judge_path_after_uninstall(device, before)
+        openssh = windows_openssh.Proof(t, device)
+        openssh.before_install(before)
+        judge_path_after_uninstall(device, before, openssh)
+    # registered after the machine was claimed, so it runs before the uninstall check that removes the record
+    t.cleanup(openssh.read_record, 'read the record of who installed OpenSSH, before pb uninstall removes it')
     one_liner = f'irm {url} | iex'
     t.note('one_liner', one_liner)
     with t.step('the one-liner typed into a new PowerShell'):
@@ -526,7 +531,9 @@ def windows(t, account, device):
                  'a new login shell runs plain `pb status`, found on the PATH the installer left',
                  'the account lists the machine Online',
                  'pb uninstall by that user leaves nothing behind, shell startup files and PATH as before the install; '
-                 'the Inbox that never received a file is gone with ~/Paperboat'],
+                 'the Inbox that never received a file is gone with ~/Paperboat',
+                 'Windows: only Microsoft OpenSSH and its one PATH entry may stay, and only when Paperboat installed '
+                 'them in this run; the result then says so (allowed_leftover)'],
         timeout=2100, needs=['account', 'devices:1'],
         breaks={'path-removed': 'whatever the install added to shell startup files or PATH is put back as it was',
                 'silent-gap': 'the terminal shows nothing for 12 s before the one-liner runs',
