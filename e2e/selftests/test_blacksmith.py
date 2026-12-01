@@ -841,7 +841,7 @@ class LinuxFallback(unittest.TestCase):
         self.assertEqual(world.fake.calls('take')[0][4], 'linux')
         kinds = list(world.events)
         first_free = min(i for i, event in enumerate(world.events) if event == ('paid', 'free') or event[0] == 'free')
-        collected = [i for i, event in enumerate(world.events) if event[0] == 'collect']
+        collected = [i for i, event in enumerate(world.events) if event == ('collect', P.LINUX)]
         self.assertEqual(len(collected), 2, kinds)
         self.assertLess(max(collected), first_free, kinds)  # no VM is destroyed under the evidence of the other
         self.assertEqual(sorted(call[1] for call in world.fake.calls('free')), ['linuxpool-11', 'linuxpool-12'])
