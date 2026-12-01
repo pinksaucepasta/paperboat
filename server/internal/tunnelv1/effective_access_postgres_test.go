@@ -12,9 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// NavigationGatedTunnels is the edge's plan test (workspace_navigation_gated) for the API: a public HTTP tunnel on
+// ViewFacts.NavigationGated is the edge's plan test (workspace_navigation_gated) for the API: a public HTTP tunnel on
 // Free is gated; the same on Pro, a private one, and a public TCP one are not.
-func TestNavigationGatedTunnelsPostgres(t *testing.T) {
+func TestViewFactsNavigationGatePostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
@@ -79,11 +79,16 @@ func TestNavigationGatedTunnelsPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gated, err := repository.NavigationGatedTunnels(ctx, []string{free, pro, private, noHTTP})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !gated[free] || gated[pro] || gated[private] || gated[noHTTP] || len(gated) != 1 {
-		t.Fatalf("gated = %v, want only %s", gated, free)
+	// Each tunnel here has its own owner (owners[i] owns tunnels[i]). Every owner asks for all four ids: only its own
+	// tunnel can be answered, and only the Free owner's public HTTP one is gated.
+	for i, owner := range owners {
+		facts, err := repository.ViewFacts(ctx, owner, []string{free, pro, private, noHTTP})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := tunnels[i] == free
+		if facts.NavigationGated[tunnels[i]] != want || len(facts.NavigationGated) != map[bool]int{true: 1}[want] || len(facts.AddressChanges) != 0 {
+			t.Fatalf("owner of %s: gated = %v changes = %v, want gated only %s", tunnels[i], facts.NavigationGated, facts.AddressChanges, free)
+		}
 	}
 }

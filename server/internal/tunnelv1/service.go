@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"path"
@@ -211,8 +212,8 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		view := s.mutationView(result, request.RequestID)
 		// Best effort: the create is done; a failed read only leaves the field out (pb then says nothing extra).
 		views := []TunnelView{view.Tunnel}
-		if s.addEffectiveAccess(ctx, views) == nil {
-			view.Tunnel = views[0]
+		if s.addViewFacts(ctx, views) == nil {
+			view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL = views[0].EffectiveAccess, views[0].UpgradeURL
 		}
 		return view, nil
 	}
@@ -253,7 +254,7 @@ func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.Requ
 	for _, row := range rows {
 		page.Items = append(page.Items, tunnelView(row))
 	}
-	if err := s.addAddressChanges(ctx, request.Actor.AccountID, page.Items); err != nil {
+	if err := s.addViewFacts(ctx, page.Items); err != nil {
 		return TunnelPage{}, err
 	}
 	if hasMore && len(rows) > 0 {
@@ -280,59 +281,35 @@ func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.Reques
 		return TunnelView{}, err
 	}
 	views := []TunnelView{tunnelView(tunnel)}
-	if err := s.addAddressChanges(ctx, request.Actor.AccountID, views); err != nil {
+	if err := s.addViewFacts(ctx, views); err != nil {
 		return TunnelView{}, err
 	}
 	return views[0], nil
 }
 
-// addEffectiveAccess sets EffectiveAccess (and UpgradeURL) on the views: a public tunnel with an HTTP route on the
-// Free plan is signin_required_free (paperboat.workspace_navigation_gated, the edge snapshot's own test).
-func (s *Service) addEffectiveAccess(ctx context.Context, views []TunnelView) error {
-	reader, ok := s.repository.(interface {
-		NavigationGatedTunnels(context.Context, []string) (map[string]bool, error)
-	})
-	if !ok || len(views) == 0 {
-		return nil
-	}
-	ids := make([]string, 0, len(views))
+// addViewFacts sets, on the views, AddressChange (tunnels that are moving to a new address or whose last move failed)
+// and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
+// (paperboat.workspace_navigation_gated, the edge snapshot's own test).
+// A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
+func (s *Service) addViewFacts(ctx context.Context, views []TunnelView) error {
+	byOwner := map[string][]string{}
 	for i := range views {
-		ids = append(ids, views[i].ID)
+		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
 	}
-	gated, err := reader.NavigationGatedTunnels(ctx, ids)
-	if err != nil {
-		return err
+	changes, gated := map[string]tunnelshared.AddressChange{}, map[string]bool{}
+	for owner, ids := range byOwner {
+		found, err := s.repository.ViewFacts(ctx, owner, ids)
+		if err != nil {
+			return err
+		}
+		maps.Copy(changes, found.AddressChanges)
+		maps.Copy(gated, found.NavigationGated)
 	}
 	for i := range views {
 		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
 		if gated[views[i].ID] {
 			views[i].EffectiveAccess, views[i].UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
 		}
-	}
-	return nil
-}
-
-// addAddressChanges sets AddressChange on the views of tunnels that are moving to a new address or whose last move failed.
-// A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
-func (s *Service) addAddressChanges(ctx context.Context, _ string, views []TunnelView) error {
-	byOwner := map[string][]string{}
-	for i := range views {
-		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
-	}
-	changes := map[string]tunnelshared.AddressChange{}
-	for owner, ids := range byOwner {
-		found, err := s.repository.AddressChanges(ctx, owner, ids)
-		if err != nil {
-			return err
-		}
-		for id, change := range found {
-			changes[id] = change
-		}
-	}
-	if err := s.addEffectiveAccess(ctx, views); err != nil {
-		return err
-	}
-	for i := range views {
 		if change, ok := changes[views[i].ID]; ok {
 			views[i].AddressChange = &change
 		}

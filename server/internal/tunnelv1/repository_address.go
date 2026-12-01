@@ -364,37 +364,18 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 	return insertAudit(ctx, queries, auditID, accountID, input.ActorID, input.ActorType, eventType, "update", outcome, tunnelID, "", input.RequestID, input.CorrelationID, "", input.Now, metadata)
 }
 
-// NavigationGatedTunnels is the public tunnels among ids with an HTTP route whose browser page loads must sign in on
-// the Free plan (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
-func (r *SQLRepository) NavigationGatedTunnels(ctx context.Context, tunnelIDs []string) (map[string]bool, error) {
-	out := map[string]bool{}
+// ViewFacts reads, in one statement, what the views of the account's tunnels need beyond the tunnel rows.
+//
+// AddressChanges is the address change in progress, or the one that failed last, of each tunnel that has one. The target
+// of a failed move is the operation's result reference. A failure counts until the tunnel's next patch operation: any
+// later change to the tunnel (or a new address change) replaces it.
+//
+// NavigationGated is the public tunnels with an HTTP route whose browser page loads must sign in on the Free plan
+// (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
+func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}}
 	if len(tunnelIDs) == 0 {
-		return out, nil
-	}
-	rows, err := r.db.Pool().Query(ctx, `SELECT t.id FROM paperboat.tunnels t
-WHERE t.id=ANY($1::text[]) AND t.access_mode='public'
- AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http')
- AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)`, tunnelIDs)
-	if err != nil {
-		return nil, translate(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, translate(err)
-		}
-		out[id] = true
-	}
-	return out, translate(rows.Err())
-}
-
-// AddressChanges returns the address change in progress, or the one that failed last, of each tunnel of the account
-// that has one (keyed by tunnel id). The target of a failed move is the operation's result reference. A failure counts until the tunnel's next patch operation: any later change
-// to the tunnel (or a new address change) replaces it.
-func (r *SQLRepository) AddressChanges(ctx context.Context, accountID string, tunnelIDs []string) (map[string]tunnelshared.AddressChange, error) {
-	if len(tunnelIDs) == 0 {
-		return nil, nil
+		return facts, nil
 	}
 	rows, err := r.db.Pool().Query(ctx, `SELECT h.tunnel_id,'moving',h.hostname,'',h.created_at
 FROM paperboat.tunnel_address_holds h JOIN paperboat.tunnels t ON t.id=h.tunnel_id
@@ -404,23 +385,34 @@ SELECT o.resource_id,'failed',coalesce(o.result_reference,''),o.error_code,o.com
 FROM (SELECT DISTINCT ON (resource_id) resource_id,state,error_code,result_reference,completed_at FROM paperboat.operations
  WHERE account_id=$1 AND resource_kind='tunnel' AND resource_id=ANY($2::text[]) AND operation_type='tunnel.patch'
  ORDER BY resource_id,created_at DESC,id DESC) o
-WHERE o.state='failed' AND o.error_code IN ('tunnel_address_not_ready','subdomain_taken','address_blocked','tunnel_paused','tunnel_deleted')`, accountID, tunnelIDs)
+WHERE o.state='failed' AND o.error_code IN ('tunnel_address_not_ready','subdomain_taken','address_blocked','tunnel_paused','tunnel_deleted')
+UNION ALL
+SELECT t.id,'gated','','',NULL::timestamptz FROM paperboat.tunnels t
+WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
+ AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http')
+ AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)`, accountID, tunnelIDs)
 	if err != nil {
-		return nil, translate(err)
+		return ViewFacts{}, translate(err)
 	}
 	defer rows.Close()
-	changes := map[string]tunnelshared.AddressChange{}
 	for rows.Next() {
 		var id string
 		var change tunnelshared.AddressChange
 		var at *time.Time
 		if err := rows.Scan(&id, &change.State, &change.Hostname, &change.ReasonCode, &at); err != nil {
-			return nil, translate(err)
+			return ViewFacts{}, translate(err)
+		}
+		if change.State == "gated" {
+			facts.NavigationGated[id] = true
+			continue
 		}
 		if at != nil {
 			change.UpdatedAt = at.UTC()
 		}
-		changes[id] = change
+		facts.AddressChanges[id] = change
 	}
-	return changes, translate(rows.Err())
+	if err := rows.Err(); err != nil {
+		return ViewFacts{}, translate(err)
+	}
+	return facts, nil
 }

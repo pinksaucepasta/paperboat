@@ -91,7 +91,7 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 		if err != nil {
 			return err
 		}
-		if out.Limits, err = planlimits.UsageTx(ctx, tx, planlimits.Scope{Account: account, Team: team}); err != nil {
+		if out.Limits, out.BrowserSignInRequired, err = planlimits.OverviewTx(ctx, tx, planlimits.Scope{Account: account, Team: team}); err != nil {
 			return err
 		}
 		addProductLimits(&out, team != "")
@@ -109,12 +109,6 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 				out.AddonUntil = &until.Time
 			}
 			if out.SSOAddon, out.SCIMAddon, err = planlimits.AddonsTx(ctx, tx, team); err != nil {
-				return err
-			}
-		}
-		if team == "" {
-			// The resource arguments name no publication, so this is the workspace's own answer (no placement exemption).
-			if err = tx.QueryRow(ctx, `SELECT paperboat.workspace_navigation_gated('','',$1,NULL)`, account).Scan(&out.BrowserSignInRequired); err != nil {
 				return err
 			}
 		}

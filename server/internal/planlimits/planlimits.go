@@ -207,31 +207,41 @@ func CheckBrowserTerminalTx(ctx context.Context, tx *db.Tx, scope Scope, termina
 
 // UsageTx reports every kind for the scope, for the billing overview.
 func UsageTx(ctx context.Context, tx *db.Tx, scope Scope) (map[Kind]Usage, error) {
+	usage, _, err := OverviewTx(ctx, tx, scope)
+	return usage, err
+}
+
+// OverviewTx is UsageTx and, in the same statement, whether the Free plan's browser sign-in gate applies to the
+// workspace (paperboat.workspace_navigation_gated; the resource arguments name no publication, so this is the
+// workspace's own answer, with no placement exemption). Team workspaces are never gated.
+func OverviewTx(ctx context.Context, tx *db.Tx, scope Scope) (map[Kind]Usage, bool, error) {
 	set := current.Load()
 	kinds := []Kind{Machines, Publications, BrowserTerminals, PublicTCP}
 	// One statement for the billing overview: the plan and every count.
 	query := `SELECT CASE WHEN $2::text<>'' THEN '' ELSE coalesce((SELECT w.product_code FROM billing_workspaces w
- WHERE w.user_id=$1 AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') END`
+ WHERE w.user_id=$1 AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') END,
+CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','',$1,NULL) END`
 	for _, kind := range kinds {
 		sub, err := countSQL(kind)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		query += ",\n" + sub
 	}
 	var product string
+	var gated bool
 	used := make([]int, len(kinds))
-	if err := tx.QueryRow(ctx, query, scope.Account, scope.Team, scope.workspaceID()).Scan(&product, &used[0], &used[1], &used[2], &used[3]); err != nil {
-		return nil, err
+	if err := tx.QueryRow(ctx, query, scope.Account, scope.Team, scope.workspaceID()).Scan(&product, &gated, &used[0], &used[1], &used[2], &used[3]); err != nil {
+		return nil, false, err
 	}
 	plan := planOf(scope, product)
 	own, err := ownEdgesTx(ctx, tx, scope)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	overrides, err := OverridesTx(ctx, tx, scope.workspaceID(), kinds...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make(map[Kind]Usage, len(kinds))
 	for i, kind := range kinds {
@@ -242,7 +252,7 @@ func UsageTx(ctx context.Context, tx *db.Tx, scope Scope) (map[Kind]Usage, error
 			// Per plan, and per paid seat for a team; nil when the workspace's tunnel edge is self-hosted.
 			limit, exempt, err := publicTCPLimitTx(ctx, tx, set.limits.PublicTCP, scope, plan, own)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if !exempt {
 				limit, u.Granted = effective(override, overridden, limit)
@@ -260,7 +270,7 @@ func UsageTx(ctx context.Context, tx *db.Tx, scope Scope) (map[Kind]Usage, error
 		}
 		out[kind] = u
 	}
-	return out, nil
+	return out, gated, nil
 }
 
 // ownEdgesTx reports whether every edge of the workspace is self-hosted (its pool policy is self-hosted-only): what goes through its

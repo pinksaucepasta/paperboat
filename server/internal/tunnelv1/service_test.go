@@ -115,8 +115,8 @@ func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettle
 	return nil
 }
 
-func (f *fakeTunnelRepository) AddressChanges(context.Context, string, []string) (map[string]tunnelshared.AddressChange, error) {
-	return f.addressChanges, nil
+func (f *fakeTunnelRepository) ViewFacts(context.Context, string, []string) (ViewFacts, error) {
+	return ViewFacts{AddressChanges: f.addressChanges}, nil
 }
 
 func (f *fakeTunnelRepository) CheckAddress(_ context.Context, _, _, label string) (AddressCheck, error) {

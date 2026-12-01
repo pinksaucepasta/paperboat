@@ -11,18 +11,18 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
-// gatedTunnelRepository answers the Free plan's browser gate like SQLRepository.NavigationGatedTunnels.
+// gatedTunnelRepository answers the Free plan's browser gate like SQLRepository.ViewFacts.
 type gatedTunnelRepository struct {
 	*fakeTunnelRepository
 	gated map[string]bool
 }
 
-func (g gatedTunnelRepository) NavigationGatedTunnels(_ context.Context, ids []string) (map[string]bool, error) {
+func (g gatedTunnelRepository) ViewFacts(_ context.Context, _ string, ids []string) (ViewFacts, error) {
 	out := map[string]bool{}
 	for _, id := range ids {
 		out[id] = g.gated[id]
 	}
-	return out, nil
+	return ViewFacts{NavigationGated: out}, nil
 }
 
 // A public tunnel the plan test gates reads as signin_required_free with the Billing page, on read and list; any

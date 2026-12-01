@@ -770,11 +770,11 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 	}
 	addressChange := func() string {
 		t.Helper()
-		changes, err := repo.AddressChanges(f.ctx, f.account, []string{tunnel})
+		facts, err := repo.ViewFacts(f.ctx, f.account, []string{tunnel})
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, ok := changes[tunnel]
+		c, ok := facts.AddressChanges[tunnel]
 		if !ok {
 			return ""
 		}

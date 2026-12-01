@@ -52,6 +52,12 @@ var (
 	ErrOperatorForbidden      = errors.New("tunnel operator transition forbidden")
 )
 
+// ViewFacts is what tunnel views need beyond the tunnel rows, keyed by tunnel id.
+type ViewFacts struct {
+	AddressChanges  map[string]tunnelshared.AddressChange
+	NavigationGated map[string]bool
+}
+
 // TunnelRepository is the narrow persistence boundary used by the lifecycle
 // service. Keeping it small makes policy tests independent of PostgreSQL while
 // keeping all mutation transactions in the SQL implementation.
@@ -67,8 +73,8 @@ type TunnelRepository interface {
 	// endpoint, not the masked one a self-hosted workspace shows) and whether it could take it.
 	CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error)
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
-	// AddressChanges returns the address change in progress, or the last one that failed, per tunnel id.
-	AddressChanges(ctx context.Context, accountID string, tunnelIDs []string) (map[string]tunnelshared.AddressChange, error)
+	// ViewFacts returns, per tunnel id of the account, the address change and whether the Free plan's browser gate applies.
+	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
 	Transition(context.Context, StateRecord) (MutationRecord, error)
 	ReconcileExpired(context.Context, ExpiryRecord) ([]MutationRecord, error)
 	HealthFacts(ctx context.Context, accountID, tunnelID string, now time.Time) (HealthFacts, error)
