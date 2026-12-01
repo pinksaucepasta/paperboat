@@ -46,3 +46,16 @@ func TestReadInstallRecordAcceptsOnlyAValidRecord(t *testing.T) {
 		t.Fatalf("record path %q", config.InstallRecordPath)
 	}
 }
+
+// G-33: a Windows runner has the System32 OpenSSH capability; the package pairing installs is still Paperboat's.
+func TestPaperboatInstallsFromMissingOrCapabilityOnly(t *testing.T) {
+	for class, want := range map[InstallationClass]bool{
+		InstallationMissing: true, InstallationWindowsCapability: true,
+		InstallationPaperboatApproved: false, InstallationDifferentWinget: false, InstallationThirdParty: false,
+		InstallationUntrusted: false, InstallationConflicting: false,
+	} {
+		if got := paperboatInstalls(class); got != want {
+			t.Errorf("%s: %v, want %v", class, got, want)
+		}
+	}
+}

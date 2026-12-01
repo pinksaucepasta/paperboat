@@ -93,7 +93,7 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 	// Progress and administrator prompts reach the terminal; JSON callers get only the final result.
 	var failure boundedTailBuffer
 	var out io.Writer = c.Writer
-	var errOut io.Writer = io.MultiWriter(c.ErrWriter, &failure)
+	errOut := hostruntimecmd.TerminalTee(c.ErrWriter, &failure)
 	if c.Bool("json") {
 		out, errOut = io.Discard, &failure
 	}

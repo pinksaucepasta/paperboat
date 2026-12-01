@@ -69,10 +69,38 @@ func StartWaitStep(w io.Writer, text string) func(ok bool) {
 }
 
 func newPairStep(w io.Writer, text string) *pairStep {
-	file, ok := w.(*os.File)
-	tty := ok && term.IsTerminal(int(file.Fd())) && os.Getenv("TERM") != "dumb"
-	return newPairStepFor(w, text, tty)
+	return newPairStepFor(w, text, writerIsTerminal(w))
 }
+
+// terminalReporter is a writer that knows whether its output reaches a terminal (TerminalTee).
+type terminalReporter interface{ IsTerminal() bool }
+
+func writerIsTerminal(w io.Writer) bool {
+	if os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	switch value := w.(type) {
+	case terminalReporter:
+		return value.IsTerminal()
+	case *os.File:
+		return term.IsTerminal(int(value.Fd()))
+	}
+	return false
+}
+
+// TerminalTee writes to terminal and to copy (a failure tail, say) and reports whether terminal is a terminal, so a
+// pair step through it still spins (G-33: pb login's bootstrap wrote through a MultiWriter and every step fell back to
+// "still waiting" lines on a console).
+func TerminalTee(terminal, copy io.Writer) io.Writer {
+	return terminalTee{Writer: io.MultiWriter(terminal, copy), tty: writerIsTerminal(terminal)}
+}
+
+type terminalTee struct {
+	io.Writer
+	tty bool
+}
+
+func (t terminalTee) IsTerminal() bool { return t.tty }
 
 func newPairStepFor(w io.Writer, text string, tty bool) *pairStep {
 	if !tty {
