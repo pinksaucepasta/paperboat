@@ -470,6 +470,29 @@ class PosixReads(unittest.TestCase):
                     for gone in ('old 2', '"stage":"mac"'):
                         self.assertNotIn(gone, text)
 
+    def test_a_renewal_attempts_five_fields_reach_the_evidence_redaction_included(self):
+        """The records as pb d90985008d writes them (cli/cmd/pb/reconnect_metadata.go)."""
+        record = ('{"schema":"paperboat.diagnostic-event/v1","at":"2026-12-01T14:11:55.1Z","category":"terminal",'
+                  '"code":"reconnect_transport","severity":"%s","fields":{"component":"paperboat-daemon",'
+                  '"operation":"log","source_file":"renewal.go","source_function":'
+                  '"enrollment.RenewingTokenSource.token","source_line":"103",%s}}\n')
+        lines = [record % ('info', '"reason":"expiry","after_backoff":"true","first_in_process":"false"'),
+                 record % ('warning', '"reason":"rejected","error_class":"dns","caller_canceled":"false"')]
+        for relative in ('.local/state/paperboat/diagnostics', 'Library/Application Support/Paperboat/state/diagnostics'):
+            directory = self.home / relative
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / 'events-00000000000000000001-00.ndjson').write_text(''.join(lines))
+        # selected by the code's place too, should a record ever come without its file's name
+        bare = '{"fields":{"source_function":"enrollment.dueReason","reason":"generation"}}'
+        (self.home / '.local/state/paperboat/diagnostics/events-2.ndjson').write_text(bare + '\n')
+        for shell in self.shells():
+            with self.subTest(shell=shell):
+                for script in (pblogs.renewal_lines_script(), pblogs.diagnostics_script()):
+                    kept = Redactor()(self.run_read(script, shell))
+                    for wanted in lines:
+                        self.assertEqual(kept.count(wanted.strip()), 2, kept)  # both state directories, unchanged
+                    self.assertIn('"reason":"generation"', kept)
+
     def test_of_the_renewal_records_only_the_backoffs_two_fields_are_read(self):
         for shell in self.shells():
             with self.subTest(shell=shell):
