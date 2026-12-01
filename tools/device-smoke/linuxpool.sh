@@ -36,7 +36,7 @@ POOL=linuxpool
 . "$HERE/pool_keep.sh"
 . "$HERE/pool_ondemand.sh"
 BLACKSMITH_LABEL=blacksmith-4vcpu-ubuntu-2404 # GitHub's ubuntu-latest has 4 vCPUs
-ONDEMAND_SLOTS='1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20' # the linuxpool-gh account's, while it is switched off
+ONDEMAND_SLOTS="$(seq -s ' ' 1 20) $(seq -s ' ' 21 32) $(seq -s ' ' 41 52)" # 1-20: the linuxpool-gh account's, while it is switched off; 21-32 and 41-52 are never keep's (it starts from 40 and 60 down, 8 each) and run in this repository like 1-20 (tested live 12-02)
 ondemand_check() { pool_off linuxpool-gh || die "on-demand Linux hosts use slots 1-20, which are the linuxpool-gh account's unless it is switched off"; }
 
 die() { echo "linuxpool: $*" >&2; exit 1; }
