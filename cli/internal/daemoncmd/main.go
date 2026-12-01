@@ -430,7 +430,7 @@ func localDaemonCommand() *cobra.Command {
 					defer safego.Report()
 					latency.Run(ctx)
 				}()
-				relayWatch := newRelayWatcher(peerTunnel.NativeRelayCandidates, peerTunnel.ObserveRelayLatencies)
+				relayWatch := newRelayWatcher(peerTunnel.NativeRelayCandidates, peerTunnel.ObserveRelayLatencies, peerTunnel.NativeRelayProbeWake)
 				go func() {
 					defer safego.Report()
 					relayWatch.Run(ctx)
@@ -527,7 +527,7 @@ func localDaemonCommand() *cobra.Command {
 						if time.Since(probedAt) > relayInventoryProbeMaxAge {
 							// No fresh probe (the watcher has not run yet): measure now rather than show a reachable relay as unavailable.
 							probe, cancel := context.WithTimeout(ctx, netlatency.ProbeTimeout+time.Second)
-							newRelayWatcher(func(context.Context) ([]tailnet.RegionalNode, error) { return nodes, nil }, peerTunnel.ObserveRelayLatencies).Once(probe)
+							newRelayWatcher(func(context.Context) ([]tailnet.RegionalNode, error) { return nodes, nil }, peerTunnel.ObserveRelayLatencies, nil).Once(probe)
 							cancel()
 							rtts, probedAt = peerTunnel.NativeRelayLatencies()
 						}

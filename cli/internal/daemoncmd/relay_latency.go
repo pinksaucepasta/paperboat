@@ -62,8 +62,9 @@ const relayInventoryProbeMaxAge = 2 * netlatency.WatchInterval
 
 // newRelayWatcher probes this machine's relays about every minute and hands each round to observe, which chooses the
 // home relay from it (tailnet.Authority.SetRelayLatencies) and keeps a fresh latency for pb relay list.
-func newRelayWatcher(relays func(context.Context) ([]tailnet.RegionalNode, error), observe func(time.Time, []string, map[string]time.Duration)) *netlatency.Watcher {
+func newRelayWatcher(relays func(context.Context) ([]tailnet.RegionalNode, error), observe func(time.Time, []string, map[string]time.Duration), wake func() <-chan struct{}) *netlatency.Watcher {
 	return &netlatency.Watcher{
+		Wake: wake,
 		Targets: func(ctx context.Context) ([]netlatency.Target, error) {
 			nodes, err := relays(ctx)
 			if err != nil {

@@ -147,6 +147,7 @@ type Authority struct {
 	refreshUrgent chan struct{}
 	refreshNow    chan struct{}
 	networkMoved  chan struct{}
+	relayProbe    chan struct{} // fired with networkMoved: the relay latency watcher probes at once (RelayProbeWake)
 	relayAnswered chan struct{}
 }
 
@@ -183,6 +184,19 @@ func (a *Authority) NetworkChanged() {
 	case a.networkMoved <- struct{}{}:
 	default:
 	}
+	select {
+	case a.relayProbe <- struct{}{}:
+	default:
+	}
+}
+
+// RelayProbeWake fires on every network or link change (NetworkChanged, from the engine's netmon callback): the home
+// relay is re-measured and re-picked at once, as Tailscale's link change re-runs netcheck.
+func (a *Authority) RelayProbeWake() <-chan struct{} {
+	if a == nil {
+		return nil
+	}
+	return a.relayProbe
 }
 
 // RequestUrgentRefresh asks Run to renew now for a change the server announced (a machine event: an access
@@ -200,7 +214,7 @@ func NewAuthority(options AuthorityOptions) (*Authority, error) {
 	if err != nil || issuer != options.Issuer || options.Keys == nil || !options.Self.ValidLocal() {
 		return nil, ErrAuthority
 	}
-	return &Authority{options: options, done: make(chan struct{}), refreshSlot: make(chan struct{}, 1), refreshWake: make(chan struct{}, 1), refreshNow: make(chan struct{}, 1), networkMoved: make(chan struct{}, 1), relayAnswered: make(chan struct{}, 1), refreshUrgent: make(chan struct{}, 1)}, nil
+	return &Authority{options: options, done: make(chan struct{}), refreshSlot: make(chan struct{}, 1), refreshWake: make(chan struct{}, 1), refreshNow: make(chan struct{}, 1), networkMoved: make(chan struct{}, 1), relayProbe: make(chan struct{}, 1), relayAnswered: make(chan struct{}, 1), refreshUrgent: make(chan struct{}, 1)}, nil
 }
 
 // publicKeyCacheLimit bounds the validated peer keys remembered: an account holds at most a thousand machines.

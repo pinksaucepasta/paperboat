@@ -240,6 +240,10 @@ type Watcher struct {
 	Dial    Dial
 	First   time.Duration // zero means 5 s
 	Every   time.Duration // zero means WatchInterval
+	// Wake, when set, returns a channel that fires on a network or link change; the watcher then probes at once, as
+	// Tailscale re-runs netcheck on a link change (wgengine/userspace.go linkChange → magicsock ReSTUN). It is asked
+	// again before each wait (the runtime behind it can be replaced).
+	Wake func() <-chan struct{}
 
 	mu     sync.Mutex
 	recent map[string][]int64
@@ -249,12 +253,18 @@ type Watcher struct {
 func (w *Watcher) Run(ctx context.Context) {
 	wait := cmpOr(w.First, 5*time.Second)
 	for {
+		var wake <-chan struct{}
+		if w.Wake != nil {
+			wake = w.Wake()
+		}
 		timer := time.NewTimer(jittered(wait))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			return
 		case <-timer.C:
+		case <-wake:
+			timer.Stop()
 		}
 		w.Once(ctx)
 		wait = cmpOr(w.Every, WatchInterval)

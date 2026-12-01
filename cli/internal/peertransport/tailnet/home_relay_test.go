@@ -87,3 +87,14 @@ func TestPairSelectionPrefersHomeRegionOnNearTie(t *testing.T) {
 		t.Fatalf("clearly better pair path lost: %q", got.node.NodeID)
 	}
 }
+
+// The engine's netmon callback calls NetworkChanged; it wakes the relay probe at once.
+func TestNetworkChangeWakesTheRelayProbe(t *testing.T) {
+	a := &Authority{networkMoved: make(chan struct{}, 1), relayProbe: make(chan struct{}, 1)}
+	a.NetworkChanged()
+	select {
+	case <-a.RelayProbeWake():
+	default:
+		t.Fatal("a network change did not wake the relay probe")
+	}
+}

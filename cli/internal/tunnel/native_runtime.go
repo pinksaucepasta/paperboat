@@ -687,6 +687,20 @@ func (t *PeerTerminalTunnel) ObserveRelayLatencies(at time.Time, probed []string
 	}
 }
 
+// NativeRelayProbeWake fires on the native runtime's network or link changes; nil without a runtime.
+func (t *PeerTerminalTunnel) NativeRelayProbeWake() <-chan struct{} {
+	if t == nil {
+		return nil
+	}
+	t.nativeMu.Lock()
+	runtime := t.nativeRuntime
+	t.nativeMu.Unlock()
+	if runtime == nil || runtime.authority == nil {
+		return nil
+	}
+	return runtime.authority.RelayProbeWake()
+}
+
 // NativeRelayLatencies is the native runtime's latest round of relay latency probes and when it ran.
 func (t *PeerTerminalTunnel) NativeRelayLatencies() (map[string]time.Duration, time.Time) {
 	if t == nil {

@@ -189,3 +189,27 @@ func TestWatcherObservesEveryProbedRelay(t *testing.T) {
 		t.Fatalf("probed %v measured %+v", probed, got)
 	}
 }
+
+// A link change (Wi-Fi switch, roaming, wake from sleep) re-probes at once, not at the next periodic round.
+func TestWatcherReprobesAtOnceOnLinkChange(t *testing.T) {
+	wake := make(chan struct{}, 1)
+	rounds := make(chan struct{}, 4)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := &Watcher{
+		Targets: func(context.Context) ([]Target, error) { return []Target{{"eu", "eu:1"}}, nil },
+		Dial:    func(context.Context, string) error { return nil },
+		Observe: func(time.Time, []string, []Measurement) { rounds <- struct{}{} },
+		Wake:    func() <-chan struct{} { return wake },
+		First:   time.Millisecond,
+		Every:   time.Hour, // the periodic round never comes in this test
+	}
+	go w.Run(ctx)
+	<-rounds
+	wake <- struct{}{}
+	select {
+	case <-rounds:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no probe after a link change")
+	}
+}
