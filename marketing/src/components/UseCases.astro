@@ -213,8 +213,8 @@ ok   128 tests passed</pre>
 
   .panel {
     grid-area: 1 / 1;
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s2);
     opacity: 0;
     visibility: hidden;
@@ -229,8 +229,14 @@ ok   128 tests passed</pre>
   }
 
   .text {
-    flex: 1 1 340px;
     padding: var(--s6) 28px;
+    container-type: inline-size;
+  }
+
+  @media (min-width: 900px) {
+    .panel {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    }
   }
 
   .text p {
@@ -253,10 +259,26 @@ ok   128 tests passed</pre>
     border-bottom: 1px solid var(--rule);
   }
 
+  dt {
+    flex: none;
+  }
+
   dd {
     margin: 0;
     color: #8a8d94;
     text-align: right;
+  }
+
+  /* A column too narrow for name and line side by side stacks them. */
+  @container (max-width: 440px) {
+    dl div {
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    dd {
+      text-align: left;
+    }
   }
 
   .text .d-link {
@@ -265,9 +287,8 @@ ok   128 tests passed</pre>
   }
 
   .stage {
-    flex: 999 1 460px;
     position: relative;
-    min-height: 400px;
+    min-height: 380px;
     border-radius: 9px;
     background: var(--surface);
     box-shadow: inset 0 0 0 1px #ebebe7;

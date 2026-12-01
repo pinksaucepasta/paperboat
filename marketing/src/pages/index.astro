@@ -109,16 +109,15 @@ const versus = [
 </Page>
 
 <style>
-  /* The sky: a soft blue field with light cloud banks, in place of a photograph. */
+  /* The sky: pixel-art grass, water and clouds. */
   .hero {
     padding: clamp(64px, 8vw, 104px) var(--gutter) clamp(72px, 8vw, 112px);
     text-align: center;
     color: var(--ink);
+    /* A white wash behind the headline keeps it readable over the picture. */
     background:
-      radial-gradient(55% 45% at 18% 30%, rgb(255 255 255 / 0.5), transparent 70%),
-      radial-gradient(45% 40% at 88% 18%, rgb(255 255 255 / 0.38), transparent 70%),
-      radial-gradient(75% 38% at 55% 112%, rgb(255 255 255 / 0.8), transparent 70%),
-      linear-gradient(to bottom, #4f9be6, #7bb6ee 60%, #aed3f3);
+      radial-gradient(60% 60% at 50% 45%, rgb(255 255 255 / 0.35), transparent 75%),
+      url("/hero-sky.webp") center 42% / cover no-repeat #4f9be6;
   }
 
   .hero-inner {
@@ -155,7 +154,6 @@ const versus = [
     display: inline-block;
     max-width: 100%;
     margin-top: 36px;
-    padding: 4px;
     border: 1px solid rgb(255 255 255 / 0.75);
     border-radius: 9px;
     background: rgb(255 255 255 / 0.55);
@@ -167,10 +165,6 @@ const versus = [
   .glass :global(.install) {
     width: min(560px, 100%);
     gap: 0;
-  }
-
-  .glass :global(.below) {
-    padding: 4px 8px 4px 4px;
   }
 
   .block {
@@ -340,15 +334,14 @@ const versus = [
     color: #3d4047;
   }
 
-  /* The night: a deep field with a blue glow rising from below. */
+  /* The night: Earth from orbit, dark above the headline, the horizon behind the install box. */
   .end {
     padding: clamp(72px, 8vw, 104px) var(--gutter) clamp(72px, 8vw, 112px);
     text-align: center;
     color: #fff;
     background:
-      radial-gradient(70% 55% at 50% 125%, rgb(40 90 255 / 0.55), transparent 70%),
-      radial-gradient(40% 30% at 85% 10%, rgb(60 90 200 / 0.25), transparent 70%),
-      #02040a;
+      linear-gradient(to bottom, rgb(2 4 10 / 0.35), transparent 40%),
+      url("/closing-night.webp") center 34% / cover no-repeat #02040a;
   }
 
   .end p {

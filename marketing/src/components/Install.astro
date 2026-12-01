@@ -59,10 +59,30 @@ const commands = [
     max-width: 560px;
   }
 
+  /* The design's box: a 42 px command row, then a 34 px row for the switch and the script link. */
+  .light {
+    gap: 0;
+  }
+
   .light .box {
+    min-height: 42px;
     background: var(--paper);
     border-radius: 8px;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  }
+
+  .light .below {
+    padding: 4px 8px 4px 4px;
+    gap: var(--s3);
+  }
+
+  .light .command {
+    padding: 0 0 0 16px;
+  }
+
+  .light .copy {
+    width: 34px;
+    margin: 4px;
   }
 
   .light .command {
@@ -93,12 +113,20 @@ const commands = [
     padding: 0;
   }
 
+  .light .os {
+    gap: 2px;
+  }
+
   .light .os label {
-    min-height: 30px;
+    min-height: 26px;
+    padding-inline: 10px;
+    border-radius: 6px;
     color: #4b5260;
   }
 
   .light .script {
+    min-height: 26px;
+    padding-inline: 6px;
     color: #4b5260;
   }
 
