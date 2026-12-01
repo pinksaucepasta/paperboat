@@ -39,7 +39,9 @@ KINDS = dict(KIND, **{P.LINUX: 'linux'})
 PREFIX = {'macos': 'macpool', 'windows': 'winpool', 'linux': 'linuxpool'}
 DEFAULT_MAX = 2
 MAX_RUN_MINUTES = 155    # the most `runner take --min` accepts: a Blacksmith lease is at most 3 h
-TAKE_TIMEOUT = 600       # the tool waits 240 s for SSH, after the dispatch and its locks
+TAKE_TIMEOUT = 2400      # one take, queued behind the other cells' takes (the tool starts one VM at a time, ~35 s each); the
+                         # tool itself waits 240 s for SSH after its start lock, which it gives up on after 600 s
+QUEUED = 'start lock held for'  # what the pool script dies with after waiting 600 s for that lock: it started nothing
 ABORT_GRACE = 150        # what a take cut off at TAKE_TIMEOUT gets to destroy its VM
 FREE_TIMEOUT = 300
 RENEW_TIMEOUT = 150
@@ -299,6 +301,8 @@ def after_failed_take(code, err, purpose, kind):
     since)."""
     if code in (2, 127):  # nothing was requested: wrong usage, or the tool never ran
         return [], True
+    if code == 1 and QUEUED in err and not STARTED.findall(err):  # it never got to ask for a VM
+        return [], True
     names = []
     try:
         prefix = PREFIX[kind] + '-'
@@ -358,7 +362,13 @@ class OnDemand:
         t.blacksmith.append(entry)
         save(t.dir, t.blacksmith)
         t.log(f'taking a paid Blacksmith {self.kind} VM: no free host was usable')
-        code, out, err = call(['take', '--min', str(minutes), '--blacksmith', self.kind, self.purpose], TAKE_TIMEOUT)
+        deadline = time.monotonic() + TAKE_TIMEOUT
+        while True:  # the tool's start lock is queued for by every cell: its 600 s give-up starts nothing, so ask again
+            code, out, err = call(['take', '--min', str(minutes), '--blacksmith', self.kind, self.purpose],
+                                  max(1, deadline - time.monotonic()))
+            if not (code == 1 and QUEUED in err and not STARTED.findall(err)) or time.monotonic() >= deadline - 60:
+                break
+            t.log(f'runner take --blacksmith {self.kind}: its start lock was busy, nothing started; asking again')
         entry['take_exit'] = code
         t.log(f'runner take --blacksmith {self.kind}: exit {code}: {err.strip()[-800:]}')
         prefix = PREFIX[self.kind]

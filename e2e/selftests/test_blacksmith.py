@@ -116,6 +116,11 @@ class Take(unittest.TestCase):
         self.asking = ask(self.t, need)
         return self.asking.take()
 
+    def take_steps(self, steps):
+        self.fake = Fake(self, take=steps, free=[{}])
+        self.t = cell(self, self.fake.home)
+        return ask(self.t).take()
+
     def entry(self):
         self.assertEqual(len(self.t.blacksmith), 1)
         self.assertEqual(json.loads((self.t.dir / 'blacksmith.json').read_text()), self.t.blacksmith)
@@ -200,6 +205,24 @@ class Take(unittest.TestCase):
         with mock.patch.dict('os.environ', {'E2E_BLACKSMITH_TOOL': '/nonexistent/runner'}):
             self.assertIsNone(ask(t).take())
         self.assertEqual(t.blacksmith[0]['state'], 'not started')
+
+    def test_one_take_may_queue_for_forty_minutes_behind_the_other_cells(self):
+        self.assertEqual(blacksmith.TAKE_TIMEOUT, 2400)
+        self.assertGreaterEqual(context.RUNNER_WAIT, blacksmith.TAKE_TIMEOUT)  # the cell's wait budget covers it
+
+    def test_a_busy_start_lock_started_nothing_so_the_take_is_asked_again(self):
+        busy = {'code': 1, 'err': 'linuxpool: start lock held for >600s'}
+        vm = self.take_steps([busy, busy] + takes_ok('winpool-13'))
+        self.assertEqual(vm.name, 'winpool-13')
+        self.assertEqual(len(self.fake.calls('take')), 3)
+        self.assertEqual(self.freed_names(), [])  # nothing was started by the failed asks, so nothing is freed
+
+    def test_a_start_lock_that_stays_busy_ends_as_not_started_not_as_a_vm_that_may_run(self):
+        busy = {'code': 1, 'err': 'linuxpool: start lock held for >600s'}
+        with mock.patch.object(blacksmith, 'TAKE_TIMEOUT', 61):
+            self.assertIsNone(self.take_steps([busy]))
+        self.assertEqual(self.entry()['state'], 'not started')
+        self.assertEqual(self.t.leftovers, [])
 
     def test_a_cell_longer_than_a_blacksmith_lease_asks_for_none(self):
         self.assertIsNone(self.take({}, need=156 * 60))
