@@ -11,18 +11,18 @@ import (
 	"time"
 )
 
-type lockedBuffer struct {
+type phaseOutput struct {
 	mu sync.Mutex
 	b  bytes.Buffer
 }
 
-func (l *lockedBuffer) Write(p []byte) (int, error) {
+func (l *phaseOutput) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.Write(p)
 }
 
-func (l *lockedBuffer) String() string {
+func (l *phaseOutput) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
@@ -38,7 +38,7 @@ func TestWindowsServicePhasesLabelTheOpenSSHInstall(t *testing.T) {
 	if len(phases) != 3 || phases[1].text != "Installing OpenSSH (needed for pb ssh)..." {
 		t.Fatalf("phases %+v", phases)
 	}
-	var out lockedBuffer
+	var out phaseOutput
 	release := make(chan struct{})
 	finished := make(chan error, 1)
 	go func() {
@@ -80,7 +80,7 @@ func TestWindowsServicePhasesLabelTheOpenSSHInstall(t *testing.T) {
 	if len(single) != 1 || single[0].text != "Starting the machine services..." {
 		t.Fatalf("installed phases %+v", single)
 	}
-	var plain lockedBuffer
+	var plain phaseOutput
 	want := errors.New("boom")
 	if err := runPhasedStep(&plain, single, 10*time.Millisecond, func() error { return want }); !errors.Is(err, want) || !strings.Contains(plain.String(), "  failed (") {
 		t.Fatalf("err %v, output %q", err, plain.String())
