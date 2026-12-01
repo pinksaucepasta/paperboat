@@ -12,8 +12,8 @@ import unittest
 from unittest import mock
 
 from e2e.core import redact, verdict as V
-from e2e.fixtures import build
-from e2e.platforms import base, terminal as T
+from e2e.fixtures import build, macsudo
+from e2e.platforms import base, guard, terminal as T
 from e2e.suites.golden import g33_real_user as g33
 
 INSTALL_SH = Path(__file__).resolve().parents[2] / 'cli' / 'tools' / 'install.sh'
@@ -243,6 +243,87 @@ class WindowsPath(unittest.TestCase):
             self.assertEqual(device.remaining_after_uninstall(1), ['binary x', 'PATH entry User|C:\\pb'])
         with mock.patch.object(g33, 'windows_path', lambda device: self.BEFORE):
             self.assertEqual(device.remaining_after_uninstall(), ['binary x'])
+
+
+class SudoRule(unittest.TestCase):
+    """The throwaway user is made to type a password by one file of their own, which never stays behind."""
+    USER = 'pbe2eab12cd'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(os.path.realpath(folder.name))
+        self.etc, self.cell, tools = root / 'sudoers.d', root / 'cell', root / 'tools'
+        for made in (self.etc, self.cell, tools):
+            made.mkdir()
+        self.valid, self.last_wins = True, True
+        (tools / 'sudo').write_text('#!/bin/sh\n[ "$1" = -n ] && shift\ncase $1 in\n  chown) exit 0 ;;\n'
+                                    f'  mktemp) exec mktemp {root}/new.XXXXXX ;;\n'
+                                    f'  visudo) [ ! -e {root}/invalid ] ; exit ;;\nesac\nexec "$@"\n')
+        (tools / 'sudo').chmod(0o755)
+        self.root, path = root, f'{tools}:{os.environ["PATH"]}'
+
+        def sh(script, **_how):
+            if '/usr/bin/sudo -n /usr/bin/true' in script:  # sudo's own answer for the throwaway user
+                asks = self.last_wins and any(self.etc.iterdir())
+                return base.Result(1, '', 'sudo: a password is required', 0.1, script) if asks \
+                    else base.Result(0, '', '', 0.1, script)
+            done = subprocess.run(['sh', '-c', script.replace('/etc/sudoers.d', str(self.etc))], capture_output=True,
+                                  text=True, timeout=60, env={'PATH': path})
+            return base.Result(done.returncode, done.stdout, done.stderr, 0.1, script)
+        self.sh = sh
+        self.host = types.SimpleNamespace(claimed_as='macpool-1', run=sh)
+        self.device = types.SimpleNamespace(sh=sh, host=self.host)
+        self.t = types.SimpleNamespace(dir=self.cell)
+        self.rule = self.etc / f'zzzz_{self.USER}'
+
+    def test_the_rule_names_only_that_user_sorts_last_and_is_read_only(self):
+        macsudo.require_password(self.t, self.device, self.USER)
+        self.assertEqual(self.rule.read_text(), f'{self.USER} ALL=(ALL) PASSWD: ALL\n')
+        self.assertEqual(self.rule.stat().st_mode & 0o777, 0o440)
+        self.assertGreater(self.rule.name, max('runner', 'zz-ci', 'Z', '99-nopasswd'))
+        self.assertNotIn('.', self.rule.name)  # sudo skips such a file
+        self.assertTrue((self.cell / macsudo.NOTE).is_file())
+        macsudo.remove(self.sh, self.cell, self.USER)
+        self.assertEqual((list(self.etc.iterdir()), (self.cell / macsudo.NOTE).exists()), ([], False))
+
+    def test_a_rule_visudo_refuses_never_reaches_sudoers_d(self):
+        (self.root / 'invalid').write_text('')
+        self.assertRaises(V.SetupError, macsudo.require_password, self.t, self.device, self.USER)
+        self.assertEqual(list(self.etc.iterdir()), [])
+        self.assertEqual(list(self.root.glob('new.*')), [])
+
+    def test_a_rule_that_does_not_win_fails_loudly(self):
+        self.last_wins = False
+        with self.assertRaisesRegex(V.SetupError, 'still does not ask'):
+            macsudo.require_password(self.t, self.device, self.USER)
+
+    def test_only_this_harness_files_are_ever_named(self):
+        for user in ('runner', 'pbe2e', 'pbe2eab12cd/../runner', 'pbe2eab12cd ALL'):
+            with self.subTest(user=user):
+                self.assertRaises(V.SetupError, macsudo.path_for, user)
+
+    def test_the_run_removes_what_a_killed_cell_left_and_nothing_else(self):
+        macsudo.require_password(self.t, self.device, self.USER)
+        (self.etc / 'runner').write_text('keep')
+        said = []
+        with mock.patch.object(guard, 'require_wipeable'):
+            self.assertIsNone(macsudo.sweep(self.cell, said.append, golden_host=lambda name: self.host))
+        self.assertEqual([path.name for path in self.etc.iterdir()], ['runner'])
+        self.assertIn('removed', said[0])
+        self.assertIsNone(macsudo.sweep(self.cell, said.append, golden_host=self.fail))  # nothing noted, nothing run
+
+    def test_a_note_naming_anything_else_or_a_gone_mac_is_reported_and_removes_nothing(self):
+        (self.etc / 'runner').write_text('keep')
+        (self.cell / macsudo.NOTE).write_text('{"host": "macpool-1", "file": "/etc/sudoers.d/runner"}')
+        self.assertIn('LEFT BEHIND', macsudo.sweep(self.cell, lambda text: None, golden_host=lambda name: self.host))
+        self.assertTrue((self.etc / 'runner').exists())
+        macsudo.require_password(self.t, self.device, self.USER)
+
+        def gone(name):
+            raise V.SetupError('no such runner')
+        self.assertIn('no such runner', macsudo.sweep(self.cell, lambda text: None, golden_host=gone))
+        self.assertTrue((self.cell / macsudo.NOTE).is_file())
 
 
 class BuildMode(unittest.TestCase):

@@ -20,7 +20,7 @@ import time
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices, uninstall
+from e2e.fixtures import build, devices, macsudo, uninstall
 from e2e.platforms import terminal as T
 from e2e.platforms.base import GONE_BY
 from e2e.platforms.linux import stage
@@ -153,7 +153,6 @@ class Person:
         self.name = f'pbe2e{secrets.token_hex(3)}'
         self.home = f'/Users/{self.name}'
         self.password = t.secret(f'Aa1-{secrets.token_urlsafe(18)}')
-        self.sudoers = f'/etc/sudoers.d/{self.name}'
         self.startup_before = None  # startup_state() before the install
 
     def create(self):
@@ -168,14 +167,6 @@ class Person:
         self.device.sh(f'id -u {self.name} && sudo -n createhomedir -c -u {self.name} >/dev/null 2>&1; '
                        f'sudo -n test -d {self.home}', timeout=180).ok()
 
-    def sudo_skips_the_prompt(self):
-        return self.device.sh(f'sudo -n -u {self.name} /usr/bin/sudo -n /usr/bin/true', timeout=60).code == 0
-
-    def allow_sudo_without_password(self):
-        """Only for the sabotage that must make the prompt step fail."""
-        self.device.sh(f'echo "{self.name} ALL=(ALL) NOPASSWD: ALL" | sudo -n tee {self.sudoers} >/dev/null && '
-                       f'sudo -n chmod 440 {self.sudoers} && sudo -n visudo -cf {self.sudoers}', timeout=60).ok()
-
     def shell(self):
         """A new terminal window of theirs: a login shell with the environment their account gives it, nothing else."""
         window = self.device.terminal('stty rows 50 cols 200; TERM=xterm-256color; export TERM; '
@@ -184,15 +175,21 @@ class Person:
         return window
 
     def remove(self):
+        unruled = None
+        try:
+            macsudo.remove(self.device.sh, self.t.dir, self.name)
+        except Exception as problem:  # the user goes whatever became of their rule
+            unruled = problem
         done = self.device.sh(
-            f'sudo -n rm -f {self.sudoers}; uid=$(id -u {self.name} 2>/dev/null); '
+            f'uid=$(id -u {self.name} 2>/dev/null); '
             f'[ -n "$uid" ] && {{ sudo -n launchctl bootout user/$uid 2>/dev/null; sudo -n pkill -9 -u $uid; }}; '
             f'sudo -n sysadminctl -deleteUser {self.name} >/dev/null 2>&1; '
             f'sudo -n dscl . -delete /Users/{self.name} >/dev/null 2>&1; sudo -n rm -rf {self.home}; '
-            f'! dscl . -read /Users/{self.name} >/dev/null 2>&1 && ! sudo -n test -e {self.home} '
-            f'&& ! sudo -n test -e {self.sudoers}', timeout=180)
+            f'! dscl . -read /Users/{self.name} >/dev/null 2>&1 && ! sudo -n test -e {self.home}', timeout=180)
         if done.code:
             raise AssertionError(f'LEFT BEHIND: the throwaway user {self.name} was not removed: {done.output[-600:]}')
+        if unruled:
+            raise unruled
 
     # ---- what is left of pb once they uninstalled it
     def leftovers(self):
@@ -355,11 +352,11 @@ def mac(t, account, device):
     person = Person(t, device)
     with t.setup('a new administrator who types their password for sudo'):
         person.create()
-        if t.broken('sudo-prompt-bypassed'):
-            person.allow_sudo_without_password()
-        elif person.sudo_skips_the_prompt():
-            raise V.SetupError('this runner\'s sudoers lets a new administrator sudo without a password: the prompt a '
-                               'person gets cannot be shown here')
+        if not t.broken('sudo-prompt-bypassed'):
+            macsudo.require_password(t, device, person.name)
+        elif not macsudo.skips_the_password(device, person.name):
+            raise V.SetupError('sudo-prompt-bypassed: this Mac asks the new administrator for a password even without '
+                               'the harness\'s rule, so nothing is bypassed and the run proves nothing')
     with t.setup('what puts commands on their PATH before the install'):
         person.startup_before = startup_state(device, person.home)
     # registered after the user's removal, so it runs before it
@@ -504,7 +501,8 @@ def windows(t, account, device):
         timeout=2100, needs=['account', 'devices:1'],
         breaks={'path-removed': 'whatever the install added to shell startup files or PATH is put back as it was',
                 'silent-gap': 'the terminal shows nothing for 12 s before the one-liner runs',
-                'sudo-prompt-bypassed': 'macOS: the person may sudo without a password, so none is asked'})
+                'sudo-prompt-bypassed': 'macOS: the person is not made to type a password (the pool runner\'s own '
+                                        'rule lets them sudo without one)'})
 def run(t):
     account = t.account()
     device = t.device('machine')

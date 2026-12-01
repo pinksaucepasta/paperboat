@@ -63,7 +63,12 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
             lock.release()
     from e2e.fixtures import blacksmith  # imported late: core does not depend on the fixtures
     spend = blacksmith.sweep(directory, announce)  # a killed cell cannot free its own VM
+    from e2e.fixtures import macsudo
+    left = macsudo.sweep(directory, announce)  # nor take back the sudo rule it gave its throwaway user
     record = read_result(directory, test, platform, copy, process.returncode, hung)
+    if left:
+        record.setdefault('leftovers', []).append(left)
+        (directory / 'result.json').write_text(json.dumps(record, indent=1, default=str) + '\n')
     if spend:
         record_spend(directory, record, spend, announce)
     announce(f'{record["verdict"]:10} {test.id} {platform} #{copy} {record.get("seconds", "?")}s '

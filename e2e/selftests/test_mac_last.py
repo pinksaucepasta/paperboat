@@ -77,6 +77,15 @@ class World:
                                 is_windows=platform == P.WINDOWS, pb_installs={})
         # G-33 makes a user at sysadminctl's prompt and will not go on without having been asked
         device.terminal.return_value.screen.return_value = 'User password:'
+        ruled = []
+
+        def shell(script, **_):
+            ruled.extend(['rule'] if 'visudo -cf' in script else [])
+            done = mock.MagicMock(code=0)
+            if '/usr/bin/sudo -n /usr/bin/true' in script:
+                done.code, done.output = (1, 'sudo: a password is required') if ruled else (0, '')
+            return done
+        device.sh.side_effect = shell
         device.install_build.side_effect = lambda *a, **k: self.work('install', platform) or mock.MagicMock()
         device.pair.side_effect = lambda *a, **k: self.work('pair', platform) or mock.MagicMock(code=0)
         device.collect.side_effect = lambda *a: self.events.append(('collect', platform))
