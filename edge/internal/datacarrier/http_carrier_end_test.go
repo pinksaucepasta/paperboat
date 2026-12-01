@@ -31,6 +31,10 @@ func TestHTTP3CONNECTCarrierEndCause(t *testing.T) {
 			defer cancel()
 			config := testCarrierConfig(4)
 			config.QUICIdleTimeout = time.Second
+			// The carrier's own keepalive (20 ms here, timed out by the 1 s write limit) must not race QUIC's idle
+			// timeout after the blackhole: it fired first in 10 of 200 -race runs and ended the carrier with
+			// keepalive_timeout. Production keeps it 20 s and more apart, as the default does.
+			config.KeepAliveInterval = DefaultConfig().KeepAliveInterval
 			identity := testCarrierIdentity()
 			service, err := NewHTTPService(ctx, ServiceConfig{Carrier: config, QUIC: &EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS,
 				PeerBinding: func(tls.ConnectionState) (Identity, error) { return identity, nil }}})
