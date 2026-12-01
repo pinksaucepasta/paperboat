@@ -22,7 +22,7 @@ func removePlatformProductInstallation(ctx context.Context, _ *cobra.Command, _ 
 }
 
 func platformUninstallSuccessMessage() string {
-	return "Paperboat was completely removed. The Paperboat Inbox was preserved."
+	return "Paperboat was completely removed."
 }
 
 func platformProductHandoffRequired() bool { return false }

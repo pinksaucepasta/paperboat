@@ -158,7 +158,7 @@ func (e windowsUninstallNoticeFailure) Unwrap() error { return e.cause }
 func purgePlatformRuntime(*cobra.Command) ([]string, error) { return nil, nil }
 
 func platformUninstallSuccessMessage() string {
-	return "Windows cleanup was started. Removal continues after this command exits; the Paperboat Inbox is preserved."
+	return "Windows cleanup was started. Removal continues after this command exits."
 }
 
 func platformProductHandoffRequired() bool { return true }

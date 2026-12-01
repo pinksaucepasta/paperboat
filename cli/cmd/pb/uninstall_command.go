@@ -49,7 +49,7 @@ func uninstallCommand() *cobra.Command {
 			promptSecond := !jsonOutput && !command.Flags().Changed("hostname")
 			if promptFirst || promptSecond {
 				reader := bufio.NewReader(command.InOrStdin())
-				fmt.Fprintln(command.ErrOrStderr(), "This permanently removes Paperboat services, binaries, credentials, configuration, and runtime state. The Paperboat Inbox is preserved.")
+				fmt.Fprintln(command.ErrOrStderr(), "This permanently removes Paperboat services, binaries, credentials, configuration, and runtime state. The Paperboat Inbox is kept if it holds files you received.")
 				if promptFirst {
 					fmt.Fprint(command.ErrOrStderr(), "Type UNINSTALL PAPERBOAT to continue: ")
 					first, err = reader.ReadString('\n')
@@ -194,8 +194,12 @@ func uninstallCommand() *cobra.Command {
 				}
 				return uninstallCleanupError{err: cleanupErr}
 			}
+			keptInboxes := settleInboxes(preservedInboxes)
 			if jsonOutput {
 				result := uninstallJSONResult(hostname, removedByName)
+				if len(keptInboxes) > 0 {
+					result["inbox_kept"] = keptInboxes
+				}
 				if serverRecordNotice != "" {
 					result["server_record_removed"] = false
 					result["server_record_notice"] = serverRecordNotice
@@ -217,6 +221,9 @@ func uninstallCommand() *cobra.Command {
 			fmt.Fprintln(command.OutOrStdout(), platformUninstallSuccessMessage())
 			if root, kept := platformKeptOpenSSH(); kept {
 				fmt.Fprintln(command.OutOrStdout(), keptOpenSSHMessage(root))
+			}
+			for _, inbox := range keptInboxes {
+				fmt.Fprintf(command.OutOrStdout(), "Kept your Paperboat Inbox at %s: it holds files you received. Delete it yourself when you no longer need them.\n", inbox)
 			}
 			printForeignPaths(command.OutOrStdout(), foreign)
 			return nil
