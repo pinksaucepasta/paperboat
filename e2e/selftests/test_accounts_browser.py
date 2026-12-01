@@ -1,10 +1,12 @@
 """The browser and account fixtures must never turn a broken driver into a PASS, leak a driver's answer into the
 transcript, or lose an account they could not delete. No device, browser or network is used."""
+import contextlib
 import io
 import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -12,6 +14,7 @@ from unittest import mock
 from e2e.core import config, meta, runner, verdict as V
 from e2e.core.context import T
 from e2e.fixtures import accounts, browser, build, teams
+from e2e.tools import console_check
 
 
 def cell(directory, body=lambda t: None, platform='web', needs=()):
@@ -384,6 +387,71 @@ class ConsoleSkew(unittest.TestCase):
                          re.findall(r'"github\.com/pinksaucepasta/paperboat/(\w+)/([\w/.-]+)"', header)]
         covered = lambda d: any(d == i or d.startswith(i + '/') for i in browser.CONSOLE_INPUTS)
         self.assertEqual(sorted(d for d in seen if not covered(d)), [])
+
+
+class ConsoleCheckTool(unittest.TestCase):
+    """e2e/tools/console_check.py: the cells' gate with no cell. Exit 0 only for a verified console."""
+    setUp, git, commit = ConsoleSkew.setUp, ConsoleSkew.git, ConsoleSkew.commit
+
+    def run_tool(self, deployed, built):
+        answer = mock.Mock(side_effect=deployed) if isinstance(deployed, BaseException) else mock.Mock(
+            return_value=deployed)
+        said = io.StringIO()
+        with mock.patch.object(browser, 'deployed_console_sha', answer), contextlib.redirect_stdout(said):
+            code = console_check.main([built])
+        return code, said.getvalue().splitlines(), answer
+
+    def test_the_same_a_newer_or_an_equivalent_console_is_verified(self):
+        for deployed, built in ((self.old, self.old), (self.console_change, self.old), (self.old, self.go_test_only)):
+            code, lines, _ = self.run_tool(deployed, built)
+            self.assertEqual((code, lines), (0, [f'build under test: {built}', f'served console:   {deployed}',
+                                                 'VERIFIED']))
+
+    def test_a_short_sha_is_compared_as_its_full_commit(self):
+        code, lines, _ = self.run_tool(self.old, self.old[:10])
+        self.assertEqual((code, lines[0]), (0, f'build under test: {self.old}'))
+
+    def test_a_stale_unknown_or_unreadable_console_exits_nonzero_and_says_why(self):
+        for deployed, shown, why in ((self.old, self.old, 'stale console'),
+                                     ('0' * 40, '0' * 40, 'does not have'),
+                                     (V.SetupError('cannot read the served console'), 'unknown', 'cannot read')):
+            with mock.patch.dict('os.environ', {'E2E_CONSOLE_SKEW': ''}):
+                code, lines, _ = self.run_tool(deployed, self.console_change)
+            self.assertEqual((code, lines[1]), (1, f'served console:   {shown}'))
+            self.assertTrue(lines[2].startswith('NOT VERIFIED: '), lines)
+            self.assertIn(why, lines[2])
+
+    def test_the_record_switch_of_a_run_does_not_verify_a_stale_console(self):
+        with mock.patch.dict('os.environ', {'E2E_CONSOLE_SKEW': 'record'}):
+            code, lines, _ = self.run_tool(self.old, self.console_change)
+        self.assertEqual(code, 1)
+        self.assertIn('NOT VERIFIED: stale console', lines[2])
+
+    def test_it_is_the_gate_of_the_cells_that_decides(self):
+        with mock.patch.object(browser, 'require_fresh_console', side_effect=V.SetupError('the gate says no')) as gate:
+            code, lines, _ = self.run_tool(self.old, self.old)
+        self.assertEqual((code, lines[2]), (1, 'NOT VERIFIED: the gate says no'))
+        self.assertEqual(gate.call_args.args[1], self.old)
+
+    def test_a_build_the_repository_does_not_have_is_exit_2_and_the_console_is_not_read(self):
+        for named in ('0' * 40, 'main', 'HEAD', '--all', self.old[:6]):
+            if named.startswith('-'):
+                with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()):
+                    console_check.main([named])
+                self.assertEqual(stop.exception.code, 2)
+                continue
+            code, lines, answer = self.run_tool(self.old, named)
+            self.assertEqual(code, 2, named)
+            self.assertTrue(lines[0].startswith('NOT VERIFIED: '), lines)
+            answer.assert_not_called()
+
+    def test_it_also_starts_by_its_path(self):
+        script = Path(console_check.__file__)
+        with tempfile.TemporaryDirectory() as elsewhere:
+            done = subprocess.run([sys.executable, str(script), '--help'], cwd=elsewhere, capture_output=True,
+                                  text=True, timeout=30, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr[-400:])
+        self.assertIn('build_sha', done.stdout)
 
 
 class ConsoleSkewInTheResult(unittest.TestCase):

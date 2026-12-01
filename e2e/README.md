@@ -48,6 +48,8 @@ Refresh it with `python3 -m e2e.tools.measure_durations <run root>`.
 console) is SETUP-FAIL when the served console is older than the build under test, unknown or unreadable. For a run that
 is not final, `E2E_CONSOLE_SKEW=record` runs it anyway: `result.json` then has `console_unverified`, and `report.md` says
 so at the top and beside the verdict.
+To ask the gate without a cell: `python3 -m e2e.tools.console_check <build-sha>` prints the served console's commit
+and `VERIFIED` or why not; it exits 0 only when verified.
 
 **G-33 runs on a host no pb was ever installed on.** Its claim refuses a used Mac or Windows host, releases it and takes
 another; with none left the cell is SETUP-FAIL and names each refused host and why. Every cell that claims a Mac or
