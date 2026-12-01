@@ -55,8 +55,10 @@ ondemand() {
   flock -w 600 9 || die "start lock held for >600s" # each request lists the runs under it, and many may be asked for at once
   ups=$(up) || die "cannot see which slots are up: nothing requested"
   declare -ga KEEP_JOBS=()
-  pool_keep_scan # a slot with a job still waiting would later put a second runner on its port
-  [ "$KEEP_BAD" = ' ' ] || die "cannot list the runs of every runner repository: nothing requested"
+  if [ "${POOL_ONDEMAND_SCAN:-1}" = 1 ]; then # the scan lists every runner repository's runs (about 30 s under the lock); golden skips it:
+    pool_keep_scan # a slot with a job still waiting would later put a second runner on its port
+    [ "$KEEP_BAD" = ' ' ] || die "cannot list the runs of every runner repository: nothing requested"
+  fi # with POOL_ONDEMAND_SCAN=0 only the claims (15 min) and the slots seen up guard a pick: right while no keep uses these slots
   jobs=$(printf '%s\n' ${KEEP_JOBS[@]+"${KEEP_JOBS[@]}"})
   claimed=$(find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n') ||
     die "cannot read the claims: nothing requested"
