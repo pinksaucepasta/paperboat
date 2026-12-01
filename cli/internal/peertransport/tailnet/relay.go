@@ -426,7 +426,7 @@ func (a *Authority) relayServiceLocked(node RegionalNode, g peernetwork.RelayGra
 			}
 		}
 	}
-	return &tailcfg.Node{ID: 1 << 60, StableID: tailcfg.StableNodeID(node.NodeID), Name: node.NodeID, Key: relayKey, DiscoKey: discoKey, Addresses: []netip.Prefix{netip.PrefixFrom(netip.MustParseAddr(g.PeerRelay.VirtualAddress), 128)}, HomeDERP: regionalID(node.NodeID), Cap: tailcfg.CurrentCapabilityVersion}, nil
+	return &tailcfg.Node{ID: 1 << 60, StableID: tailcfg.StableNodeID(node.NodeID), Name: node.NodeID, Key: relayKey, DiscoKey: discoKey, Addresses: []netip.Prefix{netip.PrefixFrom(netip.MustParseAddr(g.PeerRelay.VirtualAddress), 128)}, HomeDERP: regionalID(node.NodeID), Cap: tailcfg.CurrentCapabilityVersion, Hostinfo: (&tailcfg.Hostinfo{}).View()}, nil
 }
 
 // DiscoveryPublicKey returns Tailcat's deterministic discovery identity for the
