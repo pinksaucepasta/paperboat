@@ -3,7 +3,7 @@ import time
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices
+from e2e.fixtures import build, devices, uninstall, uninstall_inbox
 from e2e.suites.golden import common, lifecycle
 
 
@@ -15,7 +15,7 @@ def residue(device):
 @golden('G-26', title='pb uninstall removes service, binary, state and processes; reinstall works', platforms=P.HOSTS,
         asserts=['pb uninstall exits 0 and its receipt says uninstalled with the inbox preserved and the server record handled',
                  'afterwards: no pb binary, no Paperboat state directory, no service or unit, no pb process',
-                 'a file in the inbox is unchanged', 
+                 'the file the row put in the Inbox is kept byte for byte, and pb uninstall says where it kept the Inbox',
                  f'the account shows the machine Offline or removed within {lifecycle.CLEAN_OFFLINE_BOUND} s of pb uninstall returning',
                  'installing and pairing again works: the machine is Online and exec works from another machine'],
         timeout=1800, needs=['account', 'devices:2'],
@@ -45,6 +45,9 @@ def run(t):
                       f"Copy-Item '{keep_binary}' \"$env:USERPROFILE\\pb-e2e-copy.exe\"").ok()
 
     with t.step('pb uninstall'):
+        inbox_before = uninstall_inbox.read(device)
+        t.check(any(name.endswith(f'/g26-keep-{t.tag}.txt') for name in uninstall_inbox.user_files(inbox_before)),
+                f'the file put in {inbox} is not under ~/Paperboat/Inbox, where the harness reads')
         result = device.uninstall()
         stopped_at = time.monotonic()
         t.equal(result.code, 0, f'pb uninstall exit ({result.output[-1500:]})')
@@ -75,6 +78,13 @@ def run(t):
             assert not left, f'left behind: {left}'
             return True
         t.wait_until(clean, 60, f'no pb binary, state, service or process on {device.label}', interval=5)
+
+    with t.step('the Inbox that holds a file is kept unchanged and uninstall says where', independent=True):
+        inbox_after = uninstall_inbox.read(device)
+        kept = uninstall_inbox.said_kept([result.output, device.uninstall_status or ''])
+        uninstall.keep(t, 'inbox-g26.log', uninstall_inbox.report(inbox_before, inbox_after, kept))
+        wrong, _ = uninstall_inbox.judge(inbox_before, inbox_after, kept)
+        t.check(not wrong, '; '.join(wrong))
         t.check(device.exists(sentinel) and device.sha256(sentinel) == digest, 'the inbox file is gone or changed')
 
     with t.step('reinstall and pair again'):

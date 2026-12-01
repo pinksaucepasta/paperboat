@@ -1,6 +1,7 @@
 """Every row's cleanup checks `pb uninstall`: on a machine that had pb installed, the user's own command with its
-confirmation must exit 0 and leave nothing behind (the platform's leftovers check). A failure is the product's, on that
-row.
+confirmation must exit 0 and leave nothing behind (the platform's leftovers check), and treat the Paperboat Inbox as
+uninstall_inbox.py says: gone when it holds no user file, else kept unchanged and named. A failure is the product's, on
+that row.
 
 It runs first of everything a release does, on the state the test left: nothing is brought back online, stopped,
 removed or purged before it. Only after `pb uninstall` returned are the harness's own pb sessions ended (as a user
@@ -15,6 +16,7 @@ it never passes unchecked."""
 import time
 
 from e2e.core import verdict as V
+from e2e.fixtures import uninstall_inbox
 from e2e.platforms import guard
 
 STEP = 'cleanup: pb uninstall leaves nothing behind'
@@ -62,6 +64,7 @@ def check(t, device, watch):
         return
     try:
         guard.require_wipeable(device.host)
+        inbox_before, unread = read_inbox(device)
         open_sessions = device.open_sessions()
         results = device.uninstall_installs()
         said, status = device.uninstall_note, device.uninstall_status
@@ -71,12 +74,22 @@ def check(t, device, watch):
         for problem in device._kill_procs():
             t.log(f'{device.label}: ending the harness\'s sessions: {problem}')
         remaining = device.remaining_after_uninstall(open_sessions)
+        inbox_after, unread_after = read_inbox(device)
     except Exception as problem:
         unverified(t, device, f'the check could not run: {type(problem).__name__}: {problem}'[:600])
         return
+    unread = unread or unread_after
+    kept = uninstall_inbox.said_kept([result.output for _, result in results] + [status or ''])
+    inbox_wrong, unclear = [], []
+    if not unread:
+        keep(t, f'inbox-{device.label}.log', uninstall_inbox.report(inbox_before, inbox_after, kept))
+        inbox_wrong, unclear = uninstall_inbox.judge(inbox_before, inbox_after, kept)
     failed = [(who, result) for who, result in results if result.code != 0]
-    if not failed and not remaining:
-        t.note(f'uninstall_checked_{device.label}', 'clean')
+    if not failed and not remaining and not inbox_wrong:
+        if unread or unclear:
+            unverified(t, device, unread or uninstall_inbox.unclear_reason(unclear))
+        else:
+            t.note(f'uninstall_checked_{device.label}', 'clean')
         return
     if any(result.code == SSH_FAILED for _, result in failed):
         why = 'ssh failed during pb uninstall (exit 255)'
@@ -89,6 +102,7 @@ def check(t, device, watch):
     if remaining:
         problems.append(f'left behind: {remaining}')
         problems.append(f'entries: {entries(listing)}')
+    problems += inbox_wrong
     if said:
         problems.insert(0, said)
     if status:
@@ -98,6 +112,14 @@ def check(t, device, watch):
         problems.insert(0, f'({open_sessions} pb session(s) of the test were still open when it ran)')
     keep_evidence(t, device, results, remaining, listing)
     t.cleanup_failure(STEP, f'{device.label}: ' + '; '.join(problems))
+
+
+def read_inbox(device, home=None):
+    """-> (snapshot, None), or ({}, why it could not be read): `pb uninstall` is judged on the rest all the same."""
+    try:
+        return uninstall_inbox.read(device, home=home), None
+    except Exception as problem:
+        return {}, f'the Inbox could not be read: {type(problem).__name__}: {problem}'[:600]
 
 
 def keep(t, name, text):

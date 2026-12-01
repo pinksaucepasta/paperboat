@@ -53,6 +53,12 @@ in time and a missing or unreadable status are all FAIL. The cell is FAIL at `cl
 behind` (one more failed step if it already failed). The failure names every entry left; `evidence/uninstall-<device>.log`
 and, on Windows, `uninstall-<device>-status.json` keep the rest. The purge follows, so the host ends clean.
 
+The Paperboat Inbox is judged from `~/Paperboat` before and after (`fixtures/uninstall_inbox.py`; names and sizes in
+`evidence/inbox-<device>.log`; G-26 and G-33 too). With no user file in the Inbox, it and `~/Paperboat` must be gone.
+With any, each must be unchanged and uninstall must say it kept the Inbox (its sentence, or `inbox_kept`). An Inbox that
+held only hidden or system files, empty folders or links is not judged: a cell that had passed is SETUP-FAIL. Builds
+without this product rule fail here.
+
 Not checked: SETUP-FAIL cells, sabotage runs, a row that removed pb itself. Where the check cannot be made (a machine
 that does not answer or whose lease is over, ssh failing) nothing is held against pb and a cell that had passed is
 SETUP-FAIL (`uninstall_not_checked_<device>`). A row that installs with its own commands calls `device.installed()` once

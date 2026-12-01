@@ -83,6 +83,8 @@ class World:
         def shell(script, **_):
             ruled.extend(['rule'] if 'visudo -cf' in script else [])
             done = mock.MagicMock(code=0)
+            if 'PBE2E-INBOX-READ' in script:
+                done.stdout = 'PBE2E-INBOX-READ\n'
             if '/usr/bin/sudo -n /usr/bin/true' in script:
                 done.code, done.output = (1, 'sudo: a password is required') if ruled else (0, '')
             return done

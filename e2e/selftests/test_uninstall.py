@@ -44,10 +44,15 @@ class Shell:
         self.sent, self.left, self.after, self.code = [], [], [], 0
         self.during_uninstall = lambda: None
         self.stderr = ''
+        self.receipt = 'the receipt'
+        self.inbox = []  # what each look at the Inbox lists, in order; then nothing there
         self.listing_text = '/home/runner/.local/state/paperboat/foreign.file'
 
     def sh(self, script, timeout=60, input=None, env=None, **_):
         self.sent.append(script)
+        if 'PBE2E-INBOX-READ' in script:
+            listed = self.inbox.pop(0) if self.inbox else []
+            return base.Result(0, ''.join(line + '\n' for line in [*listed, 'PBE2E-INBOX-READ']), '')
         if script == self.LEFTOVERS:
             return base.Result(0, ''.join(line + '\n' for line in self.left), '')
         if UNINSTALL in script:
@@ -55,7 +60,7 @@ class Shell:
                 self.during_uninstall()
                 self.left = list(self.after)
                 self.pb_there = bool(self.code)
-                return base.Result(self.code, 'the receipt', self.stderr)
+                return base.Result(self.code, self.receipt, self.stderr)
             return base.Result(0, '', '')
         if script == self.PURGE:
             self.left = []
@@ -174,10 +179,74 @@ class Judged(Cell):
         self.assertIn('1 pb session(s)', self.run_cell(body)['reason'])
 
 
+HOME = '/home/runner/Paperboat'
+EMPTY_INBOX = [f'R\t{HOME}', f'dir\t0\t-\t{HOME}', f'dir\t0\t-\t{HOME}/Inbox']
+WITH_A_FILE = [*EMPTY_INBOX, f'file\t7\t{"a" * 64}\t{HOME}/Inbox/received.txt']
+KEPT = f'{{"inbox_preserved":true,"inbox_kept":["{HOME}/Inbox"],"uninstalled":true}}'
+
+
+class TheInbox(Cell):
+    """Every row's cleanup: an Inbox with no user file goes with ~/Paperboat; one with a file stays, and is named."""
+
+    def judged(self, before, after, receipt='the receipt'):
+        def body(t, device):
+            device.inbox, device.receipt = [before, after], receipt
+        return self.run_cell(body)
+
+    def evidence(self):
+        return next((self.t.dir / 'evidence').glob('inbox-*.log')).read_text()
+
+    def test_an_empty_inbox_that_goes_is_a_pass(self):
+        record = self.judged(EMPTY_INBOX, [])
+        self.assertEqual(record['verdict'], V.PASS, record['reason'])
+        self.assertIn(f'dir              0 {HOME}/Inbox', self.evidence())
+
+    def test_an_empty_inbox_left_behind_is_a_fail(self):
+        record = self.judged(EMPTY_INBOX, EMPTY_INBOX)
+        self.assertEqual(record['verdict'], V.FAIL)
+        self.assertIn('left behind although the Inbox held no user file', record['reason'])
+
+    def test_a_kept_file_that_uninstall_names_is_a_pass_with_names_and_sizes_only(self):
+        record = self.judged(WITH_A_FILE, WITH_A_FILE, KEPT)
+        self.assertEqual(record['verdict'], V.PASS, record['reason'])
+        self.assertIn(f'file             7 {HOME}/Inbox/received.txt', self.evidence())
+        self.assertNotIn('a' * 64, self.evidence())
+
+    def test_a_kept_file_uninstall_does_not_name_is_a_fail(self):
+        record = self.judged(WITH_A_FILE, WITH_A_FILE)
+        self.assertEqual(record['verdict'], V.FAIL)
+        self.assertIn('did not say it kept it', record['reason'])
+
+    def test_a_removed_file_is_a_fail(self):
+        record = self.judged(WITH_A_FILE, [], KEPT)
+        self.assertEqual(record['verdict'], V.FAIL)
+        self.assertIn('is gone after pb uninstall', record['reason'])
+
+    def test_what_the_rule_does_not_name_is_never_a_pass_or_a_fail(self):
+        only_hidden = [*EMPTY_INBOX, f'file\t6148\t{"b" * 64}\t{HOME}/Inbox/.DS_Store']
+        record = self.judged(only_hidden, only_hidden)
+        self.assertEqual(record['verdict'], V.SETUP_FAIL)
+        self.assertIn('.DS_Store', record['reason'])
+
+    def test_a_listing_that_did_not_finish_is_never_a_pass(self):
+        def body(t, device):
+            real = device.sh
+
+            def sh(script, **how):
+                if 'PBE2E-INBOX-READ' in script:
+                    return base.Result(0, f'R\t{HOME}\n', '')
+                return real(script, **how)
+            device.sh = sh
+        record = self.run_cell(body)
+        self.assertEqual(record['verdict'], V.SETUP_FAIL)
+        self.assertIn('did not finish', record['reason'])
+
+
 class AsTheTestLeftIt(Cell):
     def order(self, device):
         kinds = {device.LEFTOVERS: 'leftovers', device.PURGE: 'PURGE', 'END THE TEST SESSION': 'end sessions'}
-        return [kinds.get(line, 'uninstall' if UNINSTALL in line else line) for line in device.sent]
+        return [kinds.get(line, 'uninstall' if UNINSTALL in line else
+                          'read the Inbox' if 'PBE2E-INBOX-READ' in line else line) for line in device.sent]
 
     def check_order(self):
         def body(t, device):
@@ -189,9 +258,10 @@ class AsTheTestLeftIt(Cell):
             record = self.run_cell(body)
         self.assertEqual(record['verdict'], V.PASS, record['reason'])
         sent = self.order(self.machine)
-        # nothing before uninstall: no restart, kill, stop or purge; after it the harness only reads, and its later
-        # `if pb is there, uninstall` finds nothing to run
-        self.assertEqual(sent, ['uninstall', 'end sessions', 'leftovers', 'uninstall', 'leftovers'])
+        # nothing before uninstall but a look at the Inbox: no restart, kill, stop or purge; after it the harness only
+        # reads, and its later `if pb is there, uninstall` finds nothing to run
+        self.assertEqual(sent, ['read the Inbox', 'uninstall', 'end sessions', 'leftovers', 'read the Inbox',
+                                'uninstall', 'leftovers'])
 
     def test_linux_uninstall_runs_first_on_the_stopped_service(self):
         self.check_order()
@@ -394,7 +464,8 @@ class TheWindowsHelper(Cell):
         self.assertIn('completed', self.status_attached(record)[1])
         kept = next((self.t.dir / 'evidence').glob('uninstall-*.log')).read_text()
         self.assertIn(r'x.db owner=PC\runneradmin', kept)
-        listed = next(script for script in self.machine.sent if 'Get-ChildItem -Force -Recurse' in script)
+        listed = next(script for script in self.machine.sent
+                      if 'Get-ChildItem -Force -Recurse -Depth' in script)
         self.assertIn('(Get-Acl -LiteralPath $_.FullName -ErrorAction Stop).Owner', listed)
         self.assertNotIn('Get-Content', listed)  # names and owners, never a file's content
         self.assertLess(self.machine.sent.index(listed), self.machine.sent.index(self.machine.PURGE))

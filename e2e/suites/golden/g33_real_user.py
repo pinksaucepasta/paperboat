@@ -20,7 +20,7 @@ import time
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices, macsudo, uninstall
+from e2e.fixtures import build, devices, macsudo, uninstall, uninstall_inbox
 from e2e.platforms import terminal as T
 from e2e.platforms.base import GONE_BY
 from e2e.platforms.linux import stage
@@ -199,19 +199,9 @@ class Person:
                                timeout=120).ok().stdout.split('\n')
         theirs = self.device.sh(f'sudo -n find {self.home} \\( -iname "*paperboat*" -o -name pb \\) -prune -print '
                                 '2>/dev/null | head -n 50; true', timeout=120).ok().stdout.split('\n')
-        theirs = [line for line in theirs if line]
-        kept = f'{self.home}/Paperboat'
-        if kept in theirs and self.holds_only_the_inbox(kept):
-            theirs.remove(kept)
-        return [line.strip() for line in found if line.strip()] + [f'in their home {line}' for line in theirs]
-
-    def holds_only_the_inbox(self, folder):
-        """pb uninstall keeps the Inbox and the files received in it (`pb uninstall --help`), so the folder around it
-        stays too: a real directory whose one entry is a real directory named Inbox. Anything beside it is left over."""
-        quoted, inbox = shlex.quote(folder), shlex.quote(f'{folder}/Inbox')
-        return self.device.sh(f'sudo -n test ! -L {quoted} && sudo -n test -d {inbox} && sudo -n test ! -L {inbox} && '
-                              f'beside=$(sudo -n find {quoted} -mindepth 1 -maxdepth 1 ! -name Inbox) && '
-                              '[ -z "$beside" ]', timeout=60).code == 0
+        # ~/Paperboat has its own rule (uninstall_inbox.py), judged from its contents before and after
+        return [line.strip() for line in found if line.strip()] \
+            + [f'in their home {line}' for line in theirs if line and line != f'{self.home}/Paperboat']
 
     def uninstall_check(self):
         """The existing uninstall rule, for this person: their own `pb uninstall`, password typed, nothing left. A check
@@ -227,10 +217,12 @@ class Person:
         if self.device.sh(f'sudo -n test -e {installed}', timeout=60).code:
             return self.t.note('uninstall_not_checked_person', 'pb was never installed for the throwaway user')
         why = uninstall.not_wanted(self.t)
+        inbox_before, unread = ({}, None) if why else uninstall.read_inbox(self.device, home=self.home)
         window = self.shell()
         window.send(f'"$HOME/.local/bin/pb" {UNINSTALL}; echo "PBE2E-END-$?"\r')
         said = T.converse(window, 420, password=self.password)
-        output = self.t.redact(window.screen())
+        screen = str(window.screen())
+        output = self.t.redact(screen)
         window.kill()
         if why:  # a sabotage run or a SETUP-FAIL cell: uninstalled to leave the host clean, and not judged
             return self.t.note('uninstall_not_checked_person', why)
@@ -238,7 +230,17 @@ class Person:
         left = self.leftovers()
         if self.startup_before is not None:
             left += still_added(self.startup_before, startup_state(self.device, self.home))
+        inbox_after, unread_after = uninstall.read_inbox(self.device, home=self.home)
+        unread = unread or unread_after
+        unclear = []
+        if not unread:
+            kept = uninstall_inbox.said_kept([screen])
+            uninstall.keep(self.t, 'inbox-person.log', uninstall_inbox.report(inbox_before, inbox_after, kept))
+            inbox_wrong, unclear = uninstall_inbox.judge(inbox_before, inbox_after, kept)
+            left += inbox_wrong
         if said['code'] == 0 and not left:
+            if unread or unclear:
+                return self.t.cleanup_unverified(uninstall.STEP, unread or uninstall_inbox.unclear_reason(unclear))
             return self.t.note('uninstall_checked_person', 'clean')
         uninstall.keep(self.t, 'uninstall-person.log', f'{output[-20000:]}\nleft behind:\n' + '\n'.join(left))
         self.t.cleanup_failure(uninstall.STEP, f'pb uninstall by the throwaway user exited {said["code"]}: '
@@ -525,7 +527,8 @@ def windows(t, account, device):
                  'while installing and pairing the terminal never shows nothing new for more than 10 s',
                  'a new login shell runs plain `pb status`, found on the PATH the installer left',
                  'the account lists the machine Online',
-                 'pb uninstall by that user leaves nothing behind, shell startup files and PATH as before the install'],
+                 'pb uninstall by that user leaves nothing behind, shell startup files and PATH as before the install; '
+                 'the Inbox that never received a file is gone with ~/Paperboat'],
         timeout=2100, needs=['account', 'devices:1'],
         breaks={'path-removed': 'whatever the install added to shell startup files or PATH is put back as it was',
                 'silent-gap': 'the terminal shows nothing for 12 s before the one-liner runs',
