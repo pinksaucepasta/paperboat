@@ -1,6 +1,6 @@
 """Which machines the harness may claim and wipe. Fails closed: anything not proven golden is refused.
 
-pbvm*, hermes, apple, oracle and anvit run live installations: cleaning, uninstalling or purging one destroys real
+pbvm*, hermes, apple and oracle run live installations (anvit did; its name stays refused): cleaning, uninstalling or purging one destroys real
 state. Golden devices are only
   * pool runners, claimed and reached under exactly `linuxpool-N`, `macpool-N` or `winpool-N`, and
   * our dedicated test machines, whose board name starts `az-` and which call themselves `az-...`.

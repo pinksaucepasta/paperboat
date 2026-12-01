@@ -1,0 +1,75 @@
+"""A failed cell's evidence: the logs of the server and of the EU and US edge and relay, and a stream that could not be
+read says so."""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from e2e.core.redact import Redactor
+from e2e.fixtures import serverlogs
+
+
+class Collect(unittest.TestCase):
+    def collect(self, answer=lambda arguments, relay: (0, b'a log line\n', b'')):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory, self.asked = Path(directory.name), []
+        self.t = mock.Mock(support_refs=[], redact=Redactor())
+        self.t.redact.add('hunter2-secret-value')
+
+        def run(argv, env=None, **_):
+            relay = env.get('RELAY') == '1'
+            self.asked.append((tuple(argv[1:-2]), relay))
+            found = answer(argv[1:], relay)
+            if isinstance(found, BaseException):
+                raise found
+            return subprocess.CompletedProcess(argv, *found)
+        with mock.patch.object(serverlogs, 'TOOL', Path(__file__)), mock.patch.object(serverlogs.subprocess, 'run', run), \
+                mock.patch.dict('os.environ', {}, clear=False):
+            serverlogs.collect(self.t, self.directory, 1000.0, 1060.0)
+        return (self.directory / 'window.txt').read_text()
+
+    def test_it_reads_the_server_and_both_regions_edge_and_relay(self):
+        window = self.collect()
+        self.assertEqual(self.asked, [(('server-logs',), False),
+                                      (('edge-logs', 'eu-1'), False), (('edge-logs', 'eu-1'), True),
+                                      (('edge-logs', 'us-west-1'), False), (('edge-logs', 'us-west-1'), True)])
+        self.assertEqual(sorted(path.name for path in self.directory.glob('*.log')),
+                         ['edge-eu-1.log', 'edge-us-west-1.log', 'relay-eu-1.log', 'relay-us-west-1.log', 'server.log'])
+        self.assertNotIn('NOT COLLECTED', window)
+        self.t.note.assert_not_called()
+
+    def test_a_quiet_node_is_not_a_missing_one(self):
+        self.assertNotIn('NOT COLLECTED', self.collect(lambda *a: (0, b'', b'')))
+        self.t.note.assert_not_called()
+
+    def test_every_way_of_not_reading_a_stream_is_said_and_the_others_are_still_read(self):
+        for failure, said in (((0, b'', b'host must be eu-1 or oracle\n'), 'host must be'),
+                              ((255, b'', b'connection lost\n'), 'exit 255'),
+                              ((0, b'ssh: connect to host x port 22: Connection timed out\n', b''), 'timed out'),
+                              (subprocess.TimeoutExpired('tool', 120), 'TimeoutExpired'),
+                              ((0, b'', b'refused hunter2-secret-value\n'), 'refused')):
+            with self.subTest(said=said):
+                window = self.collect(lambda arguments, relay:
+                                      failure if 'us-west-1' in arguments else (0, b'a log line\n', b''))
+                self.assertEqual(len(self.asked), 5)
+                (key, note), = [call.args for call in self.t.note.call_args_list]
+                self.assertEqual(key, 'logs_not_collected')
+                for name in ('edge-us-west-1.log', 'relay-us-west-1.log'):
+                    self.assertIn(name, note)
+                    self.assertIn(f'NOT COLLECTED {name}', window)
+                for name in ('server.log', 'edge-eu-1.log', 'relay-eu-1.log'):  # those were read
+                    self.assertNotIn(f'{name}:', note)
+                    self.assertNotIn(f'NOT COLLECTED {name}', window)
+                self.assertIn(said, note)
+                self.assertNotIn('hunter2', note + window)
+                self.assertTrue((self.directory / 'edge-us-west-1.log').read_bytes())
+
+    def test_log_lines_that_mention_ssh_among_others_are_logs(self):
+        self.collect(lambda *a: (0, b'ssh: handshake failed for a client\nedge ready\n', b''))
+        self.t.note.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
