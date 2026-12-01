@@ -389,6 +389,67 @@ class SudoRule(unittest.TestCase):
         self.assertTrue((self.cell / macsudo.NOTE).is_file())
 
 
+class HomeLeftovers(unittest.TestCase):
+    """After pb uninstall only the Inbox it says it keeps may be in the user's home; its own cache may not."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(os.path.realpath(folder.name))
+        self.home, tools = root / 'home', root / 'tools'
+        self.home.mkdir()
+        tools.mkdir()
+        # as this user, in the temp dir; `env HOME=... sh -c LEFTOVERS` is the system-wide scan, answered with nothing
+        (tools / 'sudo').write_text('#!/bin/sh\n[ "$1" = -n ] && shift\n[ "$1" = env ] && exit 0\nexec "$@"\n')
+        (tools / 'sudo').chmod(0o755)
+        path = f'{tools}:{os.environ["PATH"]}'
+
+        def sh(script, **_how):
+            done = subprocess.run(['sh', '-c', script], capture_output=True, text=True, timeout=60, env={'PATH': path})
+            return base.Result(done.returncode, done.stdout, done.stderr, 0.1, script)
+        self.person = g33.Person(mock.MagicMock(), types.SimpleNamespace(sh=sh, LEFTOVERS='true'))
+        self.person.home = str(self.home)
+
+    def make(self, *paths):
+        for name in paths:
+            path = self.home / name.rstrip('/')
+            (path if name.endswith('/') else path.parent).mkdir(parents=True, exist_ok=True)
+            if not name.endswith('/'):
+                path.write_text('x')
+
+    def left(self):
+        return [line.replace(f'in their home {self.home}/', '') for line in self.person.leftovers()]
+
+    def test_the_kept_inbox_and_its_files_are_not_left_over(self):
+        self.make('Paperboat/Inbox/')
+        self.assertEqual(self.left(), [])
+        self.make('Paperboat/Inbox/received.bin')
+        self.assertEqual(self.left(), [])
+
+    def test_anything_else_there_is(self):
+        cases = {'empty folder': ['Paperboat/'], 'a file beside it': ['Paperboat/Inbox/', 'Paperboat/state.json'],
+                 'a folder beside it': ['Paperboat/Inbox/', 'Paperboat/.cache/'], 'Inbox is a file': ['Paperboat/Inbox'],
+                 'the folder is a file': ['Paperboat']}
+        for what, made in cases.items():
+            with self.subTest(what):
+                self.setUp()
+                self.make(*made)
+                self.assertEqual(self.left(), ['Paperboat'])
+
+    def test_a_linked_folder_or_inbox_is_left_over(self):
+        self.make('elsewhere/Inbox/')
+        (self.home / 'Paperboat').symlink_to(self.home / 'elsewhere')
+        self.assertEqual(self.left(), ['Paperboat'])
+        (self.home / 'Paperboat').unlink()
+        self.make('Paperboat/')
+        (self.home / 'Paperboat' / 'Inbox').symlink_to(self.home / 'elsewhere')
+        self.assertEqual(self.left(), ['Paperboat'])
+
+    def test_pbs_own_cache_stays_a_leftover(self):
+        self.make('Paperboat/Inbox/', f'Library/Caches/paperboat/update-policy/{"a" * 64}-client-caps.json')
+        self.assertEqual(self.left(), ['Library/Caches/paperboat'])
+
+
 class BuildMode(unittest.TestCase):
     def test_only_where_it_downloads_from_changes(self):
         script = INSTALL_SH.read_text()

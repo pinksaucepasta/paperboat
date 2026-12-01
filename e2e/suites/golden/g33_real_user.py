@@ -199,7 +199,19 @@ class Person:
                                timeout=120).ok().stdout.split('\n')
         theirs = self.device.sh(f'sudo -n find {self.home} \\( -iname "*paperboat*" -o -name pb \\) -prune -print '
                                 '2>/dev/null | head -n 50; true', timeout=120).ok().stdout.split('\n')
-        return [line.strip() for line in found if line.strip()] + [f'in their home {line}' for line in theirs if line]
+        theirs = [line for line in theirs if line]
+        kept = f'{self.home}/Paperboat'
+        if kept in theirs and self.holds_only_the_inbox(kept):
+            theirs.remove(kept)
+        return [line.strip() for line in found if line.strip()] + [f'in their home {line}' for line in theirs]
+
+    def holds_only_the_inbox(self, folder):
+        """pb uninstall keeps the Inbox and the files received in it (`pb uninstall --help`), so the folder around it
+        stays too: a real directory whose one entry is a real directory named Inbox. Anything beside it is left over."""
+        quoted, inbox = shlex.quote(folder), shlex.quote(f'{folder}/Inbox')
+        return self.device.sh(f'sudo -n test ! -L {quoted} && sudo -n test -d {inbox} && sudo -n test ! -L {inbox} && '
+                              f'beside=$(sudo -n find {quoted} -mindepth 1 -maxdepth 1 ! -name Inbox) && '
+                              '[ -z "$beside" ]', timeout=60).code == 0
 
     def uninstall_check(self):
         """The existing uninstall rule, for this person: their own `pb uninstall`, password typed, nothing left. A check
