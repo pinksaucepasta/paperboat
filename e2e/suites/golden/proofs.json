@@ -389,6 +389,14 @@
    "step": "a new PowerShell runs plain pb status",
    "run": "20261201T111950Z-1743685",
    "sha": "8d681b0d7c8fcfcf58b10804745699cc2e7d770e"
+  },
+  {
+   "break": "sudo-prompt-bypassed",
+   "platform": "macos",
+   "verdict": "FAIL",
+   "step": "sudo asks for the password at the terminal",
+   "run": "20261201T112019Z-1745388",
+   "sha": "8d681b0d7c8fcfcf58b10804745699cc2e7d770e"
   }
  ]
 }
