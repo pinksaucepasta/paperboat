@@ -306,6 +306,14 @@ class NothingNew(unittest.TestCase):
             with self.subTest(traffic):
                 self.assertAlmostEqual(self.gap('one\r\ntwo', traffic, '\r\nthree')[0], 15.0)
 
+    def test_a_repaint_after_the_window_scrolled_is_placed_by_the_rows_conpty_announced(self):
+        screen = T.Screen()
+        screen.feed(b'\x1b[8;45;250t' + b''.join(b'line %d\r\n' % number for number in range(60)) + b'prompt')
+        # row 45 of the window is its last: the same text there again is nothing new, whatever scrolled off above
+        self.assertFalse(screen.feed(b'\x1b[?25l\x1b[45;1Hprompt\x1b[K\x1b[?25h'))
+        self.assertFalse(screen.feed(b'\x1b[44;1Hline 59\x1b[K'))
+        self.assertTrue(screen.feed(b'\x1b[45;1Hprompt, answered\x1b[K'))
+
     def test_text_cut_inside_a_character_or_a_sequence_is_read_whole(self):
         raw = 'caf\u00e9 \x1b[32mdone\x1b[0m \x1b]0;title\x1b\\'.encode()
         for cut in range(len(raw) + 1):

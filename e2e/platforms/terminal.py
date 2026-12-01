@@ -61,7 +61,8 @@ def last_line(raw):
 class Screen:
     """The text a person's window shows and where it stands, as far as telling something new from mere traffic needs:
     colours, the cursor, titles, and a line redrawn as it already was show nothing new. Rows are kept for ever (nothing
-    scrolls away); `height` is only what a cursor position counts from (the G-33 window on Windows is 3000 rows)."""
+    scrolls away); `height` is only what a cursor position counts from: the window's rows, as ConPTY announces them
+    (CSI 8;rows;cols t); until it does, nothing counts as scrolled."""
 
     def __init__(self, height=3000):
         self.height, self.rows, self.row, self.column = height, [], 0, 0
@@ -121,7 +122,9 @@ class Screen:
     def _command(self, letter, values):
         first, count = values[0], max(1, values[0])
         top = max(0, len(self.rows) - self.height)
-        if letter in 'Hf':
+        if letter == 't' and first == 8 and len(values) > 1 and values[1]:
+            self.height = values[1]
+        elif letter in 'Hf':
             self.row = top + count - 1
             self.column = max(1, values[1] if len(values) > 1 else 1) - 1
         elif letter in 'AF':
