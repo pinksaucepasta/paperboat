@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"golang.org/x/term"
 )
 
@@ -204,3 +205,6 @@ func (s *pairStep) stopOnWrite(w io.Writer) io.Writer {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// The macOS certificate-dialog wait in machineguard shows the same live step as every other install wait.
+func init() { machineguard.TrustWaitStep = StartWaitStep }
