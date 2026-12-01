@@ -85,13 +85,13 @@ function Invoke-Paperboat([string]$FilePath, [object[]]$Arguments, [string]$Oper
 
 # A live step for every wait, as in install.sh (step_*): on a console "  [|] <step> (Ns)" redrawn every 100 ms (braille
 # frames when the console is UTF-8) and "  [ok] <step> (Ns)" or "  [failed] <step> (Ns)" at the end; with output
-# redirected the plain step line, "  still waiting (Ns)" every 10 s and "  ok (Ns)"/"  failed (Ns)", with no control
+# redirected the plain step line, "  still waiting (Ns)" every 5 s and "  ok (Ns)"/"  failed (Ns)", with no control
 # characters. The work runs here as before; only the progress lines come from a background runspace.
 function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
   $tty = $false
   try { $tty = (-not [Console]::IsOutputRedirected) -and $Host.Name -eq 'ConsoleHost' } catch { $tty = $false }
   if ($env:PB_INSTALL_STEP_TTY -eq '1') { $tty = $true } elseif ($env:PB_INSTALL_STEP_TTY -eq '0') { $tty = $false }
-  $every = 10
+  $every = 5
   if ([string]$env:PB_INSTALL_STEP_EVERY -match '^[1-9][0-9]{0,3}$') { $every = [int]$env:PB_INSTALL_STEP_EVERY }
   $frames = @('|', '/', '-', '\')
   try { if ([Console]::OutputEncoding.CodePage -eq 65001) { $frames = @(0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0x2827, 0x2807, 0x280F | ForEach-Object { [string][char]$_ }) } } catch { }

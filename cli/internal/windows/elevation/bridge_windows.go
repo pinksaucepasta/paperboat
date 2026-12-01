@@ -1555,7 +1555,7 @@ func shellExecuteEx(executable, parameters, directory string) (windows.Handle, e
 // bridgeProgressInterval is how often the caller is told that the administrator step is still running: an elevated
 // install can legitimately take minutes (Defender scanning each new executable, a first-start settle) and a terminal
 // that shows nothing for that long looks hung.
-var bridgeProgressInterval = 10 * time.Second
+var bridgeProgressInterval = 5 * time.Second
 
 // bridgeProgress says the administrator step is still running; a variable so tests can count the reports.
 var bridgeProgress = func(elapsed time.Duration) {
