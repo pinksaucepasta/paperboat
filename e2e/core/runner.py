@@ -108,15 +108,25 @@ def spend_lines(records):
 def read_result(directory, test, platform, copy, code, hung):
     """The cell's own record. A cell that left none, or whose exit code disagrees, never counts as PASS."""
     path = Path(directory) / 'result.json'
+    unfinished = False
     try:
         record = json.loads(path.read_text())
+        if record['verdict'] == V.PROVISIONAL:
+            unfinished, record['verdict'] = True, record.pop('provisional_verdict')
         assert record['verdict'] in V.VERDICTS
     except (OSError, ValueError, KeyError, AssertionError):
+        unfinished = False
         record = {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.SETUP_FAIL,
                   'step': 'the cell process wrote no result', 'reason': f'exit {code}; see process.log',
                   'directory': str(directory)}
-    if record['verdict'] == V.PASS and (code != 0 or hung):
-        record.update(verdict=V.FAIL, reason=f'the cell said PASS but its process ended {code} (hung={hung})')
+    ended = f'its process ended {code} (hung={hung})'
+    if unfinished:  # what the cell had so far stands, except a PASS: cleanup could still have failed it
+        said = f'the cell never finished its cleanup: {ended}'
+        record['reason'] = f'{record["reason"]} | {said}' if record.get('reason') else said
+        if record['verdict'] == V.PASS:
+            record['verdict'] = V.FAIL
+    elif record['verdict'] == V.PASS and (code != 0 or hung):
+        record.update(verdict=V.FAIL, reason=f'the cell said PASS but {ended}')
     return record
 
 
@@ -154,6 +164,15 @@ def summarise(records):
             for key, group in sorted(groups.items())}
 
 
+def failed_lines(record):
+    """Every failed step on its own line: the reason above is cut off long before the last ones, cleanup's."""
+    failed = record.get('failed_steps') or []
+    if not failed:
+        return []
+    return [f'- failed steps ({len(failed)}):'] + [
+        f'  - {item["step"]}: {" ".join(str(item["reason"]).split())[:300]}' for item in failed]
+
+
 def write_report(run_dir, records, planned):
     run_dir = Path(run_dir)
     (run_dir / 'results.json').write_text(json.dumps(records, indent=1, default=str) + '\n')
@@ -170,6 +189,7 @@ def write_report(run_dir, records, planned):
     for r in sorted(problems, key=lambda r: (r['id'], r['platform'], r['copy'])):
         lines += ['', f'### {r["id"]} {r["platform"]} #{r["copy"]}: {r["verdict"]}',
                   f'- step: {r.get("step", "")}', f'- reason: {r.get("reason", "")[:600]}',
+                  *failed_lines(r),
                   f'- support refs: {", ".join(r.get("support_refs", [])) or "none seen"}',
                   f'- evidence: {r.get("directory", "")}']
     leftovers = [(r, item) for r in records for item in r.get('leftovers', [])]

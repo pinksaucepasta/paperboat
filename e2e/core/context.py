@@ -101,6 +101,7 @@ class T:
         self.blacksmith = []  # one record per paid VM asked for (fixtures/blacksmith.py)
         self.vms = []         # their claims
         self.record = None  # the result record, from the moment the verdict exists
+        self._final = False  # True once cleanup is over: only then does result.json carry a `verdict`
         self._lock = threading.Lock()
         self._transcript = open(self.dir / 'transcript.log', 'a', encoding='utf-8', buffering=1)
         # short, lowercase, unique per cell: used in machine names, account aliases and URLs
@@ -289,12 +290,15 @@ class T:
 
     def cleanup_failure(self, step, reason):
         """A product failure that only cleanup can find: a cell that passed is FAIL at `step`, a failed one gets it
-        as one more failed step. A SETUP-FAIL cell stays what it is."""
+        as one more failed step. A SETUP-FAIL cell stays what it is, with the failure listed too."""
         reason = self.redact(reason)[:2000]
         record = self.record
         # `unverified`: SETUP-FAIL only because an earlier cleanup check could not be made; a proven failure wins
         if record is None or (record['verdict'] == V.SETUP_FAIL and not record.get('unverified')):
             self.note(f'not judged: {step}', reason)
+            if record is not None:
+                self.failed_steps.append({'step': step, 'reason': reason})
+                self._write(record)
             return
         self.failed_steps.append({'step': step, 'reason': reason})
         self.log(f'step failed in cleanup: {step}: {reason}')
@@ -418,6 +422,7 @@ class T:
         record.update(seconds=round(time.time() - self.started, 1), started=int(self.started), notes=self.notes,
                       support_refs=self.support_refs, leftovers=self.leftovers, directory=str(self.dir),
                       devices=[device.label for device in self.devices])
+        self._final = True
         self._write(record)
         self._transcript.close()
         return record
@@ -425,6 +430,8 @@ class T:
     def _write(self, record):
         if self.blacksmith:
             record['blacksmith'] = self.blacksmith
+        if not self._final:  # a reader must not take this for the cell's verdict: cleanup can still fail it
+            record = dict(record, verdict=V.PROVISIONAL, provisional_verdict=record['verdict'])
         temporary = self.dir / 'result.json.tmp'
         temporary.write_text(json.dumps(record, indent=1, default=str) + '\n')
         temporary.replace(self.dir / 'result.json')

@@ -16,7 +16,9 @@ From the controller (the host that owns the runner board and the pool SSH aliase
 
 Standard library only; no pip install. The controller only orchestrates over SSH: builds, browsers and pb all
 run on claimed pool runners. Run directory: `$E2E_RUNS` (default `~/e2e-runs`)`/<run id>/<test>/<platform>/<copy>/`
-with `result.json`, `transcript.log`, `process.log` and, when the cell did not pass, `evidence/`.
+with `result.json`, `transcript.log`, `process.log` and, when the cell did not pass, `evidence/`. Until the cell's
+cleanup is over, `result.json` says `"verdict": "PROVISIONAL"` (`provisional_verdict`: what it is so far); cleanup can
+still fail a cell. `failed_steps`, and `report.md` line by line, list every failure, cleanup's included.
 
 ## Verdicts
 

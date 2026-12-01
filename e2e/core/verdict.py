@@ -10,6 +10,8 @@ PASS = 'PASS'
 FAIL = 'FAIL'
 SETUP_FAIL = 'SETUP-FAIL'
 VERDICTS = (PASS, FAIL, SETUP_FAIL)
+# result.json's `verdict` until the cell's cleanup is over; `provisional_verdict` then holds what it is so far
+PROVISIONAL = 'PROVISIONAL'
 
 # Exit codes of one cell process and of a whole run (a run takes its worst cell).
 EXIT = {PASS: 0, FAIL: 1, SETUP_FAIL: 3}
