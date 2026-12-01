@@ -4,3 +4,6 @@ import "context"
 
 // startUserSupervisorDetached is only reached on Linux without systemd; macOS always has launchd.
 func startUserSupervisorDetached(context.Context, string) error { return nil }
+
+// RemoveUserSupervisor: macOS never starts the detached supervisor.
+func RemoveUserSupervisor(context.Context) error { return nil }

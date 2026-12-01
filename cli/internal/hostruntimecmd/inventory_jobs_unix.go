@@ -21,6 +21,9 @@ import (
 func hostJobs(plan unixPurgePlan) func(context.Context) (map[int]string, error) {
 	if plan.platform == "linux" {
 		return func(ctx context.Context) (map[int]string, error) {
+			if !systemdBooted() {
+				return map[int]string{}, nil // no service manager: no unit runs anything
+			}
 			output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=Id,MainPID", "paperboat*").Output()
 			if err != nil {
 				return nil, fmt.Errorf("list Paperboat systemd units: %w", err)

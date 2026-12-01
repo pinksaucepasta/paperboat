@@ -31,15 +31,11 @@ func startUserSupervisorDetached(ctx context.Context, serverURL string) error {
 
 // userSupervisorDefinition writes the unit the detached supervisor starts from and returns its path.
 func userSupervisorDefinition(environ func(string) string, executable, serverURL string) (string, error) {
-	home := environ("HOME")
-	if !filepath.IsAbs(home) || !filepath.IsAbs(executable) {
+	path, err := userSupervisorPath(environ)
+	if err != nil || !filepath.IsAbs(executable) {
 		return "", errors.New("the Paperboat machine service needs HOME and an absolute pb path")
 	}
-	stateBase := filepath.Join(home, ".local", "state")
-	if base := environ("XDG_STATE_HOME"); filepath.IsAbs(base) {
-		stateBase = base
-	}
-	directory := filepath.Join(filepath.Clean(stateBase), "paperboat-container")
+	directory := filepath.Dir(path)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return "", err
 	}
@@ -61,9 +57,43 @@ func userSupervisorDefinition(environ func(string) string, executable, serverURL
 			lines = append(lines, "Environment="+quote(key+"="+value))
 		}
 	}
-	path := filepath.Join(directory, "supervisor.service")
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		return "", err
 	}
 	return path, os.Chmod(path, 0o600)
+}
+
+// userSupervisorPath is the detached supervisor's unit file: <XDG state>/paperboat-container/supervisor.service.
+func userSupervisorPath(environ func(string) string) (string, error) {
+	home := environ("HOME")
+	if !filepath.IsAbs(home) {
+		return "", errors.New("HOME is not an absolute path")
+	}
+	stateBase := filepath.Join(home, ".local", "state")
+	if base := environ("XDG_STATE_HOME"); filepath.IsAbs(base) {
+		stateBase = base
+	}
+	return filepath.Join(filepath.Clean(stateBase), "paperboat-container", "supervisor.service"), nil
+}
+
+// RemoveUserSupervisor stops the detached user supervisor that pb login/pair started for a non-root install without
+// systemd, with the rest of its process group (hostd, its worker, the session owner), and removes its directory.
+// Uninstall never stopped it (golden G-07 userbox: four pb processes and the user's state survived an uninstall
+// that reported success). Nothing to do when it was never set up.
+func RemoveUserSupervisor(ctx context.Context) error {
+	return removeUserSupervisor(ctx, os.Getenv)
+}
+
+func removeUserSupervisor(ctx context.Context, environ func(string) string) error {
+	path, err := userSupervisorPath(environ)
+	if err != nil {
+		return nil
+	}
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err := (service.DetachedController{Definition: path, StopGroup: true}).Remove(ctx, ""); err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Dir(path))
 }

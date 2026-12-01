@@ -240,7 +240,7 @@ func (c SystemdController) Remove(ctx context.Context, definitionPath string) er
 	if err := os.Remove(definitionPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := c.Runner.Run(ctx, "systemctl", args("daemon-reload")...); err != nil && !(c.User && systemdUserManagerAbsent(err)) {
+	if err := c.Runner.Run(ctx, "systemctl", args("daemon-reload")...); err != nil && !c.absent(err) {
 		return err
 	}
 	if err := c.Runner.Run(ctx, "systemctl", args("reset-failed", c.unit())...); err != nil && !c.absent(err) && !c.stopped(ctx) {
@@ -253,7 +253,20 @@ func (c SystemdController) Remove(ctx context.Context, definitionPath string) er
 var systemdRemovalRetryDelay = 500 * time.Millisecond
 
 func (c SystemdController) absent(err error) bool {
-	return systemdUnitAbsent(err) || c.User && systemdUserManagerAbsent(err)
+	return systemdUnitAbsent(err) || c.User && systemdUserManagerAbsent(err) || systemdNotRunning(err)
+}
+
+// systemdNotRunning recognises a machine systemd does not run (a container): systemctl is not installed, or it
+// reports that the system was not booted with systemd. No unit can exist or run there, so removing one is done.
+func systemdNotRunning(err error) bool {
+	var commandErr *CommandError
+	if !errors.As(err, &commandErr) {
+		return false
+	}
+	if errors.Is(commandErr.Cause, exec.ErrNotFound) || errors.Is(commandErr.Cause, os.ErrNotExist) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(commandErr.Output), "not been booted with systemd")
 }
 
 // retryRemoval repeats a refused `disable --now` once; a unit that systemd then shows is not running is removed
@@ -305,6 +318,10 @@ func launchdServiceAbsent(err error) bool {
 		return false
 	}
 	message := strings.ToLower(err.Error())
+	var commandErr *CommandError
+	if errors.As(err, &commandErr) {
+		message += " " + strings.ToLower(commandErr.Output) // the whole output: Error shows only its end
+	}
 	return strings.Contains(message, "no such process") ||
 		strings.Contains(message, "could not find service") ||
 		strings.Contains(message, "service not found") ||
