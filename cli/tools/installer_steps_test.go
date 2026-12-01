@@ -63,7 +63,8 @@ func runCapturedStep(t *testing.T, shell, helpers string, env []string, script s
 // braille frames on a UTF-8 terminal, | / - \ on another terminal, and plain "still waiting" lines without a
 // terminal, in every POSIX shell the installer meets. Each step runs until the output being checked has appeared
 // (no fixed sleeps: a loaded macOS runner drew only one frame in 0.4 s), and the elapsed seconds are matched as
-// any number, since a step can start just before a second boundary.
+// any number, since a step can start just before a second boundary. For the same reason (whole-second clock, a
+// 1 s cadence here) a quick step may show one "still waiting" tick, so the Verifying step allows it.
 func TestShellInstallerStepsShowLiveProgress(t *testing.T) {
 	helpers := stepHelpers(t)
 	shells := []string{"sh"}
@@ -82,7 +83,7 @@ func TestShellInstallerStepsShowLiveProgress(t *testing.T) {
 			t.Fatalf("%s non-UTF-8 terminal output = %q", shell, ascii)
 		}
 		plain := runCapturedStep(t, shell, helpers, []string{"PB_INSTALL_STEP_TTY=0", "PB_INSTALL_STEP_EVERY=1", "LANG=en_US.UTF-8"}, `run_step "Downloading Paperboat" `+stepUntil("still waiting")+`; run_step "Verifying" false || echo "status $?" >&2`)
-		if !regexp.MustCompile(`^Downloading Paperboat\.\.\.\n(  still waiting \(\d+s\)\n)+  ok \(\d+s\)\nVerifying\.\.\.\n  failed \(\d+s\)\nstatus 1\n$`).MatchString(plain) {
+		if !regexp.MustCompile(`^Downloading Paperboat\.\.\.\n(  still waiting \(\d+s\)\n)+  ok \(\d+s\)\nVerifying\.\.\.\n(  still waiting \(\d+s\)\n)*  failed \(\d+s\)\nstatus 1\n$`).MatchString(plain) {
 			t.Fatalf("%s non-terminal output = %q", shell, plain)
 		}
 		if strings.ContainsAny(plain, "\r\x1b") {
