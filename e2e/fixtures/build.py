@@ -53,6 +53,18 @@ def origin_main():
     return git('rev-parse', 'refs/remotes/origin/main').stdout.strip()
 
 
+def candidate_branch():
+    """E2E_BUILD_REF as a plain branch name, or '' when unset. It goes into a git command line and a refspec, so only
+    letters, digits, . _ - and / are taken, starting with a letter or digit: never an option, a second ref, a pattern or
+    a revision expression."""
+    branch = os.environ.get('E2E_BUILD_REF', '')
+    if branch and not (len(branch) <= 200 and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*', branch)
+                       and '..' not in branch and not any(part.endswith(('.', '.lock')) for part in branch.split('/'))
+                       and not branch.startswith('refs/')):
+        raise V.SetupError(f'E2E_BUILD_REF {branch[:60]!r} is not a plain branch name of origin')
+    return branch
+
+
 def target_commit():
     """The commit under test: origin/main, or E2E_BUILD_SHA to pin a frozen commit, which must be on origin/main.
     E2E_BUILD_REF names one origin branch (a release candidate that main will fast-forward to) it may be on instead."""
@@ -60,15 +72,25 @@ def target_commit():
     pinned = os.environ.get('E2E_BUILD_SHA', '').strip()
     if not pinned:
         return latest
-    commit = git('rev-parse', '--verify', '--quiet', f'{pinned}^{{commit}}', check=False).stdout.strip()
-    if commit and not git('merge-base', '--is-ancestor', commit, latest, check=False).returncode:
+    branch = candidate_branch()
+
+    def resolved():
+        return git('rev-parse', '--verify', '--quiet', f'{pinned}^{{commit}}', check=False).stdout.strip()
+
+    def on(commit, tip):
+        return commit and not git('merge-base', '--is-ancestor', commit, tip, check=False).returncode
+    commit = resolved()
+    if on(commit, latest):
         return commit
-    branch = os.environ.get('E2E_BUILD_REF', '').strip()
-    if commit and branch:
-        git('fetch', '--quiet', 'origin', f'+refs/heads/{branch}:refs/remotes/origin/{branch}')
-        if not git('merge-base', '--is-ancestor', commit, f'refs/remotes/origin/{branch}', check=False).returncode:
+    if branch:
+        # fetched first: a controller that has not seen the candidate yet does not know the commit either
+        tracking = f'refs/remotes/origin/{branch}'
+        git('fetch', '--quiet', 'origin', f'+refs/heads/{branch}:{tracking}')
+        commit = resolved()
+        if on(commit, tracking):
             return commit
-    raise V.SetupError(f'E2E_BUILD_SHA {pinned[:40]!r} is not a commit on origin/main')
+    raise V.SetupError(f'E2E_BUILD_SHA {pinned[:40]!r} is not a commit on origin/main'
+                       + (f' or on origin/{branch}' if branch else ''))
 
 
 def digest(path):

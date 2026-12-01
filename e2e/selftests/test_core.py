@@ -1,7 +1,9 @@
 """The harness must never say PASS for a run that did not show it. No devices, no network: `python3 -m unittest`."""
 import dataclasses
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import time
 import unittest
@@ -186,6 +188,76 @@ class FrozenBuild(unittest.TestCase):
         for options in ({'resolved': ''}, {'ancestor': 1}):
             with self.assertRaises(V.SetupError):
                 self.pick('bbbbbbbbbbbb', **options)
+
+
+class CandidateBranch(unittest.TestCase):
+    """E2E_BUILD_REF against real repositories: an origin with main, a candidate branch and another branch, and a
+    controller's clone that has fetched none of the candidate."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        origin, self.clone = Path(directory.name) / 'origin', Path(directory.name) / 'controller'
+
+        def run(where, *arguments):
+            return subprocess.run(['git', '-C', str(where), '-c', 'user.name=t', '-c', 'user.email=t@invalid',
+                                   '-c', 'commit.gpgsign=false', *arguments], check=True, capture_output=True,
+                                  text=True, timeout=60).stdout.strip()
+
+        def commit(message):
+            run(origin, 'commit', '--quiet', '--allow-empty', '-m', message)
+            return run(origin, 'rev-parse', 'HEAD')
+        origin.mkdir()
+        run(origin, 'init', '--quiet', '--initial-branch=main')
+        self.base = commit('base')
+        subprocess.run(['git', 'clone', '--quiet', '--no-local', str(origin), str(self.clone)], check=True,
+                       capture_output=True, timeout=60)
+        run(origin, 'checkout', '--quiet', '-b', 'rc/one')
+        self.candidate = commit('candidate')
+        run(origin, 'checkout', '--quiet', '-b', 'other', self.base)
+        self.elsewhere = commit('elsewhere')
+        run(origin, 'checkout', '--quiet', 'main')
+
+    def pick(self, pinned, ref=None):
+        from e2e.fixtures import build
+        environment = {'E2E_BUILD_SHA': pinned}
+        if ref is not None:
+            environment['E2E_BUILD_REF'] = ref
+        with mock.patch.object(build.config, 'REPO', self.clone), mock.patch.dict('os.environ', environment):
+            if ref is None:
+                os.environ.pop('E2E_BUILD_REF', None)
+            return build.target_commit()
+
+    def test_a_branch_commit_is_taken_only_when_the_named_branch_has_it(self):
+        for ref in (None, '', 'other', 'main'):
+            with self.subTest(ref=ref), self.assertRaisesRegex(V.SetupError, 'not a commit on origin/main'):
+                self.pick(self.candidate, ref)
+        self.assertEqual(self.pick(self.candidate, 'rc/one'), self.candidate)
+        self.assertEqual(self.pick(self.candidate[:12], 'rc/one'), self.candidate)
+        with self.assertRaisesRegex(V.SetupError, 'or on origin/rc/one'):
+            self.pick(self.elsewhere, 'rc/one')
+
+    def test_main_stays_accepted_and_an_unset_pin_is_main_whatever_the_branch(self):
+        self.assertEqual(self.pick(self.base, 'rc/one'), self.base)
+        self.assertEqual(self.pick('', 'rc/one'), self.base)
+
+    def test_a_branch_origin_does_not_have_is_setup_fail(self):
+        with self.assertRaisesRegex(V.SetupError, 'git fetch'):
+            self.pick(self.candidate, 'rc/absent')
+
+    def test_a_name_that_is_not_a_plain_branch_reaches_no_git_command(self):
+        from e2e.fixtures import build
+        ran = []
+        real = build.git
+        for ref in ('--upload-pack=touch x', '-q', 'rc/one:refs/heads/main', '+rc/one', 'rc/*', 'rc/one ', ' rc/one',
+                    'rc/one\n', 'a..b', 'HEAD~1', 'rc/one^', 'refs/heads/rc/one', '/rc', 'rc/', 'rc//one', '.hidden',
+                    'rc/.x', 'x.lock', 'x.', '@{-1}', 'a b', 'a\\b', 'x' * 201):
+            ran.clear()
+            with self.subTest(ref=ref), \
+                    mock.patch.object(build, 'git', lambda *a, **k: ran.append(a) or real(*a, **k)), \
+                    self.assertRaisesRegex(V.SetupError, 'not a plain branch name'):
+                self.pick(self.candidate, ref)
+            self.assertEqual([a for a in ran if a[0] == 'fetch'], [('fetch', '--quiet', 'origin', 'main')])
 
 
 class Redaction(unittest.TestCase):

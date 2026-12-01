@@ -88,7 +88,8 @@ containers are the stock official ones, installed with the published one-liner, 
 ## Build under test
 
 `E2E_BUILD_SHA=<commit on origin/main>` pins a frozen commit instead of the tip (a release under test); every
-platform builds from it and every result records it.
+platform builds from it and every result records it. `E2E_BUILD_REF=<branch of origin>` also lets the pin be a commit
+of that one branch: a release candidate that main will fast-forward to. It does nothing without `E2E_BUILD_SHA`.
 
 `E2E_BUILD_HOST=pbvm2,hermes` (only these two names; unset: none) builds on the first of these own hosts that
 `runner take <name> 40` gives us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
