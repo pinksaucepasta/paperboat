@@ -123,6 +123,14 @@
    "sha": "11e9c7063b55b3174bf5a2303c25c1c8e596f103",
    "step": "stock container: pb send run the way root's refusal says",
    "verdict": "FAIL"
+  },
+  {
+   "break": "send-daemon-killed",
+   "platform": "debian",
+   "run": "20261201T010623Z-3671942",
+   "sha": "76cddab9e299db4b3c301132d9d156efa0b101e0",
+   "step": "stock container: pb send run that way again, from a new docker exec",
+   "verdict": "FAIL"
   }
  ],
  "G-08": [
