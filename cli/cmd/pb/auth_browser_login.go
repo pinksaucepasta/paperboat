@@ -103,6 +103,13 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	if c.Bool("reauth") && c.Bool("change-account") {
 		return invocationError(errors.New("choose either --reauth or --change-account"))
 	}
+	// G-33: the install command showed nothing for 18 s between "Installed pb" and the sign-in link. A live step
+	// covers getting the link; it ends before any question and before the link is printed.
+	endPrepare := func(bool) {}
+	if !c.Bool("json") {
+		endPrepare = hostruntimecmd.StartWaitStep(c.ErrWriter, "Getting a sign-in link...")
+	}
+	defer endPrepare(false)
 	return loginInProgressFailure(store.WithBrowserLogin(issuer, func(state *config.BrowserLoginState, save func() error) error {
 		if resume != nil {
 			*state = *resume
@@ -124,6 +131,9 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 				machineID, err := deps.localMachineID(cfg)
 				if err != nil {
 					return err
+				}
+				if machineID != "" {
+					endPrepare(true) // a question may follow
 				}
 				if machineID == "" {
 					// Signed in, but this computer is not on the account yet: add it to the same account.
@@ -167,6 +177,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			}
 		}
 		// A persisted issued response is completed before requesting or presenting another approval.
+		endPrepare(true)
 		if state.Credential == nil {
 			if c.Bool("json") {
 				if err := writeCLIJSON(c.Writer, map[string]any{"state": "approval_required", "approval_url": state.ApprovalURL, "expires_at": state.ExpiresAt}); err != nil {

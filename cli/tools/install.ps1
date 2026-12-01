@@ -83,6 +83,48 @@ function Invoke-Paperboat([string]$FilePath, [object[]]$Arguments, [string]$Oper
   if ($LASTEXITCODE -ne 0) { throw "$Operation failed with exit code $LASTEXITCODE." }
 }
 
+# A live step for every wait, as in install.sh (step_*): on a console "  [|] <step> (Ns)" redrawn every 100 ms (braille
+# frames when the console is UTF-8) and "  [ok] <step> (Ns)" or "  [failed] <step> (Ns)" at the end; with output
+# redirected the plain step line, "  still waiting (Ns)" every 10 s and "  ok (Ns)"/"  failed (Ns)", with no control
+# characters. The work runs here as before; only the progress lines come from a background runspace.
+function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
+  $tty = $false
+  try { $tty = (-not [Console]::IsOutputRedirected) -and $Host.Name -eq 'ConsoleHost' } catch { $tty = $false }
+  if ($env:PB_INSTALL_STEP_TTY -eq '1') { $tty = $true } elseif ($env:PB_INSTALL_STEP_TTY -eq '0') { $tty = $false }
+  $every = 10
+  if ([string]$env:PB_INSTALL_STEP_EVERY -match '^[1-9][0-9]{0,3}$') { $every = [int]$env:PB_INSTALL_STEP_EVERY }
+  $frames = @('|', '/', '-', '\')
+  try { if ([Console]::OutputEncoding.CodePage -eq 65001) { $frames = @(0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0x2827, 0x2807, 0x280F | ForEach-Object { [string][char]$_ }) } } catch { }
+  $state = [hashtable]::Synchronized(@{ Done = $false; Label = $Label; Tty = $tty; Every = $every; Frames = $frames; Clock = [Diagnostics.Stopwatch]::StartNew() })
+  if (-not $tty) { [Console]::Out.WriteLine("$Label...") }
+  $progress = [PowerShell]::Create()
+  [void]$progress.AddScript({
+    param($state)
+    $esc = [string][char]27
+    $i = 0
+    $next = $state.Every
+    while (-not $state.Done) {
+      $seconds = [int][Math]::Floor($state.Clock.Elapsed.TotalSeconds)
+      if ($state.Tty) { [Console]::Out.Write("`r$esc[2K  [$($state.Frames[$i % $state.Frames.Count])] $($state.Label) ($($seconds)s)"); $i++ }
+      elseif ($seconds -ge $next) { [Console]::Out.WriteLine("  still waiting ($($seconds)s)"); $next += $state.Every }
+      Start-Sleep -Milliseconds 100
+    }
+  }).AddArgument($state)
+  $pending = $progress.BeginInvoke()
+  $mark = 'failed'
+  try {
+    $result = & $Work
+    $mark = 'ok'
+    return $result
+  } finally {
+    $state.Done = $true
+    try { [void]$progress.EndInvoke($pending) } catch { }
+    $progress.Dispose()
+    $seconds = [int][Math]::Floor($state.Clock.Elapsed.TotalSeconds)
+    if ($tty) { [Console]::Out.WriteLine("`r$([char]27)[2K  [$mark] $Label ($($seconds)s)") } else { [Console]::Out.WriteLine("  $mark ($($seconds)s)") }
+  }
+}
+
 function Invoke-PaperboatInstall([string]$FilePath) {
   $raw = & $FilePath 'install' '--json'
   if ($LASTEXITCODE -ne 0) { throw "Paperboat installation failed with exit code $LASTEXITCODE." }
@@ -105,13 +147,15 @@ try {
     Set-Acl -LiteralPath $tokenFile -AclObject $security
     $token = $null
   }
-  $version = if ($requestedVersion -eq 'latest') { Get-LatestVersion $repository } else { $requestedVersion }
+  $version = if ($requestedVersion -eq 'latest') { Invoke-PaperboatStep 'Finding the latest Paperboat release' { Get-LatestVersion $repository } } else { $requestedVersion }
   if ($version -notmatch '^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$') { throw "pb installer: $version is not a release version like 2026.11.18.1" }
   $releaseUrl = "https://github.com/$repository/releases/download/$version"
   $sums = Join-Path $dir 'SHA256SUMS'
   $sumsSignature = Join-Path $dir 'SHA256SUMS.sig'
-  Download-HttpsFile "$releaseUrl/SHA256SUMS" $sums 60 1048576
-  Download-HttpsFile "$releaseUrl/SHA256SUMS.sig" $sumsSignature 60 65536
+  Invoke-PaperboatStep "Downloading the signed checksums of release $version" {
+    Download-HttpsFile "$releaseUrl/SHA256SUMS" $sums 60 1048576
+    Download-HttpsFile "$releaseUrl/SHA256SUMS.sig" $sumsSignature 60 65536
+  } | Out-Null
   $sshKeygen = Get-SshKeygen
   $allowed = Join-Path $dir 'allowed_signers'
   [IO.File]::WriteAllText($allowed, $allowedSigners + "`n", (New-Object Text.UTF8Encoding($false)))
@@ -124,9 +168,11 @@ try {
   $startInfo.CreateNoWindow = $true
   $startInfo.RedirectStandardOutput = $true
   $startInfo.RedirectStandardError = $true
-  $verify = [Diagnostics.Process]::Start($startInfo)
-  if (-not $verify.WaitForExit(60000)) { $verify.Kill(); throw 'pb installer: verifying the release signature timed out; nothing was installed.' }
-  if ($verify.ExitCode -ne 0) { throw 'pb installer: the release signature on SHA256SUMS is not valid; nothing was installed.' }
+  Invoke-PaperboatStep 'Verifying the release signature' {
+    $verify = [Diagnostics.Process]::Start($startInfo)
+    if (-not $verify.WaitForExit(60000)) { $verify.Kill(); throw 'pb installer: verifying the release signature timed out; nothing was installed.' }
+    if ($verify.ExitCode -ne 0) { throw 'pb installer: the release signature on SHA256SUMS is not valid; nothing was installed.' }
+  } | Out-Null
   # SHA256SUMS carries the release signature only when its first line names this version, so a signed file from another release cannot be replayed here.
   $sumLines = @(Get-Content -LiteralPath $sums)
   if ($sumLines.Count -lt 2 -or $sumLines[0] -cne "# paperboat-release $version") { throw "pb installer: SHA256SUMS is signed for a different release than $version" }
@@ -134,10 +180,12 @@ try {
   if ($listed.Count -ne 1) { throw "pb installer: SHA256SUMS does not list $asset exactly once" }
   $productSha = $listed[0].Substring(0, 64)
   $download = Join-Path $dir $asset
-  Download-HttpsFile "$releaseUrl/$asset" $download 300 536870912
-  $downloadItem = Get-Item -LiteralPath $download -Force
-  if ($downloadItem.PSIsContainer -or ($downloadItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Paperboat product must be a regular non-reparse file.' }
-  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash.ToLowerInvariant() -cne $productSha) { throw 'Paperboat product digest mismatch.' }
+  Invoke-PaperboatStep "Downloading $asset" {
+    Download-HttpsFile "$releaseUrl/$asset" $download 300 536870912
+    $downloadItem = Get-Item -LiteralPath $download -Force
+    if ($downloadItem.PSIsContainer -or ($downloadItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Paperboat product must be a regular non-reparse file.' }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash.ToLowerInvariant() -cne $productSha) { throw 'Paperboat product digest mismatch.' }
+  } | Out-Null
   Unblock-File -LiteralPath $download -ErrorAction SilentlyContinue
 
   if ($null -ne $tokenFile) {

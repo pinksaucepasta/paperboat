@@ -109,6 +109,15 @@ func TestInstallPowerShellDownloadsVerifiesInstallsAndLogsIn(t *testing.T) {
 	if strings.Index(joined, "pb install") > strings.Index(joined, "pb login") {
 		t.Fatalf("login ran before install: %q", joined)
 	}
+	// G-33: every wait shows a step; with output redirected the lines carry no control characters.
+	for _, step := range []string{"Finding the latest Paperboat release...", "Downloading the signed checksums of release " + fakeVersion + "...", "Verifying the release signature...", "Downloading pb-windows-"} {
+		if !strings.Contains(out, step) {
+			t.Fatalf("output lacks the step %q:\n%s", step, out)
+		}
+	}
+	if strings.Count(out, "  ok (") < 4 || strings.ContainsAny(out, "\r\x1b") {
+		t.Fatalf("redirected step output is not plain: %q", out)
+	}
 }
 
 func TestInstallPowerShellPinnedVersionSkipsTheLatestLookup(t *testing.T) {
@@ -325,5 +334,40 @@ func TestInstallPowerShellArchitectureNeverDependsOnRuntimeInformationAlone(t *t
 		if got[i] != c.want {
 			t.Errorf("Get-PaperboatArch(%q, %q, %q) = %s, want %s", c.wow, c.native, c.runtime, got[i], c.want)
 		}
+	}
+}
+
+// G-33: install.ps1 showed nothing for 17 s on a console. Invoke-PaperboatStep spins with the step and elapsed seconds on a
+// console and prints plain "still waiting" lines without one, as install.sh does, and a failed step says so and rethrows.
+func TestInstallPowerShellStepShowsLiveProgress(t *testing.T) {
+	shell := findPwsh(t)
+	text, err := os.ReadFile("install.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(string(text), "function Invoke-PaperboatStep")
+	end := strings.Index(string(text[start:]), "\n}\n")
+	if start < 0 || end < 0 {
+		t.Fatal("install.ps1 has no Invoke-PaperboatStep")
+	}
+	fn := string(text[start : start+end+3])
+	run := func(tty, body string) (string, error) {
+		command := exec.Command(shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'\n"+fn+"\n"+body)
+		command.Env = append(os.Environ(), "PB_INSTALL_STEP_TTY="+tty, "PB_INSTALL_STEP_EVERY=1")
+		out, err := command.CombinedOutput()
+		return string(out), err
+	}
+	out, err := run("0", "$v = Invoke-PaperboatStep 'Downloading pb' { Start-Sleep -Milliseconds 2600; 'value' }; [Console]::Out.WriteLine('got ' + $v)")
+	if err != nil || !strings.Contains(out, "Downloading pb...\n") || !strings.Contains(out, "  still waiting (1s)\n") || !strings.Contains(out, "  still waiting (2s)\n") ||
+		!strings.Contains(out, "  ok (2s)\n") || !strings.Contains(out, "got value") || strings.ContainsAny(out, "\r\x1b") {
+		t.Fatalf("redirected: err %v, output %q", err, out)
+	}
+	out, err = run("1", "Invoke-PaperboatStep 'Downloading pb' { Start-Sleep -Milliseconds 1300 } | Out-Null")
+	if err != nil || !strings.Contains(out, "\r\x1b[2K  [") || !strings.Contains(out, "] Downloading pb (0s)") || !strings.Contains(out, "Downloading pb (1s)") || !strings.HasSuffix(out, "\r\x1b[2K  [ok] Downloading pb (1s)\n") {
+		t.Fatalf("console: err %v, output %q", err, out)
+	}
+	out, err = run("0", "Invoke-PaperboatStep 'Verifying' { throw 'bad signature' }")
+	if err == nil || !strings.Contains(out, "  failed (0s)") || !strings.Contains(out, "bad signature") {
+		t.Fatalf("failure: err %v, output %q", err, out)
 	}
 }

@@ -866,3 +866,32 @@ func TestBrowserLoginFreshRemovesThenAdds(t *testing.T) {
 		t.Fatalf("output=%s", out)
 	}
 }
+
+// G-33: the install command was silent for 18 s before the sign-in link, and the link must stay on its own line, ending
+// with a newline before any wait line, so a person can copy it.
+func TestBrowserLoginShowsAStepBeforeTheLinkAndEndsTheLinkWithANewline(t *testing.T) {
+	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "myteam"}}
+	srv := loginDeviceServer(t, f)
+	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
+		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+	})
+	path, _ := browserLoginFixture(t, srv.URL)
+	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser", "--workspace", "myteam")
+	if err != nil {
+		t.Fatalf("login: %v\n%s", err, out)
+	}
+	step, link, wait := strings.Index(out, "Getting a sign-in link..."), strings.Index(out, "Open this link"), strings.Index(out, "Waiting for approval...")
+	if step < 0 || link < 0 || wait < 0 || !(step < link && link < wait) {
+		t.Fatalf("want the step, then the link, then the wait:\n%s", out)
+	}
+	block := out[link:wait]
+	if !strings.HasSuffix(block, "(the page shows the same code)\n\n") || strings.Contains(block, "\r") {
+		t.Fatalf("the link block does not end with a newline before the wait line: %q", block)
+	}
+	for _, line := range strings.Split(block, "\n") {
+		if strings.Contains(line, "://") && strings.TrimSpace(line) != strings.Fields(line)[0] {
+			t.Fatalf("the link shares its line with other text: %q", line)
+		}
+	}
+}
