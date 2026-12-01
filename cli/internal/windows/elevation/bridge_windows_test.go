@@ -747,3 +747,22 @@ func TestTimedOutStepMessageNamesThePhaseOnce(t *testing.T) {
 		t.Fatalf("message = %q", message)
 	}
 }
+
+// G-33: while bootstrap spins its own step for the administrator step, the bridge prints no "still working" lines
+// into the spinner; restore brings them back.
+func TestSuppressProgressSilencesAndRestoresBridgeReports(t *testing.T) {
+	previous := bridgeProgress
+	t.Cleanup(func() { bridgeProgress = previous })
+	reports := 0
+	bridgeProgress = func(time.Duration) { reports++ }
+	restore := SuppressProgress()
+	bridgeProgress(time.Second)
+	if reports != 0 {
+		t.Fatal("a report reached the terminal while suppressed")
+	}
+	restore()
+	bridgeProgress(time.Second)
+	if reports != 1 {
+		t.Fatalf("reports after restore = %d, want 1", reports)
+	}
+}

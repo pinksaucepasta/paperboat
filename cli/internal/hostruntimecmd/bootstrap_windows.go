@@ -332,10 +332,16 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		}
 	}()
 
-	// Plain line: the UAC prompt follows, so no frames run here.
-	fmt.Fprintln(stderr, "Starting the machine services...")
-	if err := elevation.RunRuntimeService(ctx, elevatedPath, elevation.ActionInstallCommit, request); err != nil {
-		return fmt.Errorf("install Paperboat Windows host runtime: %w", err)
+	// A live step (G-33: 36 s with nothing new here). The UAC prompt is its own secure desktop, so the console can
+	// keep spinning; the elevation bridge's own "still working" lines are off while the step reports progress.
+	starting := newPairStep(stderr, "Starting the machine services...")
+	starting.spin()
+	restoreProgress := elevation.SuppressProgress()
+	installErr := elevation.RunRuntimeService(ctx, elevatedPath, elevation.ActionInstallCommit, request)
+	restoreProgress()
+	starting.end(installErr == nil)
+	if installErr != nil {
+		return fmt.Errorf("install Paperboat Windows host runtime: %w", installErr)
 	}
 	environment := newPairStep(stderr, "Setting up encrypted environment...")
 	environment.spin()
