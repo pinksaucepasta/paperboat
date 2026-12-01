@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
@@ -86,6 +87,10 @@ func uninstallCommand() *cobra.Command {
 			foreign := foreignPathsOf(command, preservedInboxes)
 			executable, executableErr := os.Executable()
 			home, homeErr := os.UserHomeDir()
+			// A container whose main process is pb: refuse before anything is removed.
+			if err := refuseForegroundDaemonAsPID1(); err != nil {
+				return err
+			}
 			productHandoffReady := !platformProductHandoffRequired()
 			productStatusPath := ""
 			daemonStopConfirmed := false
@@ -112,7 +117,10 @@ func uninstallCommand() *cobra.Command {
 					}
 					serviceCtx, cancelService := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout())
 					defer cancelService()
-					err := localdaemon.RemoveCurrentUserService(serviceCtx, executable)
+					// A non-root install without systemd also runs the detached user supervisor with hostd and the
+					// session owner under it; they hold the user's state until they are stopped.
+					// A foreground daemon started in a terminal is recorded nowhere: stop it too, or it rewrites its state.
+					err := errors.Join(localdaemon.RemoveCurrentUserService(serviceCtx, executable), hostruntimecmd.RemoveUserSupervisor(serviceCtx), stopForegroundDaemons(serviceCtx))
 					if err == nil {
 						daemonStopConfirmed = true
 					}

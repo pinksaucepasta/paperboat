@@ -332,6 +332,9 @@ func newHostUnixSweep(plan unixPurgePlan) unixSweep {
 		plan:              plan,
 		restartUserDaemon: restartUserDaemon,
 		run: func(ctx context.Context, name string, arguments ...string) error {
+			if filepath.Base(name) == "systemctl" && !systemdBooted() {
+				return nil // no systemd (a container): no unit exists to stop, disable or reload
+			}
 			return exec.CommandContext(ctx, name, arguments...).Run()
 		},
 		remove:    os.RemoveAll,
@@ -1035,4 +1038,12 @@ func systemInstallationPresent(plan unixPurgePlan) bool {
 		}
 	}
 	return false
+}
+
+// systemdBooted reports whether systemd runs this machine (sd_booted: /run/systemd/system exists). Without it (a
+// container whose PID 1 is not systemd, or no systemd installed) root uninstall failed every stage that ran
+// systemctl (golden G-07: final_inventory, machine_guard, account_sweep, errno 2) and kept the whole installation.
+var systemdBooted = func() bool {
+	info, err := os.Stat("/run/systemd/system")
+	return err == nil && info.IsDir()
 }

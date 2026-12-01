@@ -33,6 +33,9 @@ const detachedLogLimit = 4 << 20
 type DetachedController struct {
 	// Definition is the unit file, for callers that pass no path (Inspect and Stop from update checks).
 	Definition string
+	// StopGroup also ends the rest of the process group the detached process leads (it starts with Setsid): a
+	// supervisor's children (hostd, its worker, the session owner) outlived its stop and kept the user's state.
+	StopGroup bool
 }
 
 var _ NativeLifecycleController = DetachedController{}
@@ -221,6 +224,11 @@ func (c DetachedController) stop(ctx context.Context, definitionPath string) err
 	if syscall.Kill(pid, 0) == nil {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
+	if c.StopGroup {
+		if err := stopProcessGroup(ctx, pid); err != nil {
+			return err
+		}
+	}
 	if err := os.Remove(detachedPIDPath(definitionPath)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -261,4 +269,31 @@ func (c DetachedController) Start(_ context.Context, definitionPath string) erro
 }
 func (c DetachedController) Stop(ctx context.Context, definitionPath string) error {
 	return c.stop(ctx, definitionPath)
+}
+
+// detachedGroupStopLimit bounds waiting for the rest of a stopped supervisor's process group.
+var detachedGroupStopLimit = 10 * time.Second
+
+// stopProcessGroup ends what is left of the process group pgid led (SIGTERM, then SIGKILL after the bound). A group
+// with no members left is done.
+func stopProcessGroup(ctx context.Context, pgid int) error {
+	if pgid <= 1 {
+		return nil
+	}
+	if err := syscall.Kill(-pgid, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	deadline := time.Now().Add(detachedGroupStopLimit)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(-pgid, 0); errors.Is(err, syscall.ESRCH) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	return nil
 }

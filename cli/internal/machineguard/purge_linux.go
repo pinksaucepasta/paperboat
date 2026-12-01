@@ -27,13 +27,7 @@ func Purge(ctx context.Context) error {
 			Libexec:    []string{"/usr/local/libexec/paperboat-machineguard"},
 			TrustDirs:  []string{"/usr/local/share/ca-certificates", "/etc/ssl/certs"},
 		},
-		Run: func(ctx context.Context, name string, args ...string) error {
-			output, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-			if err != nil {
-				return fmt.Errorf("%s %v: %w: %s", name, args, err, output)
-			}
-			return nil
-		},
+		Run: runGuardPurgeCommand,
 		Uninstall: func(ctx context.Context) error {
 			_, err := Uninstall(ctx)
 			return err
@@ -147,6 +141,25 @@ func removeOwnedGuardUnit(path string) error {
 func removeOwnedPath(path string) error {
 	if err := os.RemoveAll(path); err != nil && !os.IsNotExist(err) {
 		return err
+	}
+	return nil
+}
+
+// systemdBooted reports whether systemd runs this machine (sd_booted: /run/systemd/system exists).
+var systemdBooted = func() bool {
+	info, err := os.Stat("/run/systemd/system")
+	return err == nil && info.IsDir()
+}
+
+// runGuardPurgeCommand runs one of the purge's service-manager commands; without systemd there is no guard unit to
+// stop, disable or reload.
+func runGuardPurgeCommand(ctx context.Context, name string, args ...string) error {
+	if filepath.Base(name) == "systemctl" && !systemdBooted() {
+		return nil
+	}
+	output, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s %v: %w: %s", name, args, err, output)
 	}
 	return nil
 }

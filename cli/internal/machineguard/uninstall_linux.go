@@ -25,7 +25,7 @@ func Uninstall(ctx context.Context) (UninstallResult, error) {
 		return UninstallResult{}, lockErr
 	}
 	defer lifecycle.Close()
-	return uninstallLinux(ctx, "/etc/systemd/system", DefaultStateDir, "/usr/local/share/ca-certificates", execGuardCommand, RestoreDeny)
+	return uninstallLinux(ctx, "/etc/systemd/system", DefaultStateDir, "/usr/local/share/ca-certificates", uninstallGuardCommand, RestoreDeny)
 }
 
 type linuxUninstallConfig struct{ UnitDir, StateDir, TrustDir, ServiceName, DenyName, DenyUnit string }
@@ -183,4 +183,13 @@ func removeLinuxTrustFiles(ctx context.Context, roots []ownedRoot, trust string,
 		return removeOwnedRootState(roots)
 	}
 	return nil
+}
+
+// uninstallGuardCommand is execGuardCommand for removal: without systemd (a container) no guard unit exists to stop,
+// disable or reload, so its systemctl commands are skipped instead of failing the uninstall.
+func uninstallGuardCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if filepath.Base(name) == "systemctl" && !systemdBooted() {
+		return nil, nil
+	}
+	return execGuardCommand(ctx, name, args...)
 }
