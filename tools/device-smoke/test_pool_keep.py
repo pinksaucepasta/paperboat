@@ -211,6 +211,43 @@ class KeepTest(unittest.TestCase):
         self.assertNotIn('x/gone', self.asked())
         self.assertNotIn(('own', 1), self.env.started())  # no other repository stands in for it
 
+    def floor(self, text, pool='linuxpool'):
+        (self.env.home / '.config' / 'paperboat-dev' / f'{pool}.caps').write_text(text)
+
+    def test_a_free_floor_is_kept_besides_held_hosts_and_keep_stays_when_idle(self):
+        self.floor('free 3\n')
+        self.env.up(1, 2)
+        self.env.github({'own': [{'id': 1, 'jobs': [job('linuxpool', 1)]}, {'id': 2, 'jobs': [job('linuxpool', 2)]}]})
+        self.env.board_file.write_text('linuxpool-1 up held 30m lane: a\nlinuxpool-2 up held 30m lane: b\n')
+        status = self.one_round(1)
+        self.assertIn('target=1 want=5 fresh=2', status)
+        self.assertEqual(len(self.env.started()), 3, self.env.started())
+
+    def test_static_free_hosts_count_towards_the_linux_floor(self):
+        self.floor('free 3\n')
+        self.env.board_file.write_text('az-eas-1 up FREE\npbvm2 up FREE\naz-eas-2 up held 5m lane: x\n')
+        status = self.one_round(1)
+        self.assertIn('free-floor=3 static-free=2', status)
+        self.assertEqual(len(self.env.started()), 1, self.env.started())
+
+    def one_round(self, n):
+        """Runs keep until its first status line, with no idle time allowed; it must still be running then."""
+        proc = subprocess.Popen(['bash', str(HERE / 'linuxpool.sh'), 'keep', str(n)],
+                                env=self.env.env(POOL_KEEP_IDLE='0', POOL_KEEP_INTERVAL='30'),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        deadline = time.time() + 40
+        while time.time() < deadline:
+            text = self.env.keep_log.read_text() if self.env.keep_log.exists() else ''
+            lines = [line for line in text.splitlines() if ' status ' in line]
+            if lines:
+                time.sleep(1)
+                self.assertIsNone(proc.poll(), self.env.keep_log.read_text())
+                return lines[0]
+            time.sleep(0.2)
+        self.fail('no status line: ' + text)
+
     def test_a_capped_range_gets_no_more_than_its_jobs(self):
         (self.env.home / '.config' / 'paperboat-dev' / 'linuxpool.caps').write_text('winpool-gh 2')  # no newline
         self.env.github({'b/r': [{'id': 5, 'jobs': [job('linuxpool', 40, 'queued', age=2)]}]})

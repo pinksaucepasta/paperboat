@@ -55,6 +55,12 @@ exec 8>"${TMPDIR:-/tmp}/pb-remote-test-$host-$worktree.lock"
 flock 8
 . "$tools/runner-board.sh"
 [ "$module" != prepush ] || board_may_take=1 # the pre-push hook picks a free host itself
+# How long this run may take (minutes): the guard refuses a pool host that ends within that plus 20. Set PB_RUN_MIN to
+# what it really takes.
+if [ -z "${PB_RUN_MIN:-}" ]; then
+  case "$module $*" in prepush*) PB_RUN_MIN=15 ;; *' -run'*) PB_RUN_MIN=20 ;; cli\ * | server\ *) PB_RUN_MIN=60 ;; *) PB_RUN_MIN=30 ;; esac
+fi
+export PB_RUN_MIN
 board_guard "remote-test: $worktree $module $sha" "$alias" "$host"
 trap board_release EXIT
 

@@ -6,9 +6,12 @@
 # GitHub still has a job for (queued, pending or running) is never dispatched. A runner that is down, or still not up
 # after POOL_KEEP_STUCK (20 min), is made up for. Only a request still waiting for a runner is ever cancelled: never a
 # run with a running job, or with a slot somebody holds. keep never stops or releases a runner. It ends on `keep stop`,
-# or when no runner it manages had a holder for POOL_KEEP_IDLE (20 min); any other end (a signal without `keep stop`, a
+# or when no runner it manages had a holder for POOL_KEEP_IDLE (20 min) and no free floor is set; any other end (a signal without `keep stop`, a
 # failed command) is logged and exits non-zero, so pools-keep.sh restarts it.
 # One instance per pool; `keep N` while it runs only changes the target and names the running pid.
+#
+# Free floor: a line "free N" in <pool>.caps keeps N hosts free besides the held ones (Linux: static free hosts count
+# towards it) and keep then never ends for being idle. Range caps still limit it: a full cap logs "short by".
 #
 # A holder is an unexpired runner board lock (`runner board`), or a claim a worktree made with start or adopt. Claims
 # naming the shared checkout are not holders: `runner take` writes them and `runner free` leaves them behind.
@@ -308,7 +311,15 @@ pool_keep_cap() {
   done < "$file"
 }
 
-# One round. Sets KEEP_HELD to the number of managed runners with a holder. Returns 1 if the pool could not be read.
+# Hosts without a lease (Azure and the other static ones) that the board shows free: they count towards the Linux floor.
+pool_keep_static_free() {
+  local tool=${PB_RUNNER:-$HOME/bin/runner} out
+  [ "$POOL" = linuxpool ] && [ -x "$tool" ] && out=$("$tool" board) || { echo 0; return 0; }
+  grep -cE '^(az-[a-z0-9-]+|pbvm2|pbvm3|hermes) +up +FREE' <<<"$out" || true
+}
+
+# One round. Sets KEEP_HELD to the number of managed runners with a holder, and KEEP_FREE to the floor of free ones.
+# Returns 1 if the pool could not be read.
 pool_keep_tick() {
   local target=$1 hours=$2 ups boarded boarded_slots holder now
   ups=$(up) || { pool_keep_say read "cannot read the jump host: nothing done"; return 1; }
@@ -435,6 +446,18 @@ pool_keep_tick() {
   # Held runners are all made up for when their leases end, however small the target: it never lets lanes' hosts run out.
   want=$target
   [ "$KEEP_HELD" -le "$want" ] || want=$KEEP_HELD
+  # "free N" in <pool>.caps, read every round: N hosts nobody holds, whatever the target. Every held runner is wanted
+  # on top, so a host taken, or one about to end, is made up for.
+  KEEP_FREE=$(pool_keep_cap free)
+  local floor=''
+  if [ "${KEEP_FREE:-0}" -gt 0 ]; then
+    local static extra
+    static=$(pool_keep_static_free)
+    extra=$((KEEP_FREE - static))
+    [ "$extra" -ge 0 ] || extra=0
+    [ $((KEEP_HELD + extra)) -le "$want" ] || want=$((KEEP_HELD + extra))
+    floor=" free-floor=$KEEP_FREE static-free=$static"
+  fi
   [ "$want" -le "$MAX" ] || want=$MAX
 
   # A range on the main owner without room has no free slot: nothing is requested there, nor moved there.
@@ -561,7 +584,7 @@ pool_keep_tick() {
   pool_keep_main_note "$now"
   exec 5>&- 9>&-
   local summary
-  summary="target=$target want=$want fresh=$fresh coming=$coming held=$KEEP_HELD queued: $(pool_keep_queue "$now" "${keys[@]}" own)"
+  summary="target=$target want=$want fresh=$fresh coming=$coming held=$KEEP_HELD$floor queued: $(pool_keep_queue "$now" "${keys[@]}" own)"
   pool_keep_log "status $summary; $(pool_keep_main_text)" # every round, so a target too small for what is held shows
   echo "$(pool_keep_ist "$now") IST $summary" > "$CLAIMS/keep.status" # the header of `runner board`
   if [ ${#started_slots[@]} -gt 0 ]; then # leftovers of the runners that held these slots
@@ -656,8 +679,8 @@ pool_keep_loop() {
     if pool_keep_tick "$target" "$hours" 6>&- 7>&-; then # nothing it starts may keep the instance lock
       failing=''
       now=$(date +%s)
-      [ "$KEEP_HELD" = 0 ] || last_held=$now
-      if [ "$KEEP_HELD" = 0 ] && [ $((now - last_held)) -ge "$KEEP_IDLE" ]; then
+      [ "$KEEP_HELD" = 0 ] && [ "${KEEP_FREE:-0}" = 0 ] || last_held=$now
+      if [ "$KEEP_HELD" = 0 ] && [ "${KEEP_FREE:-0}" = 0 ] && [ $((now - last_held)) -ge "$KEEP_IDLE" ]; then
         pool_keep_sweep exit # before the lock: a `keep N` meanwhile must not wait for it
         flock 6
         if [ "$(stat -c %y "$CLAIMS/keep.target")" = "$seen" ]; then

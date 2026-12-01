@@ -100,8 +100,54 @@ class BoardTest(Base):
         self.assertIn('without 50m of lease left', done.stderr)
         self.assertRegex(done.stderr, r'linuxpool-1 lease ends .*\(49m left\)')
         self.assertIn('linuxpool-2 lease end unknown', done.stderr)
-        self.assertEqual(self.runner('take', 'linuxpool', '45', 'lane: other').stdout, 'linuxpool-1\n')  # no --min: as before
+        done = self.runner('take', 'linuxpool', '45', 'lane: other')  # no --min: the minutes asked for are the run
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout, 'linuxpool-2\n')  # lease end unknown is only refused with --min
+        done = self.runner('take', 'linuxpool', '45', 'lane: third')
+        self.assertEqual(done.returncode, 3, done.stdout)
+        self.assertIn('without 65m of lease left', done.stderr)
+        self.assertEqual(self.runner('take', 'linuxpool', '25', 'lane: short').stdout, 'linuxpool-1\n')
         self.assertEqual(self.runner('take', '--min', '600', 'hermes', '45', 'lane').stdout, 'hermes\n')  # no GitHub lease
+
+    def test_renew_and_keep_warn_when_the_host_is_about_to_end(self):
+        self.up(1, 2)
+        self.end(1, 200)
+        self.end(2, 25)
+        self.lock('linuxpool-1', 'lane: long')
+        self.lock('linuxpool-2', 'lane: ending')
+        for args, warned in ((('renew', 'linuxpool-1', '60'), False), (('keep', 'linuxpool-1'), False),
+                             (('renew', 'linuxpool-2', '10'), True), (('keep', 'linuxpool-2'), True)):
+            with self.subTest(args=args):
+                done = self.runner(*args)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual('WARNING: linuxpool-2 ends' in done.stderr, warned, done.stderr)
+
+    def test_a_run_that_outlasts_the_host_is_refused_by_guard(self):
+        self.up(1)
+        self.end(1, 70)
+        for lock in (False, True):  # a free host, then the caller's own
+            if lock:
+                self.lock('linuxpool-1', 'lane: mine')
+            done = self.runner('guard', 'linuxpool-1', 'p', '1', PB_RUN_MIN='60')
+            self.assertEqual((done.returncode, done.stdout), (3, ''), done.stderr)
+            self.assertIn('too short for a 60 min run', done.stderr)
+            self.assertEqual((self.locks / 'linuxpool-1').exists(), lock)  # a refusal leaves no lock behind
+        self.assertEqual(self.runner('guard', 'linuxpool-1', 'p', '1', PB_RUN_MIN='45').stdout, 'mine\n')
+        self.assertEqual(self.runner('guard', 'linuxpool-1', 'p', '1', PB_RUN_MIN='').stdout, 'mine\n')
+        self.assertEqual(self.runner('guard', 'hermes', 'p', '1', PB_RUN_MIN='600').returncode, 0)  # no GitHub lease
+
+    def test_a_test_helper_that_names_no_duration_gets_its_job_types_default(self):
+        self.up(1)
+        self.end(1, 40)
+        self.lock('linuxpool-1', 'lane: mine')
+        for purpose, code in (('remote-test: wt cli abc', 3), ('remote-test: wt prepush abc', 0), ('win-remote-test: wt cli abc', 3),
+                              ('nightly: wt abc', 3), ('lane: by hand', 0)):
+            with self.subTest(purpose=purpose):
+                done = self.runner('guard', 'linuxpool-1', purpose, '1', PB_RUN_MIN='')
+                self.assertEqual(done.returncode, code, done.stderr)
+
+    def test_board_says_that_a_static_host_has_no_lease_end(self):
+        self.assertTrue(self.line('hermes').endswith('FREE | no lease end'), self.line('hermes'))
 
     def test_expiring_lists_hosts_ending_soon_with_their_holder(self):
         self.up(1, 2, 3)
@@ -283,9 +329,9 @@ class StaticHostsTest(Base):
     def test_listed_hosts_show_up_or_down_with_no_lease(self):
         board = self.board()
         for name in ('az-1', 'az-2', 'pbvm1'):
-            self.assertEqual(board[name], f'{name} up FREE')
+            self.assertEqual(board[name], f'{name} up FREE | no lease end')
         self.assertEqual(board['az-3'], 'az-3 down FREE')
-        self.assertEqual(board['hermes'], 'hermes up FREE')
+        self.assertEqual(board['hermes'], 'hermes up FREE | no lease end')
         self.assertEqual(self.runner('expiring', '600').stdout, '')
 
     def test_take_free_and_min_work_by_name_and_family(self):

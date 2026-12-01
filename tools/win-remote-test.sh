@@ -23,6 +23,7 @@ worktree=$(printf %s "${root##*/}" | tr -c 'A-Za-z0-9._-' _)
 exec 8>"${TMPDIR:-/tmp}/pb-win-remote-test-$host.lock"
 flock 8
 . tools/runner-board.sh
+export PB_RUN_MIN="${PB_RUN_MIN:-60}" # the guard refuses a pool host that ends within this plus 20
 board_guard "win-remote-test: $worktree $module $sha" "$host"
 trap board_release EXIT
 

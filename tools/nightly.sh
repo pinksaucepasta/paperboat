@@ -28,6 +28,7 @@ if [ -n "$host" ]; then
   worktree=$(printf %s "${root##*/}" | tr -c 'A-Za-z0-9._-' _)-nightly
   sha=$(git rev-parse --short HEAD) || exit 2
   . tools/runner-board.sh
+  export PB_RUN_MIN="${PB_RUN_MIN:-90}" # the guard refuses a pool host that ends within this plus 20
   board_guard "nightly: $worktree $sha" "$alias" "$host"
   stage=$(mktemp -d "${TMPDIR:-/tmp}/pb-nightly.XXXXXX") || exit 2
   trap 'rm -rf "$stage"; board_release' EXIT
