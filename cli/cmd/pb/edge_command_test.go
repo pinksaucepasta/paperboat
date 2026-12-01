@@ -313,8 +313,9 @@ func selfhostTestInventoryJSON(itemsJSON string) string {
 // the latency shown; a relay whose probe is old and whose observation is old stays unavailable.
 func TestRelayListIdleMachineShowsProbedRelaysReady(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
+	// A relay's lease ends about 30 s after its observation, as in the real signed set.
 	relay := func(node, region string, rtt, probedAgo int64) localapi.RelayCandidate {
-		c := localapi.RelayCandidate{NodeID: node, Region: region, State: "ready", ObservedAt: now.Unix() - 600, ExpiresAt: now.Unix() + 3600, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, RTTMillis: rtt}
+		c := localapi.RelayCandidate{NodeID: node, Region: region, State: "ready", ObservedAt: now.Unix() - 600, ExpiresAt: now.Unix() - 570, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, RTTMillis: rtt}
 		if rtt > 0 {
 			c.ProbedAt = now.Unix() - probedAgo
 		}
@@ -327,6 +328,9 @@ func TestRelayListIdleMachineShowsProbedRelaysReady(t *testing.T) {
 		if r.Status != want[r.Region] {
 			t.Fatalf("%s is %s, want %s (all %+v)", r.Region, r.Status, want[r.Region], results)
 		}
+	}
+	if results[0].UnavailableReason != "" || results[2].UnavailableReason != "no_fresh_probe" || results[3].UnavailableReason != "no_fresh_probe" {
+		t.Fatalf("unavailable reasons: %+v", results)
 	}
 	if results[0].LatencyMillis == nil || *results[0].LatencyMillis != 57 || results[1].LatencyMillis == nil || *results[1].LatencyMillis != 169 {
 		t.Fatalf("latency not from this machine's probes: %+v", results)

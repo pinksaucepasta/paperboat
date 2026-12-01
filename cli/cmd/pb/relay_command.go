@@ -28,6 +28,10 @@ type relayListResult struct {
 	ObservedAt int64  `json:"observed_at,omitempty"`
 	// This machine's best connect time to the region's relays (under an hour old); absent until measured.
 	LatencyMillis *int64 `json:"latency_ms,omitempty"`
+	// UnavailableReason says which condition failed while the status is unavailable (the first relay's, per region):
+	// not_ready (the control plane does not list it ready), no_fresh_probe (this machine has not reached it in
+	// relayProbeFreshSeconds and the control plane's observation is old or its lease passed), not_listed.
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
 }
 
 func actionRelayList(command *cobra.Command, _ []string) error {
@@ -129,14 +133,18 @@ func relayListResults(inventory localapi.RelayInventory, selfhost []api.Selfhost
 		// signed inventory is minutes old, and judging only that showed every reachable relay as unavailable (G-32).
 		observed := candidate.ObservedAt <= nowUnix && nowUnix-candidate.ObservedAt <= 15
 		probed := candidate.RTTMillis > 0 && candidate.ProbedAt <= nowUnix && nowUnix-candidate.ProbedAt <= relayProbeFreshSeconds
-		ready := candidate.State == "ready" && (observed || probed) && candidate.ExpiresAt > nowUnix
-		status := "unavailable"
+		// A relay's lease (ExpiresAt) is about 30 s past its observation, so it bounds only the observation; this
+		// machine's own fresh probe stands on its own (rehearsal 3 on c21d05d370: both relays reached, listed unavailable).
+		ready := candidate.State == "ready" && (observed && candidate.ExpiresAt > nowUnix || probed)
+		status, reason := "unavailable", "no_fresh_probe"
 		if ready {
-			status = "reported_ready"
+			status, reason = "reported_ready", ""
+		} else if candidate.State != "ready" {
+			reason = "not_ready"
 		}
 		seen[candidate.NodeID] = true
 		if isSelfhost && installation.ScopeKind != "global" {
-			results = append(results, relayListResult{RelayID: candidate.NodeID, Name: installation.Name, Region: candidate.Region, Source: "self-hosted", Status: status, ObservedAt: candidate.ObservedAt, LatencyMillis: localRTT(candidate, probed, nil)})
+			results = append(results, relayListResult{RelayID: candidate.NodeID, Name: installation.Name, Region: candidate.Region, Source: "self-hosted", Status: status, ObservedAt: candidate.ObservedAt, LatencyMillis: localRTT(candidate, probed, nil), UnavailableReason: reason})
 			continue
 		}
 		i, ok := regions[candidate.Region]
@@ -144,16 +152,16 @@ func relayListResults(inventory localapi.RelayInventory, selfhost []api.Selfhost
 			name := cmp.Or(regionNames[candidate.Region], candidate.Region)
 			i = len(results)
 			regions[candidate.Region] = i
-			results = append(results, relayListResult{Name: name, Region: candidate.Region, Source: "paperboat", Status: "unavailable"})
+			results = append(results, relayListResult{Name: name, Region: candidate.Region, Source: "paperboat", Status: "unavailable", UnavailableReason: reason})
 		}
 		if ready {
-			results[i].Status, results[i].ObservedAt = status, max(results[i].ObservedAt, candidate.ObservedAt)
+			results[i].Status, results[i].ObservedAt, results[i].UnavailableReason = status, max(results[i].ObservedAt, candidate.ObservedAt), ""
 		}
 		results[i].LatencyMillis = localRTT(candidate, probed, results[i].LatencyMillis)
 	}
 	for _, installation := range selfhost {
 		if installation.Selected && installation.ScopeKind != "global" && !seen[installation.NodeID] {
-			results = append(results, relayListResult{RelayID: installation.NodeID, Name: installation.Name, Region: installation.Region, Source: "self-hosted", Status: "unavailable"})
+			results = append(results, relayListResult{RelayID: installation.NodeID, Name: installation.Name, Region: installation.Region, Source: "self-hosted", Status: "unavailable", UnavailableReason: "not_listed"})
 		}
 	}
 	return results
