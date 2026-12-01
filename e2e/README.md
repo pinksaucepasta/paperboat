@@ -36,10 +36,11 @@ lines and renewal records are read last; each directory's newest file comes befo
 a finished lane's leftovers; G-33 does it before the person's own uninstall. A second removal saves again only if
 something of pb is still there. Linux: Paperboat's system and user unit journals since the cell started (hostd among
 them) and other accounts'; containers: `docker logs` and the daemon log; macOS and Windows: the service log files. All:
-`logs`, `diagnostics`, `renewal-lines` and `renewal-state`. A renewal attempt is a diagnostic event from `renewal.go`
-with `reason`, `after_backoff` and `first_in_process`, a local failure one with `error_class` and `caller_canceled`
-(pb `d90985008d` or later; none of it reaches a service log), and a failed renewal request also one with operation
-`identity_renewal`, its cause and, when known, `http_status`; of `renewal-backoff.json` only `failures` and `retry_at` are read. Redacted before
+`logs`, `diagnostics`, `renewal-lines` and `renewal-state`. A renewal attempt the build records is a diagnostic event
+from `renewal.go` with `reason`, `after_backoff` and `first_in_process` (a local failure: `error_class`,
+`caller_canceled`; none of it reaches a service log), and a failed renewal request one with operation
+`identity_renewal`, its cause and, when known, `http_status`. The selftests show only that such records pass the reads
+and redaction, not that a build writes them; of `renewal-backoff.json` only `failures` and `retry_at` are read. Redacted before
 it is written; 2 MB per file, 240 s per save. `CUT SHORT` says what was left out and
 `NOT COLLECTED` what could not be read, in the file and in the result's notes; neither stops the uninstall or changes
 the verdict. When the removals are over, with the machine still held, it is read once more (`...-after-removal/`): a
