@@ -2,6 +2,7 @@
 row's own body runs against a fake two-region product, whole, and once per sabotage switch, which must fail exactly
 the part it breaks."""
 import contextlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -559,6 +560,9 @@ class Product:
         self.wrong_home = None
         self.carrier = {'selected_path': 'direct'}  # what pb status says of a peer while a connection to it is open
         self.consumer = None                        # a path some local client reported, if one did
+        self.unreachable = set()                    # addresses no machine reaches, blocked or not
+        self.cut_takes_both = False                 # a cut of one node loses the other too
+        self.moves_before_cut = False               # the home is already elsewhere at the last look
 
     def home(self, machine):
         order = [machine.region, 'us' if machine.region == 'eu' else 'eu']
@@ -720,7 +724,9 @@ class WholeRow(unittest.TestCase):
             mock.patch.object(g32, 'inbox_path', return_value='/inbox'),
             mock.patch.object(g32, 'arrived'), mock.patch.object(g32, 'confirmed'),
             mock.patch.object(netblock, 'blocked', blocked),
-            mock.patch.object(netblock, 'reaches', lambda device, address, port=443: address not in device.blocked),
+            mock.patch.object(netblock, 'reaches', lambda device, address, port=443: not (
+                address in device.blocked or address in self.product.unreachable
+                or (self.product.cut_takes_both and device.blocked))),
             mock.patch.object(netblock, 'needed', lambda devices_, names: self.keep),
             mock.patch.object(netblock, 'protected_names', return_value=NAMES),
             mock.patch.object(netblock, 'resolve', resolve),
@@ -739,6 +745,44 @@ class WholeRow(unittest.TestCase):
         for machine in product.machines.values():
             self.assertEqual(machine.blocked, set(), 'a block outlived the row')
         return t, stopped
+
+    def relay_not_tried(self, said, **product):
+        """Relay failover cuts nothing and says why; edge failover still runs; the cell ends SetupError."""
+        for name, value in product.items():
+            setattr(self.product, name, value)
+        t, stopped = self.run_row()
+        self.assertIsInstance(stopped, g32.Precondition, stopped)
+        self.assertIn('relay failover, nothing cut: ', str(stopped))
+        self.assertIn(said, str(stopped))
+        self.assertEqual([label for label, _ in self.blocks_seen], ['US', 'EU'], 'only the edge cut: visitor, origin')
+        self.assertIn('edge_back_seconds', t.notes)
+        self.assertIn(said, t.notes['relay_failover'])
+        self.assertNotIn('relay_failover_seconds', t.notes)
+
+    def test_no_relay_to_move_to_cuts_nothing(self):
+        self.relay_not_tried('cannot reach the US relay', unreachable={US_IP})
+
+    def test_a_home_that_moved_by_itself_just_before_the_cut_cuts_nothing(self):
+        real = g32.home_region
+        looks = []
+
+        def home_region(t, device):
+            if inspect.stack()[1].function == 'still_home':
+                looks.append(device.label)
+                return 'us'
+            return real(t, device)
+        with mock.patch.object(g32, 'home_region', home_region):
+            self.relay_not_tried("moved from 'eu' to 'us' by itself just before the cut")
+        self.assertEqual(len(looks), 1)
+
+    def test_a_cut_that_loses_the_other_relay_too_is_not_judged(self):
+        self.product.cut_takes_both = True
+        t, stopped = self.run_row()
+        self.assertIsInstance(stopped, V.SetupError)
+        self.assertNotIsInstance(stopped, g32.Precondition)
+        self.assertIn('also lost the US relay', str(stopped))
+        self.assertEqual(len(self.blocks_seen), 1)
+        self.assertNotIn('relay_failover_seconds', t.notes)
 
     def failed(self, t):
         return [item['step'] for item in t.failed_steps]
@@ -840,15 +884,17 @@ class WholeRow(unittest.TestCase):
 
 
 class CutProof(unittest.TestCase):
-    def cut(self, answers, present=lambda: None):
+    def cut(self, answers, present=lambda: None, just_before=None, applied=None):
         replies = iter(answers)
 
         @contextlib.contextmanager
         def blocked(*a, **k):
+            if applied is not None:
+                applied.append(True)
             yield types.SimpleNamespace(require_present=present)
         with mock.patch.object(netblock, 'reaches', lambda device, address: next(replies)), \
                 mock.patch.object(netblock, 'blocked', blocked):
-            with g32.cut_off(None, types.SimpleNamespace(label='eu'), [EU_IP], 'the EU edge'):
+            with g32.cut_off(None, types.SimpleNamespace(label='eu'), [EU_IP], 'the EU edge', just_before):
                 return 'cut'
 
     def test_a_cut_counts_only_if_the_address_answered_before_and_not_after(self):
@@ -856,6 +902,13 @@ class CutProof(unittest.TestCase):
         for answers in ([False], [True, True]):
             with self.assertRaises(V.SetupError):
                 self.cut(answers)
+
+        def refuse():
+            raise g32.Precondition('relay failover, nothing cut: no')
+        applied = []
+        with self.assertRaises(g32.Precondition):
+            self.cut([True, False], just_before=refuse, applied=applied)
+        self.assertEqual(applied, [], 'nothing is blocked when the last look refuses')
 
         def gone():
             raise V.SetupError('the block was gone before the measurement ended')

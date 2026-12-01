@@ -169,7 +169,9 @@ published installer).
 
 ## G-32: two regions (EU and US)
 
-G-32 runs one Linux machine in each region and cuts one region's node off **on the test machines only** (nftables rules;
+G-32 runs one Linux machine in each region and cuts one region's node off **on the test machines only** (relay
+failover cuts nothing, and says why, when the machine cannot reach the other relay or its home has moved by itself just
+before the cut; edge failover then still runs; nftables rules;
 the node, its DNS and every other machine are untouched, so other cells can run beside it). The product does not say
 which host or node is in which region, so the run is told:
 
