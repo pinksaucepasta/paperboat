@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from e2e.core import config, meta, verdict as V
+from e2e.core import config, meta, runner, verdict as V
 from e2e.core.context import T
 from e2e.fixtures import accounts, browser, build, teams
 
@@ -292,7 +292,7 @@ class ConsoleSkew(unittest.TestCase):
         for deployed, built in ((self.old, self.old), (self.console_change, self.old), (self.old, self.go_test_only)):
             self.check(deployed, built)
             self.assertEqual((self.t.notes['console_sha'], self.t.notes['build_sha']), (deployed, built))
-            self.assertNotIn('console_stale_fixture', self.t.notes)
+            self.assertNotIn('console_skew', self.t.notes)
 
     def test_an_older_console_whose_inputs_changed_is_setup_fail(self):
         for built in (self.wasm_input, self.console_change):
@@ -304,15 +304,16 @@ class ConsoleSkew(unittest.TestCase):
         with self.assertRaisesRegex(V.SetupError, 'stale console'):
             self.check(self.old, self.console_change, self.other_cell('linux', ('account', 'browser')))
 
-    def test_a_cell_that_only_signs_up_through_the_console_notes_it_and_goes_on(self):
-        for deployed, noted in ((self.old, self.old), ('0' * 40, '0' * 40), (V.SetupError('cannot read'), 'unknown')):
+    def test_a_cell_that_only_signs_up_through_the_console_is_just_as_strict(self):
+        for deployed, noted, why in ((self.old, self.old, 'stale console'), ('0' * 40, '0' * 40, 'does not have'),
+                                     (V.SetupError('cannot read'), 'unknown', 'cannot read')):
             t = self.other_cell('macos', ('account', 'devices:2'))
-            self.check(deployed, self.console_change, t)
+            with mock.patch.dict('os.environ', {'E2E_CONSOLE_SKEW': ''}), self.assertRaisesRegex(V.SetupError, why):
+                self.check(deployed, self.console_change, t)
             self.assertEqual((t.notes['console_sha'], t.notes['build_sha']), (noted, self.console_change))
-            self.assertIs(t.notes['console_stale_fixture'], True)
-        fresh = self.other_cell('linux', ('account',))
+        fresh = self.other_cell('windows', ('account',))
         self.check(self.console_change, self.console_change, fresh)
-        self.assertNotIn('console_stale_fixture', fresh.notes)
+        self.assertNotIn('console_skew', fresh.notes)
 
     def test_a_commit_the_repository_does_not_have_is_setup_fail(self):
         with self.assertRaisesRegex(V.SetupError, 'does not have'):
@@ -339,6 +340,34 @@ class ConsoleSkew(unittest.TestCase):
             browser.host_for(self.t)
         acquire.assert_not_called()
 
+    # ---- no row can reach the console without the gate, so none has to say that it does
+    def test_a_row_that_declares_nothing_about_a_browser_is_gated_before_a_runner_is_claimed(self):
+        from e2e.fixtures import devices
+        for platform, needs in (('linux', ()), ('macos', ('account', 'devices:1')), ('windows', ('account',))):
+            with self.subTest(platform):
+                t = self.other_cell(platform, needs)
+                with mock.patch.dict('os.environ', {'E2E_CONSOLE_SKEW': ''}), \
+                        mock.patch.object(browser, 'require_fresh_console', side_effect=V.SetupError('stale')), \
+                        mock.patch.object(build, 'info', lambda: {'commit': 'a' * 40}), \
+                        mock.patch.object(devices, 'acquire') as acquire, self.assertRaisesRegex(V.SetupError, 'stale'):
+                    browser.host_for(t)
+                acquire.assert_not_called()
+
+    def test_only_host_for_makes_a_browser_that_reaches_the_console(self):
+        root = Path(__file__).resolve().parents[1]
+        made = {}
+        for path in root.rglob('*.py'):
+            name = path.relative_to(root).as_posix()
+            if not name.startswith('selftests/'):
+                count = len(re.findall(r'(?<!class )\bBrowserHost\b', path.read_text()))
+                if count:
+                    made[name] = count
+        # its one use in host_for; the tool that deletes a throwaway account is not a row
+        self.assertEqual(made, {'fixtures/browser.py': 1, 'tools/delete_account.py': 1})
+        source = (root / 'fixtures' / 'browser.py').read_text()
+        host_for = source[source.index('def host_for(t):'):source.index('class BrowserSession:')]
+        self.assertLess(host_for.index('check_console(t)'), host_for.index('BrowserHost(t,'))
+
     def test_the_listed_console_inputs_cover_every_package_the_wasm_programs_import(self):
         root = Path(__file__).resolve().parents[2]
         todo, seen = ['cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm'], set()
@@ -357,6 +386,35 @@ class ConsoleSkew(unittest.TestCase):
         self.assertEqual(sorted(d for d in seen if not covered(d)), [])
 
 
+class ConsoleSkewInTheResult(unittest.TestCase):
+    """A run that is not final may go on with an unverified console; its result and report must show it."""
+
+    def records(self, skewed):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        t = cell(directory.name, platform='windows', needs=('account',))
+        if skewed:
+            t.note('console_skew', 'stale console: it serves 60a160ce1a')
+        record = {'id': 'G-33', 'platform': 'windows', 'copy': 1, 'verdict': V.PASS}
+        t._write(record)  # the first, provisional one
+        written = json.loads((t.dir / 'result.json').read_text())
+        runner.write_report(directory.name, [record], 1)
+        return written, (Path(directory.name) / 'report.md').read_text(), record
+
+    def test_unverified_is_said_in_result_json_and_in_the_report(self):
+        written, report, record = self.records(True)
+        self.assertIn('stale console', written['console_unverified'])
+        self.assertIn('**CONSOLE UNVERIFIED in 1 cell(s)', report)
+        self.assertIn('| G-33 | windows | PASS (console unverified) | 1/1 |', report)
+        self.assertIn('- G-33 windows #1: stale console', report)
+
+    def test_a_verified_console_says_nothing(self):
+        written, report, record = self.records(False)
+        self.assertNotIn('console_unverified', written)
+        self.assertNotIn('UNVERIFIED', report.upper().replace('CONSOLE_', ''))
+        self.assertIn('| G-33 | windows | PASS | 1/1 |', report)
+
+
 class ConsoleSkewRecorded(unittest.TestCase):
     def check(self, setting):
         from e2e.fixtures import browser
@@ -366,13 +424,12 @@ class ConsoleSkewRecorded(unittest.TestCase):
         def stale(t, built):
             raise V.SetupError('stale console')
         with mock.patch.object(browser, 'require_fresh_console', stale), \
-                mock.patch.object(browser, 'console_cell', lambda t: True), \
                 mock.patch.object(browser.build, 'info', lambda: {'commit': 'a' * 40}), \
                 mock.patch.dict('os.environ', {'E2E_CONSOLE_SKEW': setting}):
             browser.check_console(t)
         return t.notes
 
-    def test_a_console_cell_runs_on_a_skewed_console_only_when_told_to_and_says_so(self):
+    def test_a_cell_runs_on_a_skewed_console_only_when_told_to_and_notes_it(self):
         for setting in ('', '1', 'allow'):
             with self.assertRaises(V.SetupError):
                 self.check(setting)

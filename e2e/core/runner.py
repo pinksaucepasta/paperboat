@@ -194,11 +194,20 @@ def write_report(run_dir, records, planned):
     lines = [f'# Golden run {run_dir.name}', '', f'{len(records)}/{planned} cells finished.']
     shas = sorted({r.get('notes', {}).get('build_sha', '') for r in records} - {''})
     installs = sorted({r.get('notes', {}).get('install', '') for r in records} - {''})
-    lines += [f'Build under test: {", ".join(shas) or "unknown"}', f'Install source: {", ".join(installs) or "build"}', '', '| Test | Platform | Verdict | Passed |',
-              '|---|---|---|---|']
+    lines += [f'Build under test: {", ".join(shas) or "unknown"}', f'Install source: {", ".join(installs) or "build"}']
+    unverified = sorted((r for r in records if r.get('console_unverified')),
+                        key=lambda r: (r['id'], r['platform'], r['copy']))
+    if unverified:
+        lines += ['', f'**CONSOLE UNVERIFIED in {len(unverified)} cell(s) (E2E_CONSOLE_SKEW=record): not final '
+                      'evidence.**']
+        lines += [f'- {r["id"]} {r["platform"]} #{r["copy"]}: {" ".join(r["console_unverified"].split())[:300]}'
+                  for r in unverified]
+    lines += ['', '| Test | Platform | Verdict | Passed |', '|---|---|---|---|']
+    marked = {(r['id'], r['platform']) for r in unverified}
     problems = []
     for (test_id, platform), (outcome, passed, total, bad) in summarise(records).items():
-        lines.append(f'| {test_id} | {platform} | {outcome} | {passed}/{total} |')
+        said = f'{outcome} (console unverified)' if (test_id, platform) in marked else outcome
+        lines.append(f'| {test_id} | {platform} | {said} | {passed}/{total} |')
         problems += bad
     lines += ['', '## Every cell that did not pass']
     for r in sorted(problems, key=lambda r: (r['id'], r['platform'], r['copy'])):

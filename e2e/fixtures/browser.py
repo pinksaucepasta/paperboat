@@ -11,9 +11,10 @@ A driver ends exactly one of three ways: a result, a failed assertion (CheckFail
 evidence when the cell does not pass.
 
 Before a cell gets a browser, the commit the served console was built from (the sentry release its own pages
-carry) is noted as console_sha beside build_sha. For a console cell (the web platform, or a test that needs
-'browser') a console older than the build under test, unknown or unreadable is SETUP-FAIL. Any other cell only
-signs up and approves through the console: it notes console_stale_fixture and goes on (check_console).
+carry) is noted as console_sha beside build_sha. A console older than the build under test, unknown or unreadable
+is SETUP-FAIL for every cell that gets a browser, whether it tests the console or only signs up or approves a sign-in
+through it: an unverified console is no pass. Only a browser from host_for() reaches the console, so no row has to
+declare that it does (check_console).
 """
 import base64
 import http.client
@@ -30,7 +31,7 @@ import threading
 import time
 import urllib.request
 
-from e2e.core import config, platforms as P, verdict as V
+from e2e.core import config, verdict as V
 from e2e.core.context import SUPPORT_REF
 from e2e.fixtures import build
 
@@ -79,27 +80,19 @@ def deployed_console_sha():
     return found.pop()
 
 
-def console_cell(t):
-    """Whether the console is what this cell tests, not only how it gets its account."""
-    return t.platform == P.WEB or 'browser' in t.test.needs
-
-
 def check_console(t):
-    """Note console_sha and build_sha. A console cell is refused a served console that is older than the build under
-    test; any other cell notes that its fixture console is stale (or unreadable) and goes on."""
+    """Note console_sha and build_sha, and refuse the cell a served console that is not verified: older than the build
+    under test, unknown or unreadable."""
     built = build.info()['commit']
     t.note('build_sha', built)
     try:
         require_fresh_console(t, built)
     except V.SetupError as problem:
-        if console_cell(t):
-            # A discovery run during a roll: E2E_CONSOLE_SKEW=record runs the row anyway and says so in its result.
-            if os.environ.get('E2E_CONSOLE_SKEW') != 'record':
-                raise
-            t.note('console_skew', str(problem))
-            return
-        t.note('console_stale_fixture', True)
-        t.note('console_stale_reason', str(problem))
+        # A run that is not final, during a roll: E2E_CONSOLE_SKEW=record runs the row anyway, and its result and the
+        # run's report say that the console was unverified.
+        if os.environ.get('E2E_CONSOLE_SKEW') != 'record':
+            raise
+        t.note('console_skew', str(problem))
 
 
 def require_fresh_console(t, built):

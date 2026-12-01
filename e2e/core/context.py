@@ -428,6 +428,8 @@ class T:
         return record
 
     def _write(self, record):
+        if self.notes.get('console_skew'):  # every record that is written says it, the first one included
+            record['console_unverified'] = self.notes['console_skew']
         if self.blacksmith:
             record['blacksmith'] = self.blacksmith
         if not self._final:  # a reader must not take this for the cell's verdict: cleanup can still fail it

@@ -44,6 +44,11 @@ A runner is claimed only with enough lease left: `900 + min(timeout, 1.5 x p95) 
 time PASS cells of the test held runners (`fixtures/durations.json`; without data the timeout takes its place).
 Refresh it with `python3 -m e2e.tools.measure_durations <run root>`.
 
+**An unverified console is no pass.** A cell that gets a browser (to sign up, to approve a sign-in, or to test the
+console) is SETUP-FAIL when the served console is older than the build under test, unknown or unreadable. For a run that
+is not final, `E2E_CONSOLE_SKEW=record` runs it anyway: `result.json` then has `console_unverified`, and `report.md` says
+so at the top and beside the verdict.
+
 **Uninstall is part of every row.** Cleanup first runs `pb uninstall` (the user's command, with its confirmation) on
 every machine pb was fully installed on, as the test left it: nothing is restarted, stopped or purged before. Linux and
 macOS: nothing may be left 30 s after it returns. Windows: the receipt's `completion_status_path` (its shape is checked
