@@ -58,12 +58,14 @@ def not_run(t, part, why):
                  'one-shot token brings the machine Online',
                  'stock container, whose hostd runs as paperboat: root\'s pb login and pb send are refused with a '
                  'docker exec command that runs pb as paperboat, and pb send run exactly that way works with no pb '
-                 'login, twice, from separate execs; root\'s pb inbox path works and the inbox stays paperboat\'s',
+                 'login, twice, from separate execs, served both times by the same process of paperboat\'s own daemon; '
+                 'root\'s pb inbox path works and the inbox stays paperboat\'s',
                  '--user container: pb inbox path and pb send work as the container\'s user; pb login, send and inbox '
                  'as root are each refused, naming the daemon\'s user and uid'],
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart',
                 'service-send-altered': 'stock container: the file paperboat sent is changed in the receiving inbox',
+                'send-daemon-killed': 'stock container: the daemon that served the first send is killed before the second',
                 'ssh-daemon-stopped': 'stock container: the daemon is stopped when pb ssh first connects',
                 'root-inbox-foreign': 'stock container: a third user owns the inbox when root asks for its path',
                 'userrun-inbox-foreign': '--user container: a third user owns the inbox its own user asks about',
@@ -276,7 +278,39 @@ def printed_flags(message):
     return None
 
 
-def printed_send_step(t, peer, box, flags, how, altered=None):
+# What serves the service user's pb send in the stock container is that user's own daemon, not the foreground one: with
+# no systemd, pb starts `pb daemon --config ... --server ...` detached, and a later pb starts another if it is gone
+# (cli/internal/hostruntime/service/detached_controller_linux.go). One line per such process of a uid: its pid and its
+# start time (/proc/<pid>/stat field 22, counted after the command's closing parenthesis, which may hold spaces).
+SEND_DAEMONS = ('for p in /proc/[0-9]*; do '
+                '[ "$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | sed -n "2,3p" | tr "\\n" " ")" = "daemon --config " ] '
+                '|| continue; [ "$(stat -c %u "$p" 2>/dev/null)" = {uid} ] || continue; '
+                'echo "${{p#/proc/}} $(sed "s/.*) //" "$p/stat" 2>/dev/null | cut -d" " -f20)"; done; true')
+
+
+def send_daemons(box):
+    """[(pid, start time)] of the service user's own daemon, asked by a docker exec of its own."""
+    uid = int(box.sh(f'id -u {SERVICE_USER}', timeout=60).ok().stdout.strip())
+    listed = box.sh(SEND_DAEMONS.format(uid=uid), timeout=60).ok().stdout.split('\n')
+    return [tuple(int(word) for word in line.split()) for line in listed if len(line.split()) == 2]
+
+
+def the_send_daemon(t, box, when):
+    found = send_daemons(box)
+    t.check(len(found) == 1, f'{when}: want one `pb daemon --config` process of {SERVICE_USER}, (pid, start): {found}')
+    return found[0]
+
+
+def same_send_daemon(t, box, first):
+    """The daemon alive now is the very process that was alive after the first send: same pid and same start time, so a
+    reused pid does not pass."""
+    t.check(first, 'no daemon was recorded after the first send: nothing to compare with')
+    now = send_daemons(box)
+    t.check(now == [first], f'the daemon after the first send did not survive: it was (pid, start) {first}, and after '
+                            f'the second send {SERVICE_USER} has {now}')
+
+
+def printed_send_step(t, peer, box, flags, how, altered=None, once_sent=None, before=None):
     """`docker exec <the printed flags> <container> pb send ...` and nothing of the harness's: no shell, PATH or HOME of
     its own."""
     with t.step(f'stock container: pb send run {how}', independent=True):
@@ -288,7 +322,11 @@ def printed_send_step(t, peer, box, flags, how, altered=None):
             result = box._docker(command, timeout=300)
             result.command = f'docker {command}'
             box._log(result)
+            if once_sent:
+                once_sent()  # before the send itself is judged: a daemon that did not survive is the reason to give
             return result
+        if before:
+            before()
         filename, digest = send_file(t, peer, box, run_send, f'by docker {prefix}')
         arrives(t, peer, filename, digest, altered=altered)
 
@@ -301,9 +339,25 @@ def stock_cli(t, peer, box):
     send_refusal = root_send_refused(t, peer, box)
     login_refusal = root_login_refused(t, box)
     flags = printed_flags(send_refusal) or printed_flags(login_refusal)
+    first = []  # the daemon that is alive once the first send's exec has ended
+
+    def remember():
+        first.append(the_send_daemon(t, box, 'after the first send'))
+        t.note('send_daemon', f'after the first send: pid {first[0][0]}, started at {first[0][1]}')
+
+    def kill_it():
+        if t.broken('send-daemon-killed'):
+            t.check(first, 'no daemon was recorded after the first send: nothing to kill')
+            pid = first[0][0]
+            box.sh(f'kill -9 {pid} && i=0; while [ -d /proc/{pid} ] && [ "$(cut -d" " -f3 /proc/{pid}/stat)" != Z ] '
+                   '&& [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done', timeout=60).ok()
+
     printed_send_step(t, peer, box, flags, 'the way root\'s refusal says', altered='service-send-altered')
-    # a docker exec of its own: whatever the first send started has to have survived that exec ending, or serve anew
-    printed_send_step(t, peer, box, flags, 'that way again, from a new docker exec')
+    with t.step('stock container: the daemon that served pb send outlives its docker exec', independent=True):
+        remember()
+    # a docker exec of its own, served by the same daemon: pb would start another if the first had not survived
+    printed_send_step(t, peer, box, flags, 'that way again, from a new docker exec', before=kill_it,
+                      once_sent=lambda: same_send_daemon(t, box, first[0] if first else None))
 
 
 def error_message(result):
