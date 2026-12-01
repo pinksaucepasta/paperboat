@@ -32,6 +32,12 @@ class FakeRunner:
         self.calls.append(('must', what))
         return ''
 
+    def ssh(self, script, input=None, timeout=60):
+        self.calls.append(('ssh', script))
+        return self.identity
+    identity = (0, json.dumps({'email': 'gp-0123456789@example.test', 'password': 'pw-never-shown-0001',
+                               'mailToken': 'mail-token-never-shown-0001', 'stage': 'account'}), '')
+
     def node(self, script, **kwargs):
         self.calls.append(('node', script, kwargs))
         answer = self.answers[script]
@@ -94,9 +100,56 @@ class Accounts(unittest.TestCase):
         self.t = cell(self.directory.name)
         locks = tempfile.TemporaryDirectory()
         self.addCleanup(locks.cleanup)
-        patcher = mock.patch.multiple(accounts, LOCKS=Path(locks.name), SIGNUP_SPACING=0, SIGNUP_SLOTS=1)
+        self.store = Path(locks.name) / 'store'
+        patcher = mock.patch.multiple(accounts, LOCKS=Path(locks.name), SIGNUP_SPACING=0, SIGNUP_SLOTS=1,
+                                      STORE=self.store)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def signed_up(self, *deletions, identity=None):
+        runner = FakeRunner(self.t, {'account_signup': {'email': 'gp-0123456789@example.test', 'account_id': 'user_1'},
+                                     'account_delete': list(deletions)})
+        if identity is not None:
+            runner.identity = identity
+        self.with_runner(runner)
+        return runner, accounts.create(self.t, 'owner')
+
+    def everything_kept_by_the_cell(self):
+        self.t._transcript.flush()
+        return ((self.t.dir / 'transcript.log').read_text() + repr(self.t.notes) + repr(self.t.leftovers))
+
+    def test_the_controller_keeps_the_login_privately_until_the_account_is_deleted(self):
+        _, account = self.signed_up({'deleted': True})
+        path = accounts.kept_login(account.ref)
+        self.assertEqual((path.stat().st_mode & 0o777, self.store.stat().st_mode & 0o777), (0o600, 0o700))
+        record = json.loads(path.read_text())
+        self.assertEqual((record['account_id'], record['identity']['password']), ('user_1', 'pw-never-shown-0001'))
+        self.t.log('pw-never-shown-0001 mail-token-never-shown-0001')
+        self.t.run_cleanups()
+        self.assertFalse(path.exists())
+        self.assertNotIn('never-shown', self.everything_kept_by_the_cell())
+
+    def test_a_runner_that_ended_leaves_the_login_and_names_the_retry(self):
+        lost = V.SetupError('account_delete: the driver ended with exit 255 and no verdict: channel 0:')
+        _, account = self.signed_up(lost, lost)
+        self.t.run_cleanups()
+        self.assertTrue(accounts.kept_login(account.ref).is_file())
+        said, = [item for item in self.t.leftovers if 'not deleted' in item]
+        for part in ('user_1', f'python3 -m e2e.tools.delete_account {account.ref}'):
+            self.assertIn(part, said)
+        self.assertNotIn('never-shown', self.everything_kept_by_the_cell())
+
+    def test_a_login_that_cannot_be_copied_is_said_and_nothing_read_is_logged(self):
+        lost = V.SetupError('exit 255')
+        for identity in ((255, '', 'ssh: lost'), (0, 'pw-never-shown-0001 is not json', '')):
+            with self.subTest(code=identity[0]):
+                self.t.leftovers.clear()
+                _, account = self.signed_up(lost, lost, identity=identity)
+                self.assertIn('account_login_not_kept_owner', self.t.notes)
+                self.t.run_cleanups()
+                self.assertFalse(accounts.kept_login(account.ref).exists())
+                self.assertTrue(any('only the runner can delete it' in item for item in self.t.leftovers))
+                self.assertNotIn('never-shown', self.everything_kept_by_the_cell())
 
     def with_runner(self, runner):
         patcher = mock.patch.object(browser, 'host_for', lambda t: runner)

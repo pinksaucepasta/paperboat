@@ -205,6 +205,10 @@ only its private directory: the host gets no device cleanup, uninstall check or 
 `api(method, path, body=None) -> (status, json)` with the account's own console session, `path` under
 `/api/v1`; `enrollment_token() -> str`; `approve_cli_login(url)`; `machines() -> list[dict]`;
 `browser(t) -> BrowserSession` signed in as this account.
+An account can only delete itself, so the controller keeps its login (0600, `~/.local/state/pbe2e-golden/accounts`)
+until the deletion is proven. Left behind (say its runner ended): `python3 -m e2e.tools.delete_account <ref>` with the
+ref the leftover names deletes it from a fresh Linux runner, one at a time. The server has no deletion of an account by
+its id, so one with no kept login cannot be deleted this way.
 
 `t.browser(account=None, name='browser') -> BrowserSession`: a Playwright browser on a claimed Linux runner,
 signed in when `account` is given. `session.run(script, args=None, env=None, timeout=300) -> dict` runs

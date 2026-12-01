@@ -6,8 +6,11 @@ the inbox token and the session cookies exist only in 0600 files on that runner;
 address (a registered secret) and the account id.
 
 Cleanup is registered before anything exists: it removes every machine of the account, deletes the account
-(signing in again when the server asks for a recent sign-in) and proves the session is gone. A deletion that
-fails is listed as left behind, with the account id, and the credential files stay on the runner.
+(signing in again when the server asks for a recent sign-in) and proves the session is gone. Only the account can
+delete itself, and a pool runner can end under it, so once the sign-up reports the account the controller keeps its
+own copy of the login (0600 under E2E_ACCOUNT_STORE, never in a run directory or a log) until the deletion is proven.
+A deletion that fails is listed as left behind, with the account id and the command that retries it from any runner
+(e2e/tools/delete_account.py).
 
 The disposable mail service and the sign-in provider are third parties with rate limits, so sign-ups of all cell
 processes on this controller share a bounded number of slots and are spaced apart. Hitting a limit anyway is
@@ -19,6 +22,7 @@ cooldown. The result notes it (mail_retry_<role>); losing the second one too is 
 """
 import contextlib
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
@@ -35,6 +39,12 @@ SLOT_WAIT = 1500
 MAIL_LOST = 'mail_lost'  # what the sign-up driver says when the emailed code never reached the inbox
 MAIL_COOLDOWN = 60
 LOCKS = Path(os.environ.get('E2E_LOCKS', '~/.cache/pbe2e-golden')).expanduser()
+STORE = Path(os.environ.get('E2E_ACCOUNT_STORE', '~/.local/state/pbe2e-golden/accounts')).expanduser()
+SECRET_KEY = re.compile('(?i)pass|token|mail|address|secret')  # the login's fields that never reach a log
+
+
+def kept_login(ref):
+    return STORE / f'{ref}.json'
 
 
 def _try_slot():
@@ -111,7 +121,31 @@ class Account:
             raise V.SetupError('the sign-up driver did not report the account address')
         self.account_id = result.get('account_id') or ''
         self.t.note(f'account_{self.role}', self.account_id or self.ref)
+        self.keep_login()
         return self
+
+    def keep_login(self):
+        """The controller's copy of the login. True when it is there. Never raises and never logs what it read."""
+        try:
+            code, out, _ = self.runner.ssh(f'cat {shlex.quote(self.identity_path)}')
+            identity = json.loads(out) if code == 0 else None
+            if not isinstance(identity, dict):
+                raise ValueError(f'exit {code}')
+            for key, value in identity.items():
+                if SECRET_KEY.search(key) and isinstance(value, str) and value:
+                    self.t.secret(value)
+            STORE.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.chmod(STORE, 0o700)
+            temporary = kept_login(self.ref).with_suffix('.new')
+            temporary.unlink(missing_ok=True)
+            with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as handle:
+                json.dump({'account_id': self.account_id, 'role': self.role, 'run': self.t.run_id,
+                           'identity': identity}, handle)
+            os.replace(temporary, kept_login(self.ref))
+        except Exception as problem:  # the type alone: a parse error's text can quote what was read
+            self.t.note(f'account_login_not_kept_{self.role}', type(problem).__name__)
+            return False
+        return True
 
     def adopt_session(self, session):
         """Make a session's cookies the account's own (after a test signed it up or in again)."""
@@ -190,9 +224,16 @@ class Account:
                     self.t.pause(30, 'let the sign-in limit refill before the second deletion attempt')
         else:
             self.runner.keep = 'it holds the credentials of a throwaway account that was not deleted'
+            kept = kept_login(self.ref).is_file() or self.keep_login()
+            retry = (f'retry from any runner: python3 -m e2e.tools.delete_account {self.ref}' if kept else
+                     'the controller has no copy of its login: only the runner can delete it')
             raise RuntimeError(f'throwaway account {self.account_id or "(id unknown: sign-up not finished)"} '
-                               f'was not deleted: {problem}')
+                               f'was not deleted ({retry}): {problem}')
         self.deleted = True
+        try:
+            kept_login(self.ref).unlink(missing_ok=True)
+        except OSError as problem:
+            self.t.log(f'could not remove the kept login of {self.ref}: {type(problem).__name__}')
         if result.get('never_created'):
             self.t.log(f'account {self.role}: nothing was created, nothing to delete')
             return
