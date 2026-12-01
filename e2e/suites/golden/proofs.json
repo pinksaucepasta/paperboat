@@ -59,6 +59,72 @@
    "verdict": "FAIL"
   }
  ],
+ "G-07": [
+  {
+   "break": "state-lost",
+   "platform": "debian",
+   "run": "20261130T221201Z-2708795",
+   "sha": "bd312601640bd318ddf52a0b35db1a7d8bf12574",
+   "step": "state survives docker restart",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "userrun-inbox-foreign",
+   "platform": "debian",
+   "run": "20261130T233123Z-3178697",
+   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
+   "step": "--user container: pb inbox path as the container user",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "root-inbox-foreign",
+   "platform": "debian",
+   "run": "20261130T233123Z-3178716",
+   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
+   "step": "stock container: pb inbox path as root, the daemon not root",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "root-send-accepted",
+   "platform": "debian",
+   "run": "20261130T233123Z-3178709",
+   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
+   "step": "stock container: pb send as root is refused, naming the service user",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "root-login-accepted",
+   "platform": "debian",
+   "run": "20261130T233123Z-3178728",
+   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
+   "step": "stock container: pb login as root is refused, naming the service user",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "userrun-root-accepted",
+   "platform": "debian",
+   "run": "20261130T233123Z-3178729",
+   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
+   "step": "--user container: pb as root is refused, naming the daemon's user",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "ssh-daemon-stopped",
+   "platform": "debian",
+   "run": "20261201T001134Z-3369128",
+   "sha": "11e9c7063b55b3174bf5a2303c25c1c8e596f103",
+   "step": "pb ssh",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "service-send-altered",
+   "platform": "debian",
+   "run": "20261201T001134Z-3369130",
+   "sha": "11e9c7063b55b3174bf5a2303c25c1c8e596f103",
+   "step": "stock container: pb send run the way root's refusal says",
+   "verdict": "FAIL"
+  }
+ ],
  "G-08": [
   {
    "break": "token-spent",
