@@ -99,9 +99,11 @@ func (s *Service) Get(ctx context.Context, id string) (Run, error) {
 }
 
 // Step advances the running run by one bounded unit of its current stage. It is called on a timer by one worker;
-// a crash between steps loses nothing because each stage reads its progress from the database.
+// a crash between steps loses nothing because each stage reads its progress from the database. A stage does work
+// outside the transaction (the SSH CA advance, wakes, revocations committed on their own), so a serialization
+// failure is not replayed here: the next timer step picks the run up again from what the database holds.
 func (s *Service) Step(ctx context.Context) error {
-	return s.cfg.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	return s.cfg.Store.InTxOnce(ctx, func(ctx context.Context, tx *db.Tx) error {
 		run, err := scanRun(tx.QueryRow(ctx, selectRun+` WHERE state = 'running' FOR UPDATE SKIP LOCKED LIMIT 1`))
 		if errors.Is(err, ErrNotFound) {
 			return nil

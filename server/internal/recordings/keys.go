@@ -77,7 +77,10 @@ func currentKeyTx(ctx context.Context, tx *db.Tx, team string) (*recording.Key, 
 // KeyState is GET /v1/teams/{team}/recording-key: any member reads it (holders seal for the pending viewers).
 func (s *Service) KeyState(ctx context.Context, account, workspace string) (recording.KeyState, error) {
 	out := recording.KeyState{Viewers: []recording.Viewer{}, ManualStart: recording.ManualStartAnyone}
+	start := out
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = start
 		team, _, err := scopeTx(ctx, tx, account, workspace, teams.PermissionTeamRead)
 		if err != nil {
 			return err

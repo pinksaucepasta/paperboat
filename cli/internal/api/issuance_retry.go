@@ -37,6 +37,9 @@ func retryIssuance(ctx context.Context, attemptOnce func() error) error {
 			return err
 		}
 		wait := delay/2 + rand.N(delay/2+1)
+		if retryAfter, busy := ServerBusy(err); busy {
+			wait = max(wait, min(retryAfter, busyMaxRetryAfter))
+		}
 		if time.Since(start)+wait > issuanceBudget || !sleepContext(ctx, wait) {
 			return err
 		}

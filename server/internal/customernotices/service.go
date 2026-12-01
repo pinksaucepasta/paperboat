@@ -169,7 +169,10 @@ func (s *Service) queue(ctx context.Context, id string, in Input, subject string
 	total, cursor := 0, ""
 	for {
 		n := 0
+		start := cursor
 		err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			// A replayed transaction (40001) starts from the state before the first attempt.
+			cursor, n = start, 0
 			rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email FROM paperboat.users u WHERE `+recipients+` ORDER BY u.id LIMIT `+fmt.Sprint(batch), cursor, in.AudienceValue, in.AudienceKind)
 			if err != nil {
 				return err

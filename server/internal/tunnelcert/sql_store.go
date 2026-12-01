@@ -1171,6 +1171,8 @@ func (d *SQLDistributor) ReconcileCertificateDistributionCleanup(ctx context.Con
 	}
 	ids := make([]string, 0, limit)
 	err := d.db.InReadCommittedTx(ctx, func(txCtx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		ids = ids[:0]
 		pending, err := tx.Queries().ListPendingTunnelCertificateCleanupIDsV1(txCtx, int32(limit))
 		if err != nil {
 			return err

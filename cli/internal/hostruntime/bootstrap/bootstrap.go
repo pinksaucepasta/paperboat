@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -357,7 +358,42 @@ func client(config Config) *http.Client {
 	return &copyClient
 }
 
+// serverBusyError is a 503 database_busy/service_busy answer: the server rolled its transaction back, so the
+// pairing request (its enrollment token included) was not applied and may be sent again.
+type serverBusyError struct {
+	retryAfter time.Duration
+	err        error
+}
+
+func (e *serverBusyError) Error() string { return e.err.Error() }
+func (e *serverBusyError) Unwrap() error { return e.err }
+
+// bootstrapBusyAttempts bounds sending one pairing request again after a database_busy answer.
+const bootstrapBusyAttempts = 4
+
+// request sends one pairing request and repeats it while the server answers database_busy/service_busy, waiting
+// at least its Retry-After (capped) and never after ctx ended.
 func request(ctx context.Context, client *http.Client, method, target string, body []byte, output any) error {
+	for attempt := 1; ; attempt++ {
+		err := requestOnce(ctx, client, method, target, body, output)
+		var busy *serverBusyError
+		if !errors.As(err, &busy) {
+			return err
+		}
+		if attempt == bootstrapBusyAttempts {
+			return busy.err
+		}
+		timer := time.NewTimer(api.BusyDelay(attempt, busy.retryAfter))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return busy.err
+		case <-timer.C:
+		}
+	}
+}
+
+func requestOnce(ctx context.Context, client *http.Client, method, target string, body []byte, output any) error {
 	var response *http.Response
 	for attempt := 0; attempt < bootstrapRequestAttempts; attempt++ {
 		request, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
@@ -465,6 +501,11 @@ func request(ctx context.Context, client *http.Client, method, target string, bo
 			outcome = ErrMachineNameTaken
 		}
 		failure := bootstrapServerError(outcome, response)
+		if response.StatusCode == http.StatusServiceUnavailable && (envelope.Error.Code == "database_busy" || envelope.Error.Code == "service_busy") {
+			retryAfter, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+			_ = closeBootstrapResponse(response)
+			return &serverBusyError{retryAfter: time.Duration(min(max(retryAfter, 0), 3600)) * time.Second, err: failure}
+		}
 		closeErr := closeBootstrapResponse(response)
 		if closeErr != nil {
 			failure = bootstrapRequestFailure(joinBootstrapErrors(failure, closeErr))

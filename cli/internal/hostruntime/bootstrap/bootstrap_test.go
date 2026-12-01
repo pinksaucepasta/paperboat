@@ -531,3 +531,40 @@ func TestCreatePairingAtTheMachineLimitNamesIt(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+// A pairing the server refused with 503 database_busy rolled back, so it is sent again after Retry-After (bounded).
+func TestCreatePairingRetriesDatabaseBusy(t *testing.T) {
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires := time.Now().UTC().Add(time.Minute)
+	for _, tc := range []struct {
+		busy      int
+		wantCalls int
+		wantErr   bool
+	}{{1, 2, false}, {100, bootstrapBusyAttempts, true}} {
+		calls := 0
+		server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+			calls++
+			writer.Header().Set("Content-Type", "application/json")
+			if calls <= tc.busy {
+				writer.Header().Set("Retry-After", "0")
+				writer.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = writer.Write([]byte(`{"error":{"code":"database_busy","message":"busy"}}`))
+				return
+			}
+			_ = json.NewEncoder(writer).Encode(map[string]any{"data": Pairing{ID: "cmp_busy", UserCode: "ABCD1234", ExpiresAt: expires}})
+		}))
+		config := Config{
+			ServerURL: server.URL, EnrollmentToken: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP",
+			Alias: "Studio", WorkspaceRoot: workspace, Verifier: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP",
+			PublicIdentityKey: testPublicIdentityKey, HTTP: server.Client(),
+		}
+		_, err := CreatePairing(context.Background(), config)
+		server.Close()
+		if calls != tc.wantCalls || (err != nil) != tc.wantErr {
+			t.Fatalf("busy=%d calls=%d err=%v", tc.busy, calls, err)
+		}
+	}
+}

@@ -682,6 +682,8 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 func (s *Service) ListVaultGrants(ctx context.Context, account string) ([]VaultGrantState, error) {
 	out := []VaultGrantState{}
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = []VaultGrantState{}
 		current, err := s.vaultMetadataTx(ctx, tx, account)
 		if err != nil {
 			return err
@@ -965,6 +967,8 @@ func (s *Service) GetVaultPersonalScopes(ctx context.Context, account string) (V
 		return out, ErrProtocolInvalid
 	}
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = VaultPersonalScopes{Scopes: []VaultScopeState{}}
 		if err := lockVaultWorkspace(ctx, tx, false, "personal", account); err != nil {
 			return err
 		}

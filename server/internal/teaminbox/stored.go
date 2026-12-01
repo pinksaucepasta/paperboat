@@ -440,6 +440,8 @@ func (s *Service) DeleteStored(ctx context.Context, id string) error {
 func (s *Service) PruneStored(ctx context.Context) error {
 	var ids []string
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		ids = nil
 		if _, err := tx.Exec(ctx, `UPDATE team_inbox_requests r SET status=CASE WHEN expires_at<=$1 THEN 'expired' ELSE 'revoked' END,updated_at=$1
  WHERE r.request_id IN (SELECT r.request_id FROM team_inbox_requests r WHERE r.stored_prefix IS NOT NULL
  AND r.status IN('pending','approved','consumed') AND (r.expires_at<=$1 OR NOT (`+storedAuthorized+`)) LIMIT 32)`, s.now()); err != nil {

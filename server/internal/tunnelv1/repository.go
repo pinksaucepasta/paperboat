@@ -761,6 +761,8 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 	}
 	var result []MutationRecord
 	err := r.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		result = nil
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}

@@ -49,7 +49,7 @@ func DeviceAuthorize(ctx context.Context, baseURL, label, deviceType, osName str
 	} else if join.EnrolledMachineID != "" {
 		body["enrolled_machine_id"] = join.EnrolledMachineID
 	}
-	err := publicCall(ctx, baseURL, "/v1/auth/device/authorize", body, "", &out, hc)
+	err := retryBusy(ctx, func() error { return publicCall(ctx, baseURL, "/v1/auth/device/authorize", body, "", &out, hc) })
 	return out, err
 }
 
@@ -92,14 +92,16 @@ func publicCallOptions(hc *http.Client) clientapi.CallOptions {
 				versionErr := &ErrIncompatibleVersion{Required: safeRequiredProtocol(required), Message: apiErrorMessage("incompatible_client_version", resp.StatusCode)}
 				return &clientapi.CallFailure{Message: versionErr.Error(), Err: errors.Join(versionErr, cause)}
 			}
-			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, cause: cause}
+			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), cause: cause}
 		},
 	}
 	return options
 }
 
 func PollDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http.Client) (out clientapi.TokenSet, err error) {
-	err = publicCall(ctx, baseURL, "/v1/auth/device/token", map[string]string{"client_id": ClientID, "device_code": deviceCode}, "", &out, hc)
+	err = retryBusy(ctx, func() error {
+		return publicCall(ctx, baseURL, "/v1/auth/device/token", map[string]string{"client_id": ClientID, "device_code": deviceCode}, "", &out, hc)
+	})
 	return
 }
 func CancelDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http.Client) error {

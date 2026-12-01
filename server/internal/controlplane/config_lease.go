@@ -142,6 +142,8 @@ func (s *ConfigLeaseService) Acquire(ctx context.Context, operationID string, ho
 	var result ConfigLease
 	var resultErr error
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		result, resultErr = ConfigLease{}, nil
 		replayed, replayErr := replayConfigLeaseOperation(ctx, tx, operationID, requestHash)
 		if replayErr == nil {
 			result, resultErr = replayed.lease, replayed.err
@@ -207,6 +209,8 @@ func (s *ConfigLeaseService) Renew(ctx context.Context, operationID string, hold
 	var result ConfigLease
 	var resultErr error
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		result, resultErr = ConfigLease{}, nil
 		replayed, replayErr := replayConfigLeaseOperation(ctx, tx, operationID, requestHash)
 		if replayErr == nil {
 			result, resultErr = replayed.lease, replayed.err
@@ -247,6 +251,8 @@ func (s *ConfigLeaseService) Release(ctx context.Context, operationID string, ho
 	now := s.clock().UTC()
 	var resultErr error
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		resultErr = nil
 		replayed, replayErr := replayConfigLeaseOperation(ctx, tx, operationID, requestHash)
 		if replayErr == nil {
 			resultErr = replayed.err

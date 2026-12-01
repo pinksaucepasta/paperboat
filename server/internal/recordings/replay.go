@@ -37,6 +37,8 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 	}
 	out := recording.List{Recordings: []recording.Recording{}}
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = recording.List{Recordings: []recording.Recording{}}
 		team, role, err := scopeTx(ctx, tx, account, workspace, teams.PermissionTeamRead)
 		if err != nil {
 			return err

@@ -34,6 +34,8 @@ func (s *Service) ReconcileUserMachineEntitlement(ctx context.Context, userID st
 	var revokedMachineIDs []string
 	active := false
 	if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		revokedMachineIDs, active = nil, false
 		seatQuantity, err := tx.Queries().GetActiveUserMachineSeatQuantity(ctx, userID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err

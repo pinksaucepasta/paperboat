@@ -400,7 +400,10 @@ func (s *Service) list(ctx context.Context, accountID, scope, machineID string) 
 		return ScopeView{}, err
 	}
 	view := ScopeView{Scope: scope, MachineID: machineID, Variables: []VariableMetadata{}, KeyState: "key_authorization_required"}
+	start := view
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		view = start
 		row, err := readScopeTx(ctx, tx, accountID, scope, machineID, false)
 		if errors.Is(normalizeNoRows(err), sql.ErrNoRows) {
 			if scope == ScopeMachine {

@@ -14,6 +14,8 @@ import (
 func (s *Service) Since(ctx context.Context, ws string, after int64, limit int, settle time.Duration) ([]Event, error) {
 	var out []Event
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = nil
 		rows, err := tx.Query(ctx, `SELECT id,created_at,event_type,actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_token_id,''),
   resource_type,resource_id,coalesce(activity_target_name,''),coalesce(activity_machine_id,''),coalesce(activity_machine_name,''),
   result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence

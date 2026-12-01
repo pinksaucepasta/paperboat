@@ -38,6 +38,8 @@ func (s *Service) ListPublicationBlocks(ctx context.Context, actor, blocked, aft
 		return PublicationBlockPage{}, ErrInvalid
 	}
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = PublicationBlockPage{Items: []PublicationBlock{}}
 		if err := allowRead(ctx, tx, actor); err != nil {
 			return err
 		}

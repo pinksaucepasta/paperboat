@@ -52,6 +52,8 @@ func (s *Service) UploadURLs(ctx context.Context, machineID, id string, in share
 	}
 	var out shared.UploadURLs
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = shared.UploadURLs{}
 		var team, state string
 		err := tx.QueryRow(ctx, `SELECT r.team_id, r.state FROM session_recordings r JOIN teams t ON t.team_id = r.team_id
  WHERE r.id = $1 AND r.machine_id = $2 AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)`, id, machineID).Scan(&team, &state)
@@ -162,6 +164,8 @@ func (s *Service) PruneArchive(ctx context.Context) error {
 	}
 	var batch []expired
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		batch = nil
 		rows, err := tx.Query(ctx, `SELECT id, team_id, archived_segments, segments, state FROM session_recordings
  WHERE archived_segments > 0 AND started_at < $1 AND team_id IN (SELECT team_id FROM team_buckets) ORDER BY started_at LIMIT 50`,
 			s.now().Add(-time.Duration(s.cfg.BucketRetentionDays)*24*time.Hour))

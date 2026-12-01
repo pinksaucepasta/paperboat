@@ -113,6 +113,8 @@ func (s *Service) CreateVault(ctx context.Context, actor string, ws workspace.Sc
 func (s *Service) ListVaults(ctx context.Context, actor string, ws workspace.Scope) ([]Vault, error) {
 	var out []Vault
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = nil
 		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
 			return err
 		}

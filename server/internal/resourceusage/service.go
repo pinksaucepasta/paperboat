@@ -178,7 +178,10 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		machine = *q.MachineID
 	}
 	args := []any{ws, q.Start, q.End, q.ResourceID, q.Mode, q.Hosting, q.ResourceKind, q.RouteID != nil, route, q.MachineID != nil, machine, q.ActorAccountID}
+	start := out
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = start
 		if err := workspace.ValidateTx(ctx, tx, account, scope); err != nil {
 			return err
 		}

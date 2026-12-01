@@ -69,6 +69,13 @@ FROM generate_series(1,$4::int) r, generate_series(1,$5::int) n`, suffix, worksp
 		return got
 	}
 	got := read(Query{Limit: MaxResources})
+	// A replay after a serialization failure at commit answers the same page, not every row twice.
+	restore := db.InjectCommitSerializationFailures(1)
+	replayed := read(Query{Limit: MaxResources})
+	restore()
+	if len(replayed.Resources) != len(got.Resources) || replayed.Coverage.Note != got.Coverage.Note {
+		t.Fatalf("replayed page: %d resources (want %d), note %q (want %q)", len(replayed.Resources), len(got.Resources), replayed.Coverage.Note, got.Coverage.Note)
+	}
 	if got.Totals.Upload != resources*events || got.Totals.Download != 2*resources*events || len(got.Totals.ByPath) != 2 {
 		t.Fatalf("totals = %+v", got.Totals)
 	}

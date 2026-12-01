@@ -277,6 +277,8 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 		limit = 50
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = Page{Items: []Event{}}
 		retention, err := s.authorizeTx(ctx, tx, account, scope)
 		if err != nil {
 			return err

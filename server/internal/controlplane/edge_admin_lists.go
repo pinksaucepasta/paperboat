@@ -36,6 +36,8 @@ func (s *EdgeService) ListUsageKeys(ctx context.Context, actorID, after string, 
 		return UsageKeyPage{}, invalidUsage("edge_admin_lists.go:33")
 	}
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = UsageKeyPage{Items: []UsageKey{}}
 		if err := requireActiveGlobalRole(ctx, tx, actorID, "admin"); err != nil {
 			return err
 		}
@@ -94,6 +96,8 @@ func (s *EdgeService) ListSigningKeys(ctx context.Context, actorID string) (Sign
 		return SigningKeyPage{}, invalidUsage("edge_admin_lists.go:87")
 	}
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = SigningKeyPage{Items: []SigningKey{}}
 		if err := requireActiveGlobalRole(ctx, tx, actorID, "admin"); err != nil {
 			return err
 		}

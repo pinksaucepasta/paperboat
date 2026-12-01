@@ -35,6 +35,8 @@ func (s *WorkspaceService) reapplySeatReductionOnResume(ctx context.Context, cur
 	var in SeatChange
 	apply, drop := false, false
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		in, apply, drop = SeatChange{}, false, false
 		var id, team, item, customer, price string
 		var cancelling, inFlight bool
 		var scheduled sql.NullInt64

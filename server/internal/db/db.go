@@ -323,9 +323,10 @@ func (d *DB) TransactionStats() TransactionSnapshot {
 
 // InTx runs fn inside a SERIALIZABLE transaction. Because serializable
 // isolation can abort concurrent transactions with a serialization failure
-// (40001) or deadlock (40P01), fn may be retried from a clean transaction. All
-// InTx callers are idempotent (idempotency keys / ON CONFLICT), so replaying an
-// aborted attempt is safe.
+// (40001) or deadlock (40P01), fn may be retried from a clean transaction, so fn
+// must be pure database work: no external calls, no work committed outside tx, and
+// every variable it fills from outside is reset at its start. A closure that cannot
+// be replayed uses InTxOnce.
 func (d *DB) InTx(ctx context.Context, fn func(context.Context, *Tx) error) error {
 	d.serializable.calls.Add(1)
 	attempts := 0
@@ -343,6 +344,14 @@ func (d *DB) InTx(ctx context.Context, fn func(context.Context, *Tx) error) erro
 	return err
 }
 
+// InTxOnce is InTx without replay, for a closure that does work outside its transaction (a remote call, a
+// separately committed write) and is retried by its caller instead: a 40001 or 40P01 is returned as is.
+func (d *DB) InTxOnce(ctx context.Context, fn func(context.Context, *Tx) error) error {
+	d.serializable.calls.Add(1)
+	d.serializable.attempts.Add(1)
+	return d.runInTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable}, fn)
+}
+
 // serializationFaults is how many upcoming serializable transactions fail at their start with the error PostgreSQL
 // gives the loser of a serialization race (40001). It is for tests only (F21-157): it proves that every caller
 // replays such a failure. Nothing sets it in production.
@@ -353,6 +362,31 @@ var serializationFaults atomic.Int64
 func InjectSerializationFailures(n int) (remaining func() int, restore func()) {
 	serializationFaults.Store(int64(n))
 	return func() int { return int(serializationFaults.Load()) }, func() { serializationFaults.Store(0) }
+}
+
+// commitFaults is how many upcoming serializable transactions run their whole closure and then fail at commit with
+// 40001, as PostgreSQL fails the loser of a race it detects only at commit. Tests only: it proves a replayed closure
+// starts from the state before the first attempt (no duplicated rows, no stale results).
+var commitFaults atomic.Int64
+
+var errInjectedCommit = &pgconn.PgError{Code: "40001", Message: "injected serialization failure at commit"}
+
+// InjectCommitSerializationFailures makes the next n serializable transactions fail at commit with 40001.
+func InjectCommitSerializationFailures(n int) (restore func()) {
+	commitFaults.Store(int64(n))
+	return func() { commitFaults.Store(0) }
+}
+
+func injectedCommitFailure() bool {
+	for {
+		pending := commitFaults.Load()
+		if pending <= 0 {
+			return false
+		}
+		if commitFaults.CompareAndSwap(pending, pending-1) {
+			return true
+		}
+	}
 }
 
 func injectedSerializationFailure() error {
@@ -414,6 +448,10 @@ func inReplayTurn(ctx context.Context, n int, attempt func() error) error {
 	case <-wait.C:
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	// select picks at random among ready cases, so a free turn can win over an ended ctx: never replay then.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return attempt()
 }
@@ -632,6 +670,12 @@ func runInTxOn(ctx context.Context, conn txBeginner, options pgx.TxOptions, fn f
 			return &transactionCleanupFailure{operation: err, rollback: rollbackErr}
 		}
 		return err
+	}
+	if options.IsoLevel == pgx.Serializable && injectedCommitFailure() {
+		if rollbackErr := rollbackFailedTx(tx); rollbackErr != nil {
+			return &transactionCleanupFailure{operation: errInjectedCommit, rollback: rollbackErr}
+		}
+		return errInjectedCommit
 	}
 	if err := tx.Commit(ctx); err != nil {
 		logTransactionConflict(ctx, owner, "commit", err)

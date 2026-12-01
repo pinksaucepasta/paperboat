@@ -60,6 +60,8 @@ func (s *Service) ResetPairing(ctx context.Context, in PairingResetInput) (Pairi
 	tokenHash := enrollmentTokenHash(in.EnrollmentToken)
 	var out PairingReset
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = PairingReset{}
 		enrollment, err := tx.Queries().GetBootstrapPairingForTokenUpdate(ctx, tokenHash[:])
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrEnrollmentTokenInvalid

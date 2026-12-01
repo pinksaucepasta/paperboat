@@ -250,6 +250,8 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 	var outcomeErr error
 	var completionLatency int64 = -1
 	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out, outcomeErr, completionLatency = TokenSet{}, nil, -1
 		q := tx.Queries()
 		grant, err := q.GetDeviceGrantForPoll(ctx, s.hashList(in.DeviceCode))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -439,6 +441,8 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 	}
 	var outcomeErr error
 	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		outcomeErr = nil
 		q := tx.Queries()
 		grant, err := q.GetDeviceGrantForDecision(ctx, s.userCodeHashList(userCode))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -558,6 +562,8 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 	var out TokenSet
 	var replay bool
 	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out, replay = TokenSet{}, false
 		q := tx.Queries()
 		stored, err := q.GetClientRefreshTokenForUpdate(ctx, s.hashList(token))
 		if errors.Is(err, sql.ErrNoRows) {

@@ -255,6 +255,8 @@ func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (
 	code = normalizeCode(code)
 	var invalid bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		invalid = false
 		p, err := s.loadSession(ctx, tx, token, csrf)
 		if err != nil {
 			return err
@@ -299,6 +301,8 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires
 	code = normalizeCode(code)
 	var invalid bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		invalid = false
 		p, err := s.loadSession(ctx, tx, token, csrf)
 		if err != nil {
 			return err
@@ -359,6 +363,8 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, token, csrf, code
 	code = normalizeCode(code)
 	var invalid bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		invalid = false
 		p, err := s.loadSession(ctx, tx, token, csrf)
 		if err != nil {
 			return err
@@ -411,6 +417,8 @@ func (s *Service) CheckTOTP(ctx context.Context, operatorID, code string) error 
 	}
 	var invalid bool
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		invalid = false
 		secret, lastUsed, err := s.lockedSecret(ctx, tx, operatorID, true)
 		if err != nil {
 			return err

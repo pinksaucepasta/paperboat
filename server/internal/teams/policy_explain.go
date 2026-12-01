@@ -164,6 +164,8 @@ func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit 
 		}
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = Page[PolicyVersion]{Items: []PolicyVersion{}}
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err

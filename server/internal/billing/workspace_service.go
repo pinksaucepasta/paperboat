@@ -154,6 +154,8 @@ func (s *WorkspaceService) Products(ctx context.Context, account, team string, l
 		return out, ErrInvalidProductPage
 	}
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = WorkspaceProductPage{Items: []WorkspaceProduct{}}
 		w, err := WorkspaceTx(ctx, tx, account, team, false)
 		if err != nil {
 			return err

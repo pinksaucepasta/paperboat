@@ -125,6 +125,8 @@ func scanDestination(row interface{ Scan(...any) error }) (Destination, error) {
 func (s *Service) List(ctx context.Context, account, team string) ([]Destination, error) {
 	out := []Destination{}
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = []Destination{}
 		if err := authorizeTx(ctx, tx, account, team, teams.PermissionAuditRead); err != nil {
 			return err
 		}

@@ -219,7 +219,9 @@ func (c *Client) StartMachineEnrollmentIn(ctx context.Context, idempotencyKey, w
 	if workspace != "" {
 		body["workspace"] = workspace
 	}
-	err := c.doWithHeaders(ctx, http.MethodPost, "/v1/machine-enrollments", body, &out, http.Header{"Idempotency-Key": []string{idempotencyKey}})
+	err := retryBusy(ctx, func() error {
+		return c.doWithHeaders(ctx, http.MethodPost, "/v1/machine-enrollments", body, &out, http.Header{"Idempotency-Key": []string{idempotencyKey}})
+	})
 	return out, err
 }
 
@@ -230,7 +232,7 @@ func (c *Client) CancelMachineEnrollment(ctx context.Context, id, key string) er
 func (c *Client) SetupMachine(ctx context.Context, input MachineSetupInput) (UserMachine, error) {
 	var out UserMachine
 	input.Alias = strings.ToLower(strings.TrimSpace(input.Alias))
-	err := c.do(ctx, http.MethodPost, "/v1/machines/setup", input, &out)
+	err := retryBusy(ctx, func() error { return c.do(ctx, http.MethodPost, "/v1/machines/setup", input, &out) })
 	return out, err
 }
 
