@@ -1,0 +1,158 @@
+---
+/** Every feature as one cell of a hairline grid, tagged by what it is for, then the free-plan cell. */
+import Install from "./Install.astro"
+import { features } from "../features"
+
+// In the order people reach for them; the line is the short one this grid has room for.
+const cells: [string, string][] = [
+  ["terminal", "A shell that keeps running when you close the laptop."],
+  ["private-access", "An HTTPS address for every port, just for you."],
+  ["previews", "Put localhost on a public link in one command."],
+  ["ssh", "ssh, scp and rsync to every machine, no keys to copy."],
+  ["files", "Send files to any machine. They land in its Inbox."],
+  ["env", "Secrets on every machine, readable only by you."],
+  ["recipes", "One machine or hundreds, ready from the start."],
+  ["tunnels", "A permanent public address, on your own domain."],
+  ["teams", "Share machines, one permission at a time."],
+  ["console", "All your machines, terminals and links in a browser tab."],
+  ["exec", "Run a command on another machine, get the result back."],
+  ["config-sync", "The same dotfiles everywhere, from your own Git repo."],
+  ["recordings", "Record a terminal session and play it back later."],
+  ["self-hosting", "Run your own relay and tunnel server."],
+]
+const tags = { "Work on your machines": ["WORK", "work"], "Put things online": ["ONLINE", "online"], "Set up and share": ["SETUP", "setup"] } as const
+const items = cells.map(([slug, line]) => {
+  const feature = features.find((item) => item.slug === slug)
+  if (!feature) throw new Error(`FeatureCells: no feature ${slug}`)
+  return { ...feature, line, tag: tags[feature.group] }
+})
+---
+
+<div class="cells">
+  {
+    items.map((item) => (
+      <a class="cell" href={`/features/${item.slug}/`}>
+        <span class={`tag d-mono ${item.tag[1]}`}>{item.tag[0]}</span>
+        <b>{item.name}</b>
+        <span class="line">{item.line}</span>
+      </a>
+    ))
+  }
+  <div class="free">
+    <div class="free-top">
+      <div>
+        <b>All {features.length}, free for personal use.</b>
+        <p>$0 forever. No card needed. Nothing ever cut off.</p>
+      </div>
+      <a href="/pricing/">See pricing →</a>
+    </div>
+    <Install tone="dark" />
+  </div>
+</div>
+
+<style>
+  .cells {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    margin-top: var(--s7);
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .cell {
+    display: flex;
+    flex-direction: column;
+    padding: var(--s5);
+    background: var(--paper);
+    transition: background 0.15s;
+  }
+
+  .cell:hover {
+    background: #fbfbfa;
+  }
+
+  .tag {
+    font-size: var(--text-tiny);
+    letter-spacing: 0.05em;
+  }
+
+  .work {
+    color: var(--cobalt);
+  }
+
+  .online {
+    color: #b45309;
+  }
+
+  .setup {
+    color: #127a45;
+  }
+
+  .cell b {
+    margin-top: 18px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .line {
+    margin-top: var(--s1);
+    font-size: var(--text-code);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  .free {
+    grid-column: span 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 18px;
+    padding: var(--s5);
+    background: #0e0f11;
+    color: #fff;
+  }
+
+  .free-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--s4);
+  }
+
+  .free b {
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+
+  .free p {
+    margin-top: var(--s1);
+    font-size: var(--text-code);
+    color: #a2a5ab;
+  }
+
+  .free-top a {
+    font-size: var(--text-small);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 900px) {
+    .cells {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 620px) {
+    .cells {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .free {
+      grid-column: auto;
+    }
+  }
+</style>

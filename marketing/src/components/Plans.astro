@@ -5,6 +5,11 @@
  */
 import { auditRetention, consoleUrl, plans, publicTcp, addonPrices, topUp } from "../site"
 
+interface Props {
+  /** Three separate cards, the Team one dark, instead of one hairline grid. */
+  cards?: boolean
+}
+const { cards = false } = Astro.props
 const forWhom = ["For personal use", "Personal use, more traffic", "For teams"]
 const rows: [string, (i: number) => string][] = [
   ["Bandwidth", (i) => `${plans[i].bandwidth.replace(" a seat", "/seat")}/mo`],
@@ -34,7 +39,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     <label for={`${id}-m`}>Monthly</label>
     <label for={`${id}-y`}>Yearly <span class="save">2 months free</span></label>
   </div>
-  <div class="plans">
+  <div class:list={["plans", { cards }]}>
     {
       plans.map((plan, i) => (
         <article class="plan">
@@ -230,5 +235,62 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
   .plan .button {
     margin-top: auto;
     align-self: start;
+  }
+
+  .cards {
+    gap: 14px;
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+  }
+
+  .cards .plan {
+    border: 0;
+    border-radius: 12px;
+    background: var(--paper);
+    box-shadow: 0 0 0 1px var(--rule);
+  }
+
+  .cards .plan .button {
+    align-self: stretch;
+    border-radius: 999px;
+    min-height: 46px;
+  }
+
+  .cards .plan:last-child {
+    background: #0e0f11;
+    box-shadow: 0 30px 60px -30px rgb(10 20 40 / 0.5);
+  }
+
+  .cards .plan:last-child :is(.name, .amount, .rows dd) {
+    color: #fff;
+  }
+
+  .cards .plan:last-child :is(.who, .per, .rows dt) {
+    color: #a2a5ab;
+  }
+
+  .cards .plan:last-child .rows div {
+    border-color: #25272b;
+  }
+
+  .cards .plan:last-child .extras li {
+    color: #c9cbd0;
+    box-shadow: inset 0 0 0 1px #2a2c30;
+  }
+
+  .cards .plan:last-child .button {
+    background: #fff;
+    color: var(--ink);
+  }
+
+  .cards .plan:last-child .button:hover {
+    background: var(--surface-strong);
+  }
+
+  @media (min-width: 960px) {
+    .cards .plan + .plan {
+      border-left: 0;
+    }
   }
 </style>

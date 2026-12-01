@@ -428,3 +428,87 @@ footer {
   max-width: 56ch;
 }
 
+
+/* The home page: Geist headings at weight 500, white rounded cards on the ground. */
+.d-title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--text-h2);
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.d-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--s4) var(--s7);
+}
+
+.d-head > p {
+  max-width: 380px;
+  font-size: var(--text-body);
+  line-height: 1.55;
+  color: var(--fog);
+}
+
+.d-card {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  padding: var(--s2);
+}
+
+.d-card h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--text-h3);
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.d-link {
+  font-size: var(--text-code);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.d-link:hover {
+  opacity: 0.7;
+}
+
+/* Small boxes the mockups are made of. */
+.d-mono {
+  font-family: var(--font-mono);
+}
+
+.d-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.d-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #34363b;
+}
+
+.d-float {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.07);
+  overflow: hidden;
+}
+
+/* Phones keep a 16 px gutter on the home page. */
+@media (max-width: 719px) {
+  .home {
+    --gutter: 16px;
+  }
+}

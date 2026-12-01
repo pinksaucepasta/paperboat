@@ -1,0 +1,210 @@
+---
+/** "Encrypted end to end": two machines joined by a direct line, a relay as the fallback, and three facts. */
+const facts = [
+  ["Direct first", "Peer to peer whenever the network allows."],
+  ["Relay as fallback", "When it doesn't, traffic is relayed. Still sealed."],
+  ["Nothing to open", "No port forwarding, no public IP, no VPN."],
+]
+const machines = [
+  ["macbook", "macOS", "left"],
+  ["studio", "Linux", "right"],
+]
+const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>'
+---
+
+<div class="d-head">
+  <h2 class="d-title">Encrypted end to end.</h2>
+  <p>Terminals, files and secrets are encrypted between your own machines. We can't read them.</p>
+</div>
+
+<div class="frame">
+  <div class="diagram" aria-hidden="true">
+    <div class="direct"></div>
+    <div class="pill d-mono"><Fragment set:html={lock} />DIRECT · PEER TO PEER</div>
+    <div class="arc"></div>
+    <div class="relay d-mono">RELAY · FALLBACK</div>
+    <div class="sealed">Only sees encrypted bytes.</div>
+    {
+      machines.map(([name, os, side]) => (
+        <div class={`machine ${side}`}>
+          <div class="name"><b>{name}</b><i></i></div>
+          <div class="os">{os}</div>
+          <div class="key d-mono">key: local</div>
+        </div>
+      ))
+    }
+  </div>
+  <ul class="facts">
+    {facts.map(([title, line]) => <li><b>{title}</b><p>{line}</p></li>)}
+  </ul>
+</div>
+
+<style>
+  .frame {
+    margin-top: var(--s7);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .diagram {
+    position: relative;
+    height: 290px;
+    border-bottom: 1px solid var(--rule);
+    background: #f5f7fb;
+  }
+
+  .direct {
+    position: absolute;
+    left: 228px;
+    right: 228px;
+    top: 98px;
+    height: 1px;
+    background: var(--cobalt);
+  }
+
+  .pill {
+    position: absolute;
+    left: 50%;
+    top: 86px;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border: 1px solid #cfdaf8;
+    border-radius: 999px;
+    background: var(--paper);
+    font-size: var(--text-tiny);
+    letter-spacing: 0.04em;
+    color: var(--cobalt);
+    white-space: nowrap;
+  }
+
+  .arc {
+    position: absolute;
+    left: 138px;
+    right: 138px;
+    top: 150px;
+    height: 70px;
+    border: 1px dashed #aeb3bd;
+    border-top: 0;
+    border-radius: 0 0 9px 9px;
+  }
+
+  .relay {
+    position: absolute;
+    left: 50%;
+    top: 204px;
+    transform: translateX(-50%);
+    padding: 7px 13px;
+    border: 1px solid #e3e6ee;
+    border-radius: 6px;
+    background: var(--paper);
+    font-size: var(--text-tiny);
+    letter-spacing: 0.04em;
+    color: #3d4047;
+    white-space: nowrap;
+  }
+
+  .sealed {
+    position: absolute;
+    inset: 250px 0 auto;
+    text-align: center;
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .machine {
+    position: absolute;
+    top: 52px;
+    width: 180px;
+    padding: 14px 16px;
+    border: 1px solid #e3e6ee;
+    border-radius: 9px;
+    background: var(--paper);
+    box-shadow: 0 1px 2px rgb(20 30 60 / 0.04);
+  }
+
+  .left {
+    left: 48px;
+  }
+
+  .right {
+    right: 48px;
+  }
+
+  .name {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .name b {
+    font-size: var(--text-ui);
+    font-weight: 600;
+  }
+
+  .name i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #22a35a;
+  }
+
+  .os {
+    margin-top: 2px;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .key {
+    margin-top: 10px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    background: #f4f5f8;
+    font-size: var(--text-tiny);
+    color: #3d4047;
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--rule);
+  }
+
+  .facts li {
+    padding: 22px var(--s5);
+    background: var(--ground);
+  }
+
+  .facts b {
+    font-weight: 500;
+  }
+
+  .facts p {
+    margin-top: var(--s1);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  @media (max-width: 900px) {
+    .facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 760px) {
+    .diagram {
+      display: none;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .facts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

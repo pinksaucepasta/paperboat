@@ -1,0 +1,381 @@
+---
+/** Four product moments on a three-column grid: terminals, private access, previews and recipes. */
+import { installerBase, localDomain, previewDomain } from "../site"
+const addresses = [`3000.studio.${localDomain}`, `grafana.homelab.${localDomain}`, `jellyfin.${localDomain}`, `studio.${localDomain}`]
+const requests = [
+  ["GET", "/", "200"],
+  ["GET", "/api/session", "200"],
+]
+const checks = [
+  ["Paired as ", "sandbox-7"],
+  ["Secrets loaded from ", "sandbox-env"],
+  ["Preview live for ", "2 hours"],
+]
+---
+
+<div class="bento">
+  <article class="d-card wide">
+    <div class="head">
+      <div>
+        <h3>Close the laptop. Keep the shell.</h3>
+        <p>Terminals run on the machine, not on your laptop. Come back hours later, from any computer, and pick up where you left off.</p>
+      </div>
+      <a class="d-link" href="/features/terminal/">Terminals →</a>
+    </div>
+    <div class="art water term-art">
+      <div class="term">
+        <div class="d-dots"><i></i><i></i><i></i><span class="d-mono">studio · default · 3h 12m</span></div>
+<pre><span class="dim">you@macbook ~</span> pb connect studio
+<span class="dim">↳ reattached · python train.py · ~/train</span>
+epoch 31/40  <span class="ok">━━━━━━━━━━━━━━━━━━━━━━</span><span class="off">━━━━━━</span>  loss 0.0412
+epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━━━━━━━━</span><span class="off">━━━━━</span>  loss 0.0398</pre>
+      </div>
+    </div>
+  </article>
+
+  <article class="d-card">
+    <div class="head">
+      <div>
+        <h3>Every port gets its own address.</h3>
+        <p>Real HTTPS, by name. Only you can reach it.</p>
+        <a class="d-link" href="/features/private-access/">Private access →</a>
+      </div>
+    </div>
+    <div class="art clouds addr-art">
+      {addresses.map((host, i) => <div class:list={["glass", "d-mono", { shift: i % 2 === 1 }]}><span>https://</span>{host}</div>)}
+    </div>
+  </article>
+
+  <article class="d-card">
+    <div class="head">
+      <div>
+        <h3>Share what you're building.</h3>
+        <p>Localhost on a public link in one command. Every request is kept, so you can replay it.</p>
+        <a class="d-link" href="/features/previews/">Previews →</a>
+      </div>
+    </div>
+    <div class="art grass prev-art">
+      <div class="browser">
+        <div class="url"><i></i><code>quiet-river-4821.{previewDomain}</code></div>
+        <ul class="d-mono">
+          {requests.map(([method, path, status]) => <li><span class="get">{method}</span><span class="path">{path}</span><span class="status">{status}</span></li>)}
+          <li class="replay"><span class="post">POST</span><span class="path">/api/signup</span><span class="re">↻ Replay</span></li>
+        </ul>
+      </div>
+    </div>
+  </article>
+
+  <article class="d-card wide">
+    <div class="head">
+      <div>
+        <h3>Every new machine, ready from the start.</h3>
+        <p>Spin up one sandbox or a hundred, for development, agents, pull request reviews or tests. Each joins set up your way.</p>
+      </div>
+      <a class="d-link" href="/features/recipes/">Recipes →</a>
+    </div>
+    <div class="art sky recipe-art">
+<pre class="recipe-term"><span class="dim"># in your sandbox template</span>
+<span class="prompt">$</span> curl -fsSL {installerBase} \
+    | PB_RECIPE=$TOKEN sh</pre>
+      <ul class="checks">
+        {checks.map(([text, strong]) => <li class="glass"><span class="tick">✓</span>{text}<b>{strong}</b></li>)}
+      </ul>
+    </div>
+  </article>
+</div>
+
+<style>
+  .bento {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s3);
+  }
+
+  .d-card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .wide {
+    grid-column: span 2;
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: var(--s2) var(--s5);
+    padding: 22px 22px 20px;
+  }
+
+  .head > div {
+    max-width: 460px;
+  }
+
+  .head p {
+    margin-top: var(--s2);
+    color: var(--fog);
+    line-height: 1.55;
+  }
+
+  .head .d-link {
+    display: inline-block;
+    margin-top: var(--s3);
+  }
+
+  .head > .d-link {
+    margin-top: 0;
+  }
+
+  /* The pictures the real site would use are photographs; these are soft colour fields. */
+  .art {
+    flex: 1;
+    min-height: 300px;
+    border-radius: 9px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .water {
+    background: radial-gradient(70% 80% at 20% 10%, #f4f6ff, transparent 70%), radial-gradient(60% 70% at 90% 90%, #c9d2fb, transparent 70%), #e2e6fd;
+  }
+
+  .clouds {
+    background: radial-gradient(70% 60% at 15% 15%, #fbfce9, transparent 70%), radial-gradient(60% 60% at 90% 90%, #dfe8b4, transparent 70%), #eef3d4;
+  }
+
+  .grass {
+    background: radial-gradient(70% 60% at 85% 10%, #f1fbf6, transparent 70%), radial-gradient(60% 70% at 10% 95%, #bfe6d6, transparent 70%), #ddf2ea;
+  }
+
+  .sky {
+    background: radial-gradient(70% 70% at 10% 10%, #fdf1f5, transparent 70%), radial-gradient(60% 70% at 95% 90%, #efc9d8, transparent 70%), #f6e6ec;
+  }
+
+  .term-art {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 36px 32px 0;
+  }
+
+  .term {
+    width: 100%;
+    max-width: 560px;
+    background: rgb(14 15 17 / 0.94);
+    border: 1px solid rgb(255 255 255 / 0.12);
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+    box-shadow: 0 -10px 40px rgb(0 0 20 / 0.45);
+  }
+
+  .term .d-dots {
+    padding: 11px 14px;
+    border-bottom: 1px solid #222428;
+  }
+
+  .term .d-dots span {
+    margin-left: 8px;
+    font-size: var(--text-tiny);
+    color: #7d8088;
+  }
+
+  .term pre,
+  .recipe-term {
+    color: #d9dbe0;
+    font-size: var(--text-tiny);
+    line-height: 1.85;
+    overflow-x: auto;
+  }
+
+  .term pre {
+    padding: 16px 18px 22px;
+  }
+
+  .dim {
+    color: #7d8088;
+  }
+
+  .ok {
+    color: #6fd49a;
+  }
+
+  .off {
+    color: #34363b;
+  }
+
+  .addr-art {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--s2);
+    padding: var(--s5);
+  }
+
+  .glass {
+    background: rgb(255 255 255 / 0.86);
+    backdrop-filter: blur(10px);
+    border-radius: 7px;
+    box-shadow: 0 6px 20px rgb(0 30 80 / 0.12);
+  }
+
+  .addr-art .glass {
+    padding: 11px 14px;
+    font-size: var(--text-tiny);
+    overflow-wrap: anywhere;
+  }
+
+  .addr-art .shift {
+    margin-left: 18px;
+  }
+
+  .addr-art span {
+    color: #9a9ca3;
+  }
+
+  .prev-art {
+    display: flex;
+    align-items: center;
+    padding: var(--s5);
+  }
+
+  .browser {
+    width: 100%;
+    background: var(--paper);
+    border-radius: 8px;
+    box-shadow: 0 16px 40px rgb(0 30 40 / 0.25);
+    overflow: hidden;
+  }
+
+  .url {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .url i {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #22a35a;
+  }
+
+  .url code {
+    font-size: var(--text-tiny);
+    overflow-wrap: anywhere;
+  }
+
+  .browser ul {
+    font-size: var(--text-tiny);
+  }
+
+  .browser li {
+    display: flex;
+    gap: 10px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--surface);
+  }
+
+  .browser li span:first-child {
+    width: 34px;
+    color: var(--cobalt);
+  }
+
+  .browser .path {
+    flex: 1;
+  }
+
+  .status {
+    color: #22a35a;
+  }
+
+  .browser .replay {
+    background: #f6f8ff;
+    border: 0;
+  }
+
+  .browser .replay .post {
+    color: #b45309;
+  }
+
+  .re {
+    color: var(--cobalt);
+  }
+
+  .recipe-art {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s3);
+    align-items: center;
+    justify-content: center;
+    padding: 28px;
+  }
+
+  .recipe-term {
+    flex: 1 1 300px;
+    max-width: 380px;
+    padding: 16px 18px;
+    background: rgb(14 15 17 / 0.92);
+    border-radius: 8px;
+    font-size: var(--text-tiny);
+    line-height: 1.8;
+    box-shadow: 0 16px 40px rgb(0 20 60 / 0.3);
+  }
+
+  .prompt {
+    color: #7aa2ff;
+  }
+
+  .checks {
+    flex: 0 1 260px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    font-size: var(--text-small);
+  }
+
+  .checks li {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 14px;
+    background: rgb(255 255 255 / 0.9);
+  }
+
+  .checks b {
+    font-weight: 600;
+  }
+
+  .tick {
+    color: #22a35a;
+    font-weight: 600;
+  }
+
+  @media (max-width: 900px) {
+    .bento {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 620px) {
+    .bento {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wide {
+      grid-column: auto;
+    }
+
+    .term-art {
+      padding-inline: var(--s4);
+    }
+
+    .term pre {
+      font-size: var(--text-tiny);
+    }
+  }
+</style>
