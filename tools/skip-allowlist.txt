@@ -17,3 +17,4 @@ TestStripeSandboxAddon: .*PB_STRIPE_SANDBOX_KEY	by hand with a Stripe test-mode 
 TestLivePostHogInsights: .*set PAPERBOAT_LIVE_POSTHOG_KEY_FILE	by hand against the live PostHog project (a personal API key, so never in test.yml)
 TestAttachLatencyOfRenewingFleetOnPostgres: .*set PAPERBOAT_ATTACH_LATENCY	by hand on a staging-sized PostgreSQL, PAPERBOAT_ATTACH_LATENCY=1 (a load measurement, never the gate)
 ThePredicateLockPoolIsSmallOnPostgres: .*the predicate-lock pool holds	server-ci.yml server-tiny-pool (PostgreSQL started with max_pred_locks_per_transaction=10 max_connections=10 max_wal_senders=0; the job fails if either test does not PASS)
+TestDetachedHelperDaemon: .*helper process for	test.yml go cli and cli root step (re-exec daemon child of TestDetachedControllerStartsOneDaemonFromTheUnitAndStopsIt)
