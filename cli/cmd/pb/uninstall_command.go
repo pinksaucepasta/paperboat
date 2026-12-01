@@ -196,6 +196,10 @@ func uninstallCommand() *cobra.Command {
 				if len(foreign) > 0 {
 					result["left_in_place"] = foreign
 				}
+				if root, kept := platformKeptOpenSSH(); kept {
+					result["openssh_kept"] = true
+					result["openssh_path"] = root
+				}
 				if platformProductHandoffRequired() {
 					result["uninstalled"] = false
 					result["state"] = "pending"
@@ -204,6 +208,9 @@ func uninstallCommand() *cobra.Command {
 				return writeCLIJSON(jsonWriter, result)
 			}
 			fmt.Fprintln(command.OutOrStdout(), platformUninstallSuccessMessage())
+			if root, kept := platformKeptOpenSSH(); kept {
+				fmt.Fprintln(command.OutOrStdout(), keptOpenSSHMessage(root))
+			}
 			printForeignPaths(command.OutOrStdout(), foreign)
 			return nil
 		},
@@ -589,4 +596,9 @@ func hostnameConfirmed(goos, typed, hostname string) bool {
 		return strings.EqualFold(typed, hostname)
 	}
 	return typed == hostname
+}
+
+// keptOpenSSHMessage is the one line pb uninstall prints when Paperboat had installed Microsoft OpenSSH: it stays.
+func keptOpenSSHMessage(root string) string {
+	return "Kept OpenSSH (" + root + "): other programs may use it. Remove it from Settings → Apps if you don't need it."
 }

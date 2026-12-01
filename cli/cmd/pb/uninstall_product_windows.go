@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
@@ -161,6 +162,17 @@ func platformUninstallSuccessMessage() string {
 }
 
 func platformProductHandoffRequired() bool { return true }
+
+// keptOpenSSHRecord is where pairing records that it installed Microsoft OpenSSH; a variable so tests can point it
+// elsewhere.
+var keptOpenSSHRecord = func() string { return windowsopenssh.DefaultConfig(nil).InstallRecordPath }
+
+// platformKeptOpenSSH returns where OpenSSH stays installed when Paperboat installed it at pairing. Uninstall keeps it
+// (other programs may use it by then) and says so; read before the helper removes Paperboat's machine state.
+func platformKeptOpenSSH() (string, bool) {
+	record, ok := windowsopenssh.ReadInstallRecord(keptOpenSSHRecord())
+	return record.InstallRoot, ok
+}
 
 func platformRequiresConfirmedDaemonStop() bool { return true }
 

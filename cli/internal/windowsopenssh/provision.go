@@ -100,6 +100,8 @@ type Config struct {
 	ServiceName       string
 	Port              uint16
 	Runner            Runner
+	// InstallRecordPath is where pairing records that it installed OpenSSH (InstallRecordName); empty writes none.
+	InstallRecordPath string
 }
 
 type Result struct {
@@ -166,6 +168,7 @@ func DefaultConfig(runner Runner) Config {
 		InstallRoot: filepath.Join(programFiles, "OpenSSH"),
 		StateRoot:   filepath.Join(programData, "Paperboat", "ssh"), ApprovedVersion: ApprovedVersion,
 		ExpectedPublisher: compatibility.ExpectedPublisher, OwnerSID: platformOwnerSID(), ServiceSID: platformServiceSID(), ServiceName: ServiceName, Port: 38222, Runner: runner,
+		InstallRecordPath: filepath.Join(programData, "Paperboat", InstallRecordName),
 	}
 }
 

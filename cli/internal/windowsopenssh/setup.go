@@ -43,6 +43,10 @@ func prepareSharedState(ctx context.Context, config Config) (SetupResult, error)
 		result, err = verifyInstalledResult(ctx, config)
 	} else {
 		result, err = Provision(ctx, config)
+		if err == nil && inventory.Class == InstallationMissing {
+			// Best effort: the record only lets pb uninstall say it kept OpenSSH; pairing never fails on it.
+			_ = writeInstallRecord(config)
+		}
 	}
 	if err != nil {
 		return SetupResult{}, err

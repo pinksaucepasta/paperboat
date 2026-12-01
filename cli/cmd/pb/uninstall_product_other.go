@@ -42,3 +42,6 @@ func platformUninstallHelperCommand() *cobra.Command {
 		return errors.New("deferred uninstall is only available on Windows")
 	}}
 }
+
+// platformKeptOpenSSH: only Windows pairing installs OpenSSH.
+func platformKeptOpenSSH() (string, bool) { return "", false }
