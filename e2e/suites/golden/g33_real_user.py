@@ -232,15 +232,13 @@ class Person:
             left += still_added(self.startup_before, startup_state(self.device, self.home))
         inbox_after, unread_after = uninstall.read_inbox(self.device, home=self.home)
         unread = unread or unread_after
-        unclear = []
         if not unread:
             kept = uninstall_inbox.said_kept([screen])
             uninstall.keep(self.t, 'inbox-person.log', uninstall_inbox.report(inbox_before, inbox_after, kept))
-            inbox_wrong, unclear = uninstall_inbox.judge(inbox_before, inbox_after, kept)
-            left += inbox_wrong
+            left += uninstall_inbox.judge(inbox_before, inbox_after, kept)
         if said['code'] == 0 and not left:
-            if unread or unclear:
-                return self.t.cleanup_unverified(uninstall.STEP, unread or uninstall_inbox.unclear_reason(unclear))
+            if unread:
+                return self.t.cleanup_unverified(uninstall.STEP, unread)
             return self.t.note('uninstall_checked_person', 'clean')
         uninstall.keep(self.t, 'uninstall-person.log', f'{output[-20000:]}\nleft behind:\n' + '\n'.join(left))
         self.t.cleanup_failure(uninstall.STEP, f'pb uninstall by the throwaway user exited {said["code"]}: '

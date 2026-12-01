@@ -83,7 +83,7 @@ def run(t):
         inbox_after = uninstall_inbox.read(device)
         kept = uninstall_inbox.said_kept([result.output, device.uninstall_status or ''])
         uninstall.keep(t, 'inbox-g26.log', uninstall_inbox.report(inbox_before, inbox_after, kept))
-        wrong, _ = uninstall_inbox.judge(inbox_before, inbox_after, kept)
+        wrong = uninstall_inbox.judge(inbox_before, inbox_after, kept)
         t.check(not wrong, '; '.join(wrong))
         t.check(device.exists(sentinel) and device.sha256(sentinel) == digest, 'the inbox file is gone or changed')
 

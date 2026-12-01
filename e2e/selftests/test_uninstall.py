@@ -1,5 +1,6 @@
 """Cleanup's `pb uninstall` check: a product failure only where pb had a fair chance, judged on the machine as the test
 left it. Real drivers and the real claim and verdict code over a scripted shell. No ssh, no runners."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -180,8 +181,18 @@ class Judged(Cell):
 
 
 HOME = '/home/runner/Paperboat'
-EMPTY_INBOX = [f'R\t{HOME}', f'dir\t0\t-\t{HOME}', f'dir\t0\t-\t{HOME}/Inbox']
-WITH_A_FILE = [*EMPTY_INBOX, f'file\t7\t{"a" * 64}\t{HOME}/Inbox/received.txt']
+
+
+def b64(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+def entry(kind, name='', size=0, seen='-'):
+    return f'{kind}\t{size}\t{seen}\t{b64(HOME + name)}'
+
+
+EMPTY_INBOX = [f'R\t{b64(HOME)}', entry('dir'), entry('dir', '/Inbox')]
+WITH_A_FILE = [*EMPTY_INBOX, entry('file', '/Inbox/received.txt', 7, 'a' * 64)]
 KEPT = f'{{"inbox_preserved":true,"inbox_kept":["{HOME}/Inbox"],"uninstalled":true}}'
 
 
@@ -222,10 +233,15 @@ class TheInbox(Cell):
         self.assertEqual(record['verdict'], V.FAIL)
         self.assertIn('is gone after pb uninstall', record['reason'])
 
-    def test_what_the_rule_does_not_name_is_never_a_pass_or_a_fail(self):
-        only_hidden = [*EMPTY_INBOX, f'file\t6148\t{"b" * 64}\t{HOME}/Inbox/.DS_Store']
-        record = self.judged(only_hidden, only_hidden)
-        self.assertEqual(record['verdict'], V.SETUP_FAIL)
+    def test_an_inbox_with_only_clutter_has_to_go(self):
+        cluttered = [*EMPTY_INBOX, entry('file', '/Inbox/.DS_Store', 6148, 'b' * 64)]
+        record = self.judged(cluttered, [])
+        self.assertEqual(record['verdict'], V.PASS, record['reason'])
+
+    def test_and_left_behind_it_is_a_fail_not_a_setup_fail(self):
+        cluttered = [*EMPTY_INBOX, entry('file', '/Inbox/.DS_Store', 6148, 'b' * 64)]
+        record = self.judged(cluttered, cluttered)
+        self.assertEqual(record['verdict'], V.FAIL)
         self.assertIn('.DS_Store', record['reason'])
 
     def test_a_listing_that_did_not_finish_is_never_a_pass(self):
@@ -234,7 +250,7 @@ class TheInbox(Cell):
 
             def sh(script, **how):
                 if 'PBE2E-INBOX-READ' in script:
-                    return base.Result(0, f'R\t{HOME}\n', '')
+                    return base.Result(0, f'R\t{b64(HOME)}\n', '')
                 return real(script, **how)
             device.sh = sh
         record = self.run_cell(body)

@@ -5,12 +5,13 @@ Inbox is kept if it holds files you received").
 for byte and uninstall says where: "Kept your Paperboat Inbox at <path>: it holds files you received." or `inbox_kept`
 in its JSON. A copy from before and one from after are compared.
 
-A user file here is a file with an ordinary name somewhere under Inbox. Nothing the product says tells whether hidden or
-system files (.DS_Store, desktop.ini, Thumbs.db), empty folders or links count: an Inbox that held only such things is
-not judged either way.
+What is NOT a user file (coordinator, 2026-12-01): empty folders, the operating system's own clutter (CLUTTER), and
+Paperboat's own files in the Inbox folder itself (MARKERS). An Inbox with nothing else has to be removed. Everything
+else is a user file, other dot files and links included; a link is never followed and has to stay as it was.
 
-A snapshot is {folder: {path under it ('' for the folder itself): (kind, size, sha256)}}. The hashes are only compared;
-what is kept as evidence is names and sizes."""
+A snapshot is {folder: {path under it ('' for the folder itself): (kind, size, what is compared)}}: a file's sha256, a
+link's target. Those are only compared; what is kept as evidence is names and sizes."""
+import base64
 import json
 import re
 import shlex
@@ -18,38 +19,68 @@ import shlex
 from e2e.core import verdict as V
 
 READ_TO_THE_END = 'PBE2E-INBOX-READ'
-SYSTEM_NAMES = ('desktop.ini', 'thumbs.db')
+CLUTTER = ('.DS_Store', '.localized', 'Icon\r')  # and every AppleDouble `._name`
+WINDOWS_CLUTTER = ('desktop.ini', 'thumbs.db')   # whatever the case
+# the names the product writes into the Inbox folder itself, in cli/internal/inbox
+MARKERS = tuple(map(re.compile, (
+    r'\.paperboat-receipts\.json',                 # inbox.go:32 journalName
+    r'\.paperboat-receipts\.lock',                 # inbox.go:33 journalLockName
+    r'\.paperboat-receipts\.json\.rejected-\d+',   # inbox.go:667, an unreadable journal put aside
+    r'\.paperboat-delivery-[0-9a-f]{16}',          # deliver.go:33-37, 8 random bytes in hex
+    r'\.paperboat-transfer-.+\.part',              # inbox.go:401, around the transfer's id
+    r'\.paperboat-inbox-probe-\d+',                # inbox.go:567, os.CreateTemp puts a number for the *
+)))
 SAID = re.compile(r'Kept your Paperboat Inbox at (.+?): it holds files you received')
 SAID_JSON = re.compile(r'"inbox_kept"\s*:\s*(\[[^\]]*\]|"(?:[^"\\]|\\.)*")')
 
-# {homes}: shell words naming the home directories to look in. A failure to list or read exits non-zero.
-POSIX_READ = r'''for h in {homes}; do d="$h/Paperboat"; [ -e "$d" ] || [ -L "$d" ] || continue
-printf 'R\t%s\n' "$d"; list=$(find "$d") || exit 3
-printf '%s\n' "$list" | while IFS= read -r p; do
-  size=0; sum=-
-  if [ -L "$p" ]; then kind=link; elif [ -d "$p" ]; then kind=dir; elif [ -f "$p" ]; then kind=file; else kind=other; fi
-  if [ $kind = file ]; then
-    size=$(wc -c < "$p") || exit 3
-    if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum < "$p") || exit 3; else sum=$(shasum -a 256 < "$p") || exit 3; fi
-  fi
-  printf '%s\t%s\t%s\t%s\n' $kind $((size)) "${{sum%% *}}" "$p"
-done || exit 3
+# HOMES: shell words naming the home directories to look in. find follows no link, and hands every name over as it is;
+# names and link targets travel in base64 (a name may end in a carriage return). Any failure exits non-zero.
+_POSIX_READ = r"""for h in HOMES; do d="$h/Paperboat"; [ -e "$d" ] || [ -L "$d" ] || continue
+printf 'R\t%s\n' "$(printf %s "$d" | base64 | tr -d '\n')"
+find "$d" -exec sh -c '
+digest() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
+for p do
+  size=0; seen=-
+  if [ -L "$p" ]; then kind=link; target=$(readlink "$p") || exit 3; seen=$(printf %s "$target" | base64 | tr -d "\n")
+  elif [ -d "$p" ]; then kind=dir
+  elif [ -f "$p" ]; then kind=file; size=$(wc -c < "$p") || exit 3; seen=$(digest < "$p") || exit 3; seen=${seen%% *}
+  else kind=other; fi
+  printf "%s\t%s\t%s\t%s\n" $kind $((size)) "$seen" "$(printf %s "$p" | base64 | tr -d "\n")"
+done' sh {} + || exit 3
 done
-echo PBE2E-INBOX-READ'''
+echo PBE2E-INBOX-READ"""
 
-WINDOWS_READ = r'''$ErrorActionPreference = 'Stop'
+
+def posix_read(homes):
+    return _POSIX_READ.replace('HOMES', homes)
+
+
+# Get-ChildItem -Recurse of Windows PowerShell walks into junctions, so the folders are walked here: no link is entered
+WINDOWS_READ = r"""$ErrorActionPreference = 'Stop'
+function Text64($text) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$text)) }
+function Show($item) {
+  $name = Text64 $item.FullName
+  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    "link`t0`t$(Text64 ($item.LinkType + '>' + (@($item.Target) -join '|')))`t$name"
+  } elseif ($item.PSIsContainer) {
+    "dir`t0`t-`t$name"
+    foreach ($child in @(Get-ChildItem -Force -LiteralPath $item.FullName)) { Show $child }
+  } else {
+    "file`t$($item.Length)`t$((Get-FileHash -Algorithm SHA256 -LiteralPath $item.FullName).Hash.ToLower())`t$name"
+  }
+}
 $folder = Join-Path $env:USERPROFILE 'Paperboat'
 if (Test-Path -LiteralPath $folder) {
   $root = Get-Item -Force -LiteralPath $folder
-  "R`t$($root.FullName)"
-  foreach ($item in @($root) + @(Get-ChildItem -Force -Recurse -LiteralPath $root.FullName)) {
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { "link`t0`t-`t$($item.FullName)" }
-    elseif ($item.PSIsContainer) { "dir`t0`t-`t$($item.FullName)" }
-    else { "file`t$($item.Length)`t$((Get-FileHash -Algorithm SHA256 -LiteralPath $item.FullName).Hash.ToLower())`t$($item.FullName)" }
-  }
+  "R`t$(Text64 $root.FullName)"
+  Show $root
 }
 'PBE2E-INBOX-READ'
-'''
+"""
+
+
+def _decoded(value):
+    return base64.b64decode(value, validate=True).decode('utf-8', 'surrogateescape')
 
 
 def parse(output):
@@ -58,16 +89,19 @@ def parse(output):
         raise V.SetupError(f'the Inbox listing did not finish: {output[-400:]!r}')
     snapshot, root = {}, None
     for line in lines[:-1]:
-        fields = line.split('\t', 3)
-        if fields[0] == 'R' and len(fields) == 2:
-            root = fields[1]
-            snapshot[root] = {}
-        elif root and len(fields) == 4 and fields[0] in ('file', 'dir', 'link', 'other') \
-                and fields[3].startswith(root):
-            name = fields[3][len(root):].replace('\\', '/').lstrip('/')
-            snapshot[root][name] = (fields[0], int(fields[1]), fields[2])
-        else:
-            raise V.SetupError(f'the Inbox listing has a line that cannot be read: {line[:300]!r}')
+        fields = line.split('\t')
+        try:
+            if fields[0] == 'R' and len(fields) == 2:
+                root = _decoded(fields[1])
+                snapshot[root] = {}
+                continue
+            kind, size, seen, path = fields
+            path = _decoded(path)
+            if kind not in ('file', 'dir', 'link', 'other') or not root or not path.startswith(root):
+                raise ValueError
+            snapshot[root][path[len(root):].replace('\\', '/').lstrip('/')] = (kind, int(size), seen)
+        except ValueError:
+            raise V.SetupError(f'the Inbox listing has a line that cannot be read: {line[:300]!r}') from None
     return snapshot
 
 
@@ -82,16 +116,16 @@ def read(device, home=None):
     """~/Paperboat of the device's user; of the user whose home is `home`, read as root; in a container, of every
     user it has."""
     if home is not None:
-        return _read(device, f'sudo -n sh -c {shlex.quote(POSIX_READ.format(homes=shlex.quote(home)))}')
+        return _read(device, f'sudo -n sh -c {shlex.quote(posix_read(shlex.quote(home)))}')
     if device.is_windows:
         return _read(device, WINDOWS_READ)
     if device.os != 'container':
-        return _read(device, POSIX_READ.format(homes='"$HOME"'))
+        return _read(device, posix_read('"$HOME"'))
     with device.as_user(None):
-        found = _read(device, POSIX_READ.format(homes='"$HOME" $(cut -d: -f6 /etc/passwd | sort -u)'))
+        found = _read(device, posix_read('"$HOME" $(cut -d: -f6 /etc/passwd | sort -u)'))
     for user in sorted(user for user in device.pb_installs if user is not None):
         with device.as_user(user):  # a user given with --user may have no passwd entry
-            found.update(_read(device, POSIX_READ.format(homes='"$HOME"')))
+            found.update(_read(device, posix_read('"$HOME"')))
     return found
 
 
@@ -114,10 +148,18 @@ def _same(path):
     return path.casefold() if re.match(r'[A-Za-z]:', path) else path
 
 
+def is_clutter(leaf):
+    return leaf in CLUTTER or leaf.startswith('._') or leaf.casefold() in WINDOWS_CLUTTER
+
+
 def is_user_file(name, entry):
-    parts = name.split('/')
-    return entry[0] == 'file' and len(parts) > 1 and parts[0] == 'Inbox' \
-        and not any(part.startswith('.') or part.casefold() in SYSTEM_NAMES for part in parts[1:])
+    """Whether this entry, `name` under ~/Paperboat, is something of the user's that pb uninstall has to keep."""
+    parts, kind = name.split('/'), entry[0]
+    if parts[0] != 'Inbox' or kind == 'dir':  # a folder with nothing of the user's in it counts as empty
+        return False
+    if kind != 'file':  # a link, whatever it is called
+        return True
+    return not (is_clutter(parts[-1]) or len(parts) == 2 and any(marker.fullmatch(parts[1]) for marker in MARKERS))
 
 
 def user_files(snapshot):
@@ -126,41 +168,44 @@ def user_files(snapshot):
 
 
 def judge(before, after, said):
-    """-> (what pb uninstall did wrong, what the rule does not say and so is not judged)."""
-    problems, unclear = [], []
+    """-> what pb uninstall did wrong."""
+    problems = []
     said = {_same(path): path for path in said}
     for root in sorted({*before, *after}):
         was, now = before.get(root, {}), after.get(root, {})
         told = said.pop(_same(f'{root}/Inbox'), None) is not None
-        beside = sorted(name for name in now if name and name != 'Inbox' and not name.startswith('Inbox/'))
+        beside = sorted(name for name, entry in now.items()
+                        if name and name != 'Inbox' and not name.startswith('Inbox/')
+                        and not (entry[0] == 'file' and is_clutter(name.rsplit('/', 1)[-1])))
         if beside:
             problems.append(f'left in {root} beside the Inbox: {beside}')
         mine = {name: entry for name, entry in was.items() if is_user_file(name, entry)}
         if mine:
             for name, entry in sorted(mine.items()):
+                what = f'{root}/{_shown(name)} ({entry[0]}, {entry[1]} bytes)'
                 if name not in now:
-                    problems.append(f'a file in the Inbox is gone after pb uninstall: {root}/{name} ({entry[1]} bytes)')
+                    problems.append(f'a user file in the Inbox is gone after pb uninstall: {what}')
                 elif now[name] != entry:
-                    problems.append(f'a file in the Inbox changed in pb uninstall: {root}/{name} ({entry[1]} bytes '
-                                    f'before, {now[name][1]} after)')
+                    problems.append(f'a user file in the Inbox changed in pb uninstall: {what}, now {now[name][0]}, '
+                                    f'{now[name][1]} bytes')
             if not told:
                 problems.append(f'{root}/Inbox held {len(mine)} user file(s) and pb uninstall did not say it kept it')
             continue
-        other = sorted(name for name in was if name.startswith('Inbox/'))
-        if other:
-            unclear.append(f'{root} held no ordinary file, only {other}')
-            continue
         if told:
             problems.append(f'pb uninstall says it kept {root}/Inbox, which held no user file')
-        if now and ('Inbox' in now or not beside):
-            left = [f'{root}/{name}' if name else root for name in sorted(now)]
+        if now:
+            left = [_shown(f'{root}/{name}' if name else root) for name in sorted(now)]
             problems.append(f'left behind although the Inbox held no user file: {left}')
     problems += [f'pb uninstall says it kept {path}, where the harness found no Inbox' for path in sorted(said.values())]
-    return problems, unclear
+    return problems
+
+
+def _shown(name):
+    return name.replace('\r', '\\r').replace('\n', '\\n').replace('\t', '\\t')
 
 
 def listing(snapshot):
-    lines = [f'{kind:5} {size:>12} {root}/{name}'.rstrip('/') for root, entries in sorted(snapshot.items())
+    lines = [f'{kind:5} {size:>12} {_shown(f"{root}/{name}")}'.rstrip('/') for root, entries in sorted(snapshot.items())
              for name, (kind, size, _) in sorted(entries.items())]
     return '\n'.join(lines[:500]) or 'no Paperboat folder'
 
@@ -169,8 +214,3 @@ def report(before, after, said):
     """The evidence: names and sizes, and what uninstall said it kept."""
     return (f'before pb uninstall:\n{listing(before)}\n\nafter pb uninstall:\n{listing(after)}\n\n'
             f'pb uninstall said it kept: {sorted(said) or "nothing"}\n')
-
-
-def unclear_reason(unclear):
-    return ('not judged: the rule keeps the Inbox when it holds files the user received and does not say whether '
-            'hidden or system files, empty folders or links count. ' + '; '.join(unclear))

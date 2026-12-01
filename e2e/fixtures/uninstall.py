@@ -80,14 +80,14 @@ def check(t, device, watch):
         return
     unread = unread or unread_after
     kept = uninstall_inbox.said_kept([result.output for _, result in results] + [status or ''])
-    inbox_wrong, unclear = [], []
+    inbox_wrong = []
     if not unread:
         keep(t, f'inbox-{device.label}.log', uninstall_inbox.report(inbox_before, inbox_after, kept))
-        inbox_wrong, unclear = uninstall_inbox.judge(inbox_before, inbox_after, kept)
+        inbox_wrong = uninstall_inbox.judge(inbox_before, inbox_after, kept)
     failed = [(who, result) for who, result in results if result.code != 0]
     if not failed and not remaining and not inbox_wrong:
-        if unread or unclear:
-            unverified(t, device, unread or uninstall_inbox.unclear_reason(unclear))
+        if unread:
+            unverified(t, device, unread)
         else:
             t.note(f'uninstall_checked_{device.label}', 'clean')
         return
