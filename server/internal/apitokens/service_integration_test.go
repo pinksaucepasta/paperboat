@@ -23,8 +23,11 @@ type fixture struct {
 	team                 workspace.Scope
 }
 
-func openFixture(t *testing.T, ctx context.Context) fixture {
+// openFixture migrates and seeds. Tests start their own deadline after it: a cold database takes minutes to migrate on
+// a slow host, which must not come out of the test body's time.
+func openFixture(t *testing.T) fixture {
 	t.Helper()
+	ctx := context.Background()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run api token integration tests")
@@ -37,7 +40,7 @@ func openFixture(t *testing.T, ctx context.Context) fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := db.Migrate(ctx, store); err != nil {
+	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprint(time.Now().UnixNano())
@@ -60,9 +63,9 @@ VALUES($1,$2,1,'member',true),($1,$3,1,'member',true)`, f.team.TeamID, f.owner, 
 }
 
 func TestAPITokenLifecycle(t *testing.T) {
+	f := openFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
-	f := openFixture(t, ctx)
 	s := New(f.store, audit.NewWriter(f.store), config.APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 2, RetrySeconds: 600}, "test-encryption-key-0123456789abcdef")
 
 	// Scope names are checked against the workspace's policy; the scope is stored as rows.
@@ -218,9 +221,9 @@ func TestAPITokenLifecycle(t *testing.T) {
 }
 
 func TestAPITokenAuthenticateRejectsExpiredAndInactive(t *testing.T) {
+	f := openFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
-	f := openFixture(t, ctx)
 	s := New(f.store, audit.NewWriter(f.store), config.APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 10, RetrySeconds: 600}, "test-encryption-key-0123456789abcdef")
 	if _, err := s.Authenticate(ctx, "pbat_unknown"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("malformed: %v", err)
@@ -257,9 +260,9 @@ func TestAPITokenAuthenticateRejectsExpiredAndInactive(t *testing.T) {
 // F21-12 (#16): a create retried with the same Idempotency-Key returns the same token and
 // once-shown secret; the secret is held only encrypted and only for the retry window.
 func TestAPITokenCreateRetryReturnsTheSameSecret(t *testing.T) {
+	f := openFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
-	f := openFixture(t, ctx)
 	s := New(f.store, audit.NewWriter(f.store), config.APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 5, RetrySeconds: 600}, "test-encryption-key-0123456789abcdef")
 	in := CreateInput{Name: "deploy", ExpiresInDays: 30}
 	first, secret, err := s.Create(ctx, f.member, f.team, in, "retry-key-0001")

@@ -185,44 +185,40 @@ func TestMachineAddressLeasesArePerAccountOnPostgres(t *testing.T) {
 		t.Fatalf("account B's lease for A's machine: %v, want its next free slot 4", got)
 	}
 
-	// 200 allocations at once in one account: distinct slots, no error.
+	// 200 allocations at once in one account, through the machine list's own lease call: distinct addresses, no error.
 	machines := make([]string, 0, 200)
 	for i := 3; i <= 202; i++ {
 		machines = append(machines, fmt.Sprintf("%s_m%d", a, i))
 	}
+	service := New(f.store, nil, Policy{}, nil)
 	var wg sync.WaitGroup
-	results := make(chan map[string]int, len(machines))
+	results := make(chan map[string]string, len(machines))
 	for _, machine := range machines {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT leased_machine,leased_slot FROM paperboat.ensure_machine_address_leases($1,ARRAY[$2]::text[])`, a, machine)
-			if err != nil {
+			leased := &UserMachine{}
+			if err := service.ensureViewerLeases(f.ctx, a, []string{machine}, map[string]*UserMachine{machine: leased}); err != nil {
 				results <- nil
 				t.Errorf("concurrent allocation for %s: %v", machine, err)
 				return
 			}
-			defer rows.Close()
-			got := map[string]int{}
-			for rows.Next() {
-				var m string
-				var s int
-				if err := rows.Scan(&m, &s); err == nil {
-					got[m] = s
-				}
+			if leased.AssignedIP == "" {
+				results <- nil
+				return
 			}
-			results <- got
+			results <- map[string]string{machine: leased.AssignedIP}
 		}()
 	}
 	wg.Wait()
 	close(results)
-	seen := map[int]string{}
+	seen := map[string]string{}
 	for got := range results {
-		for machine, slot := range got {
-			if previous, taken := seen[slot]; taken {
-				t.Fatalf("slot %d went to both %s and %s", slot, previous, machine)
+		for machine, address := range got {
+			if previous, taken := seen[address]; taken {
+				t.Fatalf("address %s went to both %s and %s", address, previous, machine)
 			}
-			seen[slot] = machine
+			seen[address] = machine
 		}
 	}
 	if len(seen) != len(machines) {

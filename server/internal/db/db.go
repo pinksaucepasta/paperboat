@@ -389,9 +389,38 @@ func RetrySerializable(ctx context.Context, attempt func() error) error {
 	})
 }
 
+// A serializable transaction takes its snapshot with its first statement, before it waits for any row lock. When the
+// lock holder then updates that row (every debit updates its workspace's usage period), the waiter is certain to fail
+// with 40001, so N writers of one hot row need up to N rounds and the attempt budget runs out. From the
+// queuedReplayAttempt-th attempt on, replays therefore take turns: each starts after the one before it finished.
+// First attempts and the first replay never queue. The wait for a turn is bounded, so a replay stuck behind a lock
+// (or a transaction replayed inside another's turn) never holds anyone up for good.
+const (
+	queuedReplayAttempt = 3
+	replayTurnWait      = 5 * time.Second
+)
+
+var replayTurn = make(chan struct{}, 1)
+
+func inReplayTurn(ctx context.Context, n int, attempt func() error) error {
+	if n < queuedReplayAttempt {
+		return attempt()
+	}
+	wait := time.NewTimer(replayTurnWait)
+	defer wait.Stop()
+	select {
+	case replayTurn <- struct{}{}:
+		defer func() { <-replayTurn }()
+	case <-wait.C:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return attempt()
+}
+
 func retrySerializable(ctx context.Context, attempt func() error) error {
 	for n := 1; ; n++ {
-		err := attempt()
+		err := inReplayTurn(ctx, n, attempt)
 		if err == nil || n >= serializableAttempts || !isSerializationFailure(err) {
 			return err
 		}
@@ -411,6 +440,22 @@ func retrySerializable(ctx context.Context, attempt func() error) error {
 			}
 			return ctx.Err()
 		case <-timer.C:
+		}
+	}
+}
+
+// lockTimeoutAttempts bounds how often RetryLockTimeout runs its attempt.
+const lockTimeoutAttempts = 3
+
+// RetryLockTimeout runs attempt, one statement or whole transaction that is safe to replay, again when a lock wait in
+// it ran past lock_timeout (55P03): a burst of callers queued on one lock, not a fault. The failed wait already took
+// the whole bound, so the replay starts at once; it never starts after ctx ended.
+func RetryLockTimeout(ctx context.Context, attempt func() error) error {
+	for n := 1; ; n++ {
+		err := attempt()
+		var pgErr *pgconn.PgError
+		if n >= lockTimeoutAttempts || ctx.Err() != nil || !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+			return err
 		}
 	}
 }

@@ -17,8 +17,9 @@ import (
 //
 // A heuristic on one function body: it flags db.Migrate(V, ...) when V is assigned from context.WithTimeout/WithDeadline
 // in the same function and V is referenced anywhere else (by name, so a shadowing variable in a nested literal counts as
-// the same one). It does not see a context handed in as a parameter, built by a helper, or derived through
-// context.WithCancel(parent).
+// the same one), and when V is a parameter of the function (a fixture helper cannot see the caller's deadline: the
+// apitokens helper spent its caller's 60 s on 536 migrations). It does not see a context built by a helper or derived
+// through context.WithCancel(parent).
 func TestMigrateDoesNotShareATestDeadline(t *testing.T) {
 	fset := token.NewFileSet()
 	err := filepath.WalkDir("..", func(path string, entry fs.DirEntry, err error) error {
@@ -33,6 +34,9 @@ func TestMigrateDoesNotShareATestDeadline(t *testing.T) {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
 				for _, bad := range migratesWithASharedDeadline(fn.Body) {
 					t.Errorf("%s: db.Migrate uses a deadline context that the rest of the function also uses; pass context.Background()", fset.Position(bad.Pos()))
+				}
+				for _, bad := range migratesWithACallersContext(fn) {
+					t.Errorf("%s: db.Migrate uses a context the caller passed in, which may carry the test's deadline; pass context.Background()", fset.Position(bad.Pos()))
 				}
 			}
 		}
@@ -77,6 +81,48 @@ func a() {
 			t.Errorf("%s: flagged %d, want %d", name, got, tc.want)
 		}
 	}
+}
+
+func TestMigrateCallersContextGuardShapes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		src  string
+		want int
+	}{
+		"parameter":  {`func open(t *testing.T, ctx context.Context) { db.Migrate(ctx, store) }`, 1},
+		"renamed":    {`func open(parent context.Context) { if err := db.Migrate(parent, store); err != nil {} }`, 1},
+		"background": {`func open(ctx context.Context) { db.Migrate(context.Background(), store); run(ctx) }`, 0},
+		"local":      {`func a(t *testing.T) { ctx := context.Background(); db.Migrate(ctx, store) }`, 0},
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "x.go", "package p\n"+tc.src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(migratesWithACallersContext(file.Decls[0].(*ast.FuncDecl))); got != tc.want {
+			t.Errorf("%s: flagged %d, want %d", name, got, tc.want)
+		}
+	}
+}
+
+// migratesWithACallersContext returns the db.Migrate calls in fn whose first argument is one of fn's own parameters.
+func migratesWithACallersContext(fn *ast.FuncDecl) []*ast.CallExpr {
+	parameters := map[string]bool{}
+	for _, field := range fn.Type.Params.List {
+		for _, name := range field.Names {
+			parameters[name.Name] = true
+		}
+	}
+	var bad []*ast.CallExpr
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		if call, ok := node.(*ast.CallExpr); ok && len(call.Args) > 0 {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Migrate" && isIdent(sel.X, "db") {
+				if arg, ok := call.Args[0].(*ast.Ident); ok && parameters[arg.Name] {
+					bad = append(bad, call)
+				}
+			}
+		}
+		return true
+	})
+	return bad
 }
 
 // migratesWithASharedDeadline returns the db.Migrate calls in body whose first argument is a context variable made by

@@ -101,10 +101,15 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 // (a team machine on first sight; an owner's machine always has its lease from pairing) and sets the machines' addresses.
 // It is a separate statement after the list query, set-based and serialized per account by an advisory lock: it runs
 // once per viewer and machine, never on a list of machines that already have their leases, and takes no table lock.
+// The statement is idempotent: a burst that queues past lock_timeout runs it again instead of failing the list.
 func (s *Service) ensureViewerLeases(ctx context.Context, account string, machineIDs []string, byID map[string]*UserMachine) error {
 	if len(machineIDs) == 0 {
 		return nil
 	}
+	return db.RetryLockTimeout(ctx, func() error { return s.leaseViewerMachines(ctx, account, machineIDs, byID) })
+}
+
+func (s *Service) leaseViewerMachines(ctx context.Context, account string, machineIDs []string, byID map[string]*UserMachine) error {
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT leased_machine,leased_slot FROM paperboat.ensure_machine_address_leases($1,$2::text[])`, account, machineIDs)
 	if err != nil {
 		return err
