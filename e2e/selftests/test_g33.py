@@ -17,6 +17,7 @@ from e2e.platforms import base, terminal as T
 from e2e.suites.golden import g33_real_user as g33
 
 INSTALL_SH = Path(__file__).resolve().parents[2] / 'cli' / 'tools' / 'install.sh'
+INSTALL_PS1 = INSTALL_SH.with_name('install.ps1')
 LINK = 'https://app.example.test/cli/approve/abcdef123456'
 # what a person's terminal shows: the sudo prompt, the approval link, the sign-in, the shell's mark
 PERSON = '''import sys, time
@@ -256,6 +257,39 @@ class BuildMode(unittest.TestCase):
     def test_an_installer_that_changed_is_refused(self):
         with self.assertRaises(V.SetupError):
             g33.point_at(INSTALL_SH.read_text().replace('release_url=', 'other_url='), '/tmp/release', 'k')
+
+    def test_on_windows_too_only_where_it_downloads_from_changes(self):
+        script = INSTALL_PS1.read_text()
+        signers = 'paperboat-release namespaces="paperboat-release" ssh-ed25519 AAAA'
+        pointed = g33.point_at_ps1(script, r"C:\Users\o'x\release-1", signers)
+        changed = [new for old, new in zip(script.splitlines(), pointed.splitlines()) if old != new]
+        self.assertEqual(len(script.splitlines()), len(pointed.splitlines()))
+        self.assertEqual(len(changed), 5, changed)
+        self.assertIn(r"$releaseUrl = 'C:\Users\o''x\release-1'", pointed)
+        self.assertNotIn('Invoke-WebRequest -UseBasicParsing -Uri $Url', pointed)
+        self.assertIn('Copy-Item -LiteralPath $Url -Destination $Output', pointed)
+        with self.assertRaises(V.SetupError):
+            g33.point_at_ps1(script.replace('$releaseUrl = ', '$other = '), 'C:\\r', signers)
+
+    def test_the_windows_release_is_signed_over_exactly_what_is_served(self):
+        written, served = {}, []
+        device = mock.MagicMock()
+        device.workdir = 'C:\\w'
+        device.path = lambda *parts: '\\'.join(parts)
+        device.write = lambda path, data: written.update({path.rsplit('\\', 1)[1]: data})
+        device.serve_http = lambda body: served.append(body) or 4321
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'pb-windows-amd64.exe').write_bytes(b'MZ-test')
+            git = lambda *a, **k: types.SimpleNamespace(stdout=INSTALL_PS1.read_text())
+            with mock.patch.object(build, 'manifest', lambda: Path(folder, 'manifest.json')), \
+                    mock.patch.object(build, 'info', lambda: {'commit': 'abc'}), mock.patch.object(build, 'git', git):
+                url = g33.serve_windows_build(mock.MagicMock(), device)
+            digest = build.digest(Path(folder, 'pb-windows-amd64.exe'))
+        self.assertEqual(url, 'http://127.0.0.1:4321')
+        self.assertEqual(written['SHA256SUMS'].decode(),
+                         f'# paperboat-release {g33.FAKE_RELEASE}\n{digest}  pb-windows-amd64.exe\n')
+        self.assertIn(b'BEGIN SSH SIGNATURE', written['SHA256SUMS.sig'])
+        self.assertIn('Copy-Item', served[0])
 
     def test_the_mode_is_one_of_two(self):
         for value, want in (('', 'published'), ('published', 'published'), ('build', 'build'), ('main', None)):

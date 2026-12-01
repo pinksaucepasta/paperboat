@@ -9,7 +9,7 @@ untouched and are not part of this suite.
     python3 -m e2e run --tests G-33 --platforms macos --copies 1                      # the published one-liner
     E2E_G33_INSTALL=build E2E_BUILD_SHA=<main sha> \
       python3 -m e2e run --tests G-33 --platforms macos --copies 1                    # that build, its install.sh
-    # published URL: E2E_INSTALL_URL (default https://get.pprbt.dev). `build` is macOS only.
+    # published URL: E2E_INSTALL_URL (default https://get.pprbt.dev). Both modes work on macos and windows.
 
 Not reproduced: the Mac user is new and has no desktop session or Terminal.app; over ssh Windows shows no UAC.
 

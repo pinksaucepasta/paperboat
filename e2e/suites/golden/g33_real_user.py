@@ -4,8 +4,9 @@ token, no environment, no path to pb, no sudo without a password.
 
 E2E_G33_INSTALL picks the installer:
   published (default)  E2E_INSTALL_URL (the one-liner as published), which installs the latest GitHub release
-  build                macOS only: the build under test (E2E_BUILD_SHA) with that commit's cli/tools/install.sh, served
-                       from the Mac itself. Only where it downloads from is changed (point_at).
+  build                the build under test (E2E_BUILD_SHA) with that commit's cli/tools/install.sh (macOS) or
+                       install.ps1 (Windows), served from the machine itself. Only where it downloads from is changed
+                       (point_at, point_at_ps1).
 """
 import base64
 import os
@@ -23,6 +24,7 @@ from e2e.fixtures import build, devices, uninstall
 from e2e.platforms import terminal as T
 from e2e.platforms.base import GONE_BY
 from e2e.platforms.linux import stage
+from e2e.platforms.windows import ps_quote
 
 INSTALL_MODES = ('published', 'build')
 FAKE_RELEASE = '2099.01.01.1'  # the shape the installer demands; no real release has it
@@ -63,11 +65,29 @@ def point_at(script, release_dir, allowed_signers):
         (re.escape("""--proto '=https' --proto-redir '=https' "$1" -o "$4\""""),
          """--proto '=file' --proto-redir '=file' "$1" -o "$4\""""),
     ]
+    return changed_once('install.sh', script, changes)
+
+
+def changed_once(name, script, changes):
     for pattern, replacement in changes:
         script, found = re.subn(pattern, lambda _: replacement, script)
         if found != 1:
-            raise V.SetupError(f'install.sh: {pattern!r} is there {found} times, want once')
+            raise V.SetupError(f'{name}: {pattern!r} is there {found} times, want once')
     return script
+
+
+def point_at_ps1(script, release_dir, allowed_signers):
+    """The same for cli/tools/install.ps1, whose downloads become copies from `release_dir` on the same machine."""
+    return changed_once('install.ps1', script, [
+        (r"(?m)^\$allowedSigners = 'paperboat-release .*'$", f"$allowedSigners = '{allowed_signers}'"),
+        (re.escape("else { 'latest' }"), "else { '" + FAKE_RELEASE + "' }"),
+        (re.escape('$releaseUrl = "https://github.com/$repository/releases/download/$version"'),
+         f'$releaseUrl = {ps_quote(release_dir)}'),
+        (re.escape("if ($Url -notmatch '^https://') { throw 'Paperboat downloads require HTTPS.' }"),
+         "if ($Url -match '://') { throw 'pbe2e: only the served test release is downloaded.' }"),
+        (re.escape('Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Output -TimeoutSec $TimeoutSeconds '
+                   '-MaximumRedirection 5'), 'Copy-Item -LiteralPath $Url -Destination $Output'),
+    ])
 
 
 def signed_release(version, asset, digest):
@@ -104,6 +124,25 @@ def serve_build(t, device):
     device.sh(f'chmod 644 {folder}/*', timeout=60).ok()
     t.note('install', f'build {commit} with its own install.sh, downloading from the Mac itself')
     return f'file://{folder}/install.sh'
+
+
+def serve_windows_build(t, device):
+    """The same on Windows: the release in a directory there, the installer on a web server on the machine's own
+    loopback, so the one-liner keeps its shape. -> the installer's address."""
+    manifest = build.manifest()
+    commit = build.info()['commit']
+    asset = 'pb-windows-amd64.exe'
+    digest = build.digest(Path(manifest).parent / asset)
+    sums, signature, signers = signed_release(FAKE_RELEASE, asset, digest)
+    folder = device.path(device.workdir, f'release-{secrets.token_hex(4)}')
+    script = point_at_ps1(build.git('show', f'{commit}:cli/tools/install.ps1').stdout, folder, signers)
+    staged = device.stage_build(manifest)
+    device.sh(f'New-Item -ItemType Directory -Force -Path {ps_quote(folder)} | Out-Null; Move-Item -Force -LiteralPath '
+              f'{ps_quote(staged)} -Destination {ps_quote(device.path(folder, asset))}', timeout=120).ok()
+    for name, content in (('SHA256SUMS', sums), ('SHA256SUMS.sig', signature)):
+        device.write(device.path(folder, name), content.encode())
+    t.note('install', f'build {commit} with its own install.ps1, downloading from the machine itself')
+    return f'http://127.0.0.1:{device.serve_http(script)}'  # the device's cleanup stops it
 
 
 class Person:
@@ -409,11 +448,13 @@ REGISTRY_PATH = ('$env:Path = [Environment]::GetEnvironmentVariable("Path","Mach
 
 
 def windows(t, account, device):
+    mode = install_mode()
     with t.setup('what the one-liner fetches'):
-        if install_mode() != 'published':
-            raise V.SetupError('E2E_G33_INSTALL=build is macOS only')
-        url = config.install_url()
-        note_published(t, url)
+        if mode == 'build':
+            url = serve_windows_build(t, device)
+        else:
+            url = config.install_url()
+            note_published(t, url)
     t.note('windows_not_reproduced', 'the ssh session is already elevated and has no desktop: no UAC prompt or window '
                                      'a person would see can be shown')
     device.pb_path = ''
