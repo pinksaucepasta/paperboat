@@ -117,6 +117,29 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PO rows). Same rule
 
 ## Soon: right after the smoke
 
+### Server suite: timing-only failures on a slow gate host (1 Dec)
+
+A full server `-race` run on `hermes` (local Postgres on a slow disk: 22–44 % iowait, 19–29 ms await) failed; the same
+suite on a clean pool runner passed 107/107 packages with every latency budget met. Gate runs use pool runners.
+N/M below is failures/runs on the pool runner for cee16401d1 and base b92ac658b8 alike unless said otherwise; "load" is
+the failing packages run together with `-race` (10 or 3 rounds), "pressure" one more round at GOMAXPROCS=2, `-p 8`.
+All failed once on `hermes` and passed its rerun unless said otherwise.
+
+- Failed twice on `hermes`, 0/10 on both SHAs: managedssh ObserveHostWaitsForAMachineWrite (one 30 s budget for the
+  whole body), metering ReconnectStormRuntimeObservations (3 s pool acquire bound under the storm). The other two,
+  billing first-usage-window and the per-account address leases, were product faults and are fixed.
+- 0/11 load+pressure: peersessions AccountWideInvalidation (4 min package budget) and OfflineSessionRights (the
+  fixture stamps the relay heartbeat once; 40 registrations later it is stale), runtimeattachment TunnelsMoveOntoTheEngine
+  (1 s handover decision), selfhost RegionListUnions and SelfhostHTTPTopologyPolicy (fixture timestamps stamped once),
+  teams TeamActivity, transactionalmail MailLeaseRetryHorizon, usermachines PersonalAccessSessions (5 s per call) and
+  RetentionBatches (1.59 s against 1 s), workspace WorkspaceNames, apitokens APITokenLifecycle (fixture fixed).
+- 0/4: recordings PostgresRecordingsArchive.
+- 30 s statement_timeout (57014), pressure round only: resourceusage LargeHistoryFullPage 1/12 on cee16401d1, 0/11 on
+  base; teams TeamAtTenThousandMembers 1/5 on both. On `hermes` the ten-thousand-member grant also took 7.7 s against
+  6 s. Both pass their reruns.
+- app PerformanceBudgets on `hermes` only: team billing p50 199.7 ms against 50 ms (24 round trips on a slow disk);
+  10.4 ms on the pool runner. Fewer round trips on that route is the real improvement.
+
 ### Private proxy refusal path can be spammed by a local user (P3 review, 29 Nov)
 Each refused loopback client costs an inline socket scan (macOS: every process of the user) and one CaptureFailure in
 `privatepreviewproxy/peer_owner.go`. Another local user can repeat it. Bound it: rate-limit both per minute.
