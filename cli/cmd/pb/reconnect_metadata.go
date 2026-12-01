@@ -45,6 +45,9 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"native stream admission refused":   "/internal/peertransport/native.",
 		"config comparison failed":          "/internal/hostruntime/server.",
 		connector.CarrierEventMessage:       "/internal/hostruntime/connector.",
+		// Why each identity renewal started and how a local failure failed (G-32: a backoff with no renewal due).
+		"identity renewal attempt":        "/internal/hostruntime/enrollment.",
+		"identity renewal failed locally": "/internal/hostruntime/enrollment.",
 	}
 	owner := owners[record.Message]
 	if owner == "" || !strings.Contains(frame.Function, owner) {
@@ -64,6 +67,7 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"resource_present": true, "reason": true, "error_type": true, "capability": true,
 		"peer_found": true, "resource_found": true, "capability_found": true, "direction_found": true,
 		"duration_ms": true, "delta": true, "step": true, "errno": true,
+		"after_backoff": true, "first_in_process": true, "error_class": true, "caller_canceled": true,
 	}
 	record.Attrs(func(attr slog.Attr) bool {
 		if !keys[attr.Key] {
