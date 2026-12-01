@@ -397,6 +397,14 @@
    "step": "sudo asks for the password at the terminal",
    "run": "20261201T112019Z-1745388",
    "sha": "8d681b0d7c8fcfcf58b10804745699cc2e7d770e"
+  },
+  {
+   "break": "silent-gap",
+   "platform": "windows",
+   "verdict": "FAIL",
+   "step": "install and pairing never show nothing new for more than 10 s",
+   "run": "20261201T111951Z-1743725",
+   "sha": "8d681b0d7c8fcfcf58b10804745699cc2e7d770e"
   }
  ]
 }
