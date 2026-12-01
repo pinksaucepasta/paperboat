@@ -96,12 +96,23 @@ APPROVAL = r'Open this link on any device to sign in and approve this computer:\
 SUDO_PROMPT = r'(?:^|[\r\n])(?:\[sudo\] password for [^:\r\n]+:|Password:)'
 
 
-def converse(terminal, timeout, password=None, prompt=SUDO_PROMPT, approve=None, secret=None, limit=6):
+# PowerShell's prompt with nothing typed after it, as the last thing on the screen
+IDLE_PROMPT = r'PS [A-Za-z]:\\[^\r\n>]*>[ \t\r\n]*$'
+SETTLED = 3  # seconds the idle prompt has to stay before the status line is typed
+
+
+def converse(terminal, timeout, password=None, prompt=SUDO_PROMPT, approve=None, secret=None, limit=6, status=None,
+             since=0, settled=SETTLED):
     """Sit at the terminal until the typed line has finished (END) or the terminal closes: type `password` at every
     `prompt`, and hand the first approval link to approve(). -> {'code': exit code or None, 'prompts': how many times a
-    password was asked, 'approved': a link was approved, 'finished': time}. Never raises for what pb did."""
+    password was asked, 'approved': a link was approved, 'finished': time}. Never raises for what pb did.
+
+    status: for PowerShell, where a script that throws also drops whatever else was typed on its line. The line that
+    prints END is typed on its own once the prompt is back after screen position `since`; 'finished' is then when the
+    prompt came back."""
     deadline = time.monotonic() + timeout
     said = {'code': None, 'prompts': 0, 'approved': False, 'finished': None}
+    shown, changed, returned = None, time.monotonic(), None
     while True:
         ended = terminal.ended()
         screen = str(terminal.screen())
@@ -121,6 +132,12 @@ def converse(terminal, timeout, password=None, prompt=SUDO_PROMPT, approve=None,
                 said['approved'] = True
                 approve(url)
                 continue
+        if status and returned is None:
+            if screen != shown:
+                shown, changed = screen, time.monotonic()
+            elif time.monotonic() - changed >= settled and re.search(IDLE_PROMPT, screen[since:]):
+                returned = changed
+                terminal.send(status + '\r')
         done = re.search(END, screen)
         if done:
             said['code'] = int(done[1])
@@ -128,5 +145,5 @@ def converse(terminal, timeout, password=None, prompt=SUDO_PROMPT, approve=None,
         if ended or time.monotonic() >= deadline:
             break
         time.sleep(0.1)
-    said['finished'] = time.monotonic()
+    said['finished'] = returned if returned is not None else time.monotonic()
     return said

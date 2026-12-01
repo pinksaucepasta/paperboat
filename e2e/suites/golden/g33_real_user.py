@@ -35,6 +35,8 @@ UNINSTALL = 'uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostna
 SIGNED_IN = re.compile(r'(?m)Signed in as ')
 MAC_PROMPT = r'[%$#] $'
 WINDOWS_PROMPT = r'PS [A-Za-z]:\\[^\r\n]*> ?'
+# Typed on a line of its own: a throw drops the rest of the line it happens on. $? is the previous line's.
+WINDOWS_STATUS = '$ok=$?; "PBE2E-END-$([int](-not $ok))"'
 
 
 def install_mode():
@@ -243,6 +245,15 @@ def type_line(window, line):
     return start
 
 
+def installer_error(screen):
+    """The installer's own error: the line PowerShell prints above "At line:", else the last `pb ...:` complaint."""
+    lines = [line.strip() for line in re.split(r'[\r\n]+', screen) if line.strip()]
+    for index, line in enumerate(lines):
+        if index and re.match(r'At line:\d+ char:\d+', line):
+            return f'{lines[index - 1]} ({line})'
+    return next((line for line in reversed(lines) if re.match(r'(pb installer|pb|Paperboat):', line)), '')
+
+
 def judge_install(t, window, said, start, with_sudo):
     """The steps over what the person saw while the one-liner ran."""
     if with_sudo:
@@ -256,8 +267,10 @@ def judge_install(t, window, said, start, with_sudo):
         t.check(seconds <= QUIET, f'nothing new on the terminal for {seconds:.1f} s after: {t.redact(shown)[-300:]!r}')
     with t.step('the one-liner ends signed in through the browser approval'):
         screen = t.redact(window.screen())
-        t.check(said['approved'], f'no approval link was shown. The screen ends:\n{screen[-2000:]}')
-        t.equal(said['code'], 0, f'the exit status of the one-liner. The screen ends:\n{screen[-2000:]}')
+        error = installer_error(screen) if said['code'] != 0 else ''
+        why = f'the installer said: {error[:400]!r}. ' if error else ''
+        t.check(said['approved'], f'{why}no approval link was shown. The screen ends:\n{screen[-2000:]}')
+        t.equal(said['code'], 0, f'{why}the exit status of the one-liner. The screen ends:\n{screen[-2000:]}')
         t.check(SIGNED_IN.search(screen), f'pb login did not say it signed in:\n{screen[-2000:]}')
 
 
@@ -463,8 +476,10 @@ def windows(t, account, device):
     with t.step('the one-liner typed into a new PowerShell'):
         window = powershell_window(device)
         quiet = f'Start-Sleep {SILENCE}; ' if t.broken('silent-gap') else ''
-        start = type_line(window, f'{quiet}{one_liner}; $ok=$?; "PBE2E-END-$([int](-not $ok))"')
-        said = T.converse(window, INSTALL_BOUND, approve=account.approve_cli_login, secret=t.secret)
+        typed_at = len(str(window.screen()))
+        start = type_line(window, f'{quiet}{one_liner}')
+        said = T.converse(window, INSTALL_BOUND, approve=account.approve_cli_login, secret=t.secret,
+                          status=WINDOWS_STATUS, since=typed_at)
         keep_terminal(t, 'g33-install-terminal.log', window, start)
         if device.sh("if (Test-Path 'C:\\Program Files\\Paperboat') { 'installed' }", timeout=60).stdout.strip():
             device.installed()  # from here the ordinary uninstall check holds `pb uninstall` to account
@@ -480,8 +495,9 @@ def windows(t, account, device):
     with t.step('a new PowerShell runs plain pb status', independent=True):
         again = powershell_window(device)
         began = time.monotonic()
-        again.send(REGISTRY_PATH + '"PBE2E-PATH=$env:Path"; pb status; $ok=$?; "PBE2E-END-$([int](-not $ok))"\r')
-        answered = T.converse(again, 120)
+        typed_at = len(str(again.screen()))
+        again.send(REGISTRY_PATH + '"PBE2E-PATH=$env:Path"; pb status\r')
+        answered = T.converse(again, 120, status=WINDOWS_STATUS, since=typed_at)
         keep_terminal(t, 'g33-new-shell-terminal.log', again, began)
         judge_new_shell(t, again, answered)
         again.kill()

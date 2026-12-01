@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -49,6 +50,68 @@ class Conversation(unittest.TestCase):
         self.addCleanup(window.kill)
         said = T.converse(window, 30, password='unused-secret')
         self.assertEqual((said['code'], said['prompts'], said['approved']), (None, 0, False))
+
+
+# an interactive PowerShell whose installer throws, as in the first live Windows run: it echoes the line, runs it,
+# gives the prompt back and only then reads the next line
+POWERSHELL = r'''import select, sys, time
+def say(text): sys.stdout.write(text); sys.stdout.flush()
+def line():
+    typed = b""
+    while not typed.endswith(b"\r"): typed += sys.stdin.buffer.raw.read(1)
+    return typed.decode().strip()
+say("PS C:\\Users\\x> ")
+command = line()
+say(command + "\r\nDownloading...\r\n")
+early = bool(select.select([sys.stdin.buffer.raw], [], [], 1.5)[0])
+say("EARLY\r\n" if early else "")
+say("Paperboat supports only Windows AMD64 and ARM64.\r\nAt line:33 char:198\r\n+ ... throw\r\n")
+say("PS C:\\Users\\x> ")
+status = line()
+say(status + "\r\nPBE2E-END-1\r\nPS C:\\Users\\x> ")
+time.sleep(30)
+'''
+
+
+class PowerShellThrows(unittest.TestCase):
+    def test_the_status_is_asked_once_the_prompt_is_back_and_the_installers_error_is_the_reason(self):
+        window = terminal(POWERSHELL)
+        self.addCleanup(window.kill)
+        T.wait_for(window, g33.WINDOWS_PROMPT, 30, 'prompt')
+        typed_at = len(window.screen())
+        started = time.monotonic()
+        window.send('irm https://get.x | iex\r')
+        said = T.converse(window, 60, status=g33.WINDOWS_STATUS, since=typed_at, settled=0.5)
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual((said['code'], said['approved']), (1, False))
+        self.assertNotIn('EARLY', window.screen())
+        self.assertNotIn('PBE2E', g33.WINDOWS_STATUS.split('"')[0])
+        self.assertEqual(g33.installer_error(window.screen()),
+                         'Paperboat supports only Windows AMD64 and ARM64. (At line:33 char:198)')
+        # the quiet measured ends when the prompt came back, not when the status was typed
+        self.assertLess(T.longest_gap(window.marks, window.output, started, said['finished'])[0], 5)
+
+    def test_the_login_step_leads_with_that_error(self):
+        said = []
+
+        @contextlib.contextmanager
+        def step(name, independent=False):
+            try:
+                yield
+            except V.CheckFailed as problem:
+                said.append(str(problem))
+
+        def check(ok, why):
+            if not ok:
+                raise V.CheckFailed(why)
+
+        t = types.SimpleNamespace(step=step, check=check, redact=lambda text: text, note=lambda *a: None,
+                                  equal=lambda got, want, what: check(got == want, what))
+        shown = 'irm x | iex\r\npb installer: could not reach GitHub\r\nPS C:\\> '
+        window = types.SimpleNamespace(screen=lambda: shown, marks=[(100.1, 3)], output=b'abc')
+        g33.judge_install(t, window, {'prompts': 0, 'approved': False, 'code': 1, 'finished': 100.2}, 100.0, False)
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith("the installer said: 'pb installer: could not reach GitHub'"), said[0])
 
 
 class Redaction(unittest.TestCase):
