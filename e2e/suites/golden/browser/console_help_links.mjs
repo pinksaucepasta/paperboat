@@ -9,10 +9,13 @@ await drive(async (h) => {
   await page.goto(`${h.origin}/`)
   await see(page, page.getByRole("navigation").or(page.locator("main")), "the signed-in console", 60000)
   const found = {}
+  // One snapshot of every link, read inside the page in one go: the console re-renders while it polls (machines table,
+  // bandwidth period), and a per-element read of a link that was replaced meanwhile waits the full 30 s for it. A link
+  // is judged by its aria-label, else its text, exactly as before; a snapshot never sees a half-replaced list twice.
   const collect = async () => {
-    for (const link of await page.locator("a[href]").all()) {
-      const label = ((await link.getAttribute("aria-label")) || (await link.innerText().catch(() => "")) || "").trim()
-      const href = await link.getAttribute("href")
+    const links = await page.$$eval("a[href]", (anchors) =>
+      anchors.map((anchor) => ({ label: (anchor.getAttribute("aria-label") || anchor.innerText || "").trim(), href: anchor.getAttribute("href") })))
+    for (const { label, href } of links) {
       for (const [key, pattern] of Object.entries(WANTED)) if (!found[key] && pattern.test(label)) found[key] = { label, href }
     }
   }
