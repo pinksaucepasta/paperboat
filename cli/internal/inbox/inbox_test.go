@@ -752,7 +752,7 @@ func TestManifestOfMoreThan50MiBIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := filetransfer.Manifest{TransferID: "t", DestinationMachineID: "machine_local", Basename: "big.bin", Size: 3_000_000_000, SHA256: strings.Repeat("a", 64)}
+	manifest := filetransfer.Manifest{TransferID: "transfer_00000000-0000-4000-8000-0000000000ff", DestinationMachineID: "machine_local", Basename: "big.bin", Size: 3_000_000_000, SHA256: strings.Repeat("a", 64)}
 	if err := receiver.validateManifest(manifest); err != nil {
 		t.Fatalf("a 3 GB manifest: %v", err)
 	}
