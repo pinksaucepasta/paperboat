@@ -137,14 +137,6 @@ func SetForTest(t TB, p Plan, change func(*Limits)) {
 	})
 }
 
-// SetAllForTest applies change to every plan for the rest of t.
-func SetAllForTest(t TB, change func(*Limits)) {
-	t.Helper()
-	for _, p := range []Plan{Free, Pro, Team} {
-		SetForTest(t, p, change)
-	}
-}
-
 // Client-enforced caps (phase B): the server owns them here and sends them to clients at
 // clientcaps.Path; edge pacing goes to every edge in the heartbeat answer (EdgeIngress).
 var (

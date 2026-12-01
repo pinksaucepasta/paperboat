@@ -238,7 +238,7 @@ class DestructiveGuard(unittest.TestCase):
                 guard.require_golden(name, 'linuxpool-3')
 
     def test_an_az_entry_cannot_disguise_a_lane_host_by_its_alias(self):
-        for alias in ('pbvm2', 'ubuntu@pbvm3', 'runner@pbvm4.tail0000.ts.net', 'PBVM2', 'pbvm2-azure', 'hermes',
+        for alias in ('pbvm2', 'ubuntu@pbvm3', 'runner@pbvm4.tail0000.example.test', 'PBVM2', 'pbvm2-azure', 'hermes',
                       'runner@hermes', 'apple', 'ubuntu@anvit', 'oracle', '-oProxyCommand=x', ''):
             with self.assertRaisesRegex(V.SetupError, 'refusing'):
                 guard.require_golden('az-1', alias)
@@ -246,7 +246,7 @@ class DestructiveGuard(unittest.TestCase):
             guard.require_golden('linuxpool-3', 'pbvm2')
 
     def test_an_ssh_config_alias_that_leads_to_a_lane_host_is_refused(self):
-        with mock.patch.object(guard, 'configured_hostname', lambda alias: 'pbvm2.tail0000.ts.net'), \
+        with mock.patch.object(guard, 'configured_hostname', lambda alias: 'pbvm2.tail0000.example.test'), \
                 self.assertRaisesRegex(V.SetupError, 'refusing az-1: its ssh alias leads to a lane host'):
             guard.require_golden('az-1', 'az-1')
 

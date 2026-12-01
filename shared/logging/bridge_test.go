@@ -372,7 +372,7 @@ func TestFailureIsAnEventOfItsCallersLine(t *testing.T) {
 	reference := reporting.Reference()
 	logging.Failure(context.Background(), 0, fmt.Errorf("open /home/person/secret: %w", fs.ErrPermission), reference)
 	reportFailureOf(context.Background(), io.ErrUnexpectedEOF, "not a reference")
-	reportFailureOf(nil, nil, "")
+	reportFailureOf(context.TODO(), nil, "")
 	logging.Failure(reporting.MarkReported(context.Background()), 0, io.ErrUnexpectedEOF, "")
 	logging.Failure(context.Background(), 0, context.Canceled, "")
 	logging.Flush(context.Background())

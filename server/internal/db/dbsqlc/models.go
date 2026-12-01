@@ -2610,6 +2610,26 @@ type ResourceBandwidthEvent struct {
 	ActorAccountID  sql.NullString
 }
 
+type ResourceBandwidthHourly struct {
+	WorkspaceID     string
+	Span            string
+	BucketStart     time.Time
+	ResourceKind    string
+	ResourceID      string
+	ResourceRouteID string
+	MachineID       string
+	Mode            string
+	Hosting         string
+	NodeID          string
+	ActorAccountID  string
+	ResourceName    string
+	MachineName     string
+	NodeName        string
+	UploadBytes     int64
+	DownloadBytes   int64
+	Events          int64
+}
+
 type RuntimeCarrierAttachment struct {
 	RouteID                string
 	MachineID              string

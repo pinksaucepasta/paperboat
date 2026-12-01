@@ -1,5 +1,6 @@
 """Where the run points. Environment first, then the operator's local development targets (one field at a time:
 the file is never read as a whole into a log, and no value here is a credential)."""
+import json
 import os
 from pathlib import Path
 import sys
@@ -8,6 +9,7 @@ from e2e.core import verdict as V
 
 REPO = Path(__file__).resolve().parents[2]
 DEVICE_SMOKE = REPO / 'tools' / 'device-smoke'  # pool scripts, build_devices.py, dev_targets.py
+PUBLISHED = REPO / 'e2e' / 'published.json'  # the public addresses users are given; the environment overrides them
 
 
 def _targets():
@@ -33,10 +35,14 @@ def api_url():
     return setting('E2E_API_URL', 'SMOKE_OPERATOR_API').rstrip('/')
 
 
+def published(key):
+    return json.loads(PUBLISHED.read_text())[key]
+
+
 def install_url():
     """The published one-liner, exactly as the docs print it: `curl -fsSL URL | sh` (`irm URL | iex` on Windows)."""
-    return setting('E2E_INSTALL_URL', default='https://get.pprbt.dev')
+    return setting('E2E_INSTALL_URL', default=published('install_url'))
 
 
 def marketing_origin():
-    return setting('E2E_MARKETING_ORIGIN', default='https://paperboat.cloud').rstrip('/')
+    return setting('E2E_MARKETING_ORIGIN', default=published('marketing_origin')).rstrip('/')
