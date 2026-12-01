@@ -29,8 +29,14 @@ import (
 )
 
 const (
-	journalName       = ".paperboat-receipts.json"
-	journalLockName   = ".paperboat-receipts.lock"
+	journalName     = ".paperboat-receipts.json"
+	journalLockName = ".paperboat-receipts.lock"
+	// probePrefix + os.CreateTemp's decimal random suffix ("*") is the writability probe.
+	probePrefix = ".paperboat-inbox-probe-"
+	// deliveryPrefix + 16 lowercase hex digits is a delivery's staging file (deliver.go).
+	deliveryPrefix = ".paperboat-delivery-"
+	// journalName + rejectedInfix + decimal nanoseconds is an unreadable journal set aside (loadJournal).
+	rejectedInfix     = ".rejected-"
 	maxJournalEntries = 1024
 )
 
@@ -564,7 +570,7 @@ func ValidatePath(path string) error {
 		return err
 	}
 	//paperboat:allow-source-policy atomic-replacement owner=inbox reason=destination-writability-probe
-	probe, err := os.CreateTemp(path, ".paperboat-inbox-probe-*")
+	probe, err := os.CreateTemp(path, probePrefix+"*")
 	if err != nil {
 		// The OS error without the probe's path, the same cause wording the receiver sends a sender.
 		var pathErr *fs.PathError
@@ -664,7 +670,7 @@ func loadJournal(root string) (journal, error) {
 		// delivered again under a new name.
 		path := filepath.Join(root, journalName)
 		//paperboat:allow-source-policy atomic-replacement owner=inbox reason=unreadable-journal-quarantine
-		if err := os.Rename(path, fmt.Sprintf("%s.rejected-%d", path, time.Now().UnixNano())); err != nil {
+		if err := os.Rename(path, fmt.Sprintf("%s%s%d", path, rejectedInfix, time.Now().UnixNano())); err != nil {
 			return journal{}, err
 		}
 		return journal{Version: 1, Entries: make(map[string]receipt)}, nil

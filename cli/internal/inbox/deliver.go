@@ -34,7 +34,7 @@ func Deliver(root, name string, size int64, digest [sha256.Size]byte, content io
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", err
 	}
-	staging := filepath.Join(root, ".paperboat-delivery-"+hex.EncodeToString(random[:]))
+	staging := filepath.Join(root, deliveryPrefix+hex.EncodeToString(random[:]))
 	file, err := os.OpenFile(staging, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
