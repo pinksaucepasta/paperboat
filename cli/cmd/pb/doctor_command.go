@@ -301,6 +301,9 @@ func doctorCommandV1() *cobra.Command {
 			report.StartedService = startedService
 			report.Version, report.OS, report.Arch = buildinfo.Version, runtime.GOOS, runtime.GOARCH
 			report.Server = doctorServerName(command)
+			if directory, dirErr := processDiagnosticsDirectory(command.Context(), command); dirErr == nil {
+				report.LastSetupFailure = readSetupFailure(directory)
+			}
 			if err := report.Validate(); err != nil {
 				return err
 			}
@@ -318,9 +321,7 @@ func doctorCommandV1() *cobra.Command {
 				defer restore()
 				host, _ := os.Hostname()
 				renderDoctorReport(command.OutOrStdout(), report, doctorRenderOptions{verbose: verbose, colour: colour, host: host})
-				if directory, dirErr := processDiagnosticsDirectory(command.Context(), command); dirErr == nil {
-					writeLastSetupFailure(command.OutOrStdout(), directory)
-				}
+				writeLastSetupFailure(command.OutOrStdout(), report.LastSetupFailure)
 				if verbose {
 					writeDoctorTelemetry(command.OutOrStdout())
 				}

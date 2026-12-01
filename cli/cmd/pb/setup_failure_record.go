@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -52,31 +53,61 @@ func clearSetupFailure(directory string) {
 	}
 }
 
-// writeLastSetupFailure prints the recorded failure for pb doctor, or nothing.
-func writeLastSetupFailure(output io.Writer, directory string) {
+// readSetupFailure returns the recorded failure, validated, or nil.
+func readSetupFailure(directory string) *doctorpkg.SetupFailure {
 	if directory == "" {
-		return
+		return nil
 	}
 	body, err := os.ReadFile(filepath.Join(directory, lastSetupFailureFile))
 	if err != nil || len(body) > 4096 {
-		return
+		return nil
 	}
 	var record setupFailureRecord
-	if json.Unmarshal(body, &record) != nil || errorreport.Operation(record.Operation) != record.Operation || record.Operation == "command" {
-		return
+	if json.Unmarshal(body, &record) != nil || record.At.IsZero() || errorreport.Operation(record.Operation) != record.Operation || record.Operation == "command" {
+		return nil
 	}
-	line := "Last setup failure: pb " + record.Operation + " at " + record.At.Local().Format("2006-01-02 15:04")
-	if record.Stage != "" && record.Stage != "command" && record.Stage != "unknown" {
-		line += ", step " + strings.ReplaceAll(record.Stage, "_", " ")
+	failure := &doctorpkg.SetupFailure{At: record.At, Operation: record.Operation, ReadinessProbe: errorreport.ReadinessProbe(record.ReadinessProbe)}
+	if record.Stage != "command" && record.Stage != "unknown" && safeSetupWord(record.Stage) {
+		failure.Stage = record.Stage
 	}
-	if probe := errorreport.ReadinessProbe(record.ReadinessProbe); probe != "" {
-		line += ", readiness probe " + strings.ReplaceAll(probe, "_", " ") + " never came up"
-	}
-	if record.Cause != "" && record.Cause != "internal" && errorreport.ValidCause(record.Cause) {
-		line += " (" + strings.ReplaceAll(record.Cause, "_", " ") + ")"
+	if record.Cause != "internal" && errorreport.ValidCause(record.Cause) {
+		failure.Cause = record.Cause
 	}
 	if supportref.Valid(record.SupportReference) {
-		line += ". Support reference: " + record.SupportReference
+		failure.SupportReference = record.SupportReference
+	}
+	return failure
+}
+
+func safeSetupWord(value string) bool {
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// writeLastSetupFailure prints the recorded failure for pb doctor, or nothing.
+func writeLastSetupFailure(output io.Writer, failure *doctorpkg.SetupFailure) {
+	if failure == nil {
+		return
+	}
+	line := "Last setup failure: pb " + failure.Operation + " at " + failure.At.Local().Format("2006-01-02 15:04")
+	if failure.Stage != "" {
+		line += ", step " + strings.ReplaceAll(failure.Stage, "_", " ")
+	}
+	if failure.ReadinessProbe != "" {
+		line += ", readiness probe " + strings.ReplaceAll(failure.ReadinessProbe, "_", " ") + " never came up"
+	}
+	if failure.Cause != "" {
+		line += " (" + strings.ReplaceAll(failure.Cause, "_", " ") + ")"
+	}
+	if failure.SupportReference != "" {
+		line += ". Support reference: " + failure.SupportReference
 	}
 	fmt.Fprintln(output, line+".")
 }

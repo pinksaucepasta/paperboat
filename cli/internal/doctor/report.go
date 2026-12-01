@@ -56,6 +56,18 @@ type Report struct {
 	DurationMS  int64  `json:"duration_ms,omitempty"`
 	// StartedService is true when --repair started a background service that was not running.
 	StartedService bool `json:"started_service,omitempty"`
+	// LastSetupFailure is the latest failed install/sign-in/pairing command on this computer, from local state.
+	LastSetupFailure *SetupFailure `json:"last_setup_failure,omitempty"`
+}
+
+// SetupFailure holds only fixed-vocabulary fields: no error text.
+type SetupFailure struct {
+	At               time.Time `json:"at"`
+	Operation        string    `json:"operation"`
+	Stage            string    `json:"stage,omitempty"`
+	Cause            string    `json:"cause,omitempty"`
+	ReadinessProbe   string    `json:"readiness_probe,omitempty"`
+	SupportReference string    `json:"support_reference,omitempty"`
 }
 
 // Finish derives the report's state from its checks.
@@ -80,6 +92,16 @@ func (r Report) Validate() error {
 	}
 	if r.Machine != nil && (!safeIdentifier.MatchString(r.Machine.ID) || !safeText(r.Machine.Alias, 256)) {
 		return errors.New("invalid doctor machine")
+	}
+	if f := r.LastSetupFailure; f != nil {
+		for _, value := range []string{f.Stage, f.Cause, f.ReadinessProbe, f.SupportReference} {
+			if value != "" && !safeIdentifier.MatchString(value) {
+				return errors.New("invalid doctor setup failure")
+			}
+		}
+		if f.At.IsZero() || !safeIdentifier.MatchString(f.Operation) {
+			return errors.New("invalid doctor setup failure")
+		}
 	}
 	previous := ""
 	seen := make(map[string]bool, len(r.Checks))
