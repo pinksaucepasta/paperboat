@@ -614,7 +614,8 @@ class WindowsWorkdir(unittest.TestCase):
 
             def come_online(self):
                 pass
-        device = Device('machine-winpool-1', 'windows', mock.Mock(alias='winpool-1'), lambda result: None)
+        host = mock.Mock(alias='winpool-1', claimed_as='winpool-1')  # a claimed pool runner, as the guard wants it
+        device = Device('machine-winpool-1', 'windows', host, lambda result: None)
         device._workdir = r'C:\Users\r\AppData\Local\Temp\pbe2e.0123abcd'
         return device, ran
 
