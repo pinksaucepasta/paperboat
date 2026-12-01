@@ -30,7 +30,22 @@ if ($recipe) {
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
   if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Paperboat: installing needs an administrator PowerShell. Start PowerShell with "Run as administrator" and run the command again.' }
 }
-$arch = if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'arm64' } elseif ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64') { 'amd64' } else { throw 'Paperboat supports only Windows AMD64 and ARM64.' }
+# The Windows architecture, read first from the environment (PROCESSOR_ARCHITEW6432 is the OS's when this is a 32-bit
+# PowerShell on 64-bit Windows). RuntimeInformation is only a fallback: in Windows PowerShell 5.1 on .NET Framework the
+# type may be unloaded and OSArchitecture comes back empty, which once refused every amd64 interactive install.
+function Get-PaperboatArch([string]$Wow64, [string]$Native, [string]$Runtime) {
+  foreach ($value in @($Wow64, $Native, $Runtime)) {
+    switch -Regex (([string]$value).Trim()) {
+      '^(?i)(amd64|x64)$' { return 'amd64' }
+      '^(?i)arm64$' { return 'arm64' }
+    }
+  }
+  return $null
+}
+$runtimeArch = ''
+try { $runtimeArch = [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch { $runtimeArch = '' }
+$arch = Get-PaperboatArch ([string]$env:PROCESSOR_ARCHITEW6432) ([string]$env:PROCESSOR_ARCHITECTURE) $runtimeArch
+if (-not $arch) { throw "Paperboat supports only Windows AMD64 and ARM64; this machine reports '$env:PROCESSOR_ARCHITECTURE'." }
 $asset = "pb-windows-$arch.exe"
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 if (-not [IO.Path]::IsPathRooted($tempRoot)) { throw 'Paperboat temporary directory must be absolute.' }

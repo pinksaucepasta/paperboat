@@ -280,3 +280,50 @@ func TestInstallPowerShellRecipeNameDefaultsAndRefusesABadPBNameFirst(t *testing
 		}
 	}
 }
+
+// G-33, release 2026.12.01.1: in a person's interactive Windows PowerShell 5.1, PSReadLine 2.0.0 shadows RuntimeInformation and
+// OSArchitecture is empty, so the one-liner refused every amd64 machine. The architecture comes from the environment first
+// (PROCESSOR_ARCHITEW6432 for 32-bit PowerShell on 64-bit Windows), RuntimeInformation only as a fallback.
+func TestInstallPowerShellArchitectureNeverDependsOnRuntimeInformationAlone(t *testing.T) {
+	text, err := os.ReadFile("install.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(text), "OSArchitecture -eq") {
+		t.Fatal("install.ps1 still decides the architecture from RuntimeInformation alone")
+	}
+	start := strings.Index(string(text), "function Get-PaperboatArch")
+	end := strings.Index(string(text[start:]), "\n}\n")
+	if start < 0 || end < 0 {
+		t.Fatal("install.ps1 has no Get-PaperboatArch")
+	}
+	fn := string(text[start : start+end+3])
+	cases := []struct{ wow, native, runtime, want string }{
+		{"", "AMD64", "", "amd64"},    // interactive PS 5.1: RuntimeInformation empty
+		{"", "AMD64", "X64", "amd64"}, // headless
+		{"AMD64", "x86", "", "amd64"}, // 32-bit PowerShell on 64-bit Windows
+		{"", "ARM64", "", "arm64"},
+		{"ARM64", "x86", "", "arm64"}, // x86 emulation on ARM64
+		{"", "", "X64", "amd64"},      // no environment: RuntimeInformation fallback
+		{"", "", "Arm64", "arm64"},
+		{"", "x86", "X86", "none"},
+		{"", "", "", "none"},
+	}
+	script := fn + "\n"
+	for _, c := range cases {
+		script += "$r = Get-PaperboatArch '" + c.wow + "' '" + c.native + "' '" + c.runtime + "'; if ($r) { Write-Output $r } else { Write-Output 'none' }\n"
+	}
+	out, err := exec.Command(findPwsh(t), "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	got := strings.Fields(string(out))
+	if len(got) != len(cases) {
+		t.Fatalf("output %q", out)
+	}
+	for i, c := range cases {
+		if got[i] != c.want {
+			t.Errorf("Get-PaperboatArch(%q, %q, %q) = %s, want %s", c.wow, c.native, c.runtime, got[i], c.want)
+		}
+	}
+}
