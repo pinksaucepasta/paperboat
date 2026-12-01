@@ -148,6 +148,74 @@ class SendDaemon(unittest.TestCase):
                 os.killpg(fake.pid, 9)
                 fake.wait(timeout=30)
 
+class RootState(unittest.TestCase):
+    """Before pb uninstall the harness takes back only the diagnostics the refused root commands wrote."""
+    EVENTS = 'diagnostics/events-01796086121804126119-00.ndjson'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.state = os.path.join(folder.name, 'paperboat')  # stands for /root/.local/state/paperboat
+        self.parent = folder.name
+
+    def leave(self, *files):
+        for sub in ('diagnostics', 'run'):
+            os.makedirs(os.path.join(self.state, sub))
+        for name in files:
+            with open(os.path.join(self.state, name), 'w') as made:
+                made.write('x')
+
+    def remove(self, before=()):
+        failures = []
+
+        @contextlib.contextmanager
+        def step(_name, **_how):
+            yield
+
+        def check(ok, why):
+            if not ok:
+                failures.append(why)
+                raise AssertionError(why)
+
+        def sh(script, **_how):
+            done = subprocess.run(['sh', '-c', script], capture_output=True, text=True, timeout=60)
+            return Result(done.returncode, done.stdout, done.stderr, 0.1, script)
+
+        t = types.SimpleNamespace(step=step, check=check, note=lambda *a: None)
+        with mock.patch.object(g07, 'ROOT_STATE', self.state), contextlib.suppress(AssertionError):
+            g07.remove_refusal_diagnostics(t, types.SimpleNamespace(sh=sh), list(before))
+        return failures
+
+    def test_only_diagnostics_are_removed_and_nothing_above_them(self):
+        self.leave('diagnostics/writer.lock', self.EVENTS)
+        self.assertEqual(self.remove(), [])
+        self.assertFalse(os.path.exists(self.state))
+        self.assertTrue(os.path.isdir(self.parent))
+
+    def test_nothing_left_is_fine(self):
+        self.assertEqual(self.remove(), [])
+
+    def test_anything_else_stays_whole(self):
+        for extra in ('machine-identity.json', 'run/control.sock', 'diagnostics/other', 'a link'):
+            with self.subTest(extra):
+                self.setUp()
+                self.leave('diagnostics/writer.lock')
+                if extra == 'a link':
+                    os.symlink('/etc/hostname', os.path.join(self.state, self.EVENTS))
+                else:
+                    self.leave_file(extra)
+                self.assertIn('nothing removed', self.remove()[0])
+                self.assertTrue(os.path.exists(os.path.join(self.state, 'diagnostics/writer.lock')))
+
+    def leave_file(self, name):
+        with open(os.path.join(self.state, name), 'w') as made:
+            made.write('x')
+
+    def test_state_that_was_there_before_is_not_theirs(self):
+        self.leave('diagnostics/writer.lock')
+        self.assertIn('was there before', self.remove(before=['d '])[0])
+        self.assertTrue(os.path.exists(os.path.join(self.state, 'diagnostics/writer.lock')))
+
 
 if __name__ == '__main__':
     unittest.main()

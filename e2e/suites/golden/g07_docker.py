@@ -18,6 +18,14 @@ SERVICE_USER = 'paperboat'  # what the stock container's hostd runs as
 PRINTED_COMMAND = re.compile(r'`docker exec((?: -[it]+| -u [a-z0-9_-]+| -e HOME=[A-Za-z0-9_./-]+)+) <[a-z]+> pb\b')
 RUN_UID = 4711  # `docker run --user`
 FOREIGN_UID = 4242  # nobody in either container: what the sabotage gives the inbox to
+ROOT_STATE = '/root/.local/state/paperboat'  # root's own pb state: in the --user box only refused commands write it
+# all that a refused command leaves there, as `<kind> <path under ROOT_STATE>` (the first is the directory itself)
+REFUSAL_LEAVINGS = re.compile(r'd |d /run|d /diagnostics|f /diagnostics/writer\.lock|'
+                              r'f /diagnostics/events-[0-9]+-[0-9]+\.ndjson')
+# one line per entry of ROOT_STATE, nothing when it is not there; a link or anything odd is its own kind
+LIST_ROOT_STATE = ('[ -e {root} ] || [ -L {root} ] || exit 0; find {root} | while IFS= read -r p; do '
+                   'if [ -L "$p" ]; then k=l; elif [ -d "$p" ]; then k=d; elif [ -f "$p" ]; then k=f; else k=o; fi; '
+                   'echo "$k ${{p#{root}}}"; done')
 # the product's refusal of root in the --user container, word for word (cli/cmd/pb/container_root_guard_linux.go)
 SERVICE_USER_REFUSAL = (
     "Paperboat's service on this machine runs as user {name} (uid {uid}), not root. Run pb as that user, for example "
@@ -452,6 +460,32 @@ def root_refused(t, box, peer):
         t.check(not problems, ' | '.join(problems))
 
 
+def root_state(box):
+    """['<kind> <path under ROOT_STATE>', ...], [] when root has no pb state."""
+    return box.sh(LIST_ROOT_STATE.format(root=ROOT_STATE), timeout=60).ok().stdout.splitlines()
+
+
+def remove_refusal_diagnostics(t, box, before):
+    """In the --user box, root's state is there only because this row ran pb as root to see it refused, and the user's
+    own `pb uninstall` cannot remove root's files. So the harness takes back exactly that, after seeing that it is
+    nothing but those commands' diagnostics: file by file, then the emptied directories. Anything else stays, for the
+    uninstall check to find."""
+    with t.step('--user container: the harness removes what the refused root commands left, their diagnostics only',
+                independent=True):
+        t.check(not before, f'{ROOT_STATE} was there before root\'s refused commands, so it is not theirs: {before}')
+        found = root_state(box)
+        other = [entry for entry in found if not REFUSAL_LEAVINGS.fullmatch(entry)]
+        t.check(not other, f'{ROOT_STATE} holds more than the refused commands\' diagnostics, nothing removed: {other}')
+        if not found:
+            return t.note('root_state_userfg', 'the refused commands left no state of root\'s')
+        paths = {kind: [shlex.quote(ROOT_STATE + entry[2:]) for entry in found if entry[0] == kind] for kind in 'fd'}
+        remove = [f'rm -- {" ".join(paths["f"])}'] if paths['f'] else []
+        remove.append(f'rmdir -- {" ".join(sorted(paths["d"], key=len, reverse=True))}')  # deepest first
+        box.sh(' && '.join(remove), timeout=60).ok()
+        t.check(not root_state(box), f'{ROOT_STATE} is still there: {root_state(box)}')
+        t.note('root_state_userfg', f'removed what the refused commands left: {found}')
+
+
 def install_as_user(t, box):
     if devices.published():
         done = devices.published_install(t, box, config.install_url(), user=USER)  # no terminal: must not wait
@@ -576,4 +610,6 @@ def non_root_foreground(t, account, peer, box):
         return not_run(t, 'userrun_cli', 'the CLI as the container user, and root\'s refusal: no daemon online')
     inbox_step(t, box, '--user container', 'as the container user', 'userrun-inbox-foreign', user=USER)
     send_step(t, peer, box, '--user container', 'as the container user', USER)
+    before = root_state(box)
     root_refused(t, box, peer)
+    remove_refusal_diagnostics(t, box, before)

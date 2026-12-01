@@ -491,6 +491,14 @@ class Containers(unittest.TestCase):
         box.installed('pbuser')
         return box
 
+    def test_nothing_stops_a_running_foreground_daemon_before_pb_uninstall(self):
+        box = self.box()
+        box.daemon_running = lambda: True
+        box.daemon_stop = mock.Mock()
+        box.uninstall()
+        box.daemon_stop.assert_not_called()
+        self.assertEqual([script.split()[1] for _, script in self.ran], ['uninstall'])
+
     def test_each_users_pb_is_uninstalled_as_that_user_roots_last(self):
         box = self.box()
         with mock.patch.object(guard, 'require_wipeable'):
