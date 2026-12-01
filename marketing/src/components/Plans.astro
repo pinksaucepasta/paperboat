@@ -5,7 +5,7 @@
  */
 import { auditRetention, consoleUrl, plans, publicTcp, addonPrices, topUp } from "../site"
 
-const forWhom = ["For personal use", "Personal use, more traffic", "For teams"]
+const forWhom = ["For personal use", "For heavy users", "For teams"]
 const rows: [string, (i: number) => string][] = [
   ["Bandwidth", (i) => `${plans[i].bandwidth.replace(" a seat", "/seat")}/mo`],
   ["Machines", (i) => plans[i].machines],
