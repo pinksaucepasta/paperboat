@@ -37,11 +37,18 @@ a finished lane's leftovers; G-33 does it before the person's own uninstall. A s
 something of pb is still there. Linux: Paperboat's system and user unit journals since the cell started (hostd among
 them) and other accounts'; containers: `docker logs` and the daemon log; macOS and Windows: the service log files. All:
 `logs`, `diagnostics`, `renewal-lines` and `renewal-state`. pb keeps of a log record only its place in the code, so on
-the machine a renewal attempt is a diagnostic event from `renewal.go` without its message or reason, and a failure also
-one with operation `identity_renewal`; of `renewal-backoff.json` only `failures` and `retry_at` are read. Redacted before
+the machine a renewal attempt is a diagnostic event from `renewal.go` without its message, reason or error class, and a
+failed renewal request also one with operation `identity_renewal`, its cause and, when known, `http_status`; of `renewal-backoff.json` only `failures` and `retry_at` are read. Redacted before
 it is written; 2 MB per file, 240 s per save. `CUT SHORT` says what was left out and
 `NOT COLLECTED` what could not be read, in the file and in the result's notes; neither stops the uninstall or changes
-the verdict.
+the verdict. When the removals are over, with the machine still held, it is read once more (`...-after-removal/`): a
+unit journal, the Windows event log and `docker logs` (read before `docker rm`) outlive pb and hold the lines written
+while it was uninstalled; a log file that went with pb says it is not there.
+
+**G-32 and G-33** (`server_logs_always`) also keep, in every cell whatever its verdict, the server, edge and relay logs
+from the cell's start to after its last cleanup, every uninstall and the account's removal among them:
+`evidence/through-uninstall/` (`server.log`, `edge-<node>.log`, `relay-<node>.log` for `eu-1` and `us-west-1`;
+`window.txt` says the window and what is `NOT COLLECTED` or `CUT SHORT`: the newest 32 MB of each are kept).
 
 ## Verdicts
 

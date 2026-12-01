@@ -247,6 +247,7 @@ def judge(t, found, since, hosts):
 
 
 @golden('G-32', title='EU and US: exec, ssh, send across regions; regions shown; relay and edge failover, one node cut off',
+        server_logs_always=True,
         platforms=(P.LINUX,),
         asserts=["each machine's home relay (pb status) is in the region of the place it runs in",
                  'exec, ssh and send work EU to US and US to EU; pb status names what carries the open exec: direct, or '

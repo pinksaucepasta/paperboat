@@ -37,34 +37,47 @@ def needed(device):
 
 def save(t, device, what, force=False):
     """Save `device`'s pb logs before `what` removes them. Never raises an Exception: the removal goes on."""
+    _guarded(t, device, f'before {what}', lambda: force or needed(device))
+
+
+def save_after(t, device):
+    """What the removals left of the logs, read once more when they are over: a journal (and `docker logs`) outlives pb
+    and holds the lines written while it was uninstalled; a log file that went with pb says it is not there. Only on a
+    machine whose logs were saved before a removal, and while it is still held. Never raises an Exception."""
+    _guarded(t, device, 'after the last removal',
+             lambda: getattr(device, 'logs_saved', False) is True and device.logs_survive(), '-after-removal')
+
+
+def _guarded(t, device, when, wanted, tail=''):
     # old log lines name old support references: they are evidence, not references this cell's own commands printed
     refs = getattr(t, 'support_refs', None)
     printed = len(refs) if isinstance(refs, list) else None
     try:
-        if force or needed(device):
-            _save(t, device, what)
+        if wanted():
+            _save(t, device, when, tail)
     except Exception as problem:
-        _missed(t, device, what, f'{type(problem).__name__}: {problem}')
+        _missed(t, device, when, f'{type(problem).__name__}: {problem}')
     finally:
         if printed is not None:
             del refs[printed:]
 
 
-def _missed(t, device, what, why):
+def _missed(t, device, when, why):
     try:
-        t.note(f'removal_logs_not_collected_{device.label}', f'before {what}: {why}'[:900])
-        t.log(f'{device.label}: pb logs NOT COLLECTED before {what}: {why}')
+        t.note(f'removal_logs_not_collected_{device.label}', f'{when}: {why}'[:900])
+        t.log(f'{device.label}: pb logs NOT COLLECTED {when}: {why}')
     except Exception:
         pass
 
 
-def _save(t, device, what):
+def _save(t, device, when, tail):
+    device.logs_saved = True
     root = t.dir / 'evidence' / 'before-removal'
     root.mkdir(parents=True, exist_ok=True)
     number = len(list(root.iterdir())) + 1
-    directory = root / f'{number:02d}-{re.sub(r"[^A-Za-z0-9._-]+", "-", device.label)}'
+    directory = root / f'{number:02d}-{re.sub(r"[^A-Za-z0-9._-]+", "-", device.label)}{tail}'
     directory.mkdir()
-    header = f'saved before {what}, {time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}\n'
+    header = f'saved {when}, {time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}\n'
     try:
         why = '' if device.logs_reachable() else 'the machine does not answer'
     except Exception as problem:
@@ -99,10 +112,10 @@ def _save(t, device, what):
         if name == 'renewal-state':
             t.note(f'renewal_state_before_removal_{number:02d}_{device.label}', body.partition('\n')[2].strip()[:900])
     where = f'evidence/before-removal/{directory.name}'
-    t.log(f'{device.label}: pb logs saved before {what} in {where}')
+    t.log(f'{device.label}: pb logs saved {when} in {where}')
     if missed:
         t.note(f'removal_logs_not_collected_{number:02d}_{device.label}',
-               f'before {what} ({where}): ' + '; '.join(missed)[:900])
+               f'{when} ({where}): ' + '; '.join(missed)[:900])
     if cut:
         t.note(f'removal_logs_cut_short_{number:02d}_{device.label}',
-               f'before {what} ({where}): {", ".join(cut)} (each file says what is missing)')
+               f'{when} ({where}): {", ".join(cut)} (each file says what is missing)')

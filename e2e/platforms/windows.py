@@ -320,14 +320,19 @@ class WindowsDevice(Device):
                     return result.output, f'the read exited {result.code}'
                 return result.stdout, ''
             return stream
-        return {name: read(script) for name, script in pblogs.windows_scripts().items()}
+        # the event log outlives pb: its service starts, stops and failures, those of the uninstall among them
+        return {'eventlog': read(self.events_script(since)),
+                **{name: read(script) for name, script in pblogs.windows_scripts().items()}}
+
+    @staticmethod
+    def events_script(since):
+        start = f'[DateTimeOffset]::FromUnixTimeSeconds({int(since)}).LocalDateTime'
+        return (f'$since = {start}; foreach ($log in "Application","System") {{ "== $log"; '
+                'Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $since } -MaxEvents 4000 -ErrorAction SilentlyContinue | '
+                'Where-Object { $_.ProviderName -match "Paperboat" -or $_.Message -match "(?i)paperboat|pb\\.exe" } | '
+                'Select-Object -First 400 | ForEach-Object { "$($_.TimeCreated.ToString(\'o\')) $($_.ProviderName) $($_.Id) $($_.LevelDisplayName): $($_.Message)" } }')
 
     def collect(self, directory, since):
-        start = f'[DateTimeOffset]::FromUnixTimeSeconds({int(since)}).LocalDateTime'
-        events = (f'$since = {start}; foreach ($log in "Application","System") {{ "== $log"; '
-                  'Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $since } -MaxEvents 4000 -ErrorAction SilentlyContinue | '
-                  'Where-Object { $_.ProviderName -match "Paperboat" -or $_.Message -match "(?i)paperboat|pb\\.exe" } | '
-                  'Select-Object -First 400 | ForEach-Object { "$($_.TimeCreated.ToString(\'o\')) $($_.ProviderName) $($_.Id) $($_.LevelDisplayName): $($_.Message)" } }')
         tail = ('$roots = "$env:LOCALAPPDATA\\Paperboat", "$env:ProgramData\\Paperboat"; '
                 'Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue $roots | '
                 'Where-Object { ($_.FullName -match "diagnostics" -or $_.Extension -eq ".log") -and $_.Extension -ne ".zip" } | '
@@ -337,7 +342,8 @@ class WindowsDevice(Device):
                   'if ($e) { & $e service status --json 2>&1 | ForEach-Object { "$_" }; & $e doctor --json 2>&1 | ForEach-Object { "$_" } } else { "pb is not installed" }; exit 0')
         services = ('Get-CimInstance Win32_Service -Filter "Name like \'Paperboat%\'" | Format-List Name,State,StartMode,ProcessId,ExitCode | Out-String -Width 300; '
                     'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^(pb|paperboat)" } | Format-List ProcessId,ParentProcessId,Name,CommandLine | Out-String -Width 300')
-        self._collect(directory, {'eventlog': events, 'diagnostics': tail, 'doctor': doctor, 'services': services},
+        self._collect(directory, {'eventlog': self.events_script(since), 'diagnostics': tail, 'doctor': doctor,
+                                  'services': services},
                       timeout=240)
 
     # ---- cleanliness

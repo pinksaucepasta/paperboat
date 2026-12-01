@@ -211,6 +211,8 @@ class Person:
         except Exception as problem:
             self.t.cleanup_unverified(uninstall.STEP, f'the throwaway user\'s uninstall check could not run: '
                                                       f'{type(problem).__name__}: {problem}'[:600])
+        finally:  # after the check has judged what is left, and while their home is still there
+            removal_logs.save_after(self.t, self.device)
 
     def save_logs(self):
         """Theirs is typed at their terminal, not run by the device driver, so pb's logs are saved from here."""
@@ -530,6 +532,7 @@ def windows(t, account, device):
 
 
 @golden('G-33', title='a person at a terminal: published one-liner, pb login, then pb by name in a new shell',
+        server_logs_always=True,
         platforms=(P.MACOS, P.WINDOWS),
         asserts=['the published one-liner, typed into a fresh login shell on a real terminal with no token or added '
                  'environment, ends in the pb login approval and, once approved in the browser, signed in',

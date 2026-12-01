@@ -36,6 +36,7 @@ class Test:
     module: str
     body: object = dataclasses.field(compare=False, repr=False)
     proof_pending: str = ''  # why no run has proved the row can fail yet; such a row has no entry in proofs.json
+    server_logs_always: bool = False  # the server's logs through the end of cleanup, whatever the verdict
 
     def export(self, proofs):
         data = {field.name: getattr(self, field.name) for field in dataclasses.fields(self) if field.name != 'body'}
@@ -43,10 +44,13 @@ class Test:
         return data
 
 
-def golden(test_id, *, title, platforms, asserts, timeout, needs=(), breaks=None, operator=False, proof_pending=''):
+def golden(test_id, *, title, platforms, asserts, timeout, needs=(), breaks=None, operator=False, proof_pending='',
+           server_logs_always=False):
     """operator=True: the test uses the operator login, so its driver runs on oracle and one at a time.
     proof_pending: the row's sabotage switches have not been shown to fail on a live run yet, and why. It is listed as
-    pending, never as proven, and the mark is removed with the first recorded proof."""
+    pending, never as proven, and the mark is removed with the first recorded proof.
+    server_logs_always=True: every cell, whatever its verdict, keeps the server, edge and relay logs from its start to
+    after its last cleanup (evidence/through-uninstall/)."""
     if test_id not in IDS:
         raise ValueError(f'{test_id} is not a golden id')
     if not platforms or any(platform not in P.KNOWN for platform in platforms):
@@ -60,7 +64,7 @@ def golden(test_id, *, title, platforms, asserts, timeout, needs=(), breaks=None
 
     def wrap(body):
         body.golden = Test(test_id, title, tuple(platforms), tuple(asserts), int(timeout), tuple(needs), dict(breaks),
-                           operator, body.__module__, body, proof_pending)
+                           operator, body.__module__, body, proof_pending, server_logs_always)
         return body
     return wrap
 

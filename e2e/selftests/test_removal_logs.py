@@ -1,5 +1,6 @@
 """pb's logs are saved before anything removes them, on every platform: bounded, redacted, saying what is missing, and
 never in the removal's way. The POSIX reads run for real over a made-up home. No ssh, no runners."""
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -10,14 +11,16 @@ import time
 import unittest
 from unittest import mock
 
-from e2e.core import platforms as P
+from e2e.core import meta, platforms as P, verdict as V
 from e2e.core.redact import Redactor
-from e2e.fixtures import removal_logs
+from e2e.fixtures import removal_logs, serverlogs
 from e2e.platforms import base, pblogs
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.macos import MacDevice
 from e2e.platforms.windows import WindowsDevice
+from e2e.selftests.test_mac_last import World, synthetic
+from e2e.suites.golden import g33_real_user
 
 EMAIL = 'person@example.com'
 
@@ -189,6 +192,21 @@ class Saving(unittest.TestCase):
         removal_logs.save(self.t, Box({'logs': says('x')}, installed=False), 'by hand', force=True)
         self.assertEqual(len(self.files()), 3)
 
+    def test_what_outlives_pb_is_read_once_more_after_the_removals(self):
+        box = Box({'system-units': says('lines written while uninstalling\n')})
+        box.logs_survive = lambda: True
+        removal_logs.save_after(self.t, box)  # nothing was removed: nothing to read again
+        self.assertFalse((self.t.dir / 'evidence').exists())
+        removal_logs.save(self.t, box, 'pb uninstall')
+        box.pb_installs = {}
+        removal_logs.save_after(self.t, box)
+        files = self.files()
+        self.assertEqual(sorted(files), ['01-eu-host-1/system-units.log', '02-eu-host-1-after-removal/system-units.log'])
+        self.assertIn('saved after the last removal, ', files['02-eu-host-1-after-removal/system-units.log'])
+        box.logs_survive = lambda: False
+        removal_logs.save_after(self.t, box)
+        self.assertEqual(len(self.files()), 2)
+
     def test_old_support_references_in_the_logs_do_not_become_the_cells(self):
         def stream(seconds):
             self.t.support_refs.append('from-an-old-log-line')
@@ -214,7 +232,7 @@ class EveryRemoval(unittest.TestCase):
         if driver is WindowsDevice:
             device.wait_uninstall = mock.Mock()
         device.pb_path = 'pb'
-        device.keep_logs = lambda box, what: self.events.append(('save', what, dict(box.pb_installs)))
+        device.keep_logs = lambda box, what, force=False: self.events.append(('save', what, dict(box.pb_installs), force))
         return device
 
     def test_uninstall_and_purge_of_every_driver_save_first_while_the_install_is_still_known(self):
@@ -230,7 +248,7 @@ class EveryRemoval(unittest.TestCase):
                         getattr(device, name)()
                     except Exception:
                         pass  # the empty answers are not what a driver expects after its command
-                    self.assertEqual(self.events[0], ('save', what, {None: 'pb'}))
+                    self.assertEqual(self.events[0], ('save', what, {None: 'pb'}, False))
 
     def test_a_container_saves_before_it_is_removed(self):
         device = self.device(ContainerDevice, P.DEBIAN)
@@ -240,6 +258,9 @@ class EveryRemoval(unittest.TestCase):
         device.cleanup()
         kinds = [event[1] for event in self.events if event[0] != 'sh']
         self.assertEqual(kinds[0], 'docker rm')
+        (save,) = [event for event in self.events if event[0] == 'save']
+        self.assertIs(save[3], True)  # also when pb is cleanly gone: `docker logs` hold what the uninstall wrote
+        self.assertFalse(device.logs_survive())
         self.assertTrue(kinds[1].startswith('rm -f -v '), kinds)
 
     def test_every_driver_has_something_to_read_for_hostd_and_for_renewals(self):
@@ -248,6 +269,7 @@ class EveryRemoval(unittest.TestCase):
                 streams = self.device(driver, platform).removal_streams(100)
                 self.assertLessEqual({'logs', 'diagnostics', 'renewal-lines', 'renewal-state'}, set(streams))
         self.assertIn('system-units', self.device(LinuxDevice, P.LINUX).removal_streams(100))
+        self.assertIn('eventlog', self.device(WindowsDevice, P.WINDOWS).removal_streams(100))
         self.assertLessEqual({'docker', 'daemon'}, set(self.device(ContainerDevice, P.DEBIAN).removal_streams(100)))
         self.assertNotIn('system-units', self.device(MacDevice, P.MACOS).removal_streams(100))
 
@@ -272,11 +294,85 @@ class EveryRemoval(unittest.TestCase):
             return base.Result(0, '', '')
         device.sh = sh
         device.answers = lambda: True
-        device.keep_logs = lambda box, what: removal_logs.save(t, box, what)
+        device.keep_logs = lambda box, what, force=False: removal_logs.save(t, box, what, force)
         device.installed()
         self.assertEqual(device.uninstall().code, 0)
         self.assertIn('uninstall --confirmation', sent[-1])
         self.assertIn('ssh is slow', ' '.join(t.notes.values()))
+
+
+class TheServerThroughTheUninstall(unittest.TestCase):
+    """G-32 and G-33 keep the server, edge and relay logs through their last cleanup, whatever the verdict."""
+
+    def cell(self, body, flagged=True, broken='', collect=None):
+        events = []
+        world = World(self)
+
+        def run(t):
+            t.cleanup(lambda: events.append('uninstall and free'), 'the machine')
+            body(t)
+        test = dataclasses.replace(synthetic(run), server_logs_always=flagged)
+        t = world.cell(test, broken=broken)
+        if broken:
+            t._broken_asked = True
+
+        def collected(cell, directory, since, until, key=''):
+            events.append((directory.name, since, key))
+            self.assertGreaterEqual(until, since)
+            (directory / 'server.log').write_text(f'through the uninstall {EMAIL}\n')
+        with mock.patch.object(serverlogs, 'collect', collect or collected):
+            record = t.execute()
+        return t, record, events
+
+    def after_cleanup(self, t, events):
+        self.assertEqual(events[-2:], ['uninstall and free', ('through-uninstall', t.started, '_through_uninstall')])
+        text = (t.dir / 'evidence/through-uninstall/server.log').read_text()
+        self.assertIn('through the uninstall', text)
+        self.assertNotIn(EMAIL, text)
+
+    def test_a_pass_a_fail_a_setup_fail_and_a_sabotage_run_all_keep_them(self):
+        def fails(t):
+            with t.step('the row'):
+                t.check(False, 'broke')
+
+        def not_set_up(t):
+            raise V.SetupError('no host')
+        for body, verdict, broken in ((lambda t: None, V.PASS, ''), (fails, V.FAIL, ''),
+                                      (not_set_up, V.SETUP_FAIL, ''), (lambda t: None, V.PASS, 'x')):
+            with self.subTest(verdict=verdict, broken=broken):
+                t, record, events = self.cell(body, broken=broken)
+                self.assertEqual(record['verdict'], verdict, record['reason'])
+                self.after_cleanup(t, events)
+
+    def test_another_row_does_not_and_a_collection_that_breaks_changes_no_verdict(self):
+        t, record, events = self.cell(lambda t: None, flagged=False)
+        self.assertEqual(events, ['uninstall and free'])
+
+        def breaks_down(*a, **k):
+            raise OSError('disk full')
+        t, record, events = self.cell(lambda t: None, collect=breaks_down)
+        self.assertEqual(record['verdict'], V.PASS)
+        self.assertIn('disk full', record['notes']['logs_not_collected_through_uninstall'])
+
+    def test_a_controller_without_the_log_tool_says_not_collected(self):
+        directory = temporary(self)
+        t = Facts(directory)
+        with mock.patch.object(serverlogs, 'TOOL', directory / 'no-such-tool'):
+            serverlogs.collect(t, directory, 1000.0, 1100.0, '_through_uninstall')
+        self.assertTrue((directory / 'server-logs.txt').read_text().startswith('NOT COLLECTED: '))
+        self.assertIn('not on this controller', t.notes['logs_not_collected_through_uninstall'])
+
+    def test_g32_and_g33_ask_for_it(self):
+        flagged = {test_id for test_id, module in meta.modules().items()
+                   if meta.load(test_id, module).server_logs_always}
+        self.assertEqual(flagged, {'G-32', 'G-33'})
+
+    def test_g33_reads_the_host_again_after_the_persons_uninstall_also_when_the_check_breaks(self):
+        person, order = mock.Mock(), []
+        person._uninstall_check.side_effect = RuntimeError('the terminal died')
+        with mock.patch.object(g33_real_user.removal_logs, 'save_after', lambda t, device: order.append(device)):
+            g33_real_user.Person.uninstall_check(person)
+        self.assertEqual(order, [person.device])
 
 
 class PosixReads(unittest.TestCase):

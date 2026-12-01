@@ -56,10 +56,13 @@ def _fetch(path, arguments, environment=None):
     return problem, cut_note(data)
 
 
-def collect(t, directory, since, until):
+def collect(t, directory, since, until, key=''):
+    """`key` tells a second collection of one cell apart in its notes."""
     window = [stamp(since - PAD), stamp(until + PAD)]
     if not TOOL.is_file():
-        (directory / 'server-logs.txt').write_text(f'{TOOL} is not on this controller; window {window}\n')
+        said = f'{TOOL} is not on this controller; window {window}'
+        (directory / 'server-logs.txt').write_text(f'NOT COLLECTED: {said}\n')
+        t.note('logs_not_collected' + key, said)
         return
     streams = [('server.log', ['server-logs', *window], None)]
     for edge in EDGES:
@@ -74,10 +77,10 @@ def collect(t, directory, since, until):
             short.append(f'{name}: {cut}')
     if short:
         t.log('LOGS CUT SHORT: ' + '; '.join(short))
-        t.note('logs_cut_short', '; '.join(short))
+        t.note('logs_cut_short' + key, '; '.join(short))
     if missing:
         t.log('LOGS NOT COLLECTED: ' + '; '.join(missing))
-        t.note('logs_not_collected', '; '.join(missing))
+        t.note('logs_not_collected' + key, '; '.join(missing))
     (directory / 'window.txt').write_text(f'{window[0]} .. {window[1]}\nsupport refs: {" ".join(t.support_refs)}\n'
                                           'GlitchTip: search each support ref; metric paperboat.failure.count '
                                           'grouped by release,operation,stage,code,cause\n'

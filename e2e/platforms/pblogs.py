@@ -6,9 +6,11 @@ could not read something says so in a line starting `NOT COLLECTED:`.
 
 Where the lines are: a service's own output is in its unit journal (Linux), its log file (macOS, Windows, a Linux
 without systemd) or the container's daemon log. Renewals are not readable there: pb's log handler
-(cli/cmd/pb/process_diagnostics.go) keeps of a log record only where in the code it was written, as an event in
-<state>/diagnostics/*.ndjson. So on the machine a renewal attempt is a record from renewal.go, a failure also a fault
-record with operation identity_renewal, and a pending retry is renewal-backoff.json."""
+(cli/cmd/pb/process_diagnostics.go:208-245) writes nothing to stderr and keeps of a log record only where in the code it
+was written, as an event in <state>/diagnostics/*.ndjson: the reason and error_class of an attempt (3f9ad8c7f1) are on
+no machine. There a renewal attempt is a record from renewal.go; a failed renewal request is also a fault record with
+operation identity_renewal, its cause and, when known, http_status and errno (cli/internal/errorreport/signals.go); a
+pending retry is renewal-backoff.json."""
 import re
 import shlex
 
@@ -19,8 +21,9 @@ FILES_LIMIT = LIMIT - 100_000  # what the files of one stream may hold together;
 RENEWAL = 'identity_renewal|[Rr]enewal'
 RENEWAL_LINES = 500
 RENEWAL_HEADER = ('Every line that names a renewal, from the log files and diagnostic events. pb keeps of a log record only '
-                  'its place in the code, so an attempt is a record from renewal.go without its reason; a failure also has '
-                  'operation identity_renewal. The unit journals and docker logs are saved whole beside this file.')
+                  'its place in the code, so an attempt is a record from renewal.go without its reason; a failed request also '
+                  'has operation identity_renewal with its cause and, when known, http_status. The unit journals and docker '
+                  'logs are saved beside this file.')
 
 HOMES = '"$HOME" /root /home/* /var/root /Users/*'  # every account's, and sudo's HOME whichever it is
 # the directories pb keeps logs and diagnostics under, in every account's home and in the system's own places

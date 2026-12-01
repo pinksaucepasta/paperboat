@@ -39,8 +39,9 @@ class Clock:
 
 
 def is_log_read(script):
-    """One of the reads that save pb's logs before a removal (platforms/pblogs.py), POSIX or Windows."""
-    return pblogs.READ_END in script or 'function Read-End(' in script
+    """One of the reads that save pb's logs before a removal (platforms/pblogs.py; Windows' event log among them)."""
+    return (pblogs.READ_END in script or 'function Read-End(' in script
+            or script.startswith('$since = [DateTimeOffset]::FromUnixTimeSeconds('))
 
 
 class Shell:
@@ -286,9 +287,10 @@ class AsTheTestLeftIt(Cell):
         sent = self.order(self.machine)
         # nothing before uninstall but reads (the Inbox, then pb's logs, which uninstall is about to remove): no
         # restart, kill, stop or purge; after it the harness only reads, and its later `if pb is there, uninstall` finds
-        # nothing. Before that second one it only looks whether anything of pb is left to save logs of
+        # nothing. Before that second one it only looks whether anything of pb is left to save logs of; after the last,
+        # with the machine still held, it reads once more what outlived pb
         self.assertEqual(sent, ['read the Inbox', 'save pb logs', 'uninstall', 'end sessions', 'leftovers',
-                                'read the Inbox', 'leftovers', 'uninstall', 'leftovers'])
+                                'read the Inbox', 'leftovers', 'uninstall', 'leftovers', 'save pb logs'])
 
     def test_linux_uninstall_runs_first_on_the_stopped_service(self):
         self.check_order()

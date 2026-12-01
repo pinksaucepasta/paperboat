@@ -150,6 +150,7 @@ def acquire(t, role, platform, among=None, unused=False):
             try:
                 device.cleanup()
             finally:
+                removal_logs.save_after(t, device)  # while it is still held
                 stuck = netblock.pending(host=claim.name)
                 if stuck:  # the cell's own cleanup could not lift a block: not a clean host, so not handed back
                     claim.keep('a network block on it is not verified removed')

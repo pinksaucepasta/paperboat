@@ -383,11 +383,16 @@ class Device(abc.ABC):
         self._offline = None
 
     # ---- pb's logs before anything removes them (fixtures/removal_logs.py)
-    keep_logs = None  # set by the claim: callable(device, what)
+    keep_logs = None  # set by the claim: callable(device, what, force=False)
+    logs_saved = False
 
-    def save_logs_before(self, what):
+    def save_logs_before(self, what, force=False):
         if self.keep_logs:
-            self.keep_logs(self, what)
+            self.keep_logs(self, what, force=force)
+
+    def logs_survive(self):
+        """Is there still a machine to read once pb is removed?"""
+        return True
 
     def logs_reachable(self):
         return self.answers()

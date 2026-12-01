@@ -464,6 +464,9 @@ class ContainerDevice(PosixDevice):
     def has_pb_state(self):
         return self.created and bool(self.installed_leftovers())
 
+    def logs_survive(self):
+        return self.created  # a removed container was read before `docker rm`
+
     def removal_streams(self, since):
         def inside(script, seconds):
             with self.as_user(None):  # root's, whoever the row is acting as
@@ -564,7 +567,8 @@ class ContainerDevice(PosixDevice):
         """The container goes, and is proven gone (the account fixture removes the machine record)."""
         left = self._kill_procs()
         if self.created:
-            self.save_logs_before('docker rm')
+            # always: the container's logs go with it, and they hold what was written while pb was uninstalled
+            self.save_logs_before('docker rm', force=True)
             removed = self._docker(f'rm -f -v {self.container}', timeout=180)
             if self.leftovers():
                 left.append(f'container {self.container} on {self.host.alias} not proven gone: {removed.output[-500:]}')

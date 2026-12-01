@@ -372,6 +372,19 @@ class T:
                 text = path.read_text(encoding='utf-8', errors='replace')
                 path.write_text(self.redact(text), encoding='utf-8')
 
+    def server_logs_through_cleanup(self):
+        """The server's, edges' and relays' lines from the cell's start to now, after its last cleanup: every uninstall,
+        the machines' and the account's removal among them (a failed cell's copy in evidence/ ends before cleanup)."""
+        try:
+            from e2e.fixtures import serverlogs
+            directory = self.dir / 'evidence' / 'through-uninstall'
+            directory.mkdir(parents=True, exist_ok=True)
+            serverlogs.collect(self, directory, self.started, time.time(), '_through_uninstall')
+            self.scrub(directory)
+        except Exception as problem:  # never the verdict's business
+            self.log(f'NOT COLLECTED: the server logs through the uninstall: {type(problem).__name__}: {problem}')
+            self.note('logs_not_collected_through_uninstall', f'{type(problem).__name__}: {problem}'[:600])
+
     def run_cleanups(self):
         while self._cleanups:
             self._clean(*self._cleanups.pop())
@@ -420,6 +433,8 @@ class T:
             self._blame_lost_runner(record, failed_at)  # again, before cleanup frees them: the board may have lagged
         self.run_cleanups()
         self.free_vms()
+        if self.test.server_logs_always:
+            self.server_logs_through_cleanup()
         record.update(seconds=round(time.time() - self.started, 1), started=int(self.started), notes=self.notes,
                       support_refs=self.support_refs, leftovers=self.leftovers, directory=str(self.dir),
                       devices=[device.label for device in self.devices])
