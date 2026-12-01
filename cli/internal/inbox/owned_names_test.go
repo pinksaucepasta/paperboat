@@ -17,7 +17,7 @@ func TestOwnedFileNameCoversTheInboxsOwnFiles(t *testing.T) {
 		".paperboat-transfer-abc.part":                                               false,
 		".paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part.bak": false,
 		".paperboat-inbox-probe-123":                                                 true,
-		".paperboat-receipts.json5577006791947779410":                                true, // atomicfile temporary (Unix)
+		"..paperboat-receipts.json5577006791947779410":                                true, // atomicfile temporary (Unix)
 		".paperboat-0123456789abcdef0123456789abcdef":                                true, // atomicfile temporary (Windows)
 		"report.pdf":                   false,
 		".paperboat-receipts.json.bak": false,

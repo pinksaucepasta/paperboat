@@ -409,7 +409,8 @@ func TestStoreRejectsCorruptDatabaseWithTypedError(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "state.db"), []byte("not a sqlite database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(context.Background(), Config{Root: root}); !errors.Is(err, ErrCorrupt) {
+	// openOnce: the validator itself (Open resets such a store; reset_test.go covers that).
+	if _, err := openOnce(context.Background(), Config{Root: root}); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("corrupt err=%v", err)
 	}
 }
@@ -426,7 +427,8 @@ func TestStoreRejectsSchemaDrift(t *testing.T) {
 	if err := state.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(context.Background(), Config{Root: root}); !errors.Is(err, ErrCorrupt) {
+	// openOnce: the validator itself (Open resets such a store; reset_test.go covers that).
+	if _, err := openOnce(context.Background(), Config{Root: root}); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("error=%v", err)
 	}
 }
@@ -836,7 +838,8 @@ func TestOldFileTransferTableIsRefusedAndAGooseAheadStoreOpens(t *testing.T) {
 	if err := reopened.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(context.Background(), Config{Root: root}); !errors.Is(err, ErrCorrupt) {
+	// openOnce: the validator itself (Open resets such a store; reset_test.go covers that).
+	if _, err := openOnce(context.Background(), Config{Root: root}); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("a store with the old 50 MiB CHECK opened or failed differently: %v", err)
 	}
 }

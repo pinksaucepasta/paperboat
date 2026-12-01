@@ -16,11 +16,14 @@ func shellPathHome(t *testing.T, files ...string) (string, string) {
 	home := t.TempDir()
 	for _, name := range files {
 		path := filepath.Join(home, name)
+		if strings.HasSuffix(name, "/") {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
-		}
-		if strings.HasSuffix(name, "/") {
-			continue
 		}
 		if err := os.WriteFile(path, []byte("# user line\nexport EDITOR=vi\n"), 0o644); err != nil {
 			t.Fatal(err)
