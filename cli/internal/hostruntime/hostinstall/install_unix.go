@@ -247,6 +247,11 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 		}
 		// A supplied install whose new roles do not come up is rolled back like one that fails validation below
 		// (a Mac test VM, F14-03: killing the new daemon as it starts ended with a generic "installing failed" message).
+		if runtime.GOOS == "darwin" {
+			if _, err := retireLegacyMacJobs(ctx, service.ExecRunner{}, request.UID); err != nil {
+				return hostInstallFailure("an older Paperboat service job could not be stopped; restoring the previous version", err)
+			}
+		}
 		if err := activateUnixNativeRoles(ctx, nil, hostd, updater, request.HelperListenAddress, runtime.GOOS != "linux"); err != nil {
 			return notReadyIfSupplied(intent, err)
 		}
