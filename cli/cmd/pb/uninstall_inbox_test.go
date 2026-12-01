@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -36,5 +37,42 @@ func TestUninstallRemovesAnEmptyInboxAndKeepsOneWithFiles(t *testing.T) {
 	}
 	if kept := settleInboxes([]string{filepath.Join(home, "missing")}); len(kept) != 0 {
 		t.Fatalf("missing Inbox reported: %v", kept)
+	}
+}
+
+// Each kind of non-user file is removed with the Inbox; each kind of user file keeps it (coordinator list 2026-12-01).
+func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
+	clutter := []string{".DS_Store", "._report.pdf", ".localized", "Icon\r", "desktop.ini", "Thumbs.db", ".paperboat-receipts.json", ".paperboat-receipts.lock", ".paperboat-transfer-abc.part"}
+	for _, name := range clutter {
+		if name == "Icon\r" && runtime.GOOS == "windows" {
+			continue // not a valid Windows file name
+		}
+		home := t.TempDir()
+		inbox := filepath.Join(home, "Paperboat", "Inbox")
+		if err := os.MkdirAll(filepath.Join(inbox, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(inbox, "sub", name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if kept := settleInboxes([]string{inbox}); len(kept) != 0 {
+			t.Fatalf("%q kept the Inbox", name)
+		}
+		if _, err := os.Stat(inbox); !os.IsNotExist(err) {
+			t.Fatalf("%q: Inbox not removed: %v", name, err)
+		}
+	}
+	for _, name := range []string{"notes.txt", ".env", ".bashrc", "Icon"} {
+		home := t.TempDir()
+		inbox := filepath.Join(home, "Paperboat", "Inbox")
+		if err := os.MkdirAll(inbox, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(inbox, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if kept := settleInboxes([]string{inbox}); len(kept) != 1 {
+			t.Fatalf("user file %q did not keep the Inbox", name)
+		}
 	}
 }

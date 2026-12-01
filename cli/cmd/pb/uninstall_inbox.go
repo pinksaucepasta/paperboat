@@ -5,10 +5,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // settleInboxes applies the uninstall rule for the Paperboat Inbox (~/Paperboat/Inbox) on every platform: an Inbox
-// that holds no user files (only Paperboat's own, empty, folders) is removed, and its ~/Paperboat parent with it when
+// that holds no user files (empty folders, OS clutter and the Inbox's own markers; see inboxClutter) is removed, and its ~/Paperboat parent with it when
 // that is left empty; an Inbox that holds any file is kept, and returned so uninstall can say so with its path. A
 // path that cannot be read is kept (never delete what could not be inspected).
 func settleInboxes(inboxes []string) (kept []string) {
@@ -35,14 +36,35 @@ func settleInboxes(inboxes []string) (kept []string) {
 	return kept
 }
 
-// directoryHoldsFiles reports whether anything other than a directory (a file, a link, a socket) is under root.
+// inboxClutter reports a file that is not a user file: OS clutter (.DS_Store, ._* AppleDouble, .localized, Icon\r,
+// desktop.ini, Thumbs.db) or the Inbox's own receipt journal, its lock and partial transfers. Coordinator decision
+// 2026-12-01; everything else, other dotfiles and symlinks included, is a user file.
+func inboxClutter(entry fs.DirEntry) bool {
+	if !entry.Type().IsRegular() {
+		return false // a symlink, socket or device is the user's (and is never followed)
+	}
+	name := entry.Name()
+	switch {
+	case name == ".DS_Store", name == ".localized", name == "Icon\r", strings.HasPrefix(name, "._"):
+		return true
+	case strings.EqualFold(name, "desktop.ini"), strings.EqualFold(name, "Thumbs.db"):
+		return true
+	case name == ".paperboat-receipts.json", name == ".paperboat-receipts.lock":
+		return true
+	case strings.HasPrefix(name, ".paperboat-transfer-") && strings.HasSuffix(name, ".part"):
+		return true
+	}
+	return false
+}
+
+// directoryHoldsFiles reports whether a user file is under root. Symlinks are not followed.
 func directoryHoldsFiles(root string) (bool, error) {
 	found := false
 	err := filepath.WalkDir(root, func(_ string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if !entry.IsDir() {
+		if !entry.IsDir() && !inboxClutter(entry) {
 			found = true
 			return filepath.SkipAll
 		}
@@ -51,8 +73,8 @@ func directoryHoldsFiles(root string) (bool, error) {
 	return found, err
 }
 
-// removeEmptyTree removes root's directories deepest first with os.Remove, which refuses any directory that is not
-// empty, so a file that appeared since the check is never deleted.
+// removeEmptyTree removes root's clutter files, then its directories deepest first with os.Remove, which refuses any
+// directory that is not empty, so a file that appeared since the check is never deleted.
 func removeEmptyTree(root string) error {
 	var directories []string
 	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -61,8 +83,12 @@ func removeEmptyTree(root string) error {
 		}
 		if entry.IsDir() {
 			directories = append(directories, path)
+			return nil
 		}
-		return nil
+		if !inboxClutter(entry) {
+			return errors.New("the Inbox holds a user file")
+		}
+		return os.Remove(path)
 	}); err != nil {
 		return err
 	}
