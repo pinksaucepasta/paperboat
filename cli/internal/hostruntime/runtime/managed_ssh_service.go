@@ -41,6 +41,7 @@ type managedSSHService struct {
 	done              chan struct{}
 	health            health.Capability
 	shutdownErr       error
+	lastUnavailable   string // the last logged reason managed SSH could not start (logged once per change)
 }
 
 func newProductionManagedSSH(controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, registered func() (runtimeidentity.Registration, error), identity managedSSHIdentitySource, generation uint64, workerEpoch uint64, gate server.CapabilityGate, keyEvents *machineevents.Subscription, audit managedssh.SessionAudit) (*managedssh.Host, Service, error) {
@@ -196,7 +197,12 @@ func (s *managedSSHService) run(ctx context.Context) {
 					shutdownCancel()
 				}
 				s.setHealth(health.Unavailable, "target_or_authority_unavailable")
+				if reason := err.Error(); reason != s.lastUnavailable {
+					s.lastUnavailable = reason
+					diagnosticlog.TryWarn("managed SSH is unavailable: pb ssh to this machine cannot work until this clears", "error", err)
+				}
 			} else {
+				s.lastUnavailable = ""
 				authority = candidate
 				s.setHealth(health.Ready, "")
 			}
