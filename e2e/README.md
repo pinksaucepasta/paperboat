@@ -57,7 +57,7 @@ The Paperboat Inbox is judged from `~/Paperboat` before and after (`fixtures/uni
 `evidence/inbox-<device>.log`; G-26 and G-33 too). With no user file in the Inbox, it and `~/Paperboat` must be gone.
 With any, each must be unchanged and uninstall must say it kept the Inbox (its sentence, or `inbox_kept`). Not user
 files: empty folders, OS clutter (`.DS_Store`, `._*`, `.localized`, `Icon\r`, `desktop.ini`, `Thumbs.db`) and
-Paperboat's own files in the Inbox folder (`MARKERS`). All else is one, other dot files and links included (a link is
+Paperboat's own files in the Inbox folder, the journal's crash temporaries included (`MARKERS`, full names only). All else is one, other dot files and links included (a link is
 not followed and must keep its target). Builds without this product rule fail here.
 
 Not checked: SETUP-FAIL cells, sabotage runs, a row that removed pb itself. Where the check cannot be made (a machine

@@ -21,14 +21,18 @@ from e2e.core import verdict as V
 READ_TO_THE_END = 'PBE2E-INBOX-READ'
 CLUTTER = ('.DS_Store', '.localized', 'Icon\r')  # and every AppleDouble `._name`
 WINDOWS_CLUTTER = ('desktop.ini', 'thumbs.db')   # whatever the case
-# the names the product writes into the Inbox folder itself, in cli/internal/inbox
+# the names the product writes into the Inbox folder itself (cli/internal/inbox), each matched in full
 MARKERS = tuple(map(re.compile, (
     r'\.paperboat-receipts\.json',                 # inbox.go:32 journalName
     r'\.paperboat-receipts\.lock',                 # inbox.go:33 journalLockName
-    r'\.paperboat-receipts\.json\.rejected-\d+',   # inbox.go:667, an unreadable journal put aside
+    r'\.paperboat-receipts\.json\.rejected-[0-9]+',  # inbox.go:667, an unreadable journal put aside
     r'\.paperboat-delivery-[0-9a-f]{16}',          # deliver.go:33-37, 8 random bytes in hex
     r'\.paperboat-transfer-.+\.part',              # inbox.go:401, around the transfer's id
-    r'\.paperboat-inbox-probe-\d+',                # inbox.go:567, os.CreateTemp puts a number for the *
+    r'\.paperboat-inbox-probe-[0-9]+',             # inbox.go:567, os.CreateTemp puts a number for the *
+    # what a crash can leave of a write of the journal (atomicfile/temporary_name.go:12-20 at 4fb1d94397); both
+    # forms on every system, as there
+    r'\.\.paperboat-receipts\.json[0-9]+',          # Unix
+    r'\.paperboat-[0-9a-f]{32}',                    # Windows
 )))
 SAID = re.compile(r'Kept your Paperboat Inbox at (.+?): it holds files you received')
 SAID_JSON = re.compile(r'"inbox_kept"\s*:\s*(\[[^\]]*\]|"(?:[^"\\]|\\.)*")')
