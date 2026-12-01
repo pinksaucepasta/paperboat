@@ -46,6 +46,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
 import { AllowanceBar, AllowanceHeadline, AllowanceLegend, useHostedSplit } from "@/components/usage/allowance"
+import { LoadError } from "@/components/load-error"
+import { loadState } from "@/lib/load-state"
 
 const sources: Record<TrafficSource, string> = {
   all: "Combined",
@@ -62,7 +64,8 @@ export function UsageLimits() {
   // The bandwidth card opens on the billing period, the window the allowance card counts, so the
   // two agree; the other periods are one click away.
   // While billing loads the card already says what it will open on (most workspaces have a plan).
-  const period = chosen ?? (billing.data || billing.isPending ? "billing" : defaultUsagePeriod)
+  const billingState = loadState(billing)
+  const period = chosen ?? (billingState !== "failed" ? "billing" : defaultUsagePeriod)
   const periodStart = billing.data ? usageWindowStart(billing.data) : ""
   const fixed = useApiQuery({
     ...usageQuery(workspace?.id ?? "", period === "billing" ? defaultUsagePeriod : period),
@@ -71,27 +74,33 @@ export function UsageLimits() {
   const since = useApiQuery(usageSinceQuery(workspace?.id ?? "", periodStart))
   const usage = period === "billing" ? since : fixed
   const periods: Record<string, string> = {
-    ...((billing.data || billing.isPending) && {
+    ...(billingState !== "failed" && {
       billing: !billing.data || allowanceWindow(billing.data).start ? "This billing period" : "This month",
     }),
     ...Object.fromEntries(Object.entries(usagePeriods).map(([key, { label }]) => [key, label])),
   }
+  // The billing period's start comes from billing: until billing answers, it is what the card waits for.
+  const bandwidth = period === "billing" && !billing.data ? billing : usage
 
   return (
     // Machines and the included traffic first, then bandwidth across the other half.
     <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Card
         label="Machines"
-        loading={!workspace || summary.isPending}
-        failed={summary.isError}
+        what="machines"
+        state={workspace ? loadState(summary) : "loading"}
+        error={summary.error}
+        retry={() => void summary.refetch()}
         skeleton={<MachinesSkeleton />}
       >
         {summary.data && <Machines summary={summary.data} />}
       </Card>
       <Card
         label="Hosted allowance"
-        loading={!workspace || billing.isPending}
-        failed={billing.isError}
+        what="the allowance"
+        state={workspace ? billingState : "loading"}
+        error={billing.error}
+        retry={() => void billing.refetch()}
         skeleton={<AllowanceSkeleton />}
       >
         {billing.data && workspace && <Allowance billing={billing.data} workspace={workspace.id} />}
@@ -104,8 +113,10 @@ export function UsageLimits() {
             <Menu value={period} options={periods} onChange={setPeriod} />
           </span>
         }
-        loading={!workspace || (chosen === undefined && billing.isPending) || usage.isPending}
-        failed={usage.isError}
+        what="bandwidth"
+        state={workspace ? loadState(bandwidth) : "loading"}
+        error={bandwidth.error}
+        retry={() => void bandwidth.refetch()}
         className="sm:col-span-2"
         skeleton={<BandwidthSkeleton />}
       >
@@ -254,7 +265,7 @@ function Allowance({ billing, workspace }: { billing: BillingWorkspace; workspac
       <AllowanceHeadline fair={fair} until={until} speed={formatSpeed(fair.mbit)} />
       {/* The floor: the meter split by relay and edge, one row of facts that may wrap, the legend. */}
       <div className="mt-auto flex flex-col gap-2.5">
-        <AllowanceBar fair={fair} split={split} />
+        <AllowanceBar fair={fair} split={split.byPath} />
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span className="tabular-nums">{`${formatBytes(fair.used)} of ${formatBytes(fair.amount)}`}</span>
           {until && <span>Resets {until}</span>}
@@ -440,16 +451,21 @@ function Menu<T extends string>({
 function Card({
   label,
   action,
-  loading,
-  failed,
+  what,
+  state,
+  error,
+  retry,
   className,
   skeleton,
   children,
 }: {
   label: string
   action?: React.ReactNode
-  loading: boolean
-  failed: boolean
+  /** What failed, for the error's sentence. */
+  what: string
+  state: ReturnType<typeof loadState>
+  error: Error | null
+  retry: () => void
   className?: string
   /** The card's own layout with placeholders for its numbers, shown while loading. */
   skeleton: React.ReactNode
@@ -463,7 +479,13 @@ function Card({
         <span className="font-medium">{label}</span>
         {action}
       </div>
-      {loading ? skeleton : failed ? <span className="text-sm text-muted-foreground">Couldn’t load</span> : children}
+      {state === "loading" ? (
+        skeleton
+      ) : state === "failed" ? (
+        <LoadError what={what} error={error} retry={retry} className="flex-1 py-0" />
+      ) : (
+        children
+      )}
     </div>
   )
 }

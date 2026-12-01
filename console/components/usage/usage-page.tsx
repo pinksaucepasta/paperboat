@@ -4,7 +4,8 @@ import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react"
 import { queryOptions } from "@tanstack/react-query"
 import Link from "next/link"
 import { useId, useState } from "react"
-import { api, useApiQuery, useWorkspace, type Machine, type PathMode, type Usage } from "@/lib/api"
+import { usageRead, useApiQuery, useWorkspace, type Machine, type PathMode, type Usage } from "@/lib/api"
+import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
 import { usageParams, usagePeriods, type UsagePeriod } from "@/lib/usage-period"
 import { cn } from "@/lib/utils"
@@ -60,11 +61,11 @@ const kindLabels: Record<string, string> = {
 const usageForQuery = (workspace: string, period: UsagePeriod, machineId: string | null) =>
   queryOptions({
     queryKey: ["usage", period, workspace, machineId ?? ""],
-    queryFn: ({ signal }) => {
+    ...usageRead(() => {
       const params = usageParams(workspace, period)
       if (machineId) params.set("machine_id", machineId)
-      return api<Usage>(`usage?${params}`, { signal })
-    },
+      return params
+    }),
     staleTime: 60_000,
   })
 
@@ -112,7 +113,7 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
         />
       </div>
 
-      {usage.isError ? (
+      {loadState(usage) === "failed" ? (
         <LoadError what="usage" error={usage.error} retry={() => usage.refetch()} />
       ) : !data ? (
         <UsageSkeleton showMachine={!scope} rows={lastRows ?? 5} chart={lastChart !== 0} />

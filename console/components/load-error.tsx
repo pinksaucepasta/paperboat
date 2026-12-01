@@ -1,6 +1,7 @@
 "use client"
 
 import { isFinalRefusal } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ErrorReference } from "@/components/error-reference"
 
@@ -8,9 +9,22 @@ import { ErrorReference } from "@/components/error-reference"
  * A list or page that couldn't load: one muted line, Retry and the error's reference. A refusal (403, such as a team that
  * requires SSO, or an used-up bandwidth allowance) shows the server's sentence instead, since retrying won't help.
  */
-export function LoadError({ what, error, retry }: { what: string; error: Error; retry: () => void }) {
+export function LoadError({
+  what,
+  error,
+  retry,
+  className,
+}: {
+  what: string
+  /** Null while a failed read is being tried again (react-query drops the error for the attempt). */
+  error: Error | null
+  retry: () => void
+  className?: string
+}) {
+  const layout = cn("flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground", className)
+  if (!error) return <div className={layout}>Retrying…</div>
   return (
-    <div className="flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground">
+    <div className={layout}>
       {isFinalRefusal(error) ? (
         <span className="text-center">{error.message}</span>
       ) : (

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { billingQuery, fairUse, formatSpeed } from "@/lib/billing"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
+import { loadState } from "@/lib/load-state"
 import { AllowanceBar, AllowanceHeadline, AllowanceLegend, useHostedSplit } from "@/components/usage/allowance"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Button } from "@/components/ui/button"
@@ -19,7 +20,7 @@ export function FairUse() {
   const billing = useApiQuery(billingQuery(workspace))
   const time = useTimeFormat()
   const split = useHostedSplit(billing.data, workspace?.id ?? "")
-  if (!workspace || billing.isError) return null
+  if (!workspace || loadState(billing) === "failed") return null
   const data = billing.data
   if (!data) return <Skeleton className="h-36 w-full" />
   const fair = fairUse(data)
@@ -47,7 +48,7 @@ export function FairUse() {
         <>
           <AllowanceHeadline fair={fair} until={until} speed={formatSpeed(fair.mbit)} />
           <div className="flex flex-col gap-2.5">
-            <AllowanceBar fair={fair} split={split} />
+            <AllowanceBar fair={fair} split={split.byPath} />
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
               <span className="tabular-nums">{`${formatBytes(fair.used)} of ${formatBytes(fair.amount)}`}</span>
               {until && <span>Resets {until}</span>}

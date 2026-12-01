@@ -376,10 +376,23 @@ export const machineOverviewQuery = queryOptions({
   queryFn: ({ signal }) => api<MachineOverview>("machines/overview", { signal }),
 })
 
+/** The console's proxy gives a usage read 10 s; the browser gives up just after. */
+export const usageTimeoutMs = 12_000
+
+/**
+ * How every usage read behaves: one attempt with a short deadline, so its card shows the failure and
+ * Retry instead of placeholders through three slow attempts.
+ */
+export const usageRead = (params: () => URLSearchParams) => ({
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api<Usage>(`usage?${params()}`, { signal: withDeadline(signal, usageTimeoutMs) }),
+  retry: false as const,
+})
+
 export const usageQuery = (workspace: string, period: UsagePeriod) =>
   queryOptions({
     queryKey: queryKeys.usage(workspace, period),
-    queryFn: ({ signal }) => api<Usage>(`usage?${usageParams(workspace, period)}`, { signal }),
+    ...usageRead(() => usageParams(workspace, period)),
     staleTime: 5 * minute,
   })
 
@@ -387,10 +400,7 @@ export const usageQuery = (workspace: string, period: UsagePeriod) =>
 export const usageSinceQuery = (workspace: string, start: string) =>
   queryOptions({
     queryKey: ["usage-since", workspace, start],
-    queryFn: ({ signal }) =>
-      api<Usage>(`usage?${new URLSearchParams({ start, end: new Date().toISOString(), limit: "200", workspace })}`, {
-        signal,
-      }),
+    ...usageRead(() => new URLSearchParams({ start, end: new Date().toISOString(), limit: "200", workspace })),
     enabled: Boolean(workspace && start),
     staleTime: 5 * minute,
   })

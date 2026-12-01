@@ -3,6 +3,7 @@
 import { trafficBreakdown, usageSinceQuery, useApiQuery } from "@/lib/api"
 import { usageWindowStart, type BillingWorkspace, type fairUse } from "@/lib/billing"
 import { formatBytes } from "@/lib/format"
+import { loadState } from "@/lib/load-state"
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -17,7 +18,12 @@ const kinds = [
 /** This period's traffic through Paperboat's hosted relays and edges, from the start the allowance counts from. */
 export function useHostedSplit(billing: BillingWorkspace | undefined, workspace: string) {
   const usage = useApiQuery(usageSinceQuery(workspace, billing ? usageWindowStart(billing) : ""))
-  return usage.data && trafficBreakdown(usage.data.totals.by_path, "managed").byPath
+  return {
+    byPath: usage.data && trafficBreakdown(usage.data.totals.by_path, "managed").byPath,
+    state: loadState(usage),
+    retry: (): void => void usage.refetch(),
+    retrying: usage.isFetching,
+  }
 }
 type Split = ReturnType<typeof useHostedSplit>
 
@@ -36,7 +42,7 @@ export function AllowanceHeadline({ fair, until, speed }: { fair: Fair; until?: 
 }
 
 /** The used part of the pool, split by relay and edge; one colour while the split is unknown. */
-export function AllowanceBar({ fair, split }: { fair: Fair; split: Split }) {
+export function AllowanceBar({ fair, split }: { fair: Fair; split: Split["byPath"] }) {
   const hosted = split ? split.relay + split.edge : 0
   return (
     <div
@@ -64,13 +70,27 @@ export function AllowanceBar({ fair, split }: { fair: Fair; split: Split }) {
 }
 
 export function AllowanceLegend({ split }: { split: Split }) {
+  if (split.state === "failed") {
+    return (
+      <div className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground">
+        Couldn’t load the split.
+        <button type="button" className="underline underline-offset-4" disabled={split.retrying} onClick={split.retry}>
+          {split.retrying ? "Retrying…" : "Retry"}
+        </button>
+      </div>
+    )
+  }
   return (
     <div className="flex items-center gap-4 text-xs whitespace-nowrap text-muted-foreground">
       {kinds.map(({ key, label, dot }) => (
         <span key={key} className="flex items-center gap-1.5">
           <span className={cn("size-2 shrink-0 rounded-full", dot)} />
           {label}
-          {split ? <span className="text-foreground tabular-nums">{formatBytes(split[key])}</span> : <Skeleton className="h-2.5 w-10" />}
+          {split.byPath ? (
+            <span className="text-foreground tabular-nums">{formatBytes(split.byPath[key])}</span>
+          ) : (
+            <Skeleton className="h-2.5 w-10" />
+          )}
         </span>
       ))}
     </div>
