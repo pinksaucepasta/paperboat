@@ -75,7 +75,8 @@ func NewProductionOwner(ctx context.Context, version string, environ func(string
 		return nil, ErrHostInvalid
 	}
 	environment := []string{"PAPERBOAT_FILE_TRANSFER_ENDPOINT=http://" + listen + "/v1/file-transfers", "PAPERBOAT_FILE_TRANSFER_STAGING_ENDPOINT=http://" + listen + "/v1/local-file-transfers", "PAPERBOAT_RUNTIME_AGENT_TOKEN_FILE=" + tokenPath, "PAPERBOAT_WORKSPACE_ROOT=" + workspace}
-	durable, err := store.Open(ctx, store.Config{Root: cfg.StateRoot})
+	// hostd's own process owner opens the store first after an install: an older release's store is set aside here.
+	durable, err := openRuntimeStoreResetting(ctx, cfg.StateRoot)
 	if err != nil {
 		return nil, err
 	}

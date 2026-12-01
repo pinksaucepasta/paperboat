@@ -225,15 +225,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		return nil, err
 	}
 
-	durable, resetPath, err := store.OpenResetting(ctx, store.Config{Root: config.Runtime.StateRoot}, nil)
+	durable, err := openRuntimeStoreResetting(ctx, config.Runtime.StateRoot)
 	if err != nil {
 		return nil, err
-	}
-	if resetPath != "" {
-		// A store from an older release (or a corrupt one) was set aside and a fresh one started: report it as a
-		// reset, not a crash, so support can see it under the machine's support reference.
-		fmt.Fprintf(os.Stderr, "pb: %v (kept as %s)\n", store.ErrStateReset, filepath.Base(resetPath))
-		errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "runtime_lifecycle", "lifecycle", "service_failed", store.ErrStateReset)
 	}
 	defer func() {
 		if resultErr != nil {
@@ -1110,4 +1104,19 @@ func browserInspector(service *inspectorapi.Service) server.BrowserInspector {
 		return nil
 	}
 	return service
+}
+
+// openRuntimeStoreResetting opens the runtime state store; one that fails validation (an older release's schema, or
+// corruption) is set aside and a fresh one started (store.OpenResetting), reported as a reset, not a crash, so
+// support can see it under the machine's support reference.
+func openRuntimeStoreResetting(ctx context.Context, root string) (*store.Store, error) {
+	durable, resetPath, err := store.OpenResetting(ctx, store.Config{Root: root}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if resetPath != "" {
+		fmt.Fprintf(os.Stderr, "pb: %v (kept as %s)\n", store.ErrStateReset, filepath.Base(resetPath))
+		errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "runtime_lifecycle", "lifecycle", "service_failed", store.ErrStateReset)
+	}
+	return durable, nil
 }
