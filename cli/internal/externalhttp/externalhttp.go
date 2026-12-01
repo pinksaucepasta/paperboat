@@ -1,6 +1,6 @@
 // Package externalhttp owns the process transport for hosts other than the control plane: a team's
 // storage bucket and Git hosts. It carries paperboat/<version> as User-Agent, the system proxy, and
-// bounded dial, TLS and response-header timeouts, which http.DefaultTransport lacks. Callers bound the
+// bounded dial, TLS and response-header timeouts, which the standard library's default transport lacks. Callers bound the
 // whole transfer with their request context; there is no client timeout, so large uploads are not cut.
 package externalhttp
 

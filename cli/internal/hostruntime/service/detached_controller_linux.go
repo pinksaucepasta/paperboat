@@ -163,7 +163,7 @@ func detachedPID(definitionPath string) int {
 	return pid
 }
 
-func (c DetachedController) start(definitionPath string) error {
+func (c DetachedController) start(ctx context.Context, definitionPath string) error {
 	definitionPath = c.path(definitionPath)
 	if detachedPID(definitionPath) != 0 {
 		return nil
@@ -198,7 +198,11 @@ func (c DetachedController) start(definitionPath string) error {
 	}
 	// A daemon that cannot start exits at once (bad config, a second instance): report it instead of a start that
 	// looked fine.
-	time.Sleep(500 * time.Millisecond)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(500 * time.Millisecond):
+	}
 	if detachedPID(definitionPath) == 0 {
 		return fmt.Errorf("the Paperboat daemon exited right after it started; see %s", logPath)
 	}
@@ -241,7 +245,7 @@ func (c DetachedController) Apply(ctx context.Context, definitionPath string, up
 			return err
 		}
 	}
-	return c.start(definitionPath)
+	return c.start(ctx, definitionPath)
 }
 
 func (c DetachedController) Remove(ctx context.Context, definitionPath string) error {
@@ -264,8 +268,8 @@ func (c DetachedController) Inspect(_ context.Context, definitionPath string) (N
 
 func (DetachedController) Enable(context.Context, string) error  { return nil }
 func (DetachedController) Disable(context.Context, string) error { return nil }
-func (c DetachedController) Start(_ context.Context, definitionPath string) error {
-	return c.start(definitionPath)
+func (c DetachedController) Start(ctx context.Context, definitionPath string) error {
+	return c.start(ctx, definitionPath)
 }
 func (c DetachedController) Stop(ctx context.Context, definitionPath string) error {
 	return c.stop(ctx, definitionPath)

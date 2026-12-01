@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	winio "github.com/Microsoft/go-winio"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"golang.org/x/sys/windows"
@@ -74,7 +73,7 @@ func TestWindowsReplyOnAConnectionTheStoppingServerClosedIsExpected(t *testing.T
 	stopped, cancel := context.WithCancel(context.Background())
 	cancel()
 	reply := errors.Join(causedFailure{message: "hostd lifecycle request failed", cause: stopped.Err()},
-		&socketOperationFailure{message: "hostd lifecycle error response could not be written", cause: errors.Join(stopped.Err(), winio.ErrFileClosed)})
+		&socketOperationFailure{message: "hostd lifecycle error response could not be written", cause: errors.Join(stopped.Err(), os.ErrClosed)})
 	if !expectedSocketRequestShutdownFailure(stopped, reply) {
 		t.Fatal("a stop with a request in flight is reported as an operational failure")
 	}

@@ -197,14 +197,14 @@ func (s *Server) serve(ctx context.Context, listener net.Listener) (result error
 		connectionsMu.Unlock()
 		closeListener()
 		workers.Wait()
-		if listenerCloseErr != nil && !errors.Is(listenerCloseErr, net.ErrClosed) && !errors.Is(listenerCloseErr, winio.ErrPipeListenerClosed) {
+		if listenerCloseErr != nil && !errors.Is(listenerCloseErr, net.ErrClosed) {
 			result = errors.Join(result, causedFailure{message: "hostd lifecycle pipe close failed", cause: errors.Join(ctx.Err(), listenerCloseErr)})
 		}
 	}()
 	for {
 		connection, err := listener.Accept()
 		if err != nil {
-			if errors.Is(err, net.ErrClosed) || errors.Is(err, winio.ErrPipeListenerClosed) {
+			if errors.Is(err, net.ErrClosed) {
 				return nil
 			}
 			return causedFailure{message: "hostd lifecycle pipe accept failed", cause: errors.Join(ctx.Err(), err)}
@@ -245,7 +245,7 @@ func (s *Server) serve(ctx context.Context, listener net.Listener) (result error
 
 func (s *Server) serveOne(ctx context.Context, connection net.Conn) (result error) {
 	defer func() {
-		if err := connection.Close(); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, winio.ErrPipeListenerClosed) {
+		if err := connection.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			result = errors.Join(result, &socketOperationFailure{message: "hostd lifecycle client connection close failed", cause: errors.Join(ctx.Err(), err)})
 		}
 	}()
@@ -563,7 +563,7 @@ func expectedSocketRequestShutdownFailure(ctx context.Context, err error) (expec
 				leaves++
 				continue
 			}
-			if errno, ok := current.(syscall.Errno); current == winio.ErrFileClosed || ok && windowsPipeDisconnect(errno) {
+			if errno, ok := current.(syscall.Errno); current == os.ErrClosed || ok && windowsPipeDisconnect(errno) {
 				sawPipeDisconnect = true
 				leaves++
 				continue
@@ -592,7 +592,7 @@ func expectedSocketRequestShutdownFailure(ctx context.Context, err error) (expec
 			}
 			// A stopping server closes its connections itself: go-winio then fails a reply still being written with
 			// its own closed-file error, not with a Windows pipe code.
-			if current == winio.ErrFileClosed {
+			if current == os.ErrClosed {
 				sawPipeDisconnect = true
 				continue
 			}

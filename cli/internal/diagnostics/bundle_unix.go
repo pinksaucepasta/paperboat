@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/anonymize"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -121,7 +122,7 @@ func profileEntries(profiles []procdiag.Collected) ([]archiveEntry, []manifestPr
 // anonymizeEntries rewrites every entry before it is written. Every bundle can be uploaded, so there is no
 // unanonymized one. One redactor serves the whole bundle: a value has the same placeholder in every entry.
 func anonymizeEntries(entries []archiveEntry, status json.RawMessage, renamePeers func(string) string) []archiveEntry {
-	redactor := anonymize.NewRedactor()
+	redactor := anonymize.NewRedactor(buildinfo.DefaultServerURL)
 	redactor.RenamePeers(renamePeers)
 	// A bare domain is only recognized once it is known: take the ones the status names in its own field.
 	var named struct {

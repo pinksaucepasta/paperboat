@@ -146,7 +146,7 @@ func (c *windowsController) run(ctx context.Context, ready func() error) error {
 	for {
 		connection, acceptErr := listener.Accept()
 		if acceptErr != nil {
-			if ctx.Err() != nil || activationRequested(c.handoff) || errors.Is(acceptErr, net.ErrClosed) || errors.Is(acceptErr, winio.ErrPipeListenerClosed) {
+			if ctx.Err() != nil || activationRequested(c.handoff) || errors.Is(acceptErr, net.ErrClosed) {
 				return nil
 			}
 			return acceptErr

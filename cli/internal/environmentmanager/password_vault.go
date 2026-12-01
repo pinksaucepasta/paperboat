@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 )
 
-// ErrVaultTeamTooLarge: team ENV operations carry at most MaximumVaultTeamMembers members (server code vault_team_too_large).
+// ErrVaultTeamTooLarge reports that team ENV operations carry at most MaximumVaultTeamMembers members (server code vault_team_too_large).
 var ErrVaultTeamTooLarge = errors.New("Team ENV supports teams of up to 10,000 members; this team has more, so its ENV keys cannot be rotated or shared. Nothing was changed.")
 
 // MaximumVaultTeamMembers matches the server's team ENV vault bound. It is the offline fallback: the

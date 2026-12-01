@@ -23,10 +23,7 @@ func e2eHostdFault(ctx context.Context) (bool, error) {
 		<-ctx.Done()
 		return true, errors.New("e2e fault: degraded hostd stopped")
 	case "late":
-		go func() {
-			time.Sleep(6 * time.Second)
-			os.Exit(1)
-		}()
+		time.AfterFunc(6*time.Second, func() { os.Exit(1) })
 	}
 	return false, nil
 }

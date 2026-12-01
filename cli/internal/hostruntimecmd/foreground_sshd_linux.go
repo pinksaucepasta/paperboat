@@ -240,9 +240,13 @@ func startForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Write
 	}
 	go superviseForegroundSSHD(ctx, argv, stderr)
 	// hostd probes the port once it starts: give sshd a moment to listen first.
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && ctx.Err() == nil; {
 		if foregroundSSHListening(target.port) {
 			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 }

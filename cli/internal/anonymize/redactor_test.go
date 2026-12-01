@@ -7,10 +7,39 @@ import (
 	"testing"
 )
 
+const testServiceURL = "https://api.example.test"
+
+// The kept domain is the build's API address's, label-anchored; a build with no domain keeps none.
+func TestRedactorKeepsOnlyTheServiceDomain(t *testing.T) {
+	const input = `{"a":"api.service.co.uk relay.eu.service.co.uk service.co.uk other.co.uk notservice.co.uk"}`
+	for serviceURL, kept := range map[string][]string{
+		"https://api.service.co.uk:8443/v1": {"api.service.co.uk relay.eu.service.co.uk service.co.uk "},
+		"":                                  nil,
+		"https://203.0.113.5":               nil,
+		"http://localhost:8080":             nil,
+	} {
+		output := string(NewRedactor(serviceURL).JSON([]byte(input)))
+		for _, want := range kept {
+			if !strings.Contains(output, want) {
+				t.Errorf("%q lost %q: %s", serviceURL, want, output)
+			}
+		}
+		// Only a domain's last two labels are replaced, so "notservice." itself stays.
+		for _, leaked := range []string{"other.co.uk", "notservice.co.uk"} {
+			if strings.Contains(output, leaked) {
+				t.Errorf("%q kept %q: %s", serviceURL, leaked, output)
+			}
+		}
+		if kept == nil && strings.Contains(output, "service.co.uk") {
+			t.Errorf("%q kept the service domain: %s", serviceURL, output)
+		}
+	}
+}
+
 func TestRedactorReplacesPersonalValuesAndKeepsWhatSupportNeeds(t *testing.T) {
-	r := NewRedactor()
+	r := NewRedactor(testServiceURL)
 	r.AddDomain("ssh.alice-home.example")
-	input := `{"a":"peer 203.0.113.9 via 2a02:1234::7 ula fd12:3456::1 mac aa:bb:cc:dd:ee:ff","b":"lan 192.168.1.20 10.0.0.4 cgnat 100.64.0.7","c":"mail alice+pb@gmail.com and bob@pprbt.dev","d":"open https://nas.alice-home.example/x?q=1 now","e":"studio.alice-home.example","f":"api.pprbt.dev get.pprbt.dev app.paperboat.cloud","at":"2026-11-30T01:02:03.5Z","n":7}` + "\n" +
+	input := `{"a":"peer 203.0.113.9 via 2a02:1234::7 ula fd12:3456::1 mac aa:bb:cc:dd:ee:ff","b":"lan 192.168.1.20 10.0.0.4 cgnat 100.64.0.7","c":"mail alice+pb@gmail.com and bob@example.test","d":"open https://nas.alice-home.example/x?q=1 now","e":"studio.alice-home.example","f":"api.example.test get.example.test relay.eu.example.test","at":"2026-11-30T01:02:03.5Z","n":7}` + "\n" +
 		`{"a":"203.0.113.9","source_file":"serve.go","source_function":"main.(*owner).serve"}` + "\n"
 	output := string(r.JSON([]byte(input)))
 	for _, leaked := range []string{"203.0.113.9", "2a02:1234::7", "fd12:3456::1", "aa:bb:cc:dd:ee:ff", "alice", "gmail.com", "bob@"} {
@@ -18,7 +47,7 @@ func TestRedactorReplacesPersonalValuesAndKeepsWhatSupportNeeds(t *testing.T) {
 			t.Errorf("kept %q: %s", leaked, output)
 		}
 	}
-	for _, kept := range []string{"192.168.1.20", "10.0.0.4", "100.64.0.7", "api.pprbt.dev get.pprbt.dev app.paperboat.cloud", `"2026-11-30T01:02:03.5Z"`, `"n":7`, `"source_file":"serve.go"`, `"source_function":"main.(*owner).serve"`, "[REDACTED]", "02:00:00:00:00:01"} {
+	for _, kept := range []string{"192.168.1.20", "10.0.0.4", "100.64.0.7", "api.example.test get.example.test relay.eu.example.test", `"2026-11-30T01:02:03.5Z"`, `"n":7`, `"source_file":"serve.go"`, `"source_function":"main.(*owner).serve"`, "[REDACTED]", "02:00:00:00:00:01"} {
 		if !strings.Contains(output, kept) {
 			t.Errorf("lost %q: %s", kept, output)
 		}
@@ -42,7 +71,7 @@ func TestRedactorReplacesPersonalValuesAndKeepsWhatSupportNeeds(t *testing.T) {
 // Event values and doctor reasons may name hosts nobody registered; code identifiers read like domains and stay.
 func TestRedactorFindsBareDomainsOutsideCodeFields(t *testing.T) {
 	input := `{"fields":{"relay_region":"nas.carol-lab.net","reason":"Cannot reach printer.carol-lab.net from build-box.local.","source_file":"serve.go","error_type":"net.OpError","error_chain":"fmt.wrapError:net.OpError","caller":"peer.dial","state":"terminal.v1"},"daemon_version":"1.4.0-rc.dev","code":"peer_ready","schema":"paperboat.diagnostic-bundle/v1"}`
-	output := string(NewRedactor().JSON([]byte(input)))
+	output := string(NewRedactor(testServiceURL).JSON([]byte(input)))
 	for _, leaked := range []string{"carol-lab", "build-box.local"} {
 		if strings.Contains(output, leaked) {
 			t.Errorf("kept %q: %s", leaked, output)
@@ -62,7 +91,7 @@ func TestRedactorFindsBareDomainsOutsideCodeFields(t *testing.T) {
 
 // Health titles, recovery steps and profiles may name a home directory or carry a token (review finding 1).
 func TestRedactorRemovesHomePathsAndSecrets(t *testing.T) {
-	r := NewRedactor()
+	r := NewRedactor(testServiceURL)
 	input := `{"title":"fix permissions on /home/alice/.ssh/config","recovery":"run with Authorization: Bearer abcDEF123456789.xyz","win":"C:\\Users\\alice\\AppData","mac":"/Users/alice/Library"}`
 	output := string(r.JSON([]byte(input)))
 	text := string(r.Text([]byte("open /home/alice/.config/x failed: Bearer abcDEF123456789.xyz\n")))
@@ -81,7 +110,7 @@ func TestRedactorRemovesHomePathsAndSecrets(t *testing.T) {
 // An error chain carries the error's message, whose host names go; its Go type names stay (review finding 2).
 func TestRedactorReplacesDomainsInErrorChain(t *testing.T) {
 	input := `{"error_chain":"*net.OpError:*net.DNSError: dial tcp: lookup nas.home.lan: no such host (serve.go)","error_type":"net.OpError"}`
-	output := string(NewRedactor().JSON([]byte(input)))
+	output := string(NewRedactor(testServiceURL).JSON([]byte(input)))
 	if strings.Contains(output, "nas.home.lan") {
 		t.Errorf("kept host: %s", output)
 	}
@@ -94,7 +123,7 @@ func TestRedactorReplacesDomainsInErrorChain(t *testing.T) {
 
 // A bare peer alias has none of the characters of an address and is still renamed in every string (review finding 3).
 func TestRedactorRenamesPeersInEveryString(t *testing.T) {
-	r := NewRedactor()
+	r := NewRedactor(testServiceURL)
 	r.RenamePeers(func(s string) string { return strings.ReplaceAll(s, "studio", "machine-1") })
 	output := string(r.JSON([]byte(`{"peer":"studio","reason":"no path to studio","code":"studio"}` + "\n")))
 	if want := `{"peer":"machine-1","reason":"no path to machine-1","code":"studio"}` + "\n"; output != want {
@@ -104,7 +133,7 @@ func TestRedactorRenamesPeersInEveryString(t *testing.T) {
 
 // A string the decoder refuses is not copied out as it is (review finding 4).
 func TestRedactorRefusesUndecodableString(t *testing.T) {
-	output := string(NewRedactor().JSON([]byte(`{"a":"bad \x escape alice"}`)))
+	output := string(NewRedactor(testServiceURL).JSON([]byte(`{"a":"bad \x escape alice"}`)))
 	if strings.Contains(output, "alice") || !strings.Contains(output, `"[REDACTED]"`) {
 		t.Errorf("got %s", output)
 	}

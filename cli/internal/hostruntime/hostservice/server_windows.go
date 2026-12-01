@@ -165,7 +165,7 @@ func (s *Server) Run(ctx context.Context) error {
 	for {
 		connection, acceptErr := listener.Accept()
 		if acceptErr != nil {
-			if ctx.Err() != nil || errors.Is(acceptErr, net.ErrClosed) || errors.Is(acceptErr, winio.ErrPipeListenerClosed) {
+			if ctx.Err() != nil || errors.Is(acceptErr, net.ErrClosed) {
 				if stop() {
 					// Closed without ctx ending: release here.
 					return errors.Join(acceptErr, s.config.Applier.Close(context.WithoutCancel(ctx)))

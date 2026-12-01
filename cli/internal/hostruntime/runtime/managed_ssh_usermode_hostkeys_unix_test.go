@@ -5,6 +5,7 @@ package runtime
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -28,7 +29,13 @@ func TestUserModeReadsTheUsersOwnHostKeys(t *testing.T) {
 		t.Fatalf("user mode: keys %q, %v; want the user's own key", keys, err)
 	}
 	t.Setenv(usermode.Env, "")
-	if keys, err := readSSHHostPublicKeysUnix(); err == nil && len(keys) == 1 && keys[0] == keys[0] && filepath.Dir(existingSSHHostPublicKeyPathsUnix()[0]) == dir {
-		t.Fatal("system mode read the user's key directory")
+	for _, path := range existingSSHHostPublicKeyPathsUnix() {
+		if filepath.Dir(path) == dir {
+			t.Fatalf("system mode looks in the user's key directory: %s", path)
+		}
+	}
+	// A machine without readable keys in /etc/ssh gets an error; one with them must not publish the user's.
+	if system, err := readSSHHostPublicKeysUnix(); err == nil && slices.Contains(system, keys[0]) {
+		t.Fatalf("system mode published the user's key: %q", system)
 	}
 }

@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=magicsock-endpoint-history-argument
 	"tailscale.com/tailcfg"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-peer-key-type
 	"tailscale.com/types/key"
 )
 

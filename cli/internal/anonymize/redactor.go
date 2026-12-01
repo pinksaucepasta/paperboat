@@ -3,15 +3,18 @@ package anonymize
 import (
 	"bytes"
 	"encoding/json"
+	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
+	"golang.org/x/net/publicsuffix"
 )
 
-// Redactor applies the anonymizer to a support bundle's entries, at the default level: public IP addresses, IPv6 ULA,
-// MAC addresses and domains get consistent placeholders; private and CGNAT IPv4 ranges and Paperboat's domains stay.
+// Redactor applies the anonymizer to a support bundle's entries: public IP addresses, IPv6 ULA, MAC addresses and
+// domains get consistent placeholders; private and CGNAT IPv4 ranges and the service's own domain stay.
 // Email addresses are always masked, whatever their domain. NetBird tells the anonymizer which structured fields hold
 // a domain; here every JSON string value is one that may (an event value, health prose, a doctor reason), except the
 // fields that name code. Plain text entries (profiles) hold only code names, so only known domains are replaced there.
@@ -43,9 +46,30 @@ func goCodeShape(word string) bool {
 	return strings.HasSuffix(word, ".go") || strings.ToLower(word) != word
 }
 
-// NewRedactor returns a redactor for one bundle.
-func NewRedactor() *Redactor {
-	return &Redactor{anonymizer: NewAnonymizer(DefaultAddresses()), seen: map[seenValue]string{}}
+// NewRedactor returns a redactor for one bundle. serviceURL is the build's API address: the names under its
+// registrable domain (the API, the installer, relays) stay readable. It must be the build's own, never a
+// user-configured server, whose domain may name the user. Empty or an IP address keeps no domain.
+func NewRedactor(serviceURL string) *Redactor {
+	anonymizer := NewAnonymizer(DefaultAddresses())
+	anonymizer.keptDomain = registrableDomain(serviceURL)
+	return &Redactor{anonymizer: anonymizer, seen: map[seenValue]string{}}
+}
+
+// registrableDomain is serviceURL's host reduced to one label under its public suffix, or empty.
+func registrableDomain(serviceURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(serviceURL))
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if _, err := netip.ParseAddr(host); err == nil {
+		return ""
+	}
+	domain, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if err != nil {
+		return ""
+	}
+	return domain
 }
 
 // RenamePeers sets the replacement of peers' names (their aliases), applied to every string value outside code fields.

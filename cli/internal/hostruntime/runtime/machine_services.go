@@ -239,6 +239,9 @@ func (s *runtimeObservationSender) writeMachineServicesNotice(message string) {
 	_ = os.MkdirAll(filepath.Dir(s.machineServicesNoticePath), 0o755)
 	tmp := s.machineServicesNoticePath + ".tmp"
 	if os.WriteFile(tmp, []byte(message+"\n"), 0o644) == nil {
+		// Not atomicfile.Write: on Windows its protected ACL admits only the writer (LocalSystem), SYSTEM and
+		// Administrators, and pb status reads this note as the signed-in user.
+		//paperboat:allow-source-policy atomic-replacement owner=machine-services reason=best-effort-note-keeps-inherited-read-access
 		_ = os.Rename(tmp, s.machineServicesNoticePath)
 	}
 }

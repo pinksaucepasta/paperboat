@@ -85,7 +85,7 @@ func (c *windowsActivatorControl) run(ctx context.Context) {
 		connection, err := c.listener.Accept()
 		if err != nil {
 			c.mu.Lock()
-			if !errors.Is(err, net.ErrClosed) && !errors.Is(err, winio.ErrPipeListenerClosed) && ctx.Err() == nil {
+			if !errors.Is(err, net.ErrClosed) && ctx.Err() == nil {
 				c.err = err
 			}
 			c.mu.Unlock()

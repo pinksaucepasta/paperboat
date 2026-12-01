@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -75,6 +77,42 @@ func TestDetachedControllerStartsOneDaemonFromTheUnitAndStopsIt(t *testing.T) {
 	}
 	if _, err := os.Stat(definition); !os.IsNotExist(err) {
 		t.Fatalf("unit file left after Remove: %v", err)
+	}
+}
+
+// A caller that gives up does not wait out the check for a daemon that dies at once.
+func TestDetachedControllerStartReturnsWhenTheCallerGivesUp(t *testing.T) {
+	directory := t.TempDir()
+	definition := filepath.Join(directory, "paperboatd.service")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(directory, "pb")
+	if err := os.WriteFile(executable, body, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unitBody := "[Service]\nExecStart=" + systemdEscape(executable) + " " + systemdEscape("-test.run=^TestDetachedHelperDaemon$") +
+		"\nEnvironment=" + systemdEscape("PB_DETACHED_HELPER=1") + "\n"
+	if err := os.WriteFile(definition, []byte(unitBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := DetachedController{Definition: definition}
+	t.Cleanup(func() {
+		// This process is the daemon's parent: reap it, or Stop waits out its limit on the zombie.
+		if pid := detachedPID(definition); pid != 0 {
+			go func() { _, _ = syscall.Wait4(pid, nil, 0, nil) }()
+		}
+		_ = controller.Stop(context.Background(), "")
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := controller.Start(ctx, ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Start = %v, want context.Canceled", err)
 	}
 }
 

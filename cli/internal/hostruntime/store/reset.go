@@ -17,7 +17,7 @@ const resetPrefix = "state.db.reset-"
 // release's schema, or corruption); a fresh store was started. It is reported, not a crash.
 var ErrStateReset = errors.New("runtime state was reset: the previous database failed validation and was set aside")
 
-// ResetReporter, when set (the runtime sets it to a GlitchTip report), is told about every reset store.
+// ResetReporter is told about every reset store when set (the runtime sets it to a GlitchTip report).
 var ResetReporter func(ctx context.Context, setAside string)
 
 // Open opens the runtime state store, resetting one that fails validation (OpenResetting). Every production caller
@@ -66,11 +66,13 @@ func OpenResetting(ctx context.Context, config Config, now func() time.Time) (st
 		}
 	}
 	reset = filepath.Join(config.Root, resetPrefix+now().UTC().Format("20060102T150405Z"))
+	//paperboat:allow-source-policy atomic-replacement owner=runtime-store reason=failed-database-quarantine-move
 	if renameErr := os.Rename(path, reset); renameErr != nil {
 		return nil, "", errors.Join(err, renameErr)
 	}
 	for _, suffix := range []string{"-wal", "-shm"} {
 		if _, statErr := os.Lstat(path + suffix); statErr == nil {
+			//paperboat:allow-source-policy atomic-replacement owner=runtime-store reason=failed-database-quarantine-move
 			_ = os.Rename(path+suffix, reset+suffix)
 		}
 	}

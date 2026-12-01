@@ -64,14 +64,18 @@ func TestCollectReadsEveryProfileOfARunningProcess(t *testing.T) {
 	EnableSampling()
 	defer func() { runtime.SetMutexProfileFraction(0); runtime.SetBlockProfileRate(0) }()
 	var lock sync.Mutex
+	acquired := 0 // guarded by lock
 	for range 400 {
 		var wait sync.WaitGroup
 		lock.Lock()
 		wait.Add(1)
-		go func() { defer wait.Done(); lock.Lock(); lock.Unlock() }() //nolint:staticcheck
+		go func() { defer wait.Done(); lock.Lock(); defer lock.Unlock(); acquired++ }()
 		runtime.Gosched()
 		lock.Unlock()
 		wait.Wait()
+	}
+	if acquired != 400 {
+		t.Fatalf("%d of 400 contenders took the lock", acquired)
 	}
 	// One block longer than the sampling period is always in the block profile.
 	slow := make(chan struct{})

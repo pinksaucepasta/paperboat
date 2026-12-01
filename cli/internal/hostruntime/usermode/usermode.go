@@ -75,11 +75,3 @@ func OwnerGID() int {
 	}
 	return 0
 }
-
-// String is for diagnostics.
-func String() string {
-	if Enabled() {
-		return "user mode (uid " + strconv.Itoa(euid()) + ")"
-	}
-	return "system mode"
-}
