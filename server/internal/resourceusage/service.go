@@ -224,7 +224,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		detailArgs := append(append([]any{}, args...), q.Limit, q.Offset, q.PathLimit, q.PathOffset)
 		rows, err := tx.Query(ctx, `WITH paths AS (
           SELECT resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,max(resource_name) resource_name,max(machine_name) machine_name,max(node_name) node_name,sum(upload_bytes) upload,sum(download_bytes) download
-          FROM resource_bandwidth_events e WHERE `+predicate+`
+          FROM (`+usageSource+`) e WHERE `+predicate+`
           GROUP BY resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id
         ), resources AS (
           SELECT resource_kind,resource_id,resource_route_id,machine_id,max(resource_name) resource_name,max(machine_name) machine_name,sum(upload)::bigint upload,sum(download)::bigint download,count(*) total
@@ -272,7 +272,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		}
 		// A page past the end has no row to carry the total.
 		if len(out.Resources) == 0 && q.Offset > 0 {
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM resource_bandwidth_events e WHERE `+predicate+` GROUP BY resource_kind,resource_id,resource_route_id,machine_id) resources`, args...).Scan(&total); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM (`+usageSource+`) e WHERE `+predicate+` GROUP BY resource_kind,resource_id,resource_route_id,machine_id) resources`, args...).Scan(&total); err != nil {
 				return err
 			}
 		}
@@ -281,3 +281,23 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 	})
 	return out, err
 }
+
+// Whole UTC days inside the window come from day rows of resource_bandwidth_hourly, the remaining whole UTC hours from its
+// hour rows; a trigger keeps both current in the transaction that writes each usage report (pre-aggregated on write, as
+// Stripe metering and Cloudflare analytics do). Only the partial hours at the window's edges, at most two hours of rows,
+// come from the raw events, so a window that does not start or end on the hour sums exactly what it did before. Bucket rows
+// report their start as interval_end, which every reader groups by: hour and day series boundaries are unchanged.
+const usageFirstHour = `(date_trunc('hour',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 hour')`
+const usageLastHour = `(date_trunc('hour',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`
+
+// Day rows only when the series is by day (aggregateUsage: windows over 48 hours); a shorter window reads hour rows only.
+const usageDaySeries = `$3::timestamptz-$2::timestamptz>interval '48 hours'`
+const usageFirstDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 day' ELSE 'infinity'::timestamptz END)`
+const usageLastDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' ELSE 'infinity'::timestamptz END)`
+const usageBucketColumns = `SELECT workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,nullif(actor_account_id,'') actor_account_id,resource_name,machine_name,node_name,upload_bytes,download_bytes,bucket_start interval_end FROM paperboat.resource_bandwidth_hourly WHERE workspace_id=$1 AND `
+const usageRawColumns = `SELECT workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,resource_name,machine_name,node_name,upload_bytes,download_bytes,interval_end FROM paperboat.resource_bandwidth_events WHERE workspace_id=$1 AND `
+const usageSource = usageBucketColumns + `span='day' AND bucket_start>=` + usageFirstDay + ` AND bucket_start<` + usageLastDay + `
+ UNION ALL ` + usageBucketColumns + `span='hour' AND bucket_start>=` + usageFirstHour + ` AND bucket_start<least(` + usageFirstDay + `,` + usageLastHour + `)
+ UNION ALL ` + usageBucketColumns + `span='hour' AND bucket_start>=greatest(` + usageLastDay + `,` + usageFirstDay + `,` + usageFirstHour + `) AND bucket_start<` + usageLastHour + `
+ UNION ALL ` + usageRawColumns + `interval_end>=$2 AND interval_end<least(` + usageFirstHour + `,$3::timestamptz)
+ UNION ALL ` + usageRawColumns + `interval_end>=greatest(` + usageFirstHour + `,` + usageLastHour + `) AND interval_end<$3`

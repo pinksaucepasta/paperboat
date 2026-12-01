@@ -243,6 +243,9 @@ var policies = []policy{
 		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthExactWindow })},
 	{"resource_bandwidth_events", batchOf("resource_bandwidth_events", `interval_end < now()-make_interval(secs=>$2)`),
 		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthWindow })},
+	// Usage buckets: an hour or day goes once its last raw event could have gone, so a window's edge hours still sum.
+	{"resource_bandwidth_hourly", batchOf("resource_bandwidth_hourly", `bucket_start < now()-make_interval(secs=>$2)-CASE span WHEN 'day' THEN interval '1 day' ELSE interval '1 hour' END`),
+		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthWindow })},
 	{"tunnel_log_entries", batchOf("tunnel_log_entries", `occurred_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.TunnelLogs })},
 	{"team_machine_requests", batchOf("team_machine_requests", `decided_at < now()-make_interval(secs=>$2)`),
