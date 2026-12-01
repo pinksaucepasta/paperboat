@@ -262,6 +262,7 @@ func purgeUserPaperboatState(command *cobra.Command, preserved []string) error {
 			result = errors.Join(result, err)
 		}
 	}
+	result = errors.Join(result, removeSessionOwnerRuntime(os.Geteuid(), os.Getenv, os.TempDir()))
 	if home, err := os.UserHomeDir(); err == nil && runtime.GOOS == "darwin" {
 		pruneEmptyParent(filepath.Join(home, "Library", "Application Support", "Paperboat"))
 	}
