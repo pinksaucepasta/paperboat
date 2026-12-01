@@ -2,7 +2,6 @@
 row's own body runs against a fake two-region product, whole, and once per sabotage switch, which must fail exactly
 the part it breaks."""
 import contextlib
-import inspect
 import json
 import os
 from pathlib import Path
@@ -560,11 +559,13 @@ class Product:
         self.wrong_home = None
         self.carrier = {'selected_path': 'direct'}  # what pb status says of a peer while a connection to it is open
         self.consumer = None                        # a path some local client reported, if one did
+        self.forced_home = None                     # what every machine names as its home, whatever is blocked
         self.unreachable = set()                    # addresses no machine reaches, blocked or not
         self.cut_takes_both = False                 # a cut of one node loses the other too
-        self.moves_before_cut = False               # the home is already elsewhere at the last look
 
     def home(self, machine):
+        if self.forced_home is not None:
+            return self.forced_home
         order = [machine.region, 'us' if machine.region == 'eu' else 'eu']
         if self.wrong_home == machine.label:
             order.reverse()
@@ -746,43 +747,62 @@ class WholeRow(unittest.TestCase):
             self.assertEqual(machine.blocked, set(), 'a block outlived the row')
         return t, stopped
 
+    def steps_run(self, t):
+        return (t.dir / 'transcript.log').read_text()
+
     def relay_not_tried(self, said, **product):
-        """Relay failover cuts nothing and says why; edge failover still runs; the cell ends SetupError."""
+        """The precondition fails with its reason, relay failover cuts nothing, and edge failover still runs."""
         for name, value in product.items():
             setattr(self.product, name, value)
+        self.blocks_seen.clear()
         t, stopped = self.run_row()
         self.assertIsInstance(stopped, g32.Precondition, stopped)
+        self.assertIsInstance(stopped, V.SetupError)
         self.assertIn('relay failover, nothing cut: ', str(stopped))
         self.assertIn(said, str(stopped))
         self.assertEqual([label for label, _ in self.blocks_seen], ['US', 'EU'], 'only the edge cut: visitor, origin')
         self.assertIn('edge_back_seconds', t.notes)
-        self.assertIn(said, t.notes['relay_failover'])
+        self.assertNotIn('relay_cut', t.notes)
         self.assertNotIn('relay_failover_seconds', t.notes)
+        return t
+
+    def test_a_home_in_the_other_region_is_the_one_cut_and_step_one_still_fails(self):
+        self.product.wrong_home = 'EU'  # the EU machine names the US relay as its home
+        t, stopped = self.run_row()
+        self.assertIsNone(stopped)
+        self.assertEqual(self.blocks_seen[0], ('EU', (US_IP,)), 'on the EU machine only, the relay it names')
+        self.assertEqual(self.blocks_seen[1:], [('US', (EU_IP,)), ('EU', (EU_IP,))])
+        self.assertIn(f"cut the US relay ['{US_IP}'] on the EU machine only; its home was region us, NOT its own "
+                      'region eu', t.notes['relay_cut'])
+        self.assertIn('home in region us (NOT its own region eu), loses the US relay and moves to the EU relay',
+                      self.steps_run(t))
+        self.assertIn('relay_failover_seconds', t.notes)
+        self.assertIn('returned to us', t.notes['after the unblock'])
+        failed = self.failed(t)
+        self.assertEqual(len(failed), 2, t.failed_steps)  # steps 1 and 4 keep asserting each home's own region
+        self.assertIn("each machine's home relay is in its own region", failed[0])
+        self.assertIn('pb status, doctor, relay list and edge list', failed[1])
+
+    def test_no_named_home_or_one_the_run_does_not_know_cuts_nothing(self):
+        t = self.relay_not_tried('named no home relay while it held its own pb exec', forced_home='')
+        self.assertIn('nothing cut', t.notes['relay_failover'])
+        self.relay_not_tried("has its home in region 'ap', which is neither of the two", forced_home='ap')
 
     def test_no_relay_to_move_to_cuts_nothing(self):
         self.relay_not_tried('cannot reach the US relay', unreachable={US_IP})
 
-    def test_a_home_that_moved_by_itself_just_before_the_cut_cuts_nothing(self):
-        real = g32.home_region
-        looks = []
-
-        def home_region(t, device):
-            if inspect.stack()[1].function == 'still_home':
-                looks.append(device.label)
-                return 'us'
-            return real(t, device)
-        with mock.patch.object(g32, 'home_region', home_region):
-            self.relay_not_tried("moved from 'eu' to 'us' by itself just before the cut")
-        self.assertEqual(len(looks), 1)
+    def test_a_home_that_moves_by_itself_before_the_cut_cuts_nothing(self):
+        with mock.patch.object(g32, 'settled_home', return_value='us'):  # settled on us; pb status now says eu
+            t = self.relay_not_tried("moved from 'us' to 'eu' by itself just before the cut")
+        self.assertIn('by itself', t.notes['relay_failover'])
 
     def test_a_cut_that_loses_the_other_relay_too_is_not_judged(self):
         self.product.cut_takes_both = True
-        t, stopped = self.run_row()
+        _, stopped = self.run_row()
         self.assertIsInstance(stopped, V.SetupError)
         self.assertNotIsInstance(stopped, g32.Precondition)
         self.assertIn('also lost the US relay', str(stopped))
         self.assertEqual(len(self.blocks_seen), 1)
-        self.assertNotIn('relay_failover_seconds', t.notes)
 
     def failed(self, t):
         return [item['step'] for item in t.failed_steps]
@@ -796,6 +816,11 @@ class WholeRow(unittest.TestCase):
         self.assertIn('edge_back_seconds', t.notes)
         self.assertIn('returned to eu', t.notes['after the unblock'])
         self.assertEqual(self.blocks_seen, [('EU', (EU_IP,)), ('US', (EU_IP,)), ('EU', (EU_IP,))])
+        self.assertIn(f"cut the EU relay ['{EU_IP}'] on the EU machine only; its home was region eu, its own region",
+                      t.notes['relay_cut'])
+        self.assertIn('home in region eu (its own region), loses the EU relay and moves to the US relay within 90 s',
+                      self.steps_run(t))
+        self.assertNotIn('relay_failover', t.notes)
 
     def only(self, broken, *wanted):
         t, stopped = self.run_row(broken)
@@ -862,8 +887,9 @@ class WholeRow(unittest.TestCase):
 
     def test_a_node_that_shares_a_needed_address_is_never_cut_and_the_gap_is_said(self):
         self.keep = {EU_IP: 'the API host'}
-        t, stopped = self.run_row()
-        self.assertIsNone(stopped)
+        # the EU machine's home is that node: relay failover says why it cuts nothing; edge failover cuts the other
+        t = self.relay_not_tried(f'cutting the EU relay (region eu), the home of the EU machine, would take what the '
+                                 f'harness or the machine needs for something else: {EU_IP} is also the API host')
         self.assertEqual({addresses for _, addresses in self.blocks_seen}, {(US_IP,)})
         self.assertIn('also the API host', t.notes['NOT COVERED: losing the EU node'])
         self.assertEqual(self.failed(t), [])
@@ -881,6 +907,28 @@ class WholeRow(unittest.TestCase):
             _, stopped = self.run_row(broken)
             self.assertIsInstance(stopped, V.SetupError, broken)
             self.assertNotIn(US_IP, [address for _, addresses in self.blocks_seen for address in addresses])
+
+
+class SettledHome(unittest.TestCase):
+    def settle(self, *homes):
+        replies, paused = iter(homes), []
+
+        def wait_until(probe, timeout, what, interval=1.0, error=V.CheckFailed):
+            try:
+                return probe()
+            except AssertionError as problem:
+                raise error(str(problem)) from None
+        t = types.SimpleNamespace(wait_until=wait_until, pause=lambda seconds, why: paused.append(seconds))
+        with mock.patch.object(g32, 'home_region', lambda t, device: next(replies)):
+            return g32.settled_home(t, types.SimpleNamespace(label='EU', device=None)), paused
+
+    def test_a_home_counts_only_after_it_has_held(self):
+        self.assertEqual(self.settle('us', 'us'), ('us', [g32.SETTLE]))
+        self.assertGreater(g32.SETTLE, 10, "longer than the product's dwell before it changes a home")
+        for homes, said in ((('', ''), 'names no home relay'), (('us', 'eu'), "moved from 'us' to 'eu'")):
+            with self.assertRaises(V.CheckFailed) as caught:
+                self.settle(*homes)
+            self.assertIn(said, str(caught.exception))
 
 
 class CutProof(unittest.TestCase):
