@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
@@ -183,5 +184,13 @@ func TestPairReadinessTimeoutNamesThePendingProbe(t *testing.T) {
 	err := &installationStageError{Stage: "service_readiness", Cause: cause}
 	if got := runtimeFailureMessage(err); !strings.Contains(got, "readiness: "+probeSystemServiceScope+" was not ready within 90 seconds") {
 		t.Fatalf("message = %q", got)
+	}
+}
+
+func TestReadinessProbeKeysAreTheTagVocabulary(t *testing.T) {
+	for display, key := range map[string]string{probeHelperHealth: "helper_health", probeWorkerGeneration: "worker_generation", probeServerHeartbeat: "server_heartbeat", probeSystemServiceScope: "system_service_scope", probeUpdaterSocket: "updater_socket"} {
+		if got := (&readinessProbeError{Probe: display}).DiagnosticReadinessProbe(); got != key || errorreport.ReadinessProbe(got) != key {
+			t.Fatalf("%s -> %q", display, got)
+		}
 	}
 }

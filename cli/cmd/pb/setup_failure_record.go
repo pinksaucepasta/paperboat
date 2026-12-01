@@ -1,0 +1,82 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
+)
+
+// lastSetupFailureFile keeps the latest failed install/sign-in/pairing command (fixed vocabulary only: operation,
+// stage, cause class, readiness probe, support reference) so pb doctor can name it after the terminal is gone.
+const lastSetupFailureFile = "last-setup-failure.json"
+
+type setupFailureRecord struct {
+	At               time.Time `json:"at"`
+	Operation        string    `json:"operation"`
+	Stage            string    `json:"stage,omitempty"`
+	Cause            string    `json:"cause,omitempty"`
+	ReadinessProbe   string    `json:"readiness_probe,omitempty"`
+	SupportReference string    `json:"support_reference,omitempty"`
+}
+
+func recordSetupFailure(directory string, fault errorreport.Fault, now time.Time) error {
+	if directory == "" || fault.Operation == "" {
+		return nil
+	}
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return err
+	}
+	record := setupFailureRecord{At: now.UTC(), Operation: errorreport.Operation(fault.Operation), Stage: fault.Stage, Cause: fault.Cause, ReadinessProbe: errorreport.ReadinessProbe(fault.ReadinessProbe)}
+	if supportref.Valid(fault.SupportReference) {
+		record.SupportReference = fault.SupportReference
+	}
+	body, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(filepath.Join(directory, lastSetupFailureFile), body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+}
+
+// clearSetupFailure removes the record once the same kind of command succeeds.
+func clearSetupFailure(directory string) {
+	if directory != "" {
+		_ = os.Remove(filepath.Join(directory, lastSetupFailureFile))
+	}
+}
+
+// writeLastSetupFailure prints the recorded failure for pb doctor, or nothing.
+func writeLastSetupFailure(output io.Writer, directory string) {
+	if directory == "" {
+		return
+	}
+	body, err := os.ReadFile(filepath.Join(directory, lastSetupFailureFile))
+	if err != nil || len(body) > 4096 {
+		return
+	}
+	var record setupFailureRecord
+	if json.Unmarshal(body, &record) != nil || errorreport.Operation(record.Operation) != record.Operation || record.Operation == "command" {
+		return
+	}
+	line := "Last setup failure: pb " + record.Operation + " at " + record.At.Local().Format("2006-01-02 15:04")
+	if record.Stage != "" && record.Stage != "command" && record.Stage != "unknown" {
+		line += ", step " + strings.ReplaceAll(record.Stage, "_", " ")
+	}
+	if probe := errorreport.ReadinessProbe(record.ReadinessProbe); probe != "" {
+		line += ", readiness probe " + strings.ReplaceAll(probe, "_", " ") + " never came up"
+	}
+	if record.Cause != "" && record.Cause != "internal" && errorreport.ValidCause(record.Cause) {
+		line += " (" + strings.ReplaceAll(record.Cause, "_", " ") + ")"
+	}
+	if supportref.Valid(record.SupportReference) {
+		line += ". Support reference: " + record.SupportReference
+	}
+	fmt.Fprintln(output, line+".")
+}

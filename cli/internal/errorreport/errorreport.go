@@ -387,6 +387,9 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	if value := event.Tags["source_line"]; validErrno(value) {
 		tags["source_line"] = value
 	}
+	if value := event.Tags["readiness_probe"]; ReadinessProbe(value) != "" {
+		tags["readiness_probe"] = value
+	}
 	if value := event.Tags["http_status"]; validHTTPStatus(value) {
 		tags["http_status"] = value
 	}

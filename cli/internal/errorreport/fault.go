@@ -29,6 +29,17 @@ type Fault struct {
 	Errno                                                                 int
 	HTTPStatus                                                            int
 	ErrorMessage                                                          string
+	// ReadinessProbe names the pairing readiness probe that never came up (ReadinessProbe vocabulary), or "".
+	ReadinessProbe string
+}
+
+// ReadinessProbe returns value when it is one of the pairing readiness probes, else "".
+func ReadinessProbe(value string) string {
+	switch value {
+	case "helper_health", "worker_generation", "server_heartbeat", "system_service_scope", "updater_socket":
+		return value
+	}
+	return ""
 }
 
 type faultObserver struct{ observe func(context.Context, Fault) }
@@ -76,6 +87,9 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 			if stage := faultStage(staged.DiagnosticStage()); stage != "unknown" {
 				f.Stage = stage
 			}
+		}
+		if probe, ok := current.(interface{ DiagnosticReadinessProbe() string }); ok && f.ReadinessProbe == "" {
+			f.ReadinessProbe = ReadinessProbe(probe.DiagnosticReadinessProbe())
 		}
 		if coded, ok := current.(interface{ DiagnosticCode() string }); ok {
 			if code := faultCode(coded.DiagnosticCode()); code != "internal_failure" {
@@ -261,6 +275,9 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Faul
 	}
 	if f.ErrorMessage != "" {
 		event.Tags["error_message"] = f.ErrorMessage
+	}
+	if f.ReadinessProbe != "" {
+		event.Tags["readiness_probe"] = f.ReadinessProbe
 	}
 	if f.Errno != 0 {
 		event.Tags["errno"] = strconv.Itoa(f.Errno)

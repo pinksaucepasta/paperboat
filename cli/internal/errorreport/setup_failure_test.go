@@ -28,3 +28,27 @@ func TestCaptureSetupFailureSendsRefusalsWithReference(t *testing.T) {
 		t.Fatalf("event reference %q, want %q", got, setup.SupportReference)
 	}
 }
+
+type stuckProbe struct{ probe string }
+
+func (e stuckProbe) Error() string                    { return "host service did not become ready" }
+func (e stuckProbe) DiagnosticReadinessProbe() string { return e.probe }
+
+// The readiness probe that never came up reaches GlitchTip as a validated tag, through the reporter's real
+// sanitizer; anything outside the vocabulary is dropped.
+func TestReadinessProbeTagSurvivesTheSanitizer(t *testing.T) {
+	transport := &recordingTransport{}
+	r := newReporter("https://public@example.invalid/1", "test", transport)
+	defer r.Flush(context.Background())
+	r.CaptureSetupFailure(context.Background(), "pb", "login", "command", "command_failed", stuckProbe{"system_service_scope"})
+	r.CaptureSetupFailure(context.Background(), "pb", "pair", "command", "command_failed", stuckProbe{"/Users/alice secret"})
+	if len(transport.events) != 2 {
+		t.Fatalf("events = %d", len(transport.events))
+	}
+	if got := transport.events[0].Tags["readiness_probe"]; got != "system_service_scope" {
+		t.Fatalf("readiness_probe = %q", got)
+	}
+	if got, ok := transport.events[1].Tags["readiness_probe"]; ok {
+		t.Fatalf("unknown probe leaked as %q", got)
+	}
+}

@@ -434,3 +434,20 @@ func (e *readinessProbeError) Error() string {
 	return "readiness probe not satisfied: " + e.Probe + ": " + e.Err.Error()
 }
 func (e *readinessProbeError) Unwrap() error { return e.Err }
+
+// DiagnosticReadinessProbe is the probe's fixed key for the GlitchTip readiness_probe tag.
+func (e *readinessProbeError) DiagnosticReadinessProbe() string {
+	switch e.Probe {
+	case probeHelperHealth:
+		return "helper_health"
+	case probeWorkerGeneration:
+		return "worker_generation"
+	case probeServerHeartbeat:
+		return "server_heartbeat"
+	case probeSystemServiceScope:
+		return "system_service_scope"
+	case probeUpdaterSocket:
+		return "updater_socket"
+	}
+	return ""
+}

@@ -208,6 +208,11 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if err == nil {
 		outcome = "success"
+		if executed != nil && (operation == "login" || operation == "pair" || operation == "setup") {
+			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
+				clearSetupFailure(directory)
+			}
+		}
 		return 0
 	}
 	failure := classifyCommandFailure(err)
@@ -232,6 +237,9 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 		} else if capturesSetupFailure(failure.kind, operation) {
 			setupFault = reporter.CaptureSetupFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err)
 			diagnosticReference = setupFault.SupportReference
+			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
+				_ = recordSetupFailure(directory, setupFault, time.Now())
+			}
 		} else if failure.kind == commandOperational || failure.kind == commandDeadline || failure.kind == commandRejected {
 			diagnosticReference = reporter.ObserveFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err).SupportReference
 		}

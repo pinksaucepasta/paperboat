@@ -318,6 +318,9 @@ func doctorCommandV1() *cobra.Command {
 				defer restore()
 				host, _ := os.Hostname()
 				renderDoctorReport(command.OutOrStdout(), report, doctorRenderOptions{verbose: verbose, colour: colour, host: host})
+				if directory, dirErr := processDiagnosticsDirectory(command.Context(), command); dirErr == nil {
+					writeLastSetupFailure(command.OutOrStdout(), directory)
+				}
 				if verbose {
 					writeDoctorTelemetry(command.OutOrStdout())
 				}
