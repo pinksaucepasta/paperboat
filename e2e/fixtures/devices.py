@@ -166,7 +166,7 @@ def acquire(t, role, platform, among=None, unused=False):
     if not shared:  # a shared host's logs and processes are other cells' too: no evidence of the host is taken
         t.devices.append(device)
     t.cleanup(release, f'leave the shared browser host {claim.name}' if shared else f'clean and free {device.label}')
-    if platform == P.MACOS or paid:
+    if platform == P.MACOS or (paid and claim.entry['os'] != 'linux'):  # a Linux VM is one of several: freed with the cell's hosts
         what = f'the Blacksmith VM {claim.name}' if paid else f'the Mac {claim.name}'
         t.hold_last(what, device, release, claim if paid else None)
     if os.environ.get('E2E_BUILD'):

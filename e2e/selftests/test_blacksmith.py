@@ -15,8 +15,9 @@ from unittest import mock
 
 from e2e.core import config, meta, platforms as P, runner, verdict as V
 from e2e.core.cell import CellTimeout
+from e2e.core import context
 from e2e.core.context import T
-from e2e.fixtures import blacksmith, devices, pool
+from e2e.fixtures import blacksmith, devices, hostbudget, pool
 from e2e.selftests import test_mac_last as mac_last
 
 FAKE = r'''#!{python}
@@ -694,6 +695,172 @@ class Sweep(unittest.TestCase):
         self.assertIn(f'**{blacksmith.LOUD}: 1 not confirmed destroyed', report)
         self.assertIn('winpool-13 (windows)', report)
         self.assertEqual(runner.spend_lines([{'id': 'G-12'}]), [])
+
+
+def linux_takes(*numbers):
+    return [{'out': f'linuxpool-{n}', 'lock': f'linuxpool-{n}'} for n in numbers]
+
+
+class LinuxFallback(unittest.TestCase):
+    """A reservation of Linux hosts asks for a paid VM per host no pool host could be, when the run's cap is set."""
+
+    def setUp(self):
+        self.world = None
+
+    def world_of(self, cap='3', hold=0, **script):
+        """`hold` pool hosts are free; the rest of the nine are another lane's."""
+        self.world = World(self, busy=(), **dict({'take': linux_takes(11, 12, 13)}, **script))
+        for number in range(1, 10 - hold):
+            (self.world.locks / f'linuxpool-{number}').mkdir(parents=True, exist_ok=True)
+            (self.world.locks / f'linuxpool-{number}' / 'owner').write_text('another lane\n')
+        patch = mock.patch.dict('os.environ', {'E2E_BLACKSMITH_MAX': cap,
+                                               'E2E_HOST_BUDGET': str(self.world.directory / 'budget.json')})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return self.world
+
+    def cell(self, queue=0):
+        test = meta.golden('G-12', title='t', platforms=(P.LINUX,), asserts=['a'], timeout=60,
+                           breaks={'x': 'break x'})(lambda t: None).golden
+        t = self.world.cell(test, P.LINUX)
+        t.runner_wait = context.RunnerWait(queue_seconds=queue)
+        return t
+
+    def reserve(self, t, count, prepare=lambda claim: None):
+        return hostbudget.reserve(t, count, 3000, 'golden G-12 linux#1 abc linux x%d' % count, prepare)
+
+    def test_no_free_pool_host_takes_one_vm_per_missing_host_and_records_each(self):
+        world = self.world_of()
+        t = self.cell()
+        claims = self.reserve(t, 2)
+        self.assertEqual([claim.name for claim in claims], ['linuxpool-11', 'linuxpool-12'])
+        self.assertTrue(all(isinstance(claim, blacksmith.VM) and claim.deferred for claim in claims))
+        takes = world.fake.calls('take')
+        self.assertEqual([call[1:4] for call in takes], [['--min', '50', '--blacksmith']] * 2)
+        self.assertEqual([call[4] for call in takes], ['linux', 'linux'])
+        purposes = [call[5] for call in takes]
+        self.assertEqual(len(set(purposes)), 2, purposes)  # one lock owner each: a failed take never frees the other's VM
+        self.assertEqual([(entry['os'], entry['host'], entry['state']) for entry in t.blacksmith],
+                         [('linux', 'linuxpool-11', 'held'), ('linux', 'linuxpool-12', 'held')])
+        self.assertEqual(json.loads((t.dir / 'blacksmith.json').read_text()), t.blacksmith)
+        hostbudget.release(claims)
+        self.assertEqual([call[1] for call in world.fake.calls('free')], ['linuxpool-11', 'linuxpool-12'])
+        self.assertEqual([entry['state'] for entry in t.blacksmith], ['freed', 'freed'])
+        self.assertEqual(self.world.fake.calls('renew'), [])
+
+    def test_free_pool_hosts_are_used_first_and_only_the_rest_is_paid(self):
+        world = self.world_of(hold=1)
+        t = self.cell()
+        claims = self.reserve(t, 3)
+        self.assertEqual([claim.name for claim in claims], ['linuxpool-9', 'linuxpool-11', 'linuxpool-12'])
+        self.assertEqual(len(world.fake.calls('take')), 2)
+        self.assertNotIsInstance(claims[0], blacksmith.VM)
+        hostbudget.release(claims)
+        self.assertEqual(len(world.fake.calls('free')), 2)  # the pool host is freed through the board, not as a VM
+
+    def test_enough_free_pool_hosts_ask_for_nothing(self):
+        world = self.world_of(hold=9)
+        claims = self.reserve(self.cell(), 2)
+        self.assertEqual(world.fake.calls('take'), [])
+        hostbudget.release(claims)
+
+    def test_without_a_cap_set_on_purpose_no_linux_vm_is_asked_for(self):
+        world = self.world_of(cap='')
+        with self.assertRaisesRegex(V.SetupError, 'could not get 2 Linux host'):
+            self.reserve(self.cell(), 2)
+        self.assertEqual(world.fake.calls('take'), [])
+
+    def test_a_cap_of_zero_asks_for_nothing(self):
+        world = self.world_of(cap='0')
+        with self.assertRaises(V.SetupError):
+            self.reserve(self.cell(), 1)
+        self.assertEqual(world.fake.calls('take'), [])
+
+    def test_the_cap_counts_every_vm_of_the_run_and_a_short_reservation_holds_none(self):
+        world = self.world_of(cap='1')
+        t = self.cell()
+        with self.assertRaisesRegex(V.SetupError, 'could not get 2 Linux host'):
+            self.reserve(t, 2)
+        self.assertEqual(len(world.fake.calls('take')), 1)
+        self.assertEqual([call[1] for call in world.fake.calls('free')], ['linuxpool-11'])  # the first is given back
+        self.assertEqual([entry['state'] for entry in t.blacksmith], ['freed'])
+        self.assertEqual(list(world.locks.glob('linuxpool-1[0-9]/owner')), [])
+
+    def test_a_vm_the_cell_rejects_is_destroyed_and_no_other_is_bought_at_once(self):
+        world = self.world_of()
+        t = self.cell(queue=PAID_WAIT)
+
+        def prepare(claim):
+            raise V.SetupError('docker is not usable')
+        with mock.patch.object(hostbudget, 'POLL', 0.01), mock.patch.object(hostbudget, 'PAID_RETRY', 3600):
+            with self.assertRaisesRegex(V.SetupError, 'Blacksmith VM could not be had or was rejected'):
+                self.reserve(t, 1, prepare)
+        self.assertEqual(len(world.fake.calls('take')), 1)
+        self.assertEqual([call[1] for call in world.fake.calls('free')], ['linuxpool-11'])
+        self.assertEqual([entry['state'] for entry in t.blacksmith], ['freed'])
+
+    def test_a_take_that_failed_frees_only_its_own_lock_never_a_vm_the_reservation_holds(self):
+        world = self.world_of(take=linux_takes(11) + [{'code': 5, 'err': 'board busy', 'lock': 'linuxpool-12',
+                                                       'holder': 'golden G-12 linux#1 abc linux x2 paid2'}])
+        t = self.cell()
+        with self.assertRaises(V.SetupError):
+            self.reserve(t, 2)
+        frees = [call[1] for call in world.fake.calls('free')]
+        self.assertEqual(sorted(frees), ['linuxpool-11', 'linuxpool-12'])  # each once: the first by the unwinding
+        self.assertEqual(list(world.locks.glob('linuxpool-1[0-9]/owner')), [])
+
+    def test_the_run_process_frees_a_linux_vm_a_killed_cell_left(self):
+        world = self.world_of()
+        t = self.cell()
+        claims = self.reserve(t, 1)
+        claims[0]._stop.set()  # the cell process is gone: only blacksmith.json and the lock remain
+        entries = blacksmith.sweep(t.dir)
+        self.assertEqual([call[1] for call in world.fake.calls('free')], ['linuxpool-11'])
+        self.assertEqual(entries[0]['state'], 'freed')
+
+    def test_a_started_but_unanswered_linux_vm_is_named_for_the_cleanup(self):
+        err = 'linuxpool: waiting for SSH on the Blacksmith runner linuxpool-14\n'
+        names, nothing = blacksmith.after_failed_take(5, err, 'golden x', 'linux')
+        self.assertEqual((names, nothing), (['linuxpool-14'], False))
+
+    def whole_cell(self, body, devices=2, **script):
+        world = self.world_of(**script)
+        test = meta.golden('G-12', title='t', platforms=(P.LINUX,), asserts=['a'], timeout=60, needs=[f'devices:{devices}'],
+                           breaks={'x': 'break x'})(body).golden
+        t = world.cell(test, P.LINUX)
+        t.runner_wait.left = 0
+        return world, t, t.execute()
+
+    def test_a_cell_on_two_vms_collects_both_devices_before_either_is_destroyed(self):
+        def body(t):
+            t.device('a')
+            t.device('b')
+            t.check(False, 'the product failed')
+        world, t, record = self.whole_cell(body)
+        self.assertEqual(record['verdict'], V.FAIL, record['reason'])
+        self.assertEqual(world.fake.calls('take')[0][4], 'linux')
+        kinds = list(world.events)
+        first_free = min(i for i, event in enumerate(world.events) if event == ('paid', 'free') or event[0] == 'free')
+        collected = [i for i, event in enumerate(world.events) if event[0] == 'collect']
+        self.assertEqual(len(collected), 2, kinds)
+        self.assertLess(max(collected), first_free, kinds)  # no VM is destroyed under the evidence of the other
+        self.assertEqual(sorted(call[1] for call in world.fake.calls('free')), ['linuxpool-11', 'linuxpool-12'])
+        self.assertEqual([entry['state'] for entry in record['blacksmith']], ['freed', 'freed'])
+        self.assertEqual(json.loads((t.dir / 'result.json').read_text())['blacksmith'], record['blacksmith'])
+        self.assertIsNone(t.last_host)
+        self.assertEqual(record['leftovers'], [])
+        self.assertEqual(list(world.locks.glob('linuxpool-1[0-9]/owner')), [])
+
+    def test_a_reserved_vm_the_cell_never_uses_is_destroyed_when_the_cell_ends(self):
+        def body(t):
+            t.device('a')  # declares two, claims one
+        world, _, record = self.whole_cell(body)
+        self.assertEqual(record['verdict'], V.PASS, record['reason'])
+        self.assertEqual(sorted(call[1] for call in world.fake.calls('free')), ['linuxpool-11', 'linuxpool-12'])
+        self.assertEqual([entry['state'] for entry in record['blacksmith']], ['freed', 'freed'])
+
+
+PAID_WAIT = 1
 
 
 if __name__ == '__main__':

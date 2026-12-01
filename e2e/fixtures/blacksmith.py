@@ -1,8 +1,9 @@
-"""Blacksmith macOS and Windows VMs on demand: paid by the minute.
+"""Blacksmith macOS, Windows and Linux VMs on demand: paid by the minute.
 
-`runner take --blacksmith macos|windows` starts one and `runner free NAME` destroys it. pool.claim_prepared asks for
+`runner take --blacksmith macos|windows|linux` starts one and `runner free NAME` destroys it. pool.claim_prepared asks for
 one only after no free host of that OS was usable for the claim, once per claim, and fixtures/devices.py claims such a
-host last. From then on:
+host last. Linux hosts are reserved together before a cell starts (fixtures/hostbudget.py), which asks for one VM per
+host that no pool host could be (only when E2E_BLACKSMITH_MAX is set: a Linux VM is never a default). From then on:
 
 - SIGTERM and the cell's deadline wait while a VM is being taken or freed, so neither is left half done;
 - the VM is freed on every way out of the cell, before the cell's other hosts, and a free that is not confirmed is
@@ -12,7 +13,8 @@ host last. From then on:
 
 Every take, and how it ended, is in the cell's result.json under `blacksmith`.
 
-E2E_BLACKSMITH_MAX    VMs one run may hold at a time (default 2; 0 turns the feature off)
+E2E_BLACKSMITH_MAX    VMs one run may hold at a time, of every OS (default 2 for macOS and Windows; 0 turns the
+                      feature off; Linux VMs are asked for only when it is set)
 E2E_BLACKSMITH_TOOL   the runner tool for take, renew and free (default ~/bin/runner). Never E2E_RUNNER_TOOL: a
                       wrapper that tries a failed command again could start a second paid VM.
 """
@@ -32,7 +34,9 @@ import time
 from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import pool
 
-KIND = {P.MACOS: 'macos', P.WINDOWS: 'windows'}
+KIND = {P.MACOS: 'macos', P.WINDOWS: 'windows'}  # the platforms whose one machine is claimed on demand
+KINDS = dict(KIND, **{P.LINUX: 'linux'})
+PREFIX = {'macos': 'macpool', 'windows': 'winpool', 'linux': 'linuxpool'}
 DEFAULT_MAX = 2
 MAX_RUN_MINUTES = 155    # the most `runner take --min` accepts: a Blacksmith lease is at most 3 h
 TAKE_TIMEOUT = 600       # the tool waits 240 s for SSH, after the dispatch and its locks
@@ -55,6 +59,11 @@ def limit():
     if not re.fullmatch(r'[0-9]{1,2}', text):
         raise V.SetupError('E2E_BLACKSMITH_MAX must be a number from 0 (off) to 99')
     return int(text)
+
+
+def linux_allowed():
+    """May a reservation of Linux hosts ask for paid VMs? Only when the run's cap is set on purpose and not 0."""
+    return bool(os.environ.get('E2E_BLACKSMITH_MAX', '').strip()) and limit() > 0
 
 
 def tool():
@@ -231,6 +240,7 @@ def loud(entry):
 
 
 class VM(pool.Claim):
+    deferred = False  # a reserved Linux host: freed by the cleanup of its reservation or of its device, not first
     """The claim of a Blacksmith VM. release() destroys it, once, and never raises for a free that was not confirmed:
     that goes into the cell's leftovers and spend record, loudly."""
 
@@ -279,7 +289,7 @@ def run_directory(t):
     return Path(os.environ.get('E2E_RUN_DIR') or t.dir.parent)
 
 
-STARTED = re.compile(r'waiting for SSH on the Blacksmith runner ((?:mac|win)pool-[0-9]+)')
+STARTED = re.compile(r'waiting for SSH on the Blacksmith runner ((?:mac|win|linux)pool-[0-9]+)')
 
 
 def after_failed_take(code, err, purpose, kind):
@@ -291,7 +301,7 @@ def after_failed_take(code, err, purpose, kind):
         return [], True
     names = []
     try:
-        prefix = 'macpool-' if kind == 'macos' else 'winpool-'
+        prefix = PREFIX[kind] + '-'
         names = sorted(path.name for path in pool.LOCKS.iterdir()
                        if path.name.startswith(prefix) and owner(path.name) == purpose)
     except OSError:
@@ -312,7 +322,7 @@ class OnDemand:
     attempt may cost money."""
 
     def __init__(self, t, platform, need, purpose):
-        self.t, self.kind, self.need, self.purpose = t, KIND[platform], need, purpose
+        self.t, self.kind, self.need, self.purpose = t, KINDS[platform], need, purpose
         self.used = False
         self.why = ''
 
@@ -351,7 +361,7 @@ class OnDemand:
         code, out, err = call(['take', '--min', str(minutes), '--blacksmith', self.kind, self.purpose], TAKE_TIMEOUT)
         entry['take_exit'] = code
         t.log(f'runner take --blacksmith {self.kind}: exit {code}: {err.strip()[-800:]}')
-        prefix = 'macpool' if self.kind == 'macos' else 'winpool'
+        prefix = PREFIX[self.kind]
         lines = out.strip().splitlines()
         name = lines[-1].strip() if lines else ''
         if code == 0 and re.fullmatch(prefix + r'-[0-9]+', name):

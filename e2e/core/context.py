@@ -282,11 +282,12 @@ class T:
             self.last_host.freed = action is self.last_host.release
             self._clean(what, action)
 
-    def free_vms(self, keep=None):
+    def free_vms(self, keep=None, early=False):
         """Destroy every Blacksmith VM the cell still holds, but `keep`'s: one that no cleanup would free first (the
-        deadline came between the take and the end of the claim)."""
+        deadline came between the take and the end of the claim). `early`: not those a cleanup is sure to free, which
+        are a reserved Linux host's (a device's evidence is still to be taken on it)."""
         for vm in self.vms:
-            if not vm.done and vm is not keep:
+            if not vm.done and vm is not keep and not (early and vm.deferred):
                 self._clean(f'free the Blacksmith VM {vm.name}', vm.release)
 
     def cleanup_failure(self, step, reason):
@@ -424,7 +425,7 @@ class T:
         }
         self._write(record)  # a verdict survives even if evidence or cleanup hangs
         # a paid VM that evidence or the cleanup stack would not free first goes before any other host is touched
-        self.free_vms(keep=self.last_host and self.last_host.vm)
+        self.free_vms(keep=self.last_host and self.last_host.vm, early=True)
         self._blame_lost_runner(record, failed_at)
         if record['verdict'] != V.PASS:
             # a dead Mac has to be asked about while it is still locked: once freed, the board forgets it
