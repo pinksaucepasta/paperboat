@@ -129,6 +129,7 @@ func (b *locoBackend) addClientLocked(k key.NodePublic, disco key.DiscoPublic, a
 		Endpoints:  slices.Clone(b.contacts[k].Endpoints),
 		HomeDERP:   home,
 		Cap:        tailcfg.CurrentCapabilityVersion,
+		Hostinfo:   (&tailcfg.Hostinfo{}).View(), // magicsock's debug page reads every peer's (peerDebugName)
 	})
 }
 
