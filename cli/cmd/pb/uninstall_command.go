@@ -262,7 +262,20 @@ func purgeUserPaperboatState(command *cobra.Command, preserved []string) error {
 			result = errors.Join(result, err)
 		}
 	}
+	if home, err := os.UserHomeDir(); err == nil && runtime.GOOS == "darwin" {
+		pruneEmptyParent(filepath.Join(home, "Library", "Application Support", "Paperboat"))
+	}
 	return result
+}
+
+// pruneEmptyParent removes dir only when it is an empty directory (macOS keeps state in
+// ~/Library/Application Support/Paperboat/state; removing state must not leave the empty parent).
+// os.Remove refuses a non-empty directory, so nothing Paperboat did not empty is touched.
+func pruneEmptyParent(dir string) {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return
+	}
+	_ = os.Remove(dir)
 }
 
 func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
