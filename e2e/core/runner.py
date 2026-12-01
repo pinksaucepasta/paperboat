@@ -11,12 +11,31 @@ import time
 from e2e.core import meta, verdict as V
 from e2e.core.cell import CLEANUP_GRACE, SETUP_BUDGET
 from e2e.core.context import QUEUE_WAIT, RUNNER_WAIT
+from e2e.fixtures import durations
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def plan(tests, ids=None, platforms=None, copies=3):
-    """[(Test, platform, copy)]. Asking for an unknown id, or a selection with no cells, is an error."""
+def longest_first(cells, data=None):
+    """The same cells, in the order they are started: rows nobody has measured on the platform first (the longest they
+    can take is their declared timeout, so the one that may take longest goes first), then by measured p95, longest
+    first. A tie goes by id and platform, and the copies of a row stay together. `data`: durations.json."""
+    if data is None:
+        try:
+            data = durations.load()
+        except (OSError, ValueError):
+            data = {'cells': {}, 'tests': {}}  # nothing measured: every row goes by its declared timeout
+
+    def key(cell):
+        test, platform, copy = cell
+        p95 = durations.measured_p95(data, test.id, platform)
+        return (0, -test.timeout, test.id, platform, copy) if p95 is None else (1, -p95, test.id, platform, copy)
+    return sorted(cells, key=key)
+
+
+def plan(tests, ids=None, platforms=None, copies=3, data=None):
+    """[(Test, platform, copy)] in the order they start (longest first). Asking for an unknown id, or a selection with
+    no cells, is an error."""
     unknown = sorted(set(ids or ()) - set(tests))
     if unknown:
         raise ValueError(f'no such test: {", ".join(unknown)}')
@@ -26,7 +45,7 @@ def plan(tests, ids=None, platforms=None, copies=3):
              for copy in range(1, copies + 1)]
     if not cells:
         raise ValueError('the selection has no cells')
-    return cells
+    return longest_first(cells, data)
 
 
 def cell_directory(run_dir, test, platform, copy):
