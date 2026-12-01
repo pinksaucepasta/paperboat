@@ -18,6 +18,7 @@ from e2e.core.cell import CellTimeout
 from e2e.core import context
 from e2e.core.context import T
 from e2e.fixtures import blacksmith, devices, hostbudget, pool
+from e2e.fixtures import devices as devices_module
 from e2e.selftests import test_mac_last as mac_last
 
 FAKE = r'''#!{python}
@@ -823,8 +824,12 @@ class LinuxFallback(unittest.TestCase):
         names, nothing = blacksmith.after_failed_take(5, err, 'golden x', 'linux')
         self.assertEqual((names, nothing), (['linuxpool-14'], False))
 
-    def whole_cell(self, body, devices=2, **script):
-        world = self.world_of(**script)
+    def whole_cell(self, body, devices=2, hold=0, **script):
+        world = self.world_of(hold=hold, **script)
+        self.normalised = []
+        patch = mock.patch.object(devices_module, 'normalise_home', lambda t, host: self.normalised.append(host))
+        patch.start()
+        self.addCleanup(patch.stop)
         test = meta.golden('G-12', title='t', platforms=(P.LINUX,), asserts=['a'], timeout=60, needs=[f'devices:{devices}'],
                            breaks={'x': 'break x'})(body).golden
         t = world.cell(test, P.LINUX)
@@ -858,6 +863,55 @@ class LinuxFallback(unittest.TestCase):
         self.assertEqual(record['verdict'], V.PASS, record['reason'])
         self.assertEqual(sorted(call[1] for call in world.fake.calls('free')), ['linuxpool-11', 'linuxpool-12'])
         self.assertEqual([entry['state'] for entry in record['blacksmith']], ['freed', 'freed'])
+
+    def test_only_a_blacksmith_vm_gets_its_home_made_private_before_pb_is_installed(self):
+        def body(t):
+            t.device('a')
+            t.device('b')
+        world, _, record = self.whole_cell(body, hold=1)
+        self.assertEqual(record['verdict'], V.PASS, record['reason'])
+        self.assertEqual(len(world.fake.calls('take')), 1)
+        self.assertEqual(len(self.normalised), 1)  # the pool host is left as it is
+
+
+class NormaliseHome(unittest.TestCase):
+    """The script a Blacksmith VM's home goes through, run for real on a throwaway home."""
+
+    def run_script(self, modes, extra=None):
+        base = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__('shutil').rmtree(base, ignore_errors=True))
+        home = Path(base) / 'home'
+        for name in ('.config/systemd/user', '.local/state', '.cache'):
+            (home / name).mkdir(parents=True)
+        for path in [home, *home.rglob('*')]:
+            path.chmod(modes)
+        calls = []
+
+        class Host:
+            def run(self, script, timeout):
+                calls.append(timeout)
+                done = subprocess.run(['bash', '-c', script], capture_output=True, text=True,
+                                      env={'HOME': str(home), 'PATH': os.environ['PATH'], **(extra or {})})
+                return mock.Mock(code=done.returncode, output=done.stdout + done.stderr)
+        t = mock.Mock()
+        devices_module.normalise_home(t, Host())
+        return home, t
+
+    def test_world_writable_directories_of_the_home_become_private_and_it_is_logged(self):
+        home, t = self.run_script(0o777)
+        for name in ('', '.config', '.local/state', '.cache', '.config/systemd/user'):
+            self.assertEqual((home / name).stat().st_mode & 0o022, 0, name)
+        self.assertIn('PBE2E-HOME-NORMALISED bad: none', t.log.call_args[0][0])
+
+    def test_an_ancestor_that_stays_writable_is_a_setup_error_naming_it(self):
+        base = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__('shutil').rmtree(base, ignore_errors=True))
+
+        class Host:
+            def run(self, script, timeout):  # a home under a directory that another account owns
+                return mock.Mock(code=1, output='PBE2E-HOME-NORMALISED bad: /home(owner 1001 mode 777) home=755 config=755\n')
+        with self.assertRaisesRegex(V.SetupError, r'home cannot be made private.*/home\(owner 1001 mode 777\)'):
+            devices_module.normalise_home(mock.Mock(), Host())
 
 
 PAID_WAIT = 1

@@ -102,6 +102,8 @@ def acquire(t, role, platform, among=None, unused=False):
         browser host is cleaned only by the cell that opened it: nothing is removed under another cell's feet."""
         slot = isinstance(claim, hostbudget.Slot)
         device = prepare(claim.name, 'reserve', P.LINUX, clean=not slot or claim.first)
+        if isinstance(claim, blacksmith.VM):
+            normalise_home(t, device.host)
         if slot:
             claim.set_lease(lease_ends[claim.name])
             if claim.first:
@@ -172,6 +174,46 @@ def acquire(t, role, platform, among=None, unused=False):
     if os.environ.get('E2E_BUILD'):
         t.note('build_sha', build.info()['commit'])
     return device
+
+
+# A Blacksmith VM's image leaves $HOME, ~/.config and others world-writable (mode 777), which pb's service and socket
+# checks (cli/internal/ownerpath: every ancestor of a private directory must be ours or root's and not writable by another
+# account) rightly refuse. A pool host has them as a login makes them. So a VM gets what a pool host has before pb is
+# installed: no group or other write on the directories of $HOME that pb's directories live under; then every ancestor of
+# what pb creates is checked the way the product does, so an unfixable one is named now and not by `pb install`.
+NORMALISE_HOME = r'''set -u
+me=$(id -u)
+for d in "$HOME" "$HOME/.config" "$HOME/.config/systemd" "$HOME/.config/systemd/user" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/state" "$HOME/.cache"; do
+  if [ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c %u "$d")" = "$me" ]; then chmod go-w "$d" || true; fi
+done
+find "$HOME" -maxdepth 3 -type d -user "$me" -perm /022 -exec chmod go-w {} + 2>/dev/null || true
+bad=''
+for leaf in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" "$HOME/.cache/paperboat" /run/user/$me; do
+  p=$(dirname "$leaf")
+  while :; do
+    if [ -d "$p" ]; then
+      mode=$(stat -c %a "$p"); owner=$(stat -c %u "$p")
+      if { [ "$owner" != "$me" ] && [ "$owner" != 0 ]; } || { [ $((0$mode & 2)) != 0 ] && ! { [ "$owner" = 0 ] && [ $((0$mode & 01000)) != 0 ]; }; }; then
+        bad="$bad $p(owner $owner mode $mode)"
+      fi
+    fi
+    [ "$p" = / ] && break
+    p=$(dirname "$p")
+  done
+done
+echo "PBE2E-HOME-NORMALISED bad:${bad:- none} home=$(stat -c %a "$HOME") config=$(stat -c %a "$HOME/.config" 2>/dev/null || echo -)"
+[ -z "$bad" ]
+'''
+
+
+def normalise_home(t, host):
+    """Make a Blacksmith VM's home what pb's directory checks accept (above); logged. SetupError (the VM is destroyed)
+    when an ancestor of pb's directories is still one another account could change."""
+    done = host.run(NORMALISE_HOME, timeout=90)
+    last = (done.output or '').strip().splitlines()[-1:] or ['']
+    t.log(f'Blacksmith VM home normalised for pb\'s directory checks (exit {done.code}): {last[0]}'[:600])
+    if done.code:
+        raise V.SetupError(f'the Blacksmith VM\'s home cannot be made private: {last[0]}'[:600])
 
 
 def memory_kb(host):
