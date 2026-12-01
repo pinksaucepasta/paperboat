@@ -54,15 +54,21 @@ def origin_main():
 
 
 def target_commit():
-    """The commit under test: origin/main, or E2E_BUILD_SHA to pin a frozen commit, which must be on origin/main."""
+    """The commit under test: origin/main, or E2E_BUILD_SHA to pin a frozen commit, which must be on origin/main.
+    E2E_BUILD_REF names one origin branch (a release candidate that main will fast-forward to) it may be on instead."""
     latest = origin_main()
     pinned = os.environ.get('E2E_BUILD_SHA', '').strip()
     if not pinned:
         return latest
     commit = git('rev-parse', '--verify', '--quiet', f'{pinned}^{{commit}}', check=False).stdout.strip()
-    if not commit or git('merge-base', '--is-ancestor', commit, latest, check=False).returncode:
-        raise V.SetupError(f'E2E_BUILD_SHA {pinned[:40]!r} is not a commit on origin/main')
-    return commit
+    if commit and not git('merge-base', '--is-ancestor', commit, latest, check=False).returncode:
+        return commit
+    branch = os.environ.get('E2E_BUILD_REF', '').strip()
+    if commit and branch:
+        git('fetch', '--quiet', 'origin', f'+refs/heads/{branch}:refs/remotes/origin/{branch}')
+        if not git('merge-base', '--is-ancestor', commit, f'refs/remotes/origin/{branch}', check=False).returncode:
+            return commit
+    raise V.SetupError(f'E2E_BUILD_SHA {pinned[:40]!r} is not a commit on origin/main')
 
 
 def digest(path):
