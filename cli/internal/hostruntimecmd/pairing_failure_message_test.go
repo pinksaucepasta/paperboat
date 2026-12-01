@@ -141,7 +141,7 @@ func TestNamedReadyMessageUsesTheServerName(t *testing.T) {
 func TestPairStepLinesComeInOrderBeforeTheNamedReadyLine(t *testing.T) {
 	for file, steps := range map[string][]string{
 		"bootstrap_unix.go":    {`"Administrator approval is required`, `"Starting the machine services..."`, `"Connecting to Paperboat..."`, `namedReadyMessage(paired, material.Alias)`, `"Setting up encrypted environment..."`, `reportPairEnvironment(stdout, environmentErr, paired)`},
-		"bootstrap_windows.go": {`"Starting the machine services..."`, `"Setting up encrypted environment..."`, `namedReadyMessage(pairedReadyMessage, material.Alias)`, `reportPairEnvironment(stdout, environmentErr, ready)`},
+		"bootstrap_windows.go": {`windowsServicePhases(`, `"Setting up encrypted environment..."`, `namedReadyMessage(pairedReadyMessage, material.Alias)`, `reportPairEnvironment(stdout, environmentErr, ready)`},
 	} {
 		source, err := os.ReadFile(file)
 		if err != nil {

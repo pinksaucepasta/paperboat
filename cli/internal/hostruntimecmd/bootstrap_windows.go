@@ -334,12 +334,14 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 
 	// A live step (G-33: 36 s with nothing new here). The UAC prompt is its own secure desktop, so the console can
 	// keep spinning; the elevation bridge's own "still working" lines are off while the step reports progress.
-	starting := newPairStep(stderr, "Starting the machine services...")
-	starting.spin()
+	// When Paperboat installs OpenSSH here, that part is its own labeled step, read from the files it leaves.
+	sshDefaults := windowsopenssh.DefaultConfig(nil)
+	phases := windowsServicePhases(filepath.Join(sshDefaults.InstallRoot, "sshd.exe"), sshDefaults.InstallRoot, sshDefaults.InstallRecordPath)
 	restoreProgress := elevation.SuppressProgress()
-	installErr := elevation.RunRuntimeService(ctx, elevatedPath, elevation.ActionInstallCommit, request)
+	installErr := runPhasedStep(stderr, phases, 250*time.Millisecond, func() error {
+		return elevation.RunRuntimeService(ctx, elevatedPath, elevation.ActionInstallCommit, request)
+	})
 	restoreProgress()
-	starting.end(installErr == nil)
 	if installErr != nil {
 		return fmt.Errorf("install Paperboat Windows host runtime: %w", installErr)
 	}
