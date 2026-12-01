@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -48,6 +49,10 @@ var (
 	errResourceLimit      = errors.New("resource_limit")
 	errStorageUnavailable = errors.New("storage_unavailable")
 )
+
+// errUnrecognizedTransferID refuses a manifest whose transfer ID is not one of the minted formats: the partial
+// file is named after it, so an unexpected ID never reaches the file system. It reports as invalid_path.
+var errUnrecognizedTransferID = fmt.Errorf("%w: refusing a transfer with an unrecognized transfer ID", errInvalidPath)
 
 type Client interface {
 	Pending(context.Context, string, int) ([]filetransfer.Manifest, error)
@@ -404,7 +409,7 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 		}
 	}
 
-	tempPath := filepath.Join(root, ".paperboat-transfer-"+manifest.TransferID+".part")
+	tempPath := filepath.Join(root, transferPartPrefix+manifest.TransferID+transferPartSuffix)
 	file, err := os.OpenFile(tempPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return "", storageError(err)
@@ -604,6 +609,9 @@ func fileDigestMatches(path, expected string) (bool, error) {
 }
 
 func (i *Inbox) validateManifest(manifest filetransfer.Manifest) error {
+	if !protocol.ValidFileTransferID(manifest.TransferID) {
+		return errUnrecognizedTransferID
+	}
 	if manifest.TransferID == "" || manifest.DestinationMachineID != i.config.MachineID || manifest.Size < 0 || len(manifest.SHA256) != 64 {
 		return errInvalidSize
 	}

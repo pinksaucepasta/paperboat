@@ -30,7 +30,7 @@ func TestDefaultInboxReceivesOutsideProtectedUserFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := receiver.Deliver(context.Background(), manifest("ft_default", "result.bin", data)); err != nil {
+	if _, err := receiver.Deliver(context.Background(), manifest("transfer_00000000-0000-4000-8000-00000000000e", "result.bin", data)); err != nil {
 		t.Fatal(err)
 	}
 	actual, err := os.ReadFile(filepath.Join(expected, "result.bin"))

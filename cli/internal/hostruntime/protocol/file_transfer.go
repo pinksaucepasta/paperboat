@@ -32,3 +32,42 @@ func ValidFileTransferHistoryFilters(query, state string) bool {
 	}
 	return false
 }
+
+// Transfer ID formats, exactly as minted: hostd's file-transfer service names a transfer
+// TransferIDPrefix + a random (version 4) UUID in canonical lowercase form, and pb send to this computer names a
+// local delivery SelfTransferIDPrefix + 16 lowercase hex digits (inbox.FileID). TestTransferIDMatchesMinter pins
+// both to their minters.
+const (
+	TransferIDPrefix     = "transfer_"
+	SelfTransferIDPrefix = "self_"
+)
+
+// ValidFileTransferID reports whether id is exactly one of the minted transfer ID formats. A receiver builds
+// file names from the ID, so anything else is refused.
+func ValidFileTransferID(id string) bool {
+	if rest, ok := strings.CutPrefix(id, SelfTransferIDPrefix); ok {
+		return len(rest) == 16 && lowerHex(rest)
+	}
+	rest, ok := strings.CutPrefix(id, TransferIDPrefix)
+	if !ok || len(rest) != 36 {
+		return false
+	}
+	for _, at := range []int{8, 13, 18, 23} {
+		if rest[at] != '-' {
+			return false
+		}
+	}
+	if rest[14] != '4' || !strings.ContainsRune("89ab", rune(rest[19])) {
+		return false
+	}
+	return lowerHex(rest[:8] + rest[9:13] + rest[14:18] + rest[19:23] + rest[24:])
+}
+
+func lowerHex(value string) bool {
+	for _, r := range value {
+		if !strings.ContainsRune("0123456789abcdef", r) {
+			return false
+		}
+	}
+	return true
+}

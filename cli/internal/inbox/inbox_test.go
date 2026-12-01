@@ -193,7 +193,7 @@ func TestRunResumesInterruptedDownloadBeforeSendingReceipt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	data := []byte("resume these bytes")
-	client := &interruptedClient{fakeClient: fakeClient{data: data}, item: manifest("ft_interrupted", "file.bin", data), cancel: cancel}
+	client := &interruptedClient{fakeClient: fakeClient{data: data}, item: manifest("transfer_00000000-0000-4000-8000-000000000001", "file.bin", data), cancel: cancel}
 	root := filepath.Join(t.TempDir(), "Paperboat Inbox")
 	receiver, err := New(Config{Client: client, MachineID: "machine_local", SessionID: "session_1", Path: root})
 	if err != nil {
@@ -306,7 +306,7 @@ func TestRunObservesReceiptFailureAndRecoversWithoutResponseDetails(t *testing.T
 	data := []byte("private file payload")
 	base, cancel := context.WithCancel(context.Background())
 	client := &receiptRecoveryClient{
-		fakeClient: fakeClient{data: data}, item: manifest("ft_receipt", "result.bin", data), cancel: cancel,
+		fakeClient: fakeClient{data: data}, item: manifest("transfer_00000000-0000-4000-8000-000000000002", "result.bin", data), cancel: cancel,
 		receiptErr: &filetransfer.Error{Code: "storage_unavailable", Message: "private receipt body", StatusCode: http.StatusServiceUnavailable},
 	}
 	receiver, err := New(Config{Client: client, MachineID: "machine_local", SessionID: "session_1", Path: filepath.Join(t.TempDir(), "Paperboat Inbox")})
@@ -356,7 +356,7 @@ func TestRunObservesReceiptFailureAndRecoversWithoutResponseDetails(t *testing.T
 func TestRunClosesBlockedContentOnCancellationAndReturnsReadCause(t *testing.T) {
 	readFailure := errors.New("private stream read failure")
 	body := &blockingBody{started: make(chan struct{}), closed: make(chan struct{}), err: readFailure}
-	client := &blockedContentClient{item: manifest("ft_blocked", "result.bin", []byte("expected data")), body: body}
+	client := &blockedContentClient{item: manifest("transfer_00000000-0000-4000-8000-000000000003", "result.bin", []byte("expected data")), body: body}
 	receiver, err := New(Config{Client: client, MachineID: "machine_local", SessionID: "session_1", Path: filepath.Join(t.TempDir(), "Paperboat Inbox")})
 	if err != nil {
 		t.Fatal(err)
@@ -412,7 +412,7 @@ func TestRunClosesBlockedContentOnCancellationAndReturnsReadCause(t *testing.T) 
 func TestRunClassifiesContentOpenFailureAndSendsBoundedReceipt(t *testing.T) {
 	base, cancel := context.WithCancel(context.Background())
 	client := &contentOpenFailureClient{
-		item: manifest("ft_open", "result.bin", []byte("content")), cancel: cancel,
+		item: manifest("transfer_00000000-0000-4000-8000-000000000004", "result.bin", []byte("content")), cancel: cancel,
 		contentErr: &filetransfer.Error{Code: "digest_mismatch", Message: "private open response", StatusCode: http.StatusBadRequest},
 	}
 	receiver, err := New(Config{Client: client, MachineID: "machine_local", SessionID: "session_1", Path: filepath.Join(t.TempDir(), "Paperboat Inbox")})
@@ -538,7 +538,7 @@ func TestDeliverResumesPartialAcrossPBRestartAndReturnsDurableRelativePath(t *te
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".paperboat-transfer-ft_resume.part"), data[:6], 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".paperboat-transfer-transfer_00000000-0000-4000-8000-000000000005.part"), data[:6], 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A new Inbox has no process-local state from the instance that wrote the partial.
@@ -546,7 +546,7 @@ func TestDeliverResumesPartialAcrossPBRestartAndReturnsDurableRelativePath(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := receiver.Deliver(context.Background(), manifest("ft_resume", "result.bin", data))
+	path, err := receiver.Deliver(context.Background(), manifest("transfer_00000000-0000-4000-8000-000000000005", "result.bin", data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +571,7 @@ func TestDeliverUsesCollisionNameAndDeduplicatesTransfer(t *testing.T) {
 	data := []byte("new")
 	client := &fakeClient{data: data}
 	receiver, _ := New(Config{Client: client, MachineID: "machine_local", SessionID: "session_1", Path: filepath.Join(downloads, "Paperboat Inbox")})
-	item := manifest("ft_duplicate", "report.txt", data)
+	item := manifest("transfer_00000000-0000-4000-8000-000000000006", "report.txt", data)
 	first, err := receiver.Deliver(context.Background(), item)
 	if err != nil {
 		t.Fatal(err)
@@ -607,7 +607,7 @@ func TestDeliverMixedTenFileBatchPreservesExactBytesWithoutDuplicates(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		item := manifest(fmt.Sprintf("ft_mixed_%d", index), names[index], content)
+		item := manifest(fmt.Sprintf("transfer_00000000-0000-4000-8000-00000007%04d", index), names[index], content)
 		paths[index], err = receiver.Deliver(context.Background(), item)
 		if err != nil {
 			t.Fatalf("deliver %d: %v", index, err)
@@ -644,7 +644,7 @@ func TestDeliverRejectsAlteredJournaledFile(t *testing.T) {
 	data := []byte("original")
 	client := &fakeClient{data: data}
 	receiver, _ := New(Config{Client: client, MachineID: "machine_local", SessionID: "session_1", Path: filepath.Join(downloads, "Paperboat Inbox")})
-	item := manifest("ft_altered", "report.txt", data)
+	item := manifest("transfer_00000000-0000-4000-8000-000000000008", "report.txt", data)
 	path, err := receiver.Deliver(context.Background(), item)
 	if err != nil {
 		t.Fatal(err)
@@ -667,7 +667,7 @@ func TestDeliverRecoversJournalBeforeLinkCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := []byte("recovered")
-	item := manifest("ft_crash", "result.bin", data)
+	item := manifest("transfer_00000000-0000-4000-8000-000000000009", "result.bin", data)
 	receipts := journal{Version: 1, Entries: map[string]receipt{item.TransferID: {Digest: item.SHA256, Path: "Paperboat Inbox/result.bin", At: time.Now().UTC()}}}
 	if err := saveJournal(root, receipts); err != nil {
 		t.Fatal(err)
@@ -691,7 +691,7 @@ func TestDeliverSupportsEmptyFileWithoutDownload(t *testing.T) {
 	client := &fakeClient{}
 	downloads := t.TempDir()
 	receiver, _ := New(Config{Client: client, MachineID: "machine_local", SessionID: "session_1", Path: filepath.Join(downloads, "Paperboat Inbox")})
-	path, err := receiver.Deliver(context.Background(), manifest("ft_empty", "empty", nil))
+	path, err := receiver.Deliver(context.Background(), manifest("transfer_00000000-0000-4000-8000-00000000000a", "empty", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -708,11 +708,11 @@ func TestDeliverRejectsDigestMismatchAndRemovesPartial(t *testing.T) {
 	downloads := t.TempDir()
 	client := &fakeClient{data: []byte("wrong")}
 	receiver, _ := New(Config{Client: client, MachineID: "machine_local", SessionID: "session_1", Path: filepath.Join(downloads, "Paperboat Inbox")})
-	item := manifest("ft_bad", "bad.bin", []byte("right"))
+	item := manifest("transfer_00000000-0000-4000-8000-00000000000b", "bad.bin", []byte("right"))
 	if _, err := receiver.Deliver(context.Background(), item); err == nil || errorCode(err) != "digest_mismatch" {
 		t.Fatalf("err=%v", err)
 	}
-	partial := filepath.Join(downloads, "Paperboat Inbox", ".paperboat-transfer-ft_bad.part")
+	partial := filepath.Join(downloads, "Paperboat Inbox", ".paperboat-transfer-transfer_00000000-0000-4000-8000-00000000000b.part")
 	if _, err := os.Stat(partial); !os.IsNotExist(err) {
 		t.Fatalf("partial remains: %v", err)
 	}

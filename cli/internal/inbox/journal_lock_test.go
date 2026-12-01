@@ -25,7 +25,7 @@ func TestConcurrentDeliveriesFromSeparateInboxesKeepEveryReceipt(t *testing.T) {
 			content := []byte(fmt.Sprintf("body %d", index))
 			receiver, err := New(Config{Client: &fakeClient{data: content}, MachineID: "machine_local", SessionID: "session_1", Path: root})
 			if err == nil {
-				_, err = receiver.Deliver(context.Background(), manifest(fmt.Sprintf("ft_lock_%d", index), "same.txt", content))
+				_, err = receiver.Deliver(context.Background(), manifest(fmt.Sprintf("transfer_00000000-0000-4000-8000-0000000c%04d", index), "same.txt", content))
 			}
 			errs <- err
 		}()
@@ -60,7 +60,7 @@ func TestUnreadableReceiptJournalIsSetAsideAndDeliveryContinues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := receiver.Deliver(context.Background(), manifest("ft_after_bad_journal", "ok.txt", content)); err != nil {
+			if _, err := receiver.Deliver(context.Background(), manifest("transfer_00000000-0000-4000-8000-00000000000d", "ok.txt", content)); err != nil {
 				t.Fatalf("delivery blocked by an unreadable journal: %v", err)
 			}
 			kept, _ := filepath.Glob(filepath.Join(root, journalName+".rejected-*"))

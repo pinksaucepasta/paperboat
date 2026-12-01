@@ -753,7 +753,7 @@ func (s *Service) newID() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "transfer_" + id.String(), nil
+	return protocol.TransferIDPrefix + id.String(), nil
 }
 func validDigest(value string) bool {
 	if len(value) != 64 || strings.ToLower(value) != value {

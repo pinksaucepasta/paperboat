@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
@@ -53,7 +54,7 @@ func deliverToThisComputer(batchID, sourceMachineID, destinationMachineID, userI
 
 // selfTransferID names a file delivered to this computer by the file's place in its Inbox, so the id
 // in a send receipt stays valid for `pb send list|status` afterwards.
-func selfTransferID(name string) string { return "self_" + inbox.FileID(name) }
+func selfTransferID(name string) string { return protocol.SelfTransferIDPrefix + inbox.FileID(name) }
 
 // thisComputerTransfers answers `pb send list|status|cancel --on <this computer>`: files sent to the
 // computer you are on are copied into its Inbox, so its Inbox is the history.

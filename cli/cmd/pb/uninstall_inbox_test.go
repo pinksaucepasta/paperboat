@@ -42,7 +42,7 @@ func TestUninstallRemovesAnEmptyInboxAndKeepsOneWithFiles(t *testing.T) {
 
 // Each kind of non-user file is removed with the Inbox; each kind of user file keeps it (coordinator list 2026-12-01).
 func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
-	clutter := []string{".DS_Store", "._report.pdf", ".localized", "Icon\r", "desktop.ini", "Thumbs.db", ".paperboat-receipts.json", ".paperboat-receipts.lock", ".paperboat-transfer-abc.part", ".paperboat-receipts.json5577006791947779410", ".paperboat-0123456789abcdef0123456789abcdef", ".paperboat-inbox-probe-123", ".paperboat-delivery-0123456789abcdef", ".paperboat-receipts.json.rejected-1733035200000000000"}
+	clutter := []string{".DS_Store", "._report.pdf", ".localized", "Icon\r", "desktop.ini", "Thumbs.db", ".paperboat-receipts.json", ".paperboat-receipts.lock", ".paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part", ".paperboat-receipts.json5577006791947779410", ".paperboat-0123456789abcdef0123456789abcdef", ".paperboat-inbox-probe-123", ".paperboat-delivery-0123456789abcdef", ".paperboat-receipts.json.rejected-1733035200000000000"}
 	for _, name := range clutter {
 		if name == "Icon\r" && runtime.GOOS == "windows" {
 			continue // not a valid Windows file name
@@ -62,7 +62,7 @@ func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
 			t.Fatalf("%q: Inbox not removed: %v", name, err)
 		}
 	}
-	for _, name := range []string{"notes.txt", ".env", ".bashrc", "Icon", ".paperboat-inbox-probe-notes", ".paperboat-delivery-notes.txt"} {
+	for _, name := range []string{"notes.txt", ".env", ".bashrc", "Icon", ".paperboat-inbox-probe-notes", ".paperboat-delivery-notes.txt", ".paperboat-transfer-x.part", ".paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part.txt"} {
 		home := t.TempDir()
 		inbox := filepath.Join(home, "Paperboat", "Inbox")
 		if err := os.MkdirAll(inbox, 0o700); err != nil {

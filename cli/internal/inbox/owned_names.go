@@ -4,18 +4,25 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
 // OwnedFileName reports a file Paperboat itself keeps in the Inbox root, each by its exact generated name: the receipt
 // journal, its lock, a set-aside unreadable journal, a partial transfer, a delivery's staging file, the writability
 // probe, and atomicfile's crash-left temporary of the journal. pb uninstall removes an
 // Inbox that holds only these (and OS clutter); anything else is the user's.
+// A partial transfer is transferPartPrefix + its transfer ID + transferPartSuffix.
+const (
+	transferPartPrefix = ".paperboat-transfer-"
+	transferPartSuffix = ".part"
+)
+
 func OwnedFileName(name string) bool {
 	switch {
 	case name == journalName, name == journalLockName:
 		return true
-	case strings.HasPrefix(name, ".paperboat-transfer-") && strings.HasSuffix(name, ".part"):
-		return true
+	case strings.HasPrefix(name, transferPartPrefix) && strings.HasSuffix(name, transferPartSuffix):
+		return protocol.ValidFileTransferID(strings.TrimSuffix(strings.TrimPrefix(name, transferPartPrefix), transferPartSuffix))
 	case fullMatch(name, probePrefix, "0123456789", 0):
 		return true
 	case fullMatch(name, deliveryPrefix, "0123456789abcdef", 16):
