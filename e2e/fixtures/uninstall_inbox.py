@@ -23,14 +23,14 @@ CLUTTER = ('.DS_Store', '.localized', 'Icon\r')  # and every AppleDouble `._name
 WINDOWS_CLUTTER = ('desktop.ini', 'thumbs.db')   # whatever the case
 # the names the product writes into the Inbox folder itself (cli/internal/inbox), each matched in full
 MARKERS = tuple(map(re.compile, (
-    r'\.paperboat-receipts\.json',                 # inbox.go:32 journalName
-    r'\.paperboat-receipts\.lock',                 # inbox.go:33 journalLockName
-    r'\.paperboat-receipts\.json\.rejected-[0-9]+',  # inbox.go:667, an unreadable journal put aside
+    r'\.paperboat-receipts\.json',                 # inbox.go:33 journalName
+    r'\.paperboat-receipts\.lock',                 # inbox.go:34 journalLockName
+    r'\.paperboat-receipts\.json\.rejected-[0-9]+',  # inbox.go:681, an unreadable journal put aside
     r'\.paperboat-delivery-[0-9a-f]{16}',          # deliver.go:33-37, 8 random bytes in hex
     # inbox.go partial transfer, around a minted transfer id only (protocol.ValidFileTransferID): hostd's
     # transfer_<uuid v4, lowercase> or pb send's self_<16 hex>
     r'\.paperboat-transfer-(?:transfer_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|self_[0-9a-f]{16})\.part',
-    r'\.paperboat-inbox-probe-[0-9]+',             # inbox.go:567, os.CreateTemp puts a number for the *
+    r'\.paperboat-inbox-probe-[0-9]+',             # inbox.go:578, os.CreateTemp puts a number for the *
     # what a crash can leave of a write of the journal (atomicfile/temporary_name.go:12-20 at 4fb1d94397); both
     # forms on every system, as there
     r'\.\.paperboat-receipts\.json[0-9]+',          # Unix
