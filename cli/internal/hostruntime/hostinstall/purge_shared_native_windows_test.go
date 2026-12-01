@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
 )
 
@@ -44,6 +45,11 @@ func TestNativeWindowsSharedPurgeRetiresOnlyOwnedResidue(t *testing.T) {
 			}
 			log := filepath.Join(state, "PaperboatLocalDaemon-"+instance+"-startup-error.log")
 			if err := os.WriteFile(log, []byte("owned diagnostic fixture"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			// Pairing's record that it installed OpenSSH: removed with the last account, kept while another remains.
+			record := filepath.Join(state, windowsopenssh.InstallRecordName)
+			if err := os.WriteFile(record, []byte(`{"schema":1}`), 0600); err != nil {
 				t.Fatal(err)
 			}
 			foreign := filepath.Join(state, "foreign.txt")
@@ -145,7 +151,7 @@ func TestNativeWindowsSharedPurgeRetiresOnlyOwnedResidue(t *testing.T) {
 						t.Fatalf("owned diagnostic retained: %s: %v", filepath.Base(owned), err)
 					}
 				}
-				for _, p := range []string{foreign, filepath.Join(program, "users", "u222222222222222222222222"), filepath.Join(state, "users", "u222222222222222222222222"), filepath.Join(state, "PaperboatLocalDaemon-u222222222222222222222222-startup-error.log")} {
+				for _, p := range []string{foreign, record, filepath.Join(program, "users", "u222222222222222222222222"), filepath.Join(state, "users", "u222222222222222222222222"), filepath.Join(state, "PaperboatLocalDaemon-u222222222222222222222222-startup-error.log")} {
 					if _, err := os.Stat(p); err != nil {
 						t.Fatalf("foreign item changed: %v", err)
 					}

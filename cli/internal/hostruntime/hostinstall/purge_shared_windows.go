@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
 )
 
@@ -55,6 +56,11 @@ func purgeWindowsSharedResidue(ctx context.Context, shared service.Layout, progr
 		resultErr = errors.Join(resultErr, hostInstallFailure("remove the session owner log", retireWindowsSharedObject(ctx, filepath.Join(programData, "PaperboatSessionOwner-"+instance+".log"), false, ownerSID)))
 		for _, path := range []string{filepath.Join(programData, "services"), filepath.Join(programData, "users"), filepath.Join(shared.UpdateStateRoot, "users"), shared.UpdateStateRoot} {
 			resultErr = errors.Join(resultErr, retireWindowsSharedObject(ctx, path, true, ""))
+		}
+		// The record that pairing installed OpenSSH is machine-wide: it goes with the last account, so a reused
+		// machine never claims a kept OpenSSH. pb uninstall read it before this helper ran.
+		if _, err := os.Lstat(filepath.Join(programData, "users")); errors.Is(err, os.ErrNotExist) {
+			resultErr = errors.Join(resultErr, hostInstallFailure("remove the OpenSSH install record", retireWindowsSharedObject(ctx, filepath.Join(programData, windowsopenssh.InstallRecordName), false, "")))
 		}
 	}
 	if program != nil {
