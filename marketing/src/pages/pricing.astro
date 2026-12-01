@@ -1,8 +1,7 @@
 ---
 import Page from "../layouts/Page.astro"
-import Head from "../components/Head.astro"
 import Faq from "../components/Faq.astro"
-import Closing from "../components/Closing.astro"
+import NightEnd from "../components/NightEnd.astro"
 import Icon from "../components/Icon.astro"
 import Plans from "../components/Plans.astro"
 import { plans, speeds, topUp } from "../site"
@@ -16,6 +15,12 @@ const speedRows = [
   ["Your own edges and relays", "Unlimited", "Unlimited"],
   ["Direct traffic between your machines", "Unlimited", "Unlimited"],
 ]
+
+const rules = [
+  { title: "Need more?", text: `On Pro and Team, add ${topUp.size} for ${topUp.price}, as often as you like.` },
+  { title: "On a team", text: `Every seat brings ${plans[1].bandwidth} a month. Bandwidth you add is shared by the whole team.` },
+  { title: "Always told", text: "pb and the console show how much bandwidth is left, and where to add more." },
+]
 ---
 
 <Page
@@ -23,26 +28,26 @@ const speedRows = [
   description="Every feature is free for personal use. Pro is $8 a month; Team is $15 a seat with roles, audit log and SSO."
   schema={[breadcrumbSchema(Astro.site, [["Pricing", "/pricing/"]]), faqSchema(faq)]}
 >
-  <Head title="Free for personal use" eyebrow="Pricing">
-    <p>Every feature is on every plan, and nothing is ever cut off. Pro adds more bandwidth, and Team adds people.</p>
-  </Head>
+  <div class="d-page">
+    <section class="wrap p-head">
+      <p class="eyebrow">Pricing</p>
+      <h1 class="p-title">Free for personal use</h1>
+      <p class="p-lede">Every feature is on every plan, and nothing is ever cut off. Pro adds more bandwidth, and Team adds people.</p>
+    </section>
 
-  <section class="section plans-section" aria-label="Plans">
-    <div class="wrap">
+    <section class="wrap" aria-label="Plans">
       <Plans />
-    </div>
-  </section>
+    </section>
 
-  <section class="section section-tint" aria-labelledby="bandwidth-title">
-    <div class="wrap">
-      <header class="section-head">
-        <h2 class="h2" id="bandwidth-title">Never cut off</h2>
-        <p class="lede">
-          Traffic through our servers never stops. When you use your plan's bandwidth, it's slowed until the month resets. Through
-          <a href="/features/self-hosting/">your own relays and edges</a>, it's never counted.
+    <section class="wrap block" aria-labelledby="bandwidth-title">
+      <div class="d-head">
+        <h2 class="d-title" id="bandwidth-title">Never cut off</h2>
+        <p>
+          Traffic through our servers never stops. Past your plan's bandwidth it's slowed until the month resets. Through
+          <a class="inline" href="/features/self-hosting/">your own relays and edges</a>, it's never counted.
         </p>
-      </header>
-      <div class="scroll">
+      </div>
+      <div class="card scroll">
         <table class="facts speeds">
           <thead><tr><th scope="col"><span class="visually-hidden">Traffic</span></th><th scope="col">Free</th><th scope="col">Pro and Team</th></tr></thead>
           <tbody>
@@ -50,32 +55,27 @@ const speedRows = [
           </tbody>
         </table>
       </div>
-      <div class="cols cols-3 rules">
-        <div class="stack">
-          <h3 class="h3">Need more?</h3>
-          <p class="rule-text">On Pro and Team, add {topUp.size} for {topUp.price}, as often as you like.</p>
-        </div>
-        <div class="stack">
-          <h3 class="h3">On a team</h3>
-          <p class="rule-text">Every seat brings {plans[1].bandwidth} a month. Bandwidth you add is shared by the whole team.</p>
-        </div>
-        <div class="stack">
-          <h3 class="h3">Always told</h3>
-          <p class="rule-text"><code>pb</code> and the console show how much bandwidth is left, and where to add more.</p>
-        </div>
-      </div>
-    </div>
-  </section>
+      <ul class="rules">
+        {
+          rules.map((rule) => (
+            <li class="rule">
+              <h3>{rule.title}</h3>
+              <p>{rule.text}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
 
-  <section class="section" aria-labelledby="table-title">
-    <div class="wrap">
-      <header class="section-head">
-        <h2 class="h2" id="table-title">Every feature by plan</h2>
-        <p class="lede">
-          Not sure which tool you need at all? <a href="/compare/">Compare Paperboat</a> with Tailscale, ngrok, Cloudflare Tunnel and others.
+    <section class="wrap block" aria-labelledby="table-title">
+      <div class="d-head">
+        <h2 class="d-title" id="table-title">Every feature by plan</h2>
+        <p>
+          Not sure which tool you need at all? <a class="inline" href="/compare/">Compare Paperboat</a> with Tailscale, ngrok, Cloudflare Tunnel and
+          others.
         </p>
-      </header>
-      <div class="scroll" tabindex="0" role="region" aria-labelledby="table-title">
+      </div>
+      <div class="card scroll" tabindex="0" role="region" aria-labelledby="table-title">
         <table class="facts table">
           <thead>
             <tr>
@@ -118,31 +118,138 @@ const speedRows = [
           }
         </table>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <Faq items={faq} title="Pricing questions" />
-  <Closing />
+    <div class="faq-block">
+      <Faq items={faq} title="Pricing questions" display />
+    </div>
+
+    <NightEnd />
+  </div>
 </Page>
 
 <style>
+  .p-head {
+    display: grid;
+    justify-items: center;
+    gap: var(--s4);
+    padding-block: clamp(64px, 8vw, 104px) clamp(40px, 5vw, 64px);
+    text-align: center;
+  }
+
+  .eyebrow {
+    font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--cobalt);
+  }
+
+  .p-title {
+    max-width: 14em;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  /* em, not px: the lede font is fluid, so the width follows it and the text keeps two lines on a laptop. */
+  .p-lede {
+    max-width: 34em;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: balance;
+  }
+
+  .block {
+    padding-top: clamp(72px, 9vw, 112px);
+  }
+
+  .d-head {
+    margin-bottom: var(--s6);
+  }
+
+  .d-head > p {
+    max-width: 28em;
+    text-wrap: pretty;
+  }
+
+  .inline {
+    color: var(--cobalt);
+  }
+
+  .inline:hover {
+    color: var(--deep);
+  }
+
+  /* A white rounded card holding a table, as the home page's cards. */
+  .card {
+    padding: var(--s2) var(--s6);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    background: var(--paper);
+  }
+
+  .card .facts {
+    width: 100%;
+  }
+
+  .card .facts tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .facts thead th {
+    padding-top: var(--s4);
+    font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--ink);
+  }
+
   .speeds {
     min-width: 560px;
   }
 
   .speeds tbody th {
     width: 40%;
+    font-weight: 400;
+    color: var(--text);
   }
 
-  .plans-section {
-    padding-top: 0;
+  .speeds td {
+    color: var(--ink);
   }
 
   .rules {
-    margin-top: var(--s7);
+    display: grid;
+    gap: 14px;
+    margin-top: 14px;
   }
 
-  .rule-text {
+  @media (min-width: 900px) {
+    .rules {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .rule {
+    padding: var(--s5) var(--s6);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    background: var(--paper);
+  }
+
+  .rule h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--text-body);
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .rule p {
+    margin-top: var(--s2);
     font-size: var(--text-ui);
     line-height: 1.55;
     color: var(--fog);
@@ -151,12 +258,6 @@ const speedRows = [
 
   .table {
     min-width: 640px;
-  }
-
-  .table thead th {
-    font-size: var(--text-ui);
-    font-weight: 500;
-    color: var(--ink);
   }
 
   .table tbody th {
@@ -177,10 +278,18 @@ const speedRows = [
   }
 
   .table :global(.yes) {
-    color: var(--good);
+    color: var(--cobalt);
   }
 
   .no {
     color: var(--fog);
+  }
+
+  .faq-block {
+    padding-top: clamp(40px, 5vw, 64px);
+  }
+
+  .faq-block :global(.section) {
+    padding-bottom: clamp(72px, 9vw, 112px);
   }
 </style>

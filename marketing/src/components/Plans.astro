@@ -1,15 +1,10 @@
 ---
 /**
- * The three plans in one hairline grid, monthly or yearly (a switch above; no script). Every column
- * has the same rows in the same order, then what the plan adds, then its action at the bottom.
+ * The three plans as cards, monthly or yearly (a switch above; no script). Every card has the same
+ * rows in the same order, then what the plan adds, then its action at the bottom. Team is the blue card.
  */
 import { auditRetention, consoleUrl, plans, publicTcp, addonPrices, topUp } from "../site"
 
-interface Props {
-  /** Three separate cards, the Team one dark, instead of one hairline grid. */
-  cards?: boolean
-}
-const { cards = false } = Astro.props
 const forWhom = ["For personal use", "Personal use, more traffic", "For teams"]
 const rows: [string, (i: number) => string][] = [
   ["Bandwidth", (i) => `${plans[i].bandwidth.replace(" a seat", "/seat")}/mo`],
@@ -25,9 +20,9 @@ const extras = [
   ["Members and roles", "Session recordings in your S3 bucket", addonPrices, "Audit log export"],
 ]
 const actions = [
-  { href: "/#install", label: "Install Paperboat", primary: false },
-  { href: consoleUrl, label: "Upgrade to Pro", primary: false },
-  { href: consoleUrl, label: "Create a team", primary: true },
+  { href: "/#install", label: "Install Paperboat" },
+  { href: consoleUrl, label: "Upgrade to Pro" },
+  { href: consoleUrl, label: "Create a team" },
 ]
 const id = `plans-${Math.random().toString(36).slice(2, 8)}`
 ---
@@ -39,7 +34,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     <label for={`${id}-m`}>Monthly</label>
     <label for={`${id}-y`}>Yearly <span class="save">2 months free</span></label>
   </div>
-  <div class:list={["plans", { cards }]}>
+  <div class="plans">
     {
       plans.map((plan, i) => (
         <article class="plan">
@@ -66,7 +61,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
               <li>{line}</li>
             ))}
           </ul>
-          <a class:list={["button", (cards ? i < 2 : actions[i].primary) ? "button-primary" : "button-quiet"]} href={actions[i].href}>
+          <a class="button button-primary" href={actions[i].href}>
             {actions[i].label}
           </a>
         </article>
@@ -135,9 +130,13 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
 
   .plans {
     display: grid;
-    border-radius: var(--radius-lg);
-    box-shadow: 0 0 0 1px var(--rule);
-    background: var(--paper);
+    gap: 14px;
+  }
+
+  @media (min-width: 960px) {
+    .plans {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   .plan {
@@ -145,21 +144,9 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     flex-direction: column;
     gap: var(--s5);
     padding: var(--s6);
-  }
-
-  .plan + .plan {
-    border-top: 1px solid var(--rule);
-  }
-
-  @media (min-width: 960px) {
-    .plans {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .plan + .plan {
-      border-top: 0;
-      border-left: 1px solid var(--rule);
-    }
+    border-radius: 12px;
+    background: var(--paper);
+    box-shadow: 0 0 0 1px var(--rule);
   }
 
   .name {
@@ -229,69 +216,46 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     box-shadow: inset 0 0 0 1px var(--rule);
     font-size: var(--text-small);
     color: var(--text);
-    white-space: nowrap;
+    /* Long chips (the SSO and SCIM prices) wrap inside the card instead of running out of it. */
+    text-wrap: balance;
   }
 
   .plan .button {
     margin-top: auto;
-    align-self: start;
-  }
-
-  .cards {
-    gap: 14px;
-    border-radius: 0;
-    box-shadow: none;
-    background: none;
-  }
-
-  .cards .plan {
-    border: 0;
-    border-radius: 12px;
-    background: var(--paper);
-    box-shadow: 0 0 0 1px var(--rule);
-  }
-
-  .cards .plan .button {
     align-self: stretch;
-    border-radius: 999px;
     min-height: 46px;
+    border-radius: 999px;
   }
 
-  /* The Team card is the brand blue: white text at 0.8 and above keeps contrast over 4.5:1 on it. */
-  .cards .plan:last-child {
+  /* The Team card is the brand blue: white text at 0.82 and above keeps contrast over 4.5:1 on it. */
+  .plan:last-child {
     background: var(--cobalt);
     box-shadow: 0 30px 60px -30px rgb(15 61 216 / 0.6);
   }
 
-  .cards .plan:last-child :is(.name, .amount, .rows dd) {
+  .plan:last-child :is(.name, .amount, .rows dd) {
     color: #fff;
   }
 
-  .cards .plan:last-child :is(.who, .per, .rows dt) {
+  .plan:last-child :is(.who, .per, .rows dt) {
     color: rgb(255 255 255 / 0.82);
   }
 
-  .cards .plan:last-child .rows div {
+  .plan:last-child .rows div {
     border-color: rgb(255 255 255 / 0.22);
   }
 
-  .cards .plan:last-child .extras li {
+  .plan:last-child .extras li {
     color: #fff;
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.4);
   }
 
-  .cards .plan:last-child .button {
+  .plan:last-child .button {
     background: #fff;
     color: var(--cobalt);
   }
 
-  .cards .plan:last-child .button:hover {
+  .plan:last-child .button:hover {
     background: var(--hull);
-  }
-
-  @media (min-width: 960px) {
-    .cards .plan + .plan {
-      border-left: 0;
-    }
   }
 </style>

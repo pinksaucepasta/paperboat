@@ -4,13 +4,15 @@ export type Question = { q: string; a: string }
 interface Props {
   items: Question[]
   title?: string
+  /** The redesigned pages' heading style (Geist, weight 500) instead of the brand h2. */
+  display?: boolean
 }
-const { items, title = "Questions" } = Astro.props
+const { items, title = "Questions", display = false } = Astro.props
 ---
 
 <section class="section section-rule" aria-labelledby="faq-title">
   <div class="wrap cols">
-    <h2 class="h2" id="faq-title">{title}</h2>
+    <h2 class={display ? "d-title" : "h2"} id="faq-title">{title}</h2>
     <div class="faq">
       {
         items.map((item) => (

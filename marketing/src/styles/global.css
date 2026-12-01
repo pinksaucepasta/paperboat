@@ -506,9 +506,10 @@ footer {
   overflow: hidden;
 }
 
-/* Phones keep a 16 px gutter on the home page. */
+/* Phones keep a 16 px gutter on the home page and the redesigned pages. */
 @media (max-width: 719px) {
-  .home {
+  .home,
+  .d-page {
     --gutter: 16px;
   }
 }

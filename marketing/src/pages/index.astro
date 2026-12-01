@@ -6,6 +6,7 @@ import UseCases from "../components/UseCases.astro"
 import Bento from "../components/Bento.astro"
 import Encrypted from "../components/Encrypted.astro"
 import FeatureCells from "../components/FeatureCells.astro"
+import NightEnd from "../components/NightEnd.astro"
 import { softwareSchema } from "../schema"
 import { features } from "../features"
 import { boatPath } from "../site"
@@ -67,7 +68,7 @@ const versus = [
           <p class="price-lede">Every feature is free, and nothing is ever cut off. Pay for more bandwidth, or for a team.</p>
         </div>
       </div>
-      <Plans cards />
+      <Plans />
     </section>
 
     <section id="compare" class="wrap block versus-block" aria-labelledby="versus-title">
@@ -98,13 +99,7 @@ const versus = [
       </ul>
     </section>
 
-    <section id="get-started" class="end" aria-labelledby="closing-title">
-      <h2 class="end-title" id="closing-title">Start with the machine in front of you</h2>
-      <p>Install Paperboat here, then on a second machine. Free for personal use, no card needed.</p>
-      <div class="glass glass-end">
-        <Install tone="light" />
-      </div>
-    </section>
+    <NightEnd />
   </div>
 </Page>
 
@@ -125,8 +120,7 @@ const versus = [
     margin-inline: auto;
   }
 
-  .hero-title,
-  .end-title {
+  .hero-title {
     max-width: 820px;
     margin-inline: auto;
     font-family: var(--font-display);
@@ -328,31 +322,6 @@ const versus = [
     background: #f4f4f1;
     font-size: var(--text-tiny);
     color: #3d4047;
-  }
-
-  /* The night: Earth from orbit, dark above the headline, the horizon behind the install box. */
-  .end {
-    padding: clamp(72px, 8vw, 104px) var(--gutter) clamp(72px, 8vw, 112px);
-    text-align: center;
-    color: #fff;
-    background:
-      linear-gradient(to bottom, rgb(2 4 10 / 0.35), transparent 40%),
-      url("/closing-night.webp") center 34% / cover no-repeat #02040a;
-  }
-
-  .end p {
-    max-width: 480px;
-    margin: 20px auto 0;
-    font-size: var(--text-lede);
-    line-height: 1.5;
-    color: rgb(255 255 255 / 0.72);
-  }
-
-  .glass-end {
-    margin-top: 34px;
-    background: rgb(255 255 255 / 0.88);
-    border-color: rgb(255 255 255 / 0.9);
-    box-shadow: 0 18px 60px rgb(40 90 255 / 0.18);
   }
 
   @media (max-width: 620px) {
