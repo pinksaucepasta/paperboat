@@ -51,7 +51,8 @@ so at the top and beside the verdict.
 
 **What may stay on Windows (G-33's PATH check).** Microsoft's OpenSSH and its one Machine PATH entry
 `C:\\Program Files\\OpenSSH\\`, only when Paperboat installed it in that cell (`fixtures/windows_openssh.py`: absent
-before; the install record read before `pb uninstall`; the approved, signed package). `report.md` lists each allowance
+before; the product's `openssh-install.json` of this cell, read before `pb uninstall`, or for a build not known to write
+it, its `firewall-state.json`; the approved, signed package). `report.md` lists each allowance
 under "Allowed to stay after pb uninstall"; without proof the entry is a leftover that says why.
 
 **Uninstall is part of every row.** Cleanup first runs `pb uninstall` (the user's command, with its confirmation) on

@@ -497,6 +497,7 @@ class OpenSshAllowance(unittest.TestCase):
         self.began, self.until = '2026-12-01T08:53:00.1234567Z', '2026-12-01T08:56:00.0000001Z'
         self.folder = 'False'
         self.records = [self.record('2026-12-01T08:54:10.123456789Z', '2026-12-01T08:54:50.5Z')]
+        self.own, self.writes = None, False  # openssh-install.json, and whether the build is known to write it
         self.version = '10.0.0.0'
         self.signature = 'Valid\tCN=Microsoft Corporation, O=Microsoft Corporation, C=US'
         self.code, self.t = 0, mock.MagicMock()
@@ -511,7 +512,9 @@ class OpenSshAllowance(unittest.TestCase):
         if script == windows_openssh.BEFORE:
             rows, code = [f'now\t{self.began}', f'folder\t{self.folder}'], 0
         elif script == windows_openssh.RECORD:
-            rows = [f'now\t{self.until}'] + [f'record\t{base64.b64encode(raw).decode()}' for raw in self.records]
+            rows = [f'now\t{self.until}'] + [f'firewall\t{base64.b64encode(raw).decode()}' for raw in self.records]
+            if self.own is not None:
+                rows.append(f'installed\t{base64.b64encode(self.own).decode()}')
             code = self.code
         else:
             self.assertEqual(script, windows_openssh.PACKAGE)
@@ -523,7 +526,7 @@ class OpenSshAllowance(unittest.TestCase):
 
     def left(self, added=None, before=None, read=True):
         before = self.BEFORE if before is None else before
-        proof = windows_openssh.Proof(self.t, self.device)
+        proof = windows_openssh.Proof(self.t, self.device, self.writes)
         proof.before_install(before)
         g33.judge_path_after_uninstall(self.device, before, proof)
         if read:
@@ -607,6 +610,86 @@ class OpenSshAllowance(unittest.TestCase):
                 self.setUp()
                 vars(self).update(change)
                 self.refused(why)
+
+    @staticmethod
+    def installed(**change):
+        record = {'schema': 1, 'version': '10.0.0.0', 'install_root': 'C:\\Program Files\\OpenSSH',
+                  'installed_at': '2026-12-01T08:54:30.987654321Z', **change}
+        return json.dumps({key: value for key, value in record.items() if value is not None}).encode()
+
+    def said(self):
+        return self.t.note.call_args.args[1]
+
+    def test_the_products_own_record_of_this_cell_is_the_proof(self):
+        for writes in (True, False):
+            with self.subTest(writes=writes):
+                self.setUp()
+                self.own, self.writes, self.records = self.installed(), writes, []
+                self.assertEqual(self.left(), [])
+                self.assertIn('(openssh-install.json; neither was there before)', self.said())
+
+    def test_a_record_that_says_anything_else_proves_nothing_whatever_the_firewall_state_says(self):
+        cases = {'not of this cell': self.installed(installed_at='2026-11-30T10:00:00Z'),
+                 'is of 2026-12-01T09:30:00': self.installed(installed_at='2026-12-01T09:30:00Z'),
+                 'has the schema \'2\'': self.installed(schema=2), 'has the schema \'1\'': self.installed(schema='1'),
+                 'has the schema \'True\'': self.installed(schema=True),
+                 'another folder': self.installed(install_root='D:\\OpenSSH'),
+                 'names version': self.installed(version='9.8.0.0'),
+                 'KeyError': self.installed(installed_at=None), 'JSONDecodeError': b'{', 'ValueError': self.installed(
+                     installed_at='today'), 'AttributeError': b'[1]'}
+        for why, own in cases.items():
+            for writes in (True, False):
+                with self.subTest(why, writes=writes):
+                    self.setUp()
+                    self.assertTrue(self.records, 'a good firewall-state.json stands beside it')
+                    self.own, self.writes = own, writes
+                    self.refused(why)
+
+    def test_a_build_that_writes_the_record_and_left_none_did_not_install_it(self):
+        self.writes = True
+        self.refused('there was none before pb uninstall')
+
+    def test_a_build_not_known_to_write_it_falls_back_and_says_so(self):
+        self.assertEqual(self.left(), [])
+        self.assertIn('firewall-state.json of its install; this build is not known to write openssh-install.json',
+                      self.said())
+
+    def test_the_record_does_not_lift_the_other_conditions(self):
+        for why, change in {'already had the folder': {'folder': 'True'}, "version '9.5.0.0'": {'version': '9.5.0.0'},
+                            'validly signed': {'signature': 'Valid\tCN=Someone Else'},
+                            'could not be read': {'code': 1}}.items():
+            with self.subTest(why):
+                self.setUp()
+                self.own, self.writes = self.installed(), True
+                vars(self).update(change)
+                self.refused(why)
+        self.setUp()
+        self.own, self.writes = self.installed(), True
+        self.assertEqual(self.left([self.ENTRY, self.OWN_BIN, self.ENTRY]),
+                         [f'PATH entry {self.OWN_BIN}', f'PATH entry {self.ENTRY}'])
+
+    def test_whether_a_build_writes_the_record_is_read_from_its_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*arguments, check=True):
+                return subprocess.run(['git', '-C', directory, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid',
+                                       *arguments], capture_output=True, text=True, check=check, timeout=30)
+
+            def commit(name, text):
+                path = Path(directory) / 'cli' / 'internal' / 'windowsopenssh' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+                git('add', '-A')
+                git('commit', '--quiet', '-m', name)
+                return git('rev-parse', 'HEAD').stdout.strip()
+            git('init', '--quiet')
+            before = commit('setup.go', 'package windowsopenssh\n')
+            only_a_test = commit('install_record_test.go', 'var name = "openssh-install.json"\n')
+            writes = commit('install_record.go', 'const InstallRecordName = "openssh-install.json"\n')
+            with mock.patch.object(build, 'git', git):
+                self.assertEqual([windows_openssh.writes_record(sha) for sha in (before, only_a_test, writes)],
+                                 [False, False, True])
+                with self.assertRaises(subprocess.CalledProcessError):
+                    windows_openssh.writes_record('0' * 40)
 
     def test_the_report_lists_the_allowance(self):
         with tempfile.TemporaryDirectory() as directory:

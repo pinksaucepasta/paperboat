@@ -483,7 +483,9 @@ def windows(t, account, device):
     device.pb_path = ''
     with t.setup('PATH before the install'):
         before = windows_path(device)
-        openssh = windows_openssh.Proof(t, device)
+        # a published release's source is not known here, so its record is used when there and not demanded
+        writes = mode == 'build' and windows_openssh.writes_record(build.info()['commit'])
+        openssh = windows_openssh.Proof(t, device, writes)
         openssh.before_install(before)
         judge_path_after_uninstall(device, before, openssh)
     # registered after the machine was claimed, so it runs before the uninstall check that removes the record
