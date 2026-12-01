@@ -25,6 +25,7 @@
 #                        message every 10 s for 90 s, one step per address, ws_<address>; any drop or missed echo fails it,
 #                        with no reconnect (probe_ws.py; CANARY_WS_HOLD, CANARY_WS_INTERVAL, CANARY_WS_ECHO_TIMEOUT).
 #                        The holds run while the other steps do, so they are reported last and the preview is stopped after them
+#   console_reads        every GET behind the console's dashboard, from A with A's sign-in, 5 s each (console_reads.py)
 #   PREVIEW_ON           A (default) or B: the machine that makes the preview (database test host's vantage point has only B); each preview gets its own short-lived origin
 set -uo pipefail
 a=${CANARY_A:?} b=${CANARY_B:?} tunnel=${CANARY_TUNNEL_URL:-} port=${CANARY_PORT:-18099}
@@ -107,6 +108,12 @@ ssh_ba() { on B "$pb ssh $a -- echo $marker" >"$tmp/got" && want; }
 api_auth() { # X peer: an authenticated read of the account's machines from machine X must list the other canary machine
   on "$1" "$pb machine list --json" >"$tmp/got" 2>"$tmp/execerr" || { tail -c 200 "$tmp/execerr" >&2; return 1; }
   grep -qF "$2" "$tmp/got" || { echo "machine list does not show $2" >&2; return 1; }
+}
+console_reads() { # the reads behind the console's dashboard, with A's own sign-in; the pb call first renews an expiring token
+  on A "$pb machine list --json </dev/null >/dev/null || exit 1
+python3 - <<'CONSOLE_READS'
+$(cat "$here/console_reads.py")
+CONSOLE_READS"
 }
 declare -A edge_err edge_ok_late # edge address -> what failed on its first visit ("" when it passed), and whether a retry passed; unset when no preview was made
 now_us() { echo "${EPOCHREALTIME/[.,]/}"; }
@@ -235,6 +242,7 @@ step ssh_a_to_b ssh_ab
 step env_exec env_exec
 [ -z "${CANARY_TEAM_MACHINE:-}" ] || step team_exec team_exec
 step api_auth_a api_auth A "$b"
+step console_reads console_reads
 step send_a_to_b send_ab
 step tunnel tunnel
 [ -z "${CANARY_EDGES:-}" ] || step edges edges

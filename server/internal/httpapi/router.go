@@ -825,7 +825,7 @@ func NewRouter(opts Options) http.Handler {
 		// reflects the response the caller actually received.
 		handler = opts.TelemetryHTTP.WrapFunc(telemetryRouteFamily, handler)
 	}
-	handler = accessLog(opts.Logger, routes, handler)
+	handler = accessLogWithHealth(opts.Logger, routes, newRouteHealth(opts.SupportReports, opts.Logger), handler)
 	handler = consoleClientNetwork(opts.Config.Secrets.ConsoleClientIPKey, time.Now, handler)
 	handler = trustedClientNetwork(opts.Config.HTTP.TrustedProxyCIDRs, handler)
 	handler = supportMiddleware(opts.SupportReports, opts.Logger, handler)
@@ -1107,6 +1107,15 @@ func requestID(next http.Handler) http.Handler {
 // logRoute is the path of the end line: the registered pattern that serves the request, never the request's own path,
 // which carries ids and codes. A request refused before the router still names its pattern, looked up in routes.
 func logRoute(r *http.Request, routes *http.ServeMux) string {
+	pattern := routePattern(r, routes)
+	if _, path, found := strings.Cut(pattern, " "); found {
+		pattern = path
+	}
+	return pattern
+}
+
+// routePattern is the registered pattern, method included, that serves the request, or "unmatched".
+func routePattern(r *http.Request, routes *http.ServeMux) string {
 	pattern := ""
 	if sc, ok := r.Context().Value(supportContextKey{}).(supportContext); ok && sc.request != nil {
 		if matched := sc.request.route.Load(); matched != nil {
@@ -1116,10 +1125,7 @@ func logRoute(r *http.Request, routes *http.ServeMux) string {
 	if pattern == "" && routes != nil {
 		_, pattern = routes.Handler(r)
 	}
-	if _, path, found := strings.Cut(pattern, " "); found {
-		pattern = path
-	}
-	if pattern == "" || pattern == "/" {
+	if _, path, _ := strings.Cut(pattern, " "); pattern == "" || pattern == "/" || path == "/" {
 		return "unmatched"
 	}
 	return pattern
@@ -1127,6 +1133,11 @@ func logRoute(r *http.Request, routes *http.ServeMux) string {
 
 // accessLog writes the one end line of every request the server answers.
 func accessLog(logger *slog.Logger, routes *http.ServeMux, next http.Handler) http.Handler {
+	return accessLogWithHealth(logger, routes, nil, next)
+}
+
+// accessLogWithHealth is accessLog that also counts each request towards its route's health.
+func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *routeHealth, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		ctx, stages := serverdiagnostics.WithStages(r.Context())
@@ -1135,6 +1146,8 @@ func accessLog(logger *slog.Logger, routes *http.ServeMux, next http.Handler) ht
 		r = r.WithContext(ctx)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, ctx: r.Context()}
 		next.ServeHTTP(rec, r)
+		elapsed := time.Since(start)
+		defer health.observe(routePattern(r, routes), rec.status, elapsed, rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r))
 		sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
 		reference := supportReference(r.Context())
 		attrs := []any{
@@ -1142,7 +1155,7 @@ func accessLog(logger *slog.Logger, routes *http.ServeMux, next http.Handler) ht
 			"method", r.Method,
 			"path", logRoute(r, routes),
 			"status", rec.status,
-			"duration_ms", time.Since(start).Milliseconds(),
+			"duration_ms", elapsed.Milliseconds(),
 			// Body bytes only (no headers or TLS): the per-client API byte budget is summed from these.
 			"request_bytes", max(r.ContentLength, 0),
 			"response_bytes", rec.bytes,

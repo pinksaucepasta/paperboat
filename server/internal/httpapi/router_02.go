@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -9,12 +10,14 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/getsentry/sentry-go"
@@ -73,7 +76,10 @@ func timeout(duration time.Duration, logger *slog.Logger, next http.Handler) htt
 		// cancellation may both be ready; that must not produce an empty 200.
 		if err := ctx.Err(); err != nil {
 			if errors.Is(err, context.Canceled) {
-				tw.markTimedOut()
+				// The caller hung up. With nothing sent, say so: left alone, the end line read as an empty 200.
+				if tw.markTimedOut() {
+					w.WriteHeader(statusClientClosedRequest)
+				}
 				return
 			}
 			if tw.markTimedOut() {
@@ -195,6 +201,16 @@ type statusRecorder struct {
 	bytes  int64 // response body bytes written, for the access log
 	// ctx is the request's: a server error written after the client hung up is that, not an outage.
 	ctx context.Context
+	// hijacked marks a connection the handler took over (a websocket): its duration is not the request's.
+	hijacked atomic.Bool
+}
+
+func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, buffer, err := http.NewResponseController(r.ResponseWriter).Hijack()
+	if err == nil {
+		r.hijacked.Store(true)
+	}
+	return conn, buffer, err
 }
 
 func (r *statusRecorder) WriteHeader(status int) {

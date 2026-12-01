@@ -695,7 +695,8 @@ func (s *Service) process(ctx context.Context, value item) {
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
-	if ok, _ := s.flood.Admit(value.fault.Component + "/" + value.fault.Operation + "/" + value.fault.Stage + "/" + value.fault.Code + "/" + value.fault.Cause); !ok {
+	// Two unhealthy routes are two failures: one must not crowd out the other.
+	if ok, _ := s.flood.Admit(value.fault.Component + "/" + value.fault.Operation + "/" + value.fault.Stage + "/" + value.fault.Code + "/" + value.fault.Cause + "/" + value.fault.Dispatch[routeTemplateTag]); !ok {
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
@@ -892,6 +893,10 @@ func sanitize(e *sentry.Event) *sentry.Event {
 	}
 	for key, value := range safeDispatchTags(e.Tags) {
 		out.Tags[key] = value
+	}
+	if route := out.Tags[routeTemplateTag]; route != "" {
+		// One issue per route.
+		out.Fingerprint = append(out.Fingerprint, route)
 	}
 	for i, ex := range e.Exception {
 		if i >= 1 {

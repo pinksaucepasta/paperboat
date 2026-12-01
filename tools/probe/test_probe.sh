@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-check for probe.sh with a fake pb and a local origin: a healthy run passes every step; a broken exec
-# fails both exec steps and nothing else, and the run exits 1.
+# fails every step that runs pb exec and nothing else, and the run exits 1.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); d=$(mktemp -d)
 mkdir -p "$d/bin" "$d/home/canary-www" "$d/home/inbox"
@@ -23,10 +23,61 @@ FAKE
 chmod +x "$d/bin/pb"
 for _ in $(seq 50); do port=$(sed -n 's/^Serving HTTP on .* port \([0-9]*\) .*/\1/p' "$d/server.log"); [ -n "$port" ] && break; sleep 0.1; done
 [ -n "$port" ] || { echo "test origin did not start: $(cat "$d/server.log")"; exit 1; }
-export RUN_A="env PATH=$d/bin:$PATH HOME=$d/home CANARY_T=fixture" RUN_B="env PATH=$d/bin:$PATH HOME=$d/home CANARY_T=fixture" PB=pb
+# A fake control plane for console_reads, and A's sign-in to it in the CLI's file credential store. The file
+# "api-mode" names the routes that misbehave.
+cat >"$d/api.py" <<'API'
+import http.server, os, sys, time
+state = sys.argv[1]
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        path = self.path.partition("?")[0]
+        with open(state + "/api-requests", "a") as log:
+            log.write(path + "\n")
+        mode = open(state + "/api-mode").read().split() if os.path.exists(state + "/api-mode") else []
+        status, body = 200, b'{"data":{}}'
+        if self.headers.get("Authorization") != "Bearer TOKENFIXTURE":
+            status = 401
+        elif "slow" in mode and path == "/v1/usage":
+            time.sleep(7)
+        elif "empty" in mode and path == "/v1/billing/workspaces/personal":
+            body = b""
+        elif "unavailable" in mode and path == "/v1/machines/summary":
+            status = 503
+        try:
+            self.send_response(status)
+            self.send_header("Support-Reference", "support_11111111-2222-4333-8444-555555555555")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:
+            pass
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+print(server.server_address[1], flush=True)
+server.serve_forever()
+API
+python3 -u "$d/api.py" "$d" >"$d/api.log" 2>&1 & api=$!
+trap 'kill $server $api; rm -rf "$d"' EXIT
+for _ in $(seq 50); do api_port=$(sed -n '1s/^\([0-9]*\)$/\1/p' "$d/api.log"); [ -n "$api_port" ] && break; sleep 0.1; done
+[ -n "$api_port" ] || { echo "fake API did not start: $(cat "$d/api.log")"; exit 1; }
+mkdir -p "$d/home/.config/paperboat/credentials/profiles" "$d/home/.config/paperboat/credentials/secrets"
+echo "{\"issuer\":\"http://127.0.0.1:$api_port\",\"access_secret_ref\":\"canary-access\",\"updated_at\":\"2026-12-01T00:00:00Z\"}" >"$d/home/.config/paperboat/credentials/profiles/canary.json"
+printf TOKENFIXTURE >"$d/home/.config/paperboat/credentials/secrets/canary-access.secret"
+export RUN_A="env PATH=$d/bin:$PATH HOME=$d/home XDG_CONFIG_HOME=$d/home/.config CANARY_T=fixture" RUN_B="env PATH=$d/bin:$PATH HOME=$d/home CANARY_T=fixture" PB=pb
 export CANARY_A=a CANARY_B=b CANARY_PORT=$port CANARY_TUNNEL_URL=http://127.0.0.1:$port PROBE_STEP_TIMEOUT=10 CANARY_ENV_NAME=CANARY_T CANARY_ENV_VALUE=fixture
 out=$("$here/probe.sh") || { echo "healthy run failed: $out"; exit 1; }
-[ "$(grep -c '"ok":true' <<<"$out")" = 9 ] || { echo "healthy run: $out"; exit 1; }
+[ "$(grep -c '"ok":true' <<<"$out")" = 10 ] || { echo "healthy run: $out"; exit 1; }
+[ "$(sort -u "$d/api-requests" | tr '\n' ' ')" = "/v1/billing/workspaces/personal /v1/billing/workspaces/personal/products /v1/client-configuration /v1/machines /v1/machines/overview /v1/machines/summary /v1/me /v1/usage /v1/workspaces " ] ||
+  { echo "console_reads did not read every dashboard route: $(sort -u "$d/api-requests")"; exit 1; }
+# A slow, an empty and a failing read each fail console_reads, all named in one run; the token is never printed.
+echo "slow empty unavailable" >"$d/api-mode"
+out=$(PROBE_STEPS=console_reads "$here/probe.sh") && { echo "broken console reads passed: $out"; exit 1; }
+for expected in 'GET /v1/usage: timed out after 5 s' 'GET /v1/billing/workspaces/personal: HTTP 200 with an empty body' 'GET /v1/machines/summary: HTTP 503' \
+  '"step":"console_reads","ok":false' '"references":\["support_11111111-2222-4333-8444-555555555555"\]'; do
+  grep -q "$expected" <<<"$out" || { echo "console_reads missed $expected: $out"; exit 1; }
+done
+! grep -q 'TOKENFIXTURE\|GET /v1/me\|GET /v1/workspaces' <<<"$out" || { echo "console_reads reported a passing route or the token: $out"; exit 1; }
+rm "$d/api-mode"
 [ -z "$(ls "$d/home/inbox")" ] || { echo "received file left in the Inbox"; exit 1; }
 # A value that did not arrive fails the env_exec step only (and never prints the expected value).
 if out=$(CANARY_ENV_VALUE=other "$here/probe.sh"); then echo "wrong ENV value passed: $out"; exit 1; fi
@@ -34,7 +85,7 @@ grep -q '"step":"env_exec","ok":false' <<<"$out" && [ "$(grep -c '"ok":false' <<
 if out=$(FAKE_FAIL=1 "$here/probe.sh"); then echo "broken exec passed: $out"; exit 1; fi
 grep -q '"step":"exec_a_to_b","ok":false,"seconds":[0-9]*,"error":"machine unreachable"' <<<"$out"
 grep -q '"step":"exec_b_to_a","ok":false' <<<"$out"
-[ "$(grep -c '"ok":true' <<<"$out")" = 6 ] || { echo "broken exec run: $out"; exit 1; }
+[ "$(grep -c '"ok":true' <<<"$out")" = 7 ] || { echo "broken exec run: $out"; exit 1; }
 # A team machine is probed in the team workspace when configured; its failure fails team_exec only.
 out=$(CANARY_TEAM=t CANARY_TEAM_MACHINE=c "$here/probe.sh") || { echo "team run failed: $out"; exit 1; }
 grep -q '"step":"team_exec","ok":true' <<<"$out" || { echo "team step missing: $out"; exit 1; }
@@ -107,7 +158,7 @@ flaky() { # failures: starts an edge that fails its first N requests
   for _ in $(seq 50); do (exec 3<>"/dev/tcp/127.0.0.1/$edge_port") 2>/dev/null && return 0; sleep 0.1; done
   echo "fake edge did not start"; exit 1
 }
-trap 'kill $server ${edge:-}; rm -rf "$d"' EXIT
+trap 'kill $server $api ${edge:-}; rm -rf "$d"' EXIT
 flaky 1
 out=$(FAKE_EDGE_PORT=$edge_port PROBE_STEPS="preview edge_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "first-visit 404 passed: $out"; exit 1; }
 python3 - "$out" <<'CHECK' || { echo "first-attempt evidence: $out"; exit 1; }

@@ -253,12 +253,23 @@ var dispatchTagKeys = []string{
 	"dispatch_conn_reused", "dispatch_conn_was_idle", "dispatch_conn_idle_ms", "dispatch_get_conn_ms", "dispatch_stage", "dispatch_error_class", "dispatch_budget_ms",
 	"dispatch_route_resolve_ms", "dispatch_edge_lookup_ms", "dispatch_dns_ms", "dispatch_connect_ms",
 	"dispatch_tls_ms", "dispatch_write_ms", "dispatch_first_byte_ms", "dispatch_total_ms", "dispatch_tries",
+	// An unhealthy route's window (httpapi route health).
+	routeTemplateTag, "route_total", "route_5xx", "route_slow", "route_p90_ms",
 }
+
+const routeTemplateTag = "route_template"
+
+// routeTemplatePattern is a registered mux pattern: an optional method and a path with {wildcards}.
+var routeTemplatePattern = regexp.MustCompile(`^(?:unmatched|(?:[A-Z]{3,7} )?/[A-Za-z0-9_./{}$-]{0,160})$`)
 
 func safeDispatchTags(tags map[string]string) map[string]string {
 	var out map[string]string
 	for _, key := range dispatchTagKeys {
-		if value := tags[key]; tokenPattern.MatchString(value) {
+		pattern := tokenPattern
+		if key == routeTemplateTag {
+			pattern = routeTemplatePattern
+		}
+		if value := tags[key]; pattern.MatchString(value) {
 			if out == nil {
 				out = make(map[string]string, len(dispatchTagKeys))
 			}
