@@ -44,14 +44,29 @@ type managedSSHService struct {
 	lastUnavailable   string // the last logged reason managed SSH could not start (logged once per change)
 }
 
+// warnManagedSSH is diagnosticlog.TryWarn; a variable so tests see the warnings.
+var warnManagedSSH = diagnosticlog.TryWarn
+
+// lastManagedSSHOff is the last reason logged by warnManagedSSHOff: each reason is logged once per process.
+var lastManagedSSHOff sync.Map
+
+// warnManagedSSHOff logs why managed SSH is not started, once per message, so telemetry sees it.
+func warnManagedSSHOff(message string, args ...any) {
+	if _, seen := lastManagedSSHOff.LoadOrStore(message, true); !seen {
+		warnManagedSSH(message, args...)
+	}
+}
+
 func newProductionManagedSSH(controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, registered func() (runtimeidentity.Registration, error), identity managedSSHIdentitySource, generation uint64, workerEpoch uint64, gate server.CapabilityGate, keyEvents *machineevents.Subscription, audit managedssh.SessionAudit) (*managedssh.Host, Service, error) {
 	if registration.MachineID == "" || registration.InstallationGeneration < 1 || identity == nil || generation == 0 || gate == nil || keyEvents == nil {
 		return nil, nil, ErrProductionInvalid
 	}
 	if registration.SSHUser == "" && registration.SSHPort == 0 {
+		warnManagedSSHOff("managed SSH is off: this machine registered no SSH target, so pb ssh to it cannot work", "reason", "no_ssh_target")
 		return nil, nil, nil
 	}
 	if registration.SSHUser == "" || registration.SSHPort == 0 {
+		warnManagedSSHOff("managed SSH is off: this machine's SSH target is incomplete, so pb ssh to it cannot work", "reason", "incomplete_ssh_target", "ssh_port", registration.SSHPort)
 		return nil, nil, ErrManagedSSHUnavailable
 	}
 	host, err := managedssh.NewHost(managedssh.HostConfig{ProbeTimeout: 3 * time.Second, DialTimeout: 10 * time.Second, Audit: audit, LoginDenied: managedssh.SystemRemoteLoginDenied})
@@ -199,7 +214,7 @@ func (s *managedSSHService) run(ctx context.Context) {
 				s.setHealth(health.Unavailable, "target_or_authority_unavailable")
 				if reason := err.Error(); reason != s.lastUnavailable {
 					s.lastUnavailable = reason
-					diagnosticlog.TryWarn("managed SSH is unavailable: pb ssh to this machine cannot work until this clears", "error", err)
+					warnManagedSSH("managed SSH is unavailable: pb ssh to this machine cannot work until this clears", "error", err)
 				}
 			} else {
 				s.lastUnavailable = ""
