@@ -16,9 +16,11 @@ func aggregateUsage(ctx context.Context, tx *db.Tx, args []any, out *Result) err
 		bucket = "day"
 	}
 	queryArgs := append(append([]any{}, args...), bucket)
+	// Sum per bucket and path first: grouping sets sort their input, and sorting every event spills to disk.
 	rows, err := tx.Query(ctx, `WITH measurements AS (
  SELECT date_trunc($13,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' bucket,
- mode,hosting,upload_bytes,download_bytes FROM resource_bandwidth_events e WHERE `+predicate+`
+ mode,hosting,sum(upload_bytes) upload_bytes,sum(download_bytes) download_bytes FROM resource_bandwidth_events e WHERE `+predicate+`
+ GROUP BY 1,2,3
  ) SELECT bucket,mode,hosting,coalesce(sum(upload_bytes),0)::bigint,
  coalesce(sum(download_bytes),0)::bigint,grouping(bucket),grouping(mode,hosting)
  FROM measurements GROUP BY GROUPING SETS ((),(mode,hosting),(bucket),(bucket,mode,hosting))

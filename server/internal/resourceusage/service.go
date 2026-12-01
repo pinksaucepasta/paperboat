@@ -219,32 +219,36 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err := aggregateUsage(ctx, tx, args, &out); err != nil {
 			return err
 		}
-		var total int64
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM resource_bandwidth_events e WHERE `+predicate+` GROUP BY resource_kind,resource_id,resource_route_id,machine_id) groups`, args...).Scan(&total); err != nil {
-			return err
-		}
-		out.Pagination = page(q.Limit, q.Offset, total)
+		// Group the window's events once, then page resources and their paths from that result. Never re-read the events per
+		// resource: a page of 200 then costs hundreds of rescans of the whole window and the request times out.
 		detailArgs := append(append([]any{}, args...), q.Limit, q.Offset, q.PathLimit, q.PathOffset)
-		rows, err := tx.Query(ctx, `WITH selected AS (
-          SELECT resource_kind,resource_id,resource_route_id,machine_id,max(resource_name) resource_name,max(machine_name) machine_name,sum(upload_bytes)::bigint upload,sum(download_bytes)::bigint download FROM resource_bandwidth_events e WHERE `+predicate+`
-          GROUP BY resource_kind,resource_id,resource_route_id,machine_id ORDER BY resource_kind,resource_id,resource_route_id,machine_id LIMIT $13 OFFSET $14
-        ) SELECT r.resource_kind,r.resource_id,r.resource_route_id,r.resource_name,r.machine_id,r.machine_name,r.upload,r.download,c.total,p.mode,p.hosting,p.node_id,p.node_name,p.upload,p.download
-        FROM selected r CROSS JOIN LATERAL (
-          SELECT count(*) total FROM (SELECT 1 FROM resource_bandwidth_events e WHERE `+predicate+` AND e.resource_kind=r.resource_kind AND e.resource_id=r.resource_id AND e.resource_route_id=r.resource_route_id AND e.machine_id=r.machine_id GROUP BY mode,hosting,node_id) paths
-        ) c LEFT JOIN LATERAL (
-          SELECT mode,hosting,node_id,max(node_name) node_name,sum(upload_bytes)::bigint upload,sum(download_bytes)::bigint download FROM resource_bandwidth_events e WHERE `+predicate+` AND e.resource_kind=r.resource_kind AND e.resource_id=r.resource_id AND e.resource_route_id=r.resource_route_id AND e.machine_id=r.machine_id
-          GROUP BY mode,hosting,node_id ORDER BY mode,hosting,node_id LIMIT $15 OFFSET $16
-        ) p ON true ORDER BY r.resource_kind,r.resource_id,r.resource_route_id,r.machine_id,p.mode,p.hosting,p.node_id`, detailArgs...)
+		rows, err := tx.Query(ctx, `WITH paths AS (
+          SELECT resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,max(resource_name) resource_name,max(machine_name) machine_name,max(node_name) node_name,sum(upload_bytes) upload,sum(download_bytes) download
+          FROM resource_bandwidth_events e WHERE `+predicate+`
+          GROUP BY resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id
+        ), resources AS (
+          SELECT resource_kind,resource_id,resource_route_id,machine_id,max(resource_name) resource_name,max(machine_name) machine_name,sum(upload)::bigint upload,sum(download)::bigint download,count(*) total
+          FROM paths GROUP BY resource_kind,resource_id,resource_route_id,machine_id
+        ), selected AS (
+          SELECT * FROM resources ORDER BY resource_kind,resource_id,resource_route_id,machine_id LIMIT $13 OFFSET $14
+        ), ranked AS (
+          SELECT paths.*,row_number() OVER (PARTITION BY resource_kind,resource_id,resource_route_id,machine_id ORDER BY mode,hosting,node_id) position
+          FROM paths JOIN selected USING (resource_kind,resource_id,resource_route_id,machine_id)
+        ) SELECT r.resource_kind,r.resource_id,r.resource_route_id,r.resource_name,r.machine_id,r.machine_name,r.upload,r.download,r.total,p.mode,p.hosting,p.node_id,p.node_name,p.upload::bigint,p.download::bigint,(SELECT count(*) FROM resources)
+        FROM selected r LEFT JOIN ranked p ON p.resource_kind=r.resource_kind AND p.resource_id=r.resource_id AND p.resource_route_id=r.resource_route_id AND p.machine_id=r.machine_id
+          AND p.position>$16::bigint AND p.position<=$16::bigint+$15::bigint
+        ORDER BY r.resource_kind,r.resource_id,r.resource_route_id,r.machine_id,p.mode,p.hosting,p.node_id`, detailArgs...)
 		if err != nil {
 			return err
 		}
+		var total int64
 		indexes := map[string]int{}
 		for rows.Next() {
 			var r Resource
 			var totalPaths int64
 			var mode, hosting, node, name sql.NullString
 			var upload, download sql.NullInt64
-			if err := rows.Scan(&r.Kind, &r.ID, &r.RouteID, &r.Name, &r.MachineID, &r.MachineName, &r.Upload, &r.Download, &totalPaths, &mode, &hosting, &node, &name, &upload, &download); err != nil {
+			if err := rows.Scan(&r.Kind, &r.ID, &r.RouteID, &r.Name, &r.MachineID, &r.MachineName, &r.Upload, &r.Download, &totalPaths, &mode, &hosting, &node, &name, &upload, &download, &total); err != nil {
 				rows.Close()
 				return err
 			}
@@ -263,7 +267,17 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		}
 		err = rows.Err()
 		rows.Close()
-		return err
+		if err != nil {
+			return err
+		}
+		// A page past the end has no row to carry the total.
+		if len(out.Resources) == 0 && q.Offset > 0 {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM resource_bandwidth_events e WHERE `+predicate+` GROUP BY resource_kind,resource_id,resource_route_id,machine_id) resources`, args...).Scan(&total); err != nil {
+				return err
+			}
+		}
+		out.Pagination = page(q.Limit, q.Offset, total)
+		return nil
 	})
 	return out, err
 }
