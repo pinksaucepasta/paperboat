@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -107,6 +108,8 @@ func renewalErrorClass(err error) string {
 	var dns *net.DNSError
 	var op *net.OpError
 	switch {
+	case errors.Is(err, controlbackoff.ErrIdentityRejected):
+		return "held_back"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	case errors.Is(err, context.Canceled):
@@ -210,7 +213,12 @@ func (s *RenewingTokenSource) token(ctx context.Context, reason string) (token s
 	response, err := s.client.Do(request)
 	if err != nil {
 		slog.Warn("identity renewal failed locally", "reason", reason, "error_class", renewalErrorClass(err), "caller_canceled", ctx.Err() != nil)
-		if ctx.Err() == nil { // the caller giving up is not the control plane failing
+		// A request held back by controlbackoff never left this computer: another request with this machine's
+		// identity was answered 401 and the shared breaker is waiting it out (G-32: a removed machine wrote
+		// renewal-backoff.json with 5 failures and no renewal reached the server). It is not a failed renewal: no
+		// renewal backoff, so the breaker's own probe decides, and a renewal it lets through gets the server's final
+		// answer (401 needs_login records the refusal).
+		if ctx.Err() == nil && !errors.Is(err, controlbackoff.ErrIdentityRejected) { // the caller giving up is not the control plane failing
 			retry.fail(err, 0, false)
 		}
 		return "", unavailableEnrollment(err)

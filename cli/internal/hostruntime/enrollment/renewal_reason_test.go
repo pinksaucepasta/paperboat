@@ -3,6 +3,7 @@ package enrollment
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
 
@@ -115,5 +117,44 @@ func TestUnreadableRegistrationDoesNotStartARenewal(t *testing.T) {
 	}
 	if token, err := source.Token(context.Background()); err != nil || token != credential || renewals.Load() != 0 {
 		t.Fatalf("token=%q err=%v renewals=%d", token, err, renewals.Load())
+	}
+}
+
+type heldBackTransport struct{ calls atomic.Int32 }
+
+func (t *heldBackTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	t.calls.Add(1)
+	return nil, fmt.Errorf("held: %w", controlbackoff.ErrIdentityRejected)
+}
+
+// G-32 rehearsal 3: the machine was removed, another request's 401 opened controlbackoff's breaker, and every
+// renewal was then refused locally by it. renewal.go counted each as a transient failure (renewal-backoff.json,
+// failures=5, nothing reached the server). A held-back request is not a failed renewal: no backoff is written and
+// the next attempt is not held by a renewal window of its own.
+func TestRenewalHeldBackByControlBackoffIsNotARenewalFailure(t *testing.T) {
+	logs := captureSlog(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	root, store := renewalStateRoot(t)
+	if err := writeIdentity(root, RuntimeIdentity{Version: 1, HelperID: "hlp_1", MachineID: "machine_1", EnvironmentID: "env_1", Credential: "expired-helper-credential-012345678901234567890", ExpiresAt: now.Add(-time.Hour), KeyID: store.Current().ID}); err != nil {
+		t.Fatal(err)
+	}
+	transport := &heldBackTransport{}
+	source, err := NewRenewingTokenSource(RenewingTokenConfig{ControlURL: "https://control.invalid", StateRoot: root, Transport: transport, Timeout: time.Second, Clock: func() time.Time { return now }, OperationID: func() (string, error) { return "op_renew_held_01", nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := source.Token(context.Background()); err == nil {
+			t.Fatal("held-back renewal unexpectedly succeeded")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, renewalBackoffFile)); !os.IsNotExist(err) {
+		t.Fatalf("held-back request wrote %s (stat err %v)", renewalBackoffFile, err)
+	}
+	if transport.calls.Load() != 2 {
+		t.Fatalf("second attempt was held by a renewal backoff: transport calls=%d", transport.calls.Load())
+	}
+	if !strings.Contains(logs.String(), "error_class=held_back") {
+		t.Fatalf("log lacks error_class=held_back:\n%s", logs.String())
 	}
 }
