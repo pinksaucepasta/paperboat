@@ -4,7 +4,8 @@
 # GitHub runs 5 macOS jobs per repository owner at once, so the 15 slots are three owners' runner repositories:
 #   1-5 linuxpool-gh (second account), 6-10 winpool-gh (third owner), 11-15 this checkout's repository (shares its 5 with CI)
 # Blacksmith Macs are paid by the minute: neither start nor keep ever requests one. With linuxpool-gh switched off they
-# are on demand in its slots 1-5, destroyed as soon as they are freed, and they end by themselves after 20 idle minutes.
+# are on demand in slots 1-5 and then 15, 14, 13 when those are idle, destroyed as soon as they are freed, and they end
+# by themselves after 20 idle minutes.
 #
 #   macpool.sh ondemand [HOURS]  one Blacksmith Mac (lease HOURS 1-3, default 2), waits for SSH (`runner take --blacksmith`)
 #   macpool.sh destroy N         cancel the Blacksmith run behind machine N; does nothing to any other (`runner free`)
@@ -40,7 +41,7 @@ POOL=macpool
 . "$HERE/pool_keep.sh"
 . "$HERE/pool_ondemand.sh"
 BLACKSMITH_LABEL=blacksmith-6vcpu-macos-26
-ONDEMAND_SLOTS='1 2 3 4 5' # the linuxpool-gh account's, while it is switched off
+ONDEMAND_SLOTS='1 2 3 4 5 15 14 13' # 1-5: the linuxpool-gh account's, while it is switched off; the rest only when idle
 ondemand_check() { pool_off linuxpool-gh || die "on-demand Macs use slots 1-5, which are the linuxpool-gh account's unless it is switched off"; }
 
 die() { echo "macpool: $*" >&2; exit 1; }
