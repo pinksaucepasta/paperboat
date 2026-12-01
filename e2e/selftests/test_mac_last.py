@@ -83,6 +83,9 @@ class World:
         def shell(script, **_):
             ruled.extend(['rule'] if 'visudo -cf' in script else [])
             done = mock.MagicMock(code=0)
+            for line in ('PBE2E-HOSTMARK-WRITTEN', 'PBE2E-HOSTMARK-READ'):  # a host pb was never installed on
+                if line in script:
+                    done.stdout = line + '\n'
             if 'PBE2E-INBOX-READ' in script:
                 done.stdout = 'PBE2E-INBOX-READ\n'
             if 'PBE2E-OPENSSH-READ' in script:  # a Windows machine without OpenSSH

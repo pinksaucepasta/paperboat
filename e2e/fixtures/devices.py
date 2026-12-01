@@ -5,7 +5,7 @@ import secrets
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import blacksmith, build, durations, hostbudget, netblock, pool, uninstall
+from e2e.fixtures import blacksmith, build, durations, hostbudget, hostmark, netblock, pool, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -38,7 +38,7 @@ def ensure_clean(t, device):
         raise V.SetupError(f'earlier pb state would not go: {remaining}')
 
 
-def acquire(t, role, platform, among=None):
+def acquire(t, role, platform, among=None, unused=False):
     """The one place a cell claims a machine, Macs included. A Mac is scarce and a Blacksmith VM (macOS or Windows) is
     paid by the minute: neither is ever held while the cell waits for another host. Every other host (the browser
     runner, peers) is claimed before it, and nothing is claimed after it, a second Mac included. A cell that asks anyway
@@ -46,7 +46,10 @@ def acquire(t, role, platform, among=None):
 
     `among`: the only machines that will do (a row that needs a host in a given place; Linux only). Such a host is not
     part of the cell's Linux reservation and is claimed before it, so that a shared browser host never lands on it: the
-    row claims its placed hosts first, always in the same order, and its need is declared as placed:N."""
+    row claims its placed hosts first, always in the same order, and its need is declared as placed:N.
+
+    `unused`: only a Mac or Windows host with no sign that pb was ever installed on it (fixtures/hostmark.py); a used
+    one, or one that cannot say, is released untouched and another is claimed."""
     if t.last_host:
         raise V.SetupError(f'harness bug: {t.test.id} asks for a {platform} machine ({role}) while it holds '
                            f'{t.last_host.what}: claim every other host first and that one last')
@@ -57,6 +60,8 @@ def acquire(t, role, platform, among=None):
             raise V.SetupError(f'harness bug: only a Linux host can be asked for by name, not {platform}')
         if t.linux_hosts is not None:
             raise V.SetupError(f'harness bug: {t.test.id} asks for a placed host after its Linux reservation')
+    if unused and platform not in (P.MACOS, P.WINDOWS):
+        raise V.SetupError(f'harness bug: only a Mac or Windows host says whether it was used, not {platform}')
     purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} {role} {platform}'  # the cell, then this machine
     need = durations.lease_need(t.test, t.platform)  # every runner of the cell, the browser's too
     lease_ends = {}  # name -> epoch its lease ends; None for a static host
@@ -82,6 +87,10 @@ def acquire(t, role, platform, among=None):
             if check.code:
                 raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
         elif clean:
+            if platform in (P.MACOS, P.WINDOWS):
+                if unused:
+                    hostmark.require_unused(device)  # before ensure_clean, which removes what would say so
+                hostmark.mark(device, purpose)  # before anything is cleaned or installed on it
             ensure_clean(t, device)
         return device
 

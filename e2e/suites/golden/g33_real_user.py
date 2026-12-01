@@ -543,5 +543,5 @@ def windows(t, account, device):
                                         'rule lets them sudo without one)'})
 def run(t):
     account = t.account()
-    device = t.device('machine')
+    device = t.device('machine', unused=True)  # a stranger's machine: pb was never installed on it
     (windows if device.is_windows else mac)(t, account, device)

@@ -49,6 +49,12 @@ console) is SETUP-FAIL when the served console is older than the build under tes
 is not final, `E2E_CONSOLE_SKEW=record` runs it anyway: `result.json` then has `console_unverified`, and `report.md` says
 so at the top and beside the verdict.
 
+**G-33 runs on a host no pb was ever installed on.** Its claim refuses a used Mac or Windows host, releases it and takes
+another; with none left the cell is SETUP-FAIL and names each refused host and why. Every cell that claims a Mac or
+Windows host first writes `/Users/Shared/pbe2e-host-used` or `C:\ProgramData\pbe2e-host-used`, which no uninstall or
+cleanup removes; installs made outside the suite are known by what they leave (`fixtures/hostmark.py`). A host that
+cannot be read is refused. Pool runners are single-use for this row: start fresh ones for it.
+
 **What may stay on Windows (G-33's PATH check).** Microsoft's OpenSSH and its one Machine PATH entry
 `C:\\Program Files\\OpenSSH\\`, only when Paperboat installed it in that cell (`fixtures/windows_openssh.py`: absent
 before; the product's `openssh-install.json` of this cell, read before `pb uninstall`, or for a build not known to write
