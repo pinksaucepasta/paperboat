@@ -1,5 +1,7 @@
 """A person's terminal on a device: an interactive shell on a real pty over ssh, typed into line by line, with the time
 every piece of output arrived."""
+import codecs
+from collections import Counter
 import re
 import time
 
@@ -12,7 +14,10 @@ ANSI = re.compile(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[ -/]*[@-
 NEW_ROW = r'\x1b\[\d*(?:;1)?[Hf]'
 LINE_END = re.compile(rb'\r\n|\n|\r|' + NEW_ROW.encode())
 # the start of a sequence whose end has not arrived yet
-UNFINISHED = re.compile(r'\x1b(?:\[[0-9;?<>=]*[ -/]*|\][^\x07\x1b]*)?$')
+UNFINISHED = re.compile(r'\x1b(?:\[[0-9;?<>=]*[ -/]*|\][^\x07\x1b]*\x1b?|[()])?$')
+# one step of terminal output: a CSI sequence (its parameters and letter), any other sequence, a control, or text
+STEP = re.compile(r'\x1b\[([0-9;?<>=]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b.?'
+                  r'|([^\x00-\x1f\x7f]+)|(.)', re.S)
 
 
 def clean(text):
@@ -53,8 +58,123 @@ def last_line(raw):
     return next((line for line in reversed(lines) if line), '')
 
 
+class Screen:
+    """The text a person's window shows and where it stands, as far as telling something new from mere traffic needs:
+    colours, the cursor, titles, and a line redrawn as it already was show nothing new. Rows are kept for ever (nothing
+    scrolls away); `height` is only what a cursor position counts from (the G-33 window on Windows is 3000 rows)."""
+
+    def __init__(self, height=3000):
+        self.height, self.rows, self.row, self.column = height, [], 0, 0
+        self.decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
+        self.pending = ''
+        self.since_new = Counter()  # lines that appeared (+) or went (-) since something new was last shown
+        self.touched = set()
+
+    def feed(self, data):
+        """-> whether this output put something on the screen that was not there: a line, or a changed one, such as
+        a spinner's next frame or a counter's next second. Taking text away, or part of a line being rewritten, is
+        not."""
+        text = self.pending + self.decoder.decode(data)
+        unfinished = UNFINISHED.search(text)
+        self.pending = text[unfinished.start():] if unfinished else ''
+        self.touched = set()
+        for found in STEP.finditer(text[:len(text) - len(self.pending)]):
+            parameters, letter, shown, control = found.groups()
+            if shown:
+                line = self._line(self.row)
+                self._set(self.row, line[:self.column].ljust(self.column) + shown + line[self.column + len(shown):])
+                self.column += len(shown)
+            elif letter:
+                if parameters[:1] not in ('?', '<', '>', '='):
+                    self._command(letter, [int(part) if part else 0 for part in parameters.split(';')])
+            elif control == '\r':
+                self.column = 0
+            elif control == '\n':
+                self.row += 1
+            elif control == '\b':
+                self.column = max(0, self.column - 1)
+            elif control == '\t':
+                self.column += 8 - self.column % 8
+        gone = [line for line, count in self.since_new.items() if count < 0]
+        new = any(self.since_new[line] > 0 and not any(old.startswith(line) for old in gone) for line in self.touched)
+        if new:
+            self.since_new.clear()
+        return new
+
+    def _line(self, row):
+        while len(self.rows) <= row:
+            self.rows.append('')
+        return self.rows[row]
+
+    def _set(self, row, line):
+        before, after = self._line(row).rstrip(), line.rstrip()
+        self.rows[row] = line
+        if before != after:
+            for text, change in ((before, -1), (after, 1)):
+                if text:
+                    self.since_new[text] += change
+                    if not self.since_new[text]:
+                        del self.since_new[text]
+            if after:
+                self.touched.add(after)
+
+    def _command(self, letter, values):
+        first, count = values[0], max(1, values[0])
+        top = max(0, len(self.rows) - self.height)
+        if letter in 'Hf':
+            self.row = top + count - 1
+            self.column = max(1, values[1] if len(values) > 1 else 1) - 1
+        elif letter in 'AF':
+            self.row = max(top, self.row - count)
+        elif letter in 'BE':
+            self.row += count
+        elif letter == 'C':
+            self.column += count
+        elif letter == 'D':
+            self.column = max(0, self.column - count)
+        elif letter == 'G':
+            self.column = count - 1
+        elif letter == 'd':
+            self.row = top + count - 1
+        elif letter in 'KJXP@':
+            line, at = self._line(self.row), self.column
+            if letter == 'K':
+                self._set(self.row, line[:at] if first == 0 else ' ' * (at + 1) + line[at + 1:] if first == 1 else '')
+            elif letter == 'X':
+                self._set(self.row, line[:at].ljust(at) + ' ' * count + line[at + count:])
+            elif letter == 'P':
+                self._set(self.row, line[:at] + line[at + count:])
+            elif letter == '@':
+                self._set(self.row, line[:at].ljust(at) + ' ' * count + line[at:])
+            elif first in (0, 1, 2):
+                if first == 0:
+                    self._set(self.row, line[:at])
+                    rows = range(self.row + 1, len(self.rows))
+                elif first == 1:
+                    self._set(self.row, ' ' * (at + 1) + line[at + 1:])
+                    rows = range(top, self.row)
+                else:
+                    rows = range(top, len(self.rows))
+                for row in rows:
+                    self._set(row, '')
+        if letter in 'EF':
+            self.column = 0
+
+
+def visible_marks(marks, output):
+    """The marks whose output showed the person something new."""
+    screen, seen, shown = Screen(), 0, []
+    for at, size in marks:
+        if screen.feed(bytes(output[seen:size])):
+            shown.append((at, size))
+        seen = size
+    return shown
+
+
 def longest_gap(marks, output, start, end):
-    """-> (seconds, last line shown before it) of the longest time between `start` and `end` with nothing new."""
+    """-> (seconds, last line shown before it) of the longest time between `start` and `end` in which the terminal
+    showed nothing new (Screen): output that changes nothing a person sees does not end it."""
+    marks = visible_marks(list(marks), output)
     times = [(start, max((size for at, size in marks if at <= start), default=0))]
     times += [(at, size) for at, size in marks if start < at <= end]
     times.append((end, times[-1][1]))

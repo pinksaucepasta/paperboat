@@ -221,6 +221,100 @@ class Quiet(unittest.TestCase):
         self.assertEqual(kept.splitlines()[1], '[    +3.0s] next')
 
 
+class NothingNew(unittest.TestCase):
+    """Only a visible change ends a silence. The sequences are those a Windows ConPTY and a Mac's pty sent in real G-33
+    runs; each case leaves 15 s between the one-liner and the next thing a person could see."""
+
+    SPINNER = '  [|] Waiting for approval (0s)'
+    # what a window can be sent while showing nothing new
+    CONPTY_TRAFFIC = ['\x1b[?25l', '\x1b[?25h', '\x1b[m', '\x1b]0;Administrator: powershell\x07', '\x1b[K', '\r',
+                      '\r\n', '\x1b[5;1H', '\x1b[?25l\x1b[3;1H' + SPINNER + '\x1b[K\x1b[?25h',
+                      '\x1b[?25l\x1b[H\x1b[2J\x1b[Hirm x | iex\r\n\r\n' + SPINNER + '\x1b[K\x1b[?25h',
+                      '\x1b[3;1H' + SPINNER[:12], SPINNER[12:] + '\x1b[K', '\x1b[3;1H\x1b[K', '\x1b[3;1H' + SPINNER]
+    MAC_TRAFFIC = ['\r\x1b[2K' + SPINNER, '\x1b[?25l', '\x1b[?25h', '\x1b[0m', '\r', '\r\x1b[2K', SPINNER,
+                   '\x1b]0;pb\x1b\\', '\x1b[', '0m', '\x07', '\r\x1b[K' + SPINNER[:9], '\r' + SPINNER]
+
+    def gap(self, first, traffic, last, every=1.0, until=15.0):
+        output, marks = bytearray(), []
+
+        def arrive(at, text):
+            output.extend(text.encode())
+            marks.append((at, len(output)))
+        arrive(100.0, first)
+        at, index = 100.0, 0
+        while at + every < 100.0 + until:
+            at += every
+            arrive(at, traffic[index % len(traffic)])
+            index += 1
+        arrive(100.0 + until, last)
+        return T.longest_gap(marks, output, 100.0, 100.0 + until + 0.1)
+
+    def paths(self):
+        yield ('windows', f'irm x | iex\r\n\r\n\x1b[3;1H{self.SPINNER}\x1b[K', self.CONPTY_TRAFFIC,
+               '\x1b[4;1HInstalled pb')
+        yield 'mac', f'curl x | sh\r\n\r{self.SPINNER}', self.MAC_TRAFFIC, '\r\nInstalled pb'
+
+    def test_traffic_that_shows_nothing_new_does_not_end_a_silence(self):
+        for name, first, traffic, last in self.paths():
+            with self.subTest(name):
+                seconds, shown = self.gap(first, traffic, last)
+                self.assertAlmostEqual(seconds, 15.0)
+                self.assertEqual(shown, self.SPINNER.strip())
+
+    def test_and_the_row_fails_for_it_on_both_paths(self):
+        for name, first, traffic, last in self.paths():
+            with self.subTest(name):
+                output, marks = bytearray(), []
+                for index, text in enumerate([first, *traffic, last]):
+                    output.extend(text.encode())
+                    marks.append((100.0 + index * 15.0 / (len(traffic) + 1), len(output)))
+                window = types.SimpleNamespace(screen=lambda: T.clean(output.decode()), marks=marks, output=output)
+                t = mock.MagicMock()
+                t.redact = str
+                failed = []
+
+                @contextlib.contextmanager
+                def step(title, **_):
+                    try:
+                        yield
+                    except V.CheckFailed as problem:
+                        failed.append((title, str(problem)))
+                t.step = step
+                t.check = lambda ok, why: None if ok else (_ for _ in ()).throw(V.CheckFailed(why))
+                t.equal = lambda a, b, why: None
+                g33.judge_install(t, window, {'prompts': 1, 'approved': True, 'code': 0, 'finished': 115.1}, 100.0,
+                                  False)
+                self.assertTrue(any('nothing new' in title and '15.' in why for title, why in failed), failed)
+
+    def test_a_moving_spinner_or_counter_ends_it_every_time(self):
+        frames = {'spinner': [f'  [{mark}] Waiting for approval (0s)' for mark in '/-\\|'],
+                  'counter': [f'  [|] Waiting for approval ({second}s)' for second in range(1, 40)]}
+        for kind, lines in frames.items():
+            for name, first, _, last in self.paths():
+                redraw = (lambda line: f'\x1b[3;1H{line}\x1b[K') if name == 'windows' else \
+                    (lambda line: f'\r\x1b[2K{line}')
+                with self.subTest(f'{name} {kind}'):
+                    self.assertAlmostEqual(self.gap(first, [redraw(line) for line in lines], last)[0], 1.0)
+
+    def test_new_text_ends_it_even_when_it_repeats_a_line_further_down(self):
+        for traffic in (['\r\nretrying'], ['.']):  # a line printed again, and dots that grow
+            with self.subTest(traffic):
+                self.assertAlmostEqual(self.gap('start\r\n', traffic, '\r\nend', every=2.0)[0], 2.0, delta=1.0)
+
+    def test_scrolling_blank_lines_and_clearing_are_not_new(self):
+        for traffic in (['\r\n'], ['\x1b[2J'], ['\x1b[H\x1b[J'], ['\x1b[2K']):
+            with self.subTest(traffic):
+                self.assertAlmostEqual(self.gap('one\r\ntwo', traffic, '\r\nthree')[0], 15.0)
+
+    def test_text_cut_inside_a_character_or_a_sequence_is_read_whole(self):
+        raw = 'caf\u00e9 \x1b[32mdone\x1b[0m \x1b]0;title\x1b\\'.encode()
+        for cut in range(len(raw) + 1):
+            screen = T.Screen()
+            screen.feed(raw[:cut])
+            screen.feed(raw[cut:])
+            self.assertEqual([line.rstrip() for line in screen.rows], ['caf\u00e9 done'], cut)
+
+
 class Judged(unittest.TestCase):
     """Each way a person's install goes wrong fails its own step and no other."""
 
