@@ -28,6 +28,7 @@ type pairStep struct {
 	frames   []string
 	every    time.Duration // non-terminal "still waiting" interval
 	frame    time.Duration
+	mu       sync.Mutex // serializes frames with helper output written through stopOnWrite
 	stop     chan struct{}
 	done     chan struct{}
 	stopOnce sync.Once
@@ -100,11 +101,13 @@ func (s *pairStep) spin() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for i := 0; ; i++ {
+			s.mu.Lock()
 			if s.tty {
 				fmt.Fprintf(s.w, "\r\x1b[2K  [%s] %s (%ds)", s.frames[i%len(s.frames)], s.label(), s.elapsed())
 			} else if i > 0 {
 				fmt.Fprintf(s.w, "  still waiting (%ds)\n", s.elapsed())
 			}
+			s.mu.Unlock()
 			select {
 			case <-s.stop:
 				return
@@ -138,11 +141,13 @@ func (s *pairStep) plain() { s.finish("") }
 
 func (s *pairStep) finish(mark string) {
 	s.stopOnce.Do(func() {
-		s.settled = true
 		if s.stop != nil {
 			close(s.stop)
 			<-s.done
 		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.settled = true
 		switch {
 		case s.tty && mark == "":
 			fmt.Fprintf(s.w, "\r\x1b[2K%s\n", s.text)
@@ -154,10 +159,16 @@ func (s *pairStep) finish(mark string) {
 	})
 }
 
-// stopOnWrite returns w, which first leaves the plain line on its first byte.
+// stopOnWrite returns w for helper output during the step. On a terminal each write first clears the spinner line,
+// so the helper's lines (the certificate dialog notice, say) print above it and the spinner keeps going below
+// (G-33: the first helper line used to stop the spinner, leaving 28 s of silence). Off a terminal it writes as is.
 func (s *pairStep) stopOnWrite(w io.Writer) io.Writer {
 	return writerFunc(func(p []byte) (int, error) {
-		s.plain()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.tty && s.stop != nil && !s.settled {
+			fmt.Fprint(s.w, "\r\x1b[2K")
+		}
 		return w.Write(p)
 	})
 }

@@ -47,18 +47,23 @@ func TestPairStepOnATerminalSpinsThenLeavesOneFinishedLine(t *testing.T) {
 	}
 }
 
-func TestPairStepStopsSpinningAtTheFirstHelperByte(t *testing.T) {
+// G-33: the certificate dialog notice from the helper stopped the spinner and left 28 s of silence. Helper output
+// now prints above the spinner, which keeps going until the step ends.
+func TestPairStepKeepsSpinningAroundHelperOutput(t *testing.T) {
 	var out bytes.Buffer
 	step := newPairStepFor(&out, "Starting the machine services...", true)
+	step.frames = asciiFrames
 	step.spin()
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(150 * time.Millisecond)
 	if _, err := step.stopOnWrite(&out).Write([]byte("helper says hi\n")); err != nil {
 		t.Fatal(err)
 	}
-	step.spin()
+	time.Sleep(150 * time.Millisecond)
 	step.end(true)
-	if got := out.String(); !strings.HasSuffix(got, "\r\x1b[2KStarting the machine services...\nhelper says hi\n") {
-		t.Fatalf("helper output not after a plain line, or frames resumed: %q", got)
+	got := out.String()
+	at := strings.Index(got, "\r\x1b[2Khelper says hi\n")
+	if at < 0 || !strings.Contains(got[at:], "] Starting the machine services (0s)") || !strings.HasSuffix(got, "  [ok] Starting the machine services (0s)\n") {
+		t.Fatalf("helper output not above a still-running spinner: %q", got)
 	}
 }
 

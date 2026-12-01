@@ -64,7 +64,7 @@ var app = Tree{
 	"credentials":     profile,
 	"machineguard":    {"trusted-ca": nil},
 	"file-index.json": nil,
-	"update-policy":   {hex32 + hex32 + ".json": nil},
+	"update-policy":   {hex32 + hex32 + ".json": nil, hex32 + hex32 + "-client-caps.json": nil}, // cmd/pb client_caps.go
 	"daemon.lock":     nil, "daemon.lock.owner.json": nil, "install.lock": nil, "machine-inventory.json": nil,
 	"daemon.sock": nil, "local-api.sock": nil, "paperboat-ssh-agent.sock": nil, "ssh_known_hosts": nil,
 	"run":         {"local-api.sock": nil, "paperboat-ssh-agent.sock": nil, "ssh_known_hosts": nil, "daemon.sock": nil},
