@@ -1,0 +1,56 @@
+package main
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"testing"
+)
+
+// callsIn reports whether function fn in file calls name (a plain or package-qualified call).
+func callsIn(t *testing.T, file, fn, name string) bool {
+	t.Helper()
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range parsed.Decls {
+		f, ok := decl.(*ast.FuncDecl)
+		if !ok || f.Name.Name != fn || f.Body == nil {
+			continue
+		}
+		found := false
+		ast.Inspect(f.Body, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			switch fun := call.Fun.(type) {
+			case *ast.Ident:
+				found = found || fun.Name == name
+			case *ast.SelectorExpr:
+				found = found || fun.Sel.Name == name
+			}
+			return true
+		})
+		return found
+	}
+	t.Fatalf("%s not found in %s", fn, file)
+	return false
+}
+
+// The G-07 cleanup steps are unit-tested on their own; this keeps uninstall calling them (deleting a call left every
+// unit test green while the E2E cleanup failed).
+func TestUninstallStillCallsEveryG07CleanupStep(t *testing.T) {
+	for _, want := range []struct{ fn, call string }{
+		{"uninstallCommand", "RemoveUserSupervisor"},
+		{"uninstallCommand", "stopForegroundDaemons"},
+		{"uninstallCommand", "refuseForegroundDaemonAsPID1"},
+		{"purgeUserPaperboatState", "removeSessionOwnerRuntime"},
+		{"purgeUserPaperboatState", "pruneEmptyParent"},
+	} {
+		if !callsIn(t, "uninstall_command.go", want.fn, want.call) {
+			t.Errorf("%s no longer calls %s: uninstall would leave G-07 leftovers", want.fn, want.call)
+		}
+	}
+}
