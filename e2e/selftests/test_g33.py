@@ -3,6 +3,7 @@ build it serves."""
 import contextlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from e2e.suites.golden import g33_real_user as g33
 
 INSTALL_SH = Path(__file__).resolve().parents[2] / 'cli' / 'tools' / 'install.sh'
 INSTALL_PS1 = INSTALL_SH.with_name('install.ps1')
-LINK = 'https://app.example.test/cli/approve/abcdef123456'
+LINK = 'https://app.example.test/cli/authorize?code=WXYZ-2345'
 # what a person's terminal shows: the sudo prompt, the approval link, the sign-in, the shell's mark
 PERSON = '''import sys, time
 def say(text): sys.stdout.write(text); sys.stdout.flush()
@@ -118,8 +119,82 @@ class Redaction(unittest.TestCase):
     def test_the_printed_link_is_hidden_even_when_nothing_registered_it(self):
         shown = redact.Redactor()('Open this link on any device to sign in and approve this computer:\r\n\r\n  '
                                   f'{LINK}\r\n\r\nCode: ABCD')
-        self.assertNotIn('abcdef123456', shown)
+        self.assertNotIn('WXYZ', shown)
         self.assertIn('Code: ABCD', shown)
+
+
+# What Windows' ConPTY really sends for pb's approval block (captured from a program making pb's own writes, in the
+# window the row opens): no CR or LF, the cursor is put at column 1 of a row instead.
+CONPTY = ('Open this link on any device to sign in and approve this computer:\x1b[5;1H  {link}\x1b[7;1HCode: {code} '
+          '(the page shows the same code)\x1b[9;1H\x1b[?25h  [|] Waiting for approval (0s)\x1b[K\r'
+          '  [/] Waiting for approval (0s)\x1b[K')
+UNIX = ('Open this link on any device to sign in and approve this computer:\r\n\r\n  {link}\r\n\r\nCode: {code} '
+        '(the page shows the same code)\r\n\r\n')
+LONG_LINK = f'https://app.example.test/{"a" * 250}?code=WXYZ-2345'
+
+
+class ConPty(unittest.TestCase):
+    def shapes(self):
+        for name, shape in (('conpty', CONPTY), ('unix', UNIX)):
+            for link in (LINK, LONG_LINK):
+                yield name, link, shape.format(link=link, code='WXYZ-2345')
+
+    def test_the_link_is_found_and_never_half_of_it_wherever_the_output_is_cut(self):
+        for name, link, raw in self.shapes():
+            with self.subTest(name, length=len(link)):
+                for end in range(len(raw) + 1):
+                    found = re.search(T.APPROVAL, T.clean(raw[:end]))
+                    if end >= raw.index(link) + len(link):
+                        self.assertEqual(found and found[1], link, end)
+                    else:
+                        self.assertIsNone(found, f'cut at {end}: took part of the link')
+
+    def test_nothing_has_to_follow_the_link(self):
+        glued = f'Open this link on any device to sign in and approve this computer:  {LINK}Code: WXYZ-2345'
+        self.assertEqual(re.search(T.APPROVAL, glued)[1], LINK)
+
+    def test_a_link_without_a_whole_user_code_is_never_approved(self):
+        for link in (LINK[:-1], 'https://app.example.test/cli/authorize', LINK.replace('2345', '23I5'),
+                     LINK.replace('?code=', '?scope=')):
+            with self.subTest(link[-14:]):
+                shown = T.clean(CONPTY.format(link=link, code='WXYZ-2345'))
+                self.assertIsNone(re.search(T.APPROVAL, shown))
+
+    def test_converse_approves_the_whole_link_from_conpty_output_arriving_in_pieces(self):
+        raw = CONPTY.format(link=LINK, code='WXYZ-2345') + '\x1b[11;1HPBE2E-END-0\r\n'
+        shown = [T.clean(raw[:end]) for end in range(0, len(raw) + 7, 7)]
+        window = types.SimpleNamespace(screen=lambda: shown.pop(0) if len(shown) > 1 else shown[0],
+                                       ended=lambda: False, send=lambda text: None)
+        approved = []
+        with mock.patch.object(T.time, 'sleep'):
+            said = T.converse(window, 30, approve=approved.append, secret=lambda value: value)
+        self.assertEqual((approved, said['approved'], said['code']), ([LINK], True, 0))
+
+    def test_the_link_and_the_code_are_hidden_in_raw_output_cut_anywhere_nothing_registered_them(self):
+        for name, link, raw in self.shapes():
+            with self.subTest(name, length=len(link)):
+                for text in (raw, T.clean(raw)):
+                    self.assertNotIn('WXYZ-2345', redact.Redactor()(text))
+                    self.assertNotIn('app.example.test', redact.Redactor()(text))
+
+    def test_conpty_rows_are_lines_in_the_evidence_and_in_the_last_line(self):
+        raw = CONPTY.format(link=LINK, code='WXYZ-2345').encode()
+        kept = T.timestamped([(101.0, len(raw))], raw, 100.0, str).splitlines()
+        self.assertEqual([line.split('] ', 1)[1] for line in kept],
+                         ['Open this link on any device to sign in and approve this computer:', f'  {LINK}',
+                          'Code: WXYZ-2345 (the page shows the same code)', '  [|] Waiting for approval (0s)',
+                          '  [/] Waiting for approval (0s)'])
+        self.assertEqual(T.last_line(raw), '[/] Waiting for approval (0s)')
+
+    def test_a_cursor_move_inside_a_row_is_not_a_line_end(self):
+        self.assertEqual(T.clean('a\x1b[5;17Hb\x1b[12;10fc'), 'abc')
+        self.assertEqual(T.clean('a\x1b[Hb\x1b[7Hc\x1b[8;1fd'), 'a\nb\nc\nd')
+
+    def test_a_line_is_stamped_when_it_shows_not_when_the_bytes_before_it_arrived(self):
+        chunks = [b'irm x | iex\r\n', b'\x1b[?25l', b'\x1b[m\x1b[', b'?25hInstalled pb', b' to C:\\pb\r\n']
+        sizes = [sum(map(len, chunks[:index + 1])) for index in range(len(chunks))]
+        kept = T.timestamped(list(zip((100.0, 100.4, 100.9, 118.0, 118.5), sizes)), b''.join(chunks), 100.0, str)
+        self.assertEqual(kept.splitlines()[1], '[   +18.0s] Installed pb to C:\\pb')
 
 
 class Quiet(unittest.TestCase):

@@ -8,11 +8,15 @@ from e2e.platforms.ssh import SshProc
 
 # colours, cursor moves (ConPTY repaints with them), window titles
 ANSI = re.compile(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b[()][A-Za-z0-9]|\x1b[=>78DEHMNOZc]')
-LINE_END = re.compile(rb'\r\n|\n|\r')
+# A Windows terminal (ConPTY) does not end a program's lines with CR or LF: it moves the cursor to column 1 of a row.
+NEW_ROW = r'\x1b\[\d*(?:;1)?[Hf]'
+LINE_END = re.compile(rb'\r\n|\n|\r|' + NEW_ROW.encode())
+# the start of a sequence whose end has not arrived yet
+UNFINISHED = re.compile(r'\x1b(?:\[[0-9;?<>=]*[ -/]*|\][^\x07\x1b]*)?$')
 
 
 def clean(text):
-    return ANSI.sub('', text)
+    return ANSI.sub('', re.sub(NEW_ROW, '\n', text))
 
 
 class Terminal(SshProc):
@@ -60,8 +64,9 @@ def longest_gap(marks, output, start, end):
 
 
 def timestamped(marks, output, start, redact):
-    """The terminal as evidence: one line per line or spinner redraw, with when its first byte arrived. Redacted as one
-    text, after the colours are gone, so nothing lies hidden across two chunks."""
+    """The terminal as evidence: one line per line or spinner redraw, with when its first visible character arrived (a
+    control sequence can arrive long before the text it precedes). Redacted as one text, after the colours are gone, so
+    nothing lies hidden across two chunks."""
     raw = bytes(output)
     offsets = [0] + [found.end() for found in LINE_END.finditer(raw)]
     lines, mark = [], 0
@@ -70,7 +75,11 @@ def timestamped(marks, output, start, redact):
             mark += 1
         text = clean(raw[begin:finish].decode(errors='replace')).rstrip('\r\n')
         if text.strip():
-            at = marks[mark][0] - start if marks else 0.0
+            shows = mark
+            while shows < len(marks) - 1 and marks[shows][1] < finish and not UNFINISHED.sub(
+                    '', clean(raw[begin:marks[shows][1]].decode(errors='ignore'))).strip():
+                shows += 1
+            at = marks[shows][0] - start if marks else 0.0
             lines.append(f'[{at:+8.1f}s] {text}')
     return redact('\n'.join(lines))[-400_000:]
 
@@ -91,8 +100,12 @@ def wait_for(terminal, pattern, timeout, what, since=0):
 
 
 END = r'PBE2E-END-(\d+)'
-# the line pb's own browser approval prints, then the link on a line of its own
-APPROVAL = r'Open this link on any device to sign in and approve this computer:\s+(https://[^\s\x00-\x1f]+)[ \t]*[\r\n]'
+# The line pb's own browser approval prints, then the link. A link is taken only whole: it ends in ?code=<user code>
+# (server/internal/auth/device.go:221-223), and that code has one form (randomUserCode: 4-4 of 32 characters), so a
+# half-received link does not match. Nothing after it is relied on: ConPTY sends no line end there.
+USER_CODE = r'[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}'
+APPROVAL = (r'Open this link on any device to sign in and approve this computer:\s+'
+            r'(https://[^\s\x00-\x1f]*?[?&]code=' + USER_CODE + ')')
 SUDO_PROMPT = r'(?:^|[\r\n])(?:\[sudo\] password for [^:\r\n]+:|Password:)'
 
 

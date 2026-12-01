@@ -13,9 +13,11 @@ SHAPES = [
     # JWT, private keys, Paperboat and Stripe key shapes, sentry DSNs, URLs with credentials
     # `pb login --json` prints the one-time link that approves a sign-in, before any caller can register it
     (re.compile(r'("approval_url"\s*:\s*")[^"]+'), r'\1[redacted]'),
-    # the same link as pb prints it for a person
-    (re.compile(r'(Open this link on any device to sign in and approve this computer:\s+)https://\S+'),
-     r'\1[redacted-link]'),
+    # the same link as pb prints it for a person; raw Windows terminal output has cursor moves where line ends were
+    (re.compile(r'(Open this link on any device to sign in and approve this computer:(?:\s|\x1b\[[0-9;?]*[A-Za-z])+)'
+                r'https://[^\s\x1b]+'), r'\1[redacted-link]'),
+    # and the user code it prints under the link, which approves the same sign-in
+    (re.compile(r'(Code: )[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}'), r'\1[redacted-code]'),
     (re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+'), '[redacted-jwt]'),
     (re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----', re.S), '[redacted-key]'),
     (re.compile(r'\b(?:pbat|pbet|pbrt|pbst|sk_test|sk_live|rk_test|whsec)_[A-Za-z0-9_-]{8,}'), '[redacted-token]'),
