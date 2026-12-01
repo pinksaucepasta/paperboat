@@ -272,6 +272,11 @@ class Claim:
             if done.returncode:
                 self.log(f'could not renew {self.name}: {done.stderr[-300:]}')
 
+    def keep(self, why):
+        """Do not hand the machine back: stop renewing and leave the lock to expire by itself."""
+        self._stop.set()
+        self.log(f'NOT freeing {self.name}: {why}')
+
     def release(self):
         self._stop.set()
         if not self.mine():
@@ -341,10 +346,13 @@ def candidates(pool, need, rejected, log=lambda text: None):
             + order(offered(free_machines(pool, text), rejected, log), need))
 
 
-def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None, on_demand=None):
+def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None, on_demand=None,
+                   among=None):
     """(claim, value): a free runner of `pool` whose lease covers `need` seconds and which prepare(name) accepts.
     prepare raises SetupError to reject a machine. Waits up to `wait` seconds for one to become free, or, with
     `patience` (the cell's context.RunnerWait), as long as the budget all its claims share still lasts.
+
+    `among` limits the claim to these machine names (a row whose host must be in a given place).
 
     `on_demand` (fixtures/blacksmith.OnDemand) is asked for a paid VM only after every free machine was tried and
     none was usable; that VM passes the same prepare, and is destroyed when prepare does not accept it."""
@@ -365,6 +373,8 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
 
     while True:
         for name in candidates(pool, need, rejected, log):
+            if among is not None and name not in among:
+                continue
             claim = try_claim(name, purpose, log)
             if not claim:
                 continue
@@ -380,7 +390,8 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
             spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
             unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED) or 'refusing ' in why)
             paid = f'; Blacksmith: {on_demand.why}' if on_demand and on_demand.why else ''
-            raise V.SetupError(f'no usable {pool} runner: {spent} (need {need}s of lease); last: {last}; '
+            only = f' among {", ".join(sorted(among))}' if among is not None else ''
+            raise V.SetupError(f'no usable {pool} runner{only}: {spent} (need {need}s of lease); last: {last}; '
                                f'rejected {len(rejected)}{unlisted}{paid}')
         if patience:
             patience.idle(30)

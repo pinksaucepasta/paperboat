@@ -73,6 +73,12 @@ def linux_need(test, platform):
     return devices + int(wants_browser(test))
 
 
+def placed_need(test):
+    """The Linux hosts a row asks for by place (needs placed:N): claimed by name before the reservation and not part
+    of it (devices.acquire, among)."""
+    return sum(int(need.partition(':')[2]) for need in test.needs if need.startswith('placed:'))
+
+
 def state_path():
     return Path(os.environ.get('E2E_HOST_BUDGET') or Path.home() / '.cache' / 'paperboat-e2e' / 'linux-budget.json')
 

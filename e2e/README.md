@@ -1,6 +1,6 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-31 and G-33, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-33, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -84,7 +84,7 @@ browser steps screenshots and a HAR. Everything text is redacted.
     core/       verdicts, test metadata, the `t` context, cell process, parallel runner, redaction, config
     platforms/  one Device driver per platform: linux (systemd), macos, windows, container (stock images)
     fixtures/   build under test, pool runners, throwaway accounts, browser, server logs
-    suites/golden/  g01_..g31_.py, browser/*.mjs (page drivers), proofs.json
+    suites/golden/  g01_..g33_.py, browser/*.mjs (page drivers), proofs.json
     tools/      operator helpers
     selftests/  the harness must never report a false PASS
 
@@ -119,6 +119,30 @@ It runs the published one-liner unchanged and is SETUP-FAIL unless that release'
 `origin/main`'s. `E2E_ALLOW_STALE_RELEASE=1` only dry-runs it against an older release: the result is stamped
 `stale_release` and never counts as validation (a failure in that dry run is still evidence about the
 published installer).
+
+## G-32: two regions (EU and US)
+
+G-32 runs one Linux machine in each region and cuts one region's node off **on the test machines only** (nftables rules;
+the node, its DNS and every other machine are untouched, so other cells can run beside it). The product does not say
+which host or node is in which region, so the run is told:
+
+    E2E_G32_EU_HOSTS=az-sec-1,az-sec-2   # golden Linux hosts in the EU (this is the default)
+    E2E_G32_US_HOSTS=az-wu2-2            # golden Linux hosts in the US (default)
+    E2E_G32_EU_NODE=<name or address>    # the EU region's node (edge and relay), comma separated; no default
+    E2E_G32_US_NODE=<name or address>    # the US region's node; no default
+    E2E_G32_US_REGION=us                 # its region id (default)
+    E2E_G32_EU_REGION=                   # empty: the one other region `pb relay list` names
+
+Those hosts are claimed before the cell's browser host, so no shared browser host lands on them; another run's browser
+slot on one of them makes the cell wait. With one US host, copies run one after another.
+
+A block (`fixtures/netblock.py`) is only set on a golden host, and only for addresses that neither the test machines
+nor the controller need for the API, console, download, DNS, gateway or an ssh connection; a node that shares such an
+address is not cut, the other one is, and the result says what was not covered. The controller records each block
+before it is set (`$E2E_NETBLOCK_STATE`, default `~/.local/state/pbe2e-golden/netblocks`), the machine arms its own
+removal (10 minutes), and the block is removed and verified gone by the body, by cleanup (also on SIGTERM) and by the
+run process after a dead cell. While a record is left, the host is not handed back and no cell takes it until the
+removal is verified; the message names the host and the removal command.
 
 ## Writing a test
 

@@ -65,8 +65,8 @@ def main(argv=None):
         else:
             for key in sorted(tests):
                 test = tests[key]
-                print(f'{key} {",".join(test.platforms):44} {test.timeout:>5}s proof={len(proofs.get(key, []))} '
-                      f'{test.title}')
+                proof = 'pending' if test.proof_pending else len(proofs.get(key, []))
+                print(f'{key} {",".join(test.platforms):44} {test.timeout:>5}s proof={proof} {test.title}')
             missing = [test_id for test_id in meta.IDS if test_id not in tests]
             print(f'{len(tests)}/{len(meta.IDS)} tests' + (f'; missing {", ".join(missing)}' if missing else ''))
         return 0

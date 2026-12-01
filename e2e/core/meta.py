@@ -20,7 +20,7 @@ from e2e.core import platforms as P
 
 SUITE = 'e2e.suites.golden'
 SUITE_DIR = Path(__file__).resolve().parents[1] / 'suites' / 'golden'
-IDS = tuple(f'G-{number:02d}' for number in (*range(1, 32), 33))
+IDS = tuple(f'G-{number:02d}' for number in range(1, 34))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -35,6 +35,7 @@ class Test:
     operator: bool
     module: str
     body: object = dataclasses.field(compare=False, repr=False)
+    proof_pending: str = ''  # why no run has proved the row can fail yet; such a row has no entry in proofs.json
 
     def export(self, proofs):
         data = {field.name: getattr(self, field.name) for field in dataclasses.fields(self) if field.name != 'body'}
@@ -42,8 +43,10 @@ class Test:
         return data
 
 
-def golden(test_id, *, title, platforms, asserts, timeout, needs=(), breaks=None, operator=False):
-    """operator=True: the test uses the operator login, so its driver runs on oracle and one at a time."""
+def golden(test_id, *, title, platforms, asserts, timeout, needs=(), breaks=None, operator=False, proof_pending=''):
+    """operator=True: the test uses the operator login, so its driver runs on oracle and one at a time.
+    proof_pending: the row's sabotage switches have not been shown to fail on a live run yet, and why. It is listed as
+    pending, never as proven, and the mark is removed with the first recorded proof."""
     if test_id not in IDS:
         raise ValueError(f'{test_id} is not a golden id')
     if not platforms or any(platform not in P.KNOWN for platform in platforms):
@@ -57,7 +60,7 @@ def golden(test_id, *, title, platforms, asserts, timeout, needs=(), breaks=None
 
     def wrap(body):
         body.golden = Test(test_id, title, tuple(platforms), tuple(asserts), int(timeout), tuple(needs), dict(breaks),
-                           operator, body.__module__, body)
+                           operator, body.__module__, body, proof_pending)
         return body
     return wrap
 

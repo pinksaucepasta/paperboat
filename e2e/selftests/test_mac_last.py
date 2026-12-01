@@ -44,7 +44,8 @@ class World:
             patcher = mock.patch.object(target, name, fake)
             patcher.start()
             case.addCleanup(patcher.stop)
-        environment = mock.patch.dict('os.environ', {'E2E_BUILD': '', 'E2E_CONTAINER_INSTALL': ''})
+        environment = mock.patch.dict('os.environ', {'E2E_BUILD': '', 'E2E_CONTAINER_INSTALL': '',
+                                                     'E2E_NETBLOCK_STATE': str(self.directory / 'netblocks')})
         environment.start()
         case.addCleanup(environment.stop)
 

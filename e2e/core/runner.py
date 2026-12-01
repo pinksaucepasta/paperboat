@@ -61,7 +61,8 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
     finally:
         if lock:
             lock.release()
-    from e2e.fixtures import blacksmith  # imported late: core does not depend on the fixtures
+    from e2e.fixtures import blacksmith, netblock  # imported late: core does not depend on the fixtures
+    stuck = netblock.recover(directory, announce)  # first: a killed cell cannot lift its own network block
     spend = blacksmith.sweep(directory, announce)  # a killed cell cannot free its own VM
     from e2e.fixtures import macsudo
     left = macsudo.sweep(directory, announce)  # nor take back the sudo rule it gave its throwaway user
@@ -69,11 +70,20 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
     if left:
         record.setdefault('leftovers', []).append(left)
         (directory / 'result.json').write_text(json.dumps(record, indent=1, default=str) + '\n')
+    if stuck:
+        record_blocks(directory, record, stuck)
     if spend:
         record_spend(directory, record, spend, announce)
     announce(f'{record["verdict"]:10} {test.id} {platform} #{copy} {record.get("seconds", "?")}s '
              f'{record.get("step", "")} {record.get("reason", "")[:200]}')
     return record
+
+
+def record_blocks(directory, record, stuck):
+    """Blocks that could not be verified removed are left behind, loudly, whatever the cell's own cleanup said."""
+    left = record.setdefault('leftovers', [])
+    left += [message for message in stuck if message not in left]
+    (Path(directory) / 'result.json').write_text(json.dumps(record, indent=1, default=str) + '\n')
 
 
 def record_spend(directory, record, spend, announce):

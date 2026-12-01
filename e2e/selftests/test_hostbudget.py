@@ -59,6 +59,13 @@ class DeclaredNeed(unittest.TestCase):
     def whole_row(self, test, platform, budget):
         world = world_of(self)
         t = world.cell(test, platform)
+        # a row that places its hosts is told where they are; every claim stays inside the fake board
+        placed = mock.patch.dict('os.environ', {
+            'E2E_G32_EU_HOSTS': 'linuxpool-1,linuxpool-2', 'E2E_G32_US_HOSTS': 'linuxpool-3',
+            'E2E_G32_EU_NODE': 'eu.node.example.test', 'E2E_G32_US_NODE': 'us.node.example.test',
+            'E2E_G32_EU_REGION': 'eu', 'E2E_NETBLOCK_STATE': str(world.directory / 'netblocks')})
+        placed.start()
+        self.addCleanup(placed.stop)
         patches = world.row_fakes() + [
             mock.patch.object(context.T, 'step', carry_on), mock.patch('time.sleep'),
             mock.patch.object(context.T, 'wait_until', lambda *a, **k: mock.MagicMock()),
@@ -89,7 +96,8 @@ class DeclaredNeed(unittest.TestCase):
             with self.subTest(row=test.id, platform=platform):
                 # without the budget: what the body itself asks for, one claim at a time
                 takes, stopped, _ = self.whole_row(test, platform, budget=False)
-                self.assertEqual(len(linux(takes)), NEED(test, platform), f'claimed {takes}; body ended: {stopped!r}')
+                wanted = NEED(test, platform) + hostbudget.placed_need(test)
+                self.assertEqual(len(linux(takes)), wanted, f'claimed {takes}; body ended: {stopped!r}')
                 # no cell holds two Macs or two Windows hosts, so those need no budget of their own
                 self.assertLessEqual(len(takes) - len(linux(takes)), 1, takes)
 
@@ -97,7 +105,8 @@ class DeclaredNeed(unittest.TestCase):
         for test, platform in ROWS:
             with self.subTest(row=test.id, platform=platform):
                 takes, stopped, transcript = self.whole_row(test, platform, budget=True)
-                self.assertEqual(takes[:NEED(test, platform)], linux(takes), f'{takes}; body ended: {stopped!r}')
+                wanted = NEED(test, platform) + hostbudget.placed_need(test)
+                self.assertEqual(takes[:wanted], linux(takes), f'{takes}; body ended: {stopped!r}')
                 self.assertNotIn('more Linux hosts than its needs declare', transcript)
 
 

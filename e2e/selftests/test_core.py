@@ -1,5 +1,7 @@
 """The harness must never say PASS for a run that did not show it. No devices, no network: `python3 -m unittest`."""
+import contextlib
 import dataclasses
+import io
 import json
 import os
 from pathlib import Path
@@ -157,6 +159,23 @@ class Suite(unittest.TestCase):
             for entry in entries:
                 self.assertIn(entry['break'], tests[test_id].breaks, test_id)
                 self.assertEqual(entry['verdict'], V.FAIL, test_id)
+
+    def test_a_row_waiting_for_its_live_proof_has_none_recorded_and_is_listed_as_pending(self):
+        from e2e import __main__ as cli
+        tests, proofs = meta.collect(), meta.proofs()
+        pending = [test_id for test_id, test in tests.items() if test.proof_pending]
+        self.assertEqual(pending, ['G-32'])
+        for test_id in pending:
+            self.assertNotIn(test_id, proofs, 'a recorded proof removes the pending mark, and nothing else does')
+            self.assertEqual(tests[test_id].export(proofs)['proof'], [])
+            self.assertTrue(tests[test_id].export(proofs)['proof_pending'])
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(cli.main(['list']), 0)
+        lines = {line.split()[0]: line for line in said.getvalue().splitlines() if line.startswith('G-')}
+        self.assertIn(' proof=pending ', lines['G-32'])
+        self.assertNotIn('pending', lines['G-12'])
+        self.assertIn(f'{len(meta.IDS)}/{len(meta.IDS)} tests', said.getvalue())
 
 
 class BuildSelection(unittest.TestCase):

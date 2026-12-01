@@ -212,11 +212,11 @@ class T:
         return f'{prefix}-{self.tag}-{secrets.token_hex(2)}'
 
     # ---- fixtures (imported late: core does not depend on them)
-    def device(self, role='target', platform=None):
-        """A fresh machine of this cell's platform (or `platform`), nothing installed."""
+    def device(self, role='target', platform=None, among=None):
+        """A fresh machine of this cell's platform (or `platform`), nothing installed. among: see devices.acquire."""
         from e2e.fixtures import devices
         with self.setup(f'claim a fresh {platform or self.platform} device for {role}'):
-            device = devices.acquire(self, role, platform or self.platform)
+            device = devices.acquire(self, role, platform or self.platform, among=among)
         return device
 
     def account(self, role='owner'):
