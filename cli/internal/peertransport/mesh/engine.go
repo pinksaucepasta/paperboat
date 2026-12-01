@@ -96,6 +96,14 @@ type Server struct {
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
 	startID    [meowNonceLen]byte
 	peerStarts map[key.NodePublic][meowNonceLen]byte
+	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
+	// Close returns only after they stopped.
+	closingOnce sync.Once
+	closing     context.Context
+	stopClosing context.CancelFunc
+	background  sync.WaitGroup
+	// dropMeowed, when positive, drops that many incoming handshake answers (tests only: a lost relay packet).
+	dropMeowed atomic.Int32
 }
 
 // meowWait is the outstanding handshake with one peer, shared by concurrent dials: ready closes on its answer.
@@ -106,6 +114,22 @@ type meowWait struct {
 	// probe is the nonce of the latest dial's ping after the handshake was answered; only its answer may report a
 	// restart, so a late answer (from the old process, or to an earlier ping) never resets a fresh session.
 	probe [meowNonceLen]byte
+	// probeAck closes on the answer to probe. probeWaiters counts the dials waiting on it: a dial while one is waiting
+	// shares that probe, so an answer to it releases every dial; otherwise a dial asks under a new nonce.
+	probeAck     chan struct{}
+	probeWaiters int
+}
+
+// probeRetries are the waits between sends of an unanswered restart probe: a lost ping or answer is asked again
+// within QUIC's 1 s handshake timeout, and a dial waits at most their sum (700 ms) before going ahead on the session
+// it has. Tailscale's disco pings to an endpoint also retry at a short interval (magicsock endpoint.go
+// discoPingInterval) instead of trusting one packet.
+var probeRetries = []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond}
+
+// closingContext is cancelled when the Server closes.
+func (s *Server) closingContext() context.Context {
+	s.closingOnce.Do(func() { s.closing, s.stopClosing = context.WithCancel(context.Background()) })
+	return s.closing
 }
 
 // Start installs the explicit identity, allocation and peer policy before networking.
@@ -192,6 +216,9 @@ func (s *Server) Start() error {
 			return false
 		}
 		if IsMeowedPacket(pkt) {
+			if s.dropMeowed.Load() > 0 && s.dropMeowed.Add(-1) >= 0 {
+				return true
+			}
 			if nonce, start, ok := meowedNonce(pkt); ok { // pkt is the receiver's buffer: read it before returning
 				go s.meowed(src, regionID, nonce, start)
 			}
@@ -368,6 +395,10 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce
 	w := s.peerReady[src]
 	if w != nil && w.probe != ([meowNonceLen]byte{}) && nonce == w.probe {
 		w.probe = [meowNonceLen]byte{}
+		if w.probeAck != nil {
+			close(w.probeAck)
+			w.probeAck = nil
+		}
 		restarted := s.notePeerStartLocked(src, start)
 		s.peerReadyMu.Unlock()
 		if restarted {
@@ -459,14 +490,29 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic) error {
 		s.peerReady[peer] = w
 	}
 	nonce := w.nonce
-	// Answered already: ask again under a new nonce. The dial does not wait for it; its answer carries the peer's
-	// start id, so a restart is noticed within a round trip and only from a process alive now.
+	// Answered already: ask again under a new nonce and wait, bounded, for its answer. The answer carries the peer's
+	// start id, so a restart is noticed (and the dead session dropped) before the dial's first packet, and only from a
+	// process alive now. One unanswered ping used to pass as acknowledged: a lost ping or answer left the dial on a
+	// restarted peer's dead session.
 	if w.claimed {
-		if _, err := meowNonceRead(w.probe[:]); err == nil {
-			nonce = w.probe
-		} else {
-			w.probe = [meowNonceLen]byte{} // no probe: a restart is then left to MarkDevicePeerForHandshake
+		if w.probeWaiters == 0 || w.probeAck == nil {
+			if _, err := meowNonceRead(w.probe[:]); err != nil {
+				w.probe = [meowNonceLen]byte{} // no probe: a restart is then left to MarkDevicePeerForHandshake
+				s.peerReadyMu.Unlock()
+				diagnosticlog.TryInfo("native underlay session", "stage", "meow_probe_skipped")
+				return nil
+			}
+			w.probeAck = make(chan struct{})
 		}
+		w.probeWaiters++
+		nonce, ack := w.probe, w.probeAck
+		s.peerReadyMu.Unlock()
+		defer func() {
+			s.peerReadyMu.Lock()
+			w.probeWaiters--
+			s.peerReadyMu.Unlock()
+		}()
+		return s.awaitProbe(ctx, peer, nonce, ack)
 	}
 	s.peerReadyMu.Unlock()
 	if unheard {
@@ -537,6 +583,31 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic) error {
 	}
 }
 
+// awaitProbe sends a restart probe to an answered peer until it is answered or probeRetries run out. An unanswered
+// probe does not fail the dial: the peer answered this engine before and its session may well be alive.
+func (s *Server) awaitProbe(ctx context.Context, peer key.NodePublic, nonce [meowNonceLen]byte, ack <-chan struct{}) error {
+	mc := s.lb.sys.MagicSock.Get()
+	packet := EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), nonce, s.startID)
+	for attempt, wait := range probeRetries {
+		region := s.lb.peerDERPRegion(peer)
+		err := s.relayConnects.ensure(ctx, region, s.lb.connectRelay)
+		if err == nil {
+			err = mc.SendDERPPacketToRegion(peer, region, packet)
+		}
+		diagnosticlog.TryInfo("native underlay session", "stage", "meow_probe_send", "attempt", attempt, "failed", err != nil)
+		select {
+		case <-ack:
+			diagnosticlog.TryInfo("native underlay session", "stage", "meow_acked", "probe", true)
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	diagnosticlog.TryInfo("native underlay session", "stage", "meow_probe_unanswered")
+	return nil
+}
+
 // InvalidateAuthorizedPeer discards one peer's learned endpoints and requires
 // the next outbound flow to repeat admission. It leaves unrelated peers and
 // the shared engine running.
@@ -570,10 +641,14 @@ func (s *Server) invalidateAuthorizedPeerLocked(peer key.NodePublic) {
 
 // Close shuts down the server, closing the WireGuard engine and DERP connections.
 func (s *Server) Close() error {
+	s.closingContext()
+	s.stopClosing() // background handshakes stop sending before the engine goes
 	if s.lb == nil {
 		return nil // never started
 	}
-	return s.lb.Close()
+	err := s.lb.Close()
+	s.background.Wait()
+	return err
 }
 
 // TailcatAddr returns the tailcat address that clients use to connect to this

@@ -3,7 +3,11 @@ package mesh
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,36 +33,14 @@ func TestNewFlowToARestartedPeerWithUnchangedContactsIsReachedQuickly(t *testing
 	clientKey, hostKey := key.NewNode(), key.NewNode()
 	clientAddr := netip.MustParseAddr("fd7a:115c:a1e0::40")
 	hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::41")
+	trace := newFailureTrace(t)
 	start := func(k key.NodePrivate, addr netip.Addr, peer key.NodePublic, peerAddr netip.Addr) *Server {
 		t.Helper()
-		s := &Server{Key: k, LocalAddr: addr, Region: region, AllowedPeers: map[key.NodePublic]netip.Addr{peer: peerAddr},
-			ServedUDPPorts: []filter.PortRange{{First: 443, Last: 443}}, OnUDP: func(uint16) func(ConnPacketConn) {
-				return func(c ConnPacketConn) {
-					defer c.Close()
-					var buffer [64]byte
-					for {
-						n, err := c.Read(buffer[:])
-						if err != nil {
-							return
-						}
-						if _, err := c.Write(buffer[:n]); err != nil {
-							return
-						}
-					}
-				}
-			}}
-		if err := s.Start(); err != nil {
-			t.Fatal(err)
+		label := "client"
+		if k.Equal(hostKey) {
+			label = "host"
 		}
-		t.Cleanup(func() { _ = s.Close() })
-		// Back on its relay before a peer dials, as a device is seconds after its daemon restarts: a meow ping the
-		// relay got before then would be lost, and with it the new start id.
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
-		if err := s.PrepareRelay(ctx, region.RegionID); err != nil {
-			t.Fatal(err)
-		}
-		return s
+		return startEchoEngine(t, region, k, addr, peer, peerAddr, trace.logf(label))
 	}
 	// The signed contacts stay byte-identical across the restart, as for a carrier that rebinds its port.
 	contact := map[key.NodePublic][]netip.AddrPort{
@@ -76,14 +58,14 @@ func TestNewFlowToARestartedPeerWithUnchangedContactsIsReachedQuickly(t *testing
 	host := start(hostKey, hostAddr, clientKey.Public(), clientAddr)
 	contacts(client, host)
 	contacts(host, client)
-	echoWithin(t, client, host, 10*time.Second)
+	echoWithin(t, trace, client, host, 10*time.Second)
 	if err := host.Close(); err != nil {
 		t.Fatal(err)
 	}
 	for range 30 {
 		host = start(hostKey, hostAddr, clientKey.Public(), clientAddr)
 		contacts(host, client)
-		echoWithin(t, client, host, time.Second) // the previous echo handshook under 5 s ago
+		echoWithin(t, trace, client, host, time.Second) // the previous echo handshook under 5 s ago
 		if err := host.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -93,18 +75,18 @@ func TestNewFlowToARestartedPeerWithUnchangedContactsIsReachedQuickly(t *testing
 	// first exec to a restarted q2-a lost 1 s while q2-b had only ever been dialed).
 	host = start(hostKey, hostAddr, clientKey.Public(), clientAddr)
 	contacts(host, client)
-	echoWithin(t, client, host, 10*time.Second)
+	echoWithin(t, trace, client, host, 10*time.Second)
 	if err := client.Close(); err != nil {
 		t.Fatal(err)
 	}
 	client = start(clientKey, clientAddr, hostKey.Public(), hostAddr)
 	contacts(client, host)
-	echoWithin(t, host, client, time.Second)
+	echoWithin(t, trace, host, client, time.Second)
 }
 
 // echoWithin opens a new flow (the relay handshake may take until the restarted peer is on its relay) and resends
 // (as QUIC would) until the echo arrives, failing when it takes longer than limit after the flow opened.
-func echoWithin(t *testing.T, from, to *Server, limit time.Duration) {
+func echoWithin(t *testing.T, trace *failureTrace, from, to *Server, limit time.Duration) {
 	t.Helper()
 	dialCtx, cancelDial := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancelDial()
@@ -117,6 +99,7 @@ func echoWithin(t *testing.T, from, to *Server, limit time.Duration) {
 	defer cancel()
 	var body [4]byte
 	for ctx.Err() == nil {
+		trace.logf("test")("echo write %v -> %v", from.Key.Public().ShortString(), to.Key.Public().ShortString())
 		if _, err := c.Write([]byte("ping")); err != nil {
 			t.Fatal(err)
 		}
@@ -174,4 +157,155 @@ func TestHandshakeWhoseFirstSendFailedIsAnsweredWithinOneBackoffStep(t *testing.
 	if took := time.Since(began); took > 800*time.Millisecond {
 		t.Fatalf("handshake after a failed first send took %v, want within one backoff step", took)
 	}
+}
+
+// startEchoEngine starts an engine on region that admits peer and echoes UDP on port 443, and waits until it is on
+// its relay, as a device is seconds after its daemon restarts: a meow ping the relay got before then would be lost,
+// and with it the new start id.
+func startEchoEngine(t *testing.T, region *tailcfg.DERPRegion, k key.NodePrivate, addr netip.Addr, peer key.NodePublic, peerAddr netip.Addr, logf logger.Logf) *Server {
+	t.Helper()
+	s := &Server{Key: k, LocalAddr: addr, Region: region, AllowedPeers: map[key.NodePublic]netip.Addr{peer: peerAddr},
+		Logf: logf, ServedUDPPorts: []filter.PortRange{{First: 443, Last: 443}}, OnUDP: func(uint16) func(ConnPacketConn) {
+			return func(c ConnPacketConn) {
+				defer c.Close()
+				var buffer [64]byte
+				for {
+					n, err := c.Read(buffer[:])
+					if err != nil {
+						return
+					}
+					if _, err := c.Write(buffer[:n]); err != nil {
+						return
+					}
+				}
+			}
+		}}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.PrepareRelay(ctx, region.RegionID); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// failureTrace keeps the last lines of every engine's log (WireGuard's included) and the test's own writes, with
+// their times, and prints them with every goroutine's stack only when the test fails, so a rare failure explains
+// itself. It keeps at most failureTraceLines lines.
+type failureTrace struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+const failureTraceLines = 4000
+
+func newFailureTrace(t *testing.T) *failureTrace {
+	tr := &failureTrace{}
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		stacks := make([]byte, 1<<22)
+		stacks = stacks[:runtime.Stack(stacks, true)]
+		tr.mu.Lock()
+		t.Logf("trace (last %d lines):\n%s", len(tr.lines), strings.Join(tr.lines, "\n"))
+		tr.mu.Unlock()
+		t.Logf("goroutines:\n%s", stacks)
+	})
+	return tr
+}
+
+func (tr *failureTrace) logf(label string) logger.Logf {
+	return func(format string, args ...any) {
+		line := time.Now().Format("15:04:05.000000") + " " + label + " " + fmt.Sprintf(format, args...)
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		if len(tr.lines) >= failureTraceLines {
+			tr.lines = append(tr.lines[:0], tr.lines[failureTraceLines/2:]...)
+		}
+		tr.lines = append(tr.lines, line)
+	}
+}
+
+// A new flow to an answered peer asks whether it restarted and waits, bounded, for the answer. That ask went out
+// once and the flow went ahead at once as if it were answered, so one lost ping or answer left the flow on a
+// restarted peer's dead session (TestNewFlowToARestartedPeerWithUnchangedContactsIsReachedQuickly failed twice on
+// macOS CI, the next handshake 1.1 s after the reset). With the first two answers lost, the restart is still noticed
+// before the dial returns.
+func TestRestartProbeWhoseAnswersAreLostIsAskedAgain(t *testing.T) {
+	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
+	region := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr := netip.MustParseAddr("fd7a:115c:a1e0::60")
+	hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::61")
+	trace := newFailureTrace(t)
+	client := startEchoEngine(t, region, clientKey, clientAddr, hostKey.Public(), hostAddr, trace.logf("client"))
+	host := startEchoEngine(t, region, hostKey, hostAddr, clientKey.Public(), clientAddr, trace.logf("host"))
+	echoWithin(t, trace, client, host, 10*time.Second)
+	if err := host.Close(); err != nil {
+		t.Fatal(err)
+	}
+	host = startEchoEngine(t, region, hostKey, hostAddr, clientKey.Public(), clientAddr, trace.logf("host2"))
+	client.dropMeowed.Store(2)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	began := time.Now()
+	c, err := client.DialAuthorizedUDP(ctx, host.Key.Public(), host.lb.discoPublic(), netip.AddrPortFrom(host.Addr(), 443))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	took := time.Since(began)
+	client.peerReadyMu.Lock()
+	start := client.peerStarts[host.Key.Public()]
+	client.peerReadyMu.Unlock()
+	if start != host.startID {
+		t.Fatalf("dial returned after %v without the restarted peer's start id (dropped answers left: %d)", took, client.dropMeowed.Load())
+	}
+	if took > time.Second {
+		t.Fatalf("dial took %v, want the probe answered within QUIC's 1 s handshake timeout", took)
+	}
+}
+
+// Close stops a dial's background relay handshake (bounded by backgroundMeow, 30 s) instead of leaving it sending
+// for a closed engine.
+func TestCloseStopsTheBackgroundHandshake(t *testing.T) {
+	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
+	region := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	peer := key.NewNode() // never started: nothing answers
+	s := startEchoEngine(t, region, key.NewNode(), netip.MustParseAddr("fd7a:115c:a1e0::62"), peer.Public(),
+		netip.MustParseAddr("fd7a:115c:a1e0::63"), logger.Discard)
+	contact := PeerContact{Disco: key.NewDisco().Public(), Endpoints: []netip.AddrPort{netip.MustParseAddrPort("192.0.2.30:41641")}}
+	if err := s.SetPeerContacts(map[key.NodePublic]PeerContact{peer.Public(): contact}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	if c, err := s.DialAuthorizedUDP(ctx, peer.Public(), contact.Disco, netip.AddrPortFrom(netip.MustParseAddr("fd7a:115c:a1e0::63"), 443)); err == nil {
+		c.Close()
+		t.Fatal("dial to a peer that never answers succeeded")
+	}
+	if !backgroundHandshakeRunning() {
+		t.Fatal("fixture: no background handshake after the dial")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for backgroundHandshakeRunning() {
+		if time.Now().After(deadline) {
+			t.Fatal("the background handshake kept running after Close")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func backgroundHandshakeRunning() bool {
+	stacks := make([]byte, 1<<22)
+	return strings.Contains(string(stacks[:runtime.Stack(stacks, true)]), "awaitRelayOrDirect.func")
 }

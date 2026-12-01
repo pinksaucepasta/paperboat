@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/netip"
 	"slices"
 	"sync"
@@ -164,8 +165,15 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 	answered := s.peerReady[peer] != nil && s.peerReady[peer].claimed
 	s.peerReadyMu.Unlock()
 	relay := make(chan error, 1)
-	meowCtx, stopMeow := context.WithTimeout(context.WithoutCancel(ctx), backgroundMeow)
+	// The handshake outlives the dial (bounded), but not the Server: Close cancels it.
+	closing := s.closingContext()
+	if closing.Err() != nil {
+		return net.ErrClosed
+	}
+	meowCtx, stopMeow := context.WithTimeout(closing, backgroundMeow)
+	s.background.Add(1)
 	go func() {
+		defer s.background.Done()
 		defer stopMeow()
 		relay <- s.awaitMeow(meowCtx, peer) // keeps running, bounded, after a direct answer: the peer learns we may connect
 	}()
