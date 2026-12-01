@@ -4,33 +4,28 @@ import Faq from "../components/Faq.astro"
 import NightEnd from "../components/NightEnd.astro"
 import Icon from "../components/Icon.astro"
 import Plans from "../components/Plans.astro"
-import { consoleUrl, plans, speeds, topUp, addons } from "../site"
+import { plans, speeds, topUp, addons } from "../site"
 import { faq, featureGroups } from "../pricing-data"
 import { breadcrumbSchema, faqSchema } from "../schema"
 
-// Bandwidth per plan: the monthly allowance through our servers, then the speed it drops to.
-const allowance = [
-  { plan: "Free", amount: plans[0].bandwidth, per: "a month", after: speeds.after[0] },
-  { plan: "Pro", amount: plans[1].bandwidth, per: "a month", after: speeds.after[1] },
-  { plan: "Team", amount: plans[2].bandwidth.replace(" a seat", ""), per: "a seat a month, pooled", after: speeds.after[2] },
+// Each plan's monthly allowance through our servers at full speed, then the speed it drops to.
+const meters = [
+  { plan: "Free", amount: plans[0].bandwidth, after: speeds.after[0], fill: 18 },
+  { plan: "Pro", amount: plans[1].bandwidth, after: speeds.after[1], fill: 62 },
+  { plan: "Team", amount: plans[2].bandwidth.replace(" a seat", "/seat"), after: speeds.after[2], fill: 78 },
 ]
 const never = [
-  { icon: "arrows-left-right", text: "Direct traffic between your machines" },
-  { icon: "terminal-window", text: "Browser terminals" },
-  { icon: "hard-drives", text: "Traffic through your own relays and edges" },
+  ["Direct traffic", "Between your own machines, on every plan."],
+  ["Browser terminals", "Never slowed, whatever is left."],
+  ["Your own relays and edges", "Their traffic is never counted."],
 ]
 
+// Add-ons as cells of one hairline grid, like the home page's feature grid.
 const addOns = [
-  { icon: "gauge", name: "Extra bandwidth", price: topUp.price, per: `per ${topUp.size}`, text: "On Pro and Team, as often as you like. On a team it's shared by everyone." },
-  { icon: "key", name: "Single sign-on", price: `$${addons.sso}`, per: "a month", text: "SAML or OIDC, on a team of any size." },
-  { icon: "address-book", name: "Directory sync", price: `$${addons.scim}`, per: "a month", text: `SCIM. With single sign-on, both are $${addons.both} a month.` },
-  { icon: "hard-drives", name: "Your own relays and edges", price: "$0", per: "on every plan", text: "Run them yourself and their traffic is never counted.", href: "/features/self-hosting/" },
-]
-
-const actions = [
-  { href: "/#install", label: "Install" },
-  { href: consoleUrl, label: "Upgrade" },
-  { href: consoleUrl, label: "Create a team" },
+  { tag: "PRO · TEAM", tone: "work", name: "Extra bandwidth", price: `${topUp.price} per ${topUp.size}`, line: "As often as you like. On a team it's shared." },
+  { tag: "TEAM", tone: "setup", name: "Single sign-on", price: `$${addons.sso}/mo`, line: "SAML or OIDC, on a team of any size." },
+  { tag: "TEAM", tone: "setup", name: "Directory sync", price: `$${addons.scim}/mo`, line: `SCIM. With single sign-on, both are $${addons.both}/mo.` },
+  { tag: "EVERY PLAN", tone: "online", name: "Your own relays", price: "$0", line: "Run them yourself; their traffic is never counted.", href: "/features/self-hosting/" },
 ]
 ---
 
@@ -49,59 +44,52 @@ const actions = [
     </section>
 
     <section class="wrap block" aria-labelledby="addons-title">
-      <h2 class="d-title s-title" id="addons-title">Add-ons</h2>
-      <ul class="addons">
+      <div class="d-head">
+        <h2 class="d-title" id="addons-title">Add-ons</h2>
+        <p>Paid on top of a plan, by the month. Cancel any time.</p>
+      </div>
+      <div class="cells">
         {
-          addOns.map((item) => (
-            <li class="addon">
-              <span class="addon-icon">
-                <Icon name={item.icon} size={20} />
-              </span>
-              <h3>{item.href ? <a href={item.href}>{item.name}</a> : item.name}</h3>
-              <p class="addon-price">
-                <span class="addon-amount">{item.price}</span> <span class="addon-per">{item.per}</span>
-              </p>
-              <p class="addon-text">{item.text}</p>
-            </li>
-          ))
+          addOns.map((item) => {
+            const Tag = item.href ? "a" : "div"
+            return (
+              <Tag class="cell" href={item.href}>
+                <span class={`tag d-mono ${item.tone}`}>{item.tag}</span>
+                <b>{item.name}</b>
+                <span class="price d-mono">{item.price}</span>
+                <span class="line">{item.line}</span>
+              </Tag>
+            )
+          })
         }
-      </ul>
+      </div>
     </section>
 
     <section class="wrap block" aria-labelledby="bandwidth-title">
       <div class="d-head">
-        <h2 class="d-title" id="bandwidth-title">Never cut off</h2>
-        <p>Use your plan's bandwidth and traffic through our servers slows down until the month resets. It never stops.</p>
+        <h2 class="d-title" id="bandwidth-title">Never cut off.</h2>
+        <p>Past your plan's bandwidth, traffic through our servers slows down until the month resets. It never stops.</p>
       </div>
-      <div class="bw">
-        <ul class="bw-plans">
+      <div class="frame">
+        <div class="meters">
           {
-            allowance.map((row) => (
-              <li>
-                <p class="bw-plan">{row.plan}</p>
-                <p class="bw-amount">
-                  {row.amount} <span>{row.per}</span>
+            meters.map((m) => (
+              <div class="meter">
+                <b class="meter-plan">{m.plan}</b>
+                <div class="track" aria-hidden="true">
+                  <span class="full" style={`width:${m.fill}%`}></span>
+                  <span class="slow"></span>
+                </div>
+                <p class="meter-text">
+                  <span class="d-mono amount">{m.amount}</span> at full speed, then <span class="d-mono after">{m.after}</span>
                 </p>
-                <p class="bw-after">
-                  then <strong>{row.after}</strong>
-                </p>
-              </li>
+              </div>
             ))
           }
-        </ul>
-        <div class="bw-never">
-          <p class="bw-never-title">Never counted, never slowed</p>
-          <ul>
-            {
-              never.map((item) => (
-                <li>
-                  <Icon name={item.icon} size={18} />
-                  {item.text}
-                </li>
-              ))
-            }
-          </ul>
         </div>
+        <ul class="never">
+          {never.map(([title, line]) => <li><b>{title}</b><p>{line}</p></li>)}
+        </ul>
       </div>
     </section>
 
@@ -110,25 +98,12 @@ const actions = [
         <h2 class="d-title" id="table-title">Compare plans</h2>
         <p>Comparing tools instead? See <a class="inline" href="/compare/">Paperboat against Tailscale, ngrok and others</a>.</p>
       </div>
-      <div class="card scroll" tabindex="0" role="region" aria-labelledby="table-title">
+      <div class="table-frame scroll" tabindex="0" role="region" aria-labelledby="table-title">
         <table class="table">
           <thead>
             <tr>
               <th scope="col"><span class="visually-hidden">Feature</span></th>
-              {
-                plans.map((plan, i) => (
-                  <th scope="col">
-                    <span class="t-name">{plan.name}</span>
-                    <span class="t-price">
-                      {plan.price}
-                      {i > 0 && <span>{plan.unit ? " a seat/mo" : " /mo"}</span>}
-                    </span>
-                    <a class="button button-primary t-action" href={actions[i].href}>
-                      {actions[i].label}
-                    </a>
-                  </th>
-                ))
-              }
+              {plans.map((plan) => <th scope="col">{plan.name}</th>)}
             </tr>
           </thead>
           {
@@ -136,7 +111,7 @@ const actions = [
               <tbody>
                 <tr class="group">
                   <th scope="colgroup" colspan="4">
-                    {group.title}
+                    <span class="d-mono">{group.title.toUpperCase()}</span>
                   </th>
                 </tr>
                 {group.rows.map((row) => (
@@ -146,7 +121,7 @@ const actions = [
                       <td>
                         {cell === true ? (
                           <>
-                            <Icon name="check" size={18} class="yes" />
+                            <Icon name="check" size={16} class="yes" />
                             <span class="visually-hidden">Included</span>
                           </>
                         ) : cell === false ? (
@@ -198,216 +173,174 @@ const actions = [
     padding-top: clamp(72px, 9vw, 112px);
   }
 
-  .s-title {
-    margin-bottom: var(--s6);
-  }
-
-  .d-head {
-    margin-bottom: var(--s6);
-  }
-
   .d-head > p {
-    max-width: 28em;
     text-wrap: pretty;
   }
 
   .inline {
-    color: var(--cobalt);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .inline:hover {
-    color: var(--deep);
-  }
-
-  /* Add-ons: four cards, each a name, a price and one line. */
-  .addons {
-    display: grid;
-    gap: 14px;
-  }
-
-  @media (min-width: 640px) {
-    .addons {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (min-width: 1100px) {
-    .addons {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-
-  .addon {
-    display: flex;
-    flex-direction: column;
-    padding: var(--s6);
-    border: 1px solid var(--rule);
-    border-radius: 12px;
-    background: var(--paper);
-  }
-
-  .addon-icon {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--cobalt) 10%, var(--paper));
     color: var(--cobalt);
   }
 
-  .addon h3 {
-    margin-top: var(--s5);
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: var(--text-body);
-    letter-spacing: -0.02em;
-    color: var(--ink);
-  }
-
-  .addon h3 a:hover {
-    color: var(--cobalt);
-  }
-
-  .addon-price {
-    display: flex;
-    align-items: baseline;
-    gap: var(--s2);
-    margin-top: var(--s2);
-    white-space: nowrap;
-  }
-
-  .addon-amount {
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-h3);
-    letter-spacing: -0.03em;
-    color: var(--ink);
-  }
-
-  .addon-per {
-    font-size: var(--text-ui);
-    color: var(--fog);
-  }
-
-  .addon-text {
-    margin-top: var(--s3);
-    font-size: var(--text-ui);
-    line-height: 1.55;
-    color: var(--fog);
-    text-wrap: pretty;
-  }
-
-  /* Bandwidth: one card, the three plans' allowances side by side, then what is never counted. */
-  .bw {
+  /* Add-ons: one hairline grid, the home page's feature cells. */
+  .cells {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    margin-top: var(--s7);
+    background: var(--rule);
     border: 1px solid var(--rule);
-    border-radius: 12px;
-    background: var(--paper);
+    border-radius: var(--radius-lg);
     overflow: hidden;
   }
 
-  .bw-plans {
-    display: grid;
-  }
-
-  .bw-plans li {
-    padding: var(--s6);
-  }
-
-  .bw-plans li + li {
-    border-top: 1px solid var(--rule);
-  }
-
-  @media (min-width: 800px) {
-    .bw-plans {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .bw-plans li + li {
-      border-top: 0;
-      border-left: 1px solid var(--rule);
-    }
-  }
-
-  .bw-plan {
-    font-size: var(--text-ui);
-    font-weight: 500;
-    color: var(--fog);
-  }
-
-  .bw-amount {
-    margin-top: var(--s2);
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-price);
-    line-height: 1.1;
-    letter-spacing: -0.04em;
-    color: var(--ink);
-  }
-
-  .bw-amount span {
-    font-family: var(--font-body, inherit);
-    font-size: var(--text-ui);
-    font-weight: 400;
-    letter-spacing: 0;
-    color: var(--fog);
-  }
-
-  .bw-after {
-    margin-top: var(--s2);
-    font-size: var(--text-ui);
-    color: var(--fog);
-  }
-
-  .bw-after strong {
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .bw-never {
+  .cell {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s3) var(--s6);
-    padding: var(--s5) var(--s6);
-    border-top: 1px solid var(--rule);
-    background: color-mix(in srgb, var(--cobalt) 5%, var(--paper));
+    flex-direction: column;
+    padding: var(--s5);
+    background: var(--paper);
   }
 
-  .bw-never-title {
-    font-size: var(--text-ui);
-    font-weight: 500;
-    color: var(--ink);
+  a.cell {
+    transition: background 0.15s;
   }
 
-  .bw-never ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s3) var(--s6);
+  a.cell:hover {
+    background: #fbfbfa;
   }
 
-  .bw-never li {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s2);
-    font-size: var(--text-ui);
-    color: var(--text);
+  .tag {
+    font-size: var(--text-tiny);
+    letter-spacing: 0.05em;
   }
 
-  .bw-never li :global(svg) {
+  .work {
     color: var(--cobalt);
   }
 
-  /* Compare plans: plan names, prices and actions head the columns. */
-  .card {
+  .online {
+    color: #b45309;
+  }
+
+  .setup {
+    color: #127a45;
+  }
+
+  .cell b {
+    margin-top: 18px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .price {
+    margin-top: var(--s1);
+    font-size: var(--text-code);
+    color: var(--ink);
+  }
+
+  .line {
+    margin-top: var(--s1);
+    font-size: var(--text-code);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  /* Bandwidth: the home page's diagram frame. Each plan is a track: blue at full speed, then dashed, never ending. */
+  .frame {
+    margin-top: var(--s7);
     border: 1px solid var(--rule);
     border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .meters {
+    display: grid;
+    gap: 22px;
+    padding: 36px 40px;
+    border-bottom: 1px solid var(--rule);
+    background: #f5f7fb;
+  }
+
+  .meter {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr) minmax(0, 20em);
+    align-items: center;
+    gap: var(--s5);
+  }
+
+  .meter-plan {
+    font-size: var(--text-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .track {
+    display: flex;
+    align-items: center;
+    height: 10px;
+  }
+
+  .full {
+    height: 10px;
+    border-radius: 999px 0 0 999px;
+    background: var(--cobalt);
+  }
+
+  .slow {
+    flex: 1;
+    height: 0;
+    border-top: 2px dashed #aeb3bd;
+  }
+
+  .meter-text {
+    font-size: var(--text-ui);
+    color: var(--fog);
+  }
+
+  .meter-text .amount,
+  .meter-text .after {
+    font-size: var(--text-code);
+    color: var(--ink);
+  }
+
+  .never {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--rule);
+  }
+
+  .never li {
+    padding: 22px var(--s5);
+    background: var(--ground);
+  }
+
+  .never b {
+    font-weight: 500;
+  }
+
+  .never p {
+    margin-top: var(--s1);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  /* Compare plans: hairline rows, mono group labels. */
+  .table-frame {
+    margin-top: var(--s7);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
     background: var(--paper);
   }
 
   .table {
     width: 100%;
-    min-width: 720px;
+    min-width: 680px;
     border-collapse: collapse;
     font-size: var(--text-ui);
     line-height: 1.5;
@@ -415,61 +348,30 @@ const actions = [
 
   .table th,
   .table td {
-    padding: var(--s3) var(--s5);
+    padding: 12px var(--s5);
     border-bottom: 1px solid var(--rule);
     text-align: left;
     vertical-align: top;
   }
 
   .table thead th {
-    padding-block: var(--s6) var(--s5);
-    vertical-align: bottom;
-    font-weight: 400;
-  }
-
-  .t-name {
-    display: block;
-    font-size: var(--text-body);
-    font-weight: 500;
+    padding-block: 18px;
+    font-weight: 600;
     color: var(--ink);
-  }
-
-  .t-price {
-    display: block;
-    margin-top: 2px;
-    font-family: var(--font-display);
-    font-size: var(--text-h3);
-    font-weight: 500;
-    letter-spacing: -0.03em;
-    color: var(--ink);
-  }
-
-  .t-price span {
-    font-size: var(--text-small);
-    letter-spacing: 0;
-    color: var(--fog);
-  }
-
-  .t-action {
-    margin-top: var(--s4);
-    min-height: 36px;
-    border-radius: 999px;
   }
 
   .table tbody th {
-    width: 40%;
+    width: 44%;
     font-weight: 400;
     color: var(--text);
   }
 
   .table .group th {
-    padding-block: var(--s3);
-    background: var(--surface);
-    font-size: var(--text-small);
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-    color: var(--ink);
+    padding-block: 22px 10px;
+    font-size: var(--text-tiny);
+    letter-spacing: 0.05em;
+    font-weight: 400;
+    color: var(--fog);
   }
 
   .table td {
@@ -485,7 +387,7 @@ const actions = [
   }
 
   .no {
-    color: var(--fog);
+    color: #b9bbc0;
   }
 
   .faq-block {
@@ -494,5 +396,31 @@ const actions = [
 
   .faq-block :global(.section) {
     padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
+  @media (max-width: 900px) {
+    .cells,
+    .never {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .meter {
+      grid-template-columns: 56px minmax(0, 1fr);
+    }
+
+    .meter-text {
+      grid-column: 2;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .cells,
+    .never {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .meters {
+      padding: 24px 20px;
+    }
   }
 </style>
