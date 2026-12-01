@@ -27,6 +27,7 @@ pb install [flags]
   -h, --help                 help for install
       --install-dir string   absolute directory for the Unix pb command
       --json                 print installation result as JSON
+      --no-modify-path       do not add the pb directory to shell startup files (also PB_NO_MODIFY_PATH=1)
 ```
 
 ### Options inherited from parent commands
