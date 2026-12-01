@@ -110,12 +110,12 @@ func TestInstallPowerShellDownloadsVerifiesInstallsAndLogsIn(t *testing.T) {
 		t.Fatalf("login ran before install: %q", joined)
 	}
 	// G-33: every wait shows a step; with output redirected the lines carry no control characters.
-	for _, step := range []string{"Finding the latest Paperboat release...", "Downloading the signed checksums of release " + fakeVersion + "...", "Verifying the release signature...", "Downloading pb-windows-"} {
+	for _, step := range []string{"Finding the latest Paperboat release...", "Downloading the signed checksums of release " + fakeVersion + "...", "Verifying the release signature...", "Downloading pb-windows-", "Installing pb..."} {
 		if !strings.Contains(out, step) {
 			t.Fatalf("output lacks the step %q:\n%s", step, out)
 		}
 	}
-	if strings.Count(out, "  ok (") < 4 || strings.ContainsAny(out, "\r\x1b") {
+	if strings.Count(out, "  ok (") < 5 || strings.ContainsAny(out, "\r\x1b") {
 		t.Fatalf("redirected step output is not plain: %q", out)
 	}
 }

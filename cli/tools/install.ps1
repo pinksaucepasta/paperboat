@@ -190,7 +190,7 @@ try {
 
   if ($null -ne $tokenFile) {
     # pb compares with the DNS host name (real case, full length), not the NetBIOS name (upper case, 15 characters).
-    $resetRaw = & $download 'reset' '--confirmation' 'RESET PAPERBOAT' '--hostname' ([System.Net.Dns]::GetHostName()) '--enrollment-token-file' $tokenFile '--json'
+    $resetRaw = Invoke-PaperboatStep 'Clearing the previous Paperboat setup' { & $download 'reset' '--confirmation' 'RESET PAPERBOAT' '--hostname' ([System.Net.Dns]::GetHostName()) '--enrollment-token-file' $tokenFile '--json' }
     if ($LASTEXITCODE -ne 0) { throw "Paperboat fresh enrollment reset failed with exit code $LASTEXITCODE." }
     try { $resetResult = ([string]::Join([Environment]::NewLine, [string[]]$resetRaw)) | ConvertFrom-Json } catch { throw 'Paperboat fresh enrollment reset returned invalid JSON.' }
     if ($resetResult.ok -ne $true -or $resetResult.data.resume -isnot [bool] -or $resetResult.data.executable -isnot [string]) { throw 'Paperboat fresh enrollment reset returned invalid JSON.' }
@@ -207,7 +207,7 @@ try {
   if ($resume) {
     if ([string]::IsNullOrWhiteSpace($resumeExecutable)) { $installedPb = $download } else { $installedPb = $resumeExecutable }
   } else {
-    $installedPb = Invoke-PaperboatInstall $download
+    $installedPb = Invoke-PaperboatStep 'Installing pb' { Invoke-PaperboatInstall $download }
     Write-Host "Installed pb to $installedPb"
   }
   if ($recipe -or $null -ne $tokenFile) {
