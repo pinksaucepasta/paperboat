@@ -76,8 +76,15 @@ func TestCapacityConfigDefaults(t *testing.T) {
 	}
 }
 
+type capacityDay struct {
+	date    string
+	in, out int64
+}
+
 // The page reads the registry, the latest sample and the day totals together: today's and the month's bytes, the
 // kind from the node's roles or its report, the control-plane server alongside, and warnings from the thresholds.
+// The page runs on a fixed clock, so the result cannot depend on when the test runs. On the 1st, today is the month's
+// first day: the two totals are the same, and the day before belongs to the previous month.
 func TestCapacityPageJoinsRegistryReportsAndDayTotalsOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
@@ -95,6 +102,23 @@ func TestCapacityPageJoinsRegistryReportsAndDayTotalsOnPostgres(t *testing.T) {
 	if err := db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
+	for _, c := range []struct {
+		name                 string
+		now                  time.Time
+		days                 []capacityDay
+		wantToday, wantMonth int64
+	}{
+		{"mid-month", time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC),
+			[]capacityDay{{"2026-11-15", 1e12, 2e12}, {"2026-11-01", 14e12, 0}, {"2026-10-31", 5e12, 0}}, 3e12, 17e12},
+		{"first of the month just after midnight UTC", time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC),
+			[]capacityDay{{"2026-12-01", 1e12, 16e12}, {"2026-11-30", 5e12, 0}}, 17e12, 17e12},
+	} {
+		t.Run(c.name, func(t *testing.T) { testCapacityPageAt(t, store, c.now, c.days, c.wantToday, c.wantMonth) })
+	}
+}
+
+func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capacityDay, wantToday, wantMonth int64) {
+	ctx := context.Background()
 	stamp := strings.ReplaceAll(time.Now().UTC().Format("150405.000000000"), ".", "")
 	actorID, edgeID, relayID, silentID, serverID := "usr_cap_op_"+stamp, "cap_edge_"+stamp, "cap_relay_"+stamp, "cap_silent_"+stamp, "server-cap-"+stamp
 	exec := func(q string, args ...any) {
@@ -104,7 +128,6 @@ func TestCapacityPageJoinsRegistryReportsAndDayTotalsOnPostgres(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role) VALUES($1,$2,'unused test login','active','operations')`, actorID, actorID+"@example.test")
-	now := time.Now().UTC()
 	for _, node := range []struct{ id, role string }{{edgeID, "edge"}, {relayID, "relay"}, {silentID, "edge"}} {
 		exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,site)
  VALUES($1,'default','1.0','e',$1||'.example.test',443,444,'ready',true,$2,1,'hel','hel-a',ARRAY[$3],ARRAY['http3'],12,$2,$4,'Helsinki')`, node.id, now, node.role, now.Add(time.Hour))
@@ -122,8 +145,11 @@ func TestCapacityPageJoinsRegistryReportsAndDayTotalsOnPostgres(t *testing.T) {
 	report(edgeID, "edge", 80, 65, 200<<20)   // sustained CPU over 50%
 	report(relayID, "relay", 5, 5, 2<<30)     // RSS over 1 GiB
 	report(serverID, "server", 3, 3, 500<<20) // the control plane itself
-	exec(`INSERT INTO node_capacity_daily(node_id,day,bytes_in,bytes_out) VALUES($1,$2::date,$3,$4),($1,$5::date,$6,0)`, edgeID, now.Format("2006-01-02"), int64(1e12), int64(2e12), now.Format("2006-01")+"-01", int64(14e12))
+	for _, d := range days {
+		exec(`INSERT INTO node_capacity_daily(node_id,day,bytes_in,bytes_out) VALUES($1,$2::date,$3,$4)`, edgeID, d.date, d.in, d.out)
+	}
 	service := NewService(store)
+	service.now = func() time.Time { return now }
 	service.nodeStaleAfter = time.Hour
 	// Walks every page three at a time: the shared database holds other tests' nodes, and paging is under test too.
 	byID := map[string]NodeCapacity{}
@@ -172,7 +198,7 @@ func TestCapacityPageJoinsRegistryReportsAndDayTotalsOnPostgres(t *testing.T) {
 	if edge.Kind != "edge" || relay.Kind != "relay" || server.Kind != "server" || edge.Site != "Helsinki" || edge.Region != "hel" || edge.Version != "dev-x" {
 		t.Fatalf("identity: edge=%+v relay=%+v server=%+v", edge, relay, server)
 	}
-	if edge.BytesToday == nil || *edge.BytesToday != 3e12 || *edge.BytesMonth != 17e12 || edge.Connections == nil || *edge.Connections != 9 {
+	if edge.BytesToday == nil || *edge.BytesToday != wantToday || *edge.BytesMonth != wantMonth || edge.Connections == nil || *edge.Connections != 9 {
 		t.Fatalf("edge bytes: %+v", edge)
 	}
 	if got := codes(edge.Warnings); got["edge_cpu_high"] != "warning" || got["traffic_allowance_high"] != "warning" {

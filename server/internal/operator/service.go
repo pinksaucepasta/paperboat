@@ -37,10 +37,11 @@ type Service struct {
 	nodeStaleAfter time.Duration
 	releaseDir     string // the release origin's directory (signed TUF metadata); empty records no target hashes
 	capacity       config.NodeCapacity
+	now            func() time.Time // the capacity page's clock: "today" and "this month" are its UTC day and month
 }
 
 func NewService(store *db.DB) *Service {
-	return &Service{store: store, audit: audit.NewWriter(store), hostStaleAfter: config.Default().UserMachines.OfflineAfter, nodeStaleAfter: controlplane.ControlTunnelNodeStaleAfter(), capacity: config.Default().NodeCapacity}
+	return &Service{store: store, audit: audit.NewWriter(store), hostStaleAfter: config.Default().UserMachines.OfflineAfter, nodeStaleAfter: controlplane.ControlTunnelNodeStaleAfter(), capacity: config.Default().NodeCapacity, now: time.Now}
 }
 
 type Account struct {

@@ -111,7 +111,7 @@ WHERE p.period_start<=$1 AND p.period_end>$1 AND p.included_bytes IS NOT NULL AN
 // readCapacity pages those nodes by id (after the id `after`), with their latest report, today's and this month's
 // bytes, and the warnings the thresholds produce.
 func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, limit int) (CapacityPage, error) {
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	today, monthStart := now.Format("2006-01-02"), now.Format("2006-01")+"-01"
 	page := CapacityPage{ObservedAt: now, Today: today, MonthStart: monthStart, Items: []NodeCapacity{},
 		Thresholds: CapacityThresholds{s.capacity.MonthlyTrafficBytes, s.capacity.TrafficWarnFraction, s.capacity.EdgeCPUWarnPercent, s.capacity.RelayRSSWarnBytes, int64(cpuSustainedWindow.Seconds())}}
