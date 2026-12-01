@@ -34,8 +34,8 @@ func TestOpenResettingSetsAsideAnOldSchemaStore(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(ctx, Config{Root: root}); err == nil {
-		t.Fatal("precondition: the old-schema store must fail plain Open")
+	if _, err := openOnce(ctx, Config{Root: root}); err == nil {
+		t.Fatal("precondition: the old-schema store must fail to open as it is")
 	}
 	if err := os.WriteFile(filepath.Join(root, resetPrefix+"20200101T000000Z"), []byte("older copy"), 0o600); err != nil {
 		t.Fatal(err)
@@ -67,4 +67,76 @@ func TestOpenResettingLeavesAHealthyStoreAlone(t *testing.T) {
 		t.Fatalf("reset %q err %v", reset, err)
 	}
 	store.Close()
+}
+
+// Every production caller uses Open, and Open itself resets: hostd's process owner once used a non-resetting open
+// and kept failing on a 2026.11.19 store. Runs on Linux, macOS and Windows (the store is shared code).
+func TestPlainOpenResetsAnOldSchemaStore(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+	first, err := Open(ctx, Config{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE input_decisions (id TEXT PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reported := ""
+	previous := ResetReporter
+	ResetReporter = func(_ context.Context, setAside string) { reported = setAside }
+	t.Cleanup(func() { ResetReporter = previous })
+	store, err := Open(ctx, Config{Root: root})
+	if err != nil {
+		t.Fatalf("plain Open did not reset: %v", err)
+	}
+	defer store.Close()
+	if !strings.HasPrefix(filepath.Base(reported), resetPrefix) {
+		t.Fatalf("reset not reported: %q", reported)
+	}
+}
+
+// No production code outside this package opens the runtime state database itself, so nothing can bypass Open's
+// reset.
+func TestNoProductionCodeOpensTheStateDatabaseDirectly(t *testing.T) {
+	cli, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, _ := filepath.Abs(".")
+	err = filepath.WalkDir(cli, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if path == self || entry.Name() == "testdata" || entry.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		text := string(body)
+		if strings.Contains(text, `"state.db"`) && strings.Contains(text, `sql.Open(`) {
+			t.Errorf("%s opens state.db with sql.Open; use store.Open so an invalid store is reset", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

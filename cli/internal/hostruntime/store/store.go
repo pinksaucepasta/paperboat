@@ -83,7 +83,8 @@ type OperationResult struct {
 	ExpiresAt   time.Time
 }
 
-func Open(ctx context.Context, config Config) (openedStore *Store, resultErr error) {
+// openOnce opens state.db as it is; Open (reset.go) is the only caller outside tests.
+func openOnce(ctx context.Context, config Config) (openedStore *Store, resultErr error) {
 	defer protectStoreError(&resultErr)
 	if !filepath.IsAbs(config.Root) {
 		return nil, ErrCorrupt

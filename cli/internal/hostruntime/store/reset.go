@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,22 @@ const resetPrefix = "state.db.reset-"
 // release's schema, or corruption); a fresh store was started. It is reported, not a crash.
 var ErrStateReset = errors.New("runtime state was reset: the previous database failed validation and was set aside")
 
+// ResetReporter, when set (the runtime sets it to a GlitchTip report), is told about every reset store.
+var ResetReporter func(ctx context.Context, setAside string)
+
+// Open opens the runtime state store, resetting one that fails validation (OpenResetting). Every production caller
+// goes through it, so none can miss the reset (2026.12.01.1: hostd's process owner used a non-resetting open).
+func Open(ctx context.Context, config Config) (*Store, error) {
+	store, reset, err := OpenResetting(ctx, config, nil)
+	if err == nil && reset != "" {
+		fmt.Fprintf(os.Stderr, "pb: %v (kept as %s)\n", ErrStateReset, filepath.Base(reset))
+		if ResetReporter != nil {
+			ResetReporter(ctx, reset)
+		}
+	}
+	return store, err
+}
+
 // OpenResetting opens the runtime state store. When the existing database fails schema validation or is corrupt
 // it is moved aside as state.db.reset-<UTC time> (replacing an earlier copy, so one is kept), together with its
 // WAL and shared-memory files, and a fresh store is opened. The store holds only rebuildable runtime state
@@ -25,8 +42,13 @@ var ErrStateReset = errors.New("runtime state was reset: the previous database f
 //
 // reset is the set-aside path ("" when nothing was reset).
 func OpenResetting(ctx context.Context, config Config, now func() time.Time) (store *Store, reset string, err error) {
-	store, err = Open(ctx, config)
+	store, err = openOnce(ctx, config)
 	if err == nil || !errors.Is(err, ErrCorrupt) || !filepath.IsAbs(config.Root) {
+		return store, "", err
+	}
+	// Another process (a session owner, or hostd itself) may have reset it a moment ago: open again before moving
+	// anything, so a fresh store is never set aside.
+	if store, err = openOnce(ctx, config); err == nil || !errors.Is(err, ErrCorrupt) {
 		return store, "", err
 	}
 	path := filepath.Join(config.Root, "state.db")
@@ -52,7 +74,7 @@ func OpenResetting(ctx context.Context, config Config, now func() time.Time) (st
 			_ = os.Rename(path+suffix, reset+suffix)
 		}
 	}
-	store, err = Open(ctx, config)
+	store, err = openOnce(ctx, config)
 	if err != nil {
 		return nil, reset, err
 	}
