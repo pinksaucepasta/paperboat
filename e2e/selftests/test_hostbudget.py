@@ -84,7 +84,7 @@ class DeclaredNeed(unittest.TestCase):
         return takes, stopped, (t.dir / 'transcript.log').read_text()
 
     def test_every_row_claims_exactly_the_linux_hosts_it_declares(self):
-        self.assertEqual(len(meta.collect()), 31)
+        self.assertEqual(len(meta.collect()), len(meta.IDS))
         for test, platform in ROWS:
             with self.subTest(row=test.id, platform=platform):
                 # without the budget: what the body itself asks for, one claim at a time

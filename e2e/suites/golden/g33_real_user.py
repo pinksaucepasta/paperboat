@@ -1,0 +1,366 @@
+"""G-33: what a person at a Mac or Windows terminal gets: the published one-liner typed into a fresh login shell, the
+browser approval it ends in, and then `pb` by name in the next shell. Nothing is added that a person does not have: no
+token, no environment, no path to pb, no sudo without a password.
+
+E2E_G33_INSTALL picks the installer:
+  published (default)  E2E_INSTALL_URL (the one-liner as published), which installs the latest GitHub release
+  build                macOS only: the build under test (E2E_BUILD_SHA) with that commit's cli/tools/install.sh, served
+                       from the Mac itself. Only where it downloads from is changed (point_at).
+"""
+import base64
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import subprocess
+import tempfile
+import time
+
+from e2e.core import config, platforms as P, verdict as V
+from e2e.core.meta import golden
+from e2e.fixtures import build, devices, uninstall
+from e2e.platforms import terminal as T
+from e2e.platforms.base import GONE_BY
+from e2e.platforms.linux import stage
+
+INSTALL_MODES = ('published', 'build')
+FAKE_RELEASE = '2099.01.01.1'  # the shape the installer demands; no real release has it
+QUIET = 10  # seconds a person may see nothing new while installing and pairing
+SILENCE = 12  # what the silent-gap sabotage adds
+INSTALL_BOUND = 900
+UNINSTALL = 'uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json'
+SIGNED_IN = re.compile(r'(?m)Signed in as ')
+MAC_PROMPT = r'[%$#] $'
+WINDOWS_PROMPT = r'PS [A-Za-z]:\\[^\r\n]*> ?'
+
+
+def install_mode():
+    mode = os.environ.get('E2E_G33_INSTALL', '').strip() or 'published'
+    if mode not in INSTALL_MODES:
+        raise V.SetupError(f'E2E_G33_INSTALL={mode[:40]!r}: it is {" or ".join(INSTALL_MODES)}')
+    return mode
+
+
+def note_published(t, url):
+    """What the one-liner installs today, for the record; the install itself does not depend on reading it."""
+    try:
+        latest = build.latest_release()
+    except (V.SetupError, OSError, subprocess.TimeoutExpired) as problem:  # no gh here, or it cannot say
+        latest = f'(not read: {str(problem)[:120]})'
+    t.note('install', f'published: {url}, latest release {latest}')
+
+
+def point_at(script, release_dir, allowed_signers):
+    """`script` (cli/tools/install.sh) downloading from `release_dir` on the same machine: the address, the protocol
+    curl may use for it, the version (there is no GitHub to ask for the latest) and the key that signed what is there.
+    Each line must be found exactly once, so a changed installer fails here instead of reaching the real release."""
+    changes = [
+        (r"(?m)^allowed_signers='paperboat-release .*'$", f"allowed_signers='{allowed_signers}'"),
+        (re.escape('requested_version=${PB_VERSION:-latest}'), 'requested_version=${PB_VERSION:-' + FAKE_RELEASE + '}'),
+        (re.escape('release_url="https://github.com/$repository/releases/download/$version"'),
+         f'release_url="file://{release_dir}"'),
+        (re.escape("""--proto '=https' --proto-redir '=https' "$1" -o "$4\""""),
+         """--proto '=file' --proto-redir '=file' "$1" -o "$4\""""),
+    ]
+    for pattern, replacement in changes:
+        script, found = re.subn(pattern, lambda _: replacement, script)
+        if found != 1:
+            raise V.SetupError(f'install.sh: {pattern!r} is there {found} times, want once')
+    return script
+
+
+def signed_release(version, asset, digest):
+    """-> (SHA256SUMS, its signature, the allowed_signers line) under a key made for this cell and then thrown away."""
+    sums = f'# paperboat-release {version}\n{digest}  {asset}\n'
+    with tempfile.TemporaryDirectory() as folder:
+        key, listed = Path(folder, 'key'), Path(folder, 'SHA256SUMS')
+        listed.write_text(sums)
+        for command in (['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'pbe2e', '-f', str(key)],
+                        ['ssh-keygen', '-q', '-Y', 'sign', '-f', str(key), '-n', 'paperboat-release', str(listed)]):
+            done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False,
+                                  stdin=subprocess.DEVNULL)
+            if done.returncode:
+                raise V.SetupError(f'ssh-keygen could not sign the test release: {done.stderr[-400:]}')
+        public = ' '.join(Path(f'{key}.pub').read_text().split()[:2])
+        return sums, Path(f'{listed}.sig').read_text(), f'paperboat-release namespaces="paperboat-release" {public}'
+
+
+def serve_build(t, device):
+    """The build under test as a release in a directory of the Mac, with that commit's installer pointed at it.
+    -> the installer's file:// address."""
+    manifest = build.manifest()
+    commit = build.info()['commit']
+    source = Path(manifest).parent / 'pb-darwin-arm64'
+    folder = f'/tmp/pbe2e-release-{secrets.token_hex(4)}'
+    staged = f'/tmp/pb-new-{secrets.token_hex(4)}'
+    t.cleanup(lambda: device.sh(f'rm -rf {folder} {staged}', timeout=60), 'remove the served test release')
+    stage(source, device.host.alias, staged)
+    sums, signature, signers = signed_release(FAKE_RELEASE, source.name, build.digest(source))
+    script = point_at(build.git('show', f'{commit}:cli/tools/install.sh').stdout, folder, signers)
+    device.sh(f'mkdir -m 755 {folder} && mv {staged} {folder}/{source.name}', timeout=60).ok()
+    for name, content in (('SHA256SUMS', sums), ('SHA256SUMS.sig', signature), ('install.sh', script)):
+        device.write(f'{folder}/{name}', content.encode())
+    device.sh(f'chmod 644 {folder}/*', timeout=60).ok()
+    t.note('install', f'build {commit} with its own install.sh, downloading from the Mac itself')
+    return f'file://{folder}/install.sh'
+
+
+class Person:
+    """A new administrator of a wipeable golden Mac: their own home, a password only they and this cell know."""
+
+    def __init__(self, t, device):
+        self.t, self.device = t, device
+        self.name = f'pbe2e{secrets.token_hex(3)}'
+        self.home = f'/Users/{self.name}'
+        self.password = t.secret(f'Aa1-{secrets.token_urlsafe(18)}')
+        self.sudoers = f'/etc/sudoers.d/{self.name}'
+
+    def create(self):
+        """The password is typed at sysadminctl's own prompt: never on a command line, never in a file."""
+        self.t.cleanup(self.remove, f'remove the throwaway user {self.name}')
+        made = self.device.terminal(f'sudo -n /usr/sbin/sysadminctl -addUser {self.name} -fullName {self.name} '
+                                            f'-shell /bin/zsh -home {self.home} -admin -password -')
+        said = T.converse(made, 180, password=self.password, prompt=r'(?i)password[^:\r\n]*:', limit=2)
+        made.wait(60)
+        if not said['prompts']:  # or the user has some other password, and only the install would find out
+            raise V.SetupError(f'sysadminctl asked for no password: {self.t.redact(str(made.screen()))[-600:]}')
+        self.device.sh(f'id -u {self.name} && sudo -n createhomedir -c -u {self.name} >/dev/null 2>&1; '
+                       f'sudo -n test -d {self.home}', timeout=180).ok()
+
+    def sudo_skips_the_prompt(self):
+        return self.device.sh(f'sudo -n -u {self.name} /usr/bin/sudo -n /usr/bin/true', timeout=60).code == 0
+
+    def allow_sudo_without_password(self):
+        """Only for the sabotage that must make the prompt step fail."""
+        self.device.sh(f'echo "{self.name} ALL=(ALL) NOPASSWD: ALL" | sudo -n tee {self.sudoers} >/dev/null && '
+                       f'sudo -n chmod 440 {self.sudoers} && sudo -n visudo -cf {self.sudoers}', timeout=60).ok()
+
+    def shell(self):
+        """A new terminal window of theirs: a login shell with the environment their account gives it, nothing else."""
+        window = self.device.terminal('stty rows 50 cols 200; TERM=xterm-256color; export TERM; '
+                                              f'exec sudo -n /usr/bin/su - {self.name}')
+        T.wait_for(window, MAC_PROMPT, 60, 'a login shell prompt for the throwaway user')
+        return window
+
+    def remove(self):
+        done = self.device.sh(
+            f'sudo -n rm -f {self.sudoers}; uid=$(id -u {self.name} 2>/dev/null); '
+            f'[ -n "$uid" ] && {{ sudo -n launchctl bootout user/$uid 2>/dev/null; sudo -n pkill -9 -u $uid; }}; '
+            f'sudo -n sysadminctl -deleteUser {self.name} >/dev/null 2>&1; '
+            f'sudo -n dscl . -delete /Users/{self.name} >/dev/null 2>&1; sudo -n rm -rf {self.home}; '
+            f'! dscl . -read /Users/{self.name} >/dev/null 2>&1 && ! sudo -n test -e {self.home} '
+            f'&& ! sudo -n test -e {self.sudoers}', timeout=180)
+        if done.code:
+            raise AssertionError(f'LEFT BEHIND: the throwaway user {self.name} was not removed: {done.output[-600:]}')
+
+    # ---- what is left of pb once they uninstalled it
+    def leftovers(self):
+        found = self.device.sh(f'sudo -n env HOME={self.home} sh -c {shlex.quote(self.device.LEFTOVERS)}',
+                               timeout=120).ok().stdout.split('\n')
+        theirs = self.device.sh(f'sudo -n find {self.home} \\( -iname "*paperboat*" -o -name pb \\) -prune -print '
+                                '2>/dev/null | head -n 50; true', timeout=120).ok().stdout.split('\n')
+        return [line.strip() for line in found if line.strip()] + [f'in their home {line}' for line in theirs if line]
+
+    def uninstall_check(self):
+        """The existing uninstall rule, for this person: their own `pb uninstall`, password typed, nothing left. A check
+        that cannot be made is never a pass."""
+        try:
+            self._uninstall_check()
+        except Exception as problem:
+            self.t.cleanup_unverified(uninstall.STEP, f'the throwaway user\'s uninstall check could not run: '
+                                                      f'{type(problem).__name__}: {problem}'[:600])
+
+    def _uninstall_check(self):
+        installed = f'{self.home}/.local/bin/pb'
+        if self.device.sh(f'sudo -n test -e {installed}', timeout=60).code:
+            return self.t.note('uninstall_not_checked_person', 'pb was never installed for the throwaway user')
+        why = uninstall.not_wanted(self.t)
+        window = self.shell()
+        window.send(f'"$HOME/.local/bin/pb" {UNINSTALL}; echo "PBE2E-END-$?"\r')
+        said = T.converse(window, 420, password=self.password)
+        output = self.t.redact(window.screen())
+        window.kill()
+        if why:  # a sabotage run or a SETUP-FAIL cell: uninstalled to leave the host clean, and not judged
+            return self.t.note('uninstall_not_checked_person', why)
+        time.sleep(GONE_BY)
+        left = self.leftovers()
+        if said['code'] == 0 and not left:
+            return self.t.note('uninstall_checked_person', 'clean')
+        uninstall.keep(self.t, 'uninstall-person.log', f'{output[-20000:]}\nleft behind:\n' + '\n'.join(left))
+        self.t.cleanup_failure(uninstall.STEP, f'pb uninstall by the throwaway user exited {said["code"]}: '
+                                               f'{output[-600:]}; left behind: {left}')
+
+
+def keep_terminal(t, name, window, start):
+    uninstall.keep(t, name, T.timestamped(window.marks, window.output, start, t.redact) + '\n')
+
+
+def type_line(window, line):
+    """Type `line` (the one-liner carries, on the same line, a mark that says the shell is done with it).
+    -> when it was typed."""
+    start = time.monotonic()
+    window.send(line + '\r')
+    return start
+
+
+def judge_install(t, window, said, start, with_sudo):
+    """The steps over what the person saw while the one-liner ran."""
+    if with_sudo:
+        with t.step('sudo asks for the password at the terminal', independent=True):
+            t.check(said['prompts'] >= 1, 'no password was asked for: a person who may sudo only with a password would '
+                                          f'have been asked. The screen ends:\n{t.redact(window.screen())[-1500:]}')
+            t.check('Sorry, try again' not in window.screen(), 'sudo did not take the typed password')
+    with t.step(f'install and pairing never show nothing new for more than {QUIET} s', independent=True):
+        seconds, shown = T.longest_gap(window.marks, window.output, start, said['finished'])
+        t.note('longest_quiet_seconds', round(seconds, 1))
+        t.check(seconds <= QUIET, f'nothing new on the terminal for {seconds:.1f} s after: {t.redact(shown)[-300:]!r}')
+    with t.step('the one-liner ends signed in through the browser approval'):
+        screen = t.redact(window.screen())
+        t.check(said['approved'], f'no approval link was shown. The screen ends:\n{screen[-2000:]}')
+        t.equal(said['code'], 0, f'the exit status of the one-liner. The screen ends:\n{screen[-2000:]}')
+        t.check(SIGNED_IN.search(screen), f'pb login did not say it signed in:\n{screen[-2000:]}')
+
+
+def judge_online(t, account):
+    with t.step('the account lists the machine Online', independent=True):
+        def online():
+            listed = account.machines()
+            assert any(item.get('online') is True for item in listed), \
+                f'machines: {[(item.get("alias"), item.get("online"), item.get("state")) for item in listed]}'
+            return True
+        t.wait_until(online, devices.ONLINE_TIMEOUT, 'a machine of the account Online', interval=3)
+
+
+def judge_new_shell(t, window, said):
+    screen = t.redact(window.screen())
+    seen = re.search(r'PBE2E-PATH=([^\r\n$%]+)[\r\n]', screen)
+    t.equal(said['code'], 0, f'plain `pb status` in a new login shell failed; PATH there is '
+                             f'{seen[1] if seen else "(not read)"}. The screen ends:\n{screen[-1500:]}')
+
+
+UNPATH = ('for f in {home}/.zshenv {home}/.zprofile {home}/.zshrc {home}/.zlogin {home}/.profile; do sudo -n test -f "$f" '
+          '&& sudo -n sed -i "" -e "/\\.local\\/bin/d" -e "/[Pp]aperboat/d" "$f"; done; '
+          'for f in /etc/paths.d/*; do [ -f "$f" ] && grep -qiE "paperboat|{home}" "$f" && sudo -n rm -f "$f"; done; '
+          'for f in /usr/local/bin/pb /opt/homebrew/bin/pb; do [ -L "$f" ] && sudo -n rm -f "$f"; done; true')
+
+
+def mac(t, account, device):
+    mode = install_mode()
+    with t.setup('what the one-liner fetches'):
+        if mode == 'build':
+            url = serve_build(t, device)
+        else:
+            url = config.install_url()
+            note_published(t, url)
+    person = Person(t, device)
+    with t.setup('a new administrator who types their password for sudo'):
+        person.create()
+        if t.broken('sudo-prompt-bypassed'):
+            person.allow_sudo_without_password()
+        elif person.sudo_skips_the_prompt():
+            raise V.SetupError('this runner\'s sudoers lets a new administrator sudo without a password: the prompt a '
+                               'person gets cannot be shown here')
+    # registered after the user's removal, so it runs before it
+    t.cleanup(person.uninstall_check, 'the throwaway user runs pb uninstall; nothing of pb may be left')
+
+    one_liner = f'curl -fsSL {url} | sh'
+    t.note('one_liner', one_liner)
+    with t.step('the one-liner typed into a fresh login shell'):
+        window = person.shell()
+        quiet = f'sleep {SILENCE}; ' if t.broken('silent-gap') else ''
+        start = type_line(window, f'{quiet}{one_liner}; echo "PBE2E-END-$?"')
+        said = T.converse(window, INSTALL_BOUND, password=person.password, approve=account.approve_cli_login,
+                          secret=t.secret)
+        keep_terminal(t, 'g33-install-terminal.log', window, start)
+        t.note('sudo_prompts', said['prompts'])
+    judge_install(t, window, said, start, with_sudo=True)
+    window.kill()
+
+    if t.broken('path-removed'):
+        device.sh(UNPATH.format(home=person.home), timeout=60).ok()
+    with t.step('a new login shell runs plain pb status', independent=True):
+        again = person.shell()
+        began = time.monotonic()
+        again.send('echo "PBE2E-PATH=$PATH"; pb status; echo "PBE2E-END-$?"\r')
+        answered = T.converse(again, 120)
+        keep_terminal(t, 'g33-new-shell-terminal.log', again, began)
+        judge_new_shell(t, again, answered)
+        again.kill()
+    judge_online(t, account)
+
+
+WINDOWS_UNPATH = ("foreach ($scope in 'Machine','User') { $p = [Environment]::GetEnvironmentVariable('Path', $scope); "
+                  "if ($p) { [Environment]::SetEnvironmentVariable('Path', (($p -split ';' | Where-Object "
+                  "{ $_ -notmatch 'paperboat' }) -join ';'), $scope) } }")
+
+
+def powershell_window(device):
+    """A new PowerShell with the user's profile, in a window wide enough for the approval link: over ssh it would be
+    80 columns, and a wrapped link is cut in two."""
+    window = device.terminal('powershell -NoLogo')
+    T.wait_for(window, WINDOWS_PROMPT, 90, 'a PowerShell prompt')
+    shown = len(str(window.screen()))
+    window.send('mode con: cols=250 lines=3000\r')
+    T.wait_for(window, WINDOWS_PROMPT, 60, 'a PowerShell prompt after widening the window', since=shown)
+    return window
+
+
+# A window a person opens from the desktop takes PATH from the registry, which is all the installer writes. sshd hands
+# its sessions the PATH it had itself, which can be older than the install.
+REGISTRY_PATH = ('$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + '
+                 '[Environment]::GetEnvironmentVariable("Path","User"); ')
+
+
+def windows(t, account, device):
+    with t.setup('what the one-liner fetches'):
+        if install_mode() != 'published':
+            raise V.SetupError('E2E_G33_INSTALL=build is macOS only')
+        url = config.install_url()
+        note_published(t, url)
+    t.note('windows_not_reproduced', 'the ssh session is already elevated and has no desktop: no UAC prompt or window '
+                                     'a person would see can be shown')
+    device.pb_path = ''
+    one_liner = f'irm {url} | iex'
+    t.note('one_liner', one_liner)
+    with t.step('the one-liner typed into a new PowerShell'):
+        window = powershell_window(device)
+        quiet = f'Start-Sleep {SILENCE}; ' if t.broken('silent-gap') else ''
+        start = type_line(window, f'{quiet}{one_liner}; $ok=$?; "PBE2E-END-$([int](-not $ok))"')
+        said = T.converse(window, INSTALL_BOUND, approve=account.approve_cli_login, secret=t.secret)
+        keep_terminal(t, 'g33-install-terminal.log', window, start)
+        if device.sh("if (Test-Path 'C:\\Program Files\\Paperboat') { 'installed' }", timeout=60).stdout.strip():
+            device.installed()  # from here the ordinary uninstall check holds `pb uninstall` to account
+    judge_install(t, window, said, start, with_sudo=False)
+    window.kill()
+
+    if t.broken('path-removed'):
+        device.sh(WINDOWS_UNPATH, timeout=90).ok()
+    with t.step('a new PowerShell runs plain pb status', independent=True):
+        again = powershell_window(device)
+        began = time.monotonic()
+        again.send(REGISTRY_PATH + '"PBE2E-PATH=$env:Path"; pb status; $ok=$?; "PBE2E-END-$([int](-not $ok))"\r')
+        answered = T.converse(again, 120)
+        keep_terminal(t, 'g33-new-shell-terminal.log', again, began)
+        judge_new_shell(t, again, answered)
+        again.kill()
+    judge_online(t, account)
+
+
+@golden('G-33', title='a person at a terminal: published one-liner, pb login, then pb by name in a new shell',
+        platforms=(P.MACOS, P.WINDOWS),
+        asserts=['the published one-liner, typed into a fresh login shell on a real terminal with no token or added '
+                 'environment, ends in the pb login approval and, once approved in the browser, signed in',
+                 'macOS: an administrator who needs a password for sudo is asked for it at the terminal, and what they '
+                 'type is taken',
+                 'while installing and pairing the terminal never shows nothing new for more than 10 s',
+                 'a new login shell runs plain `pb status`, found on the PATH the installer left',
+                 'the account lists the machine Online', 'pb uninstall by that user leaves nothing behind'],
+        timeout=2100, needs=['account', 'devices:1'],
+        breaks={'path-removed': 'what puts pb on a new shell\'s PATH is taken away after the install',
+                'silent-gap': 'the terminal shows nothing for 12 s before the one-liner runs',
+                'sudo-prompt-bypassed': 'macOS: the person may sudo without a password, so none is asked'})
+def run(t):
+    account = t.account()
+    device = t.device('machine')
+    (windows if device.is_windows else mac)(t, account, device)

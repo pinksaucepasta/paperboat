@@ -1,14 +1,23 @@
 # Paperboat golden-path E2E
 
-The 31 soft-launch gate tests, G-01..G-31, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-31 and G-33, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
+
+## G-33: what a person gets at a terminal (macos, windows)
+
+    python3 -m e2e run --tests G-33 --platforms macos --copies 1                      # the published one-liner
+    E2E_G33_INSTALL=build E2E_BUILD_SHA=<main sha> \
+      python3 -m e2e run --tests G-33 --platforms macos --copies 1                    # that build, its install.sh
+    # published URL: E2E_INSTALL_URL (default https://get.pprbt.dev). `build` is macOS only.
+
+Not reproduced: the Mac user is new and has no desktop session or Terminal.app; over ssh Windows shows no UAC.
 
 ## Run
 
 From the controller (the host that owns the runner board and the pool SSH aliases), at current `origin/main`:
 
-    python3 -m e2e list                       # the 31 tests, platforms, timeouts, proofs
+    python3 -m e2e list                       # the tests, platforms, timeouts, proofs
     python3 -m e2e run --tests G-12 --platforms linux --copies 3 --jobs 8
     python3 -m e2e run --tests G-12 --platforms linux --copies 1 --break G-12:daemon-stopped   # must FAIL
     python3 -m e2e report ~/e2e-runs/<run id>

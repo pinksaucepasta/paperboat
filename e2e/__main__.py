@@ -68,7 +68,7 @@ def main(argv=None):
                 print(f'{key} {",".join(test.platforms):44} {test.timeout:>5}s proof={len(proofs.get(key, []))} '
                       f'{test.title}')
             missing = [test_id for test_id in meta.IDS if test_id not in tests]
-            print(f'{len(tests)}/31 tests' + (f'; missing {", ".join(missing)}' if missing else ''))
+            print(f'{len(tests)}/{len(meta.IDS)} tests' + (f'; missing {", ".join(missing)}' if missing else ''))
         return 0
 
     broken = dict(pair.split(':', 1) for pair in split(args.broken))

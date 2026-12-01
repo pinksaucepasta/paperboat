@@ -75,6 +75,8 @@ class World:
     def make(self, platform, label, host, log):
         device = mock.MagicMock(label=label, platform=platform, host=host, os=platform,
                                 is_windows=platform == P.WINDOWS, pb_installs={})
+        # G-33 makes a user at sysadminctl's prompt and will not go on without having been asked
+        device.terminal.return_value.screen.return_value = 'User password:'
         device.install_build.side_effect = lambda *a, **k: self.work('install', platform) or mock.MagicMock()
         device.pair.side_effect = lambda *a, **k: self.work('pair', platform) or mock.MagicMock(code=0)
         device.collect.side_effect = lambda *a: self.events.append(('collect', platform))

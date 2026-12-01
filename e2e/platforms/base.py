@@ -152,6 +152,11 @@ class Device(abc.ABC):
     @abc.abstractmethod
     def spawn_pb(self, *args, pty=False) -> Proc: pass
 
+    def terminal(self, remote):
+        """`remote` on a real pty, as a person's terminal window (platforms/terminal.py)."""
+        from e2e.platforms import terminal  # it builds on ssh.py, which builds on this module
+        return terminal.open_terminal(self, remote)
+
     # ---- argv that runs on this device through `pb exec <name> -- ...`
     @abc.abstractmethod
     def shell(self, script) -> list:

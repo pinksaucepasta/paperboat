@@ -148,7 +148,7 @@ class Runner(unittest.TestCase):
 
 
 class Suite(unittest.TestCase):
-    def test_all_31_are_declared(self):
+    def test_every_id_is_declared(self):
         self.assertEqual(sorted(meta.collect()), list(meta.IDS))
 
     def test_every_recorded_proof_names_a_declared_switch(self):

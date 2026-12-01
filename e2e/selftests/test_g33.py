@@ -1,0 +1,209 @@
+"""G-33 must say FAIL for what a person would see go wrong, step by step, and its build mode must install exactly the
+build it serves."""
+import contextlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+from e2e.core import redact, verdict as V
+from e2e.fixtures import build
+from e2e.platforms import terminal as T
+from e2e.suites.golden import g33_real_user as g33
+
+INSTALL_SH = Path(__file__).resolve().parents[2] / 'cli' / 'tools' / 'install.sh'
+LINK = 'https://app.example.test/cli/approve/abcdef123456'
+# what a person's terminal shows: the sudo prompt, the approval link, the sign-in, the shell's mark
+PERSON = '''import sys, time
+def say(text): sys.stdout.write(text); sys.stdout.flush()
+say("Installing Paperboat\\r\\n\\x1b[2KPassword:")
+typed = b""
+while not typed.endswith(b"\\r"): typed += sys.stdin.buffer.read(1)
+say("\\r\\nOpen this link on any device to sign in and approve this computer:\\r\\n\\r\\n  %s\\r\\n\\r\\nCode: ABCD\\r\\n")
+time.sleep(0.3)
+say("Signed in as someone.\\r\\nPBE2E-END-%%d\\r\\n" %% (0 if typed.strip() == b"typed-secret-1" else 1))
+''' % LINK
+
+
+def terminal(script):
+    return T.Terminal([sys.executable, '-c', script], 'a fake terminal', lambda result: None)
+
+
+class Conversation(unittest.TestCase):
+    def test_the_password_is_typed_at_the_prompt_and_the_link_is_registered_before_it_is_approved(self):
+        window, order = terminal(PERSON), []
+        self.addCleanup(window.kill)
+        said = T.converse(window, 30, password='typed-secret-1', secret=lambda url: order.append(('secret', url)) or url,
+                          approve=lambda url: order.append(('approve', url)))
+        self.assertEqual((said['code'], said['prompts'], said['approved']), (0, 1, True))
+        self.assertEqual(order, [('secret', LINK), ('approve', LINK)])
+
+    def test_no_prompt_is_counted_as_none_and_a_closed_terminal_has_no_exit_status(self):
+        window = terminal('print("Downloading")')
+        self.addCleanup(window.kill)
+        said = T.converse(window, 30, password='unused-secret')
+        self.assertEqual((said['code'], said['prompts'], said['approved']), (None, 0, False))
+
+
+class Redaction(unittest.TestCase):
+    def test_the_printed_link_is_hidden_even_when_nothing_registered_it(self):
+        shown = redact.Redactor()('Open this link on any device to sign in and approve this computer:\r\n\r\n  '
+                                  f'{LINK}\r\n\r\nCode: ABCD')
+        self.assertNotIn('abcdef123456', shown)
+        self.assertIn('Code: ABCD', shown)
+
+
+class Quiet(unittest.TestCase):
+    OUTPUT = b'step one\r\n\r[|] waiting 1s\r\n\x1b[32mdone\x1b[0m\r\n'
+
+    def marks(self, *times):
+        sizes = (10, 27, len(self.OUTPUT))
+        return list(zip(times, sizes))
+
+    def test_the_longest_time_with_nothing_new_and_the_line_before_it(self):
+        seconds, shown = T.longest_gap(self.marks(101, 102, 114), self.OUTPUT, 100, 115)
+        self.assertEqual((round(seconds), shown), (12, '[|] waiting 1s'))
+
+    def test_silence_before_the_first_and_after_the_last_output_counts(self):
+        self.assertEqual(round(T.longest_gap(self.marks(113, 114, 115), self.OUTPUT, 100, 116)[0]), 13)
+        self.assertEqual(round(T.longest_gap(self.marks(101, 102, 103), self.OUTPUT, 100, 120)[0]), 17)
+
+    def test_the_kept_transcript_has_times_and_no_secret_even_across_chunks_and_colours(self):
+        redactor = redact.Redactor()
+        redactor.add('SECRETVALUE123')
+        raw = b'link SECRET\x1b[0mVALUE123\r\nnext\r\n'
+        kept = T.timestamped([(100.0, 9), (103.0, len(raw))], raw, 100.0, redactor)
+        self.assertNotIn('VALUE123', kept)
+        self.assertEqual(kept.splitlines()[1], '[    +3.0s] next')
+
+
+class Judged(unittest.TestCase):
+    """Each way a person's install goes wrong fails its own step and no other."""
+
+    def judge(self, prompts=1, quiet=1.0, approved=True, code=0, screen='Signed in as someone.', with_sudo=True):
+        failed = []
+
+        @contextlib.contextmanager
+        def step(name, independent=False):
+            try:
+                yield
+            except V.CheckFailed:
+                failed.append(name)
+
+        def check(ok, why):
+            if not ok:
+                raise V.CheckFailed(why)
+
+        t = types.SimpleNamespace(step=step, check=check, redact=lambda text: text, note=lambda *a: None,
+                                  equal=lambda got, want, what: check(got == want, what))
+        window = types.SimpleNamespace(screen=lambda: screen, marks=[(100.1, 3), (100.1 + quiet, 6)], output=b'abc\ndef')
+        said = {'prompts': prompts, 'approved': approved, 'code': code, 'finished': 100.2 + quiet}
+        g33.judge_install(t, window, said, 100.0, with_sudo)
+        return failed
+
+    def test_a_good_install_passes(self):
+        self.assertEqual(self.judge(), [])
+
+    def test_no_sudo_prompt_fails_only_the_sudo_step(self):
+        self.assertEqual(self.judge(prompts=0), ['sudo asks for the password at the terminal'])
+
+    def test_a_silent_gap_fails_only_the_progress_step(self):
+        self.assertEqual(self.judge(quiet=g33.SILENCE), ['install and pairing never show nothing new for more than 10 s'])
+
+    def test_not_signed_in_fails_the_login_step(self):
+        for how in ({'approved': False}, {'code': 1}, {'code': None}, {'screen': 'nothing'}):
+            with self.subTest(how=how):
+                self.assertEqual(self.judge(**how), ['the one-liner ends signed in through the browser approval'])
+
+    def test_pb_not_found_in_the_new_shell_says_so_with_the_path(self):
+        said = []
+        t = types.SimpleNamespace(redact=lambda text: text, equal=lambda got, want, what: said.append((got, what)))
+        window = types.SimpleNamespace(screen=lambda: 'x % echo "PBE2E-PATH=$PATH"; pb status\r\n'
+                                       'PBE2E-PATH=/usr/bin:/bin\r\nzsh: command not found: pb\r\nPBE2E-END-127\r\n')
+        g33.judge_new_shell(t, window, {'code': 127})
+        self.assertIn('PATH there is /usr/bin:/bin', said[0][1])
+        self.assertIn('command not found: pb', said[0][1])
+
+
+class Published(unittest.TestCase):
+    def test_a_controller_that_cannot_name_the_latest_release_goes_on(self):
+        problems = (V.SetupError('not signed in'), FileNotFoundError('gh'), subprocess.TimeoutExpired('gh', 90))
+        for problem in problems:
+            with self.subTest(problem=type(problem).__name__):
+                notes = []
+                with mock.patch.object(build, 'latest_release', side_effect=problem):
+                    g33.note_published(types.SimpleNamespace(note=lambda *note: notes.append(note)), 'https://get.x')
+                self.assertIn('not read', notes[0][1])
+
+
+class Setup(unittest.TestCase):
+    def test_a_user_whose_password_was_never_asked_for_is_a_setup_failure(self):
+        for shown, refused in (('nothing asked', True), ('User password:', False)):
+            with self.subTest(shown=shown):
+                device = mock.MagicMock()
+                device.terminal.return_value.screen.return_value = shown
+                person = g33.Person(mock.MagicMock(redact=lambda text: text, secret=lambda value: value), device)
+                if refused:
+                    self.assertRaises(V.SetupError, person.create)
+                else:
+                    person.create()
+
+
+class BuildMode(unittest.TestCase):
+    def test_only_where_it_downloads_from_changes(self):
+        script = INSTALL_SH.read_text()
+        pointed = g33.point_at(script, '/tmp/release', 'paperboat-release namespaces="paperboat-release" ssh-ed25519 AAAA')
+        changed = [new for old, new in zip(script.splitlines(), pointed.splitlines()) if old != new]
+        self.assertEqual(len(script.splitlines()), len(pointed.splitlines()))
+        self.assertEqual(len(changed), 4, changed)
+        self.assertIn('release_url="file:///tmp/release"', pointed)
+
+    def test_an_installer_that_changed_is_refused(self):
+        with self.assertRaises(V.SetupError):
+            g33.point_at(INSTALL_SH.read_text().replace('release_url=', 'other_url='), '/tmp/release', 'k')
+
+    def test_the_mode_is_one_of_two(self):
+        for value, want in (('', 'published'), ('published', 'published'), ('build', 'build'), ('main', None)):
+            with mock.patch.dict(os.environ, {'E2E_G33_INSTALL': value}):
+                if want:
+                    self.assertEqual(g33.install_mode(), want)
+                else:
+                    self.assertRaises(V.SetupError, g33.install_mode)
+
+    @unittest.skipUnless(sys.platform == 'linux' and shutil.which('curl') and shutil.which('ssh-keygen'),
+                         'runs the installer with curl and ssh-keygen on Linux')
+    def test_the_pointed_installer_installs_the_served_build_through_curl_pipe_sh(self):
+        arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}[os.uname().machine]
+        with tempfile.TemporaryDirectory() as folder:
+            folder = os.path.realpath(folder)
+            release, home = Path(folder, 'release'), Path(folder, 'home')
+            release.mkdir()
+            home.mkdir()
+            asset = release / f'pb-linux-{arch}'
+            asset.write_text('#!/bin/sh\ncase $1 in\n'
+                             '  install) mkdir -p "$3" && cp "$0" "$3/pb" && '
+                             'printf \'{"ok":true,"data":{"executable":"%s/pb"}}\\n\' "$3" ;;\n'
+                             '  *) echo served-build ;;\nesac\n')
+            sums, signature, signers = g33.signed_release(g33.FAKE_RELEASE, asset.name, build.digest(asset))
+            (release / 'SHA256SUMS').write_text(sums)
+            (release / 'SHA256SUMS.sig').write_text(signature)
+            (release / 'install.sh').write_text(g33.point_at(INSTALL_SH.read_text(), str(release), signers))
+
+            def one_liner():
+                return subprocess.run(['sh', '-c', f'curl -fsSL file://{release}/install.sh | sh -s -- --no-setup'],
+                                      env={'HOME': str(home), 'PATH': os.environ['PATH']}, capture_output=True,
+                                      text=True, timeout=120, stdin=subprocess.DEVNULL)
+            done = one_liner()
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, 'served-build'), done.stderr[-1500:])
+            self.assertTrue((home / '.local' / 'bin' / 'pb').exists())
+            asset.write_text(asset.read_text() + '# changed after signing\n')
+            self.assertIn('digest mismatch', one_liner().stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()
