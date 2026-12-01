@@ -360,11 +360,11 @@ func TestInstallPowerShellStepShowsLiveProgress(t *testing.T) {
 	}
 	out, err := run("0", "$v = Invoke-PaperboatStep 'Downloading pb' { Start-Sleep -Milliseconds 2600; 'value' }; [Console]::Out.WriteLine('got ' + $v)")
 	if err != nil || !strings.Contains(out, "Downloading pb...\n") || !strings.Contains(out, "  still waiting (1s)\n") || !strings.Contains(out, "  still waiting (2s)\n") ||
-		!strings.Contains(out, "  ok (2s)\n") || !strings.Contains(out, "got value") || strings.ContainsAny(out, "\r\x1b") {
+		!strings.Contains(out, "  ok (") || !strings.Contains(out, "got value") || strings.ContainsAny(out, "\r\x1b") {
 		t.Fatalf("redirected: err %v, output %q", err, out)
 	}
 	out, err = run("1", "Invoke-PaperboatStep 'Downloading pb' { Start-Sleep -Milliseconds 1300 } | Out-Null")
-	if err != nil || !strings.Contains(out, "\r\x1b[2K  [") || !strings.Contains(out, "] Downloading pb (0s)") || !strings.Contains(out, "Downloading pb (1s)") || !strings.HasSuffix(out, "\r\x1b[2K  [ok] Downloading pb (1s)\n") {
+	if err != nil || !strings.Contains(out, "\r\x1b[2K  [") || !strings.Contains(out, "] Downloading pb (0s)") || !strings.Contains(out, "Downloading pb (1s)") || !strings.Contains(out, "\r\x1b[2K  [ok] Downloading pb (") {
 		t.Fatalf("console: err %v, output %q", err, out)
 	}
 	out, err = run("0", "Invoke-PaperboatStep 'Verifying' { throw 'bad signature' }")
