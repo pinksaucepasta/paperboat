@@ -25,9 +25,12 @@ SERVE_BOUND = 120      # a publication reaches the edges and the public name
 OBSERVE = 75           # how long tunnel and preview must serve with one edge cut off
 BACK_BOUND = 90        # the cut-off edge serves again, from the moment it is reachable
 RETURN_WATCH = 180     # how long the home relay is watched after the unblock; nothing promises it returns
+HOLD = 600             # the longest a connection is held open while a machine's home relay is read
 PROBE_LIMIT = 480      # the visitor's request loop ends by itself after this
 MIN_SAMPLES = 15       # requests per publication that must fall inside the observation
-RELAYED = ('relay', 'regional_relay')
+# A machine's path to a peer in pb status: a client's own report (transport_consumers: direct, peer_relay,
+# regional_relay) when one exists, else the daemon's selected_path: direct, relay or wss (a relay over WebSocket).
+RELAYED = ('relay', 'wss', 'regional_relay')
 PATHS = ('direct', 'peer_relay', *RELAYED)
 
 
@@ -60,6 +63,21 @@ def status(t, device):
 
 def home_region(t, device):
     return (status(t, device).get('home_relay') or {}).get('region') or ''
+
+
+@contextlib.contextmanager
+def connected(t, side, peer):
+    """`side` holds a pb exec to `peer` open inside the with. A home relay is read only so: the product has one only
+    while the machine has a connection it dialed itself (and for about 2 minutes after the last one; a machine that
+    only receives connections never shows one)."""
+    command = ('exec', peer.device.name, '--timeout', f'{HOLD}s', '--', 'sleep', str(HOLD))
+    running = side.device.spawn_pb(*command)
+    try:
+        yield
+    finally:
+        running.kill()  # the ssh to the machine; the pb it started there is ended too
+        pattern = '[e]xec ' + ' '.join(command[1:])  # the bracket keeps pkill from matching its own shell
+        side.device.sh(f'pkill -f -- {shlex.quote(pattern)} || true', timeout=40)
 
 
 def require_home(t, side, region, bound, what):
@@ -108,7 +126,8 @@ def carried_by(t, client, target, homes):
                       if item.get('id') == target.machine_id or item.get('alias') == target.name), None)
         assert entry, f'pb status does not list {target.name}'
         live = [item for item in entry.get('transport_consumers') or [] if item.get('active_consumers')]
-        if not live and entry.get('active_consumers'):
+        if not live and entry.get('selected_path') not in (None, '', 'none'):
+            # nothing publishes consumers for exec: the daemon fills selected_path from its own live connections
             live = [{'path': entry.get('selected_path'), 'relay_region': entry.get('relay_region')}]
         assert live and all(item.get('path') in PATHS for item in live), (
             f'pb status reports no path in use to {target.name}: selected_path={entry.get("selected_path")!r}, '
@@ -277,8 +296,10 @@ def run(t):
 def cross_region(t, sides, homes):
     eu, us = sides
     with t.step("each machine's home relay is in its own region", independent=True):
-        for side in sides:
-            require_home(t, side, side.region, HOME_BOUND, f'the {side.label} machine to name its home relay region')
+        for side, peer in ((eu, us), (us, eu)):
+            with connected(t, side, peer):
+                require_home(t, side, side.region, HOME_BOUND,
+                             f'the {side.label} machine to name its home relay region')
 
     if t.broken('us-daemon-stopped'):
         us.device.go_offline()
@@ -301,16 +322,18 @@ def cross_region(t, sides, homes):
 
 def regions_shown(t, account, sides, homes):
     with t.step('pb status, doctor, relay list and edge list show both regions', independent=True):
-        for side in sides:
-            require_home(t, side, side.region, HOME_BOUND, f'pb status on the {side.label} machine to show its region')
+        for side, peer in (sides, sides[::-1]):
+            with connected(t, side, peer):
+                require_home(t, side, side.region, HOME_BOUND,
+                             f'pb status on the {side.label} machine to show its region')
 
-            def doctor():
-                done = side.device.pb('doctor', '--json', timeout=240)  # its exit code is about health, not this
-                report = common.payload(common.document(done.stdout))
-                got = (report.get('home_relay') or {}).get('region') or ''
-                assert got == side.region, f'pb doctor on the {side.label} machine: home relay region {got!r}'
-                return True
-            t.wait_until(doctor, 300, f'pb doctor on the {side.label} machine to show {side.region}', interval=10)
+                def doctor():
+                    done = side.device.pb('doctor', '--json', timeout=240)  # its exit code is about health, not this
+                    report = common.payload(common.document(done.stdout))
+                    got = (report.get('home_relay') or {}).get('region') or ''
+                    assert got == side.region, f'pb doctor on the {side.label} machine: home relay region {got!r}'
+                    return True
+                t.wait_until(doctor, 300, f'pb doctor on the {side.label} machine to show {side.region}', interval=10)
             for command, rows, ready in (('relay', hosted_relays(t, side.device), 'reported_ready'),
                                          ('edge', hosted_edges(t, side.device), 'ready')):
                 text = side.device.pb(command, 'list', timeout=90).ok().stdout
@@ -368,23 +391,26 @@ def relay_failover(t, lost, survivor, addresses, keep):
     moved = False
     with t.step(f'relay failover: the {lost.label} machine loses its home relay and moves to the {survivor.label} '
                 f'relay within {MOVE_BOUND} s', independent=True):
-        require_home(t, lost, lost.region, RETURN_WATCH, f'the {lost.label} machine to be home before the cut')
-        second = contextlib.nullcontext()
-        if t.broken('both-relays-blocked'):
-            second = also_cut(t, lost.device, addresses[survivor.label], keep, f'the {survivor.label} relay (sabotage)')
-        with cut_off(t, lost.device, addresses[lost.label], f'the {lost.label} home relay') as at, second:
-            require_home(t, lost, survivor.region, max(1, MOVE_BOUND - (time.monotonic() - at)),
-                         f'the home relay to move to {survivor.region!r} within {MOVE_BOUND} s of the cut')
-            t.note('relay_failover_seconds', round(time.monotonic() - at, 1))
-            exec_works(t, lost.device, survivor.device)
-            exec_works(t, survivor.device, lost.device)
-            moved = True
+        with connected(t, lost, survivor):
+            require_home(t, lost, lost.region, RETURN_WATCH, f'the {lost.label} machine to be home before the cut')
+            second = contextlib.nullcontext()
+            if t.broken('both-relays-blocked'):
+                second = also_cut(t, lost.device, addresses[survivor.label], keep,
+                                  f'the {survivor.label} relay (sabotage)')
+            with cut_off(t, lost.device, addresses[lost.label], f'the {lost.label} home relay') as at, second:
+                require_home(t, lost, survivor.region, max(1, MOVE_BOUND - (time.monotonic() - at)),
+                             f'the home relay to move to {survivor.region!r} within {MOVE_BOUND} s of the cut')
+                t.note('relay_failover_seconds', round(time.monotonic() - at, 1))
+                exec_works(t, lost.device, survivor.device)
+                exec_works(t, survivor.device, lost.device)
+                moved = True
     if not moved:
         return
     # no promise to hold the product to: it picks by measured delay, so the old relay can win again. Recorded only.
     started = time.monotonic()
     try:
-        require_home(t, lost, lost.region, RETURN_WATCH, 'the home relay to return after the unblock')
+        with connected(t, lost, survivor):
+            require_home(t, lost, lost.region, RETURN_WATCH, 'the home relay to return after the unblock')
         t.note('after the unblock', f'home returned to {lost.region} after {time.monotonic() - started:.0f}s')
     except V.CheckFailed as problem:
         t.note('after the unblock', f'home had not returned within {RETURN_WATCH}s (not asserted): {problem}'[:600])

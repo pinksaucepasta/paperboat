@@ -370,6 +370,11 @@ class Device(abc.ABC):
     def forget_offline(self):
         self._offline = None
 
+    def before_uninstall(self, directory):
+        """Save into directory what `pb uninstall` is about to remove and a later question needs (read only), and
+        return the facts worth putting in the result. Linux only so far."""
+        return ''
+
     def uninstall_installs(self):
         """[(who, Result)]: `pb uninstall` for what is installed, as the user who installed it."""
         return [('', self.uninstall())]

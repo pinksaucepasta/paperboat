@@ -150,7 +150,8 @@ class Judged(Cell):
         self.assertEqual(self.machine.left, [])
         self.assertEqual(len(record['leftovers']), 1)  # the harness's own note that it had to purge
         self.assertIn('entries: /home/runner/.local/state/paperboat/foreign.file', record['failed_steps'][0]['reason'])
-        listed = [line for line in self.machine.sent if 'foreign' not in line and ' find ' in line]
+        listed = [line for line in self.machine.sent
+                  if 'foreign' not in line and ' find ' in line and line != LinuxDevice.RUNTIME_STATE]
         self.assertEqual(len(listed), 1)
         self.assertNotIn('cat ', listed[0])  # names only, never contents
         self.assertLess(self.machine.sent.index(listed[0]), self.machine.sent.index(self.machine.PURGE))
@@ -261,6 +262,9 @@ class TheInbox(Cell):
 class AsTheTestLeftIt(Cell):
     def order(self, device):
         kinds = {device.LEFTOVERS: 'leftovers', device.PURGE: 'PURGE', 'END THE TEST SESSION': 'end sessions'}
+        if isinstance(device, LinuxDevice):  # saved before uninstall removes them; both only read
+            kinds.update({device.RUNTIME_STATE: 'read the renewal state',
+                          device.unit_journals('--since=-90min'): "read the services' logs"})
         return [kinds.get(line, 'uninstall' if UNINSTALL in line else
                           'read the Inbox' if 'PBE2E-INBOX-READ' in line else line) for line in device.sent]
 
@@ -274,9 +278,10 @@ class AsTheTestLeftIt(Cell):
             record = self.run_cell(body)
         self.assertEqual(record['verdict'], V.PASS, record['reason'])
         sent = self.order(self.machine)
-        # nothing before uninstall but a look at the Inbox: no restart, kill, stop or purge; after it the harness only
-        # reads, and its later `if pb is there, uninstall` finds nothing to run
-        self.assertEqual(sent, ['read the Inbox', 'uninstall', 'end sessions', 'leftovers', 'read the Inbox',
+        # nothing before uninstall but reads (on Linux what uninstall is about to remove, then the Inbox): no restart,
+        # kill, stop or purge; after it the harness only reads, and its later `if pb is there, uninstall` finds nothing
+        saved = (['read the renewal state', "read the services' logs"] if isinstance(self.machine, LinuxDevice) else [])
+        self.assertEqual(sent, [*saved, 'read the Inbox', 'uninstall', 'end sessions', 'leftovers', 'read the Inbox',
                                 'uninstall', 'leftovers'])
 
     def test_linux_uninstall_runs_first_on_the_stopped_service(self):

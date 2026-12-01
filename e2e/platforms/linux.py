@@ -236,11 +236,43 @@ class LinuxDevice(PosixDevice):
         return dict(line.split('=', 1) for line in out.splitlines() if '=' in line)
 
     # ---- evidence
+    # the host runtime's renewal records and startup errors. Of the backoff record only its two fields, which hold no
+    # secret; of the refusal record only that it is there (it names the credential it refused).
+    RUNTIME_STATE = r'''
+for d in "$HOME/.local/state/paperboat" /var/lib/paperboat; do
+  sudo -n find "$d" -name renewal-backoff.json 2>/dev/null | head -5 | while read -r f; do
+    echo "$f modified $(sudo -n stat -c %y "$f")"
+    sudo -n cat "$f" | python3 -I -c 'import json,sys; v=json.load(sys.stdin); print("  failures", v.get("failures"), "retry_at", v.get("retry_at"))'
+  done
+  sudo -n find "$d" -name renewal-refused.json 2>/dev/null | head -5 | while read -r f; do
+    echo "$f present, modified $(sudo -n stat -c %y "$f") (not read)"; done
+  sudo -n find "$d" -name '*startup-error.log' 2>/dev/null | head -5 | while read -r f; do
+    echo "== $f"; sudo -n tail -c 4000 "$f"; done
+done
+true
+'''
+
+    @staticmethod
+    def unit_journals(since):
+        """Every line of Paperboat's own services, system units (hostd, carrier, ...) and the user's daemon, unfiltered:
+        a keyword filter drops the lines that say why something failed."""
+        return (f'echo "== system units"; sudo -n journalctl {since} -u "paperboat*" --no-pager -o short-iso 2>&1 | '
+                f'tail -c {LIMIT}; echo "== user units"; journalctl --user {since} -u "paperboat*" --no-pager '
+                f'-o short-iso 2>&1 | tail -c {LIMIT}; true')
+
+    def before_uninstall(self, directory):
+        self._collect(directory, {'renewal-state': self.RUNTIME_STATE,
+                                  'paperboat-units': self.unit_journals('--since=-90min')}, timeout=60)
+        stem = re.sub(r'[^A-Za-z0-9._-]+', '-', self.label)
+        return (Path(directory) / f'{stem}.renewal-state.log').read_text(encoding='utf-8', errors='replace')
+
     def collect(self, directory, since):
         window = f'--since=@{int(since)}'
         self._collect(directory, {
             'journal-user': f'journalctl --user {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier" | tail -c {LIMIT}; true',
-            'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|hostd|carrier|session-owner|sshd" | tail -c {LIMIT}; true',
+            'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier|session-owner|sshd" | tail -c {LIMIT}; true',
+            'paperboat-units': self.unit_journals(window),
+            'renewal-state': self.RUNTIME_STATE,
             'service': 'pb service status --json 2>&1; systemctl --user list-units "paperboat*" --all --no-pager 2>&1; '
                        'sudo -n systemctl list-units "paperboat*" --all --no-pager 2>&1; true',
             'doctor': 'timeout 90 pb doctor --json 2>&1; true',

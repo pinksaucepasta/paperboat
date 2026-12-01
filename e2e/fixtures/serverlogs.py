@@ -8,7 +8,9 @@ import time
 
 TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
 EDGES = ('eu-1', 'us-west-1')  # the EU and US nodes that serve the rehearsal, by the tool's names (oracle is no edge)
-LIMIT = 3_000_000  # bytes kept per stream: the newest ones
+# bytes kept per stream, the newest ones. The server writes about 0.4 MB a minute across its containers, so a long cell's
+# window is tens of MB: 3 MB once kept only the last 8 minutes of a 18-minute failure.
+LIMIT = 32_000_000
 PAD = 15  # seconds either side of the cell
 
 
@@ -30,8 +32,18 @@ def unread(code, out, err):
     return None
 
 
+def cut_note(data):
+    """What is missing from a stream longer than LIMIT, or None."""
+    if len(data) <= LIMIT:
+        return None
+    kept = data[-LIMIT:].split(b'\n', 2)
+    first = kept[1].split()[:1] if len(kept) > 1 else []
+    return (f'only the newest {LIMIT} of {len(data)} bytes kept'
+            + (f', from {first[0].decode(errors="replace")[:40]}' if first else ''))
+
+
 def _fetch(path, arguments, environment=None):
-    """Write the stream to `path`; -> why it is not there, or None."""
+    """Write the stream to `path`; -> (why it is not there, what was cut from its start), each None when it is whole."""
     try:
         done = subprocess.run([str(TOOL), *arguments], capture_output=True, timeout=120, check=False,
                               stdin=subprocess.DEVNULL, env=dict(os.environ, **(environment or {})))
@@ -41,7 +53,7 @@ def _fetch(path, arguments, environment=None):
         problem = f'{type(error).__name__}: {error}'
         data = problem.encode()
     path.write_bytes(data[-LIMIT:])
-    return problem
+    return problem, cut_note(data)
 
 
 def collect(t, directory, since, until):
@@ -53,15 +65,21 @@ def collect(t, directory, since, until):
     for edge in EDGES:
         streams += [(f'edge-{edge}.log', ['edge-logs', edge, *window], None),
                     (f'relay-{edge}.log', ['edge-logs', edge, *window], {'RELAY': '1'})]
-    missing = []
+    missing, short = [], []
     for name, arguments, environment in streams:
-        problem = _fetch(directory / name, arguments, environment)
+        problem, cut = _fetch(directory / name, arguments, environment)
         if problem:
             missing.append(t.redact(f'{name}: {problem}'[:200]))
+        if cut:
+            short.append(f'{name}: {cut}')
+    if short:
+        t.log('LOGS CUT SHORT: ' + '; '.join(short))
+        t.note('logs_cut_short', '; '.join(short))
     if missing:
         t.log('LOGS NOT COLLECTED: ' + '; '.join(missing))
         t.note('logs_not_collected', '; '.join(missing))
     (directory / 'window.txt').write_text(f'{window[0]} .. {window[1]}\nsupport refs: {" ".join(t.support_refs)}\n'
                                           'GlitchTip: search each support ref; metric paperboat.failure.count '
                                           'grouped by release,operation,stage,code,cause\n'
-                                          + ''.join(f'NOT COLLECTED {line}\n' for line in missing))
+                                          + ''.join(f'NOT COLLECTED {line}\n' for line in missing)
+                                          + ''.join(f'CUT SHORT {line}\n' for line in short))

@@ -5,6 +5,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -556,7 +557,8 @@ class Product:
     def __init__(self):
         self.machines = {label: Machine(self, label, region) for label, region in (('EU', 'eu'), ('US', 'us'))}
         self.wrong_home = None
-        self.carrier = {'path': 'direct'}
+        self.carrier = {'selected_path': 'direct'}  # what pb status says of a peer while a connection to it is open
+        self.consumer = None                        # a path some local client reported, if one did
 
     def home(self, machine):
         order = [machine.region, 'us' if machine.region == 'eu' else 'eu']
@@ -569,10 +571,18 @@ class Product:
         if device.offline:
             raise V.CheckFailed(f'pb {" ".join(args)}: the daemon is not running')
         if args[0] == 'status':
+            # as the product: a home and a path exist only while this machine has a connection it dialed, and the
+            # daemon counts no consumer for it
             other = next(item for item in self.machines.values() if item is not device)
-            return {'home_relay': {'region': self.home(device)}, 'machines': [{
-                'id': other.machine_id, 'alias': other.name, 'selected_path': self.carrier['path'],
-                'active_consumers': 1, 'transport_consumers': [dict(self.carrier, active_consumers=1)]}]}
+            peer = {'id': other.machine_id, 'alias': other.name, 'selected_path': 'none', 'active_consumers': 0}
+            value = {'machines': [peer]}
+            if device.dialed:
+                value['home_relay'] = {'region': self.home(device)}
+                peer.update(self.carrier)
+                if self.consumer:
+                    peer.update(active_consumers=1, selected_path=self.consumer['path'],
+                                transport_consumers=[dict(self.consumer, active_consumers=1)])
+            return value
         if args[:2] == ('relay', 'list'):
             return {'relays': [{'region': r, 'name': r.upper() + ' region', 'source': 'paperboat',
                                 'status': 'reported_ready'} for r in ('eu', 'us')]}
@@ -592,6 +602,7 @@ class Machine:
         self.platform, self.is_windows = P.LINUX, False
         self.name, self.machine_id, self.workdir = f'{label.lower()}-machine', f'mch_{label}', '/work'
         self.blocked, self.offline = set(), False
+        self.dialed, self.holds, self.killed = [], [], []  # open connections of this machine; what it was told to kill
         self.host = types.SimpleNamespace(claimed_as=f'az-{label.lower()}', alias=f'az-{label.lower()}')
 
     def go_offline(self):
@@ -611,16 +622,28 @@ class Machine:
             marker = args[-1].replace('echo ', '').split(';')[0]
             return Result(7 if args[0] == 'exec' else 0, marker + '\n', '')
         if args[0] == 'doctor':
-            if self.offline:
+            if self.offline or not self.dialed:
                 return Result(1, '{}', '')
             return Result(1, json.dumps({'home_relay': {'region': self.product.home(self)}}), '')
         return Result(0, 'eu EU region\nus US region\n', '')
 
     def spawn_pb(self, *args, **how):
-        return types.SimpleNamespace(wait=lambda timeout: Result(0, '', ''))
+        assert args[0] == 'exec', args
+        connection = list(args)
+        if not self.offline:
+            self.dialed.append(connection)
+        self.holds.append(connection)
+
+        def end(timeout=None):
+            if connection in self.dialed:
+                self.dialed.remove(connection)
+            return Result(0, '', '')
+        return types.SimpleNamespace(wait=end, kill=end)
 
     def sh(self, script, **how):
-        raise AssertionError(f'unexpected command in the fake: {script}')
+        assert script.startswith('pkill -f -- '), f'unexpected command in the fake: {script}'
+        self.killed.append(script)
+        return Result(0, '', '')
 
 
 class WholeRow(unittest.TestCase):
@@ -758,17 +781,40 @@ class WholeRow(unittest.TestCase):
         self.assertIn("home relay region is 'us', expected 'eu'", t.failed_steps[0]['reason'])
 
     def test_what_carried_the_exec_is_what_pb_status_says_and_only_a_home_relay_will_do(self):
-        self.product.carrier = {'path': 'regional_relay', 'relay_region': 'us'}
-        t, _ = self.run_row()
-        self.assertEqual(self.failed(t), [])
-        self.assertEqual(t.notes['carried US -> EU'], 'relay in region us')
-        for carrier, said in (({'path': 'regional_relay', 'relay_region': 'ap'}, "region 'ap'"),
-                              ({'path': 'regional_relay'}, "region ''"),
-                              ({'path': 'unknown'}, 'reports no path in use')):
-            self.product.carrier = carrier
+        for carrier, consumer, said in (({'selected_path': 'relay', 'relay_region': 'us'}, None, 'relay in region us'),
+                                        ({'selected_path': 'wss', 'relay_region': 'eu'}, None, 'relay in region eu'),
+                                        ({'selected_path': 'direct'}, {'path': 'regional_relay',
+                                         'relay_region': 'us'}, 'relay in region us')):
+            self.product.carrier, self.product.consumer = carrier, consumer
+            t, _ = self.run_row()
+            self.assertEqual(self.failed(t), [], (carrier, consumer))
+            self.assertEqual(t.notes['carried US -> EU'], said)
+        for carrier, said in (({'selected_path': 'relay', 'relay_region': 'ap'}, "region 'ap'"),
+                              ({'selected_path': 'relay'}, "region ''"),
+                              ({'selected_path': 'wss', 'relay_region': 'ap'}, "region 'ap'"),
+                              ({'selected_path': 'none'}, 'reports no path in use'),
+                              ({'selected_path': 'mixed'}, 'reports no path in use')):
+            self.product.carrier, self.product.consumer = carrier, None
             t, _ = self.run_row()
             self.assertEqual([step.split(',')[0] for step in self.failed(t)], ['exec', 'exec'], carrier)
             self.assertIn(said, t.failed_steps[0]['reason'])
+
+    def test_a_home_relay_is_read_only_while_the_machine_holds_a_connection_it_dialed_and_that_is_ended(self):
+        t, _ = self.run_row()
+        self.assertEqual(self.failed(t), [])
+        eu, us = self.product.machines['EU'], self.product.machines['US']
+        for machine, peer in ((eu, us), (us, eu)):
+            self.assertEqual(machine.dialed, [], 'a held connection was left open')
+            held = [connection for connection in machine.holds if str(g32.HOLD) in connection]
+            self.assertTrue(held and all(connection[1] == peer.name for connection in held), machine.holds)
+            self.assertEqual(len(machine.killed), len(held), 'every held pb exec is ended on the machine too')
+            self.assertTrue(all(f"[e]xec {peer.name} --timeout {g32.HOLD}s -- sleep {g32.HOLD}" in script
+                                for script in machine.killed), machine.killed)
+
+    def test_the_command_that_ends_a_held_exec_does_not_match_its_own_shell(self):
+        pattern = '[e]xec us-machine --timeout 600s -- sleep 600'
+        self.assertTrue(re.search(pattern, 'pb exec us-machine --timeout 600s -- sleep 600'))
+        self.assertFalse(re.search(pattern, f"bash -c pkill -f -- '{pattern}' || true"))
 
     def test_a_node_that_shares_a_needed_address_is_never_cut_and_the_gap_is_said(self):
         self.keep = {EU_IP: 'the API host'}

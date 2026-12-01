@@ -49,6 +49,20 @@ def unverified(t, device, why):
     t.cleanup_unverified(STEP, f'{device.label}: {why}')
 
 
+def save_runtime_state(t, device):
+    """What uninstall removes that explains a failure later (renewal records, the services' own logs). Never the reason
+    a cell fails."""
+    try:
+        directory = t.dir / 'before-uninstall'
+        directory.mkdir(exist_ok=True)
+        said = device.before_uninstall(directory)
+        t.scrub(directory)
+        if isinstance(said, str) and said.strip():
+            t.note(f'renewal_state_before_uninstall_{device.label}', said.strip()[:900])
+    except Exception as problem:
+        t.log(f'{device.label}: the state before uninstall was not saved: {type(problem).__name__}: {problem}')
+
+
 def check(t, device, watch):
     """Run and judge `pb uninstall` on `device`: a failure goes to t.cleanup_failure(), a check that cannot be made to
     t.cleanup_unverified(). Never raises an Exception: the cell's cleanup goes on."""
@@ -64,6 +78,7 @@ def check(t, device, watch):
         return
     try:
         guard.require_wipeable(device.host)
+        save_runtime_state(t, device)
         inbox_before, unread = read_inbox(device)
         open_sessions = device.open_sessions()
         results = device.uninstall_installs()
