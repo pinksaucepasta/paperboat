@@ -279,7 +279,15 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			if _, err = store.CredentialFor(issuer); err != nil {
 				return fmt.Errorf("sign-in saved; unlock the credential store and retry `pb login`: %w", err)
 			}
-		} else {
+		}
+		// A live step: completing the sign-in and refreshing the daemon can take up to a minute after approval.
+		endFinish := func(bool) {}
+		if !c.Bool("json") {
+			endFinish = hostruntimecmd.StartWaitStep(c.ErrWriter, "Finishing sign-in...")
+		}
+		finished := false
+		defer func() { endFinish(finished) }()
+		if !activated {
 			if !serverclock.Now().Before(state.Credential.ExpiresAt) {
 				return abortBrowserLogin(c.Context, issuer, state, save, errors.New("approved login session expired; run `pb login` again"))
 			}
@@ -290,7 +298,10 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		if err = cfg.Save(); err != nil {
 			return fmt.Errorf("sign-in saved; retry `pb login` to finish configuration: %w", err)
 		}
-		if err = refreshSignedInDaemon(c.Context, cfg, e == nil && !activated && signInChanged(old.Account.ID, old.CLIClientSessionID, state.Profile.Account.ID, state.Profile.CLIClientSessionID)); err != nil {
+		err = refreshSignedInDaemon(c.Context, cfg, e == nil && !activated && signInChanged(old.Account.ID, old.CLIClientSessionID, state.Profile.Account.ID, state.Profile.CLIClientSessionID))
+		finished = err == nil
+		endFinish(finished) // before any re-add prompt or the result lines
+		if err != nil {
 			if readd := readdRemovedComputer(c, cfg, store, issuer, state, err); readd != nil {
 				return readd
 			}

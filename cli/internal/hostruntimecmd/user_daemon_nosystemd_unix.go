@@ -14,7 +14,10 @@ import (
 
 // startUserDaemonWithoutSystemd starts a non-root user's daemon after pairing on a host without systemd and waits
 // until it serves this version, as pairing does after installing its services elsewhere.
-func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) error {
+func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) (err error) {
+	step := newPairStep(stderr, "Starting Paperboat for this user...")
+	step.spin()
+	defer func() { step.end(err == nil) }()
 	cfg, err := config.Load("")
 	if err != nil {
 		return err
