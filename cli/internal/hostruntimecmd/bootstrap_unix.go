@@ -229,7 +229,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if err := bootstrap.ClearResume(*stateRoot); err != nil {
 			return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
 		}
-		if os.Geteuid() == 0 {
+		if !noSystemdPairingStartsUserDaemon() {
+			// Root, or pb daemon --foreground enrolling as its runtime user: the supervisor runs the machine.
 			fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so no service was installed.")
 			return nil
 		}
