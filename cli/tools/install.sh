@@ -10,14 +10,14 @@
 # Live progress for a waiting step, matching pb's own steps (cli/internal/hostruntimecmd/pair_step.go): on a
 # terminal a spinner with the elapsed seconds, "  [⠙] Downloading Paperboat (12s)" (braille on a UTF-8 locale,
 # | / - \ otherwise), ending "  [ok] ..." or "  [failed] ..."; off a terminal (piped, CI) the plain step line, a
-# "  still waiting (Ns)" line every 10 s and "  ok (Ns)"/"  failed (Ns)", with no control characters. Only for
+# "  still waiting (Ns)" line every 5 s and "  ok (Ns)"/"  failed (Ns)", with no control characters. Only for
 # steps that never prompt and set no variables (the command runs in the background). POSIX sh: dash, bash 3.2, zsh.
 # PB_INSTALL_STEP_TTY and PB_INSTALL_STEP_EVERY exist for the installer's own tests.
 step_setup() {
   step_tty=false
   if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ]; then step_tty=true; fi
   case "${PB_INSTALL_STEP_TTY:-}" in 1) step_tty=true ;; 0) step_tty=false ;; esac
-  step_every=${PB_INSTALL_STEP_EVERY:-10}
+  step_every=${PB_INSTALL_STEP_EVERY:-5}
   step_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
   case "$step_locale" in
     *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) step_frames="'⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'" ;;
