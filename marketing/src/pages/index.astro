@@ -142,7 +142,10 @@ const versus = [
   }
 
   .hero-lede {
-    max-width: 600px;
+    /* em, not px: the lede font is fluid, so the width scales with it and the
+       text stays on two lines on laptop widths. */
+    max-width: 36em;
+    text-wrap: balance;
     margin: 22px auto 0;
     font-size: var(--text-lede);
     line-height: 1.55;
