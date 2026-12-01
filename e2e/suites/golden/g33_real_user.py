@@ -115,6 +115,7 @@ class Person:
         self.home = f'/Users/{self.name}'
         self.password = t.secret(f'Aa1-{secrets.token_urlsafe(18)}')
         self.sudoers = f'/etc/sudoers.d/{self.name}'
+        self.startup_before = None  # startup_state() before the install
 
     def create(self):
         """The password is typed at sysadminctl's own prompt: never on a command line, never in a file."""
@@ -185,6 +186,8 @@ class Person:
             return self.t.note('uninstall_not_checked_person', why)
         time.sleep(GONE_BY)
         left = self.leftovers()
+        if self.startup_before is not None:
+            left += still_added(self.startup_before, startup_state(self.device, self.home))
         if said['code'] == 0 and not left:
             return self.t.note('uninstall_checked_person', 'clean')
         uninstall.keep(self.t, 'uninstall-person.log', f'{output[-20000:]}\nleft behind:\n' + '\n'.join(left))
@@ -239,10 +242,67 @@ def judge_new_shell(t, window, said):
                              f'{seen[1] if seen else "(not read)"}. The screen ends:\n{screen[-1500:]}')
 
 
-UNPATH = ('for f in {home}/.zshenv {home}/.zprofile {home}/.zshrc {home}/.zlogin {home}/.profile; do sudo -n test -f "$f" '
-          '&& sudo -n sed -i "" -e "/\\.local\\/bin/d" -e "/[Pp]aperboat/d" "$f"; done; '
-          'for f in /etc/paths.d/*; do [ -f "$f" ] && grep -qiE "paperboat|{home}" "$f" && sudo -n rm -f "$f"; done; '
-          'for f in /usr/local/bin/pb /opt/homebrew/bin/pb; do [ -L "$f" ] && sudo -n rm -f "$f"; done; true')
+# ---- what the install adds to PATH, found by comparing before and after, so no marker of the product's is relied on
+STARTUP_FILES = ('.zshenv', '.zprofile', '.zshrc', '.zlogin', '.profile', '.bash_profile', '.bash_login', '.bashrc')
+SYSTEM_FILES = ('/etc/zshenv', '/etc/zprofile', '/etc/zshrc', '/etc/zlogin', '/etc/profile', '/etc/bashrc',
+                '/etc/paths', '/etc/paths.d/*', '/usr/local/bin/pb', '/opt/homebrew/bin/pb')
+# one line per entry that exists: `link|file <base64 of its path> <base64 of its target or content>`
+READ_STARTUP = ('for f in {paths}; do if sudo -n test -L "$f"; then k=link; c=$(sudo -n readlink "$f" | base64 | tr -d "\\n"); '
+                'elif sudo -n test -f "$f"; then k=file; c=$(sudo -n cat "$f" | base64 | tr -d "\\n"); else continue; fi; '
+                'echo "$k $(printf %s "$f" | base64 | tr -d "\\n") $c"; done')
+
+
+def startup_state(device, home):
+    """{path: (kind, content or link target)} of everything that can put a command on this user's shell PATH."""
+    paths = ' '.join([f'{home}/{name}' for name in STARTUP_FILES] + list(SYSTEM_FILES))
+    state = {}
+    for line in device.sh(READ_STARTUP.format(paths=paths), timeout=90).ok().stdout.splitlines():
+        words = line.split(' ')
+        if len(words) == 3 and words[0] in ('link', 'file'):
+            state[base64.b64decode(words[1]).decode()] = (words[0], base64.b64decode(words[2]))
+    return state
+
+
+def take_back(device, before, after):
+    """Puts every startup file the install touched back to what it was. -> the paths changed."""
+    changed = sorted(path for path in {*before, *after} if before.get(path) != after.get(path))
+    for path in changed:
+        quoted, was = shlex.quote(path), before.get(path)
+        if was is None:
+            script = f'sudo -n rm -f {quoted}'
+        elif was[0] == 'link':
+            script = f'sudo -n ln -sfn {shlex.quote(was[1].decode().strip())} {quoted}'
+        else:  # written over the file that is there, so its owner and mode stay
+            script = f'echo {base64.b64encode(was[1]).decode()} | base64 -d | sudo -n tee {quoted} >/dev/null'
+        device.sh(script, timeout=60).ok()
+    return changed
+
+
+def still_added(before, now):
+    """What uninstall had to take out again and did not, and what it took that was not pb's."""
+    def lines(entry):
+        return [line for line in entry[1].decode(errors='replace').splitlines() if line.strip()]
+    problems = []
+    for path in sorted({*before, *now}):
+        was, left = before.get(path), now.get(path)
+        if was == left:
+            continue
+        if left is not None and left[0] == 'link' and was is None:
+            problems.append(f'{path}: the link the install made is still there')
+            continue
+        old, new = lines(was) if was else [], lines(left) if left else []
+        added = [line for line in new if new.count(line) > old.count(line)]
+        lost = [line for line in old if old.count(line) > new.count(line)]
+        if added:
+            problems.append(f'{path} still has what the install added: {list(dict.fromkeys(added))[:4]}')
+        if lost:
+            problems.append(f'{path} lost lines it had before the install: {list(dict.fromkeys(lost))[:4]}')
+    return problems
+
+
+def nothing_to_take_back():
+    raise V.SetupError('path-removed has nothing to remove: the install added nothing that puts pb on a PATH, so this '
+                       'run proves nothing')
 
 
 def mac(t, account, device):
@@ -261,6 +321,8 @@ def mac(t, account, device):
         elif person.sudo_skips_the_prompt():
             raise V.SetupError('this runner\'s sudoers lets a new administrator sudo without a password: the prompt a '
                                'person gets cannot be shown here')
+    with t.setup('what puts commands on their PATH before the install'):
+        person.startup_before = startup_state(device, person.home)
     # registered after the user's removal, so it runs before it
     t.cleanup(person.uninstall_check, 'the throwaway user runs pb uninstall; nothing of pb may be left')
 
@@ -277,8 +339,12 @@ def mac(t, account, device):
     judge_install(t, window, said, start, with_sudo=True)
     window.kill()
 
-    if t.broken('path-removed'):
-        device.sh(UNPATH.format(home=person.home), timeout=60).ok()
+    installed_state = startup_state(device, person.home)
+    changed = sorted(path for path in {*person.startup_before, *installed_state}
+                     if person.startup_before.get(path) != installed_state.get(path))
+    t.note('path_changes_by_install', ', '.join(changed) or 'none')
+    if t.broken('path-removed') and not take_back(device, person.startup_before, installed_state):
+        nothing_to_take_back()
     with t.step('a new login shell runs plain pb status', independent=True):
         again = person.shell()
         began = time.monotonic()
@@ -290,9 +356,39 @@ def mac(t, account, device):
     judge_online(t, account)
 
 
-WINDOWS_UNPATH = ("foreach ($scope in 'Machine','User') { $p = [Environment]::GetEnvironmentVariable('Path', $scope); "
-                  "if ($p) { [Environment]::SetEnvironmentVariable('Path', (($p -split ';' | Where-Object "
-                  "{ $_ -notmatch 'paperboat' }) -join ';'), $scope) } }")
+WINDOWS_READ_PATH = ("foreach ($scope in 'Machine','User') { foreach ($entry in "
+                     "([string][Environment]::GetEnvironmentVariable('Path', $scope) -split ';')) "
+                     '{ if ($entry) { "$scope|$entry" } } }')
+
+
+def windows_path(device):
+    """['Machine|entry', ..., 'User|entry', ...] from the registry."""
+    return [line.strip() for line in device.sh(WINDOWS_READ_PATH, timeout=90).ok().stdout.splitlines() if '|' in line]
+
+
+def added_entries(before, now):
+    return [entry for entry in now if entry not in before]
+
+
+def windows_take_back(device, added):
+    """Takes exactly `added` out of the registry PATH of its scope."""
+    for scope in ('Machine', 'User'):
+        gone = [entry.partition('|')[2] for entry in added if entry.startswith(f'{scope}|')]
+        if not gone:
+            continue
+        listed = ', '.join("'" + entry.replace("'", "''") + "'" for entry in gone)
+        device.sh(f"$gone = @({listed}); $p = [string][Environment]::GetEnvironmentVariable('Path', '{scope}'); "
+                  f"[Environment]::SetEnvironmentVariable('Path', ((($p -split ';') | Where-Object "
+                  f"{{ $_ -and ($gone -cnotcontains $_) }}) -join ';'), '{scope}')", timeout=90).ok()
+
+
+def judge_path_after_uninstall(device, before):
+    """The ordinary uninstall check also asks that no PATH entry the install added is still in the registry."""
+    ordinary = device.remaining_after_uninstall
+
+    def with_path(sessions=0):
+        return ordinary(sessions) + [f'PATH entry {entry}' for entry in added_entries(before, windows_path(device))]
+    device.remaining_after_uninstall = with_path
 
 
 def powershell_window(device):
@@ -321,6 +417,9 @@ def windows(t, account, device):
     t.note('windows_not_reproduced', 'the ssh session is already elevated and has no desktop: no UAC prompt or window '
                                      'a person would see can be shown')
     device.pb_path = ''
+    with t.setup('PATH before the install'):
+        before = windows_path(device)
+        judge_path_after_uninstall(device, before)
     one_liner = f'irm {url} | iex'
     t.note('one_liner', one_liner)
     with t.step('the one-liner typed into a new PowerShell'):
@@ -334,8 +433,12 @@ def windows(t, account, device):
     judge_install(t, window, said, start, with_sudo=False)
     window.kill()
 
+    added = added_entries(before, windows_path(device))
+    t.note('path_changes_by_install', ', '.join(added) or 'none')
     if t.broken('path-removed'):
-        device.sh(WINDOWS_UNPATH, timeout=90).ok()
+        if not added:
+            nothing_to_take_back()
+        windows_take_back(device, added)
     with t.step('a new PowerShell runs plain pb status', independent=True):
         again = powershell_window(device)
         began = time.monotonic()
@@ -355,9 +458,10 @@ def windows(t, account, device):
                  'type is taken',
                  'while installing and pairing the terminal never shows nothing new for more than 10 s',
                  'a new login shell runs plain `pb status`, found on the PATH the installer left',
-                 'the account lists the machine Online', 'pb uninstall by that user leaves nothing behind'],
+                 'the account lists the machine Online',
+                 'pb uninstall by that user leaves nothing behind, shell startup files and PATH as before the install'],
         timeout=2100, needs=['account', 'devices:1'],
-        breaks={'path-removed': 'what puts pb on a new shell\'s PATH is taken away after the install',
+        breaks={'path-removed': 'whatever the install added to shell startup files or PATH is put back as it was',
                 'silent-gap': 'the terminal shows nothing for 12 s before the one-liner runs',
                 'sudo-prompt-bypassed': 'macOS: the person may sudo without a password, so none is asked'})
 def run(t):

@@ -13,7 +13,7 @@ from unittest import mock
 
 from e2e.core import redact, verdict as V
 from e2e.fixtures import build
-from e2e.platforms import terminal as T
+from e2e.platforms import base, terminal as T
 from e2e.suites.golden import g33_real_user as g33
 
 INSTALL_SH = Path(__file__).resolve().parents[2] / 'cli' / 'tools' / 'install.sh'
@@ -152,6 +152,96 @@ class Setup(unittest.TestCase):
                     self.assertRaises(V.SetupError, person.create)
                 else:
                     person.create()
+
+
+class PathChanges(unittest.TestCase):
+    """The sabotage and the leftover check know what the install added only by what changed, whatever marks it."""
+    BLOCK = '# >>> anything at all >>>\nexport PATH="$HOME/.local/bin:$PATH"\n# <<< anything at all <<<\n'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(os.path.realpath(folder.name), 'home')
+        self.home.mkdir()
+        (self.home / '.profile').write_text('alias a=b\n')
+        tools = Path(folder.name, 'tools')
+        tools.mkdir()
+        (tools / 'sudo').write_text('#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n')  # as this user, in the temp dir
+        (tools / 'sudo').chmod(0o755)
+        path = f'{tools}:{os.environ["PATH"]}'
+
+        def sh(script, **_how):
+            done = subprocess.run(['sh', '-c', script], capture_output=True, text=True, timeout=60,
+                                  env={'PATH': path, 'HOME': str(self.home)})
+            return base.Result(done.returncode, done.stdout, done.stderr, 0.1, script)
+        self.device = types.SimpleNamespace(sh=sh)
+        patcher = mock.patch.object(g33, 'SYSTEM_FILES', (f'{self.home.parent}/paths.d/*',))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        (self.home.parent / 'paths.d').mkdir()
+
+    def state(self):
+        return g33.startup_state(self.device, str(self.home))
+
+    def install(self):
+        (self.home / '.zshrc').write_text(self.BLOCK)
+        (self.home / '.profile').write_text('alias a=b\n' + self.BLOCK)
+        (self.home.parent / 'paths.d' / 'any-name').write_text(f'{self.home}/.local/bin\n')
+
+    def test_the_sabotage_puts_back_exactly_what_the_install_changed(self):
+        before = self.state()
+        self.install()
+        changed = g33.take_back(self.device, before, self.state())
+        self.assertEqual(len(changed), 3, changed)
+        self.assertEqual(self.state(), before)
+        self.assertEqual((self.home / '.profile').read_text(), 'alias a=b\n')
+        self.assertFalse((self.home / '.zshrc').exists())
+
+    def test_nothing_changed_is_nothing_to_take_back_and_no_proof(self):
+        before = self.state()
+        self.assertEqual(g33.take_back(self.device, before, self.state()), [])
+        self.assertRaises(V.SetupError, g33.nothing_to_take_back)
+
+    def test_what_uninstall_leaves_in_a_startup_file_is_named(self):
+        before = self.state()
+        self.install()
+        left = g33.still_added(before, self.state())
+        self.assertEqual(len(left), 3, left)
+        self.assertIn('export PATH', ' '.join(left))
+        # a good uninstall: its lines are gone; an emptied file may stay
+        (self.home / '.zshrc').write_text('\n')
+        (self.home / '.profile').write_text('alias a=b\n')
+        (self.home.parent / 'paths.d' / 'any-name').unlink()
+        self.assertEqual(g33.still_added(before, self.state()), [])
+
+    def test_a_user_line_taken_by_uninstall_is_named(self):
+        before = self.state()
+        (self.home / '.profile').write_text('')
+        self.assertIn('lost lines', g33.still_added(before, self.state())[0])
+
+
+class WindowsPath(unittest.TestCase):
+    BEFORE = ['Machine|C:\\Windows', 'User|C:\\tools']
+
+    def test_only_the_added_entries_are_taken_out_of_their_scope(self):
+        now = self.BEFORE + ['Machine|C:\\Program Files\\X\\bin']
+        added = g33.added_entries(self.BEFORE, now)
+        self.assertEqual(added, ['Machine|C:\\Program Files\\X\\bin'])
+        ran = []
+        device = types.SimpleNamespace(sh=lambda script, **_: ran.append(script) or base.Result(0, '', ''))
+        g33.windows_take_back(device, added)
+        self.assertEqual(len(ran), 1)
+        self.assertIn("'C:\\Program Files\\X\\bin'", ran[0])
+        self.assertIn("'Machine'", ran[0])
+        self.assertNotIn("'User'", ran[0])
+
+    def test_an_entry_left_after_uninstall_is_a_leftover_of_the_ordinary_check(self):
+        device = types.SimpleNamespace(remaining_after_uninstall=lambda sessions=0: ['binary x'])
+        g33.judge_path_after_uninstall(device, self.BEFORE)
+        with mock.patch.object(g33, 'windows_path', lambda device: self.BEFORE + ['User|C:\\pb']):
+            self.assertEqual(device.remaining_after_uninstall(1), ['binary x', 'PATH entry User|C:\\pb'])
+        with mock.patch.object(g33, 'windows_path', lambda device: self.BEFORE):
+            self.assertEqual(device.remaining_after_uninstall(), ['binary x'])
 
 
 class BuildMode(unittest.TestCase):
