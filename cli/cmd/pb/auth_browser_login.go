@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -172,7 +173,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 					return err
 				}
 			} else {
-				if _, err := fmt.Fprintf(c.ErrWriter, "Open this link on any device to sign in and approve this computer:\n\n  %s\n\nCode: %s (the page shows the same code)\nWaiting for approval…\n", state.ApprovalURL, state.UserCode); err != nil {
+				if _, err := fmt.Fprintf(c.ErrWriter, "Open this link on any device to sign in and approve this computer:\n\n  %s\n\nCode: %s (the page shows the same code)\n\n", state.ApprovalURL, state.UserCode); err != nil {
 					return browserLoginFailure{message: "Login approval could not be displayed. Run pb login again to resume the saved approval.", cause: err}
 				}
 			}
@@ -184,6 +185,13 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 					errorreport.Current().ObserveFailure(c.Context, "paperboat-cli", "login", "command", "command_failed", err)
 				}
 			}
+			// A live step (spinner and elapsed seconds, or "still waiting" lines off a terminal) so the install
+			// command never looks frozen while it waits for approval.
+			endWait := func(bool) {}
+			if !c.Bool("json") {
+				endWait = hostruntimecmd.StartWaitStep(c.ErrWriter, "Waiting for approval...")
+			}
+			defer endWait(false) // early returns; a no-op once the wait ended below
 			for state.Credential == nil {
 				if err := c.Context.Err(); err != nil {
 					return abortBrowserLogin(c.Context, issuer, state, save, err)
@@ -250,6 +258,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 					return abortBrowserLogin(c.Context, issuer, state, save, err)
 				}
 			}
+			endWait(true)
 		}
 		// A previous attempt may have activated this session before daemon refresh
 		// failed. Its durable credentials may already have rotated; never replay

@@ -306,19 +306,34 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		failureErr := errors.Join(err, authorizeServiceOperation(ctx, executable, "uninstall", installRequest, stdout, stderr))
 		return failBootstrapInstallation(ctx, failureErr, material, *stateRoot, "service_install")
 	}
+	// The services are installed; the readiness wait below can take up to 90 s, so it gets its own live step
+	// instead of a silent pause after the approval prompt (the installer looked frozen here).
+	starting.end(true)
+	starting = newPairStep(stderr, "Waiting for the machine services to become ready...")
+	starting.spin()
+	defer starting.end(false) // every early return stops this step's output
 	readyCtx, readyCancel := context.WithTimeout(ctx, 90*time.Second)
 	defer readyCancel()
 	healthClient := &http.Client{Timeout: 2 * time.Second}
 	var firstReadinessErr, lastReadinessErr error
 	failedProbes := 0
+	lastPending := probeHelperHealth
 	for {
 		request, requestErr := http.NewRequestWithContext(readyCtx, http.MethodGet, "http://"+material.HelperListenAddress+"/healthz", nil)
 		var response *http.Response
 		if requestErr == nil {
 			response, requestErr = healthClient.Do(request)
 		}
-		ready, probeErr := checkBootstrapWorkerReady(readyCtx, response, *stateRoot, source.Version, minimumGeneration, readinessStarted, true)
+		ready, pending, probeErr := checkBootstrapWorkerReadyNamed(readyCtx, response, *stateRoot, source.Version, minimumGeneration, readinessStarted, true)
 		updaterReady, updaterErr := checkBootstrapUpdaterReady(readyCtx, source.Version, uid)
+		if requestErr != nil {
+			pending = probeHelperHealth
+		} else if pending == "" && !updaterReady {
+			pending = probeUpdaterSocket
+		}
+		if pending != "" {
+			lastPending = pending
+		}
 		lastReadinessErr = runtimeFailureIfAny("runtime readiness is not confirmed", requestErr, probeErr, updaterErr)
 		if lastReadinessErr != nil {
 			if failedProbes++; failedProbes == 1 {
@@ -362,10 +377,10 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		select {
 		case <-readyCtx.Done():
 			if resumingWorker {
-				return &installationStageError{Stage: "service_readiness", Cause: runtimeFailure("existing installation retained; retry enrollment after restoring runtime readiness", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}
+				return &installationStageError{Stage: "service_readiness", Cause: &readinessProbeError{Probe: lastPending, Err: runtimeFailure("existing installation retained; retry enrollment after restoring runtime readiness", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}}
 			}
 			starting.end(false)
-			failureErr := errors.Join(runtimeFailure("host service did not become ready", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes)), authorizeServiceOperation(ctx, executable, "uninstall", installRequest, stdout, stderr), workerCommand.Rollback())
+			failureErr := errors.Join(&readinessProbeError{Probe: lastPending, Err: runtimeFailure("host service did not become ready", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}, authorizeServiceOperation(ctx, executable, "uninstall", installRequest, stdout, stderr), workerCommand.Rollback())
 			return failBootstrapInstallation(ctx, failureErr, material, *stateRoot, "service_readiness")
 		case <-time.After(time.Second):
 		}
@@ -390,8 +405,16 @@ func checkBootstrapUpdaterReady(ctx context.Context, expectedVersion string, uid
 	return err == nil && response.Status == "ok" && response.Version == expectedVersion, err
 }
 func checkBootstrapWorkerReady(ctx context.Context, response *http.Response, stateRoot, version string, minimum uint64, since time.Time, requireService bool) (ready bool, resultErr error) {
+	ready, _, resultErr = checkBootstrapWorkerReadyNamed(ctx, response, stateRoot, version, minimum, since, requireService)
+	return ready, resultErr
+}
+
+// checkBootstrapWorkerReadyNamed also returns the first readiness probe that is not yet satisfied, so a timed-out
+// pairing can say which one never came up (the 2026.12.01.1 macOS failure printed only "confirming system service
+// readiness" and nobody could tell which probe waited).
+func checkBootstrapWorkerReadyNamed(ctx context.Context, response *http.Response, stateRoot, version string, minimum uint64, since time.Time, requireService bool) (ready bool, pending string, resultErr error) {
 	if response == nil || response.Body == nil {
-		return false, nil
+		return false, probeHelperHealth, nil
 	}
 	defer func() {
 		if err := response.Body.Close(); err != nil {
@@ -401,23 +424,23 @@ func checkBootstrapWorkerReady(ctx context.Context, response *http.Response, sta
 	}()
 	matches, err := checkBootstrapHealthMatches(response, version)
 	if err != nil || !matches {
-		return false, err
+		return false, probeHelperHealth, err
 	}
 	generation, err := readWorkerGeneration(stateRoot)
 	if err != nil || generation == 0 || generation < minimum {
-		return false, err
+		return false, probeWorkerGeneration, err
 	}
 	heartbeat, err := checkServerHeartbeatReady(stateRoot, version, generation, since)
 	if err != nil || !heartbeat {
-		return false, err
+		return false, probeServerHeartbeat, err
 	}
 	if requireService {
 		_, err := systemServiceScope(ctx)
 		if err != nil {
-			return false, err
+			return false, probeSystemServiceScope, err
 		}
 	}
-	return true, nil
+	return true, "", nil
 }
 
 func checkServerHeartbeatReady(stateRoot, expectedVersion string, generation uint64, acceptedAfter time.Time) (bool, error) {

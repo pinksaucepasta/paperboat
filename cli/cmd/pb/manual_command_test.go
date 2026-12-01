@@ -24,6 +24,9 @@ func TestManualInstallerCommandWorksWithoutPreferences(t *testing.T) {
 		if code := runWithReporter(context.Background(), args, &out, &stderr, nil); code != 0 {
 			t.Fatalf("exit %d: %s", code, stderr.String())
 		}
+		if out.Len() != 0 || stderr.Len() != 0 {
+			t.Fatalf("remove=%v: helper must be silent, stdout %q stderr %q", remove, out.String(), stderr.String())
+		}
 		_, err := os.Stat(filepath.Join(manual, "man1", "pb.1"))
 		if (!remove && err != nil) || (remove && !os.IsNotExist(err)) {
 			t.Fatalf("remove=%v: %v", remove, err)

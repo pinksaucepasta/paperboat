@@ -26,6 +26,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/commandhint"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/dnsfile"
@@ -217,6 +218,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 		outcome = "rejected"
 	}
 	diagnosticReference := ""
+	setupFault := errorreport.Fault{}
 	if failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
 		faultCtx := ctx
 		if supportref.Valid(failure.supportReference) {
@@ -227,6 +229,9 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
 				_ = recordUnexpectedFailureCause(directory, operation, diagnosticReference, err)
 			}
+		} else if capturesSetupFailure(failure.kind, operation) {
+			setupFault = reporter.CaptureSetupFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err)
+			diagnosticReference = setupFault.SupportReference
 		} else if failure.kind == commandOperational || failure.kind == commandDeadline || failure.kind == commandRejected {
 			diagnosticReference = reporter.ObserveFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err).SupportReference
 		}
@@ -303,7 +308,8 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
-		fmt.Fprintln(stderr, "pb:", withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference)))
+		message = withGenericCause(message, setupFault)
+		fmt.Fprintln(stderr, "pb:", commandhint.Rewrite(withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference))))
 	}
 	if failure.execCount == 1 && failure.execCode > 0 && failure.execCode <= 255 {
 		return presentedCommandExitCode(failure)
@@ -917,4 +923,36 @@ func descriptorFileTransferPolicy(target *resolver.FileTransferTarget) filetrans
 func subcommandOwnsVersionFlag(root *cobra.Command, args []string) bool {
 	target, _, err := root.Find(args)
 	return err == nil && target != root && target.LocalNonPersistentFlags().Lookup("version") != nil
+}
+
+// capturesSetupFailure reports whether a terminal failure of an install/sign-in/pairing command is sent as an
+// exception. These print a support reference the user is told to share; an observed-only failure left that reference
+// with no GlitchTip event (2026.12.01.1 macOS: support_66b79296, support_e53725b7), so support could not see why the
+// computer was not added. Admission and flood limits still bound the volume.
+func capturesSetupFailure(kind commandFailureKind, operation string) bool {
+	if kind != commandOperational && kind != commandDeadline && kind != commandRejected {
+		return false
+	}
+	switch operation {
+	case "login", "pair", "setup", "install", "update":
+		return true
+	}
+	return false
+}
+
+// withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error
+// text) to the generic line of an install/sign-in/pairing failure. 2026.12.01.1's rerun said only "could not finish
+// the command", and neither the user nor support could tell which step had failed.
+func withGenericCause(message string, fault errorreport.Fault) string {
+	if fault.Operation == "" || !strings.HasPrefix(message, "Paperboat could not finish the command.") {
+		return message
+	}
+	detail := "pb " + fault.Operation + " failed"
+	if fault.Stage != "" && fault.Stage != "command" && fault.Stage != "unknown" {
+		detail += " at " + strings.ReplaceAll(fault.Stage, "_", " ")
+	}
+	if fault.Cause != "" && fault.Cause != "internal" {
+		detail += " (" + strings.ReplaceAll(fault.Cause, "_", " ") + ")"
+	}
+	return strings.Replace(message, "Paperboat could not finish the command.", "Paperboat could not finish the command: "+detail+".", 1)
 }

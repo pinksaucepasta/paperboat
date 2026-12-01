@@ -6,11 +6,77 @@
 #   PB_RECIPE   recipe token: pair this computer from a recipe instead
 #   PB_NAME     machine name        PB_VERSION  install this release instead of the latest
 #   PB_REPO     owner/repo that publishes the releases
+# BEGIN step helpers
+# Live progress for a waiting step, matching pb's own steps (cli/internal/hostruntimecmd/pair_step.go): on a
+# terminal a spinner with the elapsed seconds, "  [⠙] Downloading Paperboat (12s)" (braille on a UTF-8 locale,
+# | / - \ otherwise), ending "  [ok] ..." or "  [failed] ..."; off a terminal (piped, CI) the plain step line, a
+# "  still waiting (Ns)" line every 10 s and "  ok (Ns)"/"  failed (Ns)", with no control characters. Only for
+# steps that never prompt and set no variables (the command runs in the background). POSIX sh: dash, bash 3.2, zsh.
+# PB_INSTALL_STEP_TTY and PB_INSTALL_STEP_EVERY exist for the installer's own tests.
+step_setup() {
+  step_tty=false
+  if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ]; then step_tty=true; fi
+  case "${PB_INSTALL_STEP_TTY:-}" in 1) step_tty=true ;; 0) step_tty=false ;; esac
+  step_every=${PB_INSTALL_STEP_EVERY:-10}
+  step_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
+  case "$step_locale" in
+    *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) step_frames="'⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'" ;;
+    *) step_frames="'|' '/' '-' '\\'" ;;
+  esac
+}
+step_frame() {
+  # $1 = frame index; prints that frame without touching the caller's arguments.
+  step_index=$1
+  # eval splits the quoted list the same way in sh, dash, bash and zsh (zsh does not word-split $step_frames).
+  ( eval "set -- $step_frames"; shift $(( step_index % $# )); printf '%s' "$1" ) 2>/dev/null || printf '|'
+}
+# Without date (a minimal image) the elapsed seconds stay 0 rather than failing the install.
+step_now() { if command -v date >/dev/null 2>&1; then date +%s; else echo 0; fi; }
+run_step() {
+  step_label=$1
+  shift
+  step_start=$(step_now)
+  # Without sleep (a minimal image) the step just waits; its start and end lines still print.
+  step_mode=$step_tty
+  command -v sleep >/dev/null 2>&1 || step_mode=none
+  [ "$step_mode" = true ] || printf '%s...\n' "$step_label" >&2
+  "$@" &
+  step_pid=$!
+  step_i=0
+  step_last=0
+  while [ "$step_mode" != none ] && kill -0 "$step_pid" 2>/dev/null; do
+    step_elapsed=$(( $(step_now) - step_start ))
+    if [ "$step_mode" = true ]; then
+      printf '\r\033[2K  [%s] %s (%ds)' "$(step_frame "$step_i")" "$step_label" "$step_elapsed" >&2
+      sleep 0.1 2>/dev/null || sleep 1
+    else
+      if [ $(( step_elapsed - step_last )) -ge "$step_every" ]; then
+        printf '  still waiting (%ds)\n' "$step_elapsed" >&2
+        step_last=$step_elapsed
+      fi
+      sleep 1
+    fi
+    step_i=$(( step_i + 1 ))
+  done
+  step_status=0
+  wait "$step_pid" || step_status=$?
+  step_elapsed=$(( $(step_now) - step_start ))
+  if [ "$step_status" -eq 0 ]; then step_mark=ok; else step_mark=failed; fi
+  if [ "$step_mode" = true ]; then
+    printf '\r\033[2K  [%s] %s (%ds)\n' "$step_mark" "$step_label" "$step_elapsed" >&2
+  else
+    printf '  %s (%ds)\n' "$step_mark" "$step_elapsed" >&2
+  fi
+  return "$step_status"
+}
+# END step helpers
+
 # Keep a truncated curl | sh download from running a partial installation.
 main() {
 set -eu
 
 repository=${PB_REPO:-pinksaucepasta/paperboat}
+step_setup
 # The release signing key (ssh-keygen -Y verify allowed_signers line); the private half is only in CI.
 allowed_signers='paperboat-release namespaces="paperboat-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAonuBw7PaD+214NxAVb1UwkLzJYWq0VRmpbM2EXsBhg'
 requested_version=${PB_VERSION:-latest}
@@ -182,7 +248,6 @@ case $version in 20[0-9][0-9].[0-9][0-9].[0-9][0-9].*) ;; *) echo "pb installer:
 case ${version#????.??.??.} in 0) ;; ''|0*|*[!0123456789]*) echo "pb installer: $version is not a release version like 2026.11.18.1" >&2; exit 1 ;; esac
 release_url="https://github.com/$repository/releases/download/$version"
 echo "Installing Paperboat $version for $os/$arch" >&2
-echo "Downloading and verifying the release..." >&2
 # SHA256SUMS carries the release signature only when its first line names this version, so a signed file from
 # another release cannot be replayed here.
 download "$release_url/SHA256SUMS" 60 1048576 "$temporary/SHA256SUMS" || { echo "pb installer: could not download SHA256SUMS for $version; check the version and your network" >&2; exit 1; }
@@ -196,7 +261,7 @@ product_sha=$(awk -v a="$asset" '$2 == a { print $1; n++ } END { if (n != 1) exi
 [ "${#product_sha}" -eq 64 ] || { echo 'pb installer: published product digest is invalid' >&2; exit 1; }
 case "$product_sha" in *[!0123456789abcdef]*) echo 'pb installer: published product digest is invalid' >&2; exit 1 ;; esac
 product_file="$temporary/$asset"
-download "$release_url/$asset" 300 536870912 "$product_file"
+run_step "Downloading Paperboat $version" download "$release_url/$asset" 300 536870912 "$product_file"
 if command -v shasum >/dev/null 2>&1; then actual_sha=$(shasum -a 256 "$product_file" | awk '{print $1}');
 elif command -v sha256sum >/dev/null 2>&1; then actual_sha=$(sha256sum "$product_file" | awk '{print $1}');
 elif command -v openssl >/dev/null 2>&1; then actual_sha=$(openssl dgst -sha256 "$product_file" | awk '{print $NF}');
@@ -303,6 +368,13 @@ fi
 case "$target" in /*) ;; *) echo "pb installer: install returned a non-absolute executable path" >&2; exit 1 ;; esac
 [ -x "$target" ] || { echo "pb installer: installed executable is unavailable at $target" >&2; exit 1; }
 [ "$resume" = true ] || echo "Installed pb to $target" >&2
+# The shell that piped this installer cannot pick up a new PATH entry, so say exactly how to reach pb now
+# (a bare `pb` would be "command not found"); pb's own hints name the full path in that case too.
+target_dir=$(dirname "$target")
+case ":${PATH}:" in
+  *":${target_dir}:"*) ;;
+  *) echo "pb is not on this shell's PATH yet. Run it as $target, or add it for this shell with: export PATH=\"$target_dir:\$PATH\"" >&2 ;;
+esac
 
 set --
 [ -z "$machine_name" ] || set -- "$@" --name "$machine_name"

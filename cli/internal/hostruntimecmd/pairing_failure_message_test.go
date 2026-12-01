@@ -175,3 +175,13 @@ func TestRuntimeCausesOnlyAcceptsUnhashableErrors(t *testing.T) {
 		t.Fatal("an unrelated leftover error counted as the sentinel")
 	}
 }
+
+// 2026.12.01.1 on macOS: a readiness timeout said only "confirming system service readiness"; it must name the
+// probe that never came up.
+func TestPairReadinessTimeoutNamesThePendingProbe(t *testing.T) {
+	cause := errors.Join(&readinessProbeError{Probe: probeSystemServiceScope, Err: runtimeFailure("host service did not become ready", errors.New("deadline"))}, errors.New("rollback ok"))
+	err := &installationStageError{Stage: "service_readiness", Cause: cause}
+	if got := runtimeFailureMessage(err); !strings.Contains(got, "readiness: "+probeSystemServiceScope+" was not ready within 90 seconds") {
+		t.Fatalf("message = %q", got)
+	}
+}

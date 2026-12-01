@@ -380,6 +380,10 @@ func (e *installationStageError) Error() string {
 				return "Machine pairing failed while confirming system service readiness: " + reason + ". Run pb doctor, then retry pairing with the same enrollment token file."
 			}
 			step = "confirming system service readiness"
+			var probe *readinessProbeError
+			if errors.As(e.Cause, &probe) && probe.Probe != "" {
+				return "Machine pairing failed while confirming system service readiness: " + probe.Probe + " was not ready within 90 seconds. Run pb doctor, then retry pairing with the same enrollment token file."
+			}
 		case "daemon_readiness":
 			cause := ""
 			if e.Cause != nil {
@@ -407,3 +411,26 @@ func readinessFailures(first, last error, failedProbes int) error {
 	}
 	return errors.Join(runtimeFailure("first readiness failure", first), runtimeFailure("last readiness failure", last))
 }
+
+// Readiness probes a pairing waits on, in order; the name of the one still pending is shown on timeout.
+const (
+	probeHelperHealth       = "the runtime helper health check"
+	probeWorkerGeneration   = "the runtime worker generation"
+	probeServerHeartbeat    = "the runtime's server heartbeat"
+	probeSystemServiceScope = "the system service registration (launchd/systemd)"
+	probeUpdaterSocket      = "the managed updater service"
+)
+
+// readinessProbeError names the readiness probe that was still pending when the readiness wait timed out.
+type readinessProbeError struct {
+	Probe string
+	Err   error
+}
+
+func (e *readinessProbeError) Error() string {
+	if e.Err == nil {
+		return "readiness probe not satisfied: " + e.Probe
+	}
+	return "readiness probe not satisfied: " + e.Probe + ": " + e.Err.Error()
+}
+func (e *readinessProbeError) Unwrap() error { return e.Err }

@@ -1,0 +1,72 @@
+//go:build !windows
+
+package tools
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// stepHelpers extracts install.sh's step helpers so each output mode can run without downloading anything.
+func stepHelpers(t *testing.T) string {
+	t.Helper()
+	body, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	start, end := strings.Index(text, "# BEGIN step helpers"), strings.Index(text, "# END step helpers")
+	if start < 0 || end < start {
+		t.Fatal("install.sh step helpers not found")
+	}
+	path := filepath.Join(t.TempDir(), "steps.sh")
+	if err := os.WriteFile(path, []byte(text[start:end]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func runStepShell(t *testing.T, shell, helpers string, env []string, script string) string {
+	t.Helper()
+	command := exec.Command(shell, "-c", `. "$0"; set -eu; step_setup; `+script, helpers)
+	command.Env = append([]string{"PATH=" + os.Getenv("PATH")}, env...)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", shell, err, output)
+	}
+	return string(output)
+}
+
+// The curl installer looked frozen during long steps (2026.12.01.1). Each waiting step must show live progress:
+// braille frames on a UTF-8 terminal, | / - \ on another terminal, and plain "still waiting" lines without a
+// terminal, in every POSIX shell the installer meets.
+func TestShellInstallerStepsShowLiveProgress(t *testing.T) {
+	helpers := stepHelpers(t)
+	shells := []string{"sh"}
+	for _, candidate := range []string{"dash", "bash", "zsh"} {
+		if _, err := exec.LookPath(candidate); err == nil {
+			shells = append(shells, candidate)
+		}
+	}
+	for _, shell := range shells {
+		utf8 := runStepShell(t, shell, helpers, []string{"PB_INSTALL_STEP_TTY=1", "LANG=en_US.UTF-8"}, `run_step "Downloading Paperboat" sleep 0.4`)
+		if !strings.Contains(utf8, "\r\x1b[2K  [⠋] Downloading Paperboat (0s)") || !strings.Contains(utf8, "[⠙]") || !regexp.MustCompile(`\r\x1b\[2K  \[ok\] Downloading Paperboat \(\ds\)\n$`).MatchString(utf8) {
+			t.Fatalf("%s UTF-8 terminal output = %q", shell, utf8)
+		}
+		ascii := runStepShell(t, shell, helpers, []string{"PB_INSTALL_STEP_TTY=1", "LC_ALL=C", "LANG=en_US.UTF-8"}, `run_step "Downloading Paperboat" sleep 0.4`)
+		if !strings.Contains(ascii, "  [|] Downloading Paperboat") || !strings.Contains(ascii, "  [/] Downloading") || strings.Contains(ascii, "⠋") {
+			t.Fatalf("%s non-UTF-8 terminal output = %q", shell, ascii)
+		}
+		plain := runStepShell(t, shell, helpers, []string{"PB_INSTALL_STEP_TTY=0", "PB_INSTALL_STEP_EVERY=1", "LANG=en_US.UTF-8"}, `run_step "Downloading Paperboat" sleep 2.2; run_step "Verifying" false || echo "status $?"`)
+		if !regexp.MustCompile(`^Downloading Paperboat\.\.\.\n(  still waiting \(\d+s\)\n)+  ok \(\d+s\)\nVerifying\.\.\.\n  failed \(\d+s\)\nstatus 1\n$`).MatchString(plain) {
+			t.Fatalf("%s non-terminal output = %q", shell, plain)
+		}
+		if strings.ContainsAny(plain, "\r\x1b") {
+			t.Fatalf("%s non-terminal output has control characters: %q", shell, plain)
+		}
+	}
+}

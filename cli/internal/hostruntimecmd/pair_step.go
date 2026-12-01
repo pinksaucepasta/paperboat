@@ -4,25 +4,67 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
-	"charm.land/bubbles/v2/spinner"
 	"golang.org/x/term"
 )
 
-// pairStep is one pair step line. Off a terminal it prints the plain line at once and nothing else.
-// On a terminal it prints nothing until spin, which must come only after any approval prompt has
-// returned; end replaces the spinning frame with ✓ or ✗. Nothing else may write to the terminal
-// between spin and end.
+// pairStep is one pair step line, matching the curl installer's steps (cli/tools/install.sh step_*):
+//   - on a terminal, spin shows "  [⠙] <text> (12s)" (braille frames on a UTF-8 locale, | / - \ otherwise) and
+//     the elapsed seconds, and end
+//     replaces it with "  [ok] <text> (Ns)" or "  [failed] <text> (Ns)";
+//   - off a terminal, the plain line is printed at once, spin adds "  still waiting (Ns)" every 10 s, and end
+//     prints "  ok (Ns)" or "  failed (Ns)". No control characters.
+//
+// spin must come only after any approval prompt has returned. Nothing else may write to the terminal between
+// spin and end; stopOnWrite leaves the plain line first so helper output can follow.
 type pairStep struct {
 	w        io.Writer
 	text     string
 	tty      bool
+	started  time.Time
+	frames   []string
+	every    time.Duration // non-terminal "still waiting" interval
+	frame    time.Duration
 	stop     chan struct{}
 	done     chan struct{}
 	stopOnce sync.Once
 	settled  bool
+}
+
+// Frames match cli/tools/install.sh: braille on a UTF-8 terminal, ASCII on any other terminal.
+var (
+	brailleFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	asciiFrames   = []string{"|", "/", "-", `\`}
+)
+
+// utf8Locale reports whether the effective character locale (LC_ALL, then LC_CTYPE, then LANG) is UTF-8.
+func utf8Locale(getenv func(string) string) bool {
+	for _, key := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if value := getenv(key); value != "" {
+			value = strings.ToLower(value)
+			return strings.Contains(value, "utf-8") || strings.Contains(value, "utf8")
+		}
+	}
+	return false
+}
+
+func spinnerFramesFor(getenv func(string) string) []string {
+	if utf8Locale(getenv) {
+		return brailleFrames
+	}
+	return asciiFrames
+}
+
+// StartWaitStep shows a live step line on w (a spinner with elapsed seconds on a terminal, "still waiting"
+// lines otherwise) until the returned function is called with the outcome. pb login uses it for its approval
+// wait so the curl installer never looks frozen.
+func StartWaitStep(w io.Writer, text string) func(ok bool) {
+	step := newPairStep(w, text)
+	step.spin()
+	return step.end
 }
 
 func newPairStep(w io.Writer, text string) *pairStep {
@@ -35,22 +77,34 @@ func newPairStepFor(w io.Writer, text string, tty bool) *pairStep {
 	if !tty {
 		fmt.Fprintln(w, text)
 	}
-	return &pairStep{w: w, text: text, tty: tty}
+	return &pairStep{w: w, text: text, tty: tty, started: time.Now(), frames: spinnerFramesFor(os.Getenv), every: 10 * time.Second, frame: 100 * time.Millisecond}
 }
 
-// spin starts the frames; a no-op off a terminal or once started.
+func (s *pairStep) elapsed() int { return int(time.Since(s.started) / time.Second) }
+
+// label is the step text without its trailing ellipsis, for the "(Ns)" suffix.
+func (s *pairStep) label() string { return strings.TrimSuffix(s.text, "...") }
+
+// spin starts the progress output; a no-op once started or settled.
 func (s *pairStep) spin() {
-	if !s.tty || s.stop != nil || s.settled {
+	if s.stop != nil || s.settled {
 		return
 	}
 	s.stop, s.done = make(chan struct{}), make(chan struct{})
-	frames := spinner.MiniDot
+	interval := s.every
+	if s.tty {
+		interval = s.frame
+	}
 	go func() {
 		defer close(s.done)
-		ticker := time.NewTicker(frames.FPS)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for i := 0; ; i++ {
-			fmt.Fprintf(s.w, "\r\x1b[2K%s %s", frames.Frames[i%len(frames.Frames)], s.text)
+			if s.tty {
+				fmt.Fprintf(s.w, "\r\x1b[2K  [%s] %s (%ds)", s.frames[i%len(s.frames)], s.label(), s.elapsed())
+			} else if i > 0 {
+				fmt.Fprintf(s.w, "  still waiting (%ds)\n", s.elapsed())
+			}
 			select {
 			case <-s.stop:
 				return
@@ -60,39 +114,43 @@ func (s *pairStep) spin() {
 	}()
 }
 
-// end stops the frames and leaves the finished line; later calls do nothing.
+// end stops the progress output and leaves the finished line; later calls do nothing.
 func (s *pairStep) end(ok bool) {
-	mark := "✓ "
-	if !ok {
-		mark = "✗ "
-	}
-	s.finish(mark)
-}
-
-// endPending ends with "!" when the step is left pending (its message follows), else with ✓.
-func (s *pairStep) endPending(pending bool) {
-	if pending {
-		s.finish("! ")
+	if ok {
+		s.finish("ok")
 		return
 	}
-	s.finish("✓ ")
+	s.finish("failed")
 }
 
-// plain stops the frames and leaves the plain line, so a prompt or other output can follow; spin
+// endPending ends with "pending" when the step is left pending (its message follows), else with ok.
+func (s *pairStep) endPending(pending bool) {
+	if pending {
+		s.finish("pending")
+		return
+	}
+	s.finish("ok")
+}
+
+// plain stops the progress output and leaves the plain line, so a prompt or other output can follow; spin
 // and end do nothing afterwards.
 func (s *pairStep) plain() { s.finish("") }
 
 func (s *pairStep) finish(mark string) {
 	s.stopOnce.Do(func() {
 		s.settled = true
-		if !s.tty {
-			return
-		}
 		if s.stop != nil {
 			close(s.stop)
 			<-s.done
 		}
-		fmt.Fprintf(s.w, "\r\x1b[2K%s%s\n", mark, s.text)
+		switch {
+		case s.tty && mark == "":
+			fmt.Fprintf(s.w, "\r\x1b[2K%s\n", s.text)
+		case s.tty:
+			fmt.Fprintf(s.w, "\r\x1b[2K  [%s] %s (%ds)\n", mark, s.label(), s.elapsed())
+		case mark != "":
+			fmt.Fprintf(s.w, "  %s (%ds)\n", mark, s.elapsed())
+		}
 	})
 }
 

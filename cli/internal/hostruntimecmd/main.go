@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
+	"github.com/pinksaucepasta/paperboat/cli/internal/commandhint"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"io"
 	"os"
@@ -172,7 +173,7 @@ func writeError(w io.Writer, err error) {
 	if err == nil {
 		return
 	}
-	_, _ = fmt.Fprintln(w, "pb: "+runtimeFailureMessage(err))
+	_, _ = fmt.Fprintln(w, "pb: "+commandhint.Rewrite(runtimeFailureMessage(err)))
 }
 
 func runtimeFailureMessage(err error) string {
@@ -270,7 +271,7 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 		operation = errorreport.Operation(operation)
 	}
 	outputFailed := false
-	message := "pb: " + runtimeFailureMessage(err)
+	message := "pb: " + commandhint.Rewrite(runtimeFailureMessage(err))
 	// A not-ready rollback is classified, but its caller says the failing step "is printed above": print it.
 	if longRunningRuntimeService(serviceOperation) || serviceOperation == "service" && (runtimeFailureMessage(err) == genericRuntimeFailure || errors.Is(err, hostinstall.ErrUpdateNotReady)) {
 		// Services run under the service manager with nobody to ask; the journal

@@ -2,18 +2,25 @@ package hostruntimecmd
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestPairStepOffATerminalPrintsThePlainLineOnly(t *testing.T) {
+func TestPairStepOffATerminalPrintsPlainLinesAndStillWaiting(t *testing.T) {
 	var out bytes.Buffer
-	step := newPairStepFor(&out, "Connecting to Paperboat...", false)
+	step := newPairStepFor(&out, "Waiting for the machine services...", false)
+	step.every = 30 * time.Millisecond
 	step.spin()
+	time.Sleep(100 * time.Millisecond)
 	step.end(false)
-	if got := out.String(); got != "Connecting to Paperboat...\n" {
+	got := out.String()
+	if !strings.HasPrefix(got, "Waiting for the machine services...\n") || !strings.Contains(got, "  still waiting (0s)\n") || !regexp.MustCompile(`  failed \(\d+s\)\n$`).MatchString(got) {
 		t.Fatalf("output = %q", got)
+	}
+	if strings.ContainsAny(got, "\r\x1b") {
+		t.Fatalf("control characters off a terminal: %q", got)
 	}
 }
 
@@ -21,6 +28,7 @@ func TestPairStepOnATerminalSpinsThenLeavesOneFinishedLine(t *testing.T) {
 	for _, ok := range []bool{true, false} {
 		var out bytes.Buffer
 		step := newPairStepFor(&out, "Connecting to Paperboat...", true)
+		step.frames = asciiFrames
 		if out.Len() != 0 {
 			t.Fatalf("printed before spin: %q", out.String())
 		}
@@ -29,11 +37,11 @@ func TestPairStepOnATerminalSpinsThenLeavesOneFinishedLine(t *testing.T) {
 		step.end(ok)
 		step.end(!ok) // later calls do nothing
 		got := out.String()
-		mark := map[bool]string{true: "✓", false: "✗"}[ok]
-		if !strings.Contains(got, "\r\x1b[2K⠋ Connecting") {
-			t.Fatalf("no spinner frame: %q", got)
+		mark := map[bool]string{true: "ok", false: "failed"}[ok]
+		if !strings.Contains(got, "\r\x1b[2K  [|] Connecting to Paperboat (0s)") || !strings.Contains(got, "  [/] Connecting") {
+			t.Fatalf("no ASCII spinner frames with elapsed time: %q", got)
 		}
-		if !strings.HasSuffix(got, "\r\x1b[2K"+mark+" Connecting to Paperboat...\n") || strings.Count(got, "\n") != 1 {
+		if !strings.HasSuffix(got, "\r\x1b[2K  ["+mark+"] Connecting to Paperboat (0s)\n") || strings.Count(got, "\n") != 1 {
 			t.Fatalf("line not cleaned up with %s: %q", mark, got)
 		}
 	}
@@ -54,17 +62,47 @@ func TestPairStepStopsSpinningAtTheFirstHelperByte(t *testing.T) {
 	}
 }
 
-func TestPairStepPendingEnvironmentEndsWithABangNotAFailure(t *testing.T) {
+func TestPairStepPendingEnvironmentEndsPendingNotFailed(t *testing.T) {
 	var out bytes.Buffer
 	step := newPairStepFor(&out, "Setting up encrypted environment...", true)
 	step.spin()
 	step.endPending(true)
-	if got := out.String(); !strings.HasSuffix(got, "\r\x1b[2K! Setting up encrypted environment...\n") || strings.Contains(got, "✗") {
+	if got := out.String(); !strings.HasSuffix(got, "\r\x1b[2K  [pending] Setting up encrypted environment (0s)\n") || strings.Contains(got, "failed") {
 		t.Fatalf("pending step = %q", got)
 	}
 	out.Reset()
 	newPairStepFor(&out, "Setting up encrypted environment...", true).endPending(false)
-	if got := out.String(); got != "\r\x1b[2K✓ Setting up encrypted environment...\n" {
+	if got := out.String(); got != "\r\x1b[2K  [ok] Setting up encrypted environment (0s)\n" {
 		t.Fatalf("ready step = %q", got)
+	}
+}
+
+func TestPairStepUsesBrailleFramesOnAUTF8Terminal(t *testing.T) {
+	var out bytes.Buffer
+	step := newPairStepFor(&out, "Waiting for approval...", true)
+	step.frames = spinnerFramesFor(func(key string) string { return map[string]string{"LANG": "en_US.UTF-8"}[key] })
+	step.spin()
+	time.Sleep(150 * time.Millisecond)
+	step.end(true)
+	if got := out.String(); !strings.Contains(got, "\r\x1b[2K  [⠋] Waiting for approval (0s)") || !strings.Contains(got, "  [⠙] Waiting") {
+		t.Fatalf("no braille frames: %q", got)
+	}
+}
+
+func TestSpinnerFramesFollowTheLocale(t *testing.T) {
+	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
+	for _, c := range []struct {
+		values  map[string]string
+		braille bool
+	}{
+		{map[string]string{"LANG": "en_US.UTF-8"}, true},
+		{map[string]string{"LC_CTYPE": "UTF-8"}, true},
+		{map[string]string{"LC_ALL": "C", "LANG": "en_US.UTF-8"}, false},
+		{map[string]string{"LANG": "de_DE.utf8"}, true},
+		{map[string]string{}, false},
+	} {
+		if got := utf8Locale(env(c.values)); got != c.braille {
+			t.Fatalf("%v: utf8 = %v", c.values, got)
+		}
 	}
 }

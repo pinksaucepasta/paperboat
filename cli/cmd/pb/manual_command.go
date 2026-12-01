@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"runtime"
 
@@ -41,10 +40,8 @@ func manualInstallCommand() *cobra.Command {
 		} else {
 			err = documentation.Install(directory)
 		}
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(c.OutOrStdout(), directory)
+		// Silent on success: pb install runs this under sudo with stdout on the user's
+		// terminal, so printing the directory leaked a stray line into the installer.
 		return err
 	}
 	return command

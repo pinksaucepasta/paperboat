@@ -140,6 +140,25 @@ func (r *Reporter) CaptureFailure(ctx context.Context, component, operation, sta
 	return r.captureFault(ctx, ProjectFault(ctx, component, operation, stage, code, err), true)
 }
 
+// CaptureSetupFailure is CaptureFailure for the terminal failure of an install, sign-in or pairing command: it is
+// sent as an exception even when it was classified as a refusal, because the user was given its support reference to
+// share and support must be able to find it (2026.12.01.1 macOS: support_e53725b7 had no event at all).
+func (r *Reporter) CaptureSetupFailure(ctx context.Context, component, operation, stage, code string, err error) Fault {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if r != nil && supportref.FromContext(ctx) == "" {
+		if reference := r.ambientReference.Load(); reference != nil {
+			ctx = supportref.WithContext(ctx, *reference)
+		}
+	}
+	fault := ProjectFault(ctx, component, operation, stage, code, err)
+	if fault.Outcome == "rejected" {
+		fault.Outcome, fault.Severity = "failed", "error"
+	}
+	return r.captureFault(ctx, fault, true)
+}
+
 // ObserveFailure records an attempt without creating an exception. The final
 // failure owner uses CaptureFailure when an unexpected fault requires capture.
 func (r *Reporter) ObserveFailure(ctx context.Context, component, operation, stage, code string, err error) Fault {

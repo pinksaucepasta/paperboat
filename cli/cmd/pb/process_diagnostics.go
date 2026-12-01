@@ -106,7 +106,9 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 }
 
 const (
-	exportShutdownLimit = 1750 * time.Millisecond
+	// Longer than the 2 s event transport timeout, so an exception captured at the end of a long command (a 90 s
+	// pairing readiness wait) is not dropped mid-send at exit (2026.12.01.1: no event for a printed reference).
+	exportShutdownLimit = 4 * time.Second
 	saveShutdownLimit   = 2 * time.Second
 )
 
