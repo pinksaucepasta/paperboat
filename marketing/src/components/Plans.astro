@@ -66,7 +66,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
               <li>{line}</li>
             ))}
           </ul>
-          <a class:list={["button", (cards ? i === 0 : actions[i].primary) ? "button-primary" : "button-quiet"]} href={actions[i].href}>
+          <a class:list={["button", (cards ? i < 2 : actions[i].primary) ? "button-primary" : "button-quiet"]} href={actions[i].href}>
             {actions[i].label}
           </a>
         </article>
