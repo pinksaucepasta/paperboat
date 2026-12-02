@@ -431,6 +431,11 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI, report func(erro
 			// A configuration applied elsewhere may expire sooner than the current schedule.
 			earlier(a.nextRefresh(nil, 0, unusable))
 		case <-timer.C:
+			if wait := renewalBudget.retryAfter(time.Now()); wait > 0 {
+				// The server's 429/503 Retry-After holds every renewal of every role, whatever woke this one.
+				reset(wait)
+				continue
+			}
 			if a.budgeted() {
 				var wait time.Duration
 				if urgent {
@@ -452,6 +457,10 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI, report func(erro
 			request, cancel := context.WithTimeout(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 				GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
 			}), bound)
+			select { // this renewal answers an on-demand request already queued: no second one a second later
+			case <-a.refreshNow:
+			default:
+			}
 			err := a.refresh(request, client, time.Time{})
 			lastRefresh = time.Now()
 			cancel()
