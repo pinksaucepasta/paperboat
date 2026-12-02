@@ -105,8 +105,9 @@ class ConsoleStatus(unittest.TestCase):
                         paths[1]: (200, {"items": [{"id": "m1", "alias": "canary-a"}, {"id": "someone-else", "alias": "fx-1"}]})}
             return {paths[0]: (200, {**live, "state": after_state})}
         visited = []
-        def browser(cfg, job, **_):
+        def browser(cfg, job, hosts=None, **_):
             visited.extend(v["url"] for v in job["visits"])
+            self.pins = hosts
             return [{"id": job["visits"][0]["id"], **seen("paperboat_error", status, link="old.example.test")}]
         with patch.object(bc, "api", api), patch.object(bc, "browser", browser):
             return bc.listed_status(bc.Config(ENV), "s", "preview_1"), visited
@@ -114,6 +115,7 @@ class ConsoleStatus(unittest.TestCase):
     def test_listed_live_preview_answering_502_fails_only_while_still_live(self):
         step, visited = self.listed("ready")
         self.assertEqual(visited, ["https://old.example.test"])  # only the canary machines' previews
+        self.assertEqual(self.pins, {"old.example.test": EDGE})  # pinned to a listed edge, never left to DNS
         self.assertFalse(step["ok"])
         self.assertIn("HTTP 502", step["error"])
         self.assertTrue(self.listed("stopped")[0]["ok"])  # it was on its way out: no lie
@@ -265,6 +267,26 @@ class Collect(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False), patch.object(canary.subprocess, "run", side_effect=AssertionError("no ssh")):
             os.environ.pop("BROWSER_CANARY_SSH", None)
             canary.collect_browser(lambda message: None)
+
+
+class LocalMode(unittest.TestCase):
+    def test_local_mode_runs_node_here_with_the_pins_in_the_job(self):
+        cfg = bc.Config({**ENV, "BROWSER_CANARY_LOCAL": "1"})
+        done = SimpleNamespace(stdout='{"id": "a", "final": "content"}\nnot json\n', stderr="", returncode=0)
+        with patch.object(bc.subprocess, "run", return_value=done) as run:
+            lines = bc.browser(cfg, {"action": "visit"}, hosts={"link.example.test": EDGE})
+        command, kwargs = run.call_args.args[0], run.call_args.kwargs
+        self.assertEqual(command[0], "node")
+        self.assertNotIn("docker", " ".join(command))
+        self.assertEqual(json.loads(kwargs["input"])["hosts"], {"link.example.test": EDGE})
+        self.assertEqual(lines, [{"id": "a", "final": "content"}])
+
+    def test_local_mode_failure_is_one_error_line(self):
+        cfg = bc.Config({**ENV, "BROWSER_CANARY_LOCAL": "1"})
+        done = SimpleNamespace(stdout="", stderr="boom", returncode=3)
+        with patch.object(bc.subprocess, "run", return_value=done):
+            lines = bc.browser(cfg, {"action": "session"})
+        self.assertIn("exited 3: boom", lines[-1]["error"])
 
 
 if __name__ == "__main__":

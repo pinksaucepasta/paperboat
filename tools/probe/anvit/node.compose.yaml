@@ -1,0 +1,10 @@
+# Override for an edge/relay node (eu-1, us-west-1): its status probe only judges nodes, so it needs no ssh key into the canary machine, only
+# the machine's relay file (status.json relay_set_cmd 'cat /relays/peer-network-relays-v1-*.json' pins each relay's key).
+# `docker compose -f compose.yaml -f node.compose.yaml up -d --build` (add COMPOSE_PROFILES=browser only where there is enough memory).
+services:
+  status-probe:
+    volumes: !override
+      - /etc/paperboat-probe/status.json:/config/status.json:ro
+      - /var/lib/paperboat-probe/status:/status   # nodes_cache
+      - /etc/paperboat-probe/status.key:/status/status.key:ro
+      - pb-canary-b-relays:/relays:ro

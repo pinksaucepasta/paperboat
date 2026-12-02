@@ -7,10 +7,22 @@
 //   {"action":"visit", console, state, shots, timeoutMs, visits:[{id,url,who:"out"|"owner",engine,marker}]}
 //   {"action":"api", console, state, paths:["/v1/..."]}
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 const pw = await import(process.env.PW_MODULE ?? "/pw/node_modules/playwright-core/index.mjs")
 const job = JSON.parse(readFileSync(0, "utf8"))
 const consoleHost = new URL(job.console).hostname
+// job.hosts {name: address} pins link hosts to one edge when no container does it (BROWSER_CANARY_LOCAL): Chromium by
+// resolver rule, WebKit by nss_wrapper (its resolver is glibc's). Playwright's serverAddr() still reports the address reached.
+function launchOptions(engine) {
+  const pins = Object.entries(job.hosts ?? {})
+  if (!pins.length) return {}
+  if (engine === "chromium") return { args: ["--host-resolver-rules=" + pins.map(([host, ip]) => `MAP ${host} ${ip}`).join(",")] }
+  const file = join(tmpdir(), `hosts-${process.pid}`)
+  writeFileSync(file, "127.0.0.1 localhost\n" + pins.map(([host, ip]) => `${ip} ${host}\n`).join(""))
+  return { env: { ...process.env, LD_PRELOAD: "libnss_wrapper.so", NSS_WRAPPER_HOSTS: file } }
+}
 const emit = (line) => process.stdout.write(JSON.stringify(line) + "\n")
 
 const clean = (url) => {
@@ -187,7 +199,7 @@ async function visits() {
   try {
     for (const v of job.visits) {
       try {
-        browsers[v.engine] ??= await pw[v.engine].launch()
+        browsers[v.engine] ??= await pw[v.engine].launch(launchOptions(v.engine))
         emit(await visit(browsers[v.engine], v))
       } catch (error) {
         emit({ id: v.id, final: "browser_error", status: 0, hops: [], link_ips: [], error: firstLine(error) })

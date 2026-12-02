@@ -1,0 +1,65 @@
+# The probes that run on the anvit host (the India edge and relay node, which also hosts canary machine B): the status page probe of
+# vantage point B and the browser canary controller. Everything is a container: non-root, read-only root filesystem, no capabilities, no
+# docker socket, CPU and memory limits, restart unless stopped. Each mounts only its own config and key files, read-only.
+#
+# Host layout (README.md): /etc/paperboat-probe (config and keys, mode 0400, owned by the uid of the container that reads them), /var/lib/paperboat-probe/browser-canary
+# (the browser canary's state; the access canary on the build host collects its history from ~/.local/state/paperboat-browser-canary,
+# a symlink to it). Canary machine B (container pb-canary-b, tools/probe/canary-setup.sh with CANARY_DOCKER_ARGS) is on the
+# external network pb-probe and shares its relay file through the external volume pb-canary-b-relays.
+#   COMPOSE_PROFILES=browser docker compose -f tools/probe/anvit/compose.yaml up -d --build   (without the profile: the status probe only)
+name: pb-probe
+
+x-hardened: &hardened
+  init: true
+  restart: unless-stopped
+  read_only: true
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [probe]
+  oom_score_adj: 800   # the kernel kills monitoring before the pbh edge and relay on the same host
+  cpu_shares: 128      # and monitoring yields the cpu (default 1024)
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  status-probe:
+    <<: *hardened
+    build: {context: ../../.., dockerfile: tools/probe/anvit/status-probe.Dockerfile}
+    image: pb-status-probe:local
+    container_name: pb-status-probe
+    user: "1000:1000"   # reads the canary machine's relay file (0700, uid 1000); the browser canary stays 10001
+    mem_limit: ${STATUS_PROBE_MEM:-512m}
+    cpus: 1
+    pids_limit: 256
+    tmpfs: ["/tmp:size=64m"]
+    environment: {STATUS_PROBE_CONFIG: /config/status.json}
+    volumes:
+      - /etc/paperboat-probe/status.json:/config/status.json:ro
+      - /var/lib/paperboat-probe/status:/status   # status_report.py caches the node list beside the key file
+      - /etc/paperboat-probe/status.key:/status/status.key:ro
+      - /etc/paperboat-probe/canary-b-status.key:/config/canary-b.key:ro   # one key file per uid: ssh refuses a key it cannot own-read
+      - /etc/paperboat-probe/canary-b.known_hosts:/config/canary-b.known_hosts:ro
+      - pb-canary-b-relays:/relays:ro
+
+  browser-canary:
+    <<: *hardened
+    build: {context: ../../.., dockerfile: tools/probe/anvit/browser-canary.Dockerfile}
+    image: pb-browser-canary:local
+    container_name: pb-browser-canary
+    profiles: [browser]   # not on a host too small for it (us-west-1): COMPOSE_PROFILES=browser enables it
+    mem_limit: ${BROWSER_CANARY_MEM:-1g}
+    cpus: 2
+    pids_limit: 1024
+    shm_size: 1g
+    tmpfs: ["/tmp:size=512m"]
+    env_file: /etc/paperboat-probe/browser-canary.env
+    volumes:
+      - /etc/paperboat-probe/browser-canary:/secret:ro
+      - /etc/paperboat-probe/canary-b.key:/config/canary-b.key:ro
+      - /etc/paperboat-probe/canary-b.known_hosts:/config/canary-b.known_hosts:ro
+      - /var/lib/paperboat-probe/browser-canary:/state
+
+networks:
+  probe: {name: pb-probe, external: true}
+volumes:
+  pb-canary-b-relays: {external: true}

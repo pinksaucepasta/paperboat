@@ -3,7 +3,7 @@
 # fails every step that runs pb exec and nothing else, and the run exits 1.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); d=$(mktemp -d)
-mkdir -p "$d/bin" "$d/home/canary-www" "$d/home/inbox"
+mkdir -p "$d/bin" "$d/home/canary-www" "$d/home/Paperboat/Inbox"
 python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$d/home/canary-www" >"$d/server.log" 2>&1 & # port 0: never a taken one
 server=$!; trap 'kill $server; rm -rf "$d"' EXIT
 cat >"$d/bin/pb" <<FAKE
@@ -13,8 +13,8 @@ case \$1 in
   exec) [ -z "\${FAKE_FAIL:-}" ] || { echo 'machine unreachable' >&2; exit 1; }; shift 3; "\$@" ;;
   ssh) shift 3; "\$@" ;;
   machine) echo '{"data":{"items":[{"name":"b"},{"name":"a"}]}}' ;;
-  send) cp "\$2" "\$HOME/inbox/"; echo "\$(basename \$2): delivered to \$HOME/inbox on peer" ;;
-  inbox) echo '{"data":{"path":"'"\$HOME"'/inbox"}}' ;;
+  send) cp "\$2" "\$HOME/Paperboat/Inbox/"; echo "\$(basename \$2): delivered to \$HOME/Paperboat/Inbox on peer" ;;
+  inbox) echo '{"data":{"path":"'"\$HOME"'/Paperboat/Inbox"}}' ;;
   preview) [ -z "\${FAKE_PREVIEW_FAIL:-}" ] || exit 1; [ "\$2" = stop ] && exit 0
     port=\$2; [ -z "\${FAKE_EDGE_PORT:-}" ] || { echo "\$2" >"$d/origin-port"; port=\$FAKE_EDGE_PORT; }
     echo '{"data":{"id":"p1","endpoint":"http://'"\${FAKE_PREVIEW_HOST:-127.0.0.1}"':'"\$port"'"}}' ;;
@@ -78,12 +78,12 @@ for expected in 'GET /v1/usage: timed out after 5 s' 'GET /v1/billing/workspaces
 done
 ! grep -q 'TOKENFIXTURE\|GET /v1/me\|GET /v1/workspaces' <<<"$out" || { echo "console_reads reported a passing route or the token: $out"; exit 1; }
 rm "$d/api-mode"
-[ -z "$(ls "$d/home/inbox")" ] || { echo "received file left in the Inbox"; exit 1; }
+[ -z "$(ls "$d/home/Paperboat/Inbox")" ] || { echo "received file left in the Inbox"; exit 1; }
 # A value that did not arrive fails the env_exec step only (and never prints the expected value).
 if out=$(CANARY_ENV_VALUE=other "$here/probe.sh"); then echo "wrong ENV value passed: $out"; exit 1; fi
 grep -q '"step":"env_exec","ok":false' <<<"$out" && [ "$(grep -c '"ok":false' <<<"$out")" = 1 ] && ! grep -q other <<<"$out" || { echo "env_exec: $out"; exit 1; }
 if out=$(FAKE_FAIL=1 "$here/probe.sh"); then echo "broken exec passed: $out"; exit 1; fi
-grep -q '"step":"exec_a_to_b","ok":false,"seconds":[0-9]*,"error":"machine unreachable"' <<<"$out"
+grep -q '"step":"exec_a_to_b","ok":false,"seconds":[0-9]*,"error":"a -> b: machine unreachable"' <<<"$out"
 grep -q '"step":"exec_b_to_a","ok":false' <<<"$out"
 [ "$(grep -c '"ok":true' <<<"$out")" = 7 ] || { echo "broken exec run: $out"; exit 1; }
 # A team machine is probed in the team workspace when configured; its failure fails team_exec only.
@@ -124,6 +124,17 @@ out=$(PROBE_STEPS="exec_a_to_b exec_b_to_a" CANARY_TUNNEL_URL= "$here/probe.sh")
 # Steps driven from B run only when named, and pass with the same fake machines.
 out=$(PROBE_STEPS="exec_b_to_a ssh_b_to_a send_b_to_a api_auth_b" CANARY_TUNNEL_URL= "$here/probe.sh") || { echo "B-driven run failed: $out"; exit 1; }
 [ "$(grep -c '"ok":true' <<<"$out")" = 4 ] || { echo "B-driven steps: $out"; exit 1; }
+# A send from B removes what it delivered, and canary marker files older than 5 minutes (a killed run's leftovers) by exact
+# name pattern only: a young marker file (another run's) and every other file stay.
+inbox=$d/home/Paperboat/Inbox
+touch -d '10 minutes ago' "$inbox/canary-1700000000-123.txt"; touch "$inbox/canary-9999999999-456.txt" "$inbox/canary-notes.txt" "$inbox/report.txt"
+out=$(PROBE_STEPS="send_b_to_a send_a_to_b env_b_to_a" CANARY_TUNNEL_URL= "$here/probe.sh") || { echo "send cleanup run failed: $out"; exit 1; }
+[ "$(grep -c '"ok":true' <<<"$out")" = 3 ] || { echo "send cleanup steps: $out"; exit 1; }
+[ "$(ls "$inbox" | tr '\n' ' ')" = "canary-9999999999-456.txt canary-notes.txt report.txt " ] || { echo "Inbox after sends: $(ls "$inbox")"; exit 1; }
+rm "$inbox"/*
+# A value that did not reach B's target fails env_b_to_a only, and the error names the pair.
+if out=$(PROBE_STEPS="env_b_to_a" CANARY_ENV_VALUE=other "$here/probe.sh"); then echo "wrong ENV value passed from B: $out"; exit 1; fi
+grep -q '"step":"env_b_to_a","ok":false,"seconds":[0-9]*,"error":"b -> a: CANARY_T did not arrive on a' <<<"$out" && ! grep -q other <<<"$out" || { echo "env_b_to_a: $out"; exit 1; }
 # A step that fails without writing to stderr (here the preview command exits 1 silently) still records why.
 out=$(FAKE_PREVIEW_FAIL=1 PROBE_STEPS=preview CANARY_TUNNEL_URL= "$here/probe.sh") && { echo "silent failure passed: $out"; exit 1; }
 grep -q '"step":"preview","ok":false,"seconds":[0-9]*,"error":"exit 1 with no output' <<<"$out" || { echo "silent failure has no error: $out"; exit 1; }

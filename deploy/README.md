@@ -449,6 +449,8 @@ units in `~/.config/systemd/user/`; and, in `~/.config/paperboat-browser-canary/
 `BROWSER_CANARY_SECRETS`, `BROWSER_CANARY_RUN` (like `RUN_B`, without ssh) and `BROWSER_CANARY_PW`; then
 `systemctl --user enable --now paperboat-browser-canary.timer` (user lingering on). `pb-canary-b` is upgraded with the
 other canary containers; after a change to these files, copy them again.
+On the anvit host (the India edge and relay node) the browser canary and the status probe of vantage point B run as hardened
+containers instead of these units: `tools/probe/anvit/README.md`.
 **Alerting:** set `BROWSER_CANARY_SSH=<browser host ssh target>` in the build host's `~/.config/paperboat-canary.env`. Each
 access run then collects the newest browser run into the canary state (`browser-history.jsonl`, `status.json`,
 `alerts.log`, the alert thread, the admin panel, the progress page); a `browser_*` step alerts on one failure, and no run
