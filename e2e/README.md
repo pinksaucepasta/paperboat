@@ -731,18 +731,14 @@ still work over TCP within 90 s). The row is OWN: it cuts networks, so it owns i
 **Forced relay refusal (the last step).** A plain blip never makes every relay refuse, so `net_blip.py --refusal-helper` forces it: while the
 whole-client cut holds, `cli/tools/net-blip-refusal` rotates and restores the client CLI's own endpoint key through the registration API (the
 relay floor rises, the daemon's cached grants are refused), then the cut is narrowed in one nft transaction (`host_cut.sh`, `PB_CUT_REPLACE=1`) to the
-API addresses only, so the daemon cannot fetch a fresh grant. The API stays blocked until the diagnostics event of the `TryWarn` at `cli/internal/peertransport/tailnet/regional_recovery.go:911` (category
-`logging`, `source_file` regional_recovery.go, severity warning: a diagnosticlog event keeps only its source) is read from the daemon's diagnostics;
-it is released, and the step needs exec within 30 s and a native terminal within 30 s, and the plain blip's recovery event as well. The event of the
-`TryInfo` at `:933` ("relays accept this machine again", severity info) is measured (`refused_fence_clears`) but **not asserted** on Linux: in the live
-run 20261202T104915Z (two Linux machines, direct path) exec and the terminal recovered in 20.7 s and 23.6 s, but no `:933` event was written in the
-following 80 s, because a refused sweep asks for a fresh grant once per generation (`regional_recovery.go:914`), while the API was still blocked.
-A Windows run still needs it (`net_blip.py` strict mode).
-The typed `relay_admission_denied`/`relay_admission_restored` events beside them (`relay_admission_events.go`) are **not written**: the recovery loop
-runs on `context.Background()` (`regional_recovery.go:213`), which carries no recorder, so they are not asserted. On Linux the helper
+API addresses only, so the daemon cannot fetch a fresh grant. The API stays blocked until the typed diagnostics event `relay_admission_denied`
+(category `peer_transport`, warning, written once when the fence is entered, `cli/internal/peertransport/tailnet/regional_recovery.go:911`,
+`relay_admission_events.go`) is read from the daemon's diagnostics; it is then released. The step needs `relay_admission_restored` (info, written when the
+fence clears) within 120 s of the API release (the fence asks for a fresh grant on a 2 s to 60 s jittered backoff: about 10 to 20 s, worst case about 90 s),
+exec within 30 s and a native terminal within 30 s, and the plain blip's recovery event as well. The row needs a build that writes these events
+(commit 79948aa43f, branch t3/relay-fence-recovery-retry): on an older build the step fails with the counts it saw. On Linux the helper
 runs in a transient system unit (`sudo systemd-run --uid`), outside the cut cgroups; it is built from the controller's HEAD on a build machine
-(`build.claim_builder`) and copied to the client. Linux machines with systemd units only. **macOS is not covered**: its cut is a pf rule by user,
-which would also cut the helper, and the CLI token is in the login keychain. Windows keeps its own path (`windows_checks.py`).
+(`build.claim_builder`) and copied to the client. Linux machines with systemd units only.
 
 Not wrapped: `rebind.py` and `relay_paths.py` need two containers behind a NAT lab on a shared Docker host (not a cell machine, and their
 cut touches that host's firewall and conntrack), so PL-02's NAT rebinding and PL-03's relay-only paths stay with tools/device-smoke. The

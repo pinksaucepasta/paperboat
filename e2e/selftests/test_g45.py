@@ -160,26 +160,23 @@ class Asserts(unittest.TestCase):
                                        'exec_after_s': 4.0, 'terminal_after_s': 9.5, 'peer_streams_after': 1})
 
     def test_a_forced_refusal_that_was_entered_and_cleared_and_recovered_passes(self):
-        g45.refusal_asserts(FakeT(), {'forced_refusal': True, 'refused_fence_entries': 1, 'refused_fence_clears': 1, 'exec_while_down': False,
+        g45.refusal_asserts(FakeT(), {'forced_refusal': True, 'refused_fence_entries': 1, 'refused_fence_clears': 1, 'refused_fence_clear_s': 12.0, 'exec_while_down': False,
                                       'doctor_while_down': 'unhealthy', 'exec_after_s': 9.0, 'terminal_after_s': 19.0, 'peer_streams_after': 1})
 
     def test_no_refusal_fence_entry_fails_the_step(self):
-        whole = {'forced_refusal': True, 'refused_fence_entries': 1, 'refused_fence_clears': 1, 'exec_while_down': False,
+        whole = {'forced_refusal': True, 'refused_fence_entries': 1, 'refused_fence_clears': 1, 'refused_fence_clear_s': 12.0, 'exec_while_down': False,
                  'doctor_while_down': 'unhealthy', 'exec_after_s': 9.0, 'terminal_after_s': 19.0, 'peer_streams_after': 1}
-        for broken in ({'refused_fence_entries': 0}, {'refused_fence_entries': None}, {'forced_refusal': False}):
+        for broken in ({'refused_fence_entries': 0}, {'refused_fence_entries': None}, {'forced_refusal': False},
+                       {'refused_fence_clears': 0, 'refused_fence_clear_s': None}, {'refused_fence_clear_s': 130.0}, {'refused_fence_clear_s': None}):
             with self.assertRaises(V.CheckFailed, msg=broken):
                 g45.refusal_asserts(FakeT(), {**whole, **broken})
         absent = {key: value for key, value in whole.items() if key != 'refused_fence_entries'}  # a plain blip's receipt has none
         with self.assertRaises(V.CheckFailed):
             g45.refusal_asserts(FakeT(), absent)
 
-    def test_the_clearing_of_the_fence_is_measured_but_not_asserted_on_linux(self):
-        g45.refusal_asserts(FakeT(), {'forced_refusal': True, 'refused_fence_entries': 1, 'refused_fence_clears': 0, 'exec_while_down': False,
-                                      'doctor_while_down': 'degraded', 'exec_after_s': 20.7, 'terminal_after_s': 23.6, 'peer_streams_after': 2})
-
     def test_a_forced_refusal_recovering_too_late_fails(self):
         with self.assertRaises(V.CheckFailed):
-            g45.refusal_asserts(FakeT(), {'forced_refusal': True, 'refused_fence_entries': 1, 'refused_fence_clears': 1, 'exec_while_down': False,
+            g45.refusal_asserts(FakeT(), {'forced_refusal': True, 'refused_fence_entries': 1, 'refused_fence_clears': 1, 'refused_fence_clear_s': 12.0, 'exec_while_down': False,
                                           'doctor_while_down': 'unhealthy', 'exec_after_s': 9.0, 'terminal_after_s': 60.0, 'peer_streams_after': 1})
 
     def test_udp_recovery_needs_the_block_removed_and_the_identity_unchanged(self):

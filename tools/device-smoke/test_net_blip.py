@@ -140,14 +140,15 @@ class NetBlipTests(unittest.TestCase):
             self.assertEqual(1, net_blip.peer_streams_since('t'))
         read.assert_called_once_with('t', 'peer_stream_opened')
 
-    def test_the_refusal_fence_is_counted_from_the_regional_recovery_log_events(self):
-        def event(severity, source='regional_recovery.go', category='logging'):
-            return {'at': 't', 'category': category, 'code': 'unclassified_log', 'severity': severity, 'fields': {'source_file': source, 'source_line': '911'}}
-        events = [event('warning'), event('warning'), event('info'), event('warning', source='relay.go'), event('warning', category='peer_connect')]
+    def test_the_refusal_fence_is_counted_from_the_typed_admission_events(self):
+        def event(code, severity, category='peer_transport'):
+            return {'at': 't', 'category': category, 'code': code, 'severity': severity, 'fields': {'generation': '7'}}
+        events = [event('relay_admission_denied', 'warning'), event('relay_admission_restored', 'info'),
+                  event('relay_admission_denied', 'warning', category='logging')]
         with patch.object(net_blip, 'events_since', return_value=events) as read:
             found = net_blip.fence_events('2026-01-01T00:00:00Z')
-        self.assertEqual((2, 1), (found['entered'], found['cleared']))
-        read.assert_called_once_with('2026-01-01T00:00:00Z', 'regional_recovery.go')
+        self.assertEqual((1, 1), (found['entered'], found['cleared']))
+        read.assert_called_once_with('2026-01-01T00:00:00Z', 'relay_admission_')
         with patch.object(net_blip, 'events_since', return_value=[]):
             self.assertEqual((0, 0), tuple(net_blip.fence_events('x')[k] for k in ('entered', 'cleared')))
 

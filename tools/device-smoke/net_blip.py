@@ -102,6 +102,10 @@ def attach(target, name):
         terminal.close()
 
 
+def parse_moment(text):
+    return datetime.datetime.fromisoformat(text.replace('Z', '+00:00'))
+
+
 def events_since(since, pattern='.'):
     """The daemon's diagnostic events written at or after `since` whose line matches the regex `pattern` (on the device for a
     Windows client, else this machine's state directory)."""
@@ -113,12 +117,12 @@ def events_since(since, pattern='.'):
         for path in glob.glob(str(network_drop.DIAGNOSTICS / '*.ndjson')):
             with open(path, errors='replace') as handle:
                 lines += [line for line in handle if re.search(pattern, line)]
-    cutoff = datetime.datetime.fromisoformat(since.replace('Z', '+00:00'))
+    cutoff = parse_moment(since)
     events = []
     for line in lines:
         try:
             event = json.loads(line)
-            if datetime.datetime.fromisoformat(event['at'].replace('Z', '+00:00')) >= cutoff:
+            if parse_moment(event['at']) >= cutoff:
                 events.append(event)
         except (ValueError, KeyError):
             continue
@@ -139,15 +143,18 @@ def peer_streams_since(moment):
                and event.get('fields', {}).get('outcome') == 'success' for event in events_since(moment, 'peer_stream_opened'))
 
 
+FENCE_CLEAR_SECONDS = 120  # the fence asks for a fresh grant on a 2 s..60 s jittered backoff once the API is back: ~10-20 s, worst case ~90 s
+
+
 def fence_events(since):
-    """How often the all-relays-refused state was entered and left: the diagnostics events of cli/internal/peertransport/tailnet/
-    regional_recovery.go, the only file with a diagnosticlog call there besides these two (a diagnosticlog event keeps no message,
-    only its source: category logging, source_file, source_line): the TryWarn at line 911 is `warning`, the TryInfo at 933 is `info`.
-    The typed relay_admission_denied event beside them is not written (the loop's context has no recorder), so it is not counted."""
-    events = [event for event in events_since(since, 'regional_recovery.go')
-              if event.get('category') == 'logging' and event.get('fields', {}).get('source_file') == 'regional_recovery.go']
-    proof = [{'at': event['at'], 'severity': event['severity'], 'source_line': event['fields'].get('source_line')} for event in events]
-    return {'entered': sum(e['severity'] == 'warning' for e in proof), 'cleared': sum(e['severity'] == 'info' for e in proof), 'events': proof}
+    """How often the all-relays-refused state was entered and left: the typed diagnostics events peer_transport /
+    relay_admission_denied (warning, once when the fence is entered) and relay_admission_restored (info, when it clears),
+    cli/internal/peertransport/tailnet/relay_admission_events.go, written with regional_recovery.go's fence."""
+    events = [event for event in events_since(since, 'relay_admission_') if event.get('category') == 'peer_transport']
+    proof = [{'at': event['at'], 'code': event['code'], 'severity': event['severity'], 'generation': event.get('fields', {}).get('generation')}
+             for event in events]
+    return {'entered': sum(e['code'] == 'relay_admission_denied' for e in proof),
+            'cleared': sum(e['code'] == 'relay_admission_restored' for e in proof), 'events': proof}
 
 
 class ApiCut:
@@ -255,7 +262,7 @@ def main():
                 time.sleep(3)
             control_block.release()
             control_block = None
-        restored, restored_at = time.monotonic(), clock()
+        restored, restored_at = time.monotonic(), clock()  # for a forced run: the API release
         report['exec_after_s'] = None
         while time.monotonic() - restored < RECOVER_SECONDS:
             if exec_ok(args.target, 10):  # short tries: one hung request must not use the whole 30 s
@@ -275,11 +282,13 @@ def main():
                 time.sleep(2)
         if forced:
             events = fence_events(since)
-            deadline = time.monotonic() + 15  # diagnostics persistence may trail the successful stream
-            while not events['cleared'] and time.monotonic() < deadline:
+            while not events['cleared'] and time.monotonic() - restored < FENCE_CLEAR_SECONDS:
                 time.sleep(2)
                 events = fence_events(since)
             report['refused_fence_clears'] = events['cleared']
+            if events['cleared']:
+                first = min(parse_moment(e['at']) for e in events['events'] if e['code'] == 'relay_admission_restored')
+                report['refused_fence_clear_s'] = round(max(0.0, (first - parse_moment(restored_at)).total_seconds()), 1)
             report['refusal_fence_events'] = events['events']
             verified = helper_run(args, '--endpoint', endpoint, '--server', server, '--verify')
             if verified.returncode:
@@ -320,7 +329,7 @@ def main():
           and report.get('peer_streams_after', 0) > 0)
     if forced:
         ok = (ok and (report.get('doctor_while_down') == 'unhealthy' or not strict)
-              and report.get('refused_fence_entries', 0) > 0 and (report.get('refused_fence_clears', 0) > 0 or not strict))
+              and report.get('refused_fence_entries', 0) > 0 and report.get('refused_fence_clears', 0) > 0)
     print(json.dumps({'check': 'net-blip', 'target': args.target, 'down_seconds': args.down_seconds,
                       'started_at': since, 'forced_refusal': forced,
                       'status': 'PASS' if ok else 'FAIL', **report}), flush=True)

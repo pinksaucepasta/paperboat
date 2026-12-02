@@ -26,7 +26,7 @@ SCRIPTS = ('network_drop', 'net_blip', 'udp_blocked')
         platforms=(P.LINUX,),
         asserts=['a held terminal keeps its shell through a 30 s network drop: the same shell, and every typed line arrives exactly once',
                  'during a 5 minute network blip exec to the machine fails and `pb doctor` is not healthy; both work again within 30 s of the network returning, a native terminal attaches within the same 30 s, and the daemon records the recovery as a `peer_stream_opened` diagnostics event (stream_open, outcome success) written after the network returned',
-                 'when every relay refuses this machine after a 5 minute blip (forced: the endpoint key is rotated through the registration API while only the API is blocked), the refusal fence is recorded as a diagnostics event (the `TryWarn` at `regional_recovery.go:911`), and exec and a native terminal recover within 30 s',
+                 'when every relay refuses this machine after a 5 minute blip (forced: the endpoint key is rotated through the registration API while only the API is blocked), the fence is recorded as a typed diagnostics event `relay_admission_denied` (peer_transport) when entered and `relay_admission_restored` within 120 s of the API release, and exec and a native terminal recover within 30 s',
                  'with UDP blocked on the target (outbound except DNS and 443), `pb exec` still works over TCP within 90 s, the block is removed, and the enrolled identity is unchanged'],
         timeout=2700, needs=['account', 'devices:2'],
         breaks={'no-refusal': 'the forced relay refusal is not made (a plain blip), so the relays never refuse and no refusal fence is entered',
@@ -58,7 +58,7 @@ def run(t):
         found = check('udp_blocked', [], 'udp-blocked', UDP_SECONDS + 300)
         udp_asserts(t, found)
     refusal = [] if t.broken('no-refusal') else ['--refusal-helper', f'{directory}/{smoke_g45.HELPER}']
-    with t.step(f'every relay refuses this machine after a {BLIP_SECONDS} s blip: the refusal fence is entered, and exec and a terminal recover',
+    with t.step(f'every relay refuses this machine after a {BLIP_SECONDS} s blip: the refusal fence is entered and cleared, and exec and a terminal recover',
                 independent=True):
         found = check('net_blip', ['--down-seconds', BLIP_SECONDS, *refusal], 'net-blip', BLIP_SECONDS + 900)
         refusal_asserts(t, found)
@@ -88,9 +88,16 @@ def udp_asserts(t, found):
     t.equal(found.get('enrollment_unchanged'), True, 'the enrolled identity is unchanged')
 
 
+FENCE_CLEAR_SECONDS = 120  # relay_admission_restored within this long of the API release
+
+
 def refusal_asserts(t, found):
     t.equal(found.get('forced_refusal'), True, 'the relay refusal was forced (the helper rotated the endpoint key while only the API was blocked)')
     t.check((found.get('refused_fence_entries') or 0) > 0,
-            f'every relay refused admission: the diagnostics event of the TryWarn at cli/internal/peertransport/tailnet/regional_recovery.go:911 was recorded (refused_fence_entries={found.get("refused_fence_entries") or 0}; '
-            f'category logging, source_file regional_recovery.go, severity warning)')
+            f'every relay refused admission: relay_admission_denied (peer_transport, warning) was recorded when the fence was entered '
+            f'(x{found.get("refused_fence_entries") or 0}; cli/internal/peertransport/tailnet/regional_recovery.go:911, relay_admission_events.go)')
+    cleared = found.get('refused_fence_clear_s')
+    t.check((found.get('refused_fence_clears') or 0) > 0 and cleared is not None and cleared <= FENCE_CLEAR_SECONDS,
+            f'relays accepted the machine again: relay_admission_restored (peer_transport, info) was recorded within {FENCE_CLEAR_SECONDS} s of the API '
+            f'release (x{found.get("refused_fence_clears") or 0}, after {cleared!r} s)')
     blip_asserts(t, found)
