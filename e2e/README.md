@@ -3,6 +3,8 @@
 The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is the golden table (id, steps, pass
 
 The soft-launch gate tests, G-01..G-35 and G-52, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -537,3 +539,17 @@ reduction surviving cancel then keep-plan (L37), the Seats section's scheduled s
 Remove seats and after a reload (L38), and an abandoned Checkout neither blocking a new one nor staying payable (L38). A timeout interrupts the
 smoke with SIGINT so it deletes its own accounts and containers; the last step lists `fx-*` containers on the host and the cleanup removes them.
 `e2e/selftests/test_g51.py` fails when a step name the row reads is renamed in the smoke.
+
+## G-40: pb exec stops on --timeout and Ctrl-C, runs 30+ minutes, pb ping and pb wait
+
+    python3 -m e2e run --tests G-40 --platforms linux --copies 1                       # ~40 min: one command runs 1801 s
+
+Wraps three checks of `tools/device-smoke` unchanged, run against the cell's own account and machines through
+`fixtures/smokerun.py`: `exec_cancel.py <target>` (a sleeping remote python is stopped by `--timeout 15s`: exit 124, one `exec_timeout`
+event; by a real Ctrl-C: exit 130, one `exec_canceled` event; the remote pid is gone), `exec_lifecycle.py <target> --check readiness`
+(`pb ping --count 2 --json` twice with path and timing, `pb wait --for runtime|transport|ssh` each `ready`) and
+`exec_long.py <target> --seconds 1801`. One step per check; each passes on exit 0 plus the check's own receipt line.
+On Linux and macOS the checks and the files they import are copied to the client machine and run there with its python3 (they drive the
+installed pb and read its `machine-registration.json`); on Windows they run on the controller and reach pb.exe over ssh as the smoke suite does.
+macOS and Windows run both directions with a Linux peer; the long command runs in the first direction only. Not wrapped: the output, stdin
+and 50+10 repeated-exec checks of `exec_lifecycle.py` (F4-01, F4-06 stay with G-12 and the smoke suite).
