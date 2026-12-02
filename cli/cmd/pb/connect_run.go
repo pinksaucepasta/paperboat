@@ -452,7 +452,14 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 		if errors.As(err, &skew) {
 			return err
 		}
-		return fmt.Errorf("connect to %q: %w", machineRef, err)
+		name := resolvedMachine.Alias
+		if name == "" {
+			name = resolvedMachine.ID
+		}
+		if name == "" {
+			name = machineRef
+		}
+		return withTargetMachine(fmt.Errorf("connect to %q: %w", machineRef, err), name)
 	}
 	if c.Bool("debug") {
 		bar.SetDebugVersions(buildinfo.Version, tunnel.TerminalRuntimeVersion(conn))

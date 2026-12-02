@@ -171,7 +171,7 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 			return fail(255, remote.Code, false, false, err)
 		}
 		// The connection never opened, so nothing was started on the machine.
-		return fail(255, "transport_unavailable", false, false, &execNotStartedError{err})
+		return fail(255, "transport_unavailable", false, false, withTargetUserMachine(&execNotStartedError{err}, machine))
 	}
 	connectionRef := newExecConnectionRef(connection)
 	workerCtx, stopWorkers := context.WithCancel(context.WithoutCancel(c.Context))

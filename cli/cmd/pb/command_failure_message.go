@@ -235,6 +235,9 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if soleCommandOwner(err) == nil && failure.kind == commandRejected {
 		return generic
 	}
+	if message, named := namedPeerTransportRefusal(owner, err); named {
+		return message
+	}
 	if message := typedCommandOwnerMessage(owner, failure); message != "" {
 		return message
 	}
@@ -372,7 +375,7 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 func localAPIFailureMessage(code string) string {
 	switch code {
 	case "peer_transport_unavailable":
-		return "Paperboat could not reach the target machine. It may be offline, or its network or Paperboat service is not ready yet. Check that its Runtime is ready in `pb status`, then retry."
+		return peerTransportUnavailableMessage("")
 	case "terminal_service_unavailable":
 		return "The machine's terminal service isn't responding. Retry; run `pb doctor` if this continues."
 	case "peer_stream_unavailable":
