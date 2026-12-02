@@ -909,6 +909,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		if refused.Load() > 0 && prepared.Load() == 0 {
 			if fence.deny(leaseGeneration, time.Now()) { // logged when the state begins, not at every sweep
 				diagnosticlog.TryWarn("every relay refused admission; they are tried again with backoff, at once on a network change or a new grant", "generation", leaseGeneration, "failures", fmt.Sprint(failures))
+				recordRelayAdmission(ctx, RelayAdmissionDeniedCode, "warning", leaseGeneration)
 			}
 			if fence.renew(leaseGeneration) {
 				// A refusal answers the grant held (a relay fence above its generation after a peer or key change):
@@ -930,6 +931,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			}
 			if since, was := fence.clear(); was {
 				diagnosticlog.TryInfo("relays accept this machine again", "refused_for", time.Since(since).Round(time.Second).String())
+				recordRelayAdmission(ctx, RelayAdmissionRestoredCode, "info", leaseGeneration)
 			}
 		}
 		if r.pair() == "" {

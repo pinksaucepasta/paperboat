@@ -94,6 +94,21 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 
 - **Console live machine presence (2026-11-30).** The machines list and machine page poll every 3 s while visible (MACHINE_PRESENCE_POLL_MS); make them live instead: a user-session long-poll `GET /v1/machines/events?generation=N` on the existing machineevents hub, waiting on the inventory topic (presence transitions move it since the offline goodbye), authorized to the caller's own and team machines (~150 lines + auth + tests, ~2.5 h), and a console hook that holds it and invalidates the machine list/page queries on return, keeping the poll as fallback (~50 lines, ~1 h). Total ~3-4 h.
 
+## Not in launch golden (user 12-02)
+
+Left out of the launch golden run on purpose; each still needs its own check later.
+
+- Version skew: required before the 2nd release after launch.
+- Admin panel.
+- `pb config customize`.
+- Scale.
+- Multi-instance / rollout.
+- Region drain.
+- Staging edge outage.
+- SSH CA rotation.
+- New relay mid-session.
+- The 10k member limit.
+
 ## Post-launch tests
 
 Source: `paperboat-private/research/test-lists-20261130.md` (PO rows). Same rule as above: existing scripts stay in the repo and are not run until these lists are picked up; the new `e2e/` harness holds golden-path tests only.
