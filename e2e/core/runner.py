@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from e2e.core import meta, verdict as V
+from e2e.core import meta, plan as plans, verdict as V
 from e2e.core.cell import CLEANUP_GRACE, SETUP_BUDGET
 from e2e.core.context import QUEUE_WAIT, RUNNER_WAIT
 from e2e.fixtures import durations
@@ -46,6 +46,14 @@ def plan(tests, ids=None, platforms=None, copies=3, data=None):
     if not cells:
         raise ValueError('the selection has no cells')
     return longest_first(cells, data)
+
+
+def plan_grouped(tests, ids=None, platforms=None, copies=3, data=None):
+    """The cells of `e2e run --grouped`: the group cells (longest first), then the cells of their own as plan() orders
+    them. Every group cell is one process; every row of it still gets a record."""
+    groups, own = plans.group_cells(tests, ids, platforms, copies)
+    groups.sort(key=lambda group: (-len(group.tests), group.platform, group.copy))
+    return groups + (longest_first(own, data) if own else [])
 
 
 def cell_directory(run_dir, test, platform, copy):
@@ -96,6 +104,54 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
     announce(f'{record["verdict"]:10} {test.id} {platform} #{copy} {record.get("seconds", "?")}s '
              f'{record.get("step", "")} {record.get("reason", "")[:200]}')
     return record
+
+
+def launch_group(run_dir, run_id, group, broken, announce):
+    """One grouped cell (core/group.py) in its own process. -> the records of its rows and of the cell itself: a row
+    that wrote no result, because the process died first, is SETUP-FAIL, as any cell without one."""
+    from e2e.core import group as G
+    directory = Path(run_dir) / G.GROUP_DIR / group.platform / str(group.copy)
+    directory.mkdir(parents=True, exist_ok=True)
+    argv = [sys.executable, '-m', 'e2e', 'group', group.platform, str(group.copy), '--rows', ','.join(group.ids),
+            '--run-id', run_id, '--run-dir', str(run_dir), '--directory', str(directory),
+            '--break', ','.join(f'{key}:{name}' for key, name in (broken or {}).items() if key in group.ids)]
+    announce(f'start group {group.platform} #{group.copy}: {" ".join(group.ids)}')
+    budget = QUEUE_WAIT + RUNNER_WAIT + SETUP_BUDGET + sum(test.timeout for test in group.tests) + CLEANUP_GRACE
+    with open(directory / 'process.log', 'wb') as output:
+        process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                   start_new_session=True, env=dict(os.environ, E2E_RUN_DIR=str(run_dir)))
+        hung = False
+        try:
+            process.wait(budget)
+        except subprocess.TimeoutExpired:
+            hung = True
+            process.terminate()
+            try:
+                process.wait(CLEANUP_GRACE)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, 9)
+                process.wait()
+    from e2e.fixtures import blacksmith, macsudo, netblock  # imported late: core does not depend on the fixtures
+    stuck = netblock.recover(directory, announce)
+    spend = blacksmith.sweep(directory, announce)
+    left = macsudo.sweep(directory, announce)
+    # the exit code is the worst verdict of all rows: it says nothing about one row that wrote its own final result
+    records = [read_result(G.row_directory(run_dir, test.id, group.platform, group.copy), test, group.platform,
+                           group.copy, 0, False) for test in group.tests]
+    cell = meta.Test(G.CELL_ID, '', (group.platform,), (), 0, (), {}, False, __name__, None)
+    records.append(read_result(directory, cell, group.platform, group.copy, 0, hung))
+    cell_record = records[-1]
+    if left:
+        cell_record.setdefault('leftovers', []).append(left)
+    if stuck:
+        cell_record.setdefault('leftovers', []).extend(message for message in stuck if message not in cell_record.get('leftovers', []))
+    if spend:
+        record_spend(directory, cell_record, spend, announce)
+    (directory / 'result.json').write_text(json.dumps(cell_record, indent=1, default=str) + '\n')
+    for record in records:
+        announce(f'{record["verdict"]:10} {record["id"]} {group.platform} #{group.copy} {record.get("seconds", "?")}s '
+                 f'{record.get("step", "")} {record.get("reason", "")[:200]}')
+    return records
 
 
 def record_blocks(directory, record, stuck):
@@ -165,7 +221,8 @@ def read_result(directory, test, platform, copy, code, hung):
 
 
 def run(run_dir, run_id, cells, jobs, broken=None, announce=print):
-    """broken: {test_id: sabotage name}. Returns the records; results.json and report.md are rewritten as they come."""
+    """broken: {test_id: sabotage name}. Returns the records; results.json and report.md are rewritten as they come.
+    A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`)."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     operator_lock, write_lock, records = threading.Lock(), threading.Lock(), []
@@ -178,13 +235,17 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print):
                 log.write(line + '\n')
 
     with futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        waiting = [pool.submit(launch, run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''),
-                               operator_lock, say)
-                   for test, platform, copy in cells]
+        def start(cell):
+            if isinstance(cell, plans.Group):
+                return launch_group(run_dir, run_id, cell, broken, say)
+            test, platform, copy = cell
+            return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say)]
+        waiting = [pool.submit(start, cell) for cell in cells]
+        planned = sum(len(cell.tests) + 1 if isinstance(cell, plans.Group) else 1 for cell in cells)
         for done in futures.as_completed(waiting):
-            records.append(done.result())
+            records.extend(done.result())
             with write_lock:
-                write_report(run_dir, records, len(cells))
+                write_report(run_dir, records, planned)
     return records
 
 

@@ -227,6 +227,17 @@ class T:
             account = accounts.create(self, role)
         return account
 
+    def once(self, key, make):
+        """make(t) once per cell and key. Here the cell is this one row; a grouped cell (core/group.py) makes it once
+        for all its rows, on the cell's own T."""
+        return make(self)
+
+    def team(self):
+        """needs 'team': the cell's paid team with its owner ('owner') and its invited, joined member ('member'). A
+        grouped cell buys it once, when the first row asks."""
+        from e2e.fixtures import teams
+        return teams.create_with_member(self, self.account('owner'), self.account('member'))
+
     def machine(self, account, role='target', platform=None, name=None):
         """A fresh device with pb (the build under test) installed, paired to `account` and online."""
         from e2e.fixtures import devices
@@ -397,6 +408,18 @@ class T:
             self.leftovers.append(self.redact(f'{what}: {type(problem).__name__}: {problem}'[:600]))
             self.log(f'LEFT BEHIND {what}: {problem}')
 
+    def judge(self, error):
+        """(verdict, reason) of a body that ended with `error` (None: it returned)."""
+        outcome = V.classify(error, self._failed_in_setup)
+        reason = '' if error is None else self.redact(f'{type(error).__name__}: {error}'[:2000])
+        if self.failed_steps:  # a product assertion failed, whatever happened afterwards
+            outcome = V.FAIL
+            reasons = [f'[{failed["step"]}] {failed["reason"][:700]}' for failed in self.failed_steps]
+            if error is not None and (not reason or reason != self.failed_steps[-1]['reason']):
+                reasons.append(f'then the body stopped: {reason[:700]}')
+            reason = f'{len(self.failed_steps)} step(s) failed: ' + ' | '.join(reasons)
+        return outcome, reason
+
     # ---- the one run
     def execute(self):
         """Run the body, take evidence if it did not pass, clean up, and return the result record."""
@@ -409,14 +432,7 @@ class T:
             error = caught
             self.log('traceback:\n' + ''.join(traceback.format_exception(caught))[-8000:])
         failed_at = time.time()
-        outcome = V.classify(error, self._failed_in_setup)
-        reason = '' if error is None else self.redact(f'{type(error).__name__}: {error}'[:2000])
-        if self.failed_steps:  # a product assertion failed, whatever happened afterwards
-            outcome = V.FAIL
-            reasons = [f'[{failed["step"]}] {failed["reason"][:700]}' for failed in self.failed_steps]
-            if error is not None and (not reason or reason != self.failed_steps[-1]['reason']):
-                reasons.append(f'then the body stopped: {reason[:700]}')
-            reason = f'{len(self.failed_steps)} step(s) failed: ' + ' | '.join(reasons)
+        outcome, reason = self.judge(error)
         record = self.record = {
             'id': self.test.id, 'platform': self.platform, 'copy': self.copy, 'run': self.run_id,
             'verdict': outcome, 'sabotage': self._broken,

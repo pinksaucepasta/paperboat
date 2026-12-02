@@ -24,16 +24,18 @@ class CellTimeout(BaseException):
 
 def _watchdog(t, stop):
     spent = {True: 0.0, False: 0.0}
-    last = time.monotonic()
+    last, epoch = time.monotonic(), 0
     while not stop.wait(1):
         now = time.monotonic()
+        if getattr(t, 'clock_epoch', 0) != epoch:  # a grouped cell starts a new row: its own clocks (core/group.py)
+            epoch, spent = t.clock_epoch, {True: 0.0, False: 0.0}
         if t.runner_wait.waiting:
             last = now
             continue
         in_setup = t._setup_depth > 0
         spent[in_setup] += now - last
         last = now
-        limit = SETUP_BUDGET if in_setup else t.test.timeout
+        limit = SETUP_BUDGET if in_setup else getattr(t, 'timeout_now', 0) or t.test.timeout
         if spent[in_setup] > limit:
             t.log(f'{"setup" if in_setup else "test"} time exceeded {limit}s')
             os.kill(os.getpid(), signal.SIGALRM)

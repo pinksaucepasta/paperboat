@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 import time
 
-from e2e.core import meta, platforms as P, runner, verdict as V
+from e2e.core import meta, plan as plans, platforms as P, runner, verdict as V
 from e2e.core.cell import run_cell
 
 
@@ -18,8 +18,15 @@ def split(text):
     return [part for part in (text or '').split(',') if part]
 
 
+def flat(cells):
+    """[(Test, platform, copy)] of every row in the cells, a grouped cell's rows included."""
+    return [item for cell in cells for item in
+            ([(test, cell.platform, cell.copy) for test in cell.tests] if isinstance(cell, plans.Group) else [cell])]
+
+
 def build_platforms(cells):
     """The platforms pb is needed for. A web row that pairs a machine pairs a Linux one."""
+    cells = flat(cells)
     platforms = {platform for _, platform, _ in cells}
     if any(platform == P.WEB and any(need.startswith('devices') for need in test.needs) for test, platform, _ in cells):
         platforms.add(P.LINUX)
@@ -37,6 +44,8 @@ def main(argv=None):
     running.add_argument('--copies', type=int, default=3)
     running.add_argument('--jobs', type=int, default=8)
     running.add_argument('--run-dir', default='')
+    running.add_argument('--grouped', action='store_true',
+                         help='one cell per platform and copy for the rows core/plan.py says can share a fixture')
     running.add_argument('--build', default='', help='an existing build manifest for the current origin/main')
     running.add_argument('--break', dest='broken', default='', help='G-12:switch[,G-13:switch]: prove it can fail')
     running.add_argument('--container-install', choices=('build', 'published'), default='build',
@@ -45,6 +54,14 @@ def main(argv=None):
     reporting.add_argument('run_dir')
     reporting.add_argument('more', nargs='*', help='later shards of the same golden run (same build): one report of all')
     reporting.add_argument('--out', default='', help='where the combined report goes (default <run_dir>/combined)')
+    grouped = commands.add_parser('group')
+    grouped.add_argument('platform')
+    grouped.add_argument('copy', type=int)
+    grouped.add_argument('--rows', required=True)
+    grouped.add_argument('--run-id', required=True)
+    grouped.add_argument('--run-dir', required=True)
+    grouped.add_argument('--directory', required=True)
+    grouped.add_argument('--break', dest='broken', default='')
     one = commands.add_parser('cell')
     one.add_argument('test_id')
     one.add_argument('platform')
@@ -56,6 +73,10 @@ def main(argv=None):
 
     if args.command == 'cell':
         return run_cell(args.test_id, args.platform, args.copy, args.run_id, args.directory, args.broken)
+    if args.command == 'group':
+        from e2e.core import group
+        return group.run_group(args.platform, args.copy, args.run_id, args.run_dir, args.directory, split(args.rows),
+                               dict(pair.split(':', 1) for pair in split(args.broken)))
     if args.command == 'report':
         if not args.more:
             print((Path(args.run_dir) / 'report.md').read_text(), end='')
@@ -79,7 +100,8 @@ def main(argv=None):
 
     broken = dict(pair.split(':', 1) for pair in split(args.broken))
     os.environ['E2E_CONTAINER_INSTALL'] = args.container_install
-    cells = runner.plan(tests, split(args.tests) or None, split(args.platforms) or None, args.copies)
+    select = (split(args.tests) or None, split(args.platforms) or None, args.copies)
+    cells = runner.plan_grouped(tests, *select) if args.grouped else runner.plan(tests, *select)
     for test_id, name in broken.items():
         if name not in tests[test_id].breaks:
             parser.error(f'{test_id} has no sabotage switch {name!r}; it has {", ".join(tests[test_id].breaks)}')
@@ -90,10 +112,10 @@ def main(argv=None):
     manifest = build.ensure(run_dir, build_platforms(cells), args.build or None)
     os.environ['E2E_BUILD'] = str(manifest)
     os.environ.pop('E2E_BUILD_BROKEN', None)  # never one inherited from another run
-    if any('broken-candidate' in test.needs for test, _, _ in cells):
+    if any('broken-candidate' in test.needs for test, _, _ in flat(cells)):
         os.environ['E2E_BUILD_BROKEN'] = os.pathsep.join(str(build.ensure_broken(manifest, name))
                                                          for name in build.rollback_variants())
-    print(f'run {run_id}: {len(cells)} cells, {args.jobs} at a time, evidence under {run_dir}', flush=True)
+    print(f'run {run_id}: {len(cells)} cells ({len(flat(cells))} rows), {args.jobs} at a time, evidence under {run_dir}', flush=True)
     records = runner.run(run_dir, run_id, cells, args.jobs, broken)
     print((run_dir / 'report.md').read_text(), end='')
     return V.EXIT[V.worst(record['verdict'] for record in records)]

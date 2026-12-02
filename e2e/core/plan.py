@@ -17,7 +17,7 @@ creates a team when the first row needs it. (core/group.py is the runner; `pytho
 """
 import dataclasses
 
-from e2e.core import meta
+from e2e.core import meta, platforms as P
 
 SHARED, LAST, OWN = 'SHARED', 'LAST', 'OWN'
 KINDS = (SHARED, LAST, OWN)
@@ -118,4 +118,43 @@ def check_order(ids):
         elif seen_last:
             raise ValueError(f'{test_id} is {kind(test_id)} but follows {seen_last}, which is LAST: LAST rows end the cell')
     return list(ids)
+
+
+
+GROUPED = P.HOSTS + (P.WEB,)  # the platforms a group cell exists for; a container row is always a cell of its own
+
+
+@dataclasses.dataclass(frozen=True)
+class Group:
+    """One grouped cell: the rows (Test objects, in the order they run) of one platform and copy."""
+    platform: str
+    copy: int
+    tests: tuple
+
+    @property
+    def ids(self):
+        return [test.id for test in self.tests]
+
+
+def group_cells(tests, ids=None, platforms=None, copies=3):
+    """([Group], [(Test, platform, copy)]): the group cells and the cells of their own (OWN rows, container rows) of the
+    selection. The same selection rules as runner.plan: an unknown id or an empty selection is an error."""
+    unknown = sorted(set(ids or ()) - set(tests))
+    if unknown:
+        raise ValueError(f'no such test: {", ".join(unknown)}')
+    chosen = [tests[test_id] for test_id in sorted(ids or tests)]
+    groups, own = [], []
+    for platform in sorted({platform for test in chosen for platform in test.platforms}):
+        if platforms and platform not in platforms:
+            continue
+        here = [test for test in chosen if platform in test.platforms]
+        shared_ids = order_rows(test.id for test in here if kind(test.id) != OWN) if platform in GROUPED else []
+        by_id = {test.id: test for test in here}
+        for copy in range(1, copies + 1):
+            if shared_ids:
+                groups.append(Group(platform, copy, tuple(by_id[i] for i in shared_ids)))
+            own += [(test, platform, copy) for test in here if test.id not in shared_ids]
+    if not groups and not own:
+        raise ValueError('the selection has no cells')
+    return groups, own
 

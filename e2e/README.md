@@ -13,6 +13,31 @@ untouched and are not part of this suite.
 
 Not reproduced: the Mac user is new and has no desktop session or Terminal.app; over ssh Windows shows no UAC.
 
+## Grouped mode: one cell shares one fixture (`e2e run --grouped`)
+
+Today's `e2e run` is one cell per row, platform and copy: each signs up its own account, installs and pairs its own
+machines and buys its own team. `--grouped` runs, per platform and copy, **one cell** for every row that can share:
+
+    python3 -m e2e run --grouped --platforms linux --copies 3 --jobs 8      # the old mode is unchanged without the flag
+
+`e2e/core/plan.py` is the one table that says what every row is (the lead adds a new row there; a selftest fails for a row
+in `meta.IDS` that is missing): **SHARED** (does not harm the account, machines, team or browser: runs on what the rows
+before it left), **LAST** (destructive to the fixture: runs after every SHARED row in its `order`, the one that ends the
+fixture last) or **OWN** (a fresh machine, a stock image, a network cut, a pristine account: a cell of its own, as today).
+Container platforms are always cells of their own.
+
+A group cell (`core/group.py`) signs one throwaway account up, claims the union of its rows' hosts once before any row's
+first step (browser runner and Linux hosts first, a Mac or Windows host last), pairs a machine when the first row asks for
+the `n`-th machine of a platform under an account (every later row gets the same one), buys the team when the first row
+asks (`t.team()`, needs `team`; `teams.create_with_member` shares it too), and shares one browser runner per account. A
+row is the unchanged module: it gets a `RowT` (T's methods, its own steps, notes, cleanups, transcript and verdict) and
+its own `<run dir>/<id>/<platform>/<copy>/result.json`. What belongs to no row (the fixture's setup, the uninstall and
+leftovers checks of every host, the account's deletion) is the record `CELL` under `<run dir>/GROUP/<platform>/<copy>/`.
+
+After every row the cell checks the fixture: a machine a row stopped or took offline is started again, the account's
+session must answer. When it cannot be repaired, the rows after it are **SETUP-FAIL** and name the row and the cause; the
+row that did it keeps its own verdict. A SHARED row that claims a fresh machine (`t.device`) is SETUP-FAIL and says it is OWN.
+
 ## Run
 
 From the controller (the host that owns the runner board and the pool SSH aliases), at current `origin/main`:

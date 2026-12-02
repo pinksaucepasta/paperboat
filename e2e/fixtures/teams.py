@@ -143,7 +143,12 @@ def leaves_before(t, member, owner):
 
 def create_with_member(t, owner_account, member_account):
     """Setup: a paid team owned by owner_account that member_account was invited to and joined.
-    -> Team with .id and .slug."""
+    -> Team with .id and .slug. In a grouped cell the first row to ask buys it and every later row gets the same."""
+    return t.once(('team', owner_account.ref, member_account.ref),
+                  lambda cell: _create_with_member(cell, owner_account, member_account))
+
+
+def _create_with_member(t, owner_account, member_account):
     if owner_account.runner is not member_account.runner:
         raise V.SetupError('both accounts of a team must live on the cell\'s one browser runner')
     with t.setup('a paid team with an invited member'):

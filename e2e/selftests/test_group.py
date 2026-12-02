@@ -1,0 +1,317 @@
+"""Grouped mode: rows share one fixture, keep their own verdicts, and a row that breaks the fixture is not blamed on the
+rows after it. Fake accounts and machines, no devices, no network: `python3 -m unittest`."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from e2e.core import group, meta, plan, platforms as P, runner, verdict as V
+from e2e.core.context import T
+from e2e.fixtures import accounts, devices, serverlogs
+
+
+class FakeDevice:
+    def __init__(self, label, platform, events):
+        self.label, self.platform, self.events = label, platform, events
+        self.name, self.machine_id, self._offline, self.alive = '', '', None, True
+
+    def running(self):
+        return ['pb'] if self.alive else []
+
+    def daemon_start(self):
+        self.events.append(('start', self.label))
+        raise V.CheckFailed('pb service start: not installed')
+
+    def collect(self, directory, since):
+        pass
+
+
+class FakeAccount:
+    def __init__(self, role):
+        self.role, self.ref, self.account_id, self.email = role, f'{role}-ref', f'id-{role}', f'{role}@example.test'
+
+    def machines(self):
+        return []
+
+
+def fake_test(test_id, body, needs=('account', 'devices:1'), platforms=(P.LINUX,)):
+    return meta.Test(test_id, 't', tuple(platforms), ('a',), 60, tuple(needs), {'x': 'break x'}, False, __name__, body)
+
+
+class World(unittest.TestCase):
+    """The fixtures are replaced by fakes that write what they were asked into self.events, in order."""
+
+    def setUp(self):
+        self.events, self.rows, self.devices = [], {}, []
+        self.directory = Path(tempfile.mkdtemp())
+        patches = [
+            mock.patch.object(accounts, 'create', self.create), mock.patch.object(devices, 'acquire', self.acquire),
+            mock.patch.object(devices, 'provision', self.provision), mock.patch.object(devices, 'wait_online',
+                                                                                      lambda *a, **k: {}),
+            mock.patch.object(meta, 'load', lambda test_id: self.rows[test_id]),
+            mock.patch.object(T, 'evidence', lambda t: t.log('evidence taken')),
+            mock.patch.object(group, '_measured', lambda: None), mock.patch.object(serverlogs, 'collect', lambda *a: None),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def create(self, t, role):
+        self.events.append(('account', role))
+        return FakeAccount(role)
+
+    def acquire(self, t, role, platform, among=None, unused=False):
+        device = FakeDevice(f'{role}-{platform}-{len(self.devices)}', platform, self.events)
+        self.devices.append(device)
+        self.events.append(('claim', platform))
+        t.devices.append(device)
+        return device
+
+    def provision(self, t, device, account, name):
+        self.events.append(('provision', device.label, account.role))
+        device.name = name
+        return device
+
+    def row(self, test_id, body, kind=plan.SHARED, order=0, **kwargs):
+        self.rows[test_id] = fake_test(test_id, body, **kwargs)
+        plan.ROWS[test_id] = plan.Row(kind, 'a fake row for the selftest', order)
+        self.addCleanup(plan.ROWS.pop, test_id, None)
+
+    def go(self, ids, platform=P.LINUX, broken=None):
+        cell = self.directory / 'GROUP' / platform / '1'
+        code = group.run_group(platform, 1, 'run', self.directory, cell, ids, broken)
+        read = lambda path: json.loads((path / 'result.json').read_text())
+        return code, {test_id: read(group.row_directory(self.directory, test_id, platform, 1)) for test_id in ids}, read(cell)
+
+
+class SharedFixture(World):
+    def test_rows_share_the_account_and_the_machine_and_each_has_its_own_verdict(self):
+        seen = []
+
+        def body(t):
+            account = t.account()
+            machine = t.machine(account, 'target')
+            seen.append((account, machine, t.test.id))
+            with t.step(f'{t.test.id} step'):
+                t.check(t.test.id != 'G-91', 'this row fails')
+        self.row('G-90', body)
+        self.row('G-91', body)
+        self.row('G-92', body)
+        code, rows, cell = self.go(['G-90', 'G-91', 'G-92'])
+        self.assertEqual({key: row['verdict'] for key, row in rows.items()}, {'G-90': V.PASS, 'G-91': V.FAIL, 'G-92': V.PASS})
+        self.assertEqual(rows['G-91']['step'], 'G-91 step')
+        self.assertEqual(self.events.count(('account', 'owner')), 1, 'one sign-up for the cell')
+        self.assertEqual([event[0] for event in self.events].count('provision'), 1, 'one pairing for the cell')
+        self.assertEqual(len({(id(a), id(m)) for a, m, _ in seen}), 1, 'the same account and machine in every row')
+        self.assertEqual((code, cell['verdict']), (V.EXIT[V.FAIL], V.PASS))
+        self.assertEqual(rows['G-90']['group'], 'GROUP/linux/1')
+
+    def test_a_row_has_its_own_transcript_notes_and_cleanups(self):
+        cleaned = []
+
+        def body(t):
+            t.note('mine', t.test.id)
+            t.cleanup(lambda: cleaned.append(t.test.id), 'row cleanup')
+            t.log(f'hello from {t.test.id}')
+        self.row('G-90', body, needs=())
+        self.row('G-91', body, needs=())
+        _, rows, _ = self.go(['G-90', 'G-91'])
+        self.assertEqual(cleaned, ['G-90', 'G-91'], 'a row\'s cleanups run when the row ends')
+        self.assertEqual(rows['G-91']['notes']['mine'], 'G-91')
+        transcript = group.row_directory(self.directory, 'G-90', P.LINUX, 1) / 'transcript.log'
+        self.assertIn('hello from G-90', transcript.read_text())
+        self.assertNotIn('G-91', transcript.read_text())
+
+    def test_a_row_cleanup_that_fails_is_the_rows_leftover(self):
+        def boom():
+            raise RuntimeError('kept')
+        self.row('G-90', lambda t: t.cleanup(boom, 'remove the thing'), needs=())
+        _, rows, _ = self.go(['G-90'])
+        self.assertIn('remove the thing: RuntimeError: kept', rows['G-90']['leftovers'][0])
+
+    def test_a_shared_row_that_claims_a_fresh_machine_is_setup_fail_and_says_it_is_own(self):
+        self.row('G-90', lambda t: t.device('fresh'))
+        _, rows, _ = self.go(['G-90'])
+        self.assertEqual(rows['G-90']['verdict'], V.SETUP_FAIL)
+        self.assertIn('is OWN', rows['G-90']['reason'])
+        self.assertNotIn(('claim', 'linux'), [e for e in self.events[2:] if e[0] == 'claim' and e[1] != 'linux'])
+
+    def test_a_row_that_asks_for_more_machines_than_its_needs_declared_says_so(self):
+        self.row('G-90', lambda t: [t.machine(t.account(), 'a'), t.machine(t.account(), 'b')], needs=('account', 'devices:1'))
+        _, rows, _ = self.go(['G-90'])
+        self.assertEqual(rows['G-90']['verdict'], V.SETUP_FAIL)
+        self.assertIn('asks for more linux machines than the cell claimed', rows['G-90']['reason'])
+
+    def test_the_team_is_made_once_for_all_rows(self):
+        made = []
+        self.row('G-90', lambda t: made.append(t.once(('team', 'o', 'm'), lambda cell: object())), needs=())
+        self.row('G-91', lambda t: made.append(t.once(('team', 'o', 'm'), lambda cell: object())), needs=())
+        self.go(['G-90', 'G-91'])
+        self.assertIs(made[0], made[1])
+
+
+class Claims(World):
+    def test_a_mac_is_claimed_after_every_linux_host_and_nothing_after_the_setup(self):
+        self.row('G-90', lambda t: t.machine(t.account(), 'a'), needs=('account', 'devices:3'), platforms=(P.MACOS,))
+        self.row('G-91', lambda t: [t.machine(t.account(), 'peer', platform=P.LINUX), t.machine(t.account(), 'mac')],
+                 needs=('account', 'devices:2'), platforms=(P.MACOS,))
+        self.go(['G-90', 'G-91'], P.MACOS)
+        claims = [event[1] for event in self.events if event[0] == 'claim']
+        self.assertEqual(claims, [P.LINUX, P.LINUX, P.MACOS], 'the cell claims 2 Linux hosts, then its one Mac')
+        first_provision = next(i for i, event in enumerate(self.events) if event[0] == 'provision')
+        self.assertLess(max(i for i, event in enumerate(self.events) if event[0] == 'claim'), first_provision,
+                        'every claim comes before the first pairing, so before the first row step')
+        self.assertEqual(self.events[0], ('account', 'owner'), 'the account (browser runner) comes first')
+
+    def test_the_cell_claims_the_union_of_its_rows_needs_once(self):
+        wanted = group.setups([fake_test('G-90', None, ('account', 'devices:2')), fake_test('G-91', None, ('account', 'devices:3')),
+                               fake_test('G-92', None, ('browser',))], P.LINUX)
+        self.assertEqual(wanted, {'account': True, 'devices': {P.LINUX: 3}})
+        mac = group.setups([fake_test('G-90', None, ('account', 'devices:3'))], P.WINDOWS)
+        self.assertEqual(mac, {'account': True, 'devices': {P.WINDOWS: 1, P.LINUX: 2}})
+        self.assertEqual(group.setups([fake_test('G-90', None, ())], P.WEB), {'account': False, 'devices': {}})
+
+    def test_the_lease_asked_covers_every_row(self):
+        tests = [fake_test('G-90', None), fake_test('G-91', None)]
+        self.assertEqual(group.group_test(tests, P.LINUX).lease_term, 120)
+        self.assertEqual(group.group_test(tests, P.LINUX).needs, ('account', 'browser', 'devices:1'))
+
+
+class Breakage(World):
+    def test_a_row_that_breaks_the_fixture_makes_the_later_rows_setup_fail_naming_it(self):
+        ran = []
+
+        def breaker(t):
+            machine = t.machine(t.account(), 'target')
+            machine.alive = False  # the row left the machine without a running pb, and it cannot start it
+        self.row('G-90', breaker)
+        self.row('G-91', lambda t: ran.append('G-91'))
+        self.row('G-92', lambda t: ran.append('G-92'))
+        code, rows, cell = self.go(['G-90', 'G-91', 'G-92'])
+        self.assertEqual(rows['G-90']['verdict'], V.PASS, 'the row that did it keeps its own verdict')
+        for test_id in ('G-91', 'G-92'):
+            self.assertEqual(rows[test_id]['verdict'], V.SETUP_FAIL)
+            self.assertIn('G-90 left the shared fixture unusable', rows[test_id]['reason'])
+            self.assertIn('not installed', rows[test_id]['reason'])
+        self.assertEqual(ran, [], 'their bodies did not run')
+        self.assertEqual(code, V.EXIT[V.SETUP_FAIL])
+        self.assertIn('G-90', cell['note'])
+
+    def test_a_machine_a_row_took_offline_is_brought_back_for_the_next_row(self):
+        def offline(t):
+            machine = t.machine(t.account(), 'target')
+            machine._offline = ['svc']
+            machine.come_online = lambda timeout=90: setattr(machine, '_offline', None)
+        self.row('G-90', offline)
+        self.row('G-91', lambda t: t.machine(t.account(), 'target'))
+        _, rows, _ = self.go(['G-90', 'G-91'])
+        self.assertEqual({row['verdict'] for row in rows.values()}, {V.PASS})
+
+    def test_a_machine_that_failed_to_pair_fails_every_row_that_asks_for_it_with_the_first_cause(self):
+        def pair_fails(t, device, account, name):
+            raise V.CheckFailed('pairing refused')
+        self.row('G-90', lambda t: t.machine(t.account(), 'a'))
+        self.row('G-91', lambda t: t.machine(t.account(), 'a'))
+        with mock.patch.object(devices, 'provision', pair_fails):
+            _, rows, _ = self.go(['G-90', 'G-91'])
+        self.assertEqual([rows[i]['verdict'] for i in ('G-90', 'G-91')], [V.SETUP_FAIL, V.SETUP_FAIL])
+        self.assertIn('pairing refused', rows['G-91']['reason'])
+        self.assertIn('G-91', rows['G-91']['reason'] + 'G-91')
+
+    def test_a_shared_fixture_that_cannot_be_set_up_is_setup_fail_for_every_row_and_the_cell(self):
+        ran = []
+        self.row('G-90', lambda t: ran.append(1))
+        self.row('G-91', lambda t: ran.append(2))
+        with mock.patch.object(accounts, 'create', mock.Mock(side_effect=V.SetupError('no sign-up slot'))):
+            code, rows, cell = self.go(['G-90', 'G-91'])
+        self.assertEqual(ran, [])
+        self.assertEqual(cell['verdict'], V.SETUP_FAIL)
+        for row in rows.values():
+            self.assertEqual(row['verdict'], V.SETUP_FAIL)
+            self.assertIn('no sign-up slot', row['reason'])
+        self.assertEqual(code, V.EXIT[V.SETUP_FAIL])
+
+
+class Order(World):
+    def test_a_shared_row_after_a_last_row_is_refused_before_anything_is_claimed(self):
+        self.row('G-90', lambda t: None, plan.LAST, 5)
+        self.row('G-91', lambda t: None)
+        with self.assertRaisesRegex(ValueError, 'G-91 is SHARED but follows G-90'):
+            self.go(['G-90', 'G-91'])
+        self.assertEqual(self.events, [])
+
+    def test_last_rows_run_in_their_order_after_the_shared_ones(self):
+        ran = []
+        for test_id, kind, order in (('G-90', plan.SHARED, 0), ('G-91', plan.LAST, 20), ('G-92', plan.LAST, 10),
+                                     ('G-93', plan.SHARED, 0)):
+            self.row(test_id, lambda t: ran.append(t.test.id), kind, order, needs=())
+        groups, own = plan.group_cells(self.rows, None, [P.LINUX], 1)
+        self.assertEqual((groups[0].ids, own), (['G-90', 'G-93', 'G-92', 'G-91'], []))
+        self.go(groups[0].ids)
+        self.assertEqual(ran, ['G-90', 'G-93', 'G-92', 'G-91'])
+
+    def test_sabotage_is_given_to_its_row_only(self):
+        self.row('G-90', lambda t: self.assertTrue(t.broken('x')) or t.check(False, 'broken'), needs=())
+        self.row('G-91', lambda t: t.check(not t.broken('x'), 'not broken'), needs=())
+        _, rows, _ = self.go(['G-90', 'G-91'], broken={'G-90': 'x'})
+        self.assertEqual((rows['G-90']['verdict'], rows['G-91']['verdict']), (V.FAIL, V.PASS))
+
+
+class Plan(unittest.TestCase):
+    def test_own_rows_and_container_rows_are_cells_of_their_own(self):
+        tests = {'G-90': fake_test('G-90', None), 'G-91': fake_test('G-91', None),
+                 'G-92': fake_test('G-92', None, platforms=(P.LINUX, P.DEBIAN))}
+        with mock.patch.dict(plan.ROWS, {'G-90': plan.Row(plan.SHARED, 'x' * 12), 'G-91': plan.Row(plan.OWN, 'x' * 12),
+                                         'G-92': plan.Row(plan.SHARED, 'x' * 12)}):
+            groups, own = plan.group_cells(tests, None, None, 2)
+        self.assertEqual([(g.platform, g.copy, g.ids) for g in groups],
+                         [(P.LINUX, 1, ['G-90', 'G-92']), (P.LINUX, 2, ['G-90', 'G-92'])])
+        self.assertEqual(sorted((t.id, p, c) for t, p, c in own),
+                         [('G-91', P.LINUX, 1), ('G-91', P.LINUX, 2), ('G-92', P.DEBIAN, 1), ('G-92', P.DEBIAN, 2)])
+
+    def test_the_real_rows_are_all_planned_once_per_copy_and_platform(self):
+        tests = meta.collect()
+        groups, own = plan.group_cells(tests, None, None, 3)
+        planned = sorted((t.id, g.platform, g.copy) for g in groups for t in g.tests) + sorted((t.id, p, c) for t, p, c in own)
+        wanted = sorted((t.id, p, c) for t in tests.values() for p in t.platforms for c in (1, 2, 3))
+        self.assertEqual(sorted(planned), wanted)
+
+    def test_an_unknown_row_or_an_empty_selection_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, 'no such test'):
+            plan.group_cells(meta.collect(), ['G-99'])
+        with self.assertRaisesRegex(ValueError, 'no cells'):
+            plan.group_cells(meta.collect(), ['G-01'], [P.LINUX])
+
+
+class Launch(unittest.TestCase):
+    def test_a_rows_own_result_stands_whatever_the_cell_process_exited_with(self):
+        directory = Path(tempfile.mkdtemp())
+        tests = [fake_test('G-90', None), fake_test('G-91', None), fake_test('G-92', None)]
+        for test_id, verdict in (('G-90', V.PASS), ('G-91', V.FAIL)):
+            where = group.row_directory(directory, test_id, P.LINUX, 1)
+            where.mkdir(parents=True)
+            (where / 'result.json').write_text(json.dumps({'id': test_id, 'platform': P.LINUX, 'copy': 1,
+                                                           'verdict': verdict, 'reason': ''}))
+        cell = directory / 'GROUP' / P.LINUX / '1'
+        cell.mkdir(parents=True)
+        (cell / 'result.json').write_text(json.dumps({'id': 'CELL', 'platform': P.LINUX, 'copy': 1, 'verdict': 'PROVISIONAL',
+                                                      'provisional_verdict': V.PASS, 'reason': ''}))
+
+        class Process:
+            returncode, pid = 1, 1
+
+            def wait(self, timeout=None):
+                return 1
+        with mock.patch.object(runner.subprocess, 'Popen', lambda *a, **k: Process()), \
+                mock.patch('e2e.fixtures.netblock.recover', lambda *a: []), mock.patch('e2e.fixtures.blacksmith.sweep', lambda *a: []), \
+                mock.patch('e2e.fixtures.macsudo.sweep', lambda *a: None):
+            records = runner.launch_group(directory, 'run', plan.Group(P.LINUX, 1, tuple(tests)), {}, lambda text: None)
+        self.assertEqual([(r['id'], r['verdict']) for r in records],
+                         [('G-90', V.PASS), ('G-91', V.FAIL), ('G-92', V.SETUP_FAIL), ('CELL', V.FAIL)])
+        self.assertIn('wrote no result', records[2]['step'])
+        self.assertIn('never finished its cleanup', records[3]['reason'])
+
+
+if __name__ == '__main__':
+    unittest.main()

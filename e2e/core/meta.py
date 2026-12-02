@@ -37,6 +37,7 @@ class Test:
     body: object = dataclasses.field(compare=False, repr=False)
     proof_pending: str = ''  # why no run has proved the row can fail yet; such a row has no entry in proofs.json
     server_logs_always: bool = False  # the server's logs through the end of cleanup, whatever the verdict
+    lease_term: int = 0  # a grouped cell (core/group.py): the seconds of lease its rows need together; 0 = by timeout/p95
 
     def export(self, proofs):
         data = {field.name: getattr(self, field.name) for field in dataclasses.fields(self) if field.name != 'body'}

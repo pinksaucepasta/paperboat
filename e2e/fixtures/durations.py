@@ -31,6 +31,8 @@ def measured_p95(data, test_id, platform):
 
 def lease_need(test, platform, data=None):
     """Seconds of lease a runner must still have when a cell of `test` on `platform` claims it."""
+    if getattr(test, 'lease_term', 0):  # a grouped cell holds its runners for all its rows
+        return SETUP_SECONDS + test.lease_term + LEASE_MARGIN
     p95 = measured_p95(load() if data is None else data, test.id, platform)
     term = test.timeout if p95 is None else min(test.timeout, math.ceil(P95_FACTOR * p95)
                                                 + ADDED_SINCE_MEASURED.get(test.id, 0))
