@@ -1,11 +1,13 @@
-"""G-22: config sync applies a tracked file, lists a two-sided edit as one conflict, and resolve settles it.
+"""G-22: config sync applies a tracked file, lists a two-sided edit as one conflict, and resolve settles it; the device
+smoke's config sync lifecycle (F11-01..04) and the console's GitHub connect refusals run on the same cell.
 
 The repository is a bare Git repository on the machine itself (`pb config repository connect <path>`), so a fresh
-account needs no Git provider."""
+account needs no Git provider. The lifecycle runs last: it unassigns the machine at its end."""
 import json
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
+from e2e.fixtures import smoke_g22, smokerun, teams
 from e2e.suites.golden import common
 
 SYNC_BOUND = 240  # the worker's own cadence; the old check's bound
@@ -109,14 +111,21 @@ def apply(t, machine):
     return common.pb_json(t, machine, 'config', 'sync', 'apply', '--confirm', token, '--json', timeout=180)
 
 
-@golden('G-22', title='pb config sync: init, apply, two-sided edit conflicts once, resolve, in sync', platforms=P.HOSTS,
+@golden('G-22', title='pb config sync: init, apply, conflicts, resolve, in sync; lifecycle smoke; GitHub connect refusals',
+        platforms=P.HOSTS,
         asserts=['`pb config sync init` creates the machine file; after tracking a file, `pb config sync apply` '
                  'writes the repository content to the machine',
                  'edits on both sides are exactly one conflict; list and show name the file',
                  'the user edits the file and `pb config conflict resolve --keep machine` clears the conflict; both '
                  'sides carry the edit',
-                 '`pb config status` reports the machine healthy (in sync)'],
-        timeout=1500, needs=['account', 'devices:1'],
+                 '`pb config status` reports the machine healthy (in sync)',
+                 'the config sync lifecycle smoke passes every F11-01..04 check: repositories over local, HTTP and SSH, '
+                 'credentials, both-way sync, review then approve, conflicts resolved both ways, force, unassign, team '
+                 'default refusal',
+                 'console Config sync: GitHub shows not connected, Connect GitHub asks GitHub for a fresh state, GitHub '
+                 'accepts the app, and a forged /github/connect link or /github/callback code is refused with nothing '
+                 'connected'],
+        timeout=3600, needs=['account', 'devices:1', 'browser', 'team'],
         breaks={'worker-stopped': 'the config sync worker cannot start: its unit definition is masked before apply, '
                                    'so nothing can be written'})
 def run(t):
@@ -204,3 +213,25 @@ def run(t):
 
     with t.step('config sync status is in sync'):
         t.wait_until(healthy, SYNC_BOUND, 'config status healthy', interval=4)
+
+    # the console check first: it changes nothing on the machine
+    session = t.browser(account, 'console')
+    checks = []
+    with t.step('console GitHub connect check runs to its end', independent=True):
+        checks = smoke_g22.github_connect(t, session)
+    for passed, what, detail in checks:
+        with t.step(f'console GitHub: {what}', independent=True):
+            t.check(passed, f'{what}: {detail}')
+
+    # LAST: the lifecycle unassigns the machine and deletes the repositories it connected
+    with t.setup('the account has a team for the team default check'):
+        if not common.pb_json(t, machine, 'team', 'list', '--json'):
+            teams.create(t, account)
+    with t.step('config sync lifecycle smoke runs to its end'):
+        directory = smokerun.stage(machine, 'config_sync_lifecycle')
+        receipt = smokerun.run(t, machine, directory, 'config_sync_lifecycle', [machine.name],
+                               'config-sync-lifecycle', smoke_g22.LIFECYCLE_SECONDS)
+    results = receipt.get('results') or {}
+    for name in smoke_g22.LIFECYCLE_CHECKS:
+        with t.step(name, independent=True):
+            t.equal(results.get(name), 'PASS', f'{name} outcome')

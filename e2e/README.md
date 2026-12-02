@@ -342,6 +342,17 @@ The row now needs `account:2, team, devices:4` (creator, target, a machine to re
 three-OS fleet (xplat_fleet.py) and a shared vault password in the operator's home, which a cell does not have.
 Breaks: `scopes-wrong-target`, `vault-wrong-password`.
 
+## G-22: config sync, with the device smoke's lifecycle and the console's GitHub refusals
+
+The row's own steps (init, apply, one two-sided conflict, resolve, in sync) run first on the cell's machine. Then two existing
+checks run unchanged: `tools/device-smoke/console_github.mjs` on the browser runner with the account's signed-in state (GitHub
+shows not connected, Connect GitHub starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
+`/github/connect` link and a forged `/github/callback` code are refused, nothing connects), one step per PASS/FAIL line; and
+`tools/device-smoke/config_sync_lifecycle.py` on the machine, one step per F11-01..04 check (the smoke's own receipt says PASS
+for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Its team default check
+needs a team on the account; the row creates one through `teams.create` when the account has none. Wrappers: `e2e/fixtures/smoke_g22.py`
+(selftests `e2e/selftests/test_g22.py`). The SSH repository check needs sshd on the machine: a skipped SSH check is a FAIL.
+
 ## A golden run in shards
 
 Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...
