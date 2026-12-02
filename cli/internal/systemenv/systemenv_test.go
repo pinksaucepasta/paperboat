@@ -3,6 +3,7 @@ package systemenv
 import (
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -146,7 +147,8 @@ func TestInstallUpdateRemoveLinux(t *testing.T) {
 	if m.set["API_KEY"] != "one" || m.set["PATH"] != "" {
 		t.Fatalf("manager %v", m.set)
 	}
-	if info, err := os.Stat(e.RecordPath()); err != nil || info.Mode().Perm() != 0o644 {
+	// Windows has no Unix mode bits; there the file only has to exist.
+	if info, err := os.Stat(e.RecordPath()); err != nil || goruntime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
 		t.Fatalf("record %v %v", info, err)
 	}
 

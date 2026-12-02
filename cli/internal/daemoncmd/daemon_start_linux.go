@@ -13,44 +13,27 @@ import (
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
 
-func daemonStartCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "start",
-		Short: "Start the Paperboat daemon in the background (a container without an init) and return once it has the recipe ENV",
-		Long:  "Starts pb daemon --foreground detached and returns once it runs and, on a machine paired from a recipe, has loaded the recipe's ENV. In a container: pb daemon start && pb env run -- npm start. Does nothing when the daemon already runs.",
-		Args:  commandArgs(cobra.NoArgs),
-		RunE: func(command *cobra.Command, _ []string) error {
-			configPath, _ := command.Flags().GetString("config")
-			keyPath := configPath
-			if keyPath == "" {
-				keyPath, _ = config.DefaultPath()
-			}
-			logPath := filepath.Join(os.TempDir(), "paperboat-daemon.log")
-			env := systemenv.Host(runtime.GOOS)
-			return daemonStarter{
-				running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid()) },
-				spawn:   func() error { return spawnForegroundDaemon(configPath, logPath) },
-				ready:   func() bool { return recipeEnvReady(keyPath, env) },
-				logPath: logPath,
-			}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500e6)
-		},
-	}
-}
+func hasServiceManager() bool { return systemenv.Host(runtime.GOOS).Systemd() }
 
-// recipeEnvReady: without a recipe (no key, no PB_RECIPE) there is nothing to wait for; with one, the
-// machine record exists (values, or the recipe's recorded opt-out).
-func recipeEnvReady(keyPath string, env systemenv.Env) bool {
-	_, keyErr := os.Lstat(recipekey.Path(keyPath))
-	if keyErr != nil && strings.TrimSpace(os.Getenv("PB_RECIPE")) == "" {
-		return true
+// runDetachedDaemonStart: a Linux container without an init.
+func runDetachedDaemonStart(command *cobra.Command) error {
+	configPath, _ := command.Flags().GetString("config")
+	keyPath := configPath
+	if keyPath == "" {
+		keyPath, _ = config.DefaultPath()
 	}
-	_, err := env.ReadRecord()
-	return err == nil
+	logPath := filepath.Join(os.TempDir(), "paperboat-daemon.log")
+	env := systemenv.Host(runtime.GOOS)
+	return daemonStarter{
+		running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid()) },
+		spawn:   func() error { return spawnForegroundDaemon(configPath, logPath) },
+		ready:   func() bool { return recipeEnvReady(keyPath, env) },
+		logPath: logPath,
+	}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500e6)
 }
 
 // foregroundDaemonRunning finds a `pb daemon --foreground` process other than self.

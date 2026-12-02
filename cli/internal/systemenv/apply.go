@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"sort"
 	"strings"
 
@@ -251,7 +252,7 @@ func modeOr(path string, fallback fs.FileMode) fs.FileMode {
 
 func writeIfChanged(path string, data []byte, mode fs.FileMode) error {
 	if old, err := os.ReadFile(path); err == nil && string(old) == string(data) {
-		if info, err := os.Stat(path); err == nil && info.Mode().Perm() == mode {
+		if info, err := os.Stat(path); err == nil && (goruntime.GOOS == "windows" || info.Mode().Perm() == mode) {
 			return nil
 		}
 	}

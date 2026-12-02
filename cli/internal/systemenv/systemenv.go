@@ -52,7 +52,11 @@ func Host(goos string) Env {
 }
 
 func (e Env) unix(parts ...string) string {
-	return filepath.Join(append([]string{string(filepath.Separator) + e.Root}, parts...)...)
+	base := e.Root
+	if base == "" {
+		base = string(filepath.Separator)
+	}
+	return filepath.Join(append([]string{base}, parts...)...)
 }
 
 func (e Env) dataDir() string {

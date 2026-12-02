@@ -4,7 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
+	"github.com/spf13/cobra"
 	"io"
+	"os"
+	goruntime "runtime"
+	"strings"
 	"time"
 )
 
@@ -59,4 +66,55 @@ func (s daemonStarter) start(ctx context.Context, out io.Writer, budget, interva
 		case <-ticker.C:
 		}
 	}
+}
+
+// daemonStartCommand is registered on every OS so the CLI reference is the same everywhere; it runs
+// only on Linux (containers without an init).
+func daemonStartCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "start",
+		Short: "Start Paperboat in the background and return once it runs with the recipe ENV",
+		Long:  "Starts Paperboat and returns once it runs and, on a machine paired from a recipe, has loaded the recipe's ENV. Where Paperboat is installed as a service (systemd, launchd, the Windows service) it starts that service; in a container without an init it starts pb daemon --foreground detached. In a container: pb daemon start && pb env run -- npm start. Does nothing when Paperboat already runs.",
+		Args:  commandArgs(cobra.NoArgs),
+		RunE:  func(command *cobra.Command, _ []string) error { return runDaemonStart(command) },
+	}
+}
+
+func runDaemonStart(command *cobra.Command) error {
+	if !hasServiceManager() {
+		return runDetachedDaemonStart(command)
+	}
+	service := serviceStartCommand()
+	service.SetContext(command.Context())
+	service.SetOut(command.ErrOrStderr())
+	service.SetErr(command.ErrOrStderr())
+	if service.Flags().Lookup("json") == nil {
+		service.Flags().Bool("json", false, "")
+	}
+	if err := service.RunE(service, nil); err != nil {
+		return err
+	}
+	configPath, _ := command.Flags().GetString("config")
+	keyPath := configPath
+	if keyPath == "" {
+		keyPath, _ = config.DefaultPath()
+	}
+	env := systemenv.Host(goruntime.GOOS)
+	return daemonStarter{
+		running: func() bool { return true },
+		spawn:   func() error { return nil },
+		ready:   func() bool { return recipeEnvReady(keyPath, env) },
+		logPath: "pb doctor",
+	}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500*time.Millisecond)
+}
+
+// recipeEnvReady: without a recipe (no key, no PB_RECIPE) there is nothing to wait for; with one, the
+// machine record exists (values, or the recipe's recorded opt-out).
+func recipeEnvReady(keyPath string, env systemenv.Env) bool {
+	_, keyErr := os.Lstat(recipekey.Path(keyPath))
+	if keyErr != nil && strings.TrimSpace(os.Getenv("PB_RECIPE")) == "" {
+		return true
+	}
+	_, err := env.ReadRecord()
+	return err == nil
 }
