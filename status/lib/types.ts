@@ -18,12 +18,18 @@ export interface Env {
   MAIL_ENDPOINT?: string
   MAIL_KEY?: string
   MAIL_FROM?: string
+  /** var and secret: the server's managed node inventory (components of the relays and edges) and its bearer token */
+  STATUS_NODES_URL?: string
+  STATUS_NODES_TOKEN?: string
   /** var: the page's origin (the API is same-origin): confirm, unsubscribe and feed links */
   PUBLIC_ORIGIN?: string
 }
 
 export interface UnitSpec { id: string; name?: string; vantages: string[]; slowMs: number }
-export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[] }
+/** `nodes`: one unit per managed node of that role, from the server's inventory (lib/nodes.ts), after the fixed `units`. */
+export interface NodeUnits { role: "edge" | "relay"; vantages: string[]; slowMs: number }
+export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[]; nodes?: NodeUnits }
+export interface StatusNode { id: string; role: "edge" | "relay"; region: string; region_name: string; site: string; host: string; tcp_port: number }
 export interface Catalog { vantages: string[]; components: ComponentSpec[] }
 
 export type Shown = State | "maintenance"

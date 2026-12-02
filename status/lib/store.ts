@@ -1,11 +1,16 @@
 import catalogData from "../config/components.ts"
 import { decideComponent, decideUnit, WINDOW_MS, type Evidence, type Sample, type Series, type State } from "./decide.ts"
 import type { Catalog, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
+import { loadNodes, withNodes } from "./nodes.ts"
 import { uptimePercent } from "./uptime.ts"
 
+/** The fixed part of the catalog (core services and the vantage points). Relay and edge units come from the server's inventory: use loadCatalog. */
 export const catalog = catalogData as Catalog
-const UNITS = new Map(catalog.components.flatMap((c) => c.units.map((u) => [u.id, { c, u }] as const)))
-export const unitKnown = (id: string) => UNITS.has(id)
+/** The catalog as of now: the fixed components plus a unit per managed node the server lists (lib/nodes.ts). */
+export async function loadCatalog(db: D1Database): Promise<Catalog> {
+  return withNodes(catalog, await loadNodes(db))
+}
+export const unitIds = (cat: Catalog) => new Set(cat.components.flatMap((c) => c.units.map((u) => u.id)))
 
 const DAY = 86_400_000
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -43,6 +48,7 @@ interface Row { vantage: string; ts: number; results: string }
  * freshness is judged on.
  */
 export async function evaluate(db: D1Database, now: number): Promise<Record<string, Evidence[]>> {
+  const cat = await loadCatalog(db)
   const rows = (await db.prepare("SELECT vantage, ts, results FROM reports WHERE net_ok = 1 AND ts >= ? ORDER BY ts").bind(now - WINDOW_MS).all<Row>()).results
   const prev = new Map((await db.prepare("SELECT unit, state FROM unit_state").all<{ unit: string; state: string }>()).results.map((r) => [r.unit, r.state as State]))
   const thisMinute = minute(now)
@@ -57,7 +63,7 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
   const day = dayOf(now)
   const setState = (key: string, state: State) =>
     db.prepare("INSERT INTO unit_state (unit, state, since) VALUES (?, ?, ?) ON CONFLICT(unit) DO UPDATE SET state = excluded.state, since = excluded.since").bind(key, state, now)
-  for (const comp of catalog.components) {
+  for (const comp of cat.components) {
     const states: State[] = []
     for (const unit of comp.units) {
       const series: Series[] = unit.vantages.map((vantage) => ({
@@ -80,6 +86,8 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
       writes.push(db.prepare(`INSERT INTO uptime_day (component, day, ${col}) VALUES (?, ?, 1) ON CONFLICT(component, day) DO UPDATE SET ${col} = ${col} + 1`).bind(comp.id, day))
     }
   }
+  const live = unitIds(cat) // a node that left the inventory takes its unit state with it
+  for (const unit of prev.keys()) if (/^(edge|relay):/.test(unit) && !live.has(unit)) writes.push(db.prepare("DELETE FROM unit_state WHERE unit = ?").bind(unit))
   const put = (k: string, v: string) => db.prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v)
   writes.push(db.prepare("DELETE FROM reports WHERE ts < ?").bind(now - 3_600_000))
   writes.push(put("evidence", JSON.stringify(evidence)), put("evaluated_at", String(now)))
@@ -100,6 +108,7 @@ async function inMaintenance(db: D1Database, component: string, now: number) {
  */
 export async function buildSnapshot(db: D1Database, now: number, built = Date.now()): Promise<Snapshot> {
   const since = now - HISTORY_DAYS * DAY
+  const cat = await loadCatalog(db)
   const [states, days, incidents, updates, maint, evid, heart, subs, evaluated] = await Promise.all([
     db.prepare("SELECT unit, state, since FROM unit_state").all<{ unit: string; state: State; since: number }>(),
     db.prepare("SELECT component, day, up, degraded, down, delayed FROM uptime_day WHERE day >= ? ORDER BY day").bind(dayOf(since)).all<UptimeDay & { component: string }>(),
@@ -114,7 +123,7 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const state = new Map(states.results.map((r) => [r.unit, r]))
   const maintenance: Maintenance[] = maint.results.map((m) => ({ ...m, components: JSON.parse(m.components) }))
   const active = (id: string) => maintenance.some((m) => m.starts <= now && m.ends > now && m.components.includes(id))
-  const components = catalog.components.map((c) => {
+  const components = cat.components.map((c) => {
     const mine = days.results.filter((d) => d.component === c.id).map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
     const comp = state.get(`comp:${c.id}`)
     return {

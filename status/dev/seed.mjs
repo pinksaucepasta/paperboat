@@ -1,8 +1,12 @@
 // Local demo data for the page: 90 days of uptime, incidents in three months, upcoming maintenance, and fresh passing reports.
 // usage: node dev/seed.mjs [degraded-unit] > seed.sql   (then wrangler d1 execute --local --file seed.sql; GET /cdn-cgi/handler/scheduled)
-import catalog from "../config/components.ts"
+import base from "../config/components.ts"
+import { withNodes } from "../lib/nodes.ts"
+// the demo's managed nodes, as the server's inventory would list them
+const nodes = ["eu-1", "us-west-1"].flatMap((id, i) => ["relay", "edge"].map((role) => ({ id, role, region: id, region_name: ["Frankfurt", "Oregon"][i], site: "", host: `${id}.node.example.test`, tcp_port: 443 })))
+const catalog = withNodes(base, nodes)
 const now = Date.now(), DAY = 86_400_000, q = (s) => `'${String(s).replace(/'/g, "''")}'`
-const out = []
+const out = [`INSERT OR REPLACE INTO kv (k, v) VALUES ('nodes', ${q(JSON.stringify(nodes))});`]
 let n = 7
 const rnd = () => ((n = (n * 1103515245 + 12345) % 2147483648) / 2147483648)
 const fresh = process.argv.includes("fresh") // a new deployment: only today has data
@@ -23,7 +27,7 @@ inc("inc-a", "Elevated sign-in errors", "resolved", ["api"], 3, 1.2, [
   ["investigating", "Some people see an error when signing in. Machines that are already connected are not affected.", 0],
   ["identified", "A database failover caused the errors. We are moving traffic back.", 25],
   ["resolved", "Sign-in is back to normal. The window was 14:03 to 15:15; about 4% of sign-ins failed at the peak.", 72]])
-inc("inc-b", "Relay in India slow to accept connections", "resolved", ["relays"], 21, 3, [
+inc("inc-b", "Relay in Frankfurt slow to accept connections", "resolved", ["relays"], 21, 3, [
   ["investigating", "Machines that cannot connect directly may take longer to connect.", 0],
   ["monitoring", "We shifted load to the second relay and are watching latency.", 90],
   ["resolved", "Latency is back to normal. Direct connections were never affected.", 180]])
@@ -36,7 +40,7 @@ if (process.argv[2] === "open") inc("inc-open", "File transfers are slower than 
   ["monitoring", "We have added capacity and are watching the recovery.", 30]])
 out.push(`INSERT INTO maintenance (id, title, body, components, starts, ends, created) VALUES ('m1', 'Relay upgrade', 'Machines that need a relay may reconnect once. Direct connections are not affected.', ${q(JSON.stringify(["relays"]))}, ${now + 2 * DAY}, ${now + 2 * DAY + 2 * 3600_000}, ${now});`)
 for (let i = 5; i >= 0; i--) for (const v of catalog.vantages) {
-  const results = Object.fromEntries(catalog.components.flatMap((c) => c.units).filter((u) => u.vantages.includes(v)).map((u) => [u.id, [process.argv[2] === "degraded" && u.id === "relay_india_1" ? 0 : 1, 120]]))
+  const results = Object.fromEntries(catalog.components.flatMap((c) => c.units).filter((u) => u.vantages.includes(v)).map((u) => [u.id, [process.argv[2] === "degraded" && u.id === "relay:eu-1" ? 0 : 1, 120]]))
   const ts = now - i * 60_000 - 5000
   out.push(`INSERT OR REPLACE INTO reports (vantage, bucket, ts, probe_ts, net_ok, build, results) VALUES (${q(v)}, ${Math.floor(ts / 60000) * 60000}, ${ts}, ${ts}, 1, 'seed', ${q(JSON.stringify(results))});`)
 }

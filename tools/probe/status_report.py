@@ -7,6 +7,8 @@ so a broken probe host can never make a service look down. Config (JSON, path in
   key_file   file holding the vantage's signing key  net_urls  two or more URLs that must answer for "my internet works"
   checks     [{unit, kind: http|relay|tuf|tcp, url|host+port, expect?, redirect? (a 3xx is healthy), resolve_all? (every DNS address),
               pin? (sha256//<base64 public key hash> for one check)}]
+  nodes_url  the Worker's /api/probe/nodes: the managed edge and relay nodes to check (the server's inventory, relayed and signed like a report);
+             edge_check_url  a public tunnel URL fetched through each edge node's address, edge_expect (optional) a string its body must hold
   relay_set_cmd  a shell command that prints this host's canary machine's relay file (the signed candidate set its daemon keeps); relay checks
              trust the key the SIGNED set names for that relay, the way clients do, so a certificate rotation follows the set, never this config  steps     {probe.sh step name: unit} for canary steps run on this host
 Used by canary.py (build host, with its steps) and status_run.py (database test host and staging).
@@ -121,7 +123,44 @@ def one(check):
         return False, round((time.monotonic() - start) * 1000), str(error)[:150]
 
 
+def fetch_nodes(cfg, now=None):
+    """The managed nodes the Worker lists, or [] when this host has no nodes_url or the answer is unusable (those units then go stale,
+    which the page reads as delayed, never as green). Signed like a report: HMAC over '<vantage>\\n<ms timestamp>\\nnodes'."""
+    if not cfg.get("nodes_url"):
+        return []
+    ts = int((now if now is not None else time.time()) * 1000)
+    try:
+        key = open(cfg["key_file"]).read().strip()
+        sig = hmac.new(key.encode(), f"{cfg['vantage']}\n{ts}\nnodes".encode(), hashlib.sha256).hexdigest()
+        request = urllib.request.Request(cfg["nodes_url"], headers={"x-status-vantage": cfg["vantage"], "x-status-ts": str(ts), "x-status-signature": sig, "user-agent": "paperboat-status-probe/1"})
+        with urllib.request.urlopen(request, timeout=10) as res:
+            nodes = json.load(res)["nodes"]
+        return [n for n in nodes if n["role"] in ("edge", "relay") and n["id"] and n["host"]][:500]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"status node list unavailable: {error}", file=sys.stderr)
+        return []
+
+
+def node_checks(nodes, cfg):
+    """One check per managed node role, with the unit ids the Worker derives (status/lib/nodes.ts nodeUnitId): a relay's TLS port must
+    answer like a relay, an edge must serve the configured public tunnel when asked at that edge's address."""
+    out = []
+    for n in nodes:
+        if n["role"] == "relay":
+            out.append({"unit": f"relay:{n['id']}", "kind": "relay", "url": f"https://{n['host']}:{n['tcp_port']}/"})
+        elif n["role"] == "edge" and cfg.get("edge_check_url"):
+            out.append({"unit": f"edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")})
+    return out
+
+
 def run_check(check):
+    if check.get("connect_host"):  # ask this node's address for the URL, whatever DNS says for the URL's own name
+        host = check["url"].split("://", 1)[1].split("/", 1)[0].split(":")[0]
+        try:
+            ip = socket.getaddrinfo(check["connect_host"], 443, socket.AF_INET)[0][4][0]
+        except OSError as error:
+            return False, 0, f"dns for {check['connect_host']}: {error}"
+        check = {**check, "resolve": f"{host}:443:{ip}"}
     if check.get("resolve_all"):  # every address in DNS must answer: one dead edge must not hide behind a healthy one
         host = check["url"].split("://", 1)[1].split("/", 1)[0].split(":")[0]
         try:
@@ -196,7 +235,8 @@ def report(cfg, extra_results=()):
     """Run this host's checks and post them; returns what was posted (None when the host's internet is down)."""
     try:
         net_ok = internet_ok(cfg["net_urls"])
-        results = run_checks(with_identities(cfg.get("checks", []), load_relay_pins(cfg))) + list(extra_results) if net_ok else []
+        checks = cfg.get("checks", []) + (node_checks(fetch_nodes(cfg), cfg) if net_ok else [])
+        results = run_checks(with_identities(checks, load_relay_pins(cfg))) + list(extra_results) if net_ok else []
         if net_ok and any(not r["ok"] for r in results):  # a drop during the run must not read as an outage
             net_ok = internet_ok(cfg["net_urls"])
     except Exception as error:  # a bug in this host's own checking: say so with a heartbeat that vouches for nothing

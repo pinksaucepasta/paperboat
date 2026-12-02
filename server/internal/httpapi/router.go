@@ -134,6 +134,7 @@ type Options struct {
 	MintKeys                 *mint.Provider
 	EdgeControl              http.Handler
 	EdgeControlAdmin         *controlplane.EdgeService
+	StatusNodesToken         string
 	Enrollment               *controlplane.EnrollmentService
 	ConfigAssignments        *controlplane.ConfigAssignmentService
 	ConfigCredentials        *controlplane.ConfigCredentialService
