@@ -59,7 +59,7 @@ func TestDoctorNamesWhyTheMachineGuardDidNotStart(t *testing.T) {
 func TestDoctorReportsPendingBrowserTrust(t *testing.T) {
 	pending := withGuardStatus(machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, DefaultBrowserDomain: "example.test"}, nil)
 	check := probeDoctorGuardVersion(pending)
-	if check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Recovery, "pb install") {
+	if check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Recovery, "pb trust") || check.Fix != "pb trust" {
 		t.Fatalf("pending trust: %+v", check)
 	}
 	trusted := withGuardStatus(machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, DefaultBrowserDomain: "example.test", TrustReady: true}, nil)
