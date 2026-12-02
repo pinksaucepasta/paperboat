@@ -634,8 +634,8 @@ func queryWindowsServiceTarget(name, expectedArgument string) (windowsServiceTar
 	if err != nil || !validPrivilegedWindowsServiceConfig(config, mgr.StartAutomatic, mgr.ErrorNormal) {
 		return windowsServiceTarget{}, fmt.Errorf("%w: Windows service %s has an unexpected command line or configuration", errInvalidWindowsActivation, name)
 	}
-	if err := validateWindowsRecovery(item); err != nil {
-		return windowsServiceTarget{}, err
+	if err := validateWindowsServiceRecovery(item, name); err != nil {
+		return windowsServiceTarget{}, fmt.Errorf("Windows service %s recovery actions: %w", name, err)
 	}
 	status, err := item.Query()
 	if err != nil {
@@ -765,6 +765,19 @@ func validateWindowsRecovery(item *mgr.Service) error {
 	return validateWindowsRecoveryActions(item, standardWindowsRecoveryActions())
 }
 
+// validateWindowsServiceRecovery accepts the restart ladder the installer configures for name (hostd restarts after
+// 1 s, service.WindowsRecoveryActions) or the standard one older installs gave every runtime service. Checking every
+// service against the standard ladder refused every Windows update once hostd got its own (G-25 Windows, 2026.12.01.1).
+func validateWindowsServiceRecovery(item *mgr.Service, name string) error {
+	err := validateWindowsRecoveryActions(item, windowsRecoveryActionsForService(name))
+	if err != nil && !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(name), standardWindowsRecoveryActions()) {
+		if standardErr := validateWindowsRecoveryActions(item, standardWindowsRecoveryActions()); standardErr == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 func standardWindowsRecoveryActions() []mgr.RecoveryAction {
 	return []mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}, {Type: mgr.ServiceRestart, Delay: 15 * time.Second}, {Type: mgr.ServiceRestart, Delay: time.Minute}}
 }
@@ -772,6 +785,9 @@ func standardWindowsRecoveryActions() []mgr.RecoveryAction {
 func windowsRecoveryActionsForService(name string) []mgr.RecoveryAction {
 	if isWindowsSSHInstanceService(name) {
 		return windowsopenssh.ServiceRecoveryActions()
+	}
+	if strings.HasPrefix(name, windowsHostdService+"-") {
+		return service.WindowsRecoveryActions(name)
 	}
 	return standardWindowsRecoveryActions()
 }

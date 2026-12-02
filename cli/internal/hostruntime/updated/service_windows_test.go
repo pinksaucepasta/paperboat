@@ -137,9 +137,15 @@ func TestWindowsRecoveryPolicyIsServiceSpecific(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	standard := windowsRecoveryActionsForService(hostdName)
+	// G-25 Windows: hostd's ladder is the one the installer configures (service.WindowsRecoveryActions), not the
+	// standard one; checking it against the standard ladder refused every update.
+	hostd := windowsRecoveryActionsForService(hostdName)
+	if !windowsRecoveryActionsMatch(hostd, service.WindowsRecoveryActions(hostdName)) || !windowsRecoveryActionsMatch(hostd, []mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: time.Second}, {Type: mgr.ServiceRestart, Delay: time.Second}, {Type: mgr.ServiceRestart, Delay: 15 * time.Second}, {Type: mgr.ServiceRestart, Delay: time.Minute}}) {
+		t.Fatalf("hostd recovery policy %v does not match the installer's", hostd)
+	}
+	standard := standardWindowsRecoveryActions()
 	if !windowsRecoveryActionsMatch(standard, []mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}, {Type: mgr.ServiceRestart, Delay: 15 * time.Second}, {Type: mgr.ServiceRestart, Delay: time.Minute}}) {
-		t.Fatal("hostd/updater recovery policy changed")
+		t.Fatal("updater recovery policy changed")
 	}
 	if !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(updaterName), standard) {
 		t.Fatal("PaperboatUpdated does not use the standard recovery policy")
@@ -297,7 +303,10 @@ func TestWindowsInstanceServiceRecoveryPolicy(t *testing.T) {
 	if !windowsRecoveryActionsMatch(ssh, windowsopenssh.ServiceRecoveryActions()) {
 		t.Fatalf("instance SSH must retain its bounded restart policy: %v", ssh)
 	}
-	for _, name := range []string{"PaperboatHostd-" + instance, "PaperboatUpdated-" + instance, "PaperboatSshd-" + instance + "-foreign"} {
+	if hostd := "PaperboatHostd-" + instance; !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(hostd), service.WindowsRecoveryActions(hostd)) {
+		t.Errorf("hostd recovery policy is not the installer's")
+	}
+	for _, name := range []string{"PaperboatUpdated-" + instance, "PaperboatSshd-" + instance + "-foreign"} {
 		if !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(name), standardWindowsRecoveryActions()) {
 			t.Errorf("unexpected recovery policy for %q", name)
 		}
