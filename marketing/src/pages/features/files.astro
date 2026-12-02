@@ -1,7 +1,6 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 
 const faq = [
   {
@@ -25,6 +24,22 @@ const faq = [
     a: "Yes. Each machine's page in the web console lists its Inbox, and you can download or remove files there.",
   },
 ]
+
+const uses = [
+  { title: "A build to a server", text: "Hand the tarball you just built to the machine that runs it, without setting up a share." },
+  { title: "Datasets to a GPU box", text: "Big files over hotel Wi-Fi. A send that stops carries on from where it was." },
+  { title: "A file from a teammate", text: "They ask to send it, you approve, and it's on your machine. No chat attachment limits." },
+  { title: "Grab it from a browser", text: "Download what landed on a machine from the console, on any computer." },
+]
+
+const commands: [string, string][] = [
+  ["pb send ./build.tar.gz --to studio", "Send a file to studio's Inbox"],
+  ["pb send report.pdf data.csv --to studio", "Send several at once"],
+  ["pb send dataset.tar --to gpu-box --unlimited", "Any size, straight between machines"],
+  ["pb inbox requests", "See who wants to send you files"],
+  ["pb inbox approve r_41k", "Accept a request"],
+  ["pb send destination set studio", "Make --to optional"],
+]
 ---
 
 <Feature
@@ -35,45 +50,482 @@ const faq = [
   faq={faq}
   related={["ssh", "console", "self-hosting"]}
   compare={["tailscale", "diy"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">Name the file and the machine. It lands in that machine's Inbox, even if the connection drops halfway.</p>
-  <Term
-    slot="aside"
-    lines={["$ pb send report.pdf data.csv --to studio", "✓ report.pdf delivered to studio", "✓ data.csv delivered to studio"]}
-  />
 
-  <Beat id="inbox-title" title="It lands in the Inbox">
-    <p>Every machine has an Inbox folder. There is no path to type and nothing gets overwritten. Open it in your file manager, or in the console from any browser.</p>
-    <Term slot="visual" title="studio" lines={["$ ls ~/Paperboat/Inbox", "data.csv    report.pdf"]} />
-  </Beat>
+  <div slot="visual" class="stage hv">
+    <div class="d-float finder">
+      <div class="browser"><i></i><i></i><i></i><span class="path d-mono">studio · Paperboat / Inbox</span></div>
+      <ul class="files">
+        <li class="head"><span>Name</span><span>Size</span></li>
+        <li><span><i class="ext pdf">PDF</i>report.pdf</span><span>2.1 MB</span></li>
+        <li><span><i class="ext csv">CSV</i>data.csv</span><span>640 KB</span></li>
+        <li><span><i class="ext fig">FIG</i>design-v2.fig</span><span>38 MB</span></li>
+        <li class="new"><span><i class="ext tar">TAR</i>dataset.tar</span><span>arriving</span></li>
+      </ul>
+    </div>
+    <div class="d-float send">
+      <p class="d-mono label">dataset.tar → gpu-box</p>
+      <div class="track" aria-hidden="true"><span></span></div>
+      <p class="sub">Resumed after the Wi-Fi dropped</p>
+      <ul class="kv">
+        <li><span>Encrypted</span><code>end to end</code></li>
+        <li><span>Mode</span><code>Unlimited</code></li>
+      </ul>
+    </div>
+  </div>
 
-  <Beat id="large-title" title="Big files, bad Wi-Fi" flip>
-    <p>A send that stops picks up from the last byte that arrived. In Unlimited mode, files of any size go straight from machine to machine.</p>
-    <Term slot="visual" lines={["$ pb send dataset.tar --to gpu-box \\", "    --unlimited", "# the Wi-Fi drops, then comes back", "✓ dataset.tar delivered to gpu-box"]} />
-  </Beat>
-
-  <Beat id="team-title" title="Files from your team">
-    <p>A teammate can ask to send you files. Approve each one, or let your whole team send to your machine.</p>
-    <Term slot="visual" lines={["$ pb inbox requests", "maya   design-v2.fig   38 MB", "$ pb inbox approve r_41k"]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
+  <Row id="inbox-title" title="It lands in the Inbox" points={["No path to type", "Nothing gets overwritten", "Open it in your file manager or the console"]}>
+    <p>Every machine has an Inbox folder. Whatever you send it shows up there, ready to open.</p>
+    <Fragment slot="stage">
+      <div class="back d-float">
+        <div class="browser"><i></i><i></i><i></i><span class="path d-mono">~/Paperboat/Inbox</span></div>
+        <ul class="icons">
+          <li><i class="ext pdf">PDF</i>report.pdf</li>
+          <li><i class="ext csv">CSV</i>data.csv</li>
+        </ul>
+      </div>
+      <div class="front d-float toast">
+        <span class="tick" aria-hidden="true">✓</span>
         <div>
-          <h3 class="h3">Encrypted end to end</h3>
-          <p>Only the two machines can read the file. Nothing is kept on a server in between.</p>
-        </div>
-        <div>
-          <h3 class="h3">Checked on arrival</h3>
-          <p>The other machine checks every file before the send counts as done.</p>
-        </div>
-        <div>
-          <h3 class="h3">A default machine</h3>
-          <p><code>pb send destination set studio</code>, and <code>--to</code> becomes optional.</p>
+          <b>data.csv delivered to studio</b>
+          <p>Checked on arrival.</p>
         </div>
       </div>
-    </div>
-  </section>
+    </Fragment>
+  </Row>
+
+  <Row id="large-title" title="Big files, bad Wi-Fi" flip points={["A stopped send picks up from the last byte that arrived", "Up to 2 GB per send through any network", "Unlimited mode: any size, straight between machines or your own relay"]}>
+    <p>The train goes into a tunnel halfway through a 40 GB dataset. When the signal is back, the send carries on.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float progress">
+          <div class="fhead"><b>dataset.tar → gpu-box</b><span>Unlimited</span></div>
+          <ol class="stops">
+            <li><span class="d-mono t">0%</span>Sending, straight to gpu-box</li>
+            <li class="cut"><span class="d-mono t">61%</span>Connection lost</li>
+            <li><span class="d-mono t">61%</span>Back, carrying on from the last byte</li>
+            <li class="done"><span class="d-mono t">100%</span>Delivered and checked</li>
+          </ol>
+        </div>
+        <div class="modes">
+          <div class="d-float mode"><b>Automatic</b><p>Up to 2 GB, any network</p></div>
+          <div class="d-float mode on"><b>Unlimited</b><p>Any size, direct or your relay</p></div>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="team-title" title="Files from your team" points={["A teammate asks, you approve", "Or let your whole team send to your machine", "Approve from pb or the console"]}>
+    <p>A teammate has the new designs. They ask to send them to your machine, and you approve once.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float req">
+          <div class="req-top">
+            <i class="face">m</i>
+            <div>
+              <b>maya wants to send you a file</b>
+              <p>design-v2.fig · 38 MB · to studio</p>
+            </div>
+          </div>
+          <div class="req-actions">
+            <span class="btn ghost">Decline</span>
+            <span class="btn primary">Approve</span>
+          </div>
+        </div>
+        <div class="d-float rule">
+          <span>Accept requests from acme automatically</span>
+          <i class="switch" aria-hidden="true"></i>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="path-title" title="Only the two machines can read it" flip points={["Encrypted end to end", "Nothing is kept on a server in between", "Checked on arrival before the send counts as done"]}>
+    <p>The file goes from one machine to the other. When they can't connect directly, a relay passes the encrypted bytes along and keeps nothing.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="path-map">
+          <div class="d-float node"><b>laptop</b><p>encrypts</p></div>
+          <div class="link"><span>direct</span></div>
+          <div class="d-float node"><b>studio</b><p>decrypts and checks</p></div>
+        </div>
+        <div class="relay">
+          <span class="d-float">relay · sees only encrypted bytes, stores nothing</span>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+
+  .path {
+    margin-left: 8px;
+    font-size: var(--text-tiny);
+    color: #3d4047;
+  }
+
+  .files {
+    padding: 0 16px 8px;
+    font-size: var(--text-small);
+  }
+
+  .files li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 80px;
+    gap: 12px;
+    align-items: center;
+    padding: 9px 0;
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  .files li:last-child {
+    border: 0;
+  }
+
+  .files li span:first-child {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .files li span:not(:first-child) {
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .files .head {
+    font-size: var(--text-tiny);
+    color: #9a9ca3;
+  }
+
+  .files .new span:last-child {
+    color: var(--cobalt);
+  }
+
+  .ext {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 22px;
+    border-radius: 4px;
+    font-style: normal;
+    font-size: var(--text-tiny);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    transform: scale(0.85);
+  }
+
+  .pdf {
+    background: #fde8e6;
+    color: #b42318;
+  }
+
+  .csv {
+    background: #e2f4ea;
+    color: #127a45;
+  }
+
+  .fig {
+    background: #efe9ff;
+    color: #6941c6;
+  }
+
+  .tar {
+    background: #e7edff;
+    color: var(--cobalt);
+  }
+
+  .label {
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .send {
+    padding-top: 14px;
+    font-size: var(--text-small);
+  }
+
+  .send > .label,
+  .send > .sub {
+    padding: 0 16px;
+  }
+
+  .track {
+    height: 6px;
+    margin: 12px 16px 8px;
+    border-radius: 3px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .track span {
+    display: block;
+    width: 72%;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--cobalt);
+  }
+
+  .sub {
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .icons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    padding: 22px 20px 26px;
+    font-size: var(--text-tiny);
+  }
+
+  .icons li {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+  }
+
+  .icons .ext {
+    width: 44px;
+    height: 54px;
+    transform: none;
+  }
+
+  .front.toast {
+    display: flex;
+    gap: 12px;
+    width: 52%;
+    padding: 14px 16px;
+  }
+
+  .toast p {
+    margin-top: 2px;
+    color: var(--fog);
+  }
+
+  .tick {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #dcf2e4;
+    color: #1f8a4c;
+    font-size: var(--text-tiny);
+  }
+
+  .progress,
+  .req {
+    font-size: var(--text-small);
+  }
+
+  .stops {
+    padding: 4px 16px 8px;
+  }
+
+  .stops li {
+    display: flex;
+    gap: 14px;
+    padding: 9px 0;
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  .stops li:last-child {
+    border: 0;
+  }
+
+  .stops .t {
+    width: 40px;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .cut {
+    color: #b45309;
+  }
+
+  .done {
+    color: #1f8a4c;
+  }
+
+  .modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .mode {
+    padding: 12px 14px;
+    font-size: var(--text-small);
+  }
+
+  .mode p {
+    margin-top: 2px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .mode.on {
+    border-color: var(--cobalt);
+    box-shadow: 0 0 0 0.5px var(--cobalt);
+  }
+
+  .req-top {
+    display: flex;
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .req-top p {
+    margin-top: 2px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .face {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #b45309;
+    color: #fff;
+    font-style: normal;
+  }
+
+  .req-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .btn {
+    padding: 6px 14px;
+    border-radius: 7px;
+    font-size: var(--text-tiny);
+  }
+
+  .ghost {
+    border: 0.5px solid var(--rule);
+  }
+
+  .primary {
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  .rule {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 12px 16px;
+    font-size: var(--text-small);
+  }
+
+  .switch {
+    position: relative;
+    flex: none;
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    background: var(--cobalt);
+  }
+
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .path-map {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(60px, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .node {
+    padding: 14px 16px;
+    font-size: var(--text-small);
+  }
+
+  .node p {
+    margin-top: 2px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .link {
+    position: relative;
+    height: 0;
+    margin: 0 10px;
+    border-top: 0.5px dashed var(--cobalt);
+  }
+
+  .link span {
+    position: absolute;
+    left: 50%;
+    top: -22px;
+    transform: translateX(-50%);
+    font-size: var(--text-tiny);
+    color: var(--cobalt);
+  }
+
+  .relay {
+    display: grid;
+    justify-items: center;
+    margin-top: 28px;
+  }
+
+  .relay span {
+    padding: 8px 14px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+    text-align: center;
+  }
+
+  @media (max-width: 620px) {
+    .front.toast {
+      width: auto;
+    }
+
+    .path-map {
+      grid-template-columns: 1fr;
+      gap: 26px;
+    }
+
+    .link {
+      display: none;
+    }
+  }
+</style>

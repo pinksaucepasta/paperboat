@@ -1,7 +1,6 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 
 const faq = [
   {
@@ -25,6 +24,21 @@ const faq = [
     a: 'You, on your own machines. For anyone else, running commands is one permission you give per machine, separate from terminals or SSH. See <a href="/features/teams/">teams and access</a>.',
   },
 ]
+
+const uses = [
+  { title: "Deploy scripts", text: "Wait for a machine, run the tests there, ship the build, restart the app. One file, and a failing step stops it." },
+  { title: "CI jobs", text: "A job runs a command on your own build box and gets its output and exit code, as if it ran on the runner." },
+  { title: "Coding agents", text: "Hand an agent a token that can run commands on the machines you pick, and nothing else." },
+  { title: "Quick checks", text: "Is the API up on staging? What branch is studio on? Ask without opening a shell." },
+]
+
+const commands: [string, string][] = [
+  ["pb exec studio -- git status", "Run a command on studio and get its output back"],
+  ["pb exec studio -- systemctl is-active api", "Check a service, with its exit code"],
+  ["pb wait build-01", "Wait until a machine is online"],
+  ["pb exec build-01 -- make test", "Run the tests on another machine"],
+  ["pb api-token create agent --expires 7d", "A token for a script or an agent"],
+]
 ---
 
 <Feature
@@ -35,41 +49,297 @@ const faq = [
   faq={faq}
   related={["terminal", "env", "ssh"]}
   compare={["diy", "teleport"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">Name the machine and the command. You get its output and its exit code back, as if it ran here.</p>
-  <Term slot="aside" lines={["$ pb exec studio -- systemctl is-active api", "active", "$ pb exec studio -- git -C /srv/api pull", "Already up to date."]} />
 
-  <Beat id="scripts-title" title="Made for scripts and CI">
-    <p>A failing command fails your script. Wait for a machine, run the tests there, ship the result, all from one file.</p>
-    <Term
-      slot="visual"
-      title="deploy.sh"
-      lines={["pb wait build-01", "pb exec build-01 -- make test", "pb send app.tar.gz --to web-01", "pb exec web-01 -- systemctl restart app"]}
-    />
-  </Beat>
+  <div slot="visual" class="stage hv">
+    <div class="d-float run">
+      <div class="fhead"><b>deploy.sh</b><span>4 steps</span></div>
+      <ol class="steps">
+        <li><i class="dot ok-dot"></i><span>Wait for <b>build-01</b></span><em>online</em></li>
+        <li><i class="dot ok-dot"></i><span><code class="d-mono">make test</code> on <b>build-01</b></span><em>exit 0</em></li>
+        <li><i class="dot ok-dot"></i><span>Send <code class="d-mono">app.tar.gz</code> to <b>web-01</b></span><em>delivered</em></li>
+        <li><i class="dot live"></i><span>Restart <code class="d-mono">app</code> on <b>web-01</b></span><em>running</em></li>
+      </ol>
+    </div>
+    <div class="d-float result">
+      <p class="d-mono label">Result</p>
+      <ul class="kv">
+        <li><span>Machine</span><code>studio</code></li>
+        <li><span>Command</span><code>systemctl is-active api</code></li>
+        <li><span>Output</span><code>active</code></li>
+        <li><span>Exit code</span><code class="good">0</code></li>
+      </ul>
+    </div>
+  </div>
 
-  <Beat id="agents-title" title="Safe to hand to an agent" flip>
-    <p>Give a coding agent a token that can run commands on the machines you pick, and nothing else.</p>
-    <Term slot="visual" lines={["$ pb api-token create agent --expires 7d", "$ pb policy explain --api-token agent \\", "    --dst machine:db --action exec", "DENIED: no rule allows it"]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">Exactly what you typed</h3>
-          <p>No shell in between, so nothing is split or expanded twice.</p>
-        </div>
-        <div>
-          <h3 class="h3">Your secrets are there</h3>
-          <p>Your <a href="/features/env/">ENV</a> values are set before the command starts.</p>
-        </div>
-        <div>
-          <h3 class="h3">JSON when you need it</h3>
-          <p><code>--json</code> gives output, errors and the exit code as events a program can read.</p>
+  <Row id="scripts-title" title="A failing command fails your script" points={["The exit code comes back unchanged", "Output and errors arrive where you'd expect them", "<code>--timeout</code> for anything that might hang"]}>
+    <p>Write the deploy once and trust it. When the tests fail on the build box, nothing after them runs.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float job">
+          <div class="fhead"><b>CI · deploy</b><span class="bad">failed</span></div>
+          <ol class="steps">
+            <li><i class="dot ok-dot"></i><span>Wait for <b>build-01</b></span><em>online</em></li>
+            <li class="failed"><i class="dot bad-dot"></i><span><code class="d-mono">make test</code> on <b>build-01</b></span><em class="bad">exit 2</em></li>
+            <li class="skipped"><i class="dot"></i><span>Send the build to <b>web-01</b></span><em>skipped</em></li>
+            <li class="skipped"><i class="dot"></i><span>Restart the app on <b>web-01</b></span><em>skipped</em></li>
+          </ol>
+          <p class="note d-mono">FAIL  api/session_test.go:41</p>
         </div>
       </div>
-    </div>
-  </section>
+    </Fragment>
+  </Row>
+
+  <Row id="agents-title" title="Safe to hand to an agent" flip points={["A token that expires", "Only the machines and actions you allow", "Every refusal names the missing rule"]}>
+    <p>Give a coding agent a token that can run commands on the machines you pick, and nothing else.</p>
+    <Fragment slot="stage">
+      <div class="back d-float">
+        <div class="fhead"><b>API token · agent</b><span>expires in 7 days</span></div>
+        <ul class="kv">
+          <li><span>Can run commands on</span><code>build-01</code></li>
+          <li><span>Terminals</span><code>no</code></li>
+          <li><span>Files</span><code>no</code></li>
+          <li><span>Everything else</span><code>no</code></li>
+        </ul>
+      </div>
+      <div class="front d-float refusal">
+        <b>Command on db refused</b>
+        <p>DENIED: no rule allows it</p>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="typed-title" title="Exactly what you typed" points={["No shell in between, so nothing is split twice", "Your <a href=\"/features/env/\">ENV</a> values are set before it starts", "Input is passed through, pipes work on your side"]}>
+    <p>Everything after <code>--</code> arrives on the other machine as the same words, in the same order. No quoting puzzles.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="argv">
+          <div class="d-float side">
+            <p class="d-mono label">You type</p>
+            <code class="d-mono line">pb exec studio -- grep -r "TODO: fix" src</code>
+          </div>
+          <div class="arrow" aria-hidden="true">↓</div>
+          <div class="d-float side">
+            <p class="d-mono label">studio runs</p>
+            <div class="chips d-mono"><span>grep</span><span>-r</span><span>TODO: fix</span><span>src</span></div>
+          </div>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="drop-title" title="A dropped network isn't a guess" flip points={["pb reconnects and waits for the result", "If it truly can't tell, it says so", "<code>--json</code> for programs that read the result"]}>
+    <p>When the Wi-Fi goes mid-command, pb gets the result once it's back. Your script never has to wonder whether it ran.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <ol class="d-float day">
+          <li><span class="d-mono t">14:02:07</span><b>Migration starts on db</b></li>
+          <li class="mid"><span class="d-mono t">14:02:19</span><b>Your Wi-Fi drops</b></li>
+          <li class="mid"><span class="d-mono t">14:02:31</span><b>pb reconnects and waits</b></li>
+          <li><span class="d-mono t">14:02:48</span><b>Result arrives</b><em class="good">exit 0</em></li>
+        </ol>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+
+  .steps {
+    padding: 6px 16px 10px;
+    font-size: var(--text-small);
+  }
+
+  .steps li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  .steps li:last-child {
+    border: 0;
+  }
+
+  .steps em {
+    margin-left: auto;
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+    white-space: nowrap;
+  }
+
+  .steps code {
+    font-size: var(--text-tiny);
+  }
+
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #d4d4d0;
+  }
+
+  .ok-dot {
+    background: #1f8a4c;
+  }
+
+  .bad-dot {
+    background: #b42318;
+  }
+
+  .live {
+    background: var(--cobalt);
+    box-shadow: 0 0 0 4px #e3e9fb;
+  }
+
+  .skipped {
+    color: #9a9ca3;
+  }
+
+  .steps em.bad,
+  .fhead span.bad,
+  .bad {
+    color: #b42318;
+  }
+
+  .good {
+    color: #1f8a4c;
+  }
+
+  .label {
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .result {
+    padding-top: 12px;
+    font-size: var(--text-small);
+  }
+
+  .result .label {
+    padding: 0 16px;
+  }
+
+  .note {
+    padding: 10px 16px;
+    border-top: 0.5px solid var(--rule);
+    background: #fdf3f2;
+    font-size: var(--text-tiny);
+    color: #b42318;
+  }
+
+  .back.d-float {
+    font-size: var(--text-small);
+  }
+
+  .front.refusal {
+    width: 50%;
+    padding: 14px 16px;
+    border-left: 0.5px solid #b42318;
+  }
+
+  .refusal p {
+    margin-top: 2px;
+    font-family: var(--font-mono);
+    font-size: var(--text-tiny);
+    color: #b42318;
+  }
+
+  .argv {
+    display: grid;
+    gap: 10px;
+    justify-items: center;
+  }
+
+  .side {
+    width: 100%;
+    padding: 14px 16px;
+  }
+
+  .line {
+    display: block;
+    margin-top: 6px;
+    font-size: var(--text-small);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .arrow {
+    color: #9a9ca3;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .chips span {
+    padding: 4px 10px;
+    border: 0.5px solid #c9d6fb;
+    border-radius: 6px;
+    background: #eef2ff;
+    font-size: var(--text-small);
+    color: var(--cobalt);
+    white-space: pre;
+  }
+
+  .day {
+    padding: 8px 20px;
+  }
+
+  .day li {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    padding: 12px 0;
+    border-bottom: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+  }
+
+  .day li:last-child {
+    border: 0;
+  }
+
+  .day .t {
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .day em {
+    margin-left: auto;
+    font-style: normal;
+    font-size: var(--text-tiny);
+  }
+
+  .day .mid b {
+    font-weight: 400;
+    color: var(--fog);
+  }
+
+  @media (max-width: 620px) {
+    .front.refusal {
+      width: auto;
+    }
+  }
+</style>

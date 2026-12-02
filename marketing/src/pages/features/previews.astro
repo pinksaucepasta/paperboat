@@ -1,8 +1,7 @@
 ---
 import { Image } from "astro:assets"
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 import previews from "../../assets/console/previews.png"
 import { previewDomain } from "../../site"
 
@@ -32,6 +31,21 @@ const faq = [
     a: "On your own machine. The console reads them from there over an encrypted connection.",
   },
 ]
+
+const uses = [
+  { title: "Show a client", text: "Send a link to the work in progress. They open it on their own laptop, no deploy needed." },
+  { title: "Webhooks in development", text: "Point a payment or Git webhook at the link, watch each request arrive and send it again." },
+  { title: "Your phone, real HTTPS", text: "Open the dev server on a real phone, with a certificate the browser trusts." },
+  { title: "A build folder", text: "Put ./dist online as it is. No server to start." },
+]
+
+const commands: [string, string][] = [
+  ["pb preview 3000", "Share port 3000 with anyone who has the link"],
+  ["pb preview 3000 --private", "Only you can open it"],
+  ["pb preview 3000 --team", "You and your teammates"],
+  ["pb preview ./dist", "Share a folder of static files"],
+  ["pb preview unix:///tmp/app.sock", "Share a Unix socket"],
+]
 ---
 
 <Feature
@@ -42,56 +56,276 @@ const faq = [
   faq={faq}
   related={["tunnels", "private-access", "self-hosting"]}
   compare={["ngrok", "cloudflare-tunnel", "pangolin"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">One command gives the app on your machine a public HTTPS address. Send the link, get feedback, press Ctrl+C when you're done.</p>
-  <Term
-    slot="aside"
-    lines={["$ pb preview 3000", "Preview ready", `https://quiet-river-lantern-4821.${previewDomain}`, "", "Press Ctrl+C to stop"]}
-  />
 
-  <Beat id="see-title" title="See every request" wide>
-    <p>Every request that reaches your app is kept on your machine. Look inside one, or send it again while you fix the bug.</p>
-    <figure slot="visual" class="shot">
-      <Image src={previews} alt="The console's Previews page: three live previews on macbook, studio and staging, one visible only to its owner." widths={[1136, 2272]} sizes="1136px" format="png" />
-    </figure>
-  </Beat>
-
-  <Beat id="who-title" title="Public, private or team">
-    <p>Share with anyone who has the link, or only with yourself or your team, signed in on their own machines.</p>
-    <Term slot="visual" lines={["$ pb preview 3000", "# anyone with the link", "$ pb preview 3000 --private", "# only you", "$ pb preview 3000 --team", "# you and your teammates"]} />
-  </Beat>
-
-  <Beat id="what-title" title="A port, a folder or a socket" flip>
-    <p>Share a running app, a folder of static files from a build, or a Unix socket.</p>
-    <Term slot="visual" lines={["$ pb preview 8080", "$ pb preview ./dist", "$ pb preview unix:///tmp/app.sock"]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">Live at once</h3>
-          <p>The link works at once, even before your app has started.</p>
-        </div>
-        <div>
-          <h3 class="h3">Stops on its own</h3>
-          <p><code>--ttl 2h</code> ends the preview after two hours, so nothing stays open by mistake.</p>
-        </div>
-        <div>
-          <h3 class="h3">Becomes a tunnel</h3>
-          <p>Press <kbd>t</kbd> and the preview becomes a <a href="/features/tunnels/">permanent address</a>.</p>
-        </div>
+  <div slot="visual" class="stage hv">
+    <div class="d-float site-win">
+      <div class="browser"><i></i><i></i><i></i><span class="url"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>quiet-river-lantern-4821.{previewDomain}</span></div>
+      <div class="app" aria-hidden="true">
+        <span class="app-nav"><b></b><i></i><i></i><i></i></span>
+        <span class="app-title"></span>
+        <span class="app-line"></span>
+        <span class="app-line short"></span>
+        <span class="app-cards"><i></i><i></i><i></i></span>
       </div>
     </div>
-  </section>
+    <div class="d-float reqs">
+      <div class="fhead"><b>Requests</b><span>live</span></div>
+      <ul class="log">
+        <li><span class="good">200</span><span class="what d-mono">GET /</span><span class="time">38 ms</span></li>
+        <li><span class="good">200</span><span class="what d-mono">GET /api/session</span><span class="time">61 ms</span></li>
+        <li><span class="bad">500</span><span class="what d-mono">POST /api/signup</span><span class="time">12 ms</span></li>
+        <li><span class="good">200</span><span class="what d-mono">GET /app.js</span><span class="time">9 ms</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <Row id="see-title" title="See every request" points={["Kept on your own machine", "Every header, as it arrived", "Send one again while you fix the bug"]}>
+    <p>Every request that reaches your app is kept on your machine. Look inside one, or send it again after your change.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b class="d-mono">POST /api/signup</b><span class="bad">500</span></div>
+          <ul class="kv">
+            <li><span>content-type</span><code>application/json</code></li>
+            <li><span>user-agent</span><code>Mozilla/5.0 (iPhone)</code></li>
+            <li><span>origin</span><code>https://acme.com</code></li>
+          </ul>
+          <div class="replay"><span>Fixed it?</span><span class="btn">↻ Replay</span></div>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="who-title" title="Public, private or team" flip points={["Anyone with the link, by default", "Only you, from your signed-in machines", "Your team, from theirs"]}>
+    <p>Decide who can open it when you start it. A private preview never answers a stranger.</p>
+    <Fragment slot="stage">
+      <div class="solo who-list">
+        <div class="d-float who-card"><span class="ic pub" aria-hidden="true">◎</span><div><b>Anyone with the link</b><em>for a client or a webhook</em></div></div>
+        <div class="d-float who-card"><span class="ic me" aria-hidden="true">●</span><div><b>Only you</b><em>signed in on your own machines</em></div></div>
+        <div class="d-float who-card"><span class="ic team" aria-hidden="true">◍</span><div><b>Team acme</b><em>your teammates, on theirs</em></div></div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="what-title" title="A port, a folder or a socket" points={["Live before your app has started", "HTTP/2, HTTP/3 and WebSocket", "Ends with Ctrl+C or after the time you set"]}>
+    <p>Share a running app, a folder of static files from a build, or a Unix socket. Each gets the same kind of link.</p>
+    <Fragment slot="stage">
+      <div class="solo flow">
+        <div class="srcs">
+          <span class="d-float src d-mono">localhost:8080</span>
+          <span class="d-float src d-mono">./dist</span>
+          <span class="d-float src d-mono">/tmp/app.sock</span>
+        </div>
+        <span class="arrow" aria-hidden="true">→</span>
+        <span class="d-float link d-mono">https://…{previewDomain}</span>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="all-title" title="Every preview in one place" flip points={["Who can open each one", "When it stops", "Press t to make one permanent"]}>
+    <p>The console lists every live preview across your machines. When one should stay, turn it into a <a href="/features/tunnels/">tunnel</a>.</p>
+    <Fragment slot="stage">
+      <figure class="solo shot">
+        <Image src={previews} alt="The console's Previews page: three live previews on macbook, studio and staging, one visible only to its owner." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="png" />
+      </figure>
+    </Fragment>
+  </Row>
 </Feature>
 
 <style>
-  .shot {
-    border-radius: 12px;
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+
+  .app {
+    display: grid;
+    gap: 12px;
+    padding: 20px 22px 26px;
+  }
+
+  .app span {
+    display: block;
+  }
+
+  .app-nav {
+    display: flex !important;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .app-nav b {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--cobalt);
+  }
+
+  .app-nav i {
+    width: 42px;
+    height: 7px;
+    border-radius: 4px;
+    background: #e8e8e6;
+  }
+
+  .app-title {
+    width: 62%;
+    height: 18px;
+    border-radius: 5px;
+    background: #2a2a2a;
+  }
+
+  .app-line {
+    width: 84%;
+    height: 8px;
+    border-radius: 4px;
+    background: #e8e8e6;
+  }
+
+  .app-line.short {
+    width: 54%;
+  }
+
+  .app-cards {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 8px;
+  }
+
+  .app-cards i {
+    height: 64px;
+    border-radius: 8px;
+    background: #f1f3f9;
+  }
+
+  .reqs {
+    font-size: var(--text-small);
+  }
+
+  .reqs .log li {
+    gap: 12px;
+  }
+
+  .replay {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .btn {
+    padding: 5px 12px;
+    border-radius: 7px;
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  .who-list {
+    gap: 12px;
+  }
+
+  .who-card {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding: 14px 16px;
+    font-size: var(--text-small);
+  }
+
+  .who-card div {
+    display: grid;
+  }
+
+  .who-card em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .ic {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+
+  .pub {
+    background: #fff1e3;
+    color: #b45309;
+  }
+
+  .me {
+    background: #e7edff;
+    color: var(--cobalt);
+  }
+
+  .team {
+    background: #e2f4ea;
+    color: #127a45;
+  }
+
+  .flow {
+    grid-template-columns: auto auto auto;
+    justify-content: center;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .srcs {
+    display: grid;
+    gap: 10px;
+  }
+
+  .src,
+  .link {
+    padding: 10px 14px;
+    font-size: var(--text-tiny);
+  }
+
+  .link {
+    color: var(--cobalt);
+  }
+
+  .arrow {
+    font-size: var(--text-card);
+    color: #9a9ca3;
+  }
+
+  @media (max-width: 620px) {
+    .flow {
+      display: grid;
+      grid-template-columns: 1fr;
+      justify-items: center;
+    }
+
+    .arrow {
+      transform: rotate(90deg);
+    }
+  }
+
+  .solo.shot {
+    inset: 24px;
+    border-radius: 9px;
     overflow: hidden;
-    background: var(--paper);
     box-shadow:
       0 0 0 0.5px rgb(20 20 20 / 0.08),
       0 24px 48px -32px rgb(20 20 20 / 0.18);
@@ -100,6 +334,8 @@ const faq = [
   .shot :global(img) {
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
+    object-fit: cover;
+    object-position: left top;
   }
 </style>

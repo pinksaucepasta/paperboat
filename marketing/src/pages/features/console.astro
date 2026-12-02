@@ -1,10 +1,8 @@
 ---
 import { Image } from "astro:assets"
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 import machines from "../../assets/console/machines.png"
-import terminals from "../../assets/console/terminals.png"
 import previews from "../../assets/console/previews.png"
 import { plans } from "../../site"
 
@@ -26,6 +24,21 @@ const faq = [
     a: "On the console's sign-in page, or with your company's single sign-on. Signing in from pb opens the same page and asks you to approve that computer.",
   },
 ]
+
+const uses = [
+  { title: "A borrowed computer", text: "Open a terminal on your server from any browser, end-to-end encrypted, with nothing installed." },
+  { title: "Bringing people in", text: "Invite a teammate, pick their role, and see who has joined." },
+  { title: "Reading the audit log", text: "Who did what, on which machine, and whether it was allowed. Read it here, or export it." },
+  { title: "Watching requests come in", text: "Keep a preview open in one tab and its requests in another while you test." },
+]
+
+const commands: [string, string][] = [
+  ["pb machine add --name build-02", "Add a machine, like Add machine in the console"],
+  ["pb connect studio", "Open the same shells from your terminal"],
+  ["pb preview 3000", "Start a preview the console shows"],
+  ["pb env set STRIPE_KEY", "Set a secret, as in the ENV page"],
+  ["pb team activity acme --since 1h", "Read the last hour of activity"],
+]
 ---
 
 <Feature
@@ -35,59 +48,123 @@ const faq = [
   headline="All your machines in one tab"
   faq={faq}
   related={["terminal", "previews", "teams"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">Open a terminal, check a preview, approve a file or change who can reach what, from any browser.</p>
-  <Term slot="aside" lines={["$ pb machine add --name build-02", "# prints a one-time install line", "# or press Add machine in the console"]} />
 
-  <Beat id="machines-title" title="Every machine at a glance" wide>
-    <p>See which machines are online, what each is running and how much traffic you've used this month.</p>
-    <figure slot="visual" class="shot">
-      <Image src={machines} alt="The Paperboat console: seven machines, six online, with their addresses, what each is running and this month's bandwidth." widths={[1376, 2752]} sizes="1200px" format="png" />
-    </figure>
-  </Beat>
+  <figure slot="visual" class="hero-shot">
+    <Image src={machines} alt="The Paperboat console: seven machines, six online, with their addresses, what each is running and this month's bandwidth." widths={[1376, 2752]} sizes="(min-width: 1280px) 1200px, 100vw" format="png" />
+  </figure>
 
-  <Beat id="terminals-title" title="Terminals in the browser" wide>
-    <p>The same shells you open with pb, end-to-end encrypted from your browser to the machine. Handy on a borrowed computer.</p>
-    <figure slot="visual" class="shot">
-      <Image src={terminals} alt="The console's Terminals page: four open terminals on studio, gpu-box and staging, one in use." widths={[1136, 2272]} sizes="1136px" format="png" />
-    </figure>
-  </Beat>
-
-  <Beat id="previews-title" title="What's online right now" wide>
-    <p>Every live preview and tunnel, who can open it, and when it stops. Watch requests arrive and replay them.</p>
-    <figure slot="visual" class="shot">
-      <Image src={previews} alt="The console's Previews page: three live previews on macbook, studio and staging, one visible only to its owner." widths={[1136, 2272]} sizes="1136px" format="png" />
-    </figure>
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">Secrets in your browser</h3>
-          <p>ENV values are entered and decrypted in your browser, never on our servers.</p>
-        </div>
-        <div>
-          <h3 class="h3">Access as a grid</h3>
-          <p>Edit rules as a grid or as the file, test them, and roll back to any version.</p>
-        </div>
-        <div>
-          <h3 class="h3">Usage and billing</h3>
-          <p>Bandwidth by path, your limits, your plan and invoices.</p>
+  <Row id="terminals-title" title="Terminals in the browser" points={["The same shells you open with pb", "Encrypted between the browser and the machine", `${plans[0].browserTerminals} at once on Free, ${plans[1].browserTerminals} on Pro`]}>
+    <p>Handy on a borrowed computer. The encryption runs in your browser, so the shell is as private as it is in pb.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="browser"><i></i><i></i><i></i><span class="url"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>Console · studio · default</span></div>
+          <div class="dark in-browser">
+<pre class="d-mono">ana@studio:~$ htop
+  CPU  ▮▮▮▮▮▮▮▮▯▯▯▯  64%
+  Mem  ▮▮▮▮▮▯▯▯▯▯▯▯  41%
+  <span class="dim">python train.py   ana   58%</span>
+  <span class="dim">node server.js    ana    4%</span></pre>
+          </div>
+          <div class="e2e"><span class="lock" aria-hidden="true">●</span>End-to-end encrypted from this browser to studio</div>
         </div>
       </div>
-    </div>
-  </section>
+    </Fragment>
+  </Row>
+
+  <Row id="previews-title" title="What's online right now" flip points={["Every preview and tunnel, on every machine", "Who can open each one, and when it stops", "Requests as they arrive, ready to replay"]}>
+    <p>See at a glance what you've put on the internet, and close what you no longer need.</p>
+    <Fragment slot="stage">
+      <figure class="solo shot">
+        <Image src={previews} alt="The console's Previews page: three live previews on macbook, studio and staging, one visible only to its owner." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="png" />
+      </figure>
+    </Fragment>
+  </Row>
+
+  <Row id="access-title" title="Access as a grid" points={["Edit as a grid or as the file", "Test a change before it applies", "Roll back to any version"]}>
+    <p>Who can reach what, laid out as groups against machines. Change a cell, test it, save it.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>Access · acme</b><span>version 14</span></div>
+          <table class="grid">
+            <thead><tr><th></th><th>prod</th><th>staging</th><th>db</th></tr></thead>
+            <tbody>
+              <tr><th>ops</th><td class="y">terminal, exec</td><td class="y">all</td><td class="y">port 5432</td></tr>
+              <tr><th>dev</th><td class="n">none</td><td class="y">terminal, files</td><td class="n">none</td></tr>
+              <tr><th>ci</th><td class="n">none</td><td class="y">exec</td><td class="n">none</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="secrets-title" title="Secrets, usage and billing" flip points={["ENV values entered and decrypted in your browser", "Bandwidth by path, and your limits", "Your plan and invoices"]}>
+    <p>The settings you'd rather not do from a terminal, with the secrets never leaving your browser in readable form.</p>
+    <Fragment slot="stage">
+      <div class="back d-float">
+        <div class="fhead"><b>ENV · personal</b><span>3 values</span></div>
+        <ul class="kv">
+          <li><span><code>STRIPE_KEY</code></span><code class="sealed">encrypted</code></li>
+          <li><span><code>OPENAI_API_KEY</code></span><code class="sealed">encrypted</code></li>
+          <li><span><code>DATABASE_URL</code></span><code class="sealed">encrypted</code></li>
+        </ul>
+      </div>
+      <div class="front d-float">
+        <div class="chart">
+          <p>Bandwidth this month</p>
+          <div class="bars" aria-hidden="true">
+            <span style="height: 30%"></span><span style="height: 46%"></span><span style="height: 38%"></span><span style="height: 62%"></span><span style="height: 54%"></span><span class="hot" style="height: 84%"></span><span style="height: 40%"></span>
+          </div>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
 
 <style>
-  .shot {
-    width: fit-content;
-    max-width: 100%;
+  .hero-shot {
     border-radius: 12px;
     overflow: hidden;
-    background: var(--paper);
+  }
+
+  .hero-shot :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .in-browser {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .in-browser pre {
+    font-size: var(--text-tiny);
+  }
+
+  .e2e {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 14px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .lock {
+    color: #1f8a4c;
+  }
+
+  .solo.shot {
+    inset: 24px;
+    border-radius: 9px;
+    overflow: hidden;
     box-shadow:
       0 0 0 0.5px rgb(20 20 20 / 0.08),
       0 24px 48px -32px rgb(20 20 20 / 0.18);
@@ -95,8 +172,44 @@ const faq = [
 
   .shot :global(img) {
     display: block;
-    width: 1136px;
-    max-width: 100%;
-    height: auto;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: left top;
+  }
+
+  .grid {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-tiny);
+  }
+
+  .grid th,
+  .grid td {
+    padding: 11px 14px;
+    border-top: 0.5px solid var(--rule);
+    text-align: left;
+  }
+
+  .grid thead th {
+    border: 0;
+    color: #8a8d94;
+    font-weight: 500;
+  }
+
+  .grid tbody th {
+    font-weight: 600;
+  }
+
+  .y {
+    color: #127a45;
+  }
+
+  .n {
+    color: #9a9ca3;
+  }
+
+  .sealed {
+    opacity: 0.7;
   }
 </style>

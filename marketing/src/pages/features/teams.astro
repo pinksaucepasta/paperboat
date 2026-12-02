@@ -1,7 +1,6 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 import { addonPrices, addons, auditRetention, plans } from "../../site"
 
 const faq = [
@@ -30,6 +29,31 @@ const faq = [
     a: `${plans[2].price} per seat a month, or ${plans[2].yearly} a year.`,
   },
 ]
+
+const uses = [
+  { title: "A contractor for a month", text: "A terminal on one staging machine, nothing else. Take it back in one step when the job is done." },
+  { title: "CI and agents", text: "An API token that can run commands on machines tagged ci, and do nothing more." },
+  { title: "An audit", text: "Who did what to which machine, and whether it was allowed. Export it for whoever asks." },
+  { title: "Someone leaves", text: "Remove them, or let directory sync do it. Their open sessions end at once." },
+]
+
+const commands: [string, string][] = [
+  ["pb policy explain --src user:maya --dst machine:db --action exec", "Ask why someone can or can't do something"],
+  ["pb policy explain --dst machine:db", "See who can do what on a machine"],
+  ["pb team invite acme maya@acme.com --generation 7", "Invite someone to the team"],
+  ["pb team role acme maya@acme.com auditor --generation 8", "Change their role"],
+  ["pb team activity acme --since 1h", "Read the last hour of the activity log"],
+]
+
+const permissions: [string, boolean][] = [
+  ["Terminal", true],
+  ["Commands", true],
+  ["SSH", false],
+  ["Files", true],
+  ["Previews", false],
+  ["Tunnels", false],
+  ["Ports", true],
+]
 ---
 
 <Feature
@@ -40,46 +64,347 @@ const faq = [
   faq={faq}
   related={["recordings", "ssh", "private-access"]}
   compare={["teleport", "tailscale", "netbird"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">Give each person exactly what they need on each machine: a terminal here, a database port there. Take it back in one step.</p>
-  <Term slot="aside" lines={["$ pb policy explain --src user:maya \\", "    --dst machine:db --action exec", "DENIED: no rule allows it", "", "$ pb policy explain --dst machine:db", "# who can do what on db"]} />
 
-  <Beat id="rules-title" title="Rules you can read">
-    <p>Access lives in one short file: groups, tags and rules. Ask why someone can or can't do something, and the answer names the rule.</p>
-    <Term
-      slot="visual"
-      title="policy.json"
-      lines={['{', '  "src": ["group:ops"],', '  "dst": ["tag:prod"],', '  "allow": ["terminal", "exec"]', '}']}
-    />
-  </Beat>
-
-  <Beat id="roles-title" title="Roles for everyone" flip>
-    <p>Owners, admins, billing, auditors and members. Each sees what their job needs, and nothing more.</p>
-    <Term slot="visual" lines={["$ pb team invite acme maya@acme.com \\", "    --generation 7", "$ pb team role acme maya@acme.com auditor \\", "    --generation 8"]} />
-  </Beat>
-
-  <Beat id="audit-title" title="Every action in the log">
-    <p>Who opened a terminal, sent a file or changed a rule, and whether it was allowed. Export it, or stream it to your own storage.</p>
-    <Term slot="visual" lines={["$ pb team activity acme --since 1h", "09:12  maya  terminal  staging  success", "09:14  maya  exec      db       denied"]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">One permission at a time</h3>
-          <p>Terminal, commands, SSH, files, previews, tunnels and ports are separate permissions.</p>
-        </div>
-        <div>
-          <h3 class="h3">Single sign-on</h3>
-          <p>SAML or OpenID Connect, with directory sync, as add-ons: {addonPrices}.</p>
-        </div>
-        <div>
-          <h3 class="h3">Tokens for machines</h3>
-          <p>API tokens that expire and can do only what you allow, for CI and agents.</p>
-        </div>
+  <div slot="visual" class="stage hv">
+    <div class="d-float grant">
+      <div class="fhead"><b>group:dev on tag:staging</b><span>5 machines</span></div>
+      <ul class="perms">
+        {permissions.map(([name, on]) => (
+          <li>
+            <span>{name}</span>
+            <i class:list={["switch", { on }]} aria-label={on ? "allowed" : "not allowed"}></i>
+          </li>
+        ))}
+      </ul>
+    </div>
+    <div class="hv-side">
+      <div class="d-float why">
+        <p class="d-mono q">Can maya run commands on db?</p>
+        <p class="no-answer"><b>Denied</b> No rule allows it.</p>
+      </div>
+      <div class="d-float why">
+        <p class="d-mono q">Can maya open a terminal on staging-2?</p>
+        <p class="yes-answer"><b>Allowed</b> group:dev on tag:staging</p>
       </div>
     </div>
-  </section>
+  </div>
+
+  <Row id="rules-title" title="Rules you can read" points={["Groups of people, tags of machines", "Ask why, and the answer names the rule", "Joining a team grants nothing by itself"]}>
+    <p>Access lives in one short file. A machine is shared with the team on purpose, and each person's access to it is a rule you can read.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float rulebook">
+          <div class="fhead"><b>Rules · acme</b><span>3</span></div>
+          <ol>
+            <li><em class="g">group:ops</em><span>terminal, commands</span><em class="t">tag:prod</em></li>
+            <li><em class="g">group:dev</em><span>terminal, files, ports</span><em class="t">tag:staging</em></li>
+            <li><em class="g">group:qa</em><span>commands</span><em class="t">tag:ci</em></li>
+          </ol>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="roles-title" title="Roles for everyone" flip points={["Owners, admins, billing, auditors and members", "Each sees what their job needs", "And nothing more"]}>
+    <p>The person who pays and the person who checks the log each get a role that fits their job.</p>
+    <Fragment slot="stage">
+      <div class="roles">
+        {[["ana", "Owner"], ["raj", "Admin"], ["li", "Billing"], ["sam", "Auditor"], ["maya", "Member"], ["tom", "Member"]].map(([who, role], i) => (
+          <div class="d-float role">
+            <i class={`face f${i % 3}`}>{who[0]}</i>
+            <b>{who}</b>
+            <span>{role}</span>
+          </div>
+        ))}
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="audit-title" title="Every action in the log" points={["Who did what to which machine, and whether it was allowed", "Never terminal contents, file contents or secrets", `Kept ${auditRetention[1]} on Pro and ${auditRetention[2]} on Team`]}>
+    <p>Someone opened a terminal, sent a file or changed a rule. It's in the log. Export it, or stream it to your own storage.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>Activity · acme</b><span>last hour</span></div>
+          <ul class="log">
+            <li><span class="time">09:12</span><span class="who">maya</span><span class="what">opened a terminal on staging</span><span class="good">allowed</span></li>
+            <li><span class="time">09:14</span><span class="who">maya</span><span class="what">ran a command on db</span><span class="bad">denied</span></li>
+            <li><span class="time">09:20</span><span class="who">raj</span><span class="what">changed a rule</span><span class="good">allowed</span></li>
+            <li><span class="time">09:31</span><span class="who">ci</span><span class="what">ran a command on build-01</span><span class="good">allowed</span></li>
+            <li><span class="time">09:40</span><span class="who">ana</span><span class="what">removed sam from acme</span><span class="good">allowed</span></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="sso-title" title="Sign-in from your identity provider" flip points={["Any SAML or OpenID Connect provider", "Okta, Microsoft Entra ID, Google Workspace", `Add-ons on a team of any size: ${addonPrices}`]}>
+    <p>People sign in with the company account they already have. With directory sync, removing someone there removes them here: their sessions end and their team API tokens stop working.</p>
+    <Fragment slot="stage">
+      <div class="flow">
+        <div class="d-float idp">
+          <p class="d-mono">Identity provider</p>
+          <ul>
+            <li>Okta</li>
+            <li>Microsoft Entra ID</li>
+            <li>Google Workspace</li>
+          </ul>
+        </div>
+        <svg class="to" width="40" height="24" viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M2 12h34M28 5l8 7-8 7" />
+        </svg>
+        <div class="d-float out">
+          <div class="fhead"><b>sam left the company</b></div>
+          <ul class="kv">
+            <li><span>Removed from acme</span><code class="good">done</code></li>
+            <li><span>Open sessions</span><code class="good">ended</code></li>
+            <li><span>Team API tokens</span><code class="good">stopped</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+
+  .perms {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+    padding: 6px 16px 10px;
+  }
+
+  .perms li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 0;
+    border-bottom: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+  }
+
+  .switch {
+    position: relative;
+    width: 28px;
+    height: 16px;
+    border-radius: 99px;
+    background: #dcdcd8;
+  }
+
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+  }
+
+  .switch.on {
+    background: var(--cobalt);
+  }
+
+  .switch.on::after {
+    left: 14px;
+  }
+
+  .hv-side {
+    display: grid;
+    gap: 14px;
+  }
+
+  .why {
+    padding: 14px 16px;
+    font-size: var(--text-small);
+  }
+
+  .why .q {
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .why p + p {
+    margin-top: 6px;
+  }
+
+  .why b {
+    margin-right: 8px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-weight: 500;
+    font-size: var(--text-tiny);
+  }
+
+  .no-answer b {
+    background: #fdecec;
+    color: #b42318;
+  }
+
+  .yes-answer b {
+    background: #e2f4ea;
+    color: #127a45;
+  }
+
+  .rulebook ol {
+    padding: 4px 16px 8px;
+  }
+
+  .rulebook li {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 0;
+    border-bottom: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+  }
+
+  .rulebook li:last-child {
+    border: 0;
+  }
+
+  .rulebook span {
+    color: var(--fog);
+    text-align: center;
+  }
+
+  .rulebook em {
+    padding: 2px 9px;
+    border-radius: 99px;
+    font-style: normal;
+    font-family: var(--font-mono);
+    font-size: var(--text-tiny);
+  }
+
+  .rulebook .g {
+    background: #e7edff;
+    color: var(--cobalt);
+  }
+
+  .rulebook .t {
+    background: #e2f4ea;
+    color: #127a45;
+  }
+
+  .roles {
+    position: absolute;
+    inset: 32px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    align-content: center;
+  }
+
+  .role {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 18px 12px;
+    font-size: var(--text-small);
+  }
+
+  .role span {
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .face {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    margin-bottom: 4px;
+    border-radius: 50%;
+    font-style: normal;
+    color: #fff;
+  }
+
+  .f0 {
+    background: #1d52eb;
+  }
+
+  .f1 {
+    background: #b45309;
+  }
+
+  .f2 {
+    background: #127a45;
+  }
+
+  .log .who {
+    width: 40px;
+  }
+
+  .flow {
+    position: absolute;
+    inset: 32px;
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) auto minmax(0, 5fr);
+    gap: 14px;
+    align-items: center;
+  }
+
+  .idp {
+    padding: 14px 16px;
+    font-size: var(--text-small);
+  }
+
+  .idp p {
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .idp li {
+    padding: 7px 0;
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  .idp li:last-child {
+    border: 0;
+  }
+
+  .to {
+    color: #8a8d94;
+  }
+
+  @media (max-width: 620px) {
+    .roles,
+    .flow {
+      position: static;
+    }
+
+    .roles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .flow {
+      grid-template-columns: 1fr;
+    }
+
+    .to {
+      justify-self: center;
+      transform: rotate(90deg);
+    }
+  }
+</style>

@@ -99,4 +99,11 @@ const { id, title, points = [], flip = false } = Astro.props
   .stage {
     min-height: 400px;
   }
+
+  /* Phones stack the stage's pieces (global.css), so it is only as tall as they are. */
+  @media (max-width: 620px) {
+    .stage {
+      min-height: 0;
+    }
+  }
 </style>

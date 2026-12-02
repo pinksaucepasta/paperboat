@@ -1,7 +1,6 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 
 const faq = [
   {
@@ -25,6 +24,20 @@ const faq = [
     a: "Every plan, Free included. The Team plan adds an archive in your own bucket and recording by rule.",
   },
 ]
+
+const uses = [
+  { title: "The 2 a.m. fix", text: "Play back the steps that brought the server back, instead of piecing them together from memory." },
+  { title: "Teaching by showing", text: "Record a setup once. A new teammate watches it at their own pace, as often as they need." },
+  { title: "Production on record", text: "One team rule records every session on the machines you tag, without anyone remembering to." },
+  { title: "Sharing a session", text: "Export an asciicast file and play it anywhere asciinema runs." },
+]
+
+const commands: [string, string][] = [
+  ["pb recordings start", "Record the session you're in"],
+  ["pb recordings list", "See what's been recorded"],
+  ["pb recordings play rec_7k2 --speed 2", "Play one back at twice the speed"],
+  ["pb recordings export rec_7k2 -o fix.cast", "Save it as an asciicast file"],
+]
 ---
 
 <Feature
@@ -35,42 +48,251 @@ const faq = [
   faq={faq}
   related={["terminal", "teams", "console"]}
   compare={["teleport", "diy"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">Record a session while you work, then watch it again: in your terminal, in the browser, or at twice the speed.</p>
-  <Term slot="aside" lines={["$ pb recordings start", "Recording session S12. Everyone sees REC.", "", "$ pb recordings play rec_7k2 --speed 2"]} />
 
-  <Beat id="why-title" title="See exactly what happened">
-    <p>The fix that worked at 2 a.m., the deploy that didn't, the steps a new teammate needs. Play it back instead of guessing.</p>
-    <Term slot="visual" title="Recordings" lines={["$ pb recordings list", "rec_7k2  studio   today 02:14   manual", "rec_6m9  staging  yesterday     rule"]} />
-  </Beat>
-
-  <Beat id="share-title" title="Keep it, share it" flip>
-    <p>Export a recording as an asciicast file and play it anywhere asciinema runs.</p>
-    <Term slot="visual" lines={["$ pb recordings export rec_7k2 -o fix.cast", "✓ Saved fix.cast"]} />
-  </Beat>
-
-  <Beat id="team-title" title="For teams: record by rule">
-    <p>One rule records every session on the machines you tag, and a copy can go to your own S3 bucket.</p>
-    <Term slot="visual" title="policy.json" lines={['{', '  "src": ["group:engineering"],', '  "dst": ["tag:prod"],', '  "allow": ["record"]', '}']} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">Encrypted at rest</h3>
-          <p>Recordings are encrypted on the machine and decrypted only on the computer that plays them.</p>
-        </div>
-        <div>
-          <h3 class="h3">Always visible</h3>
-          <p>Everyone in the session sees the REC mark while it records.</p>
-        </div>
-        <div>
-          <h3 class="h3">Every replay logged</h3>
-          <p>Who watched or exported which recording, and when, is in the audit log.</p>
-        </div>
+  <div slot="visual" class="stage hv">
+    <div class="dark player">
+      <div class="bar d-mono pbar"><span>rec_7k2 · studio · today 02:14</span><span class="speed">2×</span></div>
+<pre class="d-mono">ana@studio:~$ systemctl status api
+<span class="bad-d">● api.service failed</span>
+ana@studio:~$ sudo journalctl -u api -n 1
+<span class="dim">disk full: /var/log/api</span>
+ana@studio:~$ sudo systemctl restart api
+<span class="ok">● api.service active</span></pre>
+      <div class="scrub" aria-hidden="true">
+        <span class="play">▶</span>
+        <span class="track"><i class="done"></i><b style="left: 34%"></b><b style="left: 61%"></b><b style="left: 88%"></b></span>
+        <span class="d-mono clock">02:51 / 04:31</span>
       </div>
     </div>
-  </section>
+    <div class="d-float about">
+      <div class="fhead"><b>Recording</b><span>rec_7k2</span></div>
+      <ul class="kv">
+        <li><span>Machine</span><code>studio</code></li>
+        <li><span>Length</span><code>4m 31s</code></li>
+        <li><span>Started</span><code>manual</code></li>
+        <li><span>Kept</span><code>encrypted on studio</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <Row id="why-title" title="See exactly what happened" points={["Everything shown on screen, with its timing", "Play it in your terminal or a browser", "Twice the speed when you only need the gist"]}>
+    <p>The fix that worked at 2 a.m., the deploy that didn't, the steps a new teammate needs. Play it back instead of guessing.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>Recordings</b><span>3</span></div>
+          <ul class="recs">
+            <li><span class="dot" aria-hidden="true"></span><div><b>studio</b><em>today 02:14 · 4m 31s</em></div><code class="d-mono">manual</code></li>
+            <li><span class="dot" aria-hidden="true"></span><div><b>staging</b><em>yesterday 17:40 · 12m 08s</em></div><code class="d-mono">rule</code></li>
+            <li><span class="dot" aria-hidden="true"></span><div><b>prod-2</b><em>Monday 09:03 · 2m 55s</em></div><code class="d-mono">rule</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="rec-title" title="Nobody is recorded by surprise" flip points={["A REC mark for everyone attached", "Shown for as long as it records", "Works in pb and in the web console"]}>
+    <p>Everyone in a recorded session sees that it's being recorded, from the moment it starts until it stops.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>Session S12 · prod-2</b><span class="recmark">● REC</span></div>
+          <ul class="kv people">
+            <li><span><i class="face a">r</i>raj</span><code class="seen">sees REC</code></li>
+            <li><span><i class="face b">m</i>maya</span><code class="seen">sees REC</code></li>
+            <li><span><i class="face c">l</i>li, in a browser</span><code class="seen">sees REC</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="team-title" title="For teams: record by rule" points={["One rule for every machine you tag", "An archived copy in your own S3-compatible bucket", "The bucket holds only the encrypted form"]}>
+    <p>Say which sessions are recorded once, and it happens on every matching machine, with nobody pressing a button.</p>
+    <Fragment slot="stage">
+      <div class="back d-float">
+        <div class="bar d-mono light">policy.json</div>
+<pre class="policy">{"{"}
+  <span class="key">"src"</span>:   ["group:engineering"],
+  <span class="key">"dst"</span>:   ["tag:prod"],
+  <span class="key">"allow"</span>: ["record"]
+{"}"}</pre>
+      </div>
+      <div class="front d-float">
+        <div class="fhead"><b>Archive</b><span>Team plan</span></div>
+        <ul class="kv">
+          <li><span>Bucket</span><code>s3://acme-recordings</code></li>
+          <li><span>Stored as</span><code>encrypted</code></li>
+        </ul>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="log-title" title="Every replay in the audit log" flip points={["Who watched which recording, and when", "Exports logged the same way", "Decrypted only on the computer that plays it"]}>
+    <p>Recordings are as private as the sessions they come from. Watching one leaves a trace.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>Audit log</b><span>today</span></div>
+          <ul class="log">
+            <li><span class="time">09:12</span><span class="who">maya</span><span class="what">replayed rec_7k2</span></li>
+            <li><span class="time">09:30</span><span class="who">raj</span><span class="what">exported rec_6m9</span></li>
+            <li><span class="time">10:02</span><span class="who">li</span><span class="what">replayed rec_7k2</span></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+
+  .pbar {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .speed {
+    padding: 0 6px;
+    border-radius: 4px;
+    background: #222428;
+    color: #d9dbe0;
+  }
+
+  .bad-d {
+    color: #f0857a;
+  }
+
+  .scrub {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-top: 0.5px solid #222428;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .play {
+    color: #d9dbe0;
+  }
+
+  .track {
+    position: relative;
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    background: #2a2c31;
+  }
+
+  .track .done {
+    position: absolute;
+    inset: 0 37% 0 0;
+    border-radius: 2px;
+    background: #6f95ff;
+  }
+
+  .track b {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 10px;
+    background: #8a8d94;
+  }
+
+  .about {
+    font-size: var(--text-small);
+  }
+
+  .recs li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+  }
+
+  .recs li:first-child {
+    border: 0;
+  }
+
+  .recs div {
+    flex: 1;
+    display: grid;
+  }
+
+  .recs em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .recs code {
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .dot {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: #e7edff;
+    box-shadow: inset 0 0 0 7px #e7edff, inset 0 0 0 14px var(--cobalt);
+  }
+
+  .recmark {
+    color: #b42318 !important;
+    font-weight: 600;
+  }
+
+  .people span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .face {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #fff;
+  }
+
+  .a {
+    background: #1d52eb;
+  }
+
+  .b {
+    background: #b45309;
+  }
+
+  .c {
+    background: #127a45;
+  }
+
+  .seen {
+    color: #b42318 !important;
+  }
+</style>

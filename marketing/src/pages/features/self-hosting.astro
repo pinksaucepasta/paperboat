@@ -1,7 +1,6 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 import { selfhostInstallUrl } from "../../site"
 
 const faq = [
@@ -26,6 +25,20 @@ const faq = [
     a: "Every plan, Free included.",
   },
 ]
+
+const uses = [
+  { title: "Traffic stays on your network", text: "When your machines can't connect directly, they meet on a server you run instead of ours." },
+  { title: "Files of any size", text: "Unlimited sends go through your relay when there's no direct path, with no size cap." },
+  { title: "Your domain for visitors", text: "People opening your previews and tunnels connect to your server, and their HTTPS ends there." },
+  { title: "No bandwidth bill", text: "Traffic through your own servers never counts against your plan." },
+]
+
+const commands: [string, string][] = [
+  [`curl -fsSL ${selfhostInstallUrl} | sh -s -- --both`, "Install a relay and a tunnel server, or upgrade them"],
+  ["pbh selfhost code", "Get the code to paste into the console"],
+  ["pbh status", "Check that both are running"],
+  ["pb relay list", "See your relays next to ours"],
+]
 ---
 
 <Feature
@@ -36,37 +49,288 @@ const faq = [
   faq={faq}
   related={["tunnels", "previews", "files"]}
   compare={["tailscale", "ngrok", "netbird"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">Run the servers that carry your traffic on a Linux box of your own. Traffic through them never counts against your plan.</p>
-  <Term slot="aside" title="your server" lines={["$ curl -fsSL \\", `    ${selfhostInstallUrl} \\`, "    | sh -s -- --both", "$ pbh selfhost code"]} />
 
-  <Beat id="relay-title" title="Your relay">
+  <div slot="visual" class="stage hv">
+    <div class="map">
+      <div class="d-float m m-a"><span class="ic mach" aria-hidden="true">▣</span><b>laptop</b></div>
+      <div class="d-float m m-b"><span class="ic mach" aria-hidden="true">▣</span><b>studio</b></div>
+      <div class="d-float m m-own">
+        <span class="ic own" aria-hidden="true">◇</span>
+        <div><b>your server</b><em>relay and tunnel server</em></div>
+      </div>
+      <div class="d-float m m-out"><span class="ic visit" aria-hidden="true">◎</span><b>visitors</b></div>
+      <svg class="lines" viewBox="0 0 400 220" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M70 40 C 140 40, 150 110, 200 110" />
+        <path d="M70 180 C 140 180, 150 110, 200 110" />
+        <path d="M200 110 C 260 110, 270 60, 330 60" />
+      </svg>
+    </div>
+    <div class="d-float card">
+      <div class="fhead"><b>This month</b><span>your servers</span></div>
+      <ul class="kv">
+        <li><span>Relayed</span><code>182 GB</code></li>
+        <li><span>Tunnel traffic</span><code>64 GB</code></li>
+        <li><span>Counted on your plan</span><code class="zero">0 GB</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <Row id="relay-title" title="Your relay" points={["Only encrypted traffic passes through", "Tell your machines to use only your relays", "Files of any size in Unlimited mode"]}>
     <p>When two of your machines can't connect directly, they meet at your server instead of ours. It still sees only encrypted traffic.</p>
-    <Term slot="visual" lines={["$ pb relay list", "home-relay   yours    12 ms", "eu-central   hosted   31 ms"]} />
-  </Beat>
-
-  <Beat id="edge-title" title="Your tunnel server" flip>
-    <p>Visitors to your previews and tunnels connect to your server, on your domain. Their HTTPS ends on a box you run.</p>
-    <Term slot="visual" lines={["$ pb tunnel create api --port 8080", `✓ https://api.dev.acme.com`, "# served by edge-1.acme.com"]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">Five minutes to set up</h3>
-          <p>One install line, then paste a code into the console.</p>
-        </div>
-        <div>
-          <h3 class="h3">Not counted</h3>
-          <p>Bandwidth through your own servers is free on every plan.</p>
-        </div>
-        <div>
-          <h3 class="h3">Any file size</h3>
-          <p>Unlimited file sends go through your relay when a direct path isn't there.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>Relays</b><span>nearest first</span></div>
+          <ul class="relays">
+            <li><span class="ic own" aria-hidden="true">◇</span><div><b>home-relay</b><em>yours</em></div><code class="d-mono">12 ms</code></li>
+            <li><span class="ic hosted" aria-hidden="true">◇</span><div><b>eu-central</b><em>hosted by Paperboat</em></div><code class="d-mono">31 ms</code></li>
+          </ul>
         </div>
       </div>
-    </div>
-  </section>
+    </Fragment>
+  </Row>
+
+  <Row id="edge-title" title="Your tunnel server" flip points={["Visitors' HTTPS ends on a box you run", "On your own domain", "No limit on public TCP addresses"]}>
+    <p>Visitors to your previews and tunnels connect to your server, on your domain. Their traffic never touches ours.</p>
+    <Fragment slot="stage">
+      <div class="back d-float">
+        <div class="browser"><i></i><i></i><i></i><span class="url"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>api.dev.acme.com</span></div>
+        <div class="page" aria-hidden="true"><span></span><span></span><span class="short"></span></div>
+      </div>
+      <div class="front d-float">
+        <div class="fhead"><b>Served by</b><span>yours</span></div>
+        <ul class="kv">
+          <li><span>Tunnel server</span><code>edge-1.acme.com</code></li>
+          <li><span>HTTPS ends</span><code>on edge-1</code></li>
+        </ul>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="setup-title" title="Five minutes to set up" points={["Ubuntu 22.04 or 24.04, or Debian 12", "amd64 or arm64, with a public IP address", "Run the line again to upgrade in place"]}>
+    <p>One install line on your server, then paste a code into the console. Docker is added if it's missing.</p>
+    <Fragment slot="stage">
+      <ol class="solo steps">
+        <li class="d-float"><span class="n">1</span><div><b>On your server</b><code class="d-mono">curl … | sh -s -- --both</code></div></li>
+        <li class="d-float"><span class="n">2</span><div><b>Get the code</b><code class="d-mono">pbh selfhost code</code></div></li>
+        <li class="d-float"><span class="n">3</span><div><b>Paste it into the console</b><em>and your server is in use</em></div><span class="done">✓</span></li>
+      </ol>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+
+  .map {
+    position: relative;
+    height: 240px;
+  }
+
+  .lines {
+    position: absolute;
+    inset: 10px 0;
+    width: 100%;
+    height: calc(100% - 20px);
+    z-index: 0;
+  }
+
+  .lines path {
+    fill: none;
+    stroke: #b9bcc4;
+    stroke-width: 1;
+    stroke-dasharray: 4 4;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .m {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 12px;
+    font-size: var(--text-small);
+  }
+
+  .m div {
+    display: grid;
+  }
+
+  .m em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .m-a {
+    left: 0;
+    top: 0;
+  }
+
+  .m-b {
+    left: 0;
+    bottom: 0;
+  }
+
+  .m-own {
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  .m-out {
+    right: 0;
+    top: 18px;
+  }
+
+  .ic {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .mach {
+    background: #e7edff;
+    color: var(--cobalt);
+  }
+
+  .own {
+    background: #e2f4ea;
+    color: #127a45;
+  }
+
+  .hosted {
+    background: var(--surface);
+    color: #8a8d94;
+  }
+
+  .visit {
+    background: #fff1e3;
+    color: #b45309;
+  }
+
+  .card {
+    font-size: var(--text-small);
+  }
+
+  .zero {
+    color: #127a45 !important;
+  }
+
+  .relays li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+  }
+
+  .relays li:first-child {
+    border: 0;
+  }
+
+  .relays div {
+    flex: 1;
+    display: grid;
+  }
+
+  .relays em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .relays code {
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .page {
+    display: grid;
+    gap: 10px;
+    padding: 22px;
+  }
+
+  .page span {
+    height: 9px;
+    border-radius: 4px;
+    background: #e8e8e6;
+  }
+
+  .page span:first-child {
+    width: 60%;
+    height: 16px;
+    background: #2a2a2a;
+  }
+
+  .page .short {
+    width: 50%;
+  }
+
+  .steps {
+    gap: 12px;
+  }
+
+  .steps li {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding: 14px 16px;
+    font-size: var(--text-small);
+  }
+
+  .steps div {
+    flex: 1;
+    display: grid;
+    gap: 2px;
+  }
+
+  .steps code,
+  .steps em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .n {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--surface);
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .done {
+    color: #1f8a4c;
+  }
+
+  @media (max-width: 620px) {
+    .map {
+      height: 260px;
+    }
+  }
+</style>

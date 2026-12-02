@@ -1,6 +1,6 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
+import Row from "../../components/Row.astro"
 import Term from "../../components/Term.astro"
 import { installerBase } from "../../site"
 
@@ -43,6 +43,26 @@ const faq = [
     a: "No. A recipe install never stops at a prompt, so it runs anywhere nobody is watching.",
   },
 ]
+
+const uses = [
+  { title: "Development sandboxes", text: "A fresh machine per branch or per developer, with the secrets and config already there." },
+  { title: "Agents", text: "Give each coding agent its own machine that can reach only what the recipe allows." },
+  { title: "Pull request reviews", text: "Every pull request gets a machine and a preview link reviewers can open right away." },
+  { title: "Tests and CI", text: "Runners join, run, and clean themselves up, with secrets loaded and nobody online." },
+]
+
+const commands: [string, string][] = [
+  ["pb recipe create -f sandbox.jsonc", "Turn the file into a recipe and get its token"],
+  ["pb recipe show sandbox", "See the machines it started and their state"],
+  ["pb recipe schema", "Print every key, limit and example"],
+  ["pb connect sandbox-7", "Open a shell on one of its machines"],
+]
+
+const setup: [string, string][] = [
+  ["Tags", "sandbox"],
+  ["ENV", "sandbox-env"],
+  ["Preview", ":3000 for 2 h"],
+]
 ---
 
 <Feature
@@ -53,54 +73,277 @@ const faq = [
   faq={faq}
   related={["env", "teams", "config-sync"]}
   compare={["tailscale"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">
     Spin up a sandbox for development, an agent, a pull request review or a test run, or a hundred of them. Each one joins your account set up
     the way you want, and you can reach it from the first second.
   </p>
-  <Term slot="aside" title="sandbox.jsonc" lines={recipeFile} />
 
-  <Beat id="create-title" title="Write it once">
-    <p>Say what every machine of a kind needs: its tags, who can reach it, its secrets, its config, a preview. Then turn it into a recipe.</p>
-    <Term slot="visual" lines={["$ pb recipe create -f sandbox.jsonc", "Recipe sandbox created in workspace acme.", "Token (shown once; save it as PB_RECIPE)"]} />
-  </Beat>
+  <div slot="visual" class="stage hv">
+    <div class="d-float file">
+      <div class="bar light d-mono">sandbox.jsonc</div>
+      <pre class="d-mono">{recipeFile.join("\n")}</pre>
+    </div>
+    <svg class="arrow" width="40" height="24" viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+      <path d="M2 12h34M28 5l8 7-8 7" />
+    </svg>
+    <ul class="clones">
+      {["sandbox-7", "sandbox-8", "sandbox-9"].map((name) => (
+        <li class="d-float">
+          <div class="clone-head"><i></i><b>{name}</b><span>online</span></div>
+          <ul class="clone-kv">
+            {setup.map(([key, value]) => (
+              <li><span>{key}</span><code class="d-mono">{value}</code></li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  </div>
 
-  <Beat id="many-title" title="One line, any number of machines" flip>
-    <p>Put the same line in a sandbox template, a CI job, a cloud-init script or a Dockerfile. Start one machine or a hundred; each is set up the same way.</p>
-    <Term slot="visual" title="sandbox-7" lines={["$ curl -fsSL \\", `    ${installerBase} \\`, "    | PB_RECIPE=$TOKEN sh", "✓ Paired as sandbox-7", "✓ Secrets loaded from sandbox-env", "✓ Preview live for 2 hours"]} />
-  </Beat>
-
-  <Beat id="reach-title" title="Reachable from the first second">
-    <p>The moment a machine is up, open its terminal, its ports or its preview link. Nothing to pair by hand, nothing to wait for.</p>
-    <Term slot="visual" lines={["$ pb connect sandbox-7", "ana@sandbox-7:~/app$"]} />
-  </Beat>
-
-  <Beat id="clean-title" title="Gone when it's gone" flip>
-    <p>A sandbox that disappears is removed by itself after the time you set, so your machine list stays clean.</p>
-    <Term slot="visual" lines={["$ pb recipe show sandbox", "Machines (2)", "  sandbox-7   online", "  sandbox-6   offline   removed in 12m"]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="uses-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="uses-title">What people use recipes for</h2>
-      <div class="points">
-        <div>
-          <h3 class="h3">Development sandboxes</h3>
-          <p>A fresh machine per branch or per developer, with the secrets and config already there.</p>
-        </div>
-        <div>
-          <h3 class="h3">Agents</h3>
-          <p>Give each coding agent its own machine that can reach only what the recipe allows.</p>
-        </div>
-        <div>
-          <h3 class="h3">Pull request reviews</h3>
-          <p>Every pull request gets a machine and a preview link reviewers can open right away.</p>
-        </div>
-        <div>
-          <h3 class="h3">Tests and CI</h3>
-          <p>Runners join, run, and clean themselves up, with secrets loaded and nobody online.</p>
+  <Row id="create-title" title="Write it once" points={["Its tags and who can reach it", "The ENV vaults it reads and the repository it takes config from", "The previews and tunnels it opens, and when it's removed"]}>
+    <p>Say what every machine of a kind needs. Then turn it into a recipe, and every machine started from it matches.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float card">
+          <div class="fhead"><b>Recipe · sandbox</b><span>workspace acme</span></div>
+          <ul class="kv">
+            <li><span>Tags</span><code>sandbox</code></li>
+            <li><span>ENV vaults</span><code>sandbox-env</code></li>
+            <li><span>Preview</span><code>port 3000, 2 hours</code></li>
+            <li><span>Removed after offline</span><code>30 minutes</code></li>
+            <li><span>Machines</span><code>no ceiling</code></li>
+          </ul>
         </div>
       </div>
-    </div>
-  </section>
+    </Fragment>
+  </Row>
+
+  <Row id="many-title" title="One line, any number of machines" flip points={["A sandbox template, a CI job, cloud-init or a Dockerfile", "Never stops at a prompt, so it runs with nobody watching", "Save the token once, as PB_RECIPE"]}>
+    <p>Put the same install line wherever machines are born. Start one or a hundred; all of them are set up the same way.</p>
+    <Fragment slot="stage">
+      <div class="where">
+        {["Sandbox template", "CI job", "cloud-init", "Dockerfile"].map((place) => <span class="d-float">{place}</span>)}
+      </div>
+      <div class="line">
+      <Term
+        title="sandbox-7"
+        lines={["$ curl -fsSL \\", `    ${installerBase} \\`, "    | PB_RECIPE=$TOKEN sh", "✓ Paired as sandbox-7", "✓ Secrets loaded from sandbox-env", "✓ Preview live for 2 hours"]}
+      />
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="reach-title" title="Reachable from the first second" points={["Its terminal, its ports and its preview link", "Nothing to pair by hand", "Nothing to wait for"]}>
+    <p>The moment a machine is up, it's in your account and ready to open.</p>
+    <Fragment slot="stage">
+      <div class="back d-float joined">
+        <div class="fhead"><b>sandbox-7</b><span class="good">online</span></div>
+        <div class="open">
+          <span class="d-float">Terminal</span>
+          <span class="d-float">Ports</span>
+          <span class="d-float">Preview link</span>
+        </div>
+        <p class="d-mono since">joined 2 seconds ago, from recipe sandbox</p>
+      </div>
+      <div class="front d-float toast">
+        <span class="tick" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        </span>
+        <div>
+          <b>sandbox-7 joined acme</b>
+          <p>Secrets loaded, preview live</p>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="clean-title" title="Gone when it's gone" flip points={["Removed by itself after the time you set", "Your machine list stays clean", "Set max_machines if you want a ceiling"]}>
+    <p>A sandbox that disappears doesn't linger as a dead entry. It's removed after it has been offline for as long as the recipe says.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float card">
+          <div class="fhead"><b>Machines from sandbox</b><span>3</span></div>
+          <ul class="kv life">
+            <li><span><i class="on"></i>sandbox-7</span><code class="good">online</code></li>
+            <li><span><i></i>sandbox-6</span><code class="warn">offline, removed in 12m</code></li>
+            <li class="gone"><span><i></i>sandbox-5</span><code>removed</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 18px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 5fr) auto minmax(0, 6fr);
+    }
+  }
+
+  .file pre {
+    color: #3d4047;
+  }
+
+  .arrow {
+    color: #8a8d94;
+    justify-self: center;
+  }
+
+  .clones {
+    display: grid;
+    gap: 10px;
+  }
+
+  .clones > li {
+    padding: 10px 14px;
+    font-size: var(--text-small);
+  }
+
+  .clone-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .clone-head i,
+  .life i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: #d4d4d0;
+  }
+
+  .clone-head i {
+    margin: 0;
+    background: #1f8a4c;
+  }
+
+  .clone-head span {
+    margin-left: auto;
+    font-size: var(--text-tiny);
+    color: #1f8a4c;
+  }
+
+  .clone-kv {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 6px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .clone-kv code {
+    margin-left: 4px;
+    color: var(--ink);
+  }
+
+  .card {
+    max-width: 460px;
+    width: 100%;
+    margin-inline: auto;
+  }
+
+  .life i.on {
+    background: #1f8a4c;
+  }
+
+  .life .gone {
+    opacity: 0.45;
+  }
+
+  .where {
+    position: absolute;
+    left: 32px;
+    right: 32px;
+    top: 32px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .where span {
+    padding: 6px 12px;
+    font-size: var(--text-tiny);
+  }
+
+  .line {
+    position: absolute;
+    left: 32px;
+    right: 32px;
+    bottom: 32px;
+  }
+
+  .joined .open {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 16px;
+  }
+
+  .open span {
+    padding: 7px 12px;
+    font-size: var(--text-small);
+  }
+
+  .since {
+    padding: 0 16px 16px;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .front.toast {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    width: 48%;
+    padding: 14px 16px;
+  }
+
+  .toast p {
+    margin-top: 2px;
+    color: var(--fog);
+  }
+
+  .tick {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #e2f4ea;
+    color: #127a45;
+  }
+
+  @media (max-width: 859px) {
+    .arrow {
+      transform: rotate(90deg);
+    }
+  }
+
+  @media (max-width: 620px) {
+    .where,
+    .line {
+      position: static;
+    }
+
+    .front.toast {
+      width: auto;
+    }
+  }
+</style>
