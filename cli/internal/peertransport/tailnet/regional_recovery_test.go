@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
+	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=regional-recovery-test
 	"tailscale.com/tailcfg"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=regional-recovery-test
@@ -467,7 +468,7 @@ func TestRegionalRefusalKeepsAskingForAGrantAndRecordsAdmissionEvents(t *testing
 		t.Fatal("the first refusal did not wake a failing renewal")
 	}
 	<-a.refreshNow
-	if !answered(10 * time.Second) { // deniedRenewBase 2 s jittered to at most 3 s, after a sweep of at most 5 s
+	if !answered(10 * time.Second) { // refusalRenewBase 2 s jittered to at most 3 s, after a sweep of at most 5 s
 		t.Fatal("a second refusal under the same grant never asked again: the machine stays fenced until restart")
 	}
 	engine.mu.Lock()
@@ -489,29 +490,43 @@ func TestRegionalRefusalKeepsAskingForAGrantAndRecordsAdmissionEvents(t *testing
 	}
 }
 
-func TestDeniedFenceRenewsOnABoundedBackoffUntilANewGeneration(t *testing.T) {
-	var f deniedFence
+// pbvm4 12-02: one relay refusing every grant about every 5 s made ~22 renewals a minute. Every refusal (fence sweep,
+// carrier dial or read) shares one jittered 2 s to 1 min backoff, reset only by an admission.
+func TestRelayRefusalsAskForAGrantOnABoundedBackoff(t *testing.T) {
+	var b refusalBackoff
 	now := time.Unix(1000, 0)
-	if !f.renew(5, now) || f.renew(5, now) {
-		t.Fatal("a refused generation must ask once at once, then wait")
-	}
-	for n := 0; n < 20; n++ {
-		wait := f.renewAt.Sub(now)
-		if wait < deniedRenewBase/2 || wait >= deniedRenewCap*3/2 {
-			t.Fatalf("renewal %d waits %v: outside the jittered 1 s to 90 s bound", n, wait)
-		}
-		if f.renew(5, now.Add(wait-time.Millisecond)) {
-			t.Fatal("asked again before the backoff ended")
-		}
-		now = now.Add(wait)
-		if !f.renew(5, now) {
-			t.Fatal("never asked again under the same generation")
+	asks := 0
+	for end := now.Add(5 * time.Minute); now.Before(end); now = now.Add(time.Second) { // a refusal every second
+		if b.due(now) {
+			asks++
 		}
 	}
-	if f.renewAt.Sub(now) < deniedRenewCap/2 {
-		t.Fatal("the renewal backoff never reached its cap")
+	// 2+4+8+16+32 s, then a minute each (jittered 0.5x-1.5x): about 9; the old once-per-refusal path made 300.
+	if asks > 14 {
+		t.Fatalf("%d grant requests in 5 minutes of refusals, want at most 14", asks)
 	}
-	if !f.renew(6, now) {
-		t.Fatal("a newer refused generation must ask at once")
+	if asks < 4 {
+		t.Fatalf("%d grant requests in 5 minutes of refusals: the backoff stopped asking", asks)
+	}
+	b.reset()
+	if !b.due(now) {
+		t.Fatal("an admission did not end the backoff")
+	}
+}
+
+func TestCarrierRefusalsShareTheAuthorityBackoff(t *testing.T) {
+	a, _, _, _ := networkTestAuthority(t)
+	c := &usageObservedCarrier{DERPCarrier: &usageFakeCarrier{err: derpquic.ErrAdmission}, authority: &a.relay, refresh: a.relayRefused, admitted: a.relayAdmitted}
+	asked := 0
+	for i := 0; i < 50; i++ {
+		_, _, _ = c.RecvDetail()
+		select {
+		case <-a.refreshNow:
+			asked++
+		default:
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("50 refusals in a row asked for %d grants, want 1 until the backoff passes", asked)
 	}
 }

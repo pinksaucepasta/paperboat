@@ -63,8 +63,9 @@ type usageObservedCarrier struct {
 	node      RegionalNode
 	namespace [32]byte
 	closed    atomic.Bool
-	// refresh asks for fresh relay authority (Authority.RequestRefresh: coalesced, spaced by the renewal budget).
-	refresh func()
+	// refresh asks for fresh relay authority after a refusal (Authority.relayRefused: on the refusal backoff);
+	// admitted ends that backoff once the relay accepts the grant.
+	refresh, admitted func()
 }
 
 // A lost listening path is real recovery demand even before a session exists.
@@ -83,6 +84,9 @@ func (c *usageObservedCarrier) lostPath() {
 
 func (c *usageObservedCarrier) Connect(ctx context.Context) error {
 	err := c.DERPCarrier.Connect(ctx)
+	if err == nil && c.admitted != nil {
+		c.admitted()
+	}
 	if err != nil && ctx.Err() == nil {
 		diagnosticlog.TryInfo("native packet lifecycle", "stage", "relay_connect_failed", "kind", relayErrorKind(err))
 		c.refreshIfRejected(err)
