@@ -160,8 +160,7 @@ def main(argv=None):
     os.environ['E2E_BUILD'] = str(manifest)
     os.environ.pop('E2E_BUILD_BROKEN', None)  # never one inherited from another run
     if any('broken-candidate' in test.needs for test, _, _ in flat(cells)):
-        os.environ['E2E_BUILD_BROKEN'] = os.pathsep.join(str(build.ensure_broken(manifest, name))
-                                                         for name in build.rollback_variants())
+        build.start_broken(manifest)  # in the background: cells that do not need them start at once
     print(f'run {run_id}: {len(cells)} cells ({len(flat(cells))} rows), {args.jobs} at a time, evidence under {run_dir}', flush=True)
     from e2e.fixtures import warm
     wanted = plans.wave(cells, args.jobs) if args.preclaim else {}
@@ -169,7 +168,7 @@ def main(argv=None):
         print(f'warm pool: claiming {wanted}', flush=True)
     with (warm.held(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'{warm.OWNER}{run_id}') if wanted
           else contextlib.nullcontext()):
-        records = runner.run(run_dir, run_id, cells, args.jobs, broken)
+        records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env)
     print((run_dir / 'report.md').read_text(), end='')
     return V.EXIT[V.worst(record['verdict'] for record in records)]
 

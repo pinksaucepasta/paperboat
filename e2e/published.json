@@ -1,5 +1,6 @@
 {
   "install_url": "https://get.pprbt.dev",
+  "release_origin": "https://github.com",
   "marketing_origin": "https://paperboat.cloud",
   "docs_url": "https://docs.paperboat.cloud",
   "support_mailto": "mailto:support@mail.paperboat.cloud"
