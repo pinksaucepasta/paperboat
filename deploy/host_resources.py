@@ -28,7 +28,7 @@ def sample():
     allocated, unused, maximum = map(int, Path("/proc/sys/fs/file-nr").read_text().split())
     disk = subprocess.run(
         ["df", "--local", "--output=size,used,target", "-x", "tmpfs", "-x", "devtmpfs",
-         "-x", "overlay", "-x", "squashfs", "-x", "efivarfs"],
+         "-x", "overlay", "-x", "squashfs", "-x", "efivarfs", "-x", "fuse"],
         check=True, capture_output=True, text=True, timeout=8,
     ).stdout.splitlines()[1:]
     usage = {"memory": 100 * (mem["MemTotal"] - mem["MemAvailable"]) / mem["MemTotal"],
