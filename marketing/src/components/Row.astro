@@ -1,22 +1,20 @@
 ---
 /**
- * One job on a use-case page: a numbered heading, a sentence or two and up to four short points,
+ * One job on a use-case page: a heading, a sentence or two and up to four short points,
  * beside the page's own picture of it on the grey stage (slot "stage"). `flip` swaps the sides on
  * wide screens, so consecutive rows alternate.
  */
 interface Props {
   id: string
-  n: number
   title: string
   points?: string[]
   flip?: boolean
 }
-const { id, n, title, points = [], flip = false } = Astro.props
+const { id, title, points = [], flip = false } = Astro.props
 ---
 
 <article class:list={["row", { flip }]} aria-labelledby={id}>
   <div class="row-text">
-    <span class="n d-mono">{String(n).padStart(2, "0")}</span>
     <h3 id={id}>{title}</h3>
     <div class="body"><slot /></div>
     {
@@ -59,14 +57,7 @@ const { id, n, title, points = [], flip = false } = Astro.props
     }
   }
 
-  .n {
-    font-size: var(--text-tiny);
-    color: #9a9ca3;
-    letter-spacing: 0.08em;
-  }
-
   h3 {
-    margin-top: var(--s3);
     font-family: var(--font-display);
     font-weight: 500;
     font-size: calc(var(--text-h3) * 1.4);

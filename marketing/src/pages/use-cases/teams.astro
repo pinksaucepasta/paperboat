@@ -97,7 +97,7 @@ const ends = [
       </div>
     </div>
     <div class="side">
-      <div class="d-float">
+      <div class="d-float members-card">
         <div class="bar-l d-mono">Members · acme</div>
         <ul class="members">
           <li><span>ana</span><code class="d-mono">owner</code></li>
@@ -125,7 +125,7 @@ const ends = [
     </div>
 
     <div class="rows">
-      <Row id="rules-title" n={1} title="Rules anyone can read" points={["Groups of people, tags of machines", "Joining a team grants nothing by itself", "Every action checked by the server and again by the machine"]}>
+      <Row id="rules-title" title="Rules anyone can read" points={["Groups of people, tags of machines", "Joining a team grants nothing by itself", "Every action checked by the server and again by the machine"]}>
         <p>Put people in groups and machines under tags, then allow each group what it needs. Roles decide who manages the team.</p>
         <Fragment slot="stage">
           <div class="back d-float">
@@ -152,7 +152,7 @@ const ends = [
         </Fragment>
       </Row>
 
-      <Row id="night-title" n={2} title="Fix it together at 2 a.m." flip points={["Share a live terminal with the team", "Watch first, then type in the same shell", "Recordings encrypted on the machine, kept in your own S3 bucket"]}>
+      <Row id="night-title" title="Fix it together at 2 a.m." flip points={["Share a live terminal with the team", "Watch first, then type in the same shell", "Recordings encrypted on the machine, kept in your own S3 bucket"]}>
         <p>Share your terminal. A colleague watches, then types, in the same shell. Record it and replay every step in the morning.</p>
         <Fragment slot="stage">
           <div class="solo">
@@ -175,7 +175,7 @@ ana@prod-2:~$ du -sh /var/lib/api/cache<span class="caret"></span></pre>
         </Fragment>
       </Row>
 
-      <Row id="secrets-title" n={3} title="One place for team secrets" points={["Encrypted on your device, ciphertext on our servers", "Deploy scripts get values only while they run", "Nobody pastes a key into chat again"]}>
+      <Row id="secrets-title" title="One place for team secrets" points={["Encrypted on your device, ciphertext on our servers", "Deploy scripts get values only while they run", "Nobody pastes a key into chat again"]}>
         <p>The payment key lives in the team's ENV. Machines the rules allow receive it encrypted to their own key.</p>
         <Fragment slot="stage">
           <div class="back d-float">
@@ -195,7 +195,7 @@ ana@prod-2:~$ du -sh /var/lib/api/cache<span class="caret"></span></pre>
         </Fragment>
       </Row>
 
-      <Row id="ssh-title" n={4} title="SSH with no keys to hand out" flip points={["A short-lived certificate for each session", "Valid for 12 hours, bound to the machine", "Revoked when the person leaves"]}>
+      <Row id="ssh-title" title="SSH with no keys to hand out" flip points={["A short-lived certificate for each session", "Valid for 12 hours, bound to the machine", "Revoked when the person leaves"]}>
         <p>Plain <code>ssh</code>, <code>scp</code> and <code>rsync</code> work, with no keys to copy, rotate or forget on a laptop.</p>
         <Fragment slot="stage">
           <div class="back dark">
@@ -216,7 +216,7 @@ Already up to date.</pre>
         </Fragment>
       </Row>
 
-      <Row id="recipe-title" n={5} title="New machines and CI runners, ready at once" points={["Joins the team with its tags, secrets and config", "Runners that go away are removed by themselves", "One recipe for every runner"]}>
+      <Row id="recipe-title" title="New machines and CI runners, ready at once" points={["Joins the team with its tags, secrets and config", "Runners that go away are removed by themselves", "One recipe for every runner"]}>
         <p>One line in a setup script or a CI job joins the machine to the team, set up the way the recipe says.</p>
         <Fragment slot="stage">
           <div class="solo">
@@ -233,7 +233,7 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="audit-title" n={6} title="Every action in the log" flip points={["Who, what, which machine, allowed or denied", "Never terminal or file contents", "Export it for your auditors"]}>
+      <Row id="audit-title" title="Every action in the log" flip points={["Who, what, which machine, allowed or denied", "Never terminal or file contents", "Export it for your auditors"]}>
         <p>See who did what on which machine, and whether it was allowed. Stream it to your own tools or export it as CSV.</p>
         <Fragment slot="stage">
           <div class="solo">
@@ -283,9 +283,6 @@ $ curl -fsSL {installerBase} \
   .access {
     display: grid;
     gap: var(--s2);
-    padding: var(--s2);
-    border-radius: 12px;
-    background: var(--surface);
   }
 
   @media (min-width: 960px) {
@@ -387,6 +384,38 @@ $ curl -fsSL {installerBase} \
   .none {
     font-size: var(--text-tiny);
     color: #b9bbc0;
+  }
+
+  /* On a phone the grid keeps two machines, and the member list (the same people) goes. */
+  @media (max-width: 620px) {
+    table {
+      min-width: 0;
+    }
+
+    th:nth-child(n + 4),
+    td:nth-child(n + 4),
+    .members-card {
+      display: none;
+    }
+
+    tbody th,
+    tbody td,
+    thead th {
+      padding-inline: 6px;
+    }
+
+    tbody th,
+    thead th:first-child {
+      padding-left: 10px;
+    }
+
+    .allow {
+      padding-inline: 4px;
+    }
+
+    .avatar {
+      display: none;
+    }
   }
 
   .side {

@@ -87,7 +87,7 @@ $ curl -fsSL {installerBase} \
     </div>
 
     <div class="rows">
-      <Row id="recipe-title" n={1} title="One line, any number of sandboxes" points={["Paired, tagged and named on first boot", "ENV, config and previews from the recipe", "Cap a recipe with <code>max_machines</code>"]}>
+      <Row id="recipe-title" title="One line, any number of sandboxes" points={["Paired, tagged and named on first boot", "ENV, config and previews from the recipe", "Cap a recipe with <code>max_machines</code>"]}>
         <p>Put the line in a sandbox template, a CI job or a Dockerfile. Start one machine or hundreds; each is set up exactly the same.</p>
         <Fragment slot="stage">
           <div class="back d-float recipe">
@@ -112,7 +112,7 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="secrets-title" n={2} title="Secrets at run time, never in the image" flip points={["Encrypted on your device, ciphertext on our servers", "Each command gets the values only while it runs", "Nothing to paste into a prompt"]}>
+      <Row id="secrets-title" title="Secrets at run time, never in the image" flip points={["Encrypted on your device, ciphertext on our servers", "Each command gets the values only while it runs", "Nothing to paste into a prompt"]}>
         <p>Keep API keys in a vault. Sandboxes receive them encrypted to their own key when they start, and a command sees them only while it runs.</p>
         <Fragment slot="stage">
           <div class="back d-float">
@@ -140,7 +140,7 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="token-title" n={3} title="A token that does one job" points={["Only the machines you tag", "Only the actions you name", "Expires on its own, after 90 days by default"]}>
+      <Row id="token-title" title="A token that does one job" points={["Only the machines you tag", "Only the actions you name", "Expires on its own, after 90 days by default"]}>
         <p>Give an agent a token for the machines and actions it needs, for a week. It loses access the moment you revoke it or its creator leaves.</p>
         <Fragment slot="stage">
           <div class="back dark">
@@ -162,7 +162,7 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="exec-title" n={4} title="Commands a program can't get wrong" flip points={["Arguments arrive exactly as written", "The real exit code, every time", "<code>--json</code> for events a program can read"]}>
+      <Row id="exec-title" title="Commands a program can't get wrong" flip points={["Arguments arrive exactly as written", "The real exit code, every time", "<code>--json</code> for events a program can read"]}>
         <p>No shell quoting to guess and no output to scrape. An agent runs a command on any sandbox and gets back what actually happened.</p>
         <Fragment slot="stage">
           <div class="solo">
@@ -181,7 +181,7 @@ $ echo $?
         </Fragment>
       </Row>
 
-      <Row id="preview-title" n={5} title="See what it built" points={["A link for the dev server, from any device", "Every request kept for you to inspect", "Gone when the sandbox goes"]}>
+      <Row id="preview-title" title="See what it built" points={["A link for the dev server, from any device", "Every request kept for you to inspect", "Gone when the sandbox goes"]}>
         <p>The agent puts its dev server on a link, and you open it from your phone while it keeps working.</p>
         <Fragment slot="stage">
           <div class="back d-float">
@@ -208,7 +208,7 @@ $ echo $?
         </Fragment>
       </Row>
 
-      <Row id="watch-title" n={6} title="Watch it, or cut it off" flip points={["Every action in the audit log, with the token that did it", "Record its terminal and replay every step", "Revoke a sandbox and it is disconnected"]}>
+      <Row id="watch-title" title="Watch it, or cut it off" flip points={["Every action in the audit log, with the token that did it", "Record its terminal and replay every step", "Revoke a sandbox and it is disconnected"]}>
         <p>See what each agent did and whether it was allowed. If something looks wrong, revoke the machine and its access ends.</p>
         <Fragment slot="stage">
           <div class="solo">
@@ -267,9 +267,6 @@ $ echo $?
   .fleet {
     display: grid;
     gap: var(--s2);
-    padding: var(--s2);
-    border-radius: 12px;
-    background: var(--surface);
   }
 
   @media (min-width: 900px) {

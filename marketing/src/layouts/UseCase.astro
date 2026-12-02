@@ -29,7 +29,6 @@ const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [name,
   <div class="d-page uc-page" style={`--tint:${tint}`}>
     <section class="hero">
       <div class="wrap hero-text">
-        <a class="crumb" href="/features/"><span class="crumb-tag">Paperboat for</span>{name}</a>
         <h1 class="hero-title">{headline}</h1>
         <div class="hero-lede"><slot name="lede" /></div>
         <div class="hero-actions">
@@ -64,31 +63,8 @@ const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [name,
     text-align: center;
   }
 
-  .crumb {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    padding: 5px 14px 5px 5px;
-    border: 1px solid rgb(255 255 255 / 0.8);
-    border-radius: 999px;
-    background: rgb(255 255 255 / 0.6);
-    box-shadow: 0 8px 24px rgb(0 30 80 / 0.06);
-    font-size: var(--text-ui);
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .crumb-tag {
-    padding: 2px 9px;
-    border-radius: 999px;
-    background: var(--ink);
-    font-size: var(--text-small);
-    color: #fff;
-  }
-
   .hero-title {
     max-width: 20ch;
-    margin-top: 28px;
     font-family: var(--font-display);
     font-weight: 500;
     font-size: var(--text-h1);
