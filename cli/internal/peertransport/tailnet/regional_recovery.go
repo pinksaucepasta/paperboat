@@ -939,7 +939,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			r.authority.relayAdmitted("")
 			r.mu.Lock()
 			if r.status.Reason == "regional_admission_denied" { // an unbound listener has no scored sweep to replace it
-				r.status.Reason = ""
+				r.status.Reason, r.status.ProbeFailures = "", nil
 			}
 			r.mu.Unlock()
 			if since, was := fence.clear(); was {

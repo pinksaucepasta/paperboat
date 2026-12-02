@@ -278,3 +278,32 @@ func TestQueuedRenewalWaitsForARetryAfterItsPredecessorGot(t *testing.T) {
 		t.Fatalf("the queued renewal was sent %v after a 2 s Retry-After", gap)
 	}
 }
+
+// A relay answer queued while renewals worked must not skip the first failure's wait (Run drains it with the renewal).
+func TestQueuedRelayAnswerDoesNotSkipTheFirstFailureWait(t *testing.T) {
+	a, c, signer, _ := networkTestAuthority(t)
+	if err := a.Apply(t.Context(), networkToken(t, signer, c)); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	var first, second atomic.Int64
+	client := networkAPIFunc{configuration: func(ctx context.Context, _ string) (string, error) {
+		reached(ctx)
+		switch calls.Add(1) {
+		case 1:
+			first.Store(time.Now().UnixNano())
+		case 2:
+			second.Store(time.Now().UnixNano())
+		}
+		return "", errors.New("service unavailable")
+	}}
+	a.relayAnswer() // queued before the first (failing) renewal
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx, client, nil) }()
+	defer func() { cancel(); <-done }()
+	waitFor(t, 10*time.Second, "the retry after the first failure", func() bool { return calls.Load() >= 2 })
+	if gap := time.Duration(second.Load() - first.Load()); gap < 400*time.Millisecond { // refreshRetryDelay(1) >= 0.5 s
+		t.Fatalf("retried %v after the first failure: a stale relay answer skipped the backoff", gap)
+	}
+}
