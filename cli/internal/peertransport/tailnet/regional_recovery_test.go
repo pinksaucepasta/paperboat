@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=regional-recovery-test
 	"tailscale.com/tailcfg"
@@ -377,7 +378,8 @@ func (e *scriptedRegionalEngine) state() (attempts int, registered, released int
 
 // After every relay refused admission, the loop tries them again on its own (no new grant, no restart): the
 // 22-minute wedge of F21-48 on Windows held the relay path until a daemon restart.
-func TestRegionalRecoveryTriesRefusedRelaysAgainWithoutANewGrant(t *testing.T) {
+// refusingRecovery is a recovery loop (not started) over one relay that refuses admission until engine.allow.
+func refusingRecovery(t *testing.T) (*Authority, *regionalRecovery, *scriptedRegionalEngine) {
 	a, configuration, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, configuration)); err != nil {
 		t.Fatal(err)
@@ -398,6 +400,11 @@ func TestRegionalRecoveryTriesRefusedRelaysAgainWithoutANewGrant(t *testing.T) {
 	}
 	a.relay.recovery = r
 	a.relay.mu.Unlock()
+	return a, r, engine
+}
+
+func TestRegionalRecoveryTriesRefusedRelaysAgainWithoutANewGrant(t *testing.T) {
+	_, r, engine := refusingRecovery(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	go r.run(ctx)
 	defer cancel()
@@ -431,4 +438,80 @@ func TestRegionalRecoveryTriesRefusedRelaysAgainWithoutANewGrant(t *testing.T) {
 	// the registered callback only signals; it never blocks the network monitor
 	engine.callback()
 	engine.callback()
+}
+
+// G-45: while every relay refuses and renewals fail (the API was cut), the fence keeps asking for a fresh grant on
+// its backoff and tells Run a relay answered, so a renewal on its failure backoff retries now; once a relay accepts,
+// both typed admission events are on the recorder the loop's context carries.
+func TestRegionalRefusalKeepsAskingForAGrantAndRecordsAdmissionEvents(t *testing.T) {
+	a, r, engine := refusingRecovery(t)
+	recorder := diagnostics.NewMemoryRecorder()
+	parent, cancelParent := context.WithCancel(diagnostics.WithRecorder(t.Context(), recorder))
+	lifetime := regionalLifetime(parent)
+	cancelParent() // the caller's context ends; the loop's must not
+	if lifetime.Err() != nil || diagnostics.FromContext(lifetime) != recorder {
+		t.Fatal("the recovery loop's context ended with its caller's or lost the recorder")
+	}
+	ctx, cancel := context.WithCancel(lifetime)
+	go r.run(ctx)
+	defer func() { cancel(); <-r.done }()
+	answered := func(limit time.Duration) bool {
+		select {
+		case <-a.relayAnswered:
+			return true
+		case <-time.After(limit):
+			return false
+		}
+	}
+	if !answered(5 * time.Second) {
+		t.Fatal("the first refusal did not wake a failing renewal")
+	}
+	<-a.refreshNow
+	if !answered(10 * time.Second) { // deniedRenewBase 2 s jittered to at most 3 s, after a sweep of at most 5 s
+		t.Fatal("a second refusal under the same grant never asked again: the machine stays fenced until restart")
+	}
+	engine.mu.Lock()
+	engine.allow = true
+	engine.mu.Unlock()
+	codes := func() []string {
+		var out []string
+		for _, e := range recorder.Recent() {
+			if e.Category == "peer_transport" {
+				out = append(out, e.Code)
+			}
+		}
+		return out
+	}
+	for deadline := time.Now().Add(30 * time.Second); len(codes()) < 2 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	if got := codes(); len(got) != 2 || got[0] != RelayAdmissionDeniedCode || got[1] != RelayAdmissionRestoredCode {
+		t.Fatalf("admission events = %v, want [%s %s]", got, RelayAdmissionDeniedCode, RelayAdmissionRestoredCode)
+	}
+}
+
+func TestDeniedFenceRenewsOnABoundedBackoffUntilANewGeneration(t *testing.T) {
+	var f deniedFence
+	now := time.Unix(1000, 0)
+	if !f.renew(5, now) || f.renew(5, now) {
+		t.Fatal("a refused generation must ask once at once, then wait")
+	}
+	for n := 0; n < 20; n++ {
+		wait := f.renewAt.Sub(now)
+		if wait < deniedRenewBase/2 || wait >= deniedRenewCap*3/2 {
+			t.Fatalf("renewal %d waits %v: outside the jittered 1 s to 90 s bound", n, wait)
+		}
+		if f.renew(5, now.Add(wait-time.Millisecond)) {
+			t.Fatal("asked again before the backoff ended")
+		}
+		now = now.Add(wait)
+		if !f.renew(5, now) {
+			t.Fatal("never asked again under the same generation")
+		}
+	}
+	if f.renewAt.Sub(now) < deniedRenewCap/2 {
+		t.Fatal("the renewal backoff never reached its cap")
+	}
+	if !f.renew(6, now) {
+		t.Fatal("a newer refused generation must ask at once")
+	}
 }
