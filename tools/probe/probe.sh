@@ -29,6 +29,8 @@
 #                        message every 10 s for 90 s, one step per address, ws_<address>; any drop or missed echo fails it,
 #                        with no reconnect (probe_ws.py; CANARY_WS_HOLD, CANARY_WS_INTERVAL, CANARY_WS_ECHO_TIMEOUT).
 #                        The holds run while the other steps do, so they are reported last and the preview is stopped after them
+#   CANARY_SELF_EDGE     this host's own edge address: left out of every DNS address list (a host cannot fetch its own public edge address: the edge answers
+#                        503), the ring covers it from the previous node
 #   console_reads        every GET behind the console's dashboard, from A with A's sign-in, 5 s each (console_reads.py)
 #   PREVIEW_ON           A (default) or B: the machine that serves the origin, makes the preview, reads the console and runs team_exec (a node's controller has only B:
 #                        its own machine); each preview gets its own short-lived origin
@@ -85,7 +87,7 @@ fetch_via() { # ip url [evidence file]: this one edge address must serve the run
   cat "$one" >>"${3:-$tmp/evidence}"
   echo "edge $1: $(describe "$one" | sed "s/^edge [^ ]* //")" >&2; return 1
 }
-addresses() { local host=${1#*://}; host=${host%%/*}; host=${host%%:*}; getent ahostsv4 "$host" | awk '{print $1}' | sort -u; }
+addresses() { local host=${1#*://}; host=${host%%/*}; host=${host%%:*}; getent ahostsv4 "$host" | awk '{print $1}' | sort -u | { grep -vxF "${CANARY_SELF_EDGE:-none}" || true; }; }
 fetch_all() { # url: every edge address in DNS must serve the run marker (DNS alone would test one at random)
   local ip bad= ips; ips=$(addresses "$1")
   [ -n "$ips" ] || { echo "no address for ${1#*://}" >&2; return 1; }
