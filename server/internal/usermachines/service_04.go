@@ -182,7 +182,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if err != nil {
 				return err
 			}
-			alias, err := allocateFreshMachineAlias(ctx, tx.Queries(), userID, pairing.RequestedAlias.String)
+			alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, pairing.RequestedAlias.String, pairing.AliasExplicit)
 			if err != nil {
 				return err
 			}
@@ -263,8 +263,13 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			} else if existing.SeatState != "occupied" {
 				return ErrEnrollmentState
 			}
+			// A hostname-derived name never renames the machine: it may hold a numbered name (homelab-1).
+			alias := existing.Alias
+			if pairing.AliasExplicit {
+				alias = pairing.RequestedAlias.String
+			}
 			row, err := tx.Queries().UpdateUserMachineInstallation(ctx, dbsqlc.UpdateUserMachineInstallationParams{
-				ID: existing.ID, UserID: userID, Alias: pairing.RequestedAlias.String,
+				ID: existing.ID, UserID: userID, Alias: alias,
 				WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions,
 			})
 			if err != nil {

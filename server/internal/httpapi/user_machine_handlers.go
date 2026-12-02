@@ -33,6 +33,7 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 		SSHPort                 uint16          `json:"ssh_port,omitempty"`
 		CanReuseRuntimeIdentity bool            `json:"can_reuse_runtime_identity,omitempty"`
 		KeepAwake               bool            `json:"keep_awake,omitempty"`
+		AliasExplicit           bool            `json:"alias_explicit,omitempty"`
 		ReplacesMachineID       string          `json:"replaces_machine_id,omitempty"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +41,7 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 		if !decodeClientJSON(w, r, &body) {
 			return
 		}
-		pairing, err := service.CreatePairing(r.Context(), usermachines.PairingInput{Verifier: body.Verifier, EnrollmentToken: body.EnrollmentToken, Alias: body.Alias, Platform: body.Platform, Architecture: body.Architecture, WorkspaceRoot: body.WorkspaceRoot, RuntimeVersions: body.RuntimeVersions, PublicIdentityKey: body.PublicIdentityKey, AcceptBetaPlatform: body.AcceptBetaPlatform, SSHUser: body.SSHUser, SSHPort: body.SSHPort, CanReuseRuntimeIdentity: body.CanReuseRuntimeIdentity, KeepAwake: body.KeepAwake, ReplacesMachineID: body.ReplacesMachineID})
+		pairing, err := service.CreatePairing(r.Context(), usermachines.PairingInput{Verifier: body.Verifier, EnrollmentToken: body.EnrollmentToken, Alias: body.Alias, Platform: body.Platform, Architecture: body.Architecture, WorkspaceRoot: body.WorkspaceRoot, RuntimeVersions: body.RuntimeVersions, PublicIdentityKey: body.PublicIdentityKey, AcceptBetaPlatform: body.AcceptBetaPlatform, SSHUser: body.SSHUser, SSHPort: body.SSHPort, CanReuseRuntimeIdentity: body.CanReuseRuntimeIdentity, KeepAwake: body.KeepAwake, AliasExplicit: body.AliasExplicit, ReplacesMachineID: body.ReplacesMachineID})
 		if err != nil {
 			if writePairingRejection(w, r, err) {
 				return
@@ -76,6 +77,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 		RuntimeVersions    json.RawMessage `json:"runtime_versions"`
 		AcceptBetaPlatform bool            `json:"accept_beta_platform,omitempty"`
 		KeepAwake          bool            `json:"keep_awake,omitempty"`
+		AliasExplicit      bool            `json:"alias_explicit,omitempty"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())
@@ -93,7 +95,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			Alias: body.Alias, Platform: body.Platform, Architecture: body.Architecture,
 			WorkspaceRoot: body.WorkspaceRoot, PublicIdentityKey: body.PublicIdentityKey,
 			RuntimeVersions: body.RuntimeVersions, AcceptBetaPlatform: body.AcceptBetaPlatform,
-			KeepAwake: body.KeepAwake, CLIClientSessionID: principal.Client.SessionID,
+			KeepAwake: body.KeepAwake, AliasExplicit: body.AliasExplicit, CLIClientSessionID: principal.Client.SessionID,
 		})
 		var full *usermachines.RecipeFullError
 		switch {

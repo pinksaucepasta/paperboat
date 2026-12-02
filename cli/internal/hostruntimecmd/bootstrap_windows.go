@@ -78,7 +78,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			token = ""
 		}
 	}
-	if strings.TrimSpace(*name) == "" {
+	aliasExplicit := strings.TrimSpace(*name) != ""
+	if !aliasExplicit {
 		// One-shot installers must never pause for input. Windows' computer
 		// name is the default alias when the dashboard leaves it blank.
 		if detected, detectErr := os.Hostname(); detectErr == nil {
@@ -170,8 +171,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if _, err := rand.Read(verifier); err != nil {
 			return err
 		}
-		config := bootstrap.Config{ServerURL: *serverURL, EnrollmentToken: token, Alias: *name, WorkspaceRoot: home, Verifier: base64.RawURLEncoding.EncodeToString(verifier), PublicIdentityKey: publicIdentityKey, RuntimeVersions: map[string]string{"pb": sourceIdentity.Version}, SSHUser: windowsAccountName(account.Username), SSHPort: sshConfig.Port, CanReuseRuntimeIdentity: reusableIdentityErr == nil}
+		config := bootstrap.Config{ServerURL: *serverURL, EnrollmentToken: token, Alias: *name, AliasExplicit: aliasExplicit, WorkspaceRoot: home, Verifier: base64.RawURLEncoding.EncodeToString(verifier), PublicIdentityKey: publicIdentityKey, RuntimeVersions: map[string]string{"pb": sourceIdentity.Version}, SSHUser: windowsAccountName(account.Username), SSHPort: sshConfig.Port, CanReuseRuntimeIdentity: reusableIdentityErr == nil}
 		resume = bootstrap.NewResumeRecord(*serverURL, publicIdentityKey, token, *name, config.Verifier, time.Now().UTC().Add(15*time.Minute))
+		resume.AliasExplicit = aliasExplicit
 		if err := bootstrap.SaveResume(*stateRoot, resume); err != nil {
 			return fmt.Errorf("persist machine enrollment resume state: %w", err)
 		}
@@ -180,7 +182,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if resume.Material != nil && !resumeExpired {
 		material = *resume.Material
 	} else {
-		config := bootstrap.Config{ServerURL: resume.ServerURL, EnrollmentToken: token, Alias: resume.Alias, WorkspaceRoot: home, Verifier: resume.Verifier, PublicIdentityKey: publicIdentityKey, RuntimeVersions: map[string]string{"pb": sourceIdentity.Version}, SSHUser: windowsAccountName(account.Username), SSHPort: sshConfig.Port, CanReuseRuntimeIdentity: reusableIdentityErr == nil, ReplacesMachineID: bootstrap.LoadReplacement(time.Now())}
+		config := bootstrap.Config{ServerURL: resume.ServerURL, EnrollmentToken: token, Alias: resume.Alias, AliasExplicit: resume.AliasExplicit, WorkspaceRoot: home, Verifier: resume.Verifier, PublicIdentityKey: publicIdentityKey, RuntimeVersions: map[string]string{"pb": sourceIdentity.Version}, SSHUser: windowsAccountName(account.Username), SSHPort: sshConfig.Port, CanReuseRuntimeIdentity: reusableIdentityErr == nil, ReplacesMachineID: bootstrap.LoadReplacement(time.Now())}
 		if resume.PairingStarted {
 			fmt.Fprintln(stderr, "Resuming one-shot machine enrollment...")
 		}

@@ -376,30 +376,28 @@ func mapMachine(row dbsqlc.UserMachine) UserMachine {
 	return m
 }
 
-func allocateMachineAlias(ctx context.Context, queries *dbsqlc.Queries, userID, alias string) (string, error) {
+// allocateMachineAlias names a machine being added. A fresh identity never takes over an existing machine
+// merely because its host has the same name. An explicit (user-typed) alias that is taken is refused with
+// ErrMachineNameConflict. A derived (hostname) alias takes the first free name of alias, alias-1, alias-2, ...:
+// machines cloned from one image share a hostname. A retired record of the same computer is removed later,
+// when its SSH host keys prove it (ReplaceRetiredMachineTx), and the fresh machine then takes the name.
+// The per-user alias lock serializes allocations; the unique alias indexes stay the backstop.
+func allocateMachineAlias(ctx context.Context, queries *dbsqlc.Queries, userID, alias string, explicit bool) (string, error) {
 	if err := queries.LockUserMachineAliases(ctx, userID); err != nil {
 		return "", err
 	}
 	alias = strings.TrimSpace(alias)
-	exists, err := queries.UserMachineAliasExists(ctx, dbsqlc.UserMachineAliasExistsParams{UserID: userID, Alias: alias})
-	if err != nil {
-		return "", err
+	if explicit {
+		exists, err := queries.UserMachineAliasExists(ctx, dbsqlc.UserMachineAliasExistsParams{UserID: userID, Alias: alias})
+		if err != nil {
+			return "", err
+		}
+		if exists {
+			return "", ErrMachineNameConflict
+		}
+		return alias, nil
 	}
-	if exists {
-		return "", ErrMachineNameConflict
-	}
-	return alias, nil
-}
-
-// A fresh identity must never take over an existing machine merely because its
-// host has the same name. Keep the old machine and choose the next free name; a
-// retired record of the same computer is removed later, when its SSH host keys
-// prove it (ReplaceRetiredMachineTx), and the fresh machine then takes the name.
-func allocateFreshMachineAlias(ctx context.Context, queries *dbsqlc.Queries, userID, alias string) (string, error) {
-	if err := queries.LockUserMachineAliases(ctx, userID); err != nil {
-		return "", err
-	}
-	for ordinal := 1; ordinal <= 1000; ordinal++ {
+	for ordinal := 0; ordinal <= maxAliasOrdinal; ordinal++ {
 		candidate := machinealias.Candidate(alias, ordinal)
 		exists, err := queries.UserMachineAliasExists(ctx, dbsqlc.UserMachineAliasExistsParams{UserID: userID, Alias: candidate})
 		if err != nil {
@@ -411,6 +409,9 @@ func allocateFreshMachineAlias(ctx context.Context, queries *dbsqlc.Queries, use
 	}
 	return "", ErrMachineNameConflict
 }
+
+// maxAliasOrdinal bounds the suffix search for a derived alias.
+const maxAliasOrdinal = 1000
 
 func mapCapabilities(configured, observed []string) MachineCapabilities {
 	capability := func(name string) CapabilityAvailability {

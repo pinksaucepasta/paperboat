@@ -193,6 +193,8 @@ type MachineSetupInput struct {
 	WorkspaceRoot     string            `json:"workspace_root"`
 	PublicIdentityKey string            `json:"public_identity_key"`
 	RuntimeVersions   map[string]string `json:"runtime_versions"`
+	// AliasExplicit: the user typed Alias (--name); a taken typed name is refused instead of numbered.
+	AliasExplicit bool `json:"alias_explicit,omitempty"`
 }
 
 type MachineEnrollmentStart struct {

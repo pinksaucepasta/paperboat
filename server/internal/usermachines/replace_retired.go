@@ -165,7 +165,7 @@ func adoptControlSyncLease(ctx context.Context, tx *db.Tx, retiredID, replacemen
 // isNumberedVariant reports whether alias is name with the "-N" suffix a fresh enrollment gets
 // when name was already taken.
 func isNumberedVariant(alias, name string) bool {
-	for ordinal := 2; ordinal <= 1000; ordinal++ {
+	for ordinal := 1; ordinal <= maxAliasOrdinal; ordinal++ {
 		if machinealias.Candidate(name, ordinal) == alias {
 			return true
 		}

@@ -60,6 +60,18 @@ export function nameProblem(name: string): string | undefined {
   if (reservedNames.has(value)) return `“${value}” is reserved`
 }
 
+/** The error for a name another machine in the selected workspace already uses (trimmed, case-insensitive). */
+export function nameTakenProblem(
+  name: string,
+  machines: readonly { alias?: string | null }[] | undefined,
+  workspaceLabel: string,
+): string | undefined {
+  const value = name.trim().replace(/-+$/, "").toLowerCase()
+  if (!value || !machines) return
+  if (!machines.some((machine) => machine.alias?.trim().toLowerCase() === value)) return
+  return `A machine named ${value} already exists in ${workspaceLabel}. Choose another name.`
+}
+
 /** The server publishes `curl -fsSL <installer> | sh`; the installer address is the part to reuse. */
 export function installUrlFrom(bootstrapCommand: string | undefined): string | undefined {
   return bootstrapCommand?.match(/https:\/\/[^\s'"|]+/)?.[0]
