@@ -116,7 +116,9 @@ jobs:
         if: always()
         with:
           name: final-recheck-shard-${{ matrix.shard }}
-          path: tools/device-smoke/results/final-recheck-*
+          path: |
+            tools/device-smoke/results/final-recheck-*
+            tools/device-smoke/results/diagnostics/
           if-no-files-found: warn
 
   merge:

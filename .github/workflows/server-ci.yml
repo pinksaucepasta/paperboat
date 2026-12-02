@@ -114,6 +114,12 @@ jobs:
           for t in TestRevokeCompletesWhenThePredicateLockPoolIsSmallOnPostgres TestFinalDeleteOfAMachineWithManySessionsCompletesWhenThePredicateLockPoolIsSmallOnPostgres; do
             grep -q -- "--- PASS: $t " tiny.log || { echo "the tiny-pool test $t skipped or did not run" >&2; exit 1; }
           done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: server-tiny-pool-log
+          path: server/tiny.log
+          if-no-files-found: ignore
 
   modules:
     name: Vet and test ${{ matrix.module }}

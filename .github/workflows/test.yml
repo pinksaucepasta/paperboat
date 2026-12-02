@@ -182,7 +182,7 @@ jobs:
           printf '"pgb_app" "%s"\n' "$secret" > /tmp/pgbouncer-users.txt
           pgbouncer -d /tmp/pgbouncer.ini
           sleep 1
-          trap 'tail -20 /tmp/pgbouncer.log' EXIT
+          trap 'tail -20 /tmp/pgbouncer.log; cp /tmp/pgbouncer.log "$GOTEST_EVENTS/" 2>/dev/null || true' EXIT
           PAPERBOAT_TEST_PGBOUNCER_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:6432/lane_pgbouncer_test?sslmode=disable" \
           PAPERBOAT_TEST_DATABASE_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:5432/lane_pgbouncer_test?sslmode=disable" \
             python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/pgbouncer.jsonl" --verbose \
@@ -279,7 +279,7 @@ jobs:
             exit 1
           fi
       - name: keep go test events for the skip audit
-        if: inputs.run == '' && !cancelled()
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: gotest-events-${{ strategy.job-index }}

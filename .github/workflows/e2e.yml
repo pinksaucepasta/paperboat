@@ -82,6 +82,12 @@ jobs:
           set -o pipefail
           python3 ../tools/testwrapper.py go test -count=1 -timeout 45m -v -run '^TestE2ECore$' ./internal/app | tee "$RUNNER_TEMP/core.log"
           grep -q -- '^--- PASS: TestE2ECore ' "$RUNNER_TEMP/core.log"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: e2e-core-log
+          path: ${{ runner.temp }}/core.log
+          if-no-files-found: ignore
 
   # F21-57 / F21-55: three server instances behind one proxy, one SIGKILLed mid-run. Not a required check, and
   # not on main pushes or tools/ci-test.sh e2e.
@@ -112,3 +118,12 @@ jobs:
             cli/go.sum
             go.work.sum
       - run: tools/e2e/run.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: e2e-multi-logs
+          path: |
+            ${{ runner.temp }}/e2e.*/*
+            !${{ runner.temp }}/e2e.*/*.key
+            !${{ runner.temp }}/e2e.*/tokens.json
+          if-no-files-found: ignore

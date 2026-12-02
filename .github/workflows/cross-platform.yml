@@ -108,13 +108,13 @@ jobs:
             PACKAGES=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $PACKAGES)
             [ -n "$PACKAGES" ] || { echo "no test packages for $RUNNER_OS in this shard"; exit 0; }
           fi
-          python3 "$GITHUB_WORKSPACE/tools/testwrapper.py" go test $RACE -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $PACKAGES
+          python3 "$GITHUB_WORKSPACE/tools/testwrapper.py" --save "$RUNNER_TEMP/gotest-events/$RUNNER_OS.jsonl" go test $RACE -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $PACKAGES
       # Every test's result, readable without the log (go test -json lines; tools/gotest-json.py output).
       - name: Test events
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: gotest-events-${{ matrix.module }}-windows
+          name: gotest-events-${{ matrix.module }}-${{ matrix.os == 'windows-latest' && 'windows' || 'macos' }}
           path: ${{ runner.temp }}/gotest-events
 
   # The device harness's own unit tests (no devices, no network), as test's smoke job: a harness

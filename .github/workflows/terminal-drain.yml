@@ -72,6 +72,12 @@ jobs:
           # A skipped test passes silently: require the check itself to have run on both sides.
           grep -q -- '--- PASS: TestBrowserTerminalDrainAcrossUpdates' "$RUNNER_TEMP/drain.log"
           grep -q -- '--- PASS: TestBrowserTerminalDrainMachine' "$RUNNER_TEMP/drain.log"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: terminal-drain-log
+          path: ${{ runner.temp }}/drain.log
+          if-no-files-found: ignore
 
   notify-main-red:
     # When a job fails on main, open "main is red: <workflow>" (or comment on it
