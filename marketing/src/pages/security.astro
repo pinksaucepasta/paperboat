@@ -2,68 +2,209 @@
 import Page from "../layouts/Page.astro"
 import Head from "../components/Head.astro"
 import Lanes from "../components/Lanes.astro"
+import Faq from "../components/Faq.astro"
 import Closing from "../components/Closing.astro"
 import { sourceUrl } from "../site"
 import { directLane, relayLane, publicLane } from "../diagrams"
-import { breadcrumbSchema } from "../schema"
+import { breadcrumbSchema, faqSchema } from "../schema"
 
 const sections = [
   ["summary", "Who can read what"],
   ["paths", "How traffic travels"],
+  ["crypto", "Encryption at a glance"],
   ["servers", "What our servers see"],
   ["keys", "Keys and identity"],
   ["env", "ENV values"],
+  ["signin", "Sign-in, sessions and tokens"],
   ["access", "Access and revocation"],
-  ["updates", "Updates"],
+  ["threats", "Threat model"],
+  ["updates", "Updates and supply chain"],
   ["limits", "What stays in your hands"],
   ["status", "Open source"],
   ["report", "Reporting a vulnerability"],
+  ["faq-title", "Questions"],
 ]
 
 const readers = [
-  ["Terminals, remote commands, SSH", "The two machines", "End-to-end encrypted. A relay, when used, forwards ciphertext."],
-  ["File transfers", "The two machines", "End-to-end encrypted. Nothing is stored on our servers."],
-  ["Private access to ports", "The two machines", "End-to-end encrypted, including the trusted HTTPS names."],
-  ["Terminals in the web console", "Your browser and the machine", "The encryption runs in the browser. Our servers carry ciphertext."],
-  ["Terminal recordings", "The recorded machine, and the computer that plays them", "Encrypted on the machine, decrypted only where they are played. A team archive holds only ciphertext."],
-  ["Request inspector captures", "Your machine, and your browser while you look", "Captures stay on the machine. Our servers never hold them."],
-  ["ENV values", "Your devices and the machines you send them to", "Encrypted on your device. Our servers store ciphertext only."],
-  ["Public previews and tunnels", "The visitor, our edge, your machine", "HTTPS ends at the edge, which reads each request to route it, then forwards it to your machine encrypted. Not end-to-end."],
-  ["Config sync files", "Whoever can read your Git repository", "Plain files in your repository. Paperboat adds no encryption there."],
+  ["Terminals, remote commands, SSH", "Yes", "The two machines. A relay, when used, forwards ciphertext."],
+  ["Files sent to an online machine", "Yes", "The two machines."],
+  [
+    "Files sent to an offline machine",
+    "Contents: yes. Name, size and hash: no",
+    "The two machines read the contents. The encrypted parts wait in your team's storage bucket. Our server keeps the file name, size and SHA-256 until delivery.",
+  ],
+  ["Private access to ports", "Yes", "The two machines, including the trusted HTTPS names."],
+  ["Terminals in the web console", "Yes", "Your browser and the machine. The encryption runs in the browser. Our edge carries opaque records."],
+  [
+    "Terminal recordings",
+    "Yes",
+    "The machine that recorded, and the browser of a viewer allowed to play them. The ciphertext sits in your team's own S3-compatible bucket. Our server never reads it.",
+  ],
+  ["Request inspector captures in the console", "Yes", "Your machine, and your browser while you look. Captures stay on the machine."],
+  ["ENV values", "Yes", "Your devices and the machines you send them to. Our servers store ciphertext only."],
+  [
+    "Public previews, tunnels and custom domains",
+    "No",
+    "The visitor, our edge and your machine. HTTPS ends at the edge, which reads each request, then forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are the exception: the edge forwards the encrypted bytes without ending TLS.",
+  ],
+  [
+    "Browser previews with --private or --team",
+    "No",
+    "The same as public previews. They are served through the edge, so the edge reads the requests.",
+  ],
+  ["Config sync files", "No", "Whoever can read your Git repository. Paperboat adds no encryption to them."],
+]
+
+const crypto = [
+  [
+    "Machine to machine network",
+    "WireGuard (Tailscale-derived data plane). NAT traversal with STUN and disco. Direct peer to peer when possible, through a relay when not. Relays use QUIC with TLS 1.3, with WSS as a fallback, and forward WireGuard ciphertext only.",
+    "The WireGuard node private key is generated on the machine and stays in its OS credential store.",
+  ],
+  [
+    "Terminal, exec, SSH and files between machines",
+    "QUIC with TLS 1.3 only. Both sides verify each other's endpoint certificate. Leaf certificates last about 24 hours and are signed with Ed25519.",
+    "The account-root Ed25519 key is generated on your device and kept in its OS credential store. Our server has the public key only.",
+  ],
+  [
+    "Web console terminal",
+    "Encrypted in the browser (WASM). Output records are COSE_Encrypt0 with ChaCha20-Poly1305, signed by the machine with Ed25519.",
+    "Encryption runs in your browser. The signing key is the machine's. The edge forwards records it cannot read or forge.",
+  ],
+  [
+    "ENV values",
+    "AES-256-GCM on your device. Vault keys wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id (t=3, 64 MiB, p=4).",
+    "Your vault keys live on your devices. Each machine gets values encrypted to its own X25519 key.",
+  ],
+  [
+    "Terminal recordings",
+    "One data key per recording. Segments are compressed and encrypted with AES-256-GCM. The data key is sealed with HPKE (X25519) to the team key.",
+    "The data key never reaches our server. The recording is stored in your team's own S3-compatible bucket.",
+  ],
+  [
+    "Public previews, tunnels, custom domains",
+    "HTTPS with TLS 1.3 and ACME certificates, ended at the edge. Edge to machine runs over an encrypted carrier.",
+    "At the edge, which ends TLS and reads each request. Not end to end.",
+  ],
 ]
 
 const seen = [
-  "Your account email and how you signed in",
+  "Your email and how you signed in",
   "Machine names, operating system, version and online state",
   "Public keys and certificates of your machines",
-  "Network addresses while two machines are being introduced",
+  "Network addresses",
   "Which machine connected to which, when, and by which path",
-  "How many bytes went through relays and edges, for billing",
-  "Audit events: who did what to which machine, allowed or denied",
+  "Byte counts",
+  "Audit events: who did what, when, from which IP, with what result",
   "Names of ENV variables, and who may receive them",
+  "For stored file transfers: file name, size and SHA-256",
 ]
 
 const unseen = [
   "Terminal input and output",
-  "Commands you run and their arguments",
-  "File names, paths and contents",
+  "Commands and arguments run over exec",
   "SSH traffic",
-  "Traffic to private ports",
-  "ENV values, your master password and recovery code",
+  "Traffic to private ports between your devices",
+  "ENV values, your vault password and your recovery code",
   "Any machine's private key",
-  "Requests captured by the inspector",
+  "Recording contents",
+  "Console inspector captures",
+]
+
+const threats = [
+  {
+    who: "Our control plane is compromised",
+    can: "Read the metadata listed above. Sign network configuration, so it could add a WireGuard peer to your network, change access rules, revoke machines or steer traffic to a relay it controls.",
+    cannot:
+      "Read ENV values or recordings. Read app streams (terminal, exec, SSH, files). Impersonate one of your machines in an app stream, because endpoint certificates are signed by an account-root key held on your device.",
+    reduce:
+      "Network configuration is signed with EdDSA and the keys rotate through a published JWKS. There is no owner-signed lock for the WireGuard layer yet, like Tailscale's Tailnet Lock. Until there is, review your machine list and audit events.",
+  },
+  {
+    who: "A relay operator (us, or you if you self-host)",
+    can: "See which machine keys talk, when, byte and packet counts, and source IP addresses.",
+    cannot: "Read content. The relay forwards WireGuard ciphertext and never decrypts it. It cannot stand in the middle of an app stream.",
+    reduce: "Run your own relay with pbh. Then Paperboat's relay is not in your traffic or metadata path.",
+  },
+  {
+    who: "An edge operator (us, or you if you self-host)",
+    can: "Read every request and response of public previews, tunnels, custom domains and browser previews served through the edge, except tunnels in TLS-passthrough mode.",
+    cannot: "Read terminals, files, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
+    reduce: "Use private access for anything sensitive. Use a TLS-passthrough tunnel when the edge should not read it. Run your own edge with pbh.",
+  },
+  {
+    who: "A network attacker (café Wi-Fi, your ISP)",
+    can: "See that two addresses are talking, when, and roughly how much.",
+    cannot:
+      "Read content. Machine traffic is WireGuard, app streams are TLS 1.3 with certificates verified on both sides, and a failed verification ends the connection. There is no weaker fallback.",
+    reduce: "Nothing to configure. For public links, the visitor's connection to the edge is HTTPS with TLS 1.3.",
+  },
+  {
+    who: "A stolen or compromised laptop",
+    can: "Act as that machine, and as you, until it is removed. Read whatever the signed-in user can read.",
+    cannot:
+      "Keep access after you remove it. Machines refresh urgently on a revoke event, typically within about 3 seconds. A machine that misses the push refreshes within 20 minutes, and every relay grant and network configuration expires after at most 12 hours.",
+    reduce:
+      "Remove the machine, rotate ENV keys and change the secrets it held at their source. Keep the disk encrypted and the OS account locked. Keys sit in the OS credential store and in owner-only files.",
+  },
+  {
+    who: "A removed teammate",
+    can: "Keep what they already copied: values and files that reached their machines.",
+    cannot:
+      "Connect after revocation reaches your machines. Open SSH sessions are ended by the host's revocation check. Their API tokens lose access when they do. After a key rotation they cannot read new ENV values.",
+    reduce: "Remove them, rotate ENV keys, and change the secrets they could read at their source.",
+  },
+  {
+    who: "A malicious release or a supply chain attack",
+    can: "Ship a bad binary only if it is signed with the release key. That key is held by the release job, never by our servers.",
+    cannot:
+      "Push an update through a compromised control plane. Install an older version: each update checks it is not older than the installed one. Replace a binary whose SHA-256 does not match signed metadata.",
+    reduce:
+      "Run pb update check and pb update download to review a release first, or turn automatic updates off. The source is public. We do not claim reproducible builds or multi-signature release approval.",
+  },
+]
+
+const faq = [
+  {
+    q: "Can Paperboat read my terminal?",
+    a: "No. Terminal sessions between your machines are QUIC with TLS 1.3, verified with certificates signed by a key held on your device. In the web console the encryption runs in your browser. Our servers carry ciphertext. We do see which machines connected, when, and how many bytes.",
+  },
+  {
+    q: "Can Paperboat read my ENV values?",
+    a: "No. Values are encrypted on your device with AES-256-GCM. Our servers store ciphertext and have no decrypt API. Neither your vault password nor your recovery code is sent to us, so we cannot decrypt your values or reset your password. We do see the variable names and who may receive them.",
+  },
+  {
+    q: "Can Paperboat read my previews?",
+    a: "Yes, for public previews, tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own devices is end to end. You can also run your own edge.",
+  },
+  {
+    q: "What if your servers are hacked?",
+    a: "An attacker would get metadata, and the power to sign network configuration: add a WireGuard peer, change access rules, revoke machines or steer traffic to a relay they control. They would not get ENV values, recordings or terminal content, and they could not impersonate your machines in an app stream. There is no owner-signed lock for the WireGuard layer yet.",
+  },
+  {
+    q: "What if your servers are down?",
+    a: "Your machines that already trust each other keep working with the access they last verified. A revocation that was delivered before the outage stays in force.",
+  },
+  {
+    q: "Can a teammate I removed still get in?",
+    a: "No, once revocation reaches your machines. Machines refresh urgently on a revoke event, typically within about 3 seconds. A machine that misses the push refreshes within 20 minutes. Every relay grant and network configuration expires after at most 12 hours. They keep anything already copied to their own machines, so rotate ENV keys and change those secrets.",
+  },
 ]
 ---
 
 <Page
   title="Security | Paperboat"
-  description="What is end-to-end encrypted, what our servers can and cannot see, and where public links are the exception."
-  schema={[breadcrumbSchema(Astro.site, [["Security", "/security/"]])]}
+  description="What is end-to-end encrypted, which algorithms protect it, what our servers can and cannot see, and what public links expose."
+  schema={[breadcrumbSchema(Astro.site, [["Security", "/security/"]]), faqSchema(faq)]}
 >
   <Head title="Your work stays yours" eyebrow="Security">
     <p>
-      Terminals, files, secrets and private ports are encrypted end to end between your own machines. Our servers pass them along and can't
-      read them.
+      Terminals between your machines, the terminal in the web console, ENV values and file contents are end-to-end encrypted. Paperboat's
+      servers cannot read them.
+    </p>
+    <p>
+      Public previews and tunnels are not. Their HTTPS ends at our edge, which reads each request. We say so below, and you can run the edge
+      yourself.
     </p>
   </Head>
 
@@ -79,9 +220,11 @@ const unseen = [
         <h2 class="h2" id="summary-title">Who can read what</h2>
         <div class="scroll">
           <table class="facts readers">
-            <thead><tr><th scope="col">What</th><th scope="col">Who can read it</th><th scope="col">How</th></tr></thead>
+            <thead>
+              <tr><th scope="col">What</th><th scope="col">End to end encrypted?</th><th scope="col">Who can read it</th></tr>
+            </thead>
             <tbody>
-              {readers.map(([what, who, how]) => <tr><th scope="row">{what}</th><td class="who">{who}</td><td>{how}</td></tr>)}
+              {readers.map(([what, e2e, who]) => <tr><th scope="row">{what}</th><td class="e2e">{e2e}</td><td>{who}</td></tr>)}
             </tbody>
           </table>
         </div>
@@ -102,18 +245,33 @@ const unseen = [
         <div class="prose">
           <p>
             A connection never falls back to something weaker. If the preferred path is unavailable, pb may choose another path with the same
-            encryption. If authentication, a certificate or an access check fails, the connection ends; it does not try a different route.
+            encryption. If authentication, a certificate or an access check fails, the connection ends. It does not try a different route.
           </p>
           <p>
-            You can run the relay and the edge yourself. See <a href="/features/self-hosting/">self-hosting</a>.
+            You can run the relay and the edge yourself with <code>pbh</code>. Then Paperboat's relay and edge are not in your traffic or
+            metadata path. See <a href="/features/self-hosting/">self-hosting</a>.
           </p>
+        </div>
+      </section>
+
+      <section id="crypto" aria-labelledby="crypto-title">
+        <h2 class="h2" id="crypto-title">Encryption at a glance</h2>
+        <div class="scroll">
+          <table class="facts readers">
+            <thead>
+              <tr><th scope="col">Path</th><th scope="col">Protocol and primitives</th><th scope="col">Where the keys live</th></tr>
+            </thead>
+            <tbody>
+              {crypto.map(([path, how, keys]) => <tr><th scope="row">{path}</th><td>{how}</td><td>{keys}</td></tr>)}
+            </tbody>
+          </table>
         </div>
       </section>
 
       <section id="servers" aria-labelledby="servers-title">
         <h2 class="h2" id="servers-title">What our servers see</h2>
         <div class="prose">
-          <p>To authorize, route and bill, the control plane needs metadata. It does not need content, and it is not given any.</p>
+          <p>To authorize, route and bill, the control plane needs metadata. It does not need content, and it is not sent any.</p>
         </div>
         <div class="two">
           <div>
@@ -127,8 +285,8 @@ const unseen = [
         </div>
         <div class="prose">
           <p>
-            A relay or an observer on the network can still see that two addresses are talking, when, and roughly how much. Encryption does
-            not hide that.
+            A relay or an observer on the network can still see that two addresses are talking, when, and roughly how much. A relay sees
+            which machine keys talk, byte and packet counts, and source IP addresses. Encryption does not hide that.
           </p>
         </div>
       </section>
@@ -137,18 +295,18 @@ const unseen = [
         <h2 class="h2" id="keys-title">Keys and identity</h2>
         <div class="prose">
           <p>
-            Each machine creates its own identity keys when it is set up. The private keys stay on that machine, in the operating system's
-            credential store where there is one, or in files only your user can read on a headless server. They are never sent to us and never
-            appear in logs or diagnostic bundles.
+            The WireGuard node private key, the endpoint QUIC key and the account-root seed are generated on your device. They are never sent
+            to our server.
           </p>
           <p>
-            Our server registers the public half and issues short-lived certificates that tie a key to your account and that machine. Two
-            machines verify each other's certificates before any traffic flows, so a relay or our own control plane cannot stand in the
-            middle of a session and read it.
+            They are stored in the OS credential store: the login Keychain on macOS, Secret Service (D-Bus) on Linux, and DPAPI-protected
+            files on Windows. Key files on disk are owner-only: mode 0600 with a single hard link on Unix, a protected DACL on Windows. Keys
+            never appear in logs or diagnostic bundles.
           </p>
           <p>
-            Signing in uses a hosted identity provider. When you run <code>pb login</code>, your browser shows a short code and asks you to
-            approve that computer; no token is ever put in a URL. Sessions are short-lived and refreshed, and each refresh replaces the last.
+            Endpoint certificates are signed by the account-root Ed25519 key. That key stays on your device, and our server only has its
+            public half. Machines verify each other's certificates over TLS 1.3 before any app traffic flows, so a relay or our control
+            plane cannot stand in the middle of a terminal, exec, SSH or file stream. Endpoint leaf certificates last about 24 hours.
           </p>
         </div>
       </section>
@@ -157,13 +315,17 @@ const unseen = [
         <h2 class="h2" id="env-title">ENV values</h2>
         <div class="prose">
           <p>
-            <a href="/features/env/">ENV</a> values are encrypted on your device before they are uploaded. The keys are unlocked by a master
-            password, with an optional recovery code. Neither is sent to us, so we cannot decrypt your values and cannot reset your password.
+            <a href="/features/env/">ENV</a> values are encrypted on your device with AES-256-GCM before they are uploaded. Vault keys are
+            wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id with t=3, 64 MiB and p=4.
           </p>
           <p>
-            A machine that should receive a value has its own key pair, and gets only the selected values encrypted to it. It never receives
-            your personal or team keys. Unlocked keys are kept in the operating system's credential store; on a headless Linux server they
-            live in memory for 15 minutes and are never written to disk.
+            Our server stores ciphertext and has no decrypt API. Neither your vault password nor your recovery code is sent to us. We cannot
+            decrypt your values and we cannot reset your password.
+          </p>
+          <p>
+            A machine gets only the selected values, encrypted to its own X25519 key. It never receives your personal or team keys. Unlocked
+            keys are kept in the OS credential store. On a headless Linux server they stay in memory for 15 minutes and are never written to
+            disk.
           </p>
           <p>
             Rotating keys after you remove a machine stops it from reading anything new. It cannot make that machine forget values it already
@@ -172,35 +334,119 @@ const unseen = [
         </div>
       </section>
 
+      <section id="signin" aria-labelledby="signin-title">
+        <h2 class="h2" id="signin-title">Sign-in, sessions and tokens</h2>
+        <div class="prose">
+          <p>
+            Sign-in goes through WorkOS AuthKit, which supports passkeys and identity providers. Teams can require SSO, and directory sync
+            (SCIM) is available. Paperboat does not enforce multi-factor authentication itself. Turn it on at your identity provider.
+          </p>
+          <p>
+            <code>pb login</code> shows a short code in your browser and asks you to approve that computer. No token is ever put in a URL.
+          </p>
+          <ul>
+            <li>
+              <strong>Browser sessions.</strong> Cookies are <code>__Host-</code> prefixed, HttpOnly, Secure and SameSite=Lax, with a CSRF
+              double-submit token. Sign-in lasts up to 30 days and is rotated every 7 days. Opening a resource needs a session fresher than 12
+              hours, and that access ends after 30 minutes idle.
+            </li>
+            <li>
+              <strong>Stored tokens.</strong> Tokens are stored only as SHA-256 hashes.
+            </li>
+            <li>
+              <strong>API tokens</strong> (<code>pbat_</code>) expire after 90 days by default, 365 at most. They can be narrowed to single
+              actions and machines, and they lose access when their creator does.
+            </li>
+            <li>
+              <strong>Recipe tokens</strong> (<code>pbr_</code>) expire after 90 days by default and can be capped with
+              <code>max_machines</code>.
+            </li>
+            <li>
+              <strong>Managed SSH</strong> uses user certificates that last 12 hours. The principal is bound to the machine, and a
+              certificate is revocable by key id (KRL).
+            </li>
+            <li>
+              <strong>Terminal share codes</strong> have 12 characters (about 60 bits), expire after 1, 8 or 24 hours, are limited to 120
+              attempts a minute and are stored hashed.
+            </li>
+          </ul>
+        </div>
+      </section>
+
       <section id="access" aria-labelledby="access-title">
         <h2 class="h2" id="access-title">Access and revocation</h2>
         <div class="prose">
           <p>
-            Every action on a machine is checked against the workspace's <a href="/features/teams/">policy</a> before it is allowed, by the
-            server and again by the machine that is being reached. Joining a team grants nothing by itself.
+            Every action is checked against the workspace's <a href="/features/teams/">policy</a> by the server, and again by the machine
+            that is being reached. Joining a team grants nothing by itself.
           </p>
           <p>
-            Removing a person, a rule or a machine ends the sessions that depended on it within seconds, including open SSH connections. API
-            tokens expire, can be narrowed to single actions, and lose access when their creator does.
+            Revocation is pushed. Machines refresh urgently on a revoke event, typically within about 3 seconds. A machine that misses the
+            push refreshes within 20 minutes. Every relay grant and network configuration expires after at most 12 hours. Open SSH sessions
+            are ended by the host's revocation check.
           </p>
           <p>
             If our servers are unreachable, machines that already trust each other keep working with the access they last verified. A
             revocation that was delivered before the outage stays in force. This is a deliberate trade: an outage on our side should not lock
             you out of your own machines.
           </p>
-          <p>The audit log records who did what, to which machine, and whether it was allowed. It never contains terminal or file contents.</p>
+          <p>
+            The audit log records who did what, when, from which IP, and with what result. It never contains terminal or file contents.
+            Client IP and user agent are length-bounded.
+          </p>
+          <p>
+            On the machine, the daemon runs as your user, not as root or SYSTEM, except during install and service registration. Its local
+            API socket sits in an owner-only directory and the peer UID is verified. On Windows the named pipe is restricted to the owner SID.
+          </p>
+          <p>
+            Relays bound everything: per-connection and per-account bandwidth caps, per-IP connection limits before authentication, a 5
+            second handshake deadline, and size limits on every message.
+          </p>
+        </div>
+      </section>
+
+      <section id="threats" aria-labelledby="threats-title">
+        <h2 class="h2" id="threats-title">Threat model</h2>
+        <div class="prose">
+          <p>
+            One entry per attacker: what they can do, what they cannot, and how you reduce the risk. The detailed version is
+            <a href={`${sourceUrl}/blob/main/cli/docs/threat-model.md`} rel="noopener">cli/docs/threat-model.md</a> in the repository.
+          </p>
+        </div>
+        <div class="threats">
+          {
+            threats.map((t) => (
+              <article class="threat">
+                <h3 class="h3">{t.who}</h3>
+                <dl>
+                  <div><dt>Can</dt><dd>{t.can}</dd></div>
+                  <div><dt>Cannot</dt><dd>{t.cannot}</dd></div>
+                  <div><dt>You reduce it by</dt><dd>{t.reduce}</dd></div>
+                </dl>
+              </article>
+            ))
+          }
         </div>
       </section>
 
       <section id="updates" aria-labelledby="updates-title">
-        <h2 class="h2" id="updates-title">Updates</h2>
+        <h2 class="h2" id="updates-title">Updates and supply chain</h2>
         <div class="prose">
           <p>
-            <code>pb</code> updates itself from signed release metadata. It checks the signature, the file's hash and that the version is not
-            older than the one installed before anything is replaced. A new version whose background service fails to start is rolled back.
+            <code>pb</code> updates itself from signed TUF metadata (go-tuf). The root of trust is embedded in <code>pb</code>, and the root
+            key is kept offline. Targets, snapshot and timestamp are signed by a release key held only by the release job, never by our
+            servers. A compromised control plane cannot push an update.
           </p>
           <p>
-            Updates install at 04:00 local time by default. <code>pb update settings</code> changes the time or turns automatic updates off;
+            Each update checks the signature, the SHA-256 of the binary, and that it is not older than the installed one. That is rollback
+            and freeze protection. If the new service does not start, the update rolls back automatically.
+          </p>
+          <p>
+            The first install through <code>install.sh</code> verifies an SSH signature (<code>ssh-keygen -Y verify</code> against an
+            embedded allowed signers key) and the SHA-256 of the download.
+          </p>
+          <p>
+            Updates install at 04:00 local time by default. <code>pb update settings</code> changes the time or turns automatic updates off.
             <code>pb update check</code> and <code>pb update download</code> let you review a release first.
           </p>
         </div>
@@ -211,16 +457,23 @@ const unseen = [
         <div class="prose">
           <ul>
             <li>
-              <strong>Your machines.</strong> Traffic is decrypted on your machines, so keep them patched. If one is lost, remove it and rotate
-              what it knew; both take a minute.
+              <strong>Your devices.</strong> Traffic is decrypted on your machines, so keep them patched and their OS credential store
+              protected. If one is lost, remove it and rotate what it knew.
+            </li>
+            <li>
+              <strong>Who has access.</strong> Review your team's members, machines and audit events. Someone you let type in a shared terminal
+              types with your shell's permissions, and sees its recent output.
             </li>
             <li>
               <strong>Public links.</strong> A preview or tunnel is on the internet unless you make it <code>--private</code> or
-              <code>--team</code>. Its HTTPS ends at the tunnel server, which you can run yourself.
+              <code>--team</code>, and even those are read at the edge. Use private access for what must stay end to end.
             </li>
             <li>
-              <strong>Who you let in.</strong> Someone you let type in a shared terminal types with your shell's permissions, and sees its
-              recent output.
+              <strong>Metadata.</strong> To remove Paperboat's relay and edge from your traffic and metadata path, run your own with
+              <code>pbh</code>.
+            </li>
+            <li>
+              <strong>Your S3 bucket.</strong> Recordings and stored file parts live in your team's bucket. Keep it private.
             </li>
           </ul>
         </div>
@@ -230,9 +483,22 @@ const unseen = [
         <h2 class="h2" id="status-title">Open source</h2>
         <div class="prose">
           <p>
-            The source code of the client, the relay, the tunnel edge and the server is public at
-            <a href={sourceUrl} rel="noopener">{sourceUrl.replace("https://", "")}</a> as open source (MIT and AGPL-3.0). The
-            claims on this page can be checked against it; the threat model is in <code>cli/docs/threat-model.md</code>.
+            The source is public at <a href={sourceUrl} rel="noopener">{sourceUrl.replace("https://", "")}</a>. You can check the claims on
+            this page against it.
+          </p>
+          <ul>
+            <li>
+              MIT: <a href={`${sourceUrl}/tree/main/cli`} rel="noopener">cli</a>, <a href={`${sourceUrl}/tree/main/relay`} rel="noopener">relay</a>,
+              <a href={`${sourceUrl}/tree/main/edge`} rel="noopener">edge</a>, <a href={`${sourceUrl}/tree/main/shared`} rel="noopener">shared</a>
+              and <a href={`${sourceUrl}/tree/main/helper`} rel="noopener">helper</a>.
+            </li>
+            <li>
+              AGPL-3.0: <a href={`${sourceUrl}/tree/main/server`} rel="noopener">server</a> and
+              <a href={`${sourceUrl}/tree/main/console`} rel="noopener">console</a>.
+            </li>
+          </ul>
+          <p>
+            Short version for users: <a href={`${sourceUrl}/blob/main/cli/docs/security.md`} rel="noopener">cli/docs/security.md</a>.
           </p>
         </div>
       </section>
@@ -250,6 +516,7 @@ const unseen = [
     </div>
   </div>
 
+  <Faq items={faq} title="Questions" />
   <Closing />
 </Page>
 
@@ -297,9 +564,50 @@ const unseen = [
     width: 27%;
   }
 
-  .readers .who {
-    width: 26%;
+  .readers .e2e {
+    width: 15%;
     color: var(--ink);
+  }
+
+  .threats {
+    display: grid;
+    gap: var(--s6);
+  }
+
+  .threat {
+    display: grid;
+    gap: var(--s3);
+    padding-top: var(--s4);
+    border-top: 1px solid var(--rule);
+  }
+
+  .threat dl {
+    display: grid;
+    gap: var(--s3);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+  }
+
+  .threat dl > div {
+    display: grid;
+    gap: 2px;
+  }
+
+  .threat dt {
+    font-size: var(--text-small);
+    color: var(--ink);
+  }
+
+  .threat dd {
+    color: var(--fog);
+    text-wrap: pretty;
+  }
+
+  @media (min-width: 720px) {
+    .threat dl > div {
+      grid-template-columns: 9rem minmax(0, 1fr);
+      gap: var(--s4);
+    }
   }
 
   .two {
