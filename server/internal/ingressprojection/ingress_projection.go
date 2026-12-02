@@ -321,10 +321,41 @@ func (s SQLIngressSource) RestrictedRoute(ctx context.Context, nodeID, epoch, au
 	if err != nil {
 		return wire.IngressDecision{}, err
 	}
+	d, err := s.servedCarrier(ctx, nodeID, rows)
+	if err != nil {
+		return wire.IngressDecision{}, err
+	}
+	d.Binding.Audience = audience
+	return d, nil
+}
+
+// servedCarrier picks the one decision of a single-route lookup. During a carrier handover's overlap (a worker
+// restart re-attaches with a new session; migrations 227, 228) the projection holds the route on both carriers, and
+// the edge keeps serving the old one until it observes the new one ready: the decision must name the carrier the edge
+// serves, or a lookup in the overlap found two rows and refused the owner (prod 2026-12-02 14:30:16Z, no_edge_decision).
+func (s SQLIngressSource) servedCarrier(ctx context.Context, nodeID string, rows []wire.IngressDecision) (wire.IngressDecision, error) {
+	if len(rows) == 2 && rows[0].SessionID != rows[1].SessionID && rows[0].AssignmentGeneration != rows[1].AssignmentGeneration {
+		current, previous := rows[0], rows[1]
+		if previous.AssignmentGeneration > current.AssignmentGeneration {
+			current, previous = previous, current
+		}
+		// The edge's route worker reports the assignment ready once its route rides the new carrier (endpoints/edge.go).
+		var ready bool
+		err := s.DB.SQL().QueryRowContext(ctx, `SELECT observed_ready FROM endpoint_edge_assignments WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND carrier_session_id=$3 AND generation=$4`, nodeID, current.EdgeProcessEpoch, current.SessionID, current.AssignmentGeneration).Scan(&ready)
+		if errors.Is(err, sql.ErrNoRows) { // the assignment moved on since the projection: neither carrier is current
+			return wire.IngressDecision{}, wire.ErrIngressDenied
+		}
+		if err != nil {
+			return wire.IngressDecision{}, err
+		}
+		if ready {
+			return current, nil
+		}
+		return previous, nil
+	}
 	if len(rows) != 1 {
 		return wire.IngressDecision{}, wire.ErrIngressDenied
 	}
-	rows[0].Binding.Audience = audience
 	return rows[0], nil
 }
 
@@ -339,11 +370,15 @@ func (s SQLIngressSource) NavigationGatedRoute(ctx context.Context, nodeID, epoc
 	if err != nil {
 		return wire.IngressDecision{}, err
 	}
-	if len(rows) != 1 || rows[0].Binding.Protocol != "http" {
+	d, err := s.servedCarrier(ctx, nodeID, rows)
+	if err != nil {
+		return wire.IngressDecision{}, err
+	}
+	if d.Binding.Protocol != "http" {
 		return wire.IngressDecision{}, wire.ErrIngressDenied
 	}
-	rows[0].Binding.Audience = "private"
-	return rows[0], nil
+	d.Binding.Audience = "private"
+	return d, nil
 }
 
 // admitPublic keeps the decisions whose workspace is paid up and inside its bandwidth allowance, and records each

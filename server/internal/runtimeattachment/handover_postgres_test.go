@@ -3,12 +3,14 @@ package runtimeattachment
 import (
 	"context"
 	"encoding/hex"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
@@ -177,6 +179,38 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 	// there for 8 s until the server learned the carrier was up, so every request fell back to the old one.
 	phase.Store(handoverBoth)
 	step()
+	// Native private access in the overlap: the stream names its carrier, and each carrier gets its one decision.
+	public, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.Edge(f.ctx, f.node, f.edge.ProcessEpoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carriers := map[string]wire.IngressDecision{}
+	for _, d := range public {
+		if d.Binding.PublicationID == lease {
+			carriers[d.SessionID] = d
+		}
+	}
+	f.exec(t, `UPDATE preview_leases SET access_mode='private' WHERE id=$1`, lease)
+	for _, session := range []string{old.Binding.SessionID, fresh.Binding.SessionID} {
+		d, ok := carriers[session]
+		if !ok || len(carriers) != 2 {
+			t.Fatalf("handover overlap: public preview decisions on carriers %v, want both %s and %s", carriers, old.Binding.SessionID, fresh.Binding.SessionID)
+		}
+		route := d.Binding.RouteID
+		now := time.Now().UTC()
+		evidence := wire.PrivateAccessOpen{Schema: wire.PrivateAccessSchema, Kind: wire.PrivateAccessKind, Grant: "grant", Request: wire.PrivateAccessRequest{
+			AccountID: f.account, ResourceKind: "preview", ResourceID: lease, RouteID: route, Audience: "paperboat-preview-http", MachineID: f.machine,
+			SessionID: "installation_1", InstallationGeneration: d.Binding.InstallationGeneration, ExpiresAt: now.Add(time.Minute), Nonce: "nonce_handover", OperationID: route,
+			CarrierSessionID: session, RouteGeneration: d.Binding.RouteGeneration, ProcessGeneration: d.ProcessGeneration, ConfigGeneration: d.ConfigGeneration, SessionGeneration: 1, AssignmentGeneration: 1,
+			EdgeNodeID: f.node, EdgeProcessEpoch: f.edge.ProcessEpoch, Protocol: "http", Method: http.MethodConnect, Host: d.Binding.Hostname, Path: "/",
+			IdempotencyKey: "access_handover", RequestID: "request_handover", CorrelationID: "correlation_handover",
+		}}
+		got, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.RestrictedPreview(f.ctx, f.node, f.edge.ProcessEpoch, evidence)
+		if err != nil || got.SessionID != session {
+			t.Fatalf("private preview stream on carrier %s in the handover overlap: session %q, %v", session, got.SessionID, err)
+		}
+	}
+	f.exec(t, `UPDATE preview_leases SET access_mode='public' WHERE id=$1`, lease)
 	// The new carrier is up at the edge.
 	serve(fresh, false)
 	step()

@@ -418,6 +418,29 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if err != nil || gated.Binding.Audience != "private" || gated.Binding.RouteID != route || gated.PrincipalID != f.account {
 		t.Fatalf("gated owner decision = %+v, %v; server log:\n%s", gated.Binding, err, serverLog.String())
 	}
+	// 2026-12-02 14:30:16Z (support_126bed46…): a worker restart re-attached with a new session, and in the 30 s
+	// handover overlap the projection held the route on both carriers; the owner's gated lookup found two rows and was
+	// refused (no_edge_decision). The lookup names the carrier the edge serves: the old one until the edge observes the
+	// new one ready.
+	var wasReady bool
+	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT x.observed_ready FROM endpoint_edge_assignments x JOIN endpoint_routes er ON er.id=x.route_id WHERE er.tunnel_route_id=$1 AND x.edge_node_id=$2`, route, f.node).Scan(&wasReady); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE runtime_carrier_attachments SET previous_admission=jsonb_set(admission,'{binding,session_id}','"session_handover_previous"'),previous_until=now()+interval '30 seconds' WHERE machine_id=$1 AND edge_node_id=$2`, f.machine, f.node)
+	f.exec(t, `UPDATE endpoint_edge_assignments x SET previous_carrier_session_id='session_handover_previous',previous_generation=x.generation,generation=x.generation+1 FROM endpoint_routes er WHERE er.id=x.route_id AND er.tunnel_route_id=$1 AND x.edge_node_id=$2`, route, f.node)
+	for _, ready := range []bool{false, true} {
+		f.exec(t, `UPDATE endpoint_edge_assignments x SET observed_ready=$3 FROM endpoint_routes er WHERE er.id=x.route_id AND er.tunnel_route_id=$1 AND x.edge_node_id=$2`, route, f.node, ready)
+		want := "session_handover_previous"
+		if ready {
+			want = decision.SessionID
+		}
+		got, err := ingressprojection.SQLIngressSource{DB: f.database, ReadOnly: true}.NavigationGatedRoute(f.ctx, f.node, f.edge.ProcessEpoch, route, decision.Binding.Hostname)
+		if err != nil || got.SessionID != want {
+			t.Fatalf("gated lookup in a carrier handover (new carrier ready=%v) = session %q, %v; want %q", ready, got.SessionID, err, want)
+		}
+	}
+	f.exec(t, `UPDATE runtime_carrier_attachments SET previous_admission=NULL,previous_until=NULL WHERE machine_id=$1 AND edge_node_id=$2`, f.machine, f.node)
+	f.exec(t, `UPDATE endpoint_edge_assignments x SET previous_carrier_session_id=NULL,previous_generation=NULL,generation=x.generation-1,observed_ready=$3 FROM endpoint_routes er WHERE er.id=x.route_id AND er.tunnel_route_id=$1 AND x.edge_node_id=$2`, route, f.node, wasReady)
 	// A replacement server's warm-up projects read-only: the same decisions, and no accounting binding written, so it
 	// never queues on the session lock the serving server's desired-state answer takes (deploys 2026-11-12 19:54Z/19:57Z).
 	f.exec(t, `DELETE FROM usage_accounting_authorities WHERE edge_node_id=$1`, f.node)

@@ -139,6 +139,11 @@ func (s SQLIngressSource) projectPreviews(ctx context.Context, node, epoch strin
 		if err := rows.Scan(&b.EnvironmentID, &b.AccountID, &b.TunnelID, &b.ResourceGeneration, &b.RouteID, &b.RouteGeneration, &b.HostID, &b.InstallationGeneration, &b.Hostname, &b.OriginScheme, &b.OriginAddress, &d.EdgeNodeID, &d.EdgeProcessEpoch, &d.ConnectorID, &d.SessionID, &d.ProcessGeneration, &d.ConfigGeneration, &d.AssignmentGeneration, &b.PublicationID, &team, &d.ExpiresAt); err != nil {
 			return nil, err
 		}
+		// In a worker handover's overlap the preview is projected on both carriers; a native stream names the one it
+		// rides, and the other carrier's row is not its decision (it failed validation and refused the stream).
+		if evidence != nil && d.SessionID != evidence.Request.CarrierSessionID {
+			continue
+		}
 		b.Lifecycle = wire.TunnelEphemeral
 		b.Audience = audience
 		b.ConnectionMethod = "edge"
