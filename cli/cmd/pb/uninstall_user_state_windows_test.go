@@ -345,6 +345,18 @@ func TestWindowsUserStateOwnedByAdministratorsIsRemoved(t *testing.T) {
 		// The owner does not decide who may delete: the access list still grants the user here.
 		t.Logf("removals that needed the helper's elevation: %d", *elevated)
 	})
+	// Golden G-21 Windows: pb doctor reads this record, so a leftover reported an old failure after a fresh install.
+	t.Run("the last setup failure record", func(t *testing.T) {
+		profile, state := newProfile(t)
+		diagnostics := filepath.Join(state, "state", "diagnostics")
+		file := filepath.Join(diagnostics, "last-setup-failure.json")
+		writeTestFile(t, file)
+		setTestOwner(t, administrators, state, filepath.Join(state, "state"), diagnostics, file)
+		remove(t, t.Context(), profile, state, nil)
+		if _, err := os.Lstat(state); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the state directory is still there: %v", err)
+		}
+	})
 	t.Run("what only Administrators may delete", func(t *testing.T) {
 		profile, state := newProfile(t)
 		writeTestFile(t, filepath.Join(state, "config.json"))
