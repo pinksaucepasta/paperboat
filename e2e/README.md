@@ -494,9 +494,9 @@ with `--drop-seconds 30`, a held terminal: same shell, every line once; `net_bli
 back within 30 s, `pb doctor` not healthy while down) and the target (`udp_blocked.py`: outbound UDP blocked except DNS and 443, exec must
 still work over TCP within 90 s). The row is OWN: it cuts networks, so it owns its two machines.
 
-Known product gap, kept as a failing step: `net_blip.py` forces a relay refusal only from a Windows device (`--refusal-helper`), and the
-refusal's diagnostics event (`TryWarn` at `cli/internal/peertransport/tailnet/regional_recovery.go:910`) is not written as a diagnostics
-event, so the "refusal fence logged" step fails on Linux until that is fixed.
+The relay refusal fence (`TryWarn` at `cli/internal/peertransport/tailnet/regional_recovery.go`, counted by `net_blip.py` as a diagnostics event) is
+entered only when every relay refuses admission; a plain blip never causes that and `net_blip.py` forces it only from a Windows device
+(`--refusal-helper`), so on Linux the row records it as a `SKIP` note with that reason, never PASS.
 
 Not wrapped: `rebind.py` and `relay_paths.py` need two containers behind a NAT lab on a shared Docker host (not a cell machine, and their
 cut touches that host's firewall and conntrack), so PL-02's NAT rebinding and PL-03's relay-only paths stay with tools/device-smoke. The

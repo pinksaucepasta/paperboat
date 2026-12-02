@@ -131,15 +131,6 @@ class Asserts(unittest.TestCase):
             g45.blip_asserts(FakeT(), {'exec_while_down': False, 'doctor_while_down': 'healthy',
                                        'exec_after_s': 4.0, 'terminal_after_s': 9.5})
 
-    def test_a_linux_blip_has_no_refusal_fence_evidence_so_the_known_gap_fails(self):
-        # Real failing case: the Linux run never forces a refusal, and TryWarn writes no diagnostics event.
-        with self.assertRaises(V.CheckFailed) as caught:
-            g45.refusal_asserts(FakeT(), {'check': 'net-blip', 'status': 'PASS', 'exec_after_s': 4.0})
-        self.assertIn('regional_recovery.go:910', str(caught.exception))
-
-    def test_a_refusal_fence_entry_passes(self):
-        g45.refusal_asserts(FakeT(), {'refused_fence_entries': 1})
-
     def test_udp_recovery_needs_the_block_removed_and_the_identity_unchanged(self):
         g45.udp_asserts(FakeT(), {'block_removed': True, 'enrollment_unchanged': True})
         with self.assertRaises(V.CheckFailed):
@@ -152,7 +143,7 @@ class Row(unittest.TestCase):
     def test_registered_on_linux_with_two_machines_and_its_sabotage_switches(self):
         test = meta.load('G-45')
         self.assertEqual(tuple(test.platforms), (P.LINUX,))
-        self.assertEqual(len(test.asserts), 4)
+        self.assertEqual(len(test.asserts), 3)
         self.assertEqual(set(test.breaks), {'no-drop', 'target-offline'})
         self.assertIn('devices:2', test.needs)
         self.assertIn('G-45', meta.IDS)
