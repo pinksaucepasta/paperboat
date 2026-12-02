@@ -164,7 +164,7 @@ func (a *Authority) Refresh(ctx context.Context, client NetworkAPI) error {
 // awaitBudget holds a renewal for the process budget (a machine engine; urgent: only for a 429's hold), and every
 // renewal, also outside the budget (CLI role, whose own requests the budget does not count), for the server's Retry-After.
 func (a *Authority) awaitBudget(ctx context.Context, urgent bool) error {
-	if a.budgeted() || urgent {
+	if a.budgeted() {
 		return renewalBudget.wait(ctx, urgent)
 	}
 	select {
@@ -185,8 +185,8 @@ func (a *Authority) awaitBudget(ctx context.Context, urgent bool) error {
 // the machine's 429, refused a stream and held every admission 12 s).
 func (a *Authority) RefreshForAdmission(ctx context.Context, client NetworkAPI) error {
 	since := time.Now()
-	for retry, refused := false, 0; ; retry = true {
-		if err := a.awaitBudget(ctx, retry); err != nil {
+	for refused := 0; ; {
+		if err := a.awaitBudget(ctx, true); err != nil {
 			return err
 		}
 		err := a.refresh(ctx, client, since)
