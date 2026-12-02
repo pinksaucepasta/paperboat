@@ -23,7 +23,7 @@ def run(t):
         return visitors[-1].run('g01_signup', args={'identity': account.identity_path, 'loseState': broken},
                                 timeout=600)
 
-    with accounts.signup_slot(t):
+    with accounts.signup_slot(t, account.runner):
         with t.step('sign up and land on the first-run page'):
             result = accounts.retry_lost_mail(t, account, sign_up)
     account.learned(result)

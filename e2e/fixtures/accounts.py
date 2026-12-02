@@ -67,8 +67,9 @@ def _try_slot():
     return None
 
 
-def _space_out(t):
-    with open(LOCKS / 'signup-last', 'a+') as handle:
+def _space_out(t, network):
+    # shortcut: one public address per runner (true for pool and static hosts), so the runner's alias names its network
+    with open(LOCKS / f'signup-last-{re.sub("[^a-z0-9-]", "_", network.lower())}', 'a+') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
         try:
@@ -83,11 +84,11 @@ def _space_out(t):
         handle.write(str(time.time()))
 
 
-def _acquire(t, wait=None):
+def _acquire(t, runner, wait=None):
     LOCKS.mkdir(parents=True, exist_ok=True)
     handle = t.wait_until(_try_slot, wait or SLOT_WAIT, 'a free sign-in slot', interval=2, error=V.SetupError)
     try:
-        _space_out(t)
+        _space_out(t, runner.alias)
     except BaseException:
         handle.close()
         raise
@@ -95,11 +96,11 @@ def _acquire(t, wait=None):
 
 
 @contextlib.contextmanager
-def signup_slot(t):
-    """Hold one of the controller's sign-in slots around a sign-up or sign-in. Waiting is setup time, never test
+def signup_slot(t, runner):
+    """Hold one of the controller's sign-in slots around a sign-up or sign-in made from `runner`. Waiting is setup time, never test
     time. Every console sign-in counts against one small server-side limit, so cleanup's re-sign-ins use them too."""
     with t.setup('wait for a sign-in slot'):
-        handle = _acquire(t)
+        handle = _acquire(t, runner)
     try:
         yield
     finally:
@@ -220,7 +221,7 @@ class Account:
         result = self.runner.node('account_delete', args=dict(args, signin=False), state=self.state_path, timeout=420)
         if not result.get('needs_signin'):
             return result
-        handle = _acquire(self.t, slot_wait)  # signing in again counts against the shared sign-in limit
+        handle = _acquire(self.t, self.runner, slot_wait)  # signing in again counts against the shared sign-in limit
         try:
             again = self.runner.node('account_delete', args=args, state=self.state_path, timeout=420)
         finally:
@@ -294,7 +295,7 @@ def retry_lost_mail(t, account, sign_up):
 def create(t, role='owner'):
     """A signed-up, verified account. Called inside t.setup by t.account()."""
     account = pending(t, role)
-    with signup_slot(t):
+    with signup_slot(t, account.runner):
         result = retry_lost_mail(t, account, lambda attempt: account.runner.node(
             'account_signup', args={'identity': account.identity_path}, state=account.state_path, timeout=480))
     if result.get('code_resent'):

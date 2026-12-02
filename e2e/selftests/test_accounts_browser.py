@@ -3,6 +3,7 @@ transcript, or lose an account they could not delete. No device, browser or netw
 import contextlib
 import io
 import json
+import types
 from pathlib import Path
 import re
 import subprocess
@@ -146,7 +147,7 @@ class Accounts(unittest.TestCase):
                                          {'deleted': True, 'machines_removed': 1, 'machines_listed': 1})
         slots = []
         real = accounts._acquire
-        with mock.patch.object(accounts, '_acquire', lambda t, wait=None: slots.append(wait) or real(t, wait)), \
+        with mock.patch.object(accounts, '_acquire', lambda t, runner, wait=None: slots.append(wait) or real(t, runner, wait)), \
                 mock.patch('e2e.core.context.T.pause', side_effect=AssertionError('no pause between tries')):
             self.t.run_cleanups()
         first, second = self.delete_calls(runner)
@@ -160,7 +161,7 @@ class Accounts(unittest.TestCase):
         runner, account = self.signed_up({'needs_signin': True}, failure, {'needs_signin': True}, failure)
         waits = []
         real = accounts._acquire
-        with mock.patch.object(accounts, '_acquire', lambda t, wait=None: waits.append(wait) or real(t, wait)), \
+        with mock.patch.object(accounts, '_acquire', lambda t, runner, wait=None: waits.append(wait) or real(t, runner, wait)), \
                 mock.patch('e2e.core.context.T.pause', side_effect=AssertionError('no pause between tries')):
             self.t.run_cleanups()
         self.assertEqual(waits, [None, accounts.RETRY_SLOT_WAIT])
@@ -229,12 +230,24 @@ class Accounts(unittest.TestCase):
             account.enrollment_token()
 
     def test_a_second_sign_up_waits_for_the_slot(self):
-        with accounts.signup_slot(self.t):
+        host = types.SimpleNamespace(alias='az-1')
+        with accounts.signup_slot(self.t, host):
             self.assertIsNone(accounts._try_slot())
         handle = accounts._try_slot()
         self.assertIsNotNone(handle)
         handle.close()
         self.t.run_cleanups()
+
+    def test_sign_ups_are_spaced_per_runner_network_not_globally(self):
+        pauses = []
+        with mock.patch('e2e.core.context.T.pause', lambda t, seconds, why: pauses.append(seconds)), \
+                mock.patch.object(accounts, 'SIGNUP_SPACING', 8):
+            accounts._space_out(self.t, 'net-a')
+            accounts._space_out(self.t, 'net-b')  # another network: starts at once
+            self.assertEqual(pauses, [])
+            accounts._space_out(self.t, 'net-a')  # the same network again: kept apart
+        self.assertEqual(len(pauses), 1)
+        self.assertGreater(pauses[0], accounts.SIGNUP_SPACING - 2)
     def lost_mail_cell(self, answers):
         lost = V.SetupError('account_signup: mail_lost: the sign-in page waits for the code')
         runner = FakeRunner(self.t, {'account_signup': [lost if a == 'lost' else a for a in answers],

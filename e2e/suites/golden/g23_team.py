@@ -69,7 +69,7 @@ def run(t):
                    {'operation_id': f'operation_{secrets.token_hex(16)}', 'expected_generation': generation()})
 
     with t.step('the invitee signs up from the mail, joins and sees the team'):
-        with accounts.signup_slot(t):
+        with accounts.signup_slot(t, member.runner):
             teams.accept(t, member, team, link=link)
         status, _ = member.api('GET', f'/teams/{team}')
         t.equal(status, 200, 'the member reading the team')
