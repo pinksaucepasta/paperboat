@@ -5,18 +5,31 @@ vault. A fresh machine pairs from the recipe, and the value must be in everythin
 command, an interactive login shell, a new service-manager job (a systemd user unit, a launchd job, a process started by Windows'
 Task Scheduler with the machine environment) and `pb exec`; a stock container without systemd gets it through `pb daemon start`
 and `pb env run`, and a login shell in it. A changed value must arrive within 6 minutes. `pb uninstall` takes it away again and
-leaves nothing behind."""
+leaves nothing behind.
+
+On the Linux cell the account's other ENV features are run too, by the checks of tools/device-smoke as they are (fixtures/envsmoke.py
+stages and runs them; one golden step per check): personal values and per-machine overrides (env_scopes.py), a revoke that withholds
+nothing from the survivors and the owner's rotation (env_revoke_rotation.py), a team's ENV scope with grants, roles, rotation, revoke
+and reset (env_team_scopes.py, a paid throwaway team made as G-15 makes one), and the vault's lock, password, recovery, remove, resume
+and reset (env_vault_lifecycle.py). The other platforms claim the same hosts and leave them idle (the host budget is per row)."""
 import json
 import re
 import secrets
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import build
+from e2e.fixtures import build, envsmoke, teams
 from e2e.suites.golden import common, g13_ssh, sshsetup
 
 UPDATE_BOUND = 360  # the user's bound for a changed value to reach the machine
 PAIR_BOUND = 300
+SCOPES_KEYS = ('personal_in_exec_and_terminal', 'rotate_preserves_values', 'override_isolated_to_machine',
+               'unset_restores_and_removes', 'never_in_output_or_diagnostics')
+REVOKE_KEYS = ('survivor_untouched_by_revoke',)
+TEAM_KEYS = ('reset_creates_an_empty_scope', 'no_access_before_grant', 'grant_and_sync_give_access', 'roles_are_enforced',
+             'rotate_preserves_values', 'revoke_fences_the_member', 'reset_discards_values', 'cleanup_ok')
+LIFECYCLE_KEYS = ('lock_unlock', 'password_rewrap', 'recovery_replace_recover', 'remove_then_unlock', 'resume',
+                  'reset_deletes_values')
 TOKEN = re.compile(r'pbr_[a-z0-9]{10}_[a-z0-9]{52}')
 
 
@@ -72,16 +85,38 @@ def same(got, wanted):
                  '`pb uninstall` removes the value from every one of those places and leaves nothing behind',
                  'Linux: a value of the account\'s own (non-recipe) ENV vault, set with `pb env set`, shows in a new interactive '
                  'shell after `pb env hook --install`, in `pb env run` and in `pb exec`, and is gone from all three once it is '
-                 'removed'],
-        timeout=2700, needs=['account', 'devices:2'],
+                 'removed',
+                 'Linux: a personal value and a per-machine override reach new execs and terminals of the right machines, `pb env list` '
+                 'names them, unsetting restores and removes, `pb env rotate` keeps them, and no value is in any output or diagnostics '
+                 '(env_scopes.py)',
+                 'Linux: a revoked machine changes nothing for the surviving machine, and `pb env rotate` re-seals it at a newer fence '
+                 'without giving the revoked machine the rotated delivery (env_revoke_rotation.py)',
+                 'Linux: a team ENV scope is empty at first, closed to a member before the grant, open after grant and sync, refuses a '
+                 'read-only member to set, rotate or reset, follows a rotation, fences a revoked member and is emptied by reset '
+                 '(env_team_scopes.py)',
+                 'Linux: the ENV vault locks and unlocks, rewraps its password, replaces and recovers with its recovery code, survives '
+                 'removal of local custody, resumes, and a reset deletes the personal values (env_vault_lifecycle.py)'],
+        timeout=3600, needs=['account:2', 'team', 'devices:4'],
         breaks={'value-not-changed': 'the vault value is not changed, so the machine cannot follow it',
                 'value-left-behind': 'the value is written into a login-shell file again after the uninstall',
-                'normal-value-kept': 'the account\'s own vault value is not removed before the removal checks'})
+                'normal-value-kept': 'the account\'s own vault value is not removed before the removal checks',
+                'scopes-wrong-target': 'the scopes check is pointed at a machine that is not the account\'s',
+                'vault-wrong-password': 'the vault lifecycle check is given a password that is not the vault\'s'})
 def run(t):
     account = t.account()
+    linux = t.platform == P.LINUX
+    member = t.account('member') if linux else None
     creator = t.machine(account, 'creator', platform=P.LINUX)
     with t.setup('pb login on the creator'):
         common.sign_in(t, creator, account)
+    if linux:  # a machine to revoke, and the machine of the team's member
+        revokee = t.machine(account, 'revokee', platform=P.LINUX)
+        teammate = t.machine(member, 'teammate', platform=P.LINUX)
+        with t.setup('pb login on the teammate'):
+            common.sign_in(t, teammate, member)
+    else:  # the host budget is the same on every platform of a row; these two stay unused
+        for spare in ('spare1', 'spare2'):
+            t.device(spare, platform=P.LINUX)
     container = t.platform in P.CONTAINERS
     target = t.device('target')
     alias = t.unique('g35m')
@@ -172,8 +207,9 @@ def run(t):
         t.wait_until(lambda: same(exec_value(), second), UPDATE_BOUND, 'the changed value to reach the machine', interval=10)
         check_all(second, 'after the change')
 
-    if t.platform == P.LINUX:
+    if linux:
         normal_vault(t, creator, tag)
+        smoke_checks(t, creator, target, revokee, teammate, account, member, password)
 
     with t.step('pb uninstall removes the value and leaves nothing behind', independent=True):
         result = target.uninstall()
@@ -268,3 +304,57 @@ def unset(creator, name):
     code = step.get('confirmation_token') if isinstance(step, dict) else None
     if code:
         creator.pb('env', 'unset', name, '--json', '--confirm', code, timeout=90)
+
+
+def smoke_step(t, label, device, script, arguments, keys, timeout=900, also=None):
+    """One tools/device-smoke check, run as it is on `device`: its exit, status and receipt keys are the step's verdict.
+    `also(receipt)` adds assertions on the receipt."""
+    with t.step(label, independent=True):
+        done = envsmoke.run_staged(device, script, arguments, timeout)
+        found = envsmoke.problems(done, keys)
+        t.check(not found, f'{script}: ' + '; '.join(found))
+        if also:
+            also(envsmoke.receipt(done.stdout))
+
+
+def secret_file(device, name, text):
+    """A 0600 file in the device's own workdir (a directory only its user can enter) holding `text`."""
+    path = device.path(device.workdir, name)
+    device.write(path, text.encode())
+    device.sh(f'chmod 600 {path}').ok()
+    return path
+
+
+def smoke_checks(t, creator, target, revokee, teammate, account, member, password):
+    """The ENV checks of tools/device-smoke on the creator, whose vault is unlocked: scopes first, then the destructive ones: the team
+    scope (revokes its member), revoke and rotation (revokes a machine), the vault lifecycle (its reset deletes the personal
+    values); `pb uninstall` of the target follows."""
+    with t.setup('password and recovery files, the member\'s vault'):
+        password_file = secret_file(creator, 'vault.pw', password)
+        recovery_file = secret_file(creator, 'vault.recovery', 'x')
+        creator.pb('env', 'recovery', '--recovery-file', recovery_file, timeout=120).ok()
+        member_password = t.secret('Pw-' + secrets.token_urlsafe(18))
+        member_file = secret_file(teammate, 'vault.pw', member_password)
+        teammate.pb('env', 'init', '--password-stdin', input=member_password + '\n', timeout=240).ok()
+    wrong = 'no-such-machine' if t.broken('scopes-wrong-target') else target.name
+    smoke_step(t, 'personal values and per-machine overrides (env_scopes)', creator, 'env_scopes.py',
+               [wrong, '--password-file', password_file, '--rotate'], SCOPES_KEYS, 1200)
+    with t.setup('a paid team with the member'):
+        team = teams.create_with_member(t, account, member)
+        t.secret(member.email)
+    with t.step('team ENV scope: grants, roles, rotation, revoke, reset (env_team_scopes)', independent=True):
+        done = envsmoke.run_team_scopes(team.id, creator, teammate, password_file, member_file, member.account_id, member.email)
+        found = envsmoke.problems(done, TEAM_KEYS)
+        t.check(not found, 'env_team_scopes.py: ' + '; '.join(found))
+    def newer_fence(found):
+        t.check(found.get('fence_after', 0) > found.get('fence_before', 0),
+                'the rotation did not move the surviving machine to a newer fence')
+
+    smoke_step(t, 'a revoke leaves the survivors alone and rotation re-seals them (env_revoke_rotation)', creator,
+               'env_revoke_rotation.py', [target.name, '--revoke', revokee.machine_id, '--password-file', password_file],
+               REVOKE_KEYS, 1200, also=newer_fence)
+    unlocked = password_file
+    if t.broken('vault-wrong-password'):
+        unlocked = secret_file(creator, 'wrong.pw', 'not-the-vault-password')
+    smoke_step(t, 'vault lock, password, recovery, remove, resume, reset (env_vault_lifecycle)', creator,
+               'env_vault_lifecycle.py', [unlocked, recovery_file], LIFECYCLE_KEYS, 900)

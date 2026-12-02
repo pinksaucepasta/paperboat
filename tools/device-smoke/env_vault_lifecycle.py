@@ -47,7 +47,7 @@ def replace(source, target):
 
 
 def run(*args, stdin=None):
-    result = pb('env', 'vault', *args, '--json', input=stdin, timeout=90)
+    result = pb('env', *args, '--json', input=stdin, timeout=90)
     try:
         receipt = json.loads(result.stdout)
     except ValueError:

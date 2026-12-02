@@ -328,6 +328,20 @@ then a new interactive shell, `pb env run -- printenv` and `pb exec` show the va
 `pb ssh` into the same machine is not part of it (a machine does not ssh to itself); the plain-ssh delivery and the scope layers (machine, tag) stay in
 tools/device-smoke (`env_ssh_hook.py`, `env_scopes.py`, `env_delivery.py`).
 
+**The ENV checks of tools/device-smoke, wrapped (Linux cell).** `fixtures/envsmoke.py` runs these scripts unchanged, one golden step per script;
+a step passes when the script exits 0, its receipt line says `"status": "PASS"` and every key the step names is `true` (a failure shows the exit, the
+script's own `detail` and the tail of its output; no value is ever printed):
+`env_scopes.py <target> --password-file F --rotate` (personal value, per-machine override, `pb env list`, `pb env unset`, rotate),
+`env_revoke_rotation.py <target> --revoke <revokee id>` (a revoke leaves the survivor alone; the rotation re-seals it at a newer fence),
+`env_team_scopes.py` (grant, roles, rotation, revoke, reset of a team scope; a paid throwaway team from `teams.create_with_member`, as G-15),
+`env_vault_lifecycle.py F RECOVERY` (lock, password, recovery, remove, resume, reset; last, its reset deletes the personal values).
+The scripts that drive the local pb are staged on the creator with the device-smoke modules they import; `env_team_scopes.py` runs on the controller and
+reaches both pb's through `python3 -m e2e.fixtures.pb_over_ssh <alias>`. Password and recovery files are 0600 files in the devices' own workdirs.
+The row now needs `account:2, team, devices:4` (creator, target, a machine to revoke, the member's machine); the other platforms claim the same hosts
+(the host budget is per row) and leave the two spare ones unused. `xplat_envscopes.py` and `xplat_vault.py` are not wrapped: they drive a fixed
+three-OS fleet (xplat_fleet.py) and a shared vault password in the operator's home, which a cell does not have.
+Breaks: `scopes-wrong-target`, `vault-wrong-password`.
+
 ## A golden run in shards
 
 Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...

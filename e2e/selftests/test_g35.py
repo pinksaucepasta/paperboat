@@ -14,17 +14,21 @@ class Shell:
     def __init__(self, platform, stdout=''):
         self.platform, self.is_windows, self.stdout, self.scripts = platform, platform == P.WINDOWS, stdout, []
 
-    def sh(self, script, timeout=0):
+    def sh(self, script, timeout=0, input=None):
         self.scripts.append(script)
-        return SimpleNamespace(stdout=self.stdout)
+        result = SimpleNamespace(stdout=self.stdout)
+        result.ok = lambda: result
+        return result
 
 
 class Row(unittest.TestCase):
     def test_registered_on_the_three_hosts_and_one_container(self):
         test = meta.load('G-35')
         self.assertEqual(tuple(test.platforms), (P.LINUX, P.MACOS, P.WINDOWS, P.DEBIAN))
-        self.assertEqual(len(test.asserts), 5)
-        self.assertEqual(set(test.breaks), {'value-not-changed', 'value-left-behind', 'normal-value-kept'})
+        self.assertEqual(len(test.asserts), 9)
+        self.assertEqual(set(test.breaks), {'value-not-changed', 'value-left-behind', 'normal-value-kept',
+                                            'scopes-wrong-target', 'vault-wrong-password'})
+        self.assertEqual(sorted(test.needs), ['account:2', 'devices:4', 'team'])
         self.assertIn('G-35', meta.IDS)
 
     def test_the_row_does_not_stop_a_container_surface_from_being_judged(self):
@@ -138,6 +142,80 @@ class Leftovers(unittest.TestCase):
         self.assertIn('/etc/paperboat', source['macos'])
         self.assertIn('paperboat-env-hook', source['macos'])
         self.assertIn('/etc/profile.d/paperboat-env.sh', source['container'])
+
+
+class SmokeWrapping(unittest.TestCase):
+    """The smoke checks are run as they are: what is staged, what is given them, how their receipt becomes a verdict."""
+
+    def test_each_wrapped_check_is_staged_with_the_modules_it_imports(self):
+        from e2e.fixtures import envsmoke
+        for script in ('env_scopes.py', 'env_revoke_rotation.py', 'env_vault_lifecycle.py'):
+            staged = envsmoke.imported(script)
+            self.assertIn(script, staged)
+            self.assertIn('winhost.py', staged)
+        self.assertIn('pairing_lifecycle.py', envsmoke.imported('env_revoke_rotation.py'))
+        self.assertIn('windows_target.py', envsmoke.imported('env_scopes.py'))
+
+    def test_the_receipt_is_the_last_check_line_and_a_pass_needs_exit_status_and_every_key(self):
+        from e2e.fixtures import envsmoke
+        done = SimpleNamespace(code=0, stderr='', stdout='noise\n{"check": "c", "status": "PASS", "a": true, "b": true}\n')
+        self.assertEqual(envsmoke.problems(done, ('a', 'b')), [])
+        self.assertEqual(envsmoke.problems(done, ('a', 'missing')), ['missing is not true',
+                                                                    'output tail: ' + done.stdout[-400:].replace('\n', ' | ')])
+        failed = SimpleNamespace(code=1, stderr='Traceback', stdout='')
+        text = '; '.join(envsmoke.problems(failed, ('a',)))
+        self.assertIn('exit 1', text)
+        self.assertIn('no receipt line', text)
+        refused = SimpleNamespace(code=1, stderr='', stdout='{"check": "c", "status": "FAIL", "detail": "reset left the value"}')
+        self.assertIn('detail: reset left the value', envsmoke.problems(refused, ()))
+
+    def test_the_run_gives_the_script_its_arguments_quoted_in_its_own_directory(self):
+        from e2e.fixtures import envsmoke
+        device = Shell(P.LINUX)
+        device.workdir, device.path = '/w', lambda *parts: '/'.join(parts)
+        envsmoke.run_staged(device, 'env_scopes.py', ['m 1', '--password-file', '/w/p'])
+        self.assertIn('base64 -d | tar -xzf -', device.scripts[0])
+        run = device.scripts[1]
+        self.assertIn('cd /w/smoke-env_scopes', run)
+        self.assertIn("python3 env_scopes.py 'm 1' --password-file /w/p", run)
+
+    def test_the_team_check_gets_one_ssh_pb_per_side_and_the_files_of_each(self):
+        from unittest import mock
+        from e2e.fixtures import envsmoke
+        owner, member = SimpleNamespace(host=SimpleNamespace(alias='h-owner')), SimpleNamespace(host=SimpleNamespace(alias='h-member'))
+        with mock.patch('subprocess.run', return_value=SimpleNamespace(returncode=0, stdout='', stderr='')) as run:
+            envsmoke.run_team_scopes('t1', owner, member, '/o.pw', '/m.pw', 'account_1', 'a@example.test')
+        argv = run.call_args[0][0]
+        self.assertTrue(argv[1].endswith('env_team_scopes.py'))
+        self.assertTrue(argv[argv.index('--owner-cmd') + 1].endswith('pb_over_ssh h-owner'))
+        self.assertTrue(argv[argv.index('--member-cmd') + 1].endswith('pb_over_ssh h-member'))
+        for flag, value in (('--owner-password-file', '/o.pw'), ('--member-password-file', '/m.pw'), ('--team', 't1'),
+                            ('--member-account', 'account_1')):
+            self.assertEqual(argv[argv.index(flag) + 1], value)
+
+    def test_pb_over_ssh_keeps_every_argument_whole(self):
+        from e2e.fixtures import pb_over_ssh
+        command = pb_over_ssh.remote_command(['env', 'team', 'reset', 't', '--confirm', 'RESET ENV TEAM t'])
+        import shlex
+        body = shlex.split(command)[2]  # bash -c BODY
+        self.assertEqual(shlex.split(body.split('exec ', 1)[1])[1:], ['env', 'team', 'reset', 't', '--confirm', 'RESET ENV TEAM t'])
+
+    def test_the_vault_lifecycle_check_uses_the_account_vault_commands_not_the_named_vault_parent(self):
+        from e2e.fixtures import envsmoke
+        text = (envsmoke.config.DEVICE_SMOKE / 'env_vault_lifecycle.py').read_text()
+        self.assertIn("pb('env', *args, '--json'", text)  # `pb env vault` is the named-vault parent since F26
+        self.assertNotIn("'env', 'vault'", text)
+
+    def test_the_scopes_step_wants_what_the_script_proves(self):
+        for keys in (g35.SCOPES_KEYS, g35.TEAM_KEYS, g35.LIFECYCLE_KEYS, g35.REVOKE_KEYS):
+            self.assertTrue(keys)
+        from e2e.fixtures import envsmoke
+        text = (envsmoke.config.DEVICE_SMOKE / 'env_scopes.py').read_text() + \
+            (envsmoke.config.DEVICE_SMOKE / 'env_team_scopes.py').read_text() + \
+            (envsmoke.config.DEVICE_SMOKE / 'env_vault_lifecycle.py').read_text() + \
+            (envsmoke.config.DEVICE_SMOKE / 'env_revoke_rotation.py').read_text()
+        for key in g35.SCOPES_KEYS + g35.TEAM_KEYS + g35.LIFECYCLE_KEYS + g35.REVOKE_KEYS:
+            self.assertIn(f"'{key}'", text)
 
 
 if __name__ == '__main__':
