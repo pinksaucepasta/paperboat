@@ -247,6 +247,13 @@ func New(opts Options) (*App, error) {
 		return nil, policyErr
 	}
 	githubService := pbgithub.NewService(store, auditWriter, githubClient(opts.Config), opts.Config)
+	if strings.TrimSpace(opts.Config.GitHub.AppID) != "" && strings.TrimSpace(opts.Config.Secrets.GitHubAppPrivateKey) != "" {
+		minter, mintErr := pbgithub.NewAppInstallationTokens(opts.Config.Providers.GitHub.BaseURL, opts.Config.GitHub.AppID, opts.Config.Secrets.GitHubAppPrivateKey, providerHTTPClient("github", opts.Config.HTTP.RequestTimeout))
+		if mintErr != nil {
+			return nil, fmt.Errorf("github app private key: %w", mintErr)
+		}
+		githubService.SetInstallationTokens(minter)
+	}
 	mintKeys, err := mintKeyProvider(opts.Config)
 	if err != nil {
 		_ = store.Close()
