@@ -8,8 +8,12 @@ from e2e.core.meta import golden
 from e2e.fixtures import smokerun
 from e2e.suites.golden import common
 
-# the files completion_lifecycle.py itself loads first (Debian/Ubuntu, then Homebrew on Apple silicon and Intel)
-BASH_COMPLETION = ('for f in /usr/share/bash-completion/bash_completion /opt/homebrew/etc/profile.d/bash_completion.sh '
+# what completion_lifecycle.py itself needs: the bash it picks (Homebrew's on macOS, where /bin/bash is 3.2) at 4.2+, and the
+# bash-completion v2 file it loads first (Debian/Ubuntu, then Homebrew on Apple silicon and Intel)
+BASH_COMPLETION = ('b=bash; for f in /opt/homebrew/bin/bash /usr/local/bin/bash; do [ -x "$f" ] && { b=$f; break; }; done; '
+                   '"$b" -c \'(( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2) ))\' || '
+                   '{ echo "bash 4.2+ is needed for the pb bash script (macOS: brew install bash)" >&2; exit 1; }; '
+                   'for f in /usr/share/bash-completion/bash_completion /opt/homebrew/etc/profile.d/bash_completion.sh '
                    '/usr/local/etc/profile.d/bash_completion.sh; do [ -r "$f" ] && exit 0; done; '
                    'echo "no bash-completion v2, which the pb bash script needs (apt install bash-completion)" >&2; exit 1')
 

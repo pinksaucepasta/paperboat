@@ -15,6 +15,7 @@ class Row(unittest.TestCase):
 
     def test_the_bash_completion_probe_names_the_package_to_install(self):
         self.assertIn('apt install bash-completion', g44_completion.BASH_COMPLETION)
+        self.assertIn('brew install bash', g44_completion.BASH_COMPLETION)  # the smoke needs bash 4.2+, not macOS's 3.2
 
 
 if __name__ == '__main__':
