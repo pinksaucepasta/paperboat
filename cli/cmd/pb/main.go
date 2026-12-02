@@ -44,6 +44,7 @@ import (
 
 func main() {
 	startCPUProfile()
+	startProfileDumps()
 	code := mainExit()
 	safego.Hold() // a goroutine's panic is being reported: it ends the process
 	os.Exit(code)

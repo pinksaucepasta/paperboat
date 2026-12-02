@@ -24,10 +24,7 @@ func startCPUProfile() {
 		seconds = 300
 	}
 	after, _ := strconv.Atoi(os.Getenv("PAPERBOAT_CPU_PROFILE_AFTER_SECONDS"))
-	role := "pb"
-	if len(os.Args) > 2 {
-		role = strings.Trim(os.Args[2], "_-")
-	}
+	role := profileRole()
 	time.AfterFunc(time.Duration(max(after, 0))*time.Second, func() {
 		file, err := os.Create(filepath.Join(directory, fmt.Sprintf("%d-%s.pprof", os.Getpid(), role)))
 		if err != nil {
@@ -39,4 +36,12 @@ func startCPUProfile() {
 		}
 		time.AfterFunc(time.Duration(seconds)*time.Second, func() { pprof.StopCPUProfile(); file.Close() })
 	})
+}
+
+// profileRole names the process in profile files: the daemon mode (`__runtime-worker` -> `runtime-worker`) or "pb".
+func profileRole() string {
+	if len(os.Args) > 2 {
+		return strings.Trim(os.Args[2], "_-")
+	}
+	return "pb"
 }
