@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { openAlerts, type Reports } from "@/lib/host-health"
+import { openAlerts, pick, type Reports } from "@/lib/host-health"
 
 const now = Date.parse("2026-11-20T10:00:00Z")
 const fresh = "2026-11-20T09:59:00Z"
@@ -63,4 +63,13 @@ test("whatever a reporter sends, the panel does not throw and malformed parts re
   }
   expect(openAlerts([report("canary", { red: true, failing: { x: 1 }, last: { steps: {} } })], now).map((a) => a.id)).toEqual(["canary:x"])
   expect(openAlerts([{ source: "hosts", payload: { hosts: {} }, reported_at: "bad" } as Reports[number]], now)).toEqual([])
+  // the canary view renders last.finished: only a real date reaches it
+  for (const last of [{}, [], { finished: "not-a-date" }]) expect(pick([report("canary", { last })], "canary")!.payload.last!.finished).toBe("")
+  expect(pick([report("canary", { last: { finished: fresh } })], "canary")!.payload.last!.finished).toBe(fresh)
+  // __proto__ is dropped, not assigned; sizes and percentages are bounded
+  const parsed = JSON.parse('{"hosts":{"__proto__":{"unreachable":true},"db":{"resources":{"cpu":{"percent":900,"level":"critical"}}}}}')
+  const hosts = pick([report("hosts", parsed)], "hosts")!.payload.hosts
+  expect(Object.keys(hosts)).toEqual(["db"])
+  expect(hosts.db.resources.cpu.percent).toBe(100)
+  expect(Object.keys(pick([report("hosts", { hosts: Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`h${i}`, {}])) })], "hosts")!.payload.hosts).length).toBe(100)
 })

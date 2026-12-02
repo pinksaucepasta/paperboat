@@ -11,7 +11,10 @@ export type CanaryPayload = { red: boolean; red_since: string | null; failing: R
 export type Reports = Data<"/v1/admin/host-health">["reports"]
 export type Alert = { id: string; level: "warning" | "critical"; title: string; body: string; since?: string }
 
-const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+const MAX_KEYS = 100
+/** An object's own entries, bounded, without "__proto__" (JSON.parse makes it an own key; assigning it would change a prototype). */
+const rec = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== "__proto__").slice(0, MAX_KEYS).map(([k, x]) => [k.slice(0, 100), x])) : {}
 const text = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : "")
 const when = (v: unknown) => (typeof v === "string" && Number.isFinite(Date.parse(v)) ? v : undefined)
 const LEVELS = ["normal", "warning", "critical"]
@@ -22,7 +25,7 @@ function hostsPayload(p: Record<string, unknown>): HostsPayload {
     const h = rec(raw), resources: Record<string, HostResource> = {}
     for (const [key, r] of Object.entries(rec(h.resources))) {
       const x = rec(r)
-      if (typeof x.percent === "number" && Number.isFinite(x.percent) && LEVELS.includes(x.level as string)) resources[key] = { percent: x.percent, level: x.level as Level }
+      if (typeof x.percent === "number" && Number.isFinite(x.percent) && LEVELS.includes(x.level as string)) resources[key] = { percent: Math.min(100, Math.max(0, x.percent)), level: x.level as Level }
     }
     hosts[name] = { resources, unreachable: h.unreachable === true }
   }
@@ -35,7 +38,7 @@ function run(v: unknown): CanaryRun | null {
   if (!v || typeof v !== "object") return null
   const r = rec(v)
   const steps = (Array.isArray(r.steps) ? r.steps : []).map(rec).map((x) => ({ step: text(x.step), ok: x.ok === true, error: text(x.error, 200) }))
-  return { started: text(r.started), finished: text(r.finished), ok: r.ok === true, steps }
+  return { started: when(r.started) ?? "", finished: when(r.finished) ?? "", ok: r.ok === true, steps }
 }
 
 function canaryPayload(p: Record<string, unknown>): CanaryPayload {

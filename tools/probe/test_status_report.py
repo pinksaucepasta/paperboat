@@ -187,6 +187,14 @@ class Nodes(unittest.TestCase):
             self.assertEqual([n["id"] for n in sr.fetch_nodes(cfg)], ["eu-1", "eu-1"])  # the Worker's answer is unusable: the last good list, so the nodes stay probed
         with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")):
             self.assertEqual(len(sr.fetch_nodes(cfg)), 2)
+        for junk in (b'{"nodes": {}}', b'{"nodes": "unavailable"}', b'{"nodes": null}'):  # not a list: the cached list stays
+            with patch.object(sr.urllib.request, "urlopen", side_effect=lambda r, timeout, junk=junk: Answer(junk)):
+                self.assertEqual(len(sr.fetch_nodes(cfg)), 2)
+        with patch.object(sr.urllib.request, "urlopen", side_effect=lambda r, timeout: Answer(b'{"nodes": []}')):
+            self.assertEqual(sr.fetch_nodes(cfg), [])  # an empty list from the Worker is real: the removed nodes are not probed any more
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")):
+            self.assertEqual(sr.fetch_nodes(cfg), [])
+        sr.write_cache(key.name + ".nodes.json", self.NODES[:2])
         self.assertEqual(sr.fetch_nodes({"vantage": "vantage-a"}), [])  # a host without nodes_url checks no nodes
         cfg2 = {**cfg, "key_file": key.name + ".other"}
         Path(cfg2["key_file"]).write_text("secret\n")

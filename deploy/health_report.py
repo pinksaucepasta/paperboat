@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 PATH = "/v1/operations/host-health/reports"
-TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{32,512}")
+TOKEN = re.compile(r"[\x21-\x7e]{32,512}")  # printable ASCII, no space or control character: what the server accepts, minus what could break a header
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -27,11 +27,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def send(url, token_file, source, payload):
     parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.path not in ("", "/") or parts.query or parts.fragment:
+    if parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None or parts.path not in ("", "/") or parts.query or parts.fragment:
         raise RuntimeError("PAPERBOAT_HEALTH_REPORT_URL must be a bare https:// origin: the token is sent to it")
     token = Path(token_file).read_text().strip()
     if not TOKEN.fullmatch(token):  # one printable line: a malformed file must not put its content into an error message or a header
-        raise RuntimeError("the health report token file must hold one token (32 to 512 letters, digits or ._~+/=-)")
+        raise RuntimeError("the health report token file must hold one token (32 to 512 printable characters, no spaces)")
     request = urllib.request.Request(url.rstrip("/") + PATH, method="POST", data=json.dumps({"source": source, "payload": payload}).encode(),
                                      headers={"content-type": "application/json", "authorization": f"Bearer {token}"})
     try:

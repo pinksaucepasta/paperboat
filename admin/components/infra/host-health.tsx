@@ -78,7 +78,7 @@ export function HostHealth() {
         ) : (
           <div className="flex flex-col gap-2 text-sm" data-canary-red={canary.payload.red}>
             <StatusBadge state={canary.payload.red ? "failed" : "ready"} />
-            {canary.payload.last && <p className="text-muted-foreground">Last run <Time iso={canary.payload.last.finished} relative />: {canary.payload.last.ok ? "all steps passed" : "failed"}.</p>}
+            {canary.payload.last && <p className="text-muted-foreground">Last run {canary.payload.last.finished && <Time iso={canary.payload.last.finished} relative />}: {canary.payload.last.ok ? "all steps passed" : "failed"}.</p>}
             {Object.entries(canary.payload.failing).map(([step, runs]) => (
               <p key={step}><span className="font-medium">{step}</span> failed {runs} runs in a row{canary.payload.red_since && <> (red since <Time iso={canary.payload.red_since} relative />)</>}.</p>
             ))}

@@ -148,13 +148,16 @@ def fetch_nodes(cfg, now=None):
         request = urllib.request.Request(cfg["nodes_url"], headers={"x-status-vantage": cfg["vantage"], "x-status-ts": str(ts), "x-status-signature": sig, "user-agent": "paperboat-status-probe/1"})
         with urllib.request.urlopen(request, timeout=10) as res:
             nodes = json.load(res)["nodes"]
+        if not isinstance(nodes, list):  # only a list, even an empty one, replaces the cached list
+            raise ValueError("the node list is not a list")
         good = [n for n in nodes if well_formed_node(n)][:500]
         write_cache(cache, good)
         return good
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"status node list unavailable, using the last good list: {error}", file=sys.stderr)
         try:
-            return [n for n in json.load(open(cache)) if well_formed_node(n)]
+            with open(cache) as saved:
+                return [n for n in json.load(saved) if well_formed_node(n)][:500]
         except (OSError, ValueError, TypeError):
             return []
 
@@ -163,11 +166,16 @@ def write_cache(path, nodes):
     """Atomic: a reader sees the old list or the new one, never half of one. A cache that cannot be written never fails the checks."""
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
-        with open(tmp, "w") as out:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)  # never follows a link planted at the temp name
+        with os.fdopen(fd, "w") as out:
             json.dump(nodes, out)
         os.replace(tmp, path)
     except OSError as error:
         print(f"status node list cache not written: {error}", file=sys.stderr)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def node_checks(nodes, cfg):
