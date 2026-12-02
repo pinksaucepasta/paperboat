@@ -71,10 +71,10 @@ const activity = [
     </div>
   </div>
 
-  <div class="d-card panels">
+  <div class="panels">
     {
       cases.map((item) => (
-        <div class={`panel p-${item.key}`}>
+        <div class={`uc-panel p-${item.key}`}>
           <div class="text">
             <h3>{item.title}</h3>
             <p>{item.text}</p>
@@ -211,7 +211,7 @@ ok   128 tests passed</pre>
     margin-top: var(--s6);
   }
 
-  .panel {
+  .uc-panel {
     grid-area: 1 / 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -228,13 +228,14 @@ ok   128 tests passed</pre>
     visibility: visible;
   }
 
+  /* No frame around the panel: the text sits on the page and the picture is the one card. */
   .text {
-    padding: var(--s6) 28px;
+    padding: var(--s6) var(--s6) var(--s6) 0;
     container-type: inline-size;
   }
 
   @media (min-width: 900px) {
-    .panel {
+    .uc-panel {
       grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
     }
   }
