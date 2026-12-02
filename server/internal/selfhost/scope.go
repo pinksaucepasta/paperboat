@@ -322,7 +322,11 @@ func requireTeamManager(ctx context.Context, tx *db.Tx, actor string, scope Scop
 }
 
 // revokeIneligibleSQL makes the scope's peers fetch their network configuration again, which names the pool's relays.
-const revokeIneligibleSQL = `UPDATE paperboat.peer_network_identities SET relay_revocation_generation=relay_revocation_generation+1 WHERE paperboat.selfhost_scope_visible($1,$2,user_id)`
+// It fences like every other writer (floor = config_generation+1, config_generation bumped with it; greatest() also
+// covers a floor already above config): every grant held is
+// cut, so re-adding a relay cannot lower the floor back under a grant, and the next answer is signed above it.
+const revokeIneligibleSQL = `UPDATE paperboat.peer_network_identities SET relay_revocation_generation=greatest(config_generation,relay_revocation_generation)+1,
+ config_generation=greatest(config_generation,relay_revocation_generation)+1,updated_at=now() WHERE paperboat.selfhost_scope_visible($1,$2,user_id)`
 
 func revokeIneligible(ctx context.Context, tx *sql.Tx, scope Scope) error {
 	_, err := tx.ExecContext(ctx, revokeIneligibleSQL, scope.Kind, scope.ID)
