@@ -4,7 +4,7 @@ rehearsal's sandbox key (billing_checks.py sends this file over ssh stdin: `pyth
 is read there and never leaves: it is not printed, copied or written, and an error text has any key-like string masked.
 
 Fences, all checked before anything changes: the key is a test-mode one (sk_test_ / rk_test_); the only customer touched is the one
-whose e-mail is a throwaway account of this harness (final-<10 hex>@ of the smoke, gp-<10 hex>@ of the golden E2E), exactly one, made in the last six hours, not live mode.
+whose e-mail is a throwaway account of this harness (final-<10 hex>@), exactly one, made in the last six hours, not live mode.
 
   renewal-fail  EMAIL      the customer's card becomes one that fails when charged, and the subscription gets a trial ending in about
                            a minute: Stripe then bills it like a renewal (billing_reason subscription_cycle). The invoice is
@@ -23,7 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-THROWAWAY = re.compile(r'(final|gp)-[0-9a-f]{10}@[A-Za-z0-9.-]+')
+THROWAWAY = re.compile(r'final-[0-9a-f]{10}@[A-Za-z0-9.-]+')
 TEST_KEY = re.compile(r'(sk|rk)_test_[A-Za-z0-9]+')
 API = 'https://api.stripe.com'
 
@@ -64,7 +64,7 @@ def client(key):
 
 def throwaway_customer(call, email, now=None):
     if not THROWAWAY.fullmatch(email):
-        raise Refused('only a throwaway account of this harness (final-<hex>@ or gp-<hex>@) may be touched')
+        raise Refused('only a throwaway account of this harness (final-<hex>@) may be touched')
     found = call('GET', '/v1/customers', {'email': email, 'limit': 3})[1]['data']
     if len(found) != 1:
         raise Refused('expected exactly one Stripe customer for the throwaway account, found %d' % len(found))

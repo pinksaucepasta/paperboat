@@ -122,6 +122,8 @@ def run(t):
     biz_peer = t.device('biz-peer')
     foreign, store_down, not_enforced = t.broken('foreign-team'), t.broken('store-down'), t.broken('sso-not-enforced')
 
+    with t.setup('the Stripe sandbox settings (SETUP-FAIL before anything is bought)'):
+        smoke_g39.require_stripe_sandbox()
     with t.setup('pb login on the owner\'s machines'):
         common.sign_in(t, machine, owner)
         common.sign_in(t, peer, owner)
@@ -130,7 +132,6 @@ def run(t):
         team = teams.create_with_member(t, owner, member)
     with t.setup('the smoke fixtures: paid team, operator, member and SSO user sessions, Stripe sandbox'):
         smoke_team = smoke_g39.smoke_team()
-        smoke_g39.require_stripe_sandbox()
         operator = smoke_g39.fixture_account(t, 'operator', smoke_g39.operator_state())
         smoke_member = smoke_g39.fixture_account(t, 'smoke-member', smoke_g39.member_state())
         sso_user = smoke_g39.fixture_account(t, 'sso-user', smoke_g39.sso_state())
@@ -188,8 +189,11 @@ def run(t):
         owner_token = smoke_g39.mint_token(t, operator, t.unique('g39sso'))
         identity.require_sso(t, biz_peer, smoke_member, owner_token, smoke_team, home, skip_enforce=not_enforced)
 
-    for chain in billing:
-        for name, done in chain.result().items():
+    for number, chain in enumerate(billing, 1):
+        finished = {}
+        with t.step(f'team billing chain {number} ran', independent=True):  # a crash here must not skip the steps after it
+            finished = chain.result()
+        for name, done in finished.items():
             with t.step(f'team billing: {name}', independent=True):
                 smoke_g39.expect(t, done, name, check=name)
 

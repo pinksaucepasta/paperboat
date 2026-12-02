@@ -85,13 +85,12 @@ def require_sso(t, device, member, owner_token, team, home, skip_enforce=False):
         owner.run('team', 'sso', 'enforce', team, 'off')
     t.cleanup(restore, f'Require SSO off and {member_id} not exempt on {team}')
     t.equal(team_get(t, device, team).code, 0, 'the member reads the team before Require SSO')
-    if skip_enforce:  # sabotage: Require SSO is never turned on, so nobody can be refused
-        return
-    review = owner.run('team', 'sso', 'enforce', team, 'on')
-    code = CONFIRM.search(f'{review.stdout}{review.stderr}')
-    t.equal(review.code, 2, 'Require SSO on shows the review and changes nothing (exit)')
-    t.check(code, 'the Require SSO review printed no confirmation code')
-    t.equal(owner.run('team', 'sso', 'enforce', team, 'on', '--confirm', code[1]).code, 0, 'Require SSO on --confirm')
+    if not skip_enforce:  # sabotage: Require SSO is never turned on, so the refusal below must fail the step
+        review = owner.run('team', 'sso', 'enforce', team, 'on')
+        code = CONFIRM.search(f'{review.stdout}{review.stderr}')
+        t.equal(review.code, 2, 'Require SSO on shows the review and changes nothing (exit)')
+        t.check(code, 'the Require SSO review printed no confirmation code')
+        t.equal(owner.run('team', 'sso', 'enforce', team, 'on', '--confirm', code[1]).code, 0, 'Require SSO on --confirm')
     got = team_get(t, device, team)
     t.check(refused(got), f'the member is not refused while Require SSO is on: exit {got.code} {got.stderr[-200:]}')
     t.equal(owner.run('team', 'sso', 'exempt', team, member_id).code, 0, 'the owner exempts the member')

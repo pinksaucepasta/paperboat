@@ -391,8 +391,14 @@ class Sso(unittest.TestCase):
             with self.assertRaises(V.CheckFailed):
                 identity.require_sso(t, device, 'm', 'tok', 'smoke-team', '/home/u')
 
-    def test_the_sabotage_switch_leaves_require_sso_off_and_stops_before_any_refusal_is_expected(self):
-        t, device, state, _ = self.run_flow(skip_enforce=True)
+    def test_the_sabotage_switch_leaves_require_sso_off_and_the_expected_refusal_fails_the_step(self):
+        t, device = Ticket(), Calls([])
+        state, device.rules = self.sequence()
+        with mock.patch.object(identity, 'login_as', return_value=SimpleNamespace(code=0)), \
+                mock.patch.object(identity.common, 'pb_json', side_effect=lambda t, d, *a, **k: (
+                    {'server_url': 'https://api.example.test'} if a[0] == 'config' else json.loads(d.pb(*a).stdout))):
+            with self.assertRaises(V.CheckFailed):
+                identity.require_sso(t, device, 'member-account', 'tok', 'smoke-team', '/home/u', skip_enforce=True)
         self.assertFalse(any('--confirm' in text for text in device.seen))
         self.assertFalse(state['required'])
 
