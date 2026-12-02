@@ -7704,7 +7704,7 @@ export interface paths {
         };
         /**
          * Workspace policy JSON Schema
-         * @description Public; the same schema as shared/policy/schema.json.
+         * @description Public; the policy file schema of this server's release, the same as pb policy schema prints.
          */
         get: operations["get_v1_policy_schema"];
         put?: never;

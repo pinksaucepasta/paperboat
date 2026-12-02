@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/schemagen"
 )
 
 // policyAPI is the workspace policy (PLAN F18; contract in shared/policy/README.md).
@@ -24,8 +26,13 @@ type policyAPI interface {
 
 func registerPolicyRoutes(mux *http.ServeMux, service policyAPI, read, write func(http.Handler) http.Handler) {
 	mux.HandleFunc("GET /v1/policy/schema", func(w http.ResponseWriter, r *http.Request) {
+		schema, err := schemagen.Release(policy.Schema, "policy", buildinfo.Version)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "The policy schema is temporarily unavailable. Please retry.", err)
+			return
+		}
 		w.Header().Set("Content-Type", "application/schema+json")
-		_, _ = w.Write(policy.Schema)
+		_, _ = w.Write(schema)
 	})
 	mux.Handle("GET /v1/workspaces/{ws}/policy", read(policyHandler(service, "get")))
 	mux.Handle("GET /v1/workspaces/{ws}/policy/versions", read(policyHandler(service, "versions")))

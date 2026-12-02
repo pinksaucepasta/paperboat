@@ -64,6 +64,12 @@ if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release 
 type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1" | "helper/deploy/install.sh"
 export const installScriptUrl = (path: InstallScript) => `${sourceUrl}/blob/${releaseTag}/${path}`
 
+/**
+ * A file schema (policy, recipe or config-sync) as the Latest release publishes it: one stable address
+ * whose bytes are the schema of that release, the same as `pb <name> schema` prints.
+ */
+export const schemaUrl = (name: "policy" | "recipe" | "config-sync") => `${sourceUrl}/releases/latest/download/${name}.schema.json`
+
 /** One address: it serves install.sh to curl and install.ps1 to PowerShell. */
 export const installCommand = `curl -fsSL ${installerBase} | sh`
 export const windowsInstallCommand = `irm ${installerBase} | iex`

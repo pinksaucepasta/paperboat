@@ -8,7 +8,8 @@ console. The server parses the source it is sent with this same package.
 
 `schema.json` is the recipe file's JSON Schema, generated from the Go types in `recipe.go` (struct tags
 hold each field's description, examples and limits; `schema_gen.go` holds what tags cannot say). Print it
-with `pb recipe schema`; the marketing site serves it at `/schemas/recipe.json`. Give it to an agent that
+with `pb recipe schema` (its `$id` names the release); every release publishes it as `recipe.schema.json`, and the
+Latest release's copy is at `<repository>/releases/latest/download/recipe.schema.json`. Give it to an agent that
 writes recipe files, or point a file at it with `"$schema"`. After changing a type, regenerate it:
 `go test ./shared/recipe -run TestSchemaIsGenerated -update`; the same test fails when the file is stale.
 

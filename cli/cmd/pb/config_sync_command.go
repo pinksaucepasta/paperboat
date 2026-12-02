@@ -49,9 +49,9 @@ func configSyncCobraCommand() *cobra.Command {
 	init.Flags().Bool("json", false, "print the initialized path as JSON")
 	schema := &cobra.Command{Use: "schema", Short: "Print the config sync file JSON Schema", Long: `Print the JSON Schema of config-sync.jsonc, the shared file in a repository and a
 machine's own file, for editors and AI agents that write it. The schema is built into pb,
-so this command works offline and needs no sign-in. Point a file at it with a "$schema" key.`, Example: "  pb config sync schema > config-sync.schema.json", Args: commandArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
-		_, err := cmd.OutOrStdout().Write(configsync.Schema)
-		return err
+so this command works offline and needs no sign-in. Its $id names this release; each
+release also publishes it as config-sync.schema.json, which a file's "$schema" key can point at.`, Example: "  pb config sync schema > config-sync.schema.json", Args: commandArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
+		return writeSchema(cmd.OutOrStdout(), configsync.Schema, "config-sync")
 	}}
 	group.AddCommand(path, init, schema)
 	for _, operation := range []string{"validate", "apply"} {

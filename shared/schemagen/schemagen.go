@@ -2,6 +2,7 @@
 // schema cannot drift from the types the CLI and server validate against. Fields carry their schema
 // in struct tags; what a tag cannot say is passed in Options. A test in each owning package
 // regenerates the schema and fails when the checked-in file differs (go test -update rewrites it).
+// The checked-in file has no $id: it belongs to no release yet. Release stamps the release into it.
 //
 // Tags: doc (required), examples (a JSON array), default (JSON), required:"true", ref (a Defs name
 // for the value, or for each item of a list), pattern, keys (pattern of a map's keys), minLength,
@@ -54,14 +55,35 @@ func Generate(root any, o Options) ([]byte, error) {
 	if g.err != nil {
 		return nil, g.err
 	}
+	return encode(out)
+}
+
+func encode(schema map[string]any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(out); err != nil {
+	if err := enc.Encode(schema); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// ReleaseID names one schema of one release. It is an identifier, not an address: a release publishes
+// the same bytes at <repository>/releases/download/<version>/<name>.schema.json.
+func ReleaseID(name, version string) string {
+	return "urn:paperboat:schema:" + name + ":" + version
+}
+
+// Release returns schema (as Generate wrote it) with the $id of the release that ships it. Every
+// place a user sees a schema (pb, the server, the release assets) goes through it, so they agree.
+func Release(schema []byte, name, version string) ([]byte, error) {
+	var out map[string]any
+	if err := json.Unmarshal(schema, &out); err != nil || out == nil {
+		return nil, fmt.Errorf("schemagen: the %s schema is not a JSON object: %v", name, err)
+	}
+	out["$id"] = ReleaseID(name, version)
+	return encode(out)
 }
 
 type generator struct {

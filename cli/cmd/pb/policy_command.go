@@ -316,9 +316,9 @@ them without asking. pb policy versions lists the versions.`, Example: "  pb pol
 func policySchemaCommand() *cobra.Command {
 	return &cobra.Command{Use: "schema", Short: "Print the policy file JSON Schema", Long: `Print the JSON Schema of the workspace policy file, for editors that check and
 complete the file as you type. The schema is built into pb, so this command
-works offline and needs no sign-in; it matches the schema the server serves.`, Example: "  pb policy schema > policy.schema.json", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
-		_, err := command.OutOrStdout().Write(policy.Schema)
-		return err
+works offline and needs no sign-in; its $id names this release, and the server of
+the same release serves the same file. Each release also publishes it as policy.schema.json.`, Example: "  pb policy schema > policy.schema.json", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+		return writeSchema(command.OutOrStdout(), policy.Schema, "policy")
 	}}
 }
 

@@ -58591,7 +58591,7 @@
             "description": "JSON Schema 2020-12 of the policy file (application/schema+json)."
           }
         },
-        "description": "Public; the same schema as shared/policy/schema.json."
+        "description": "Public; the policy file schema of this server's release, the same as pb policy schema prints."
       }
     },
     "/v1/workspaces/{ws}/policy": {

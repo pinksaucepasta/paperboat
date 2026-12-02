@@ -2,7 +2,7 @@
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 import Term from "../../components/Term.astro"
-import { installerBase } from "../../site"
+import { installerBase, schemaUrl } from "../../site"
 
 const recipeFile = [
   "{",
@@ -16,7 +16,7 @@ const recipeFile = [
 const faq = [
   {
     q: "Can an AI agent write the recipe file?",
-    a: 'Yes. Give your agent the <a href="/schemas/recipe.json">recipe schema</a>, or have it run <code>pb recipe schema</code>: every key, limit and example, exact.',
+    a: `Yes. Give your agent the <a href="${schemaUrl("recipe")}">recipe schema</a>, or have it run <code>pb recipe schema</code>: every key, limit and example, exact.`,
   },
   {
     q: "What can a recipe set up?",

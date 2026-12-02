@@ -30,9 +30,9 @@ sets up a machine with one command and no prompt.`, Args: commandArgs(cobra.NoAr
 func recipeSchemaCommand() *cobra.Command {
 	return &cobra.Command{Use: "schema", Short: "Print the recipe file JSON Schema", Long: `Print the JSON Schema of the recipe file, for editors and AI agents that write it.
 The schema is built into pb, so this command works offline and needs no sign-in.
-Point a file at it with a "$schema" key.`, Example: "  pb recipe schema > recipe.schema.json", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
-		_, err := command.OutOrStdout().Write(recipe.Schema)
-		return err
+Its $id names this release; each release also publishes it as recipe.schema.json,
+which a file's "$schema" key can point at.`, Example: "  pb recipe schema > recipe.schema.json", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+		return writeSchema(command.OutOrStdout(), recipe.Schema, "recipe")
 	}}
 }
 

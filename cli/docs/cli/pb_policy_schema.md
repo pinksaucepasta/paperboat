@@ -6,7 +6,8 @@ Print the policy file JSON Schema
 
 Print the JSON Schema of the workspace policy file, for editors that check and
 complete the file as you type. The schema is built into pb, so this command
-works offline and needs no sign-in; it matches the schema the server serves.
+works offline and needs no sign-in; its $id names this release, and the server of
+the same release serves the same file. Each release also publishes it as policy.schema.json.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 

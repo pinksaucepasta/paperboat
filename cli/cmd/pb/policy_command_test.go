@@ -14,7 +14,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/schemagen"
 )
 
 // policyFake serves the shared/policy/README.md contract for workspace "acme": each route
@@ -323,7 +325,11 @@ func TestPolicyRestoreUnconfirmedWithoutYes(t *testing.T) {
 
 func TestPolicySchemaIsOffline(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"policy", "schema"}, &stdout, &stderr); code != 0 || !bytes.Equal(stdout.Bytes(), policy.Schema) {
+	want, err := schemagen.Release(policy.Schema, "policy", buildinfo.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := run(context.Background(), []string{"policy", "schema"}, &stdout, &stderr); code != 0 || !bytes.Equal(stdout.Bytes(), want) {
 		t.Fatalf("code=%d err=%s", code, stderr.String())
 	}
 }

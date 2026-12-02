@@ -6,7 +6,8 @@ Print the config sync file JSON Schema
 
 Print the JSON Schema of config-sync.jsonc, the shared file in a repository and a
 machine's own file, for editors and AI agents that write it. The schema is built into pb,
-so this command works offline and needs no sign-in. Point a file at it with a "$schema" key.
+so this command works offline and needs no sign-in. Its $id names this release; each
+release also publishes it as config-sync.schema.json, which a file's "$schema" key can point at.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 

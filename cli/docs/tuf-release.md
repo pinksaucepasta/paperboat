@@ -130,3 +130,7 @@ state is active. The quarantine command does not use the release index's
 cryptographic revocation flag.
 
 Before publication, verify that the GitHub release contains every selected product asset plus `SHA256SUMS` and `SHA256SUMS.sig`, that each signed product URL points to that release, and that the origin's TUF target directory is empty.
+
+## File schemas
+
+Each release also publishes the three file schemas as assets, `policy.schema.json`, `recipe.schema.json` and `config-sync.schema.json`: the exact bytes of `pb policy schema`, `pb recipe schema` and `pb config sync schema` of that release, whose `$id` is `urn:paperboat:schema:<name>:<release>`. The server of the release serves the same policy schema at `GET /v1/policy/schema`. A file's `"$schema"` key points at `https://github.com/<owner>/<repo>/releases/latest/download/<name>.schema.json` (always the Latest release) or at the same path under `releases/download/<release>/` to stay on one release. The schema files in the repository are generated from the Go types and carry no `$id`; the stamping is `schemagen.Release`.
