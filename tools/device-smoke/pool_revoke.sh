@@ -73,12 +73,12 @@ pool_gh() {
 
 # The branch a workflow dispatch runs on. Without --ref, gh asks GraphQL for the default branch, and GraphQL's 5,000 points an
 # hour are shared by every gh user on this machine; REST gives the same answer, cached for a day per runner repository.
-# POOL_DEFAULT_BRANCH overrides it.
+# POOL_DEFAULT_BRANCH overrides it; POOL_REF_GH names the gh to ask (pool_bs_gh dispatches with plain gh).
 pool_ref() {
   [ -z "${POOL_DEFAULT_BRANCH:-}" ] || { echo "$POOL_DEFAULT_BRANCH"; return; }
   local f=$HOME/.cache/paperboat-dev/default-branch-${POOL_GH:-own} b
   if [ -s "$f" ] && [ -z "$(find "$f" -mmin +1440)" ]; then cat "$f"; return; fi
-  b=$(pool_gh api 'repos/{owner}/{repo}' --jq .default_branch) && [[ $b =~ ^[A-Za-z0-9._/-]+$ ]] ||
+  b=$(${POOL_REF_GH:-pool_gh} api 'repos/{owner}/{repo}' --jq .default_branch) && [[ $b =~ ^[A-Za-z0-9._/-]+$ ]] ||
     { echo "cannot read the default branch of the runner repository (gh api repos/{owner}/{repo}); set POOL_DEFAULT_BRANCH" >&2; return 1; }
   mkdir -p "$(dirname "$f")" && echo "$b" > "$f" && echo "$b"
 }

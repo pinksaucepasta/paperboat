@@ -716,7 +716,7 @@ class KeepTest(unittest.TestCase):
         done = self.env.run('ondemand', LINUXPOOL_OWNER='/work/a')
         self.assertEqual((done.returncode, done.stdout), (0, 'linuxpool-3\n'), done.stderr)
         self.assertEqual(self.dispatch_lines(),
-                         ['own workflow run linuxpool.yml -f slots=3 -f hours=2 -f runner=blacksmith-4vcpu-ubuntu-2404'])
+                         ['own workflow run linuxpool.yml -f slots=3 -f hours=2 -f runner=blacksmith-4vcpu-ubuntu-2404 --ref main'])
         done = self.env.run('destroy', '2')
         self.assertEqual((done.returncode, self.env.cancelled()), (0, [4]), done.stderr)
 
@@ -736,7 +736,7 @@ class KeepTest(unittest.TestCase):
         done = self.ondemand()
         self.assertEqual((done.returncode, done.stdout), (0, 'macpool-3\n'), done.stderr)
         self.assertEqual(self.dispatch_lines(),
-                         ['own workflow run macpool.yml -f slots=3 -f hours=2 -f runner=blacksmith-6vcpu-macos-26'])
+                         ['own workflow run macpool.yml -f slots=3 -f hours=2 -f runner=blacksmith-6vcpu-macos-26 --ref main'])
         claims = self.env.claims('macpool')
         self.assertEqual((claims / '3').read_text().strip(), '/work/a')
         self.assertEqual((claims / '3.lease').read_text().split()[1], '2')
@@ -804,7 +804,7 @@ class KeepTest(unittest.TestCase):
         done = self.windows_ondemand()
         self.assertEqual((done.returncode, done.stdout), (0, 'winpool-13\n'), done.stderr)
         self.assertEqual(self.dispatch_lines(),
-                         ['own workflow run winpool.yml -f slots=13 -f hours=2 -f runner=blacksmith-4vcpu-windows-2025'])
+                         ['own workflow run winpool.yml -f slots=13 -f hours=2 -f runner=blacksmith-4vcpu-windows-2025 --ref main'])
         self.assertEqual((self.env.claims('winpool') / '13.lease').read_text().split()[1], '2')
         self.env.log.write_text('')
         self.env.up(14, 12, base=22200)
