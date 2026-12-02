@@ -383,3 +383,17 @@ After `policy_team.py` has restored the policy and unshared the machine, the row
 (allowing again restores access). The F18-07 team-ENV checks of `policy_team.py` need a team vault this row does not make; they are not judged.
 Windows: `SMOKE_WINDOWS_SSH` / `PB_SMOKE_WINDOWS_PB` are set from the cell's own runner. Sabotage: `target-offline` (peer switched off before the
 access checks), `owner-logged-out` (the machine under test signed out before the policy, tag and token checks).
+
+## G-37: sessions and managed SSH (linux)
+
+Wraps the device-smoke checks unchanged (`e2e/fixtures/smoke_wrap.py`), against the cell's own throwaway account and its two Linux hosts;
+one step per smoke check. On the client machine (the smoke tree is staged in a private directory, the device's own `pb` is the build
+under test): `session_lifecycle.py --check manage` (rename, close, delete by exact id) and `--check replay`, `session_sharing_lifecycle.py`
+(the cell's own paid team, bought in the Stripe sandbox as G-23 does: share as viewer and interactive, participants, shared catalog,
+unshare) and `ssh_doctor_lifecycle.py`. From the controller, against the client's host (it needs docker and the `test-systemd` image, built
+from `tools/device-smoke/test-systemd.Dockerfile` when missing): `ssh_forwarding.sh` (-L, agent, no X11), `ssh_refusals.sh` (sshd stopped,
+machine paused, service stopped), `ssh_live_revoke.sh cli` (revoke ends open sessions) and `ssh_other_user.sh` (OS user `bob`, created inside
+the target container, so nothing is made on the pool host). The scripts' own `cleanup_test_account.py` edits the shared test account in the
+production database, so the cell runs them from a private copy with a no-op in its place; the account's deletion removes the machines.
+Not covered by the smoke logic, so not claimed: a guest account joining a shared session, ssh -R and -D, macOS and Windows targets.
+Sabotage: `target-offline`, `build-missing`.
