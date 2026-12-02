@@ -110,7 +110,7 @@ if (!home.includes(`data-copy="irm ${config.installer_base_url} | iex"`)) fail("
 if (!home.includes(`href="${config.console_url}"`)) fail("/", "sign-in link is not the configured console")
 if (!text(home).includes(`.${config.preview_base_domain}`)) fail("/", "the example preview address is not on the configured domain")
 if (!text(pages.get("/features/private-access/")).includes(`.${config.local_access_base_domain}`)) fail("/features/private-access/", "example addresses are not on the configured local domain")
-for (const claim of ["$0", "$8", "$80 a year", "$15", "$150 a seat a year", "5 GB", "100 GB", "1,000", "Unlimited", "$5 per 100 GB", "30 days", "90 days", "365 days"])
+for (const claim of ["$0", "$8", "$80 a year", "$15", "$150 a seat a year", "5 GB", "100 GB", "1,000", "Unlimited", "$5 per 100 GB", "90 days", "365 days"])
   if (!pricing.includes(claim)) fail("/pricing/", `missing pricing claim ${claim}`)
 if (!existsSync(join(dist, "robots.txt"))) fail("/robots.txt", "missing")
 
@@ -123,8 +123,9 @@ if (existsSync(join(repo, "cli/cmd/pb"))) {
 }
 
 // Numbers that have a source in the code are compared with it, when this build runs inside the repository.
-//   Checked here: machine, preview/tunnel, browser-terminal and public-TCP limits, the free bandwidth
-//   allowance, shared-terminal viewers (server/internal/config/config.go); audit log
+//   Checked here: machine, preview/tunnel, browser-terminal and public-TCP limits and shared-terminal viewers
+//   (server/internal/limits/limits.go); the free bandwidth
+//   allowance (server/internal/config/config.go); audit log
 //   retention and the SSO and SCIM add-on prices (config/business.go); the top-up size (billing/workspace_topups.go);
 //   the file-send limits (config.go).
 //   NOT checked, because no code holds them (they live in Stripe or the database): the prices ($8, $80,
@@ -132,6 +133,7 @@ if (existsSync(join(repo, "cli/cmd/pb"))) {
 //   Those follow PLAN.md 1.3 and are only asserted to be on the page.
 const source = (path) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : "")
 const serverConfig = source("server/internal/config/config.go")
+const limitsSource = source("server/internal/limits/limits.go")
 if (serverConfig) {
   const business = source("server/internal/config/business.go")
   const number = (from, pattern) => Number(from.match(pattern)?.[1]?.replace(/_/g, ""))
@@ -140,18 +142,21 @@ if (serverConfig) {
   const expect = (page, wanted, what) => {
     if (wanted.includes("NaN") || !pageText(page).includes(wanted)) fail(page, `${what} differs from the server's (expected "${wanted}")`)
   }
-  const limit = (name) => [number(serverConfig, new RegExp(`${name}: \\w+\\{Free: (\\d+)`)), number(serverConfig, new RegExp(`${name}: \\w+\\{Free: \\d+, Pro: (\\d+)`))]
+  // Plan counts live in server/internal/limits (defaults), one assignment line per plan (after any comments).
+  const planLine = (plan) => (limitsSource.match(new RegExp(`case ${plan}:\\n(?:\\s*//.*\\n)*\\s*l\\.Machines, l\\.Publications, l\\.BrowserTerminals, l\\.PublicTCP = ([\\d, ]+)`)) ?? [])[1]?.split(", ").map(Number) ?? []
+  const fields = ["Machines", "Publications", "BrowserTerminals", "PublicTCP"]
+  const limit = (name) => ["Free", "Pro", "Team"].map((plan) => planLine(plan)[fields.indexOf(name)] ?? NaN)
   for (const [row, name] of [["Machines", "Machines"], ["Previews and tunnels running at once", "Publications"], ["Terminals open in the web console at once", "BrowserTerminals"]]) {
     const [free, pro] = limit(name)
     expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
   }
-  const [tcpFree, tcpPro] = limit("PublicTCP")
-  // The plan table writes the Team cell as "10/seat" (pricing-data.ts).
-  expect("/pricing/", `Public raw-TCP tunnel addresses ${tcpFree} ${tcpPro} ${number(serverConfig, /TeamPerSeat: (\d+)/)}/seat`, "public TCP limits")
+  const [tcpFree, tcpPro, tcpTeam] = limit("PublicTCP")
+  expect("/pricing/", `Public raw-TCP tunnel addresses ${tcpFree} ${tcpPro} ${tcpTeam} per seat`, "public TCP limits")
   expect("/pricing/", `${number(serverConfig, /PersonalAllowanceBytes: new\(int64\(([\d_]+)/) / 1e9} GB`, "free bandwidth")
-  expect("/pricing/", `${number(serverConfig, /ViewersPerSharedTerminal: (\d+)/)} possible viewers`, "shared terminal viewers")
+  expect("/pricing/", `${number(limitsSource, /ViewersPerSharedTerminal: +(\d+)/)} possible viewers`, "shared terminal viewers")
   const days = (plan) => number(business, new RegExp(`AuditRetention${plan}: +(\\d+) \\* day`))
-  expect("/pricing/", `Audit log kept for ${days("Free")} days ${days("Pro")} days ${days("Team")} days`, "audit log retention")
+  // Free has no audit log (only the console's activity page), so the page shows a dash there.
+  expect("/pricing/", `Audit log kept for – Not included ${days("Pro")} days ${days("Team")} days`, "audit log retention")
   // SSO and SCIM are add-ons at any team size (no seat minimum); their monthly prices are in business.go.
   const dollars = (name) => number(business, new RegExp(`${name}: (\\d+)`)) / 100
   expect("/pricing/", `SSO $${dollars("SSOAddonCents")}/mo, SCIM $${dollars("SCIMAddonCents")}/mo, both $${dollars("SSOSCIMAddonCents")}/mo`, "add-on prices")
