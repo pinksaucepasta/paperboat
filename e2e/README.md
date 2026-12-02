@@ -351,6 +351,23 @@ The row now needs `account:2, team, devices:4` (creator, target, a machine to re
 three-OS fleet (xplat_fleet.py) and a shared vault password in the operator's home, which a cell does not have.
 Breaks: `scopes-wrong-target`, `vault-wrong-password`.
 
+## SSO test IdP: the signed-in console session of the SSO user (`fixtures/sso_idp.py`)
+
+No IdP runs permanently. `ensure_sso_state(t)` returns the path of a valid console state (default `~/.config/paperboat-dev/sso-alice.state`,
+override `E2E_SSO_STATE` / `SMOKE_SSO_STATE`, mode 600). A saved state is valid while `/api/v1/me` answers 200 with its unexpired cookies;
+otherwise one cell (under a file lock, the others wait and reuse it) makes a fresh one: it claims one linuxpool runner (holder text
+"sso-idp fixture ..."), copies `realm.json`, `tls.crt` and `tls.key` from `~/.config/paperboat-dev/sso-fixture/` over ssh stdin into a
+temp dir (never in a command line), runs Keycloak in Docker there on port 8643 with the realm import and that certificate, opens a local
+`ssh -L` to it, and runs `tools/device-smoke/console_session.mjs sso alice` from the IdP-initiated URL (derived from the realm's SAML
+client). Chromium reaches the IdP through `--host-resolver-rules=MAP <cert CN> 127.0.0.1:<forward>` and trusts only that certificate's
+key (`--ignore-certificate-errors-spki-list`, passed in the `CHROMIUM_ARGS` env of console_session.mjs). The container, the temp dir and
+the forward are removed and the runner freed on every exit path. Selftest: `selftests/test_sso_idp.py` (fakes only).
+
+Session lifetime, measured 2026-12-02 from the saved cookies and the server code: the console cookies (`__Host-pb-session`, `__Host-pb-csrf`)
+last 720 h (30 days); the server's login lifetime is 30 days, rotated when under 7 days remain. The WorkOS access-token cookie lasts
+about 6 minutes, but the console session does not depend on it. A rotation by another user of the same state can invalidate the saved
+cookie: `valid()` then fails and the next cell makes a fresh state (about 2 minutes, one runner).
+
 ## A golden run in shards
 
 Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...

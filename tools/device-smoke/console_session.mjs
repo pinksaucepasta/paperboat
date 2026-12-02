@@ -3,12 +3,12 @@
 //   password SSO-less account: node console_session.mjs password EMAIL PASSWORD_FILE OUT
 //   SSO user (IdP-initiated, Keycloak form then the WorkOS consent page):
 //                              node console_session.mjs sso USER FIXTURE_JSON OUT      env: IDP_START (the IdP's SP-initiated URL)
-// env: ORIGIN (console origin), PW_CHROMIUM, [PW_MODULE]. FIXTURE_JSON holds users.<USER> (the Keycloak password).
+// env: ORIGIN (console origin), PW_CHROMIUM, [PW_MODULE], [CHROMIUM_ARGS: a JSON array of extra launch arguments, e.g. a host mapping]. FIXTURE_JSON holds users.<USER> (the Keycloak password).
 import { chmodSync, readFileSync } from "node:fs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const [mode, ...rest] = process.argv.slice(2)
-const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM, args: JSON.parse(process.env.CHROMIUM_ARGS ?? "[]") })
 const context = await browser.newContext()
 const page = await context.newPage()
 let out
@@ -46,7 +46,8 @@ if (mode === "password") {
 await page.waitForTimeout(8000)
 const me = await context.request.get(process.env.ORIGIN + "/api/v1/me")
 if (!me.ok()) {
-  console.error("console session not established: HTTP " + me.status())
+  const at = new URL(page.url())
+  console.error("console session not established: HTTP " + me.status() + "; the browser ended on " + at.origin + at.pathname + " (" + (await page.title()) + ")")
   process.exit(1)
 }
 await context.storageState({ path: out })
