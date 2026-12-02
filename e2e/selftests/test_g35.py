@@ -217,6 +217,24 @@ class SmokeWrapping(unittest.TestCase):
         for key in g35.SCOPES_KEYS + g35.TEAM_KEYS + g35.LIFECYCLE_KEYS + g35.REVOKE_KEYS:
             self.assertIn(f"'{key}'", text)
 
+    def test_the_recovery_file_is_made_by_pb_not_before_it(self):
+        """pb creates a recovery file exclusively: one written first makes `pb env recovery` fail on every run."""
+        from unittest import mock
+        from e2e.fixtures import envsmoke
+        written, calls = [], []
+        creator = mock.MagicMock(workdir='/w')
+        creator.path = lambda *parts: '/'.join(parts)
+        creator.write = lambda path, data: written.append(path)
+        creator.pb = lambda *args, **kw: calls.append(args) or mock.MagicMock()
+        t = mock.MagicMock()
+        t.broken.return_value = False
+        done = SimpleNamespace(code=0, stdout='{"check":"c","status":"PASS"}', stderr='')
+        with mock.patch.object(envsmoke, 'run_staged', return_value=done), \
+                mock.patch.object(envsmoke, 'run_team_scopes', return_value=done):
+            g35.smoke_checks(t, creator, mock.MagicMock(), mock.MagicMock(), mock.MagicMock(), mock.MagicMock(), mock.MagicMock(), 'pw')
+        self.assertNotIn('/w/vault.recovery', written)
+        self.assertIn(('env', 'recovery', '--recovery-file', '/w/vault.recovery'), calls)
+
 
 if __name__ == '__main__':
     unittest.main()

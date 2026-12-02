@@ -114,6 +114,8 @@ def run(t):
         teammate = t.machine(member, 'teammate', platform=P.LINUX)
         with t.setup('pb login on the teammate'):
             common.sign_in(t, teammate, member)
+        team = teams.create_with_member(t, account, member)  # before the first step: a failed purchase skips nothing
+        t.secret(member.email)
     else:  # the host budget is the same on every platform of a row; these two stay unused
         for spare in ('spare1', 'spare2'):
             t.device(spare, platform=P.LINUX)
@@ -209,7 +211,7 @@ def run(t):
 
     if linux:
         normal_vault(t, creator, tag)
-        smoke_checks(t, creator, target, revokee, teammate, account, member, password)
+        smoke_checks(t, creator, target, revokee, teammate, team, member, password)
 
     with t.step('pb uninstall removes the value and leaves nothing behind', independent=True):
         result = target.uninstall()
@@ -325,13 +327,13 @@ def secret_file(device, name, text):
     return path
 
 
-def smoke_checks(t, creator, target, revokee, teammate, account, member, password):
+def smoke_checks(t, creator, target, revokee, teammate, team, member, password):
     """The ENV checks of tools/device-smoke on the creator, whose vault is unlocked: scopes first, then the destructive ones: the team
     scope (revokes its member), revoke and rotation (revokes a machine), the vault lifecycle (its reset deletes the personal
     values); `pb uninstall` of the target follows."""
     with t.setup('password and recovery files, the member\'s vault'):
         password_file = secret_file(creator, 'vault.pw', password)
-        recovery_file = secret_file(creator, 'vault.recovery', 'x')
+        recovery_file = creator.path(creator.workdir, 'vault.recovery')  # pb creates it (0600, O_EXCL): it must not exist
         creator.pb('env', 'recovery', '--recovery-file', recovery_file, timeout=120).ok()
         member_password = t.secret('Pw-' + secrets.token_urlsafe(18))
         member_file = secret_file(teammate, 'vault.pw', member_password)
@@ -339,9 +341,6 @@ def smoke_checks(t, creator, target, revokee, teammate, account, member, passwor
     wrong = 'no-such-machine' if t.broken('scopes-wrong-target') else target.name
     smoke_step(t, 'personal values and per-machine overrides (env_scopes)', creator, 'env_scopes.py',
                [wrong, '--password-file', password_file, '--rotate'], SCOPES_KEYS, 1200)
-    with t.setup('a paid team with the member'):
-        team = teams.create_with_member(t, account, member)
-        t.secret(member.email)
     with t.step('team ENV scope: grants, roles, rotation, revoke, reset (env_team_scopes)', independent=True):
         done = envsmoke.run_team_scopes(team.id, creator, teammate, password_file, member_file, member.account_id, member.email)
         found = envsmoke.problems(done, TEAM_KEYS)
