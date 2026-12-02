@@ -2,11 +2,12 @@
 wrapper needs (refused when missing, never a skip), the console-start adapter, the claim order, and the member vault
 command. The smoke scripts' own logic is theirs to test: nothing of it is repeated here."""
 import json
+import os
 import unittest
 import unittest.mock
 from types import SimpleNamespace
 
-from e2e.core import meta, platforms as P, verdict as V
+from e2e.core import config, meta, platforms as P, verdict as V
 from e2e.fixtures import smoke_g31k as S
 from e2e.suites.golden import g31_recording as g31
 from e2e.suites.golden import g57_bucket_planloss as g57
@@ -87,8 +88,11 @@ class Mapping(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_the_store_settings_are_required_and_named(self):
-        with self.assertRaisesRegex(V.SetupError, 'E2E_S3_FIXTURE_HOST'):
-            S.s3_fixture.settings()
+        unset = unittest.mock.Mock(smoke_value=lambda name: '')  # whatever this host's smoke settings and environment hold
+        with unittest.mock.patch.dict(os.environ), unittest.mock.patch.object(config, '_targets', return_value=unset):
+            os.environ.pop('E2E_S3_FIXTURE_HOST', None)
+            with self.assertRaisesRegex(V.SetupError, 'E2E_S3_FIXTURE_HOST'):
+                S.s3_fixture.settings()
 
     def test_the_member_command_reaches_the_member_by_ssh(self):
         member = Device('member')
