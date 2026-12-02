@@ -1,6 +1,8 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
+import Icon from "./Icon.astro"
 import { footerColumns, legalLinks } from "../nav"
+import { socials } from "../site"
 ---
 
 <footer class="footer">
@@ -8,12 +10,29 @@ import { footerColumns, legalLinks } from "../nav"
     <div class="footer-brand">
       <Lockup />
       <p>Use every machine like it's right in front of you.</p>
+      <ul class="socials">
+        {
+          socials.map((social) => (
+            <li>
+              {social.href ? (
+                <a href={social.href} aria-label={social.label} rel="me noopener">
+                  <Icon name={social.icon} size={18} />
+                </a>
+              ) : (
+                <span title={`${social.label}, soon`}>
+                  <Icon name={social.icon} size={18} />
+                </span>
+              )}
+            </li>
+          ))
+        }
+      </ul>
     </div>
     {
       footerColumns.map((column) => (
         <nav aria-label={column.title}>
           <h2 class="column-title">{column.title}</h2>
-          <ul>
+          <ul class="links">
             {column.links.map((link) => (
               <li>
                 <a href={link.href}>{link.label}</a>
@@ -26,26 +45,46 @@ import { footerColumns, legalLinks } from "../nav"
   </div>
   <div class="wrap">
     <div class="footer-base">
-    <p>© 2026 Paperboat</p>
-    <nav aria-label="Legal">
-      <ul class="legal">
-        {
-          legalLinks.map((link) => (
-            <li>
-              <a href={link.href}>{link.label}</a>
-            </li>
-          ))
-        }
-      </ul>
-    </nav>
+      <p>© 2026 Paperboat</p>
+      <nav aria-label="Legal">
+        <ul class="legal">
+          {
+            legalLinks.map((link) => (
+              <li>
+                <a href={link.href}>{link.label}</a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
     </div>
   </div>
+  <svg class="mark" viewBox="0 0 1000 170" aria-hidden="true">
+    <defs>
+      <linearGradient id="footer-mark-fade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#7d9bff" stop-opacity="0.3" />
+        <stop offset="1" stop-color="#7d9bff" stop-opacity="0" />
+      </linearGradient>
+    </defs>
+    <text x="500" y="200" font-size="260" text-anchor="middle" textLength="980" lengthAdjust="spacingAndGlyphs" fill="url(#footer-mark-fade)">paperboat</text>
+  </svg>
 </footer>
 
 <style>
+  /* The night sky of the closing section carries on to the bottom of the page. */
   .footer {
-    padding-block: clamp(56px, 7vw, 88px) var(--s6);
-    border-top: 0.5px solid var(--rule);
+    overflow: hidden;
+    padding-top: clamp(56px, 7vw, 88px);
+    background: #010106;
+    color: rgb(255 255 255 / 0.6);
+  }
+
+  .footer :global(.lockup-name) {
+    color: #fff;
+  }
+
+  .footer :global(.lockup-mark) {
+    color: #7d9bff;
   }
 
   .footer-inner {
@@ -64,7 +103,35 @@ import { footerColumns, legalLinks } from "../nav"
   .footer-brand p {
     max-width: 32ch;
     font-size: var(--text-ui);
-    color: var(--fog);
+  }
+
+  .socials {
+    display: flex;
+    gap: 6px;
+    margin-top: var(--s2);
+  }
+
+  .socials a,
+  .socials span {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0.5px solid rgb(255 255 255 / 0.14);
+    border-radius: 9px;
+    color: rgb(255 255 255 / 0.7);
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .socials span {
+    opacity: 0.5;
+  }
+
+  .socials a:hover {
+    color: #fff;
+    border-color: rgb(255 255 255 / 0.35);
   }
 
   .column-title {
@@ -72,27 +139,28 @@ import { footerColumns, legalLinks } from "../nav"
     font-family: var(--font-sans);
     font-size: var(--text-small);
     font-weight: 500;
-    color: var(--ink);
+    color: #fff;
   }
 
-  ul {
+  .links {
     display: grid;
     gap: 2px;
   }
 
   /* Each link is a full-height row, so a thumb can hit it. */
-  ul a {
+  .links a {
     display: flex;
     align-items: center;
     min-height: 32px;
     font-size: var(--text-ui);
-    color: var(--fog);
+    color: rgb(255 255 255 / 0.6);
     white-space: nowrap;
     transition: color 0.15s ease;
   }
 
-  ul a:hover {
-    color: var(--ink);
+  .links a:hover,
+  .legal a:hover {
+    color: #fff;
   }
 
   .footer-base {
@@ -103,9 +171,9 @@ import { footerColumns, legalLinks } from "../nav"
     gap: var(--s3) var(--s6);
     margin-top: clamp(48px, 6vw, 72px);
     padding-top: var(--s5);
-    border-top: 0.5px solid var(--rule);
+    border-top: 0.5px solid rgb(255 255 255 / 0.12);
     font-size: var(--text-small);
-    color: var(--fog);
+    color: rgb(255 255 255 / 0.45);
   }
 
   .legal {
@@ -115,8 +183,23 @@ import { footerColumns, legalLinks } from "../nav"
   }
 
   .legal a {
+    display: inline-flex;
+    align-items: center;
     min-height: 32px;
     font-size: var(--text-small);
+    color: rgb(255 255 255 / 0.45);
+    transition: color 0.15s ease;
+  }
+
+  /* The wordmark across the bottom edge, as wide as the page and fading into the dark. */
+  .mark {
+    display: block;
+    width: min(100%, 1280px);
+    margin: clamp(24px, 4vw, 48px) auto 0;
+    font-family: var(--font-brand);
+    font-weight: 600;
+    letter-spacing: -0.06em;
+    user-select: none;
   }
 
   @media (min-width: 720px) {
@@ -134,7 +217,7 @@ import { footerColumns, legalLinks } from "../nav"
       grid-column: auto;
     }
 
-    ul a {
+    .links a {
       min-height: 28px;
     }
   }
