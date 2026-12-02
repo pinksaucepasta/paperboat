@@ -143,10 +143,7 @@ if [ "$PHASE" = access ]; then # member modes: nothing ran before; both entry po
 fi
 # normal exits print nothing
 perr=$("$PB" $PBW ssh "$ALIAS" -- 'exit 0' </dev/null 2>&1 >/dev/null | tr '\n' ' '); lerr=$(ssh "$N" 'exit 0' </dev/null 2>&1 >/dev/null | tr '\n' ' ')
-# A team machine's plain ssh prints the disambiguation line "<alias> (team <team>)" on stderr at every connect (reported as a
-# separate product finding); it is not a revoke message, so it is set aside here and recorded as banner=yes.
-banner=no; case "$lerr" in "$ALIAS (team "*") "*) banner=yes; lerr=$(sed -E "s/^$ALIAS \(team [^)]*\) *//" <<<"$lerr");; esac
-echo "RESULT normal pb_stderr=[$perr] plain_stderr=[$lerr] banner=$banner"
+echo "RESULT normal pb_stderr=[$perr] plain_stderr=[$lerr]"
 # two open sessions to the target: `pb ssh` and a plain ssh through the managed OpenSSH config
 "$PB" $PBW ssh "$ALIAS" -- 'echo session-up; sleep 300' > ~/slr.out 2> ~/slr.err & pid=$!
 ssh "$N" 'echo plain-up; sleep 300' > ~/slrp.out 2> ~/slrp.err < /dev/null & ppid=$!
