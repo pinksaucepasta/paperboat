@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestNoSystemdFollowsTheSystemdRunDirectory(t *testing.T) {
@@ -95,8 +96,9 @@ func TestStartDetachedForegroundRunsInANewSessionWithTheCredential(t *testing.T)
 	if len(fields) != 4 || fields[0] != "daemon --foreground" || fields[1] != "SECRETTOKEN" || fields[2] != "https://control.example" {
 		t.Fatalf("child saw %q", fields)
 	}
-	if session, _ := strconv.Atoi(fields[3]); session == 0 || session == syscall.Getsid(0) {
-		t.Fatalf("child session %q is the caller's (%d): not detached", fields[3], syscall.Getsid(0))
+	own, _ := unix.Getsid(0)
+	if session, _ := strconv.Atoi(fields[3]); session == 0 || session == own {
+		t.Fatalf("child session %q is the caller's (%d): not detached", fields[3], own)
 	}
 	if logBody, _ := os.ReadFile(logPath); !strings.Contains(string(logBody), "daemon-output") {
 		t.Fatalf("log = %q", logBody)
