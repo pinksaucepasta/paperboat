@@ -7,14 +7,7 @@
 ---
 
 <section class="notice" role="region" aria-labelledby="notice-title" data-notice hidden>
-  <div class="head">
-    <span class="icon" aria-hidden="true">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-        <path d="M5 20V12M12 20V5M19 20v-9" />
-      </svg>
-    </span>
-    <h2 id="notice-title">We use analytics</h2>
-  </div>
+  <h2 id="notice-title">We use analytics</h2>
   <p class="text">
     We'd like to keep a random ID in your browser so PostHog can count returning visits. No ads, and we never sell data.
     <a href="/legal/privacy/#analytics">Privacy Policy</a>
@@ -70,22 +63,6 @@
     display: none;
   }
 
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .icon {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--cobalt) 10%, var(--paper));
-    color: var(--cobalt);
-  }
-
   h2 {
     font-size: var(--text-ui);
     font-weight: 600;
@@ -94,7 +71,7 @@
   }
 
   .text {
-    margin-top: 10px;
+    margin-top: 6px;
     font-size: var(--text-small);
     line-height: 1.5;
     color: var(--fog);
