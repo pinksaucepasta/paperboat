@@ -159,7 +159,7 @@ class PoolRevokeTest(unittest.TestCase):
         slots = [int(w) for a, w in zip(listing.split(), listing.split()[1:]) if a == '--slot']
         self.assertNotIn(1, slots)
         self.assertNotIn(2, slots)
-        self.assertEqual(slots, list(range(3, 61)))
+        self.assertEqual(slots, list(range(3, 81)))
         self.assertTrue(any(c.endswith('--apply') for c in self.env.calls()))
 
     def test_sweep_with_every_runner_up_does_nothing(self):
@@ -174,13 +174,16 @@ class PoolRevokeTest(unittest.TestCase):
         self.assertTrue(any(c.startswith('cleanup --pool linuxpool --slot 3 ') for c in self.env.calls()), self.env.calls())
         self.assertTrue(any(c.startswith('gh workflow run linuxpool.yml') and '--ref main' in c for c in self.env.calls()), self.env.calls())
 
-    def test_linux_slots_up_to_sixty_are_listed_and_have_their_own_ssh_include(self):
-        done = self.env.run('linuxpool', 'list', up='127.0.0.1:22431 \n127.0.0.1:22460 \n127.0.0.1:22461 ')
-        self.assertEqual([line.split()[0] for line in done.stdout.splitlines()], ['linuxpool-31', 'linuxpool-60'], done.stderr)
+    def test_linux_slots_up_to_eighty_are_listed_and_have_their_own_ssh_includes(self):
+        done = self.env.run('linuxpool', 'list', up='127.0.0.1:22431 \n127.0.0.1:22460 \n127.0.0.1:22461 \n127.0.0.1:22480 \n127.0.0.1:22481 ')
+        self.assertEqual([line.split()[0] for line in done.stdout.splitlines()], ['linuxpool-31', 'linuxpool-60', 'linuxpool-61', 'linuxpool-80'], done.stderr)
         text = (self.env.home / '.ssh' / 'linuxpool-60.conf').read_text()
         self.assertIn('Host linuxpool-60\n  Port 22460\n', text)
         self.assertEqual(text.count('  Port '), 30)
         self.assertIn('UserKnownHostsFile %s/.ssh/linuxpool_known_hosts' % self.env.home, text)
+        text = (self.env.home / '.ssh' / 'linuxpool-80.conf').read_text()
+        self.assertIn('Host linuxpool-80\n  Port 22480\n', text)
+        self.assertEqual(text.count('  Port '), 20)
 
     def test_a_named_linux_repository_starts_only_its_own_slots(self):
         conf = self.env.home / '.config' / 'paperboat-dev'
@@ -190,7 +193,7 @@ class PoolRevokeTest(unittest.TestCase):
         done = self.env.run('linuxpool', 'start', '2', '1', POOL_GH='org-gh')
         self.assertEqual(done.stdout.split(), ['linuxpool-60', 'linuxpool-59'], done.stderr)
         self.assertNotEqual(self.env.run('linuxpool', 'start', '19', '1', POOL_GH='org-gh').returncode, 0)
-        (conf / 'org-gh.slots').write_text('41-61\n')
+        (conf / 'org-gh.slots').write_text('41-81\n')
         self.assertNotEqual(self.env.run('linuxpool', 'start', '1', POOL_GH='org-gh').returncode, 0)
 
     def test_start_skips_a_slot_queued_in_the_second_repository(self):
