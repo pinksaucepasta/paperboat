@@ -8,9 +8,11 @@ accepts it, `ensure_sso_state(t)` makes a fresh one:
 
   1. one linuxpool runner is claimed (holder text names "sso-idp fixture"), the three files are written to a 0700 directory on it
      through ssh stdin (never an argument), Keycloak runs there in Docker, TLS on the runner's port 8643 (the port the WorkOS connection's IdP URL names);
-  2. the controller opens an ssh forward to that port; Chromium (console_session.mjs, headless, on the controller) maps the IdP's
-     host to the forward and trusts only the IdP certificate's public key (--ignore-certificate-errors-spki-list);
-  3. the IdP, its files and the forward are removed and the runner is freed, whatever happened.
+  2. on that same runner, never on the controller: console_session.mjs runs in headless Chromium (the pinned Playwright of
+     fixtures/browser.py), maps the IdP's host to 127.0.0.1 and trusts only the IdP certificate's public key
+     (--ignore-certificate-errors-spki-list); the password file reaches it over ssh stdin; the storage state comes back over
+     the ssh stdout pipe and is written here, mode 0600;
+  3. the IdP and the files are removed and the runner is freed, whatever happened.
 
 Nothing of the fixture's files is printed or logged; the host name is read from the certificate, never typed here."""
 import base64
@@ -21,16 +23,14 @@ import json
 import os
 from pathlib import Path
 import shlex
-import socket
 import subprocess
-import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import pool
+from e2e.fixtures import browser, pool
 
 FIXTURE_DIR = Path('~/.config/paperboat-dev/sso-fixture').expanduser()
 DEFAULT_STATE = Path('~/.config/paperboat-dev/sso-alice.state').expanduser()
@@ -117,37 +117,6 @@ def keycloak_command(name, directory, image, host):
     return (f'{DOCKER} run -d --name {shlex.quote(name)} --user 0 -p {HTTPS_PORT}:8443 {mounts} {shlex.quote(image)} {options}')
 
 
-def free_port():
-    with contextlib.closing(socket.socket()) as probe:
-        probe.bind(('127.0.0.1', 0))
-        return probe.getsockname()[1]
-
-
-@contextlib.contextmanager
-def forward(host, port, log):
-    """ssh -L 127.0.0.1:<port> -> the runner's IdP port; closed on exit."""
-    argv = ['ssh', *host.options, '-o', 'ExitOnForwardFailure=yes', '-N', '-L', f'127.0.0.1:{port}:127.0.0.1:{HTTPS_PORT}', host.alias]
-    process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    try:
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if process.poll() is not None:
-                raise V.SetupError(f'the ssh forward to the IdP ended: {process.stderr.read().decode(errors="replace")[-300:]}')
-            try:
-                socket.create_connection(('127.0.0.1', port), timeout=2).close()
-                break
-            except OSError:
-                time.sleep(1)
-        else:
-            raise V.SetupError('the ssh forward to the IdP never listened')
-        yield
-    finally:
-        process.terminate()
-        with contextlib.suppress(Exception):
-            process.wait(10)
-        log(f'ssh forward to the IdP closed (port {port})')
-
-
 def claim_runner(t):
     purpose = f'sso-idp fixture {t.test.id} {t.tag}'
 
@@ -160,6 +129,40 @@ def claim_runner(t):
             raise V.SetupError('docker is not usable')
         return host
     return pool.claim_prepared(pool.POOLS[P.LINUX], LEASE_NEED, purpose, prepare, log=t.log, patience=t.runner_wait)
+
+
+def session_command(directory, host, start, certificate):
+    """The browser step on the runner: console_session.mjs in the 0700 directory. The state goes to stdout, a failure's tail to
+    stderr; nothing here is secret (the password is in fixture.json there)."""
+    arguments = json.dumps([f'--host-resolver-rules=MAP {host} 127.0.0.1:{HTTPS_PORT}',
+                            f'--ignore-certificate-errors-spki-list={spki_hash(certificate)}'])
+    return (f'umask 077; cd {shlex.quote(directory)} && export ORIGIN={shlex.quote(config.console_origin())} '
+            f'IDP_START={shlex.quote(start)} CHROMIUM_ARGS={shlex.quote(arguments)} '
+            f'PW_MODULE={browser.PW_DIR}/node_modules/playwright/index.mjs && '  # $HOME is the runner's
+            f'timeout -k 10 {SESSION_BOUND} node console_session.mjs sso {shlex.quote(USER)} fixture.json state.json >/dev/null 2>err.txt'
+            f' || {{ code=$?; tail -c 600 err.txt >&2; exit $code; }}; cat state.json')
+
+
+def save_state(text, out):
+    """The state the runner sent, checked to be a storage state and written to `out` (0600). Never echoed on a failure."""
+    try:
+        cookies = json.loads(text)['cookies']
+    except (ValueError, KeyError, TypeError):
+        raise V.SetupError('the browser on the runner sent no storage state') from None
+    if not isinstance(cookies, list) or not cookies:
+        raise V.SetupError('the browser on the runner sent a storage state without cookies')
+    descriptor = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, 'w') as handle:
+        handle.write(text)
+    os.chmod(out, 0o600)
+
+
+def stage(runner, claim, directory, sources):
+    """The files of `sources` ({name: local path}) into the runner's 0700 directory over stdin (never an argument)."""
+    for file, source in sources.items():
+        done = runner.run(f'umask 077; cat > {shlex.quote(directory + "/" + file)}', timeout=60, input=source.read_bytes())
+        if done.code:
+            raise V.SetupError(f'could not copy {file} to {claim.name}')
 
 
 def make_session(t, out):
@@ -175,19 +178,15 @@ def make_session(t, out):
     host_name = idp_host(certificate)
     start = idp_start(FIXTURE_DIR / 'realm.json', host_name)
     image = os.environ.get('E2E_KEYCLOAK_IMAGE') or IMAGE
-    chromium = config.setting('E2E_PW_CHROMIUM', 'SMOKE_PW_CHROMIUM')
-    module = os.environ.get('E2E_PW_MODULE') or config._targets().smoke_value('SMOKE_PW_MODULE') or ''
+    sources = {file: FIXTURE_DIR / file for file in (*FILES, 'fixture.json')}
+    sources['console_session.mjs'] = config.DEVICE_SMOKE / 'console_session.mjs'
     claim, runner = claim_runner(t)
     name = f'g39idp-{t.tag}'
     directory = f'/tmp/{name}'
     try:
         t.log(f'sso-idp fixture on {claim.name}: {image}')
         runner.run(f'umask 077; rm -rf {shlex.quote(directory)}; mkdir -p {shlex.quote(directory)}', timeout=60)
-        for file in FILES:
-            done = runner.run(f'umask 077; cat > {shlex.quote(directory + "/" + file)}', timeout=60,
-                              input=(FIXTURE_DIR / file).read_bytes())
-            if done.code:
-                raise V.SetupError(f'could not copy {file} to {claim.name}')
+        stage(runner, claim, directory, sources)
         started = runner.run(keycloak_command(name, directory, image, host_name), timeout=600)
         if started.code:
             raise V.SetupError(f'Keycloak did not start on {claim.name}: {t.redact(started.output)[-300:]}')
@@ -196,24 +195,17 @@ def make_session(t, out):
                            f'{DOCKER} logs --tail 8 {shlex.quote(name)} 2>&1; exit 1', timeout=READY_BOUND + 60)
         if ready.code:
             raise V.SetupError(f'Keycloak was not ready on {claim.name}: {t.redact(ready.output)[-400:]}')
-        port = free_port()
-        t.log(f'sso-idp fixture: forward 127.0.0.1:{port} -> {claim.name}:{HTTPS_PORT}')
-        with forward(runner, port, t.log):
-            environment = {**os.environ, 'ORIGIN': config.console_origin(), 'PW_CHROMIUM': chromium, 'IDP_START': start,
-                           'CHROMIUM_ARGS': json.dumps([f'--host-resolver-rules=MAP {host_name} 127.0.0.1:{port}',
-                                                        f'--ignore-certificate-errors-spki-list={spki_hash(certificate)}'])}
-            if module:
-                environment['PW_MODULE'] = module
-            temporary = f'{out}.new'
-            done = subprocess.run(['node', str(config.DEVICE_SMOKE / 'console_session.mjs'), 'sso', USER,
-                                   str(FIXTURE_DIR / 'fixture.json'), temporary], capture_output=True, text=True,
-                                  timeout=SESSION_BOUND, env=environment, stdin=subprocess.DEVNULL, check=False, umask=0o077)
-            if done.returncode:
-                Path(temporary).unlink(missing_ok=True)
-                raise V.SetupError(f'the SSO user\'s console session was not made (exit {done.returncode}): '
-                                   f'{t.redact(done.stderr)[-300:]}')
+        browser.install_engine(t, runner.alias, 'chromium')
+        t.log(f'sso-idp fixture: console_session.mjs sso {USER} on {claim.name}')
+        done = runner.run(session_command(directory, host_name, start, certificate), timeout=SESSION_BOUND + 60)
+        if done.code:
+            raise V.SetupError(f'the SSO user\'s console session was not made (exit {done.code}): {t.redact(done.stderr)[-300:]}')
+        temporary = f'{out}.new'
+        try:
+            save_state(done.stdout, temporary)
             os.replace(temporary, out)
-            os.chmod(out, 0o600)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
     finally:
         with contextlib.suppress(Exception):
             runner.run(f'{DOCKER} rm -f {shlex.quote(name)} >/dev/null 2>&1; rm -rf {shlex.quote(directory)}', timeout=120)

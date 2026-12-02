@@ -131,6 +131,20 @@ def ssh_alias(device):
     raise V.SetupError(f'the browser device {device!r} has no ssh alias')
 
 
+def install_engine(t, alias, engine):
+    """The pinned Playwright and `engine` with its system libraries on the runner `alias`, once per runner (a flock'd marker)."""
+    t.log(f'browser:{alias} preparing playwright {PW_VERSION} {engine}')
+    script = (f'set -e; command -v node >/dev/null; d="{PW_DIR}"; mkdir -p "$d"; cd "$d"; exec 9>lock; flock -w 900 9; '
+              f'if [ ! -f ok-{engine} ]; then '
+              f'[ -f node_modules/playwright/package.json ] || npm install --silent --no-audit --no-fund playwright@{PW_VERSION} >npm.log 2>&1 || {{ tail -5 npm.log >&2; exit 4; }}; '
+              f'npx playwright install --with-deps {engine} >install-{engine}.log 2>&1 || {{ tail -15 install-{engine}.log >&2; exit 5; }}; '
+              f'touch ok-{engine}; fi')
+    code, out, err = sshrun.run_argv([*SSH, alias, 'bash -lc ' + shlex.quote(script)], None, 1200)
+    if code:
+        raise V.SetupError(f'browser runner {alias}: install playwright {engine} failed (exit {code}): '
+                           f'{t.redact((err.decode(errors="replace") or out.decode(errors="replace")).strip()[-400:])}')
+
+
 class BrowserHost:
     """The cell's browser runner: one private directory, the drivers, the pinned Playwright."""
 
@@ -194,12 +208,7 @@ class BrowserHost:
         with self._lock:
             if engine in self._engines:
                 return
-            self.t.log(f'browser:{self.alias} preparing playwright {PW_VERSION} {engine}')
-            self.must(f'set -e; command -v node >/dev/null; d="{PW_DIR}"; mkdir -p "$d"; cd "$d"; exec 9>lock; flock -w 900 9; '
-                      f'if [ ! -f ok-{engine} ]; then '
-                      f'[ -f node_modules/playwright/package.json ] || npm install --silent --no-audit --no-fund playwright@{PW_VERSION} >npm.log 2>&1 || {{ tail -5 npm.log >&2; exit 4; }}; '
-                      f'npx playwright install --with-deps {engine} >install-{engine}.log 2>&1 || {{ tail -15 install-{engine}.log >&2; exit 5; }}; '
-                      f'touch ok-{engine}; fi', f'install playwright {engine}', timeout=1200)
+            install_engine(self.t, self.alias, engine)
             self._engines.add(engine)
 
     # ---- one driver

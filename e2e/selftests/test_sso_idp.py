@@ -112,38 +112,82 @@ class Making(unittest.TestCase):
                 S.ensure_sso_state(t)
         made.assert_called_once()
 
-    def test_the_runner_is_freed_and_the_idp_removed_when_the_session_cannot_be_made(self):
+    def fixture_files(self, secret='SECRETBYTES'):
         files = Path(tempfile.mkdtemp())
         for name in ('realm.json', 'tls.crt', 'tls.key', 'fixture.json'):
-            (files / name).write_text(json.dumps(realm()) if name == 'realm.json' else json.dumps({'users': {'alice': 'PWVALUE1'}}) if name == 'fixture.json' else 'x')
-        runner = mock.MagicMock()
-        runner.run.return_value = SimpleNamespace(code=0, output='')
-        freed = []
+            (files / name).write_text(json.dumps(realm()) if name == 'realm.json' else
+                                      json.dumps({'users': {'alice': 'PWVALUE1'}}) if name == 'fixture.json' else secret)
+        return files
+
+    def run_make(self, files, runner):
+        """(t, freed claims, engines installed, the SetupError or None) of make_session with a fake runner."""
+        freed, engines, error = [], [], None
         t = mock.MagicMock(tag='abc123')
         t.redact = lambda text: text
         with mock.patch.object(S, 'FIXTURE_DIR', files), mock.patch.object(S, 'idp_host', return_value='idp.example.test'), \
                 mock.patch.object(S, 'spki_hash', return_value='h'), \
-                mock.patch.object(config, 'setting', return_value='/bin/chromium'), \
                 mock.patch.object(config, 'console_origin', return_value=ORIGIN), \
                 mock.patch.object(S, 'claim_runner', return_value=(SimpleNamespace(name='linuxpool-1'), runner)), \
                 mock.patch.object(S.pool, 'free_quietly', lambda claim, log: freed.append(claim.name)), \
-                mock.patch.object(S, 'forward', mock.MagicMock()), mock.patch.object(S, 'free_port', return_value=1234), \
-                mock.patch.object(S.subprocess, 'run', return_value=SimpleNamespace(returncode=1, stdout='', stderr='boom')) as node:
-            with self.assertRaises(V.SetupError):
+                mock.patch.object(S.browser, 'install_engine', lambda t, alias, engine: engines.append(engine)), \
+                mock.patch.object(S.subprocess, 'run') as local:
+            try:
                 S.make_session(t, str(files / 'out'))
+            except V.SetupError as problem:
+                error = problem
+        local.assert_not_called()  # nothing runs on the controller but openssl (mocked here): no node, no browser
+        return t, freed, engines, error
+
+    def test_the_runner_is_freed_and_the_idp_removed_when_the_session_cannot_be_made(self):
+        files = self.fixture_files()
+        runner = mock.MagicMock()
+        runner.run.side_effect = lambda script, **k: SimpleNamespace(
+            code=1 if 'console_session.mjs sso' in script else 0, output='', stdout='', stderr='boom')
+        t, freed, engines, error = self.run_make(files, runner)
+        self.assertIsInstance(error, V.SetupError)
         self.assertEqual(freed, ['linuxpool-1'])
         scripts = [call.args[0] for call in runner.run.call_args_list]
         self.assertTrue(any('docker run -d --name g39idp-abc123' in script for script in scripts))
         self.assertIn('rm -f g39idp-abc123', scripts[-1])
         self.assertIn('rm -rf /tmp/g39idp-abc123', scripts[-1])
-        environment = node.call_args.kwargs['env']
-        self.assertEqual(environment['IDP_START'], 'https://idp.example.test:8643/realms/fixture/protocol/saml/clients/wos')
-        arguments = json.loads(environment['CHROMIUM_ARGS'])
-        self.assertEqual(arguments[0], '--host-resolver-rules=MAP idp.example.test 127.0.0.1:1234')
-        self.assertTrue(arguments[1].startswith('--ignore-certificate-errors-spki-list='))
-        self.assertFalse(any('--ignore-certificate-errors ' in argument or argument == '--ignore-certificate-errors' for argument in arguments))
         self.assertFalse((files / 'out.new').exists())
+        self.assertFalse((files / 'out').exists())
         t.secret.assert_called_with('PWVALUE1')  # before the browser ran: its stderr may echo the filled value
+
+    def test_the_browser_runs_on_the_runner_with_the_idp_host_mapped_and_the_state_comes_back_on_stdout_0600(self):
+        files = self.fixture_files()
+        runner = mock.MagicMock()
+        state = json.dumps({'cookies': [{'name': 'c', 'value': 'v'}]})
+        runner.run.side_effect = lambda script, **k: SimpleNamespace(
+            code=0, output='', stdout=state if 'console_session.mjs sso' in script else '', stderr='')
+        _, freed, engines, error = self.run_make(files, runner)
+        self.assertIsNone(error)
+        self.assertEqual(engines, ['chromium'])
+        script = next(call.args[0] for call in runner.run.call_args_list if 'console_session.mjs sso' in call.args[0])
+        self.assertIn('node console_session.mjs sso alice fixture.json state.json', script)
+        self.assertIn('IDP_START=https://idp.example.test:8643/realms/fixture/protocol/saml/clients/wos', script)
+        self.assertIn('MAP idp.example.test 127.0.0.1:8643', script)
+        self.assertIn('--ignore-certificate-errors-spki-list=h', script)
+        self.assertNotIn('PWVALUE1', script)
+        self.assertEqual(json.loads((files / 'out').read_text()), json.loads(state))
+        self.assertEqual((files / 'out').stat().st_mode & 0o777, 0o600)
+        self.assertFalse((files / 'out.new').exists())
+        self.assertEqual(freed, ['linuxpool-1'])
+        sent = {call.args[0].rsplit('/', 1)[-1].rstrip("'"): call.kwargs.get('input') for call in runner.run.call_args_list
+                if call.args[0].startswith('umask 077; cat > ')}
+        self.assertEqual(sent['fixture.json'], (files / 'fixture.json').read_bytes())  # the password travels on stdin
+        self.assertEqual(sent['console_session.mjs'], (S.config.DEVICE_SMOKE / 'console_session.mjs').read_bytes())
+
+    def test_a_reply_that_is_not_a_storage_state_is_refused_without_echoing_it_and_leaves_no_file(self):
+        for reply in ('SECRETCOOKIE', '{"cookies": []}', '{"origins": []}'):
+            files = self.fixture_files()
+            runner = mock.MagicMock()
+            runner.run.side_effect = lambda script, **k: SimpleNamespace(
+                code=0, output='', stdout=reply if 'console_session.mjs sso' in script else '', stderr='')
+            error = self.run_make(files, runner)[3]
+            self.assertIsInstance(error, V.SetupError)
+            self.assertNotIn('SECRETCOOKIE', str(error))
+            self.assertEqual(sorted(path.name for path in files.glob('out*')), [])
 
     def test_a_fixture_without_the_users_password_is_a_setup_failure_before_any_runner(self):
         files = Path(tempfile.mkdtemp())
