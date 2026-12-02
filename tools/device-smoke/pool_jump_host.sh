@@ -18,8 +18,8 @@
 # Runners already up keep the old address and key: cancel their runs and start new ones.
 set -euo pipefail
 
-# The loopback ports of winpool (1-14), macpool (1-15) and linuxpool (1-60).
-ports() { seq 22201 22214; seq 22301 22315; seq 22401 22460; }
+# The loopback ports of winpool (1-14), macpool (1-15) and linuxpool (1-80).
+ports() { seq 22201 22214; seq 22301 22315; seq 22401 22480; }
 
 die() { echo "pool_jump_host: $*" >&2; exit 1; }
 

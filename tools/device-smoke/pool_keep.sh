@@ -233,7 +233,7 @@ pool_keep_main_list() {
   local -a command
   pool_keep_repo own gh || return 1
   main=${KEEP_REPO[own]%% *}
-  for conf in own linuxpool-gh winpool-gh linuxpool-org-gh; do
+  for conf in own linuxpool-gh winpool-gh linuxpool-org-gh linuxpool-4-gh; do
     if [ "$conf" = own ]; then name=own command=(gh)
     else
       [ -s "$HOME/.config/paperboat-dev/$conf.repo" ] && ! pool_off "$conf" || continue

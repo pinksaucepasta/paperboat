@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Temporary Linux test hosts on GitHub-hosted runners (.github/workflows/linuxpool.yml), see README.md.
-# Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22401-22460.
+# Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22401-22480.
 #
 #   linuxpool.sh ondemand [HOURS]  one paid Blacksmith Linux host (lease HOURS 1-3, default 2): `runner take --blacksmith`
 #   linuxpool.sh destroy N       cancel the Blacksmith run behind host N; does nothing to any other (`runner free`)
@@ -12,6 +12,7 @@
 #   linuxpool.sh release N...      give up your claim but leave the machine running for the next worktree
 #   linuxpool.sh adopt [N]         claim a running machine nobody claims (default: the first one), print its target
 #   linuxpool.sh record N ID       remember a machine id paired on machine N (optional: revokes also find machines by name)
+#   linuxpool.sh plan N            print which owner account takes which slot for `start N` and how many can run at once (local files only)
 #   linuxpool.sh sweep             revoke the machine records of machines that are no longer up (keep runs it at its start and exit)
 #
 # Machine N is the SSH host linuxpool-N: user runner (passwordless sudo, Go, gcc, postgres:17 on 127.0.0.1), reached through the jump host's loopback port
@@ -22,9 +23,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 
 JUMP=${WINPOOL_JUMP:-$(python3 "$(dirname "$0")/dev_targets.py" pool_jump)}
 [ -n "$JUMP" ] || { echo 'linuxpool: configure pool_jump in the local development targets' >&2; exit 2; }
-MAX=60 # about 20 jobs run at once per repository owner, so 60 take two accounts and the organization
-PRIMARY_MAX=20 # the default runner repository's tunnel key serves 1-20; 21-60 start only with POOL_GH set
-SLOT_RE='([1-9]|[1-5][0-9]|60)' # 1-MAX
+MAX=80 # about 20 jobs run at once per repository owner: 80 hosts need four owner accounts (plan 80 says which exist)
+OWNER_JOBS=20
+PRIMARY_MAX=20 # the default runner repository's tunnel key serves 1-20; 21-80 start only with POOL_GH set
+SLOT_RE='([1-9]|[1-7][0-9]|80)' # 1-MAX
 CONF=$HOME/.ssh/linuxpool.conf
 KNOWN=$HOME/.ssh/linuxpool_known_hosts
 PORT_BASE=22400
@@ -32,6 +34,8 @@ CLAIMS=$HOME/.ssh/linuxpool-claims # N: who started machine N
 OWNER=${LINUXPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 
 POOL=linuxpool
+POOL_KEYS='winpool-gh linuxpool-org-gh linuxpool-4-gh' # the named runner repositories (POOL_GH), one owner account each
+declare -A KEY_SLOTS=([winpool-gh]=21-40 [linuxpool-org-gh]=41-60 [linuxpool-4-gh]=61-80) # their slots unless <key>.slots says otherwise
 . "$HERE/pool_revoke.sh" # the end of a runner revokes its Paperboat machine records first
 . "$HERE/pool_keep.sh"
 . "$HERE/pool_ondemand.sh"
@@ -55,30 +59,37 @@ configure() {
     printf '  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  StrictHostKeyChecking accept-new\n' "$KNOWN"
     for n in $(seq $((PRIMARY_MAX + 1)) 30); do printf 'Host linuxpool-%d\n  Port %d\n' "$n" $((22400 + n)); done
   } > "${CONF%.conf}-ext.conf"
-  { # 31-MAX likewise: the 30-slot copy rewrites both files above
+  { # 31-60 likewise: the 30-slot copy rewrites both files above
     printf 'Host linuxpool-3? linuxpool-4? linuxpool-5? linuxpool-60\n  HostName 127.0.0.1\n  User runner\n  ProxyJump %s\n  IdentityFile ~/.ssh/winpool_controller\n' "$JUMP"
     printf '  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  StrictHostKeyChecking accept-new\n' "$KNOWN"
-    for n in $(seq 31 "$MAX"); do printf 'Host linuxpool-%d\n  Port %d\n' "$n" $((22400 + n)); done
+    for n in $(seq 31 60); do printf 'Host linuxpool-%d\n  Port %d\n' "$n" $((22400 + n)); done
   } > "${CONF%.conf}-60.conf"
+  { # 61-MAX likewise: the 60-slot copy rewrites the three files above
+    printf 'Host linuxpool-6[1-9] linuxpool-7? linuxpool-80\n  HostName 127.0.0.1\n  User runner\n  ProxyJump %s\n  IdentityFile ~/.ssh/winpool_controller\n' "$JUMP"
+    printf '  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  StrictHostKeyChecking accept-new\n' "$KNOWN"
+    for n in $(seq 61 "$MAX"); do printf 'Host linuxpool-%d\n  Port %d\n' "$n" $((22400 + n)); done
+  } > "${CONF%.conf}-80.conf"
   touch "$HOME/.ssh/config" && chmod 600 "$HOME/.ssh/config" "$CONF"
   grep -qxF 'Include linuxpool.conf' "$HOME/.ssh/config" || sed -i '1i Include linuxpool.conf' "$HOME/.ssh/config"
   chmod 600 "${CONF%.conf}-ext.conf"
   grep -qxF 'Include linuxpool-ext.conf' "$HOME/.ssh/config" || sed -i '1i Include linuxpool-ext.conf' "$HOME/.ssh/config"
   chmod 600 "${CONF%.conf}-60.conf"
   grep -qxF 'Include linuxpool-60.conf' "$HOME/.ssh/config" || sed -i '1i Include linuxpool-60.conf' "$HOME/.ssh/config"
+  chmod 600 "${CONF%.conf}-80.conf"
+  grep -qxF 'Include linuxpool-80.conf' "$HOME/.ssh/config" || sed -i '1i Include linuxpool-80.conf' "$HOME/.ssh/config"
 }
 
 up() { # machine numbers whose tunnel port listens on the jump host
   local listening
   listening=$(timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
-  grep -oE '127\.0\.0\.1:224(0[1-9]|[1-5][0-9]|60) ' <<<"$listening" | sed -E 's/.*:224([0-9]{2}) /\1/; s/^0//' | sort -n || true
+  grep -oE '127\.0\.0\.1:224(0[1-9]|[1-7][0-9]|80) ' <<<"$listening" | sed -E 's/.*:224([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
 # keep's slot ranges: 1-20 in the default runner repository, and each named one this controller has a range for.
 pool_ranges() {
   local g conf
   pool_off linuxpool-gh || echo "- 1-$PRIMARY_MAX asc"
-  for g in winpool-gh linuxpool-org-gh; do
+  for g in $POOL_KEYS; do
     conf=$HOME/.config/paperboat-dev/$g
     if [ -s "$conf.repo" ] && [ -s "$conf.slots" ] && [[ $(<"$conf.slots") =~ ^$SLOT_RE-$SLOT_RE$ ]]; then
       echo "$g $(<"$conf.slots") desc"
@@ -98,6 +109,41 @@ answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "linuxpool-$1" 
 
 slot() { [[ ${1:-} =~ ^$SLOT_RE$ ]] || die "machine number must be 1-$MAX"; }
 
+# plan N: which owner account takes which slot for `start N`, from the local configuration only: no GitHub, no host.
+# An owner runs OWNER_JOBS jobs at once, however many runner repositories or slot ranges it has, so its slots beyond
+# that are left out. A range counts once its runner repository is configured and not switched off.
+plan() {
+  local count=${1:-} conf=$HOME/.config/paperboat-dev key range first last o why cap taken=0 shown owner_n
+  local -A used=() num=()
+  [[ $count =~ ^$SLOT_RE$ ]] || die "usage: linuxpool.sh plan N (N 1-$MAX)"
+  echo "linuxpool plan for start $count (local configuration only; GitHub and the hosts are not contacted)"
+  printf '%-7s %-17s %-6s %-12s %s\n' slots key owner ports state
+  for key in linuxpool-gh $POOL_KEYS; do
+    if [ "$key" = linuxpool-gh ]; then range=1-$PRIMARY_MAX; else range=$(cat "$conf/$key.slots" 2>/dev/null || echo "${KEY_SLOTS[$key]}"); fi
+    why=''
+    [[ $range =~ ^$SLOT_RE-$SLOT_RE$ ]] || die "$conf/$key.slots: not FIRST-LAST (slots 1-$MAX)"
+    first=${range%-*} last=${range#*-}
+    if [ ! -s "$conf/$key.repo" ]; then why="not configured (no $key.repo)"
+    elif pool_off "$key"; then why="switched off ($key.off)"
+    else
+      o=$(cut -d/ -f1 "$conf/$key.repo")
+      [ -n "${num[$o]:-}" ] || num[$o]=$((${#num[@]} + 1))
+      owner_n=${num[$o]}
+      cap=$(pool_keep_cap "$([ "$key" = linuxpool-gh ] && echo - || echo "$key")")
+      shown=$((last - first + 1))
+      [ "$shown" -le $((OWNER_JOBS - ${used[$o]:-0})) ] || shown=$((OWNER_JOBS - ${used[$o]:-0}))
+      [ "$shown" -le $((count - taken)) ] || shown=$((count - taken))
+      used[$o]=$((${used[$o]:-0} + shown)) taken=$((taken + shown))
+      why="ready, $shown of $((last - first + 1)) slots used${cap:+ (keep cap $cap)}"
+    fi
+    printf '%-7s %-17s %-6s %-12s %s\n' "$range" "$key" "${owner_n:+#$owner_n}" "$((PORT_BASE + first))-$((PORT_BASE + last))" "$why"
+    owner_n=''
+  done
+  for o in "${!used[@]}"; do echo "owner #${num[$o]}: ${used[$o]} slots (limit $OWNER_JOBS at once)"; done | sort
+  echo "can run at once: $taken of $count"
+  [ "$taken" -ge "$count" ] || echo "short by $((count - taken)): each owner account runs $OWNER_JOBS jobs at once, so $count hosts need $(((count + OWNER_JOBS - 1) / OWNER_JOBS)) enabled owner accounts with a runner repository, a tunnel key and a slot range"
+}
+
 start() {
   local count=${1:-} hours=${2:-2} busy free=() n deadline
   [[ $count =~ ^$SLOT_RE$ ]] || die "usage: linuxpool.sh start N [HOURS] (N 1-$MAX)"
@@ -110,10 +156,11 @@ start() {
   flock -w 60 9 || die "start lock held by another start for >60s"
   busy=$(up; find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n')
   # A named runner repository (POOL_GH) takes only the slots its tunnel key allows, FIRST-LAST in <POOL_GH>.slots next
-  # to its .repo file (without one: 1-30), high numbers first.
+  # to its .repo file (without one: KEY_SLOTS), high numbers first.
   local order range=1-30 ranges=$HOME/.config/paperboat-dev/${POOL_GH:-}.slots
   if [ -z "${POOL_GH:-}" ]; then order=$(seq "$PRIMARY_MAX")
   else
+    range=${KEY_SLOTS[$POOL_GH]:-1-30}
     [ ! -f "$ranges" ] || range=$(<"$ranges")
     [[ $range =~ ^$SLOT_RE-$SLOT_RE$ ]] || die "$ranges: not FIRST-LAST (slots 1-$MAX)"
     order=$(seq "${range#*-}" -1 "${range%-*}")
@@ -210,9 +257,10 @@ case "$command" in
   release) configure; release "$@" ;;
   adopt) configure; adopt "$@" ;;
   record) configure; record "$@" ;;
+  plan) plan "$@" ;;
   sweep) configure; sweep ;;
   keep) configure; pool_keep "$@" ;;
   ondemand) configure; ondemand "$@" ;;
   destroy) configure; destroy "$@" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

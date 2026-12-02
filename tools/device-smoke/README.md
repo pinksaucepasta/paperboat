@@ -291,9 +291,9 @@ tools/device-smoke/linuxpool.sh stop 1        # hands it back; it stays up for t
 ```
 
 - Same design, controller key, tunnel secrets and claim records as winpool/macpool; host `linuxpool-N` is user `runner` on
-  the jump host's loopback port `22400+N` (1-60), written to `~/.ssh/linuxpool.conf` (1-20), `linuxpool-ext.conf` (21-30)
-  and `linuxpool-60.conf` (31-60), so an older copy of the script cannot drop the higher hosts. Start and stop only from the controller.
-- GitHub runs about 20 jobs per owner at once, so 60 hosts use two accounts and the organization. The caller picks one
+  the jump host's loopback port `22400+N` (1-80), written to `~/.ssh/linuxpool.conf` (1-20), `linuxpool-ext.conf` (21-30),
+  `linuxpool-60.conf` (31-60) and `linuxpool-80.conf` (61-80), so an older copy of the script cannot drop the higher hosts. Start and stop only from the controller.
+- GitHub runs about 20 jobs per owner at once, so 80 hosts need four owner accounts (`linuxpool.sh plan 80` prints, from the local files only, which owner takes which slot and how many can run at once). The caller picks one
   with `POOL_GH`; each starts only the slots its tunnel key allows, from `<POOL_GH>.slots` next to its `.repo` file in
   `~/.config/paperboat-dev` (`.token` optional: without it, the controller's `gh` login):
 
@@ -302,8 +302,9 @@ tools/device-smoke/linuxpool.sh stop 1        # hands it back; it stays up for t
   | `linuxpool.sh start N` | `linuxpool-gh` (second account) | 1-20 |
   | `POOL_GH=winpool-gh linuxpool.sh start N` | `winpool-gh` (third owner, also runs winpool) | 21-40 |
   | `POOL_GH=linuxpool-org-gh linuxpool.sh start N` | `linuxpool-org-gh` (the organization, also runs CI) | 41-60 |
+  | `POOL_GH=linuxpool-4-gh linuxpool.sh start N` | `linuxpool-4-gh` (a fourth owner; not configured yet) | 61-80 |
 
-- Each slot must be allowed three times: by the repository's copy of `linuxpool.yml` (1-60; the organization runs the one on
+- Each slot must be allowed three times: by the repository's copy of `linuxpool.yml` (1-80; the organization runs the one on
   `main`), by the repository's tunnel key (`permitlisten=` in `~winpool/.ssh/authorized_keys` on the jump host) and by
   `PermitListen` in the jump host's `70-winpool.conf` (then `sshd -t` and `systemctl reload ssh`; open tunnels stay up).
 - `remote-test.sh` runs one job per host at a time (host lock); start several hosts to run suites in parallel.
@@ -360,7 +361,7 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   cancels its GitHub run (`<pool>.sh destroy N`), which destroys the VM. A job on a Blacksmith label also ends by itself after 20 min without an SSH session; `renew` and a
   running test's `keep` log in to it, so a held and used one stays.
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
-  runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
+  runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60, `linuxpool-4-gh` 61-80; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
   this repository 11-15; winpool: `winpool-gh` 1-5, this repository 6-12).
 - Only a request still waiting for a runner is cancelled: never a run with a running job, or with a slot held on the board
   or claimed by a lane (both are asked again right before the cancel). A runner that is silent while its job runs is left

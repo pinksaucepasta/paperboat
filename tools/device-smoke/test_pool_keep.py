@@ -537,7 +537,7 @@ class KeepTest(unittest.TestCase):
         self.assertTrue((self.env.claims() / '5').exists())
 
     def test_bad_arguments_and_a_lease_shorter_than_the_lead_are_refused(self):
-        for args, extra in ((['keep'], {}), (['keep', '0'], {}), (['keep', '61'], {}), (['keep', '2', '6'], {}),
+        for args, extra in ((['keep'], {}), (['keep', '0'], {}), (['keep', '81'], {}), (['keep', '2', '6'], {}),
                             (['keep', '2', '1'], {'POOL_KEEP_LEAD': '3600'})):
             with self.subTest(args=args):
                 self.assertNotEqual(self.env.run(*args, **extra).returncode, 0)
@@ -548,7 +548,7 @@ class KeepTest(unittest.TestCase):
         self.env.once(self, 1, POOL_KEEP_SWEEP='600')
         self.assertEqual(len(self.env.sweeps()), 2, self.env.log.read_text())
         for slots in self.env.sweeps():
-            self.assertEqual(slots, list(range(2, 61)))  # never the runner that is up
+            self.assertEqual(slots, list(range(2, 81)))  # never the runner that is up
         log = self.env.keep_log.read_text()
         self.assertLess(log.index('record cleanup (start)'), log.index('record cleanup (exit)'))
         self.assertLess(log.index('record cleanup (exit)'), log.index('keep exited'))

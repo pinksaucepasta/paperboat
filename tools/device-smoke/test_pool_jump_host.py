@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
-PORTS = [*range(22201, 22215), *range(22301, 22316), *range(22401, 22461)]
+PORTS = [*range(22201, 22215), *range(22301, 22316), *range(22401, 22481)]
 KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTONLYTESTONLYTESTONLYTESTONLYTESTONLY0 pool-tunnel\n'
 
 
