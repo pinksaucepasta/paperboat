@@ -259,9 +259,11 @@ class Refused(unittest.TestCase):
                    and re.search(r'(?<!def )\b(claim_prepared|try_claim)\(', path.read_text(encoding='utf-8'))}
         # pool.py is the claim loop itself; build.py takes a linux builder before any cell starts; hostbudget.py takes
         # the cell's Linux hosts together, before its first claim in devices.py; sso_idp.py takes one Linux runner for
-        # the minutes it makes the SSO console session (no Mac or Windows host, freed before it returns)
+        # the minutes it makes the SSO console session (no Mac or Windows host, freed before it returns); warm.py
+        # (`e2e run --preclaim`) takes the first wave's hosts before any cell starts and holds them without waiting:
+        # a cell adopts them in its own claim
         self.assertEqual(callers, {'fixtures/devices.py', 'fixtures/pool.py', 'fixtures/build.py',
-                                   'fixtures/hostbudget.py', 'fixtures/sso_idp.py'})
+                                   'fixtures/hostbudget.py', 'fixtures/sso_idp.py', 'fixtures/warm.py'})
 
 
 class FreedFirst(unittest.TestCase):

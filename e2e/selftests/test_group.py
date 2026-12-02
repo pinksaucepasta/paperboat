@@ -330,15 +330,16 @@ class Schedule(unittest.TestCase):
         cells = [{'seconds': 4000, 'why': 'one long row'}]
         with mock.patch.dict(plan.ROWS, {'G-90': plan.Row(plan.OWN, 'one long row')}):
             found = plan.cells_over([], own, cells, plan.LIMIT)
-        self.assertEqual([(label, round(minutes), why[:8]) for label, minutes, why in found],
-                         [('G-90 linux #1', 67, 'one row:')])
+        self.assertEqual([(label, seconds, why[:8]) for label, seconds, why in found],
+                         [('G-90 linux #1', 4000, 'one row:')])
         self.assertIn('one long row', found[0][2])
 
     def test_a_group_is_split_into_cells_that_each_fit_the_limit(self):
         tests = [fake_test(f'G-9{n}', None) for n in range(5)]
         steps = {f'G-9{n}/linux': {'steps': 600, 'n': 1} for n in range(5)}
         data = {'rows': steps, 'signup': 50, 'login': 4, 'install': {'linux': 90}}
-        with mock.patch.object(plan, 'step_times', lambda: data):
+        rows = {f'G-9{n}': plan.shared('g', 'x') for n in range(5)}
+        with mock.patch.object(plan, 'step_times', lambda: data), mock.patch.dict(plan.ROWS, rows):
             cells = plan.pack(tests, P.LINUX, 1500)
             self.assertGreater(len(cells), 1, 'five 10-minute rows cannot share one 25-minute cell')
             self.assertEqual(sorted(t.id for rows in cells for t in rows), sorted(t.id for t in tests))
@@ -366,7 +367,7 @@ class Schedule(unittest.TestCase):
 
     def test_pool_sizes_come_from_the_pool_scripts(self):
         sizes = plan.pool_sizes()
-        self.assertEqual(sorted(sizes), ['linux', 'macos', 'windows'])
+        self.assertEqual(sorted(sizes), ['browser', 'linux', 'macos', 'windows'])
         self.assertTrue(all(isinstance(count, int) and count > 0 for count in sizes.values()), sizes)
 
 
