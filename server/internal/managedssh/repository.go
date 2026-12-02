@@ -341,9 +341,17 @@ func (r *SQLRepository) observeHost(ctx context.Context, request ObserveHostRequ
 				if released, err := releaseRetiredHostKeyOwner(ctx, q, request.UserID, key.Fingerprint[:]); err != nil {
 					return err
 				} else if released {
-					ownerErr = pgx.ErrNoRows
-					if !slices.Contains(retiredOwners, owner.UserMachineID) {
-						retiredOwners = append(retiredOwners, owner.UserMachineID)
+					// Keys are owned per machine: the owner found may be another live machine sharing them (a clone),
+					// whose row stays. Only a retired owner is the same computer added again and is replaced.
+					var ownerRetired bool
+					if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM paperboat.machine_ssh_host_key_owners WHERE fingerprint=$1 AND user_machine_id=$2)`, key.Fingerprint[:], owner.UserMachineID).Scan(&ownerRetired); err != nil {
+						return err
+					}
+					if ownerRetired {
+						ownerErr = pgx.ErrNoRows
+						if !slices.Contains(retiredOwners, owner.UserMachineID) {
+							retiredOwners = append(retiredOwners, owner.UserMachineID)
+						}
 					}
 				}
 			}

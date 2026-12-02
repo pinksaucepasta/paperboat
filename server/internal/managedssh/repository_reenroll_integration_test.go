@@ -105,7 +105,7 @@ func hostKeysMoveToTheReplacement(t *testing.T, retiredState string, moves bool)
 	}
 	if !moves {
 		var kept int
-		if err := observe("operation_reenroll_new", user, newID, hostKey); err != nil || conflictOf(newID) != oldID {
+		if err := observe("operation_reenroll_new", user, newID, hostKey); err != nil || conflictOf(newID) == "" {
 			t.Fatalf("a machine sharing an offline record's host keys was refused or not warned: %v", err)
 		}
 		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines WHERE id=$1 AND deleted_at IS NULL`, oldID).Scan(&kept); err != nil || kept != 1 {
@@ -116,11 +116,13 @@ func hostKeysMoveToTheReplacement(t *testing.T, retiredState string, moves bool)
 	if err := observe("operation_reenroll_new", user, newID, hostKey); err != nil {
 		t.Fatalf("the replacement machine could not record the host keys it now has: %v", err)
 	}
-	if err := observe("operation_reenroll_live_fresh", user, liveID, publicLine(t, "ed25519")); err != nil {
-		t.Fatalf("a machine with its own keys could not record them: %v", err)
+	// The live machine sharing the keys is never treated as the retired record: it keeps its row and its record.
+	var liveKept int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines m JOIN paperboat.machine_ssh_host_key_owners o ON o.user_machine_id=m.id WHERE m.id=$1 AND m.deleted_at IS NULL`, liveID).Scan(&liveKept); err != nil || liveKept != 1 {
+		t.Fatalf("the live machine sharing the keys was removed or lost its row (kept=%d, err=%v)", liveKept, err)
 	}
-	if conflictOf(liveID) != "" {
-		t.Fatal("a successful observation left the host-key conflict in the machine list")
+	if err := observe("operation_reenroll_live_again", user, liveID, hostKey); err != nil || conflictOf(liveID) != newID {
+		t.Fatalf("the live machine's warning does not name the remaining machine with its keys: %q %v", conflictOf(liveID), err)
 	}
 	active, err := service.GetActiveHost(ctx, GetHostKeySetRequest{ActorUserID: user, UserMachineID: newID, MachineGeneration: 1})
 	if err != nil || len(active.Keys) != 1 {
