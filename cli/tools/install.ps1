@@ -72,7 +72,7 @@ function Get-SshKeygen() {
     $system = if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe' } else { '' }
     if ($system -and (Test-Path -LiteralPath $system -PathType Leaf)) { return $system }
     Write-Host 'pb installer: ssh-keygen is missing; adding the Windows OpenSSH Client to verify the release signature'
-    try { Add-WindowsCapability -Online -Name 'OpenSSH.Client~~~~0.0.1.0' | Out-Null } catch { throw 'pb installer: ssh-keygen is required to verify the release signature and could not be installed. Start PowerShell with "Run as administrator", or add Settings > Optional features > OpenSSH Client, then run the command again.' }
+    try { Invoke-PaperboatStep 'Adding the Windows OpenSSH Client' { Add-WindowsCapability -Online -Name 'OpenSSH.Client~~~~0.0.1.0' | Out-Null } | Out-Null } catch { throw 'pb installer: ssh-keygen is required to verify the release signature and could not be installed. Start PowerShell with "Run as administrator", or add Settings > Optional features > OpenSSH Client, then run the command again.' }
     if ($system -and (Test-Path -LiteralPath $system -PathType Leaf)) { return $system }
     throw 'pb installer: ssh-keygen is still missing after adding the OpenSSH Client; add it in Settings > Optional features and run the command again.'
   }

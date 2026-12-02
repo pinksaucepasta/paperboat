@@ -290,8 +290,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	defer starting.end(false)
 	installCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	// Spin through the install only when sudo cannot prompt; the first helper byte stops the frames.
-	if sudoWithoutPrompt(installCtx) {
+	// Any sudo password is asked first on a clean line; the step then spins through the install.
+	if authorizeSudoForStep(installCtx) {
 		starting.spin()
 	} else {
 		starting.plain()

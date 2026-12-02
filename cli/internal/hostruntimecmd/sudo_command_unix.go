@@ -33,3 +33,25 @@ func sudoWithoutPrompt(ctx context.Context) bool {
 	defer cancel()
 	return sudoCommand(ctx, "-n", "true").Run() == nil
 }
+
+// authorizeSudoForStep asks for the sudo password up front, on its own clean "Password:" line, so a live step can
+// then spin through the privileged command without drawing over the prompt. It reports whether sudo now runs
+// without a prompt; false (no terminal, declined) leaves the caller's step as a plain line.
+func authorizeSudoForStep(ctx context.Context) bool {
+	if sudoWithoutPrompt(ctx) {
+		return true
+	}
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return false
+	}
+	_ = tty.Close()
+	command := sudoCommand(ctx, "-v")
+	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stderr, os.Stderr
+	if command.Run() != nil {
+		return false
+	}
+	return sudoWithoutPrompt(ctx)
+}
+
+func authorizeAdministratorForStep(ctx context.Context) bool { return authorizeSudoForStep(ctx) }

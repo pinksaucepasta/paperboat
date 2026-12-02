@@ -76,10 +76,15 @@ func uninstallCommand() *cobra.Command {
 				command.SetOut(io.Discard)
 				command.SetErr(io.Discard)
 			}
-			if err := waitForUpdateActivation(command.Context(), platformUpdateActivating); err != nil {
+			endActivation := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Checking for a running update...")
+			err = waitForUpdateActivation(command.Context(), platformUpdateActivating)
+			endActivation(err == nil)
+			if err != nil {
 				return err
 			}
+			endRecord := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Removing this computer from your account...")
 			serverRecordNotice := removeOwnServerRecord(actionContext(command, nil))
+			endRecord(serverRecordNotice == "")
 			if serverRecordNotice != "" && !jsonOutput {
 				fmt.Fprintln(command.ErrOrStderr(), serverRecordNotice)
 			}
@@ -96,7 +101,7 @@ func uninstallCommand() *cobra.Command {
 			daemonStopConfirmed := false
 			runtimePurged := false
 			var removedByName []string
-			cleanupErr := performUninstallCleanup([]uninstallCleanupStep{
+			cleanupErr := performUninstallCleanupShowing(command.Context(), command.ErrOrStderr(), []uninstallCleanupStep{
 				{name: "remove installed CLI manuals", run: func() error {
 					if homeErr != nil {
 						return homeErr
@@ -118,7 +123,7 @@ func uninstallCommand() *cobra.Command {
 					return err
 				}},
 				{name: "resolve Paperboat Inbox preservation", run: func() error { return inboxErr }},
-				{name: "stop local daemon", run: func() error {
+				{name: "stop local daemon", privileged: true, run: func() error {
 					if executableErr != nil {
 						return executableErr
 					}
@@ -146,13 +151,13 @@ func uninstallCommand() *cobra.Command {
 					}
 					return errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(os.Geteuid())), managedssh.UninstallManagedCertificates(home, uint32(os.Geteuid())))
 				}},
-				{name: uninstallSystemRuntimeStep, run: func() error {
+				{name: uninstallSystemRuntimeStep, privileged: true, run: func() error {
 					removed, err := purgePlatformRuntime(command)
 					removedByName = removed
 					runtimePurged = err == nil
 					return err
 				}},
-				{name: "remove installed Paperboat product", run: func() error {
+				{name: "remove installed Paperboat product", privileged: true, run: func() error {
 					if !runtimePurged {
 						return errors.New("system runtime removal was not confirmed; product removal was skipped")
 					}
@@ -240,19 +245,53 @@ func uninstallCommand() *cobra.Command {
 type uninstallCleanupStep struct {
 	name string
 	run  func() error
+	// privileged steps may ask for the administrator password; it is asked before the step's spinner starts.
+	privileged bool
+}
+
+// uninstallStepLabel is the live step line for a cleanup step: "remove X" shows as "Removing X...".
+func uninstallStepLabel(name string) string {
+	verb, rest, _ := strings.Cut(name, " ")
+	switch verb {
+	case "remove":
+		verb = "Removing"
+	case "stop":
+		verb = "Stopping"
+	case "resolve":
+		verb = "Resolving"
+	case "discard":
+		verb = "Discarding"
+	default:
+		if verb != "" {
+			verb = strings.ToUpper(verb[:1]) + verb[1:]
+		}
+	}
+	return strings.TrimSpace(verb+" "+rest) + "..."
 }
 
 // performUninstallCleanup deliberately runs every step. Complete uninstall is
 // a local recovery boundary: a stopped service, unavailable broker, or failed
 // network-shaped cleanup must never strand later-owned files or service state.
 func performUninstallCleanup(steps []uninstallCleanupStep) error {
+	return performUninstallCleanupShowing(context.Background(), nil, steps)
+}
+
+// performUninstallCleanupShowing runs every step as a live step on progress (spinner, then [ok] or [failed]);
+// nil progress shows nothing.
+func performUninstallCleanupShowing(ctx context.Context, progress io.Writer, steps []uninstallCleanupStep) error {
 	var result error
 	for _, step := range steps {
 		if step.run == nil {
 			result = errors.Join(result, uninstallStepFailure{name: step.name, err: errors.New("cleanup is unavailable")})
 			continue
 		}
-		if err := step.run(); err != nil {
+		end := func(bool) {}
+		if progress != nil {
+			end = hostruntimecmd.StartStep(ctx, progress, uninstallStepLabel(step.name), step.privileged).End
+		}
+		err := step.run()
+		end(err == nil)
+		if err != nil {
 			result = errors.Join(result, uninstallStepFailure{name: step.name, err: err})
 		}
 	}
