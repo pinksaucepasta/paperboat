@@ -4,6 +4,7 @@ run    plan cells, build pb once from origin/main, run the cells in parallel, re
 cell   one cell (what `run` starts for each)
 """
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -70,6 +71,10 @@ def main(argv=None):
                           help='Linux rows marked box=... in plan.py run their machines as Docker containers on one host')
     planning.add_argument('--box-density', type=int, default=0, help='containers per Linux host (default 4)')
     planning.add_argument('--runs', default='', help='run dirs with a results.json to take durations from (comma separated)')
+    warming = commands.add_parser('warm', help='claim hosts as `run --preclaim` does, hold them, free them (no cells)')
+    warming.add_argument('wanted', help='pool=count,...: linuxpool=3,winpool=1,macpool=1')
+    warming.add_argument('--hold', type=int, default=60, help='seconds to hold them before freeing')
+    warming.add_argument('--run-dir', default='')
     grouped = commands.add_parser('group')
     grouped.add_argument('name')
     grouped.add_argument('platform')
@@ -115,6 +120,17 @@ def main(argv=None):
             print(f'{len(tests)}/{len(meta.IDS)} tests' + (f'; missing {", ".join(missing)}' if missing else ''))
         return 0
 
+    if args.command == 'warm':
+        from e2e.fixtures import warm
+        wanted = {name: int(count) for name, _, count in (pair.partition('=') for pair in split(args.wanted))}
+        path = Path(args.run_dir or Path.home() / 'e2e-runs' / f'warm-{int(time.time())}') / 'warm.json'
+        started = time.time()
+        with warm.held(path, wanted, plans.LIMIT + 900, f'{warm.OWNER}{path.parent.name}') as claims:
+            print(f'warm pool: {[claim.name for claim in claims]} claimed in {time.time() - started:.0f} s', flush=True)
+            time.sleep(args.hold)
+        print('warm pool: released', flush=True)
+        return 0
+
     if args.command == 'plan':
         select = (split(args.tests) or None, split(args.platforms) or None, args.copies)
         plans.BOX_DENSITY = args.box_density or plans.BOX_DENSITY
@@ -147,17 +163,13 @@ def main(argv=None):
         os.environ['E2E_BUILD_BROKEN'] = os.pathsep.join(str(build.ensure_broken(manifest, name))
                                                          for name in build.rollback_variants())
     print(f'run {run_id}: {len(cells)} cells ({len(flat(cells))} rows), {args.jobs} at a time, evidence under {run_dir}', flush=True)
-    warm_claims = []
-    if args.preclaim:
-        from e2e.fixtures import warm
-        wanted = plans.wave(cells, args.jobs)
+    from e2e.fixtures import warm
+    wanted = plans.wave(cells, args.jobs) if args.preclaim else {}
+    if wanted:
         print(f'warm pool: claiming {wanted}', flush=True)
-        warm_claims = warm.fill(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'golden warm {run_id}')
-    try:
+    with (warm.held(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'{warm.OWNER}{run_id}') if wanted
+          else contextlib.nullcontext()):
         records = runner.run(run_dir, run_id, cells, args.jobs, broken)
-    finally:
-        if warm_claims:
-            warm.release(warm_claims)
     print((run_dir / 'report.md').read_text(), end='')
     return V.EXIT[V.worst(record['verdict'] for record in records)]
 

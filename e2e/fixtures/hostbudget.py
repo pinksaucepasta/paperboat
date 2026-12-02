@@ -29,7 +29,7 @@ import threading
 import time
 
 from e2e.core import platforms as P, verdict as V
-from e2e.fixtures import blacksmith, pool
+from e2e.fixtures import blacksmith, pool, warm
 from e2e.platforms import guard
 
 LINUX = 'linuxpool'
@@ -213,7 +213,8 @@ def held_by_golden_cells(board):
     held = 0
     for name in names:
         try:
-            held += (pool.LOCKS / name / 'owner').read_text().startswith('golden ')
+            owner = (pool.LOCKS / name / 'owner').read_text()
+            held += owner.startswith('golden ') and not owner.startswith(warm.OWNER)  # warm hosts are in `free` already
         except OSError:
             pass
     return held

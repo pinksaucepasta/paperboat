@@ -16,10 +16,12 @@ import json
 import math
 import os
 from pathlib import Path
+import signal
 
 from e2e.fixtures import pool
 
 ENV = 'E2E_WARM'
+OWNER = 'golden warm '  # a warm host's lock owner text begins so (then the run, then the pool); an adopted one names its cell
 POOLS = {'linux': 'linuxpool', 'macos': 'macpool', 'windows': 'winpool'}
 
 
@@ -74,13 +76,15 @@ def wants(peak):
     return {POOLS[key]: math.ceil(count - 1e-9) for key, count in peak.items() if key in POOLS and count > 0}
 
 
-def fill(path, wanted, need, purpose, log=print):
+def fill(path, wanted, need, purpose, log=print, claims=None):
     """Claim up to `wanted` ({pool name: hosts}) free hosts, lease permitting later, before the first cell. Writes the
-    state file, sets E2E_WARM, and returns the claims the caller keeps until the run ends (release())."""
+    state file, sets E2E_WARM, and returns the claims the caller keeps until the run ends (release()). `claims`: the list
+    the claims are appended to as they are made, so that a caller whose fill is interrupted still holds every one."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text('{}')
     os.environ[ENV] = str(path)
-    claims, rejected = [], {}
+    claims = [] if claims is None else claims
+    rejected = {}
     for pool_name, count in sorted(wanted.items()):
         taken = 0
         for name in pool.candidates(pool_name, need, rejected, log):
@@ -89,9 +93,9 @@ def fill(path, wanted, need, purpose, log=print):
             claim = pool.try_claim(name, f'{purpose} {pool_name}', log)
             if not claim:
                 continue
+            claims.append(claim)  # before the state file: a claim nobody is told about is freed by release() all the same
             with locked(path) as found:
                 found[name] = pool_name
-            claims.append(claim)
             taken += 1
         log(f'warm pool: {taken} of {count} {pool_name} hosts claimed')
     return claims
@@ -107,3 +111,25 @@ def release(claims, log=print):
             if claim.name in left:
                 pool.free_quietly(claim, log)
     os.environ.pop(ENV, None)
+
+
+def _stop(signum, frame):
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def held(path, wanted, need, purpose, log=print):
+    """fill() for the length of the block, then release(), on every way out: the block's end or exception, Ctrl-C, SIGTERM
+    and SIGHUP (turned into SystemExit while the block runs). Only a SIGKILL or a crash of the machine leaves the locks,
+    and a lock nobody renews expires by itself (pool.HOLD_MINUTES). `held` must be entered in the main thread."""
+    before = {number: signal.signal(number, _stop) for number in (signal.SIGTERM, signal.SIGHUP)}
+    claims = []
+    try:
+        fill(path, wanted, need, purpose, log, claims)
+        yield claims
+    finally:
+        try:
+            release(claims, log)
+        finally:
+            for number, handler in before.items():
+                signal.signal(number, handler)

@@ -235,18 +235,27 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print):
             with open(run_dir / 'progress.log', 'a') as log:
                 log.write(line + '\n')
 
-    with futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        def start(cell):
-            if isinstance(cell, plans.Group):
-                return launch_group(run_dir, run_id, cell, broken, say)
-            test, platform, copy = cell
-            return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say)]
+    pool = futures.ThreadPoolExecutor(max_workers=jobs)
+
+    def start(cell):
+        if isinstance(cell, plans.Group):
+            return launch_group(run_dir, run_id, cell, broken, say)
+        test, platform, copy = cell
+        return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say)]
+    try:
         waiting = [pool.submit(start, cell) for cell in cells]
         planned = sum(len(cell.tests) + 1 if isinstance(cell, plans.Group) else 1 for cell in cells)
         for done in futures.as_completed(waiting):
             records.extend(done.result())
             with write_lock:
                 write_report(run_dir, records, planned)
+    except (KeyboardInterrupt, SystemExit):  # Ctrl-C, SIGTERM: cells not started never start, so the caller can free their hosts
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    except BaseException:
+        pool.shutdown()  # as the `with` did: the other cells finish before the error shows
+        raise
+    pool.shutdown()
     return records
 
 

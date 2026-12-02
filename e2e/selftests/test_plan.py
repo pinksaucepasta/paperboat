@@ -91,6 +91,10 @@ class Order(unittest.TestCase):
             plan.check_order(['G-10', 'G-13', 'G-14'])
         self.assertEqual(plan.check_order(['G-10', 'G-13', 'G-26']), ['G-10', 'G-13', 'G-26'])
 
+    def test_a_cell_asked_to_run_an_own_row_is_refused(self):
+        with self.assertRaises(ValueError):
+            plan.check_order(['G-10', 'G-39'])
+
     def test_an_own_row_never_belongs_to_a_group_cell(self):
         with self.assertRaisesRegex(ValueError, 'G-04 is OWN'):
             plan.order_rows(['G-10', 'G-04'])

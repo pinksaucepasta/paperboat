@@ -6,7 +6,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from e2e.fixtures import pool, warm
+import signal
+
+from e2e.fixtures import hostbudget, pool, warm
 from e2e.tools import measure_steps
 
 
@@ -65,6 +67,82 @@ class Warm(unittest.TestCase):
     def test_a_peak_in_hosts_rounds_up_to_whole_hosts_per_pool(self):
         self.assertEqual(warm.wants({'linux': 27.25, 'macos': 8, 'windows': 0, 'browser': 3}),
                          {'linuxpool': 28, 'macpool': 8})
+
+    def test_a_warm_host_is_not_counted_twice_as_held_by_a_golden_cell(self):
+        (self.locks / 'linuxpool-1' / 'owner').write_text(warm.OWNER + 'run linuxpool\n')
+        (self.locks / 'linuxpool-2' / 'owner').write_text('golden G-10 linux#1 a x1\n')
+        board = 'linuxpool-1 up free\nlinuxpool-2 up free\n'
+        with mock.patch.object(pool, 'parse_board', lambda text, name: [('linuxpool-1', True, False), ('linuxpool-2', True, False)]), \
+                mock.patch.object(pool, 'static_hosts', lambda: {}):
+            self.assertEqual(hostbudget.held_by_golden_cells(board), 1, 'the warm host is in the free list already')
+
+
+class Held(unittest.TestCase):
+    """fill() and release() around a run, on every exit path."""
+
+    def setUp(self):
+        self.directory = Path(tempfile.mkdtemp())
+        self.freed = []
+        self.made = []
+
+        def try_claim(name, purpose, log=None):
+            claim = mock.Mock()
+            claim.name = name
+            self.made.append(claim)
+            return claim
+        patches = [mock.patch.object(pool, 'try_claim', try_claim),
+                   mock.patch.object(pool, 'candidates', lambda name, *a: [f'{name}-1', f'{name}-2']),
+                   mock.patch.object(pool, 'free_quietly', lambda claim, log: self.freed.append(claim.name)),
+                   mock.patch.dict(os.environ, {warm.ENV: ''})]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def held(self, wanted=None):
+        return warm.held(self.directory / 'warm.json', wanted or {'linuxpool': 2, 'winpool': 1}, 100, 'golden warm r', lambda text: None)
+
+    def test_the_end_of_the_block_frees_every_unadopted_host(self):
+        with self.held() as claims:
+            self.assertEqual(len(claims), 3)
+        self.assertEqual(sorted(self.freed), ['linuxpool-1', 'linuxpool-2', 'winpool-1'])
+        self.assertNotIn(warm.ENV, os.environ)
+
+    def test_an_exception_and_ctrl_c_free_them(self):
+        for error in (RuntimeError, KeyboardInterrupt):
+            self.freed.clear()
+            with self.assertRaises(error), self.held():
+                raise error()
+            self.assertEqual(len(self.freed), 3, error)
+
+    def test_sigterm_and_sighup_end_the_block_and_free_them(self):
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            self.freed.clear()
+            before = signal.getsignal(number)
+            with self.assertRaises(SystemExit) as stop, self.held():
+                signal.raise_signal(number)
+            self.assertEqual(stop.exception.code, 128 + number)
+            self.assertEqual(len(self.freed), 3)
+            self.assertEqual(signal.getsignal(number), before, 'the handlers are put back')
+
+    def test_an_interrupt_in_the_middle_of_the_claims_frees_the_ones_already_made(self):
+        calls = []
+
+        def second_fails(name, purpose, log=None):
+            calls.append(name)
+            if len(calls) == 2:
+                raise KeyboardInterrupt()
+            claim = mock.Mock()
+            claim.name = name
+            return claim
+        with mock.patch.object(pool, 'try_claim', second_fails), self.assertRaises(KeyboardInterrupt), self.held():
+            pass
+        self.assertEqual(self.freed, ['linuxpool-1'])
+
+    def test_a_host_a_cell_adopted_is_not_freed_by_the_run(self):
+        with self.held({'linuxpool': 2}) as claims:
+            with warm.locked(str(self.directory / 'warm.json')) as found:
+                del found['linuxpool-1']  # what adopt() does
+        self.assertEqual(self.freed, ['linuxpool-2'])
 
 
 TRANSCRIPT = """\
