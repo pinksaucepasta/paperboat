@@ -23,9 +23,9 @@ Mark-of-the-Web, so this one-liner never shows a SmartScreen prompt; a pb.exe do
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+function Fail([string]$Message) { throw "pb installer: $Message" }
 if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { Fail 'this command is for Windows. On macOS and Linux paste the curl command that Add machine shows for them.' }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-function Fail([string]$Message) { Fail "$Message" }
 $repository = if ($env:PB_REPO) { [string]$env:PB_REPO } else { 'pinksaucepasta/paperboat' }
 # The release signing key (ssh-keygen -Y verify allowed_signers line); the private half is only in CI.
 $allowedSigners = 'paperboat-release namespaces="paperboat-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAonuBw7PaD+214NxAVb1UwkLzJYWq0VRmpbM2EXsBhg'
@@ -146,7 +146,11 @@ function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
 function Invoke-PaperboatInstall([string]$FilePath) {
   $raw = & $FilePath 'install' '--json'
   if ($LASTEXITCODE -ne 0) { Fail "pb install failed with exit code $LASTEXITCODE." }
-  try { $path = [string](([string]::Join([Environment]::NewLine, [string[]]$raw)) | ConvertFrom-Json).data.executable } catch { Fail 'pb install returned invalid JSON.' }
+  try {
+    $result = ([string]::Join([Environment]::NewLine, [string[]]$raw)) | ConvertFrom-Json
+    if ($result.ok -ne $true) { throw 'invalid' }
+    $path = [string]$result.data.executable
+  } catch { Fail 'pb install returned invalid JSON.' }
   if ([string]::IsNullOrWhiteSpace($path) -or -not [IO.Path]::IsPathRooted($path)) { Fail 'pb install returned an invalid executable path.' }
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Fail "installed pb is unavailable at $path." }
   return $path
