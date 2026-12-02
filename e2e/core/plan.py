@@ -180,9 +180,9 @@ def check_order(ids):
 # disk; the headroom is for the build copy, docker itself and a row's transfers. E2E_BOX_DENSITY or `plan --box-density`.
 BOX_DENSITY = int(os.environ.get('E2E_BOX_DENSITY') or 4)
 # `plan --modal`: a box cell's machines are Modal sandboxes (fixtures/modal_host.py), one each, not containers on a pool
-# host. The workspace's concurrent-container limit is their pool: 100 on Modal's Starter plan (modal.com/pricing).
+# host. The workspace's concurrent-container limit is their pool: 250, measured on 2026-12-02 (Starter plan documents 100).
 MODAL = False
-MODAL_SLOTS = int(os.environ.get('E2E_MODAL_SLOTS') or 100)
+MODAL_SLOTS = int(os.environ.get('E2E_MODAL_SLOTS') or 250)
 
 GROUPED = P.HOSTS + (P.WEB,)  # the platforms a group cell exists for; a container row is always a cell of its own
 
