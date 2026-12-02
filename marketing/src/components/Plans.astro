@@ -12,7 +12,8 @@ const rows: [string, (i: number) => string][] = [
   ["Previews and tunnels", (i) => plans[i].publications],
   ["Public TCP addresses", (i) => publicTcp[i].replace(" per seat", "/seat")],
   ["Console terminals", (i) => plans[i].browserTerminals],
-  ["Audit log", (i) => auditRetention[i]],
+  // Free has no audit log, only the activity page in the console.
+  ["Audit log", (i) => (i === 0 ? "–" : auditRetention[i])],
 ]
 const extras = [
   ["Every feature", "Self-hosted relays and edges"],

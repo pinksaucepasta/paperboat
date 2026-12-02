@@ -4,28 +4,16 @@ import Faq from "../components/Faq.astro"
 import NightEnd from "../components/NightEnd.astro"
 import Icon from "../components/Icon.astro"
 import Plans from "../components/Plans.astro"
-import { plans, speeds, topUp, addons } from "../site"
+import { plans, topUp, addons } from "../site"
 import { faq, featureGroups } from "../pricing-data"
 import { breadcrumbSchema, faqSchema } from "../schema"
-
-// Each plan's monthly allowance through our servers at full speed, then the speed it drops to.
-const meters = [
-  { plan: "Free", amount: plans[0].bandwidth, after: speeds.after[0], fill: 18 },
-  { plan: "Pro", amount: plans[1].bandwidth, after: speeds.after[1], fill: 62 },
-  { plan: "Team", amount: plans[2].bandwidth.replace(" a seat", "/seat"), after: speeds.after[2], fill: 78 },
-]
-const never = [
-  ["Direct traffic", "Between your own machines, on every plan."],
-  ["Browser terminals", "Never slowed, whatever is left."],
-  ["Your own relays and edges", "Their traffic is never counted."],
-]
 
 // Add-ons as cells of one hairline grid, like the home page's feature grid.
 const addOns = [
   { tag: "PRO · TEAM", tone: "work", name: "Extra bandwidth", price: `${topUp.price} per ${topUp.size}`, line: "As often as you like. On a team it's shared." },
   { tag: "TEAM", tone: "setup", name: "Single sign-on", price: `$${addons.sso}/mo`, line: "SAML or OIDC, on a team of any size." },
   { tag: "TEAM", tone: "setup", name: "Directory sync", price: `$${addons.scim}/mo`, line: `SCIM. With single sign-on, both are $${addons.both}/mo.` },
-  { tag: "EVERY PLAN", tone: "online", name: "Your own relays", price: "$0", line: "Run them yourself; their traffic is never counted.", href: "/features/self-hosting/" },
+  { tag: "EVERY PLAN", tone: "online", name: "Your own relays and edges", price: "$0", line: "Run your own relay and tunnel server. Their traffic is free.", href: "/features/self-hosting/" },
 ]
 ---
 
@@ -62,34 +50,6 @@ const addOns = [
             )
           })
         }
-      </div>
-    </section>
-
-    <section class="wrap block" aria-labelledby="bandwidth-title">
-      <div class="d-head">
-        <h2 class="d-title" id="bandwidth-title">Never cut off.</h2>
-        <p>Past your plan's bandwidth, traffic through our servers slows down until the month resets. It never stops.</p>
-      </div>
-      <div class="frame">
-        <div class="meters">
-          {
-            meters.map((m) => (
-              <div class="meter">
-                <b class="meter-plan">{m.plan}</b>
-                <div class="track" aria-hidden="true">
-                  <span class="full" style={`width:${m.fill}%`}></span>
-                  <span class="slow"></span>
-                </div>
-                <p class="meter-text">
-                  <span class="d-mono amount">{m.amount}</span> at full speed, then <span class="d-mono after">{m.after}</span>
-                </p>
-              </div>
-            ))
-          }
-        </div>
-        <ul class="never">
-          {never.map(([title, line]) => <li><b>{title}</b><p>{line}</p></li>)}
-        </ul>
       </div>
     </section>
 
@@ -249,87 +209,6 @@ const addOns = [
     color: var(--fog);
   }
 
-  /* Bandwidth: the home page's diagram frame. Each plan is a track: blue at full speed, then dashed, never ending. */
-  .frame {
-    margin-top: var(--s7);
-    border: 1px solid var(--rule);
-    border-radius: 12px;
-    overflow: hidden;
-  }
-
-  .meters {
-    display: grid;
-    gap: 22px;
-    padding: 36px 40px;
-    border-bottom: 1px solid var(--rule);
-    background: #f5f7fb;
-  }
-
-  .meter {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) minmax(0, 20em);
-    align-items: center;
-    gap: var(--s5);
-  }
-
-  .meter-plan {
-    font-size: var(--text-ui);
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .track {
-    display: flex;
-    align-items: center;
-    height: 10px;
-  }
-
-  .full {
-    height: 10px;
-    border-radius: 999px 0 0 999px;
-    background: var(--cobalt);
-  }
-
-  .slow {
-    flex: 1;
-    height: 0;
-    border-top: 2px dashed #aeb3bd;
-  }
-
-  .meter-text {
-    font-size: var(--text-ui);
-    color: var(--fog);
-  }
-
-  .meter-text .amount,
-  .meter-text .after {
-    font-size: var(--text-code);
-    color: var(--ink);
-  }
-
-  .never {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1px;
-    background: var(--rule);
-  }
-
-  .never li {
-    padding: 22px var(--s5);
-    background: var(--ground);
-  }
-
-  .never b {
-    font-weight: 500;
-  }
-
-  .never p {
-    margin-top: var(--s1);
-    font-size: var(--text-ui);
-    line-height: 1.5;
-    color: var(--fog);
-  }
-
   /* Compare plans: hairline rows, mono group labels. */
   .table-frame {
     margin-top: var(--s7);
@@ -361,7 +240,7 @@ const addOns = [
   }
 
   .table tbody th {
-    width: 44%;
+    width: auto;
     font-weight: 400;
     color: var(--text);
   }
@@ -374,8 +253,10 @@ const addOns = [
     color: var(--fog);
   }
 
+  /* Values stay on one line; the feature column takes the wrapping. */
   .table td {
     color: var(--ink);
+    white-space: nowrap;
   }
 
   .table tbody:last-child tr:last-child > * {
@@ -399,28 +280,14 @@ const addOns = [
   }
 
   @media (max-width: 900px) {
-    .cells,
-    .never {
+    .cells {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .meter {
-      grid-template-columns: 56px minmax(0, 1fr);
-    }
-
-    .meter-text {
-      grid-column: 2;
     }
   }
 
   @media (max-width: 620px) {
-    .cells,
-    .never {
+    .cells {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    .meters {
-      padding: 24px 20px;
     }
   }
 </style>
