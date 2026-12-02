@@ -73,7 +73,7 @@ func assertPageSecurity(t *testing.T, recorder *httptest.ResponseRecorder) strin
 	lower := strings.ToLower(body)
 	for _, banned := range []string{"<script", " on", "javascript:", "http://", "//fonts", "<link", "<img", "url("} {
 		if banned == " on" {
-			if regexp.MustCompile(`\son[a-z]+=`).MatchString(lower) {
+			if regexp.MustCompile(`<[^>]*\son[a-z]+=`).MatchString(lower) {
 				t.Fatalf("page has an inline event handler: %s", body)
 			}
 			continue
