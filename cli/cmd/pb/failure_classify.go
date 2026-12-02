@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
@@ -233,7 +234,8 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			} else {
 				set(commandUnexpected, current)
 			}
-			if owner.cause != nil {
+			// The updater's refusal (a ControlError) is what this refusal explains; any other cause is still classified.
+			if _, updaterRefusal := owner.cause.(*updated.ControlError); owner.cause != nil && !(owner.valid() && updaterRefusal) {
 				remaining = append(remaining, causeFrame{err: owner.cause, status: frame.status})
 			}
 			continue

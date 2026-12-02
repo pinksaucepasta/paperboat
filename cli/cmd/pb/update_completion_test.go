@@ -265,3 +265,14 @@ func TestQuarantinedRefusalNamesTheRequestedVersion(t *testing.T) {
 		t.Fatalf("non-quarantine error changed: %v", other)
 	}
 }
+
+// After a rolled-back update, `pb update --json` answered control_request_failed with the generic message instead of
+// the quarantine refusal (proof-final-winpool-14-rollback.out, 2 Dec).
+func TestDownloadQuarantinedReleaseAnswersReleaseQuarantined(t *testing.T) {
+	err := updateControlFailure("download signed update", &updated.ControlError{Code: "release_quarantined", Message: "worker release is quarantined"})
+	encoded := classifyCLIJSONFailure(err, classifyCommandFailure(err))
+	raw, _ := json.Marshal(encoded)
+	if encoded.Code != "release_quarantined" || !strings.Contains(encoded.Message, "rolled back") {
+		t.Fatalf("json=%s", raw)
+	}
+}

@@ -139,6 +139,19 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 	if err != nil {
 		return windowsActivationJournal{}, err
 	}
+	// Before any prior journal is reused or cleared: an automatic update never takes a rolled-back release, even one a
+	// manual download staged, and a refused one keeps the rolled-back journal that status reports.
+	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	if err != nil {
+		return windowsActivationJournal{}, err
+	}
+	paths, err := canonicalWindowsRelease(layout, release.Version)
+	if err != nil {
+		return windowsActivationJournal{}, err
+	}
+	if err := windowsReleaseQuarantined(paths.Root, manual); err != nil {
+		return windowsActivationJournal{}, err
+	}
 	superseded := ""
 	if prior, loadErr := loadWindowsActivationJournal(config); loadErr == nil && prior.Stage == windowsActivationAwaitingApproval && prior.Candidate.ID != candidate.ID {
 		superseded = prior.Version // an unapproved older candidate this staging replaces
@@ -156,17 +169,6 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 		}
 	} else if loadErr == nil && prior.Stage != windowsActivationAwaitingApproval {
 		return windowsActivationJournal{}, ErrWindowsActivationUnavailable
-	}
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
-	if err != nil {
-		return windowsActivationJournal{}, err
-	}
-	paths, err := canonicalWindowsRelease(layout, release.Version)
-	if err != nil {
-		return windowsActivationJournal{}, err
-	}
-	if err := windowsReleaseQuarantined(paths.Root, manual); err != nil {
-		return windowsActivationJournal{}, err
 	}
 	// Resolve and validate every mutable SCM dependency before downloading any
 	// release bytes. An inconsistent installation fails cheaply and unchanged.
@@ -1725,9 +1727,12 @@ func (b *windowsSCMActivationBackend) clearCommittedOwnerMaintenance(j windowsAc
 	return nil
 }
 
-// windowsReleaseQuarantined refuses a release whose activation was rolled back, as workerupdate's Prepare does on
-// unix (activation_unix.go queueActivationWithApproval): manual or automatic, a rolled-back release is refused.
-func windowsReleaseQuarantined(root string, _ bool) error {
+// windowsReleaseQuarantined refuses an automatic update to a release whose activation was rolled back on this machine
+// (unix: unixReleaseQuarantined). An explicit `pb update` may retry it, as status and doctor say.
+func windowsReleaseQuarantined(root string, manual bool) error {
+	if manual {
+		return nil
+	}
 	if _, err := os.Lstat(filepath.Join(root, ".quarantined")); err == nil {
 		return workerupdate.ErrQuarantined
 	} else if !errors.Is(err, os.ErrNotExist) {
