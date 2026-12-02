@@ -4,9 +4,9 @@ import json
 import re
 import zipfile
 
-from e2e.core import config, platforms as P
+from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices
+from e2e.fixtures import build, devices, product_checks
 from e2e.suites.golden import common, lifecycle
 
 REFERENCE = re.compile(r'support_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
@@ -25,6 +25,8 @@ STOPPED = re.compile(r'(?i)(service|daemon)[^.]*\b(not running|stopped|isn.t run
                  'pb doctor --repair brings it back: doctor clean and exec works',
                  'pb bugreport --upload records a bundle on the server and prints its support_ id',
                  'the bundle is private to the user and holds no token, key, credential, address or command output',
+                 'macOS: after an install whose certificate dialog nobody approved, pb status and pb doctor both say browser '
+                 'HTTPS is not set up and name pb trust, and pb trust --help exists',
                  'GET /v1/support/<id> says recorded', 'the console\'s sidebar links Docs and Support to the configured docs URL and support address, and its status page link answers'],
         timeout=1200, needs=['account', 'devices:2', 'browser'],
         breaks={'upload-blocked': 'the bug report cannot reach the server'})
@@ -51,6 +53,17 @@ def run(t):
         reply = peer.pb('exec', name, '--timeout', '60s', '--env', f'E2E_PRIVATE={env_marker}', '--', *machine.echo(marker),
                         timeout=120)
         reply.ok()
+
+    if machine.platform == P.MACOS:
+        with t.step('macOS: the unapproved certificate is named by pb status and pb doctor; pb trust exists', independent=True):
+            report, _ = lifecycle.doctor(machine)
+            state, problems = product_checks.trust_verdict(report, _text(machine.pb('status', timeout=120)))
+            if state == 'trusted':
+                raise V.SetupError('this Mac already trusts the certificate (neither pb status nor pb doctor warns), so '
+                                   'nothing was left unapproved and the run proves nothing')
+            helped = machine.pb('trust', '--help', timeout=60)
+            problems += product_checks.trust_help_problems(helped.code, _text(helped))
+            t.check(not problems, '; '.join(problems))
 
     with t.step('daemon stopped: pb doctor names the cause and the fix', independent=True):
         machine.daemon_stop()
@@ -120,6 +133,10 @@ def run(t):
         links = t.browser(account, 'console').run(
             'console_help_links', args={'docsUrl': config.docs_url(), 'supportMailto': config.support_mailto()}, timeout=300)
         t.note('console_links', json.dumps(links.get('links', {})))
+
+
+def _text(result):
+    return (result.stdout or '') + (result.stderr or '')
 
 
 def private(t, machine, path):

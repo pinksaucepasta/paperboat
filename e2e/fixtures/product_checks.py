@@ -81,3 +81,35 @@ def json_in(text):
         if isinstance(value, dict):
             return value
     return {}
+
+
+TRUST_PENDING = re.compile(r"Browser HTTPS.*isn't set up")
+
+
+def trust_verdict(report, status_text):
+    """(state, problems) of the unapproved browser HTTPS certificate (cli/cmd/pb/install_trust.go browserTrustPendingMessage).
+    state 'trusted': neither pb status nor pb doctor warns, so there is nothing to judge (the caller says the run proves
+    nothing). state 'pending': both must warn and name `pb trust`; what one says and the other does not is a problem."""
+    check = next((c for c in (report or {}).get('checks', []) if c.get('code') == 'machine_guard_version'), {})
+    doctor_warns = bool(TRUST_PENDING.search(check.get('summary', '')))
+    status_warns = bool(TRUST_PENDING.search(status_text or ''))
+    if not doctor_warns and not status_warns:
+        return 'trusted', []
+    problems = []
+    if not doctor_warns:
+        problems.append(f'pb doctor does not warn that browser HTTPS is not set up (machine_guard_version: {check})')
+    elif check.get('status') != 'warning' or 'pb trust' not in (check.get('recovery', '') + check.get('fix', '')):
+        problems.append(f'pb doctor warns without a warning status or without naming `pb trust`: {check}')
+    if not status_warns:
+        problems.append('pb status does not warn that browser HTTPS is not set up')
+    elif 'pb trust' not in status_text:
+        problems.append(f'the pb status warning does not name `pb trust`: {status_text[-400:]!r}')
+    return 'pending', problems
+
+
+def trust_help_problems(code, text):
+    if code != 0:
+        return [f'pb trust --help exited {code}: {(text or "")[-300:]!r}']
+    if 'browser https' not in (text or '').lower():
+        return [f'pb trust --help does not describe browser HTTPS: {(text or "")[-300:]!r}']
+    return []

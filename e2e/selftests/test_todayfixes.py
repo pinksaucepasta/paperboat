@@ -54,6 +54,43 @@ class NameTaken(unittest.TestCase):
         self.assertEqual(pc.added_machines(account, {'a', 'b'}), [])
 
 
+PENDING = "Browser HTTPS for *.local.example.test isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."
+
+
+def report(summary='The machine guard runs this pb\'s version.', status='pass', recovery='', fix=''):
+    return {'checks': [{'code': 'machine_guard_version', 'status': status, 'summary': summary, 'recovery': recovery, 'fix': fix}]}
+
+
+class Trust(unittest.TestCase):
+    warned = report(PENDING, 'warning', 'Run `pb trust` and approve the certificate prompt (on a Mac, at its screen).', 'pb trust')
+
+    def test_both_warning_and_naming_pb_trust_passes(self):
+        self.assertEqual(pc.trust_verdict(self.warned, PENDING + '\nDaemon: running'), ('pending', []))
+
+    def test_a_trusted_mac_has_nothing_to_judge(self):
+        self.assertEqual(pc.trust_verdict(report(), 'Daemon: running'), ('trusted', []))
+
+    def test_one_side_silent_or_not_naming_pb_trust_fails(self):
+        self.assertTrue(pc.trust_verdict(self.warned, 'Daemon: running')[1])  # status says nothing
+        self.assertTrue(pc.trust_verdict(report(), PENDING)[1])  # doctor says nothing
+        self.assertTrue(pc.trust_verdict(report(PENDING, 'pass', 'Run `pb trust`'), PENDING)[1])  # not a warning
+        self.assertTrue(pc.trust_verdict(report(PENDING, 'warning', 'Run pb install', 'pb install'), PENDING)[1])
+        vague = "Browser HTTPS isn't set up."
+        self.assertTrue(pc.trust_verdict(self.warned, vague)[1])  # status does not name pb trust
+
+    def test_pb_trust_help(self):
+        self.assertEqual(pc.trust_help_problems(0, 'Set up browser HTTPS for local services'), [])
+        self.assertTrue(pc.trust_help_problems(1, 'unknown command "trust"'))
+        self.assertTrue(pc.trust_help_problems(0, 'something else'))
+
+    def test_the_row_asks_only_a_mac_and_says_when_it_proves_nothing(self):
+        text = source('g27_doctor.py')
+        self.assertIn('machine.platform == P.MACOS', text)
+        self.assertIn('trust_verdict', text)
+        self.assertIn('V.SetupError', text)
+        self.assertTrue(any('pb trust' in a for a in meta.load('G-27').asserts))
+
+
 class FakeContainer:
     pb_path = '/usr/local/bin/pb'
 
