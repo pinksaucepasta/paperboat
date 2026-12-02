@@ -11,6 +11,7 @@ from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.macos import MacDevice
+from e2e.platforms.modal import ModalDevice
 from e2e.platforms.windows import WindowsDevice
 
 HOST_DRIVERS = {P.LINUX: LinuxDevice, P.MACOS: MacDevice, P.WINDOWS: WindowsDevice}
@@ -19,7 +20,7 @@ ONLINE_TIMEOUT = 150     # a freshly paired machine shows Online (heartbeat; off
 
 def make(platform, label, host, log):
     if platform in P.CONTAINERS:
-        return ContainerDevice(label, platform, host, log)
+        return (ModalDevice if modal_host.is_modal(host.claimed_as) else ContainerDevice)(label, platform, host, log)
     return HOST_DRIVERS[platform](label, platform, host, log)
 
 
