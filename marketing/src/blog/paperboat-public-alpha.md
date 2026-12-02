@@ -1,7 +1,7 @@
 ---
 title: Paperboat is in public alpha
 description: Anyone can now sign up and use Paperboat. What works today, what may still change, and how to tell us what breaks.
-date: 2026-12-02
+date: 2026-12-01
 ---
 
 Paperboat is open to everyone as a public alpha. Install it on two of your machines and you can use each one like it's right in front of you: terminals that keep running, files, private addresses for every port, and links you can share.
