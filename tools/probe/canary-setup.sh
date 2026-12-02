@@ -9,16 +9,23 @@
 set -eu
 host=$1 ct=$2 name=$3 bin=$4 origin=${5:-} port=${CANARY_PORT:-18099}
 #   TOKEN_CMD empty: install the daemon only (the account probe's pair host adds itself by browser approval, tools/probe/account.py)
+#   CANARY_DOCKER_ARGS  extra `docker run` arguments, e.g. '--network pb-probe -v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network'
+#   CANARY_PROBE_KEY    a public key file; the host's probe containers (tools/probe/anvit) then run commands on the machine over ssh as pbt
 #   CANARY_SERVER  control plane URL for install and pair when the pb build's default is another server
 here=$(cd "$(dirname "$0")" && pwd)
 on() { if [ "$host" = local ]; then sh -c "$1"; else ssh -o BatchMode=yes "$host" "$1"; fi; }
 as_pbt() { on "sudo -n docker exec -i -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt $ct $1"; }
 on "sudo -n docker build -q -t pb-canary -" <"$here/canary.Dockerfile"
 on "sudo -n docker rm -f $ct >/dev/null 2>&1; sudo -n docker run -d --name $ct --hostname $name --restart unless-stopped \
-  --memory ${CANARY_MEMORY:-768m} --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock pb-canary"
+  --memory ${CANARY_MEMORY:-768m} ${CANARY_DOCKER_ARGS:-} --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock pb-canary"
 for _ in $(seq 30); do on "sudo -n docker exec $ct systemctl is-system-running --wait" >/dev/null 2>&1 && break; sleep 2; done
 # every container of the image starts with the same baked SSH host keys; Paperboat refuses a clone's keys
 on "sudo -n docker exec $ct sh -c 'rm -f /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/null; systemctl restart ssh'"
+if [ -n "${CANARY_PROBE_KEY:-}" ]; then
+  on "sudo -n docker exec -i $ct sh -c 'cat >/etc/ssh/probe_authorized_keys && printf \"Match User pbt\n  AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/probe_authorized_keys\n\" >/etc/ssh/sshd_config.d/10-probe.conf && systemctl restart ssh'" <"$CANARY_PROBE_KEY"
+fi
+# a volume mounted below the home (CANARY_DOCKER_ARGS) makes docker create its parent directories as root, mode 755; pb needs them 700
+on "sudo -n docker exec $ct sh -c 'mkdir -p /home/pbt/.local && chown -R pbt:pbt /home/pbt/.local && chmod -R go-rwx /home/pbt/.local'"
 on "sudo -n docker exec $ct sh -c 'loginctl enable-linger pbt && systemctl start user@1000.service'"
 on "sudo -n docker exec -i $ct sh -c 'cat >/home/pbt/pb && chmod 755 /home/pbt/pb && chown pbt:pbt /home/pbt/pb'" <"$bin"
 as_pbt "./pb install${CANARY_SERVER:+ --server $CANARY_SERVER}"

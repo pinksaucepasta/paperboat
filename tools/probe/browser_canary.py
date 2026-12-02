@@ -25,6 +25,8 @@ BROWSER_CANARY_SECRETS (directory holding the mode-0600 files email and password
 BROWSER_CANARY_RUN (command prefix running its trailing arguments as the preview machine's pb user, like RUN_B in probe.sh),
 BROWSER_CANARY_PW (directory holding node_modules/playwright-core of the image's version), CANARY_STATE,
 [BROWSER_CANARY_ENGINES "chromium webkit", BROWSER_CANARY_IMAGE, BROWSER_CANARY_DOCKER "sudo -n docker",
+BROWSER_CANARY_LOCAL (1: this process already runs in the browser image, with CANARY_STATE=/state, BROWSER_CANARY_SECRETS=/secret
+and PW_MODULE set, so each job is a node child here and no docker is needed: tools/probe/anvit),
 BROWSER_CANARY_MACHINES: alias prefix of the machines whose listed previews are checked, default "canary-"].
 --no-record: print the run and exit by its result without touching history or status (the full E2E row).
 """
@@ -56,6 +58,7 @@ class Config:
         self.pw = env["BROWSER_CANARY_PW"]
         self.image = env.get("BROWSER_CANARY_IMAGE", IMAGE)
         self.docker = shlex.split(env.get("BROWSER_CANARY_DOCKER", "sudo -n docker"))
+        self.local = env.get("BROWSER_CANARY_LOCAL") == "1"
         self.engines = env.get("BROWSER_CANARY_ENGINES", "chromium webkit").split()
         self.signed_out = env.get("BROWSER_CANARY_SIGNED_OUT", "signin")
         self.machines = env.get("BROWSER_CANARY_MACHINES", "canary-")
@@ -67,6 +70,8 @@ class Config:
 def browser(cfg, job, hosts=None, timeout=240):
     """One job for browser_canary.mjs in its own container; `hosts` {name: address} pins names to one edge. The JSON lines
     it printed, plus an {"error": ...} line when the container failed or ran out of time."""
+    if cfg.local:
+        return local_browser(cfg, job, hosts, timeout)
     name = f"pb-browser-canary-{os.getpid()}-{int(time.monotonic() * 1000)}"
     cmd = [*cfg.docker, "run", "--rm", "-i", "--init", "--ipc=host", "--name", name,
            "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "--cpus", "2", "--memory", "2g"]
@@ -86,6 +91,28 @@ def browser(cfg, job, hosts=None, timeout=240):
         out = out.decode(errors="replace") if isinstance(out, bytes) else out
         error = f"the browser container did not finish within {timeout} s"
         subprocess.run([*cfg.docker, "rm", "-f", name], capture_output=True, timeout=60)
+    lines = []
+    for line in out.splitlines():
+        try:
+            lines.append(json.loads(line))
+        except ValueError:
+            pass
+    return lines + ([{"error": error}] if error else [])
+
+
+def local_browser(cfg, job, hosts, timeout):
+    """browser() without a container per job: node runs here and the job carries the pins (browser_canary.mjs launchOptions)."""
+    job = {"console": cfg.console, "state": f"{STATE}/console-state.json", **job, "hosts": hosts or {}}
+    error = ""
+    try:
+        done = subprocess.run(["node", str(HERE / "browser_canary.mjs")], input=json.dumps(job), capture_output=True, text=True, timeout=timeout)
+        out = done.stdout
+        if done.returncode:
+            error = f"the browser job exited {done.returncode}: {done.stderr.strip()[-200:]}"
+    except subprocess.TimeoutExpired as expired:
+        out = expired.stdout or ""
+        out = out.decode(errors="replace") if isinstance(out, bytes) else out
+        error = f"the browser job did not finish within {timeout} s"
     lines = []
     for line in out.splitlines():
         try:
@@ -266,8 +293,10 @@ def listed_status(cfg, stamp, skip_id):
         return step
     visits = [{"id": f"{stamp}-listed-{n}", "url": p["endpoint"], "who": "owner", "engine": "chromium", "marker": MARKER,
                "expect": ["content", "signin", "stuck"]} for n, p in enumerate(live)]
+    # pinned like every other visit (round robin over CANARY_EDGES): DNS could pick an edge this host cannot reach (anvit's own)
+    hosts = {host_of(p["endpoint"]): cfg.edges[n % len(cfg.edges)] for n, p in enumerate(live)}
     lines = browser(cfg, {"action": "visit", "shots": "/state/shots", "timeoutMs": VISIT_TIMEOUT * 1000, "visits": visits},
-                    timeout=VISIT_TIMEOUT * len(visits) + 60)
+                    hosts=hosts, timeout=VISIT_TIMEOUT * len(visits) + 60)
     results = {line["id"]: line for line in lines if "id" in line}
     broken = {}
     for v, p in zip(visits, live):
