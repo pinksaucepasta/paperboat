@@ -267,6 +267,14 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 	if target.Platform != "windows" || target.Architecture != config.Architecture || target.Length <= 0 || target.Length > maxWindowsComponentSize || len(target.SHA256) != 64 || !lowerHex(target.SHA256) {
 		return windowsActivationJournal{}, workerupdate.ErrInvalidRelease
 	}
+	// A candidate slot left by an earlier install of this version (reinstall over a leftover release tree, or a
+	// different build carrying the same version name) is not part of any transaction: the journal check above returns
+	// before here for every stage that owns it. Replace it instead of refusing the update forever.
+	if release.Version != config.ActiveVersion {
+		if err := discardStaleWindowsCandidate(paths.Runtime, target); err != nil {
+			return windowsActivationJournal{}, err
+		}
+	}
 	if err := stageWindowsComponent(ctx, source, release, "pb", paths.Runtime, target, config.OwnerSID); err != nil {
 		return windowsActivationJournal{}, err
 	}
@@ -406,7 +414,7 @@ func stageWindowsComponent(ctx context.Context, source workerupdate.TUFSource, r
 		return nativesignature.New(nil).VerifyRelease(verifyCtx, destination, "windows", target.Architecture, target.AuthenticodeSigned)
 	}
 	if _, err := os.Lstat(destination); err == nil {
-		return errInvalidWindowsActivation
+		return fmt.Errorf("%w: staged candidate %s does not match the signed release", errInvalidWindowsActivation, destination)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -532,6 +540,29 @@ func applyWindowsReleaseACL(path, sddl string) error {
 	}
 	if !windowssecurity.OwnerMatchesSID(path, system) || !windowssecurity.ProtectedDACLMatches(path, sddl) {
 		return errInvalidWindowsActivation
+	}
+	return nil
+}
+
+// discardStaleWindowsCandidate removes a regular file at a candidate release path that does not match the signed
+// target, so the download can stage the real bytes. A matching file is kept (re-verified by stageWindowsComponent);
+// anything that is not a plain file (directory, symlink, reparse point) is refused with a named error.
+func discardStaleWindowsCandidate(destination string, target workerupdate.ComponentTarget) error {
+	info, err := os.Lstat(destination)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: candidate path %s is not a regular file", errInvalidWindowsActivation, destination)
+	}
+	if matchesWindowsComponent(destination, target) {
+		return nil
+	}
+	if err := os.Remove(destination); err != nil {
+		return fmt.Errorf("%w: remove stale candidate %s: %w", errInvalidWindowsActivation, destination, err)
 	}
 	return nil
 }
