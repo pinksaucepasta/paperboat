@@ -25,7 +25,6 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
       }
     </nav>
     <div class="nav-actions">
-      <a class="nav-link wide-only signed-out" href={consoleUrl}>Sign in</a>
       <a class="button button-primary nav-cta signed-out" href={consoleUrl}>Get started</a>
       <a class="button button-primary nav-cta signed-in" href={consoleUrl}>Console</a>
       <button type="button" class="nav-burger" aria-expanded="false" aria-controls="nav-menu" aria-label="Menu" data-menu-button>
@@ -81,7 +80,7 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
             ))
           }
           <li>
-            <a class="menu-item signed-out" href={consoleUrl}><span class="menu-name">Sign in</span></a>
+            <a class="menu-item signed-out" href={consoleUrl}><span class="menu-name">Get started</span></a>
             <a class="menu-item signed-in" href={consoleUrl}><span class="menu-name">Console</span></a>
           </li>
         </ul>
