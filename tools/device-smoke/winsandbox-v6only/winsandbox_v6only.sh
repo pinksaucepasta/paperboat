@@ -22,6 +22,12 @@ STAGE="$WIN_HOME/rx38q"
 STAGE=${STAGE//\//\\}
 LPB=${LPB:-'sudo -n docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 rx38o-a /home/pbt/.local/bin/pb'}   # pb of the Linux peer, run on $BED
 vps() { enc=$(iconv -f utf-8 -t utf-16le | base64 -w0); "$VIC" "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>&1 | grep -v -e '^#< CLIXML' -e '^<Objs' || true; }
+pull_back() { # the guest's logs come back to results/diagnostics before the staging dir is removed (redacted: they may hold tokens)
+  local d=$HERE/../results/diagnostics/rx38q-$(date +%s); (umask 077; mkdir -p "$d")
+  "$VIC" --get -r "$WIN_HOME/rx38q/share/out" "$d/" || true; "$VIC" --get "$WIN_HOME/rx38q/start.out" "$d/" || true; "$VIC" --get "$WIN_HOME/rx38q/run.out" "$d/" || true
+  find "$d" -type f -exec sed -i -E 's/[A-Za-z0-9_+\/=-]{24,}/<redacted>/g' {} +
+  echo "winsandbox: logs kept in $d" >&2
+}
 put() { "$VIC" --scp "$1" "$WIN_HOME/rx38q/share/$2"; }  # a pty line limit breaks stdin transfers
 case ${1:-} in
 start)
@@ -93,6 +99,7 @@ stop)  # stop the guest script, copy the log, stop the sandbox, remove the task,
 New-Item -ItemType File $STAGE\\share\\out\\guest.stop -Force | Out-Null; Start-Sleep 8
 Get-Content $STAGE\\share\\out\\guest.log
 PS
+pull_back
   vps <<PS
 Unregister-ScheduledTask rx38q-job -Confirm:\$false -ea 0
 Set-Content $STAGE\\stop.cmd 'for /f "tokens=*" %%i in (''wsb list'') do wsb stop --id %%i'

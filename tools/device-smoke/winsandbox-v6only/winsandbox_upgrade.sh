@@ -14,6 +14,12 @@ WIN_USER=${WIN_LOGIN%@*}
 STAGE="$WIN_HOME/rx38r"
 STAGE=${STAGE//\//\\}
 vps() { enc=$(iconv -f utf-8 -t utf-16le | base64 -w0); "$VIC" "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>&1 | grep -v -e '^#< CLIXML' -e '^<Objs' || true; }
+pull_back() { # the guest's logs come back to results/diagnostics before the staging dir is removed (redacted: they may hold tokens)
+  local d=$HERE/../results/diagnostics/rx38r-$(date +%s); (umask 077; mkdir -p "$d")
+  "$VIC" --get -r "$WIN_HOME/rx38r/share/out" "$d/" || true; "$VIC" --get "$WIN_HOME/rx38r/start.out" "$d/" || true; "$VIC" --get "$WIN_HOME/rx38r/run.out" "$d/" || true
+  find "$d" -type f -exec sed -i -E 's/[A-Za-z0-9_+\/=-]{24,}/<redacted>/g' {} +
+  echo "winsandbox: logs kept in $d" >&2
+}
 put() { "$VIC" --scp "$1" "$WIN_HOME/rx38r/share/$2"; }
 task() { # run a one-shot cmd file as the interactive user (wsb only starts in that session)
   vps <<PS
@@ -49,6 +55,7 @@ status) vps <<<"Get-Content $STAGE\\share\\out\\guest.log -Tail ${LINES:-40}; Te
 stop)
   vps <<<"New-Item -ItemType File $STAGE\\share\\out\\guest.stop -Force | Out-Null; Start-Sleep 8; Get-Content $STAGE\\share\\out\\guest.log"
   task stop.cmd; sleep 15
+  pull_back
   vps <<<"Unregister-ScheduledTask rx38r-job -Confirm:\$false -ea 0; Remove-Item -Recurse -Force $STAGE -ea 0; wsb list" ;;
 *) echo "usage: $0 start|status|cmd|stop" >&2; exit 2 ;;
 esac
