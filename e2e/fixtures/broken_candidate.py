@@ -54,7 +54,7 @@ def edits(name, old_version):
         return [(ANCHOR, ANCHOR + PATCH)]
     if name == 'hostd-exits-late':
         return [(IMPORT_ANCHOR, IMPORT_ANCHOR + IMPORT_PATCH), (LATE_ANCHOR, LATE_ANCHOR + LATE_PATCH)]
-    if not re.fullmatch(r'dev-[0-9a-f]{7,40}', old_version):
+    if not re.fullmatch(r'dev-[0-9a-f]{7,40}|\d{4}\.\d{2}\.\d{2}\.\d+', old_version):
         raise ValueError(f'{name} needs the version of the build under test, got {old_version[:60]!r}')
     # Set replaces whatever the handler set before, so this holds with and without the gate's own header line;
     # it goes right before the body, after which no header can be changed
@@ -77,15 +77,15 @@ def patched(source, name=NAME, old_version=''):
     return source
 
 
-def apply(clone, commit, name=NAME):
+def apply(clone, commit, name=NAME, old_version=''):
     def git(*arguments):
         return subprocess.run(['git', '-C', str(clone), *arguments], check=True, capture_output=True, text=True,
                               timeout=300).stdout.strip()
     file = file_of(name)
     if git('rev-parse', 'HEAD') != commit:
         raise ValueError(f'the clone is not at the commit under test {commit}')
-    # as build_devices.py names the unpatched build of this commit in such a clone
-    old_version = 'dev-' + git('rev-parse', '--short', commit)
+    # the version of the build under test: a release's tag, else what build_devices.py names this commit's own build
+    old_version = old_version or 'dev-' + git('rev-parse', '--short', commit)
     path = Path(clone) / file
     path.write_bytes(patched(path.read_bytes().decode(), name, old_version).encode())
     git('-c', 'user.name=e2e', '-c', 'user.email=e2e@invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet',
@@ -96,4 +96,4 @@ def apply(clone, commit, name=NAME):
 
 
 if __name__ == '__main__':
-    apply(sys.argv[1], sys.argv[2], *sys.argv[3:4])
+    apply(sys.argv[1], sys.argv[2], *sys.argv[3:5])

@@ -105,7 +105,7 @@ class Patches(unittest.TestCase):
                 self.assertLess(ours, handler.index(candidate.HEALTH_ANCHOR.strip()))
 
     def test_it_takes_only_a_dev_version_and_a_known_name(self):
-        for version in ('', 'dev-', 'dev-xyz1234', '2026.11.30.2', 'dev-0123456"); os.Exit(1); ("'):
+        for version in ('', 'dev-', 'dev-xyz1234', 'dev-0123456"); os.Exit(1); ("'):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 candidate.edits('hostd-old-version', version)
         for name in ('', 'degraded', '../x'):
@@ -166,7 +166,7 @@ class Selected(unittest.TestCase):
             os.environ['E2E_G25_VARIANT'] = name
             made = []
 
-            def fake(commit, sabotage):
+            def fake(commit, sabotage, old_version=''):
                 made.append((commit, sabotage))
                 return artifacts_in(build.cache_of(commit, sabotage) / 'dev-b', commit, sabotage=sabotage,
                                     patched_commit=PATCHED)
@@ -202,3 +202,11 @@ class Selected(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class OldVersionOfARelease(unittest.TestCase):
+    def test_hostd_old_version_names_a_release_tag_and_refuses_a_garbage_version(self):
+        out = candidate.edits('hostd-old-version', '2026.12.02.2')
+        self.assertIn('"2026.12.02.2"', out[0][1])
+        for bad in ('', 'latest', '2026.12', 'dev-xyz', '2026.12.02.2; rm -rf /'):
+            with self.assertRaises(ValueError):
+                candidate.edits('hostd-old-version', bad)

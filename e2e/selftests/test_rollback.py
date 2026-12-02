@@ -148,17 +148,21 @@ class Cache(unittest.TestCase):
                 self.assertNotIn('sabotage', script)
 
     def test_only_a_run_with_a_row_that_needs_it_builds_the_candidate(self):
+        self.addCleanup(build._broken.clear)
         for tests, wanted in (('G-25', list(candidate.VARIANTS)), ('G-04', [])):
-            asked, seen = [], []
+            build._broken.clear()
+            asked, seen, given = [], [], []
             with mock.patch.object(build, 'ensure', return_value=Path('/nonexistent/manifest.json')), \
                     mock.patch.object(build, 'ensure_broken', lambda m, name: asked.append(name) or f'/none/{name}'), \
-                    mock.patch.object(cli.runner, 'run', lambda run_dir, *a: (run_dir / 'report.md').write_text('') or
-                                      seen.append(os.environ.get('E2E_BUILD_BROKEN')) or []), \
+                    mock.patch.object(cli.runner, 'run', lambda run_dir, *a, broken_env=None: (run_dir / 'report.md')
+                                      .write_text('') or seen.append(os.environ.get('E2E_BUILD_BROKEN')) or
+                                      given.append(broken_env and broken_env()) or []), \
                     mock.patch.object(cli.V, 'worst', return_value=V.PASS), mock.patch('builtins.print'), \
                     mock.patch.dict(os.environ, {'E2E_BUILD_BROKEN': '/stale/of/another/run', 'E2E_G25_VARIANT': ''}):
                 cli.main(['run', '--tests', tests, '--copies', '1', '--run-dir', str(temporary(self))])
             self.assertEqual(asked, wanted, tests)
-            self.assertEqual(seen, [os.pathsep.join(f'/none/{name}' for name in wanted) or None], tests)
+            self.assertEqual(seen, [None], tests)  # never exported to the cells before they start: the runner hands it over
+            self.assertEqual(given, [{'E2E_BUILD_BROKEN': os.pathsep.join(f'/none/{name}' for name in wanted)}], tests)
 
 
 class Clock:

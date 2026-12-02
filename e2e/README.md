@@ -193,8 +193,14 @@ else a pool runner as usual. They run live pb installs, so they are build-only: 
 every device, peer, browser and cleanup, and a build there touches only its own `~/e2e-build-<sha>[-sabotage]-<pid>`
 and its own Go cache `~/.cache/e2e-go-build` (never the host's shared one).
 
-One build per run, from current `origin/main` (`fixtures/build.py`, built on a pool runner or such a build host with
-`tools/device-smoke/build_devices.py`; the SHA is recorded in every result as `build_sha`). Every platform runs
+One build per run for current `origin/main` (`fixtures/build.py`; the SHA is recorded in every result as `build_sha`).
+By default (`E2E_BUILD_SOURCE` unset or `release`) it is the **published release** (Latest) of that commit, nothing is
+compiled: `build.from_release` downloads the four binaries and `SHA256SUMS`/`SHA256SUMS.sig` from the installer's own
+release URL (`<release_origin>/<E2E_RELEASE_REPO>/releases/download/<tag>/`, origin from `published.json` or
+`E2E_RELEASE_ORIGIN`), checks the signature with the key in `cli/tools/install.sh` and every binary against the signed
+sums, and caches it as `~/e2e-builds/<sha>/<tag>/` (manifest `source: release`). It is SETUP-FAIL, naming the files, when
+a file under `cli/` or `shared/` differs between the release and the commit. `E2E_BUILD_SOURCE=compile` builds the
+commit on a pool runner or such a build host with `tools/device-smoke/build_devices.py` instead. Every platform runs
 that build. In containers the same binary is copied into the stock image and used as a user would right after
 installing: `pb daemon --foreground` with the one-shot token.
 
@@ -305,6 +311,8 @@ need `broken-candidate` makes `run` also build them (`E2E_G25_VARIANT=<hostd-exi
 runs one alone; each is built, locked and cached under its own name; `fixtures/broken_candidate.py`: one local commit on the builder on
 top of the commit under test, built by `build_devices.py`), cached apart under `~/e2e-builds/<sha>/sabotage-*` with a
 manifest every other path refuses, exported as `E2E_BUILD_BROKEN`, never published, copied only to that row's machine.
+They are always compiled, in the background right after the build under test is known: every cell that does not need them
+starts at once, G-25 cells are started last and only when they are built (`build.broken_env`).
 The installed pb runs the update and its rollback, so the whole row judges the latest published release.
 `E2E_G25_ROLLBACK_ONLY=build` installs the build under test instead (published or not) and runs only the rollback
 step; its result carries the note `g25_mode` and is no proof of updating from a release.

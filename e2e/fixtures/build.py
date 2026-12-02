@@ -1,6 +1,8 @@
-"""The build under test: one per origin/main SHA, built on a pool runner or an own build host (never on the
-controller) with tools/device-smoke/build_devices.py, cached under ~/e2e-builds/<sha>/ and reused by every cell and
-later run.
+"""The build under test: one per origin/main SHA, cached under ~/e2e-builds/<sha>/ and reused by every cell and later
+run. By default (E2E_BUILD_SOURCE unset or `release`) it is the published, signed release of that commit, downloaded
+and verified, never compiled (from_release). E2E_BUILD_SOURCE=compile builds it on a pool runner or an own build host
+(never on the controller) with tools/device-smoke/build_devices.py. G-25's broken candidates are always compiled, in the
+background (start_broken).
 
 E2E_BUILD_HOST (comma list of pbvm2, hermes; unset: none) names own hosts to build on, so a build does not wait for a
 pool runner. The first one the runner tool lets us take and that has Go and 5 GB free is used, else a pool runner.
@@ -18,7 +20,9 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
+import urllib.request
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import broken_candidate, pool
@@ -31,6 +35,9 @@ DSN_FILE = Path(os.environ.get('PB_DEV_SENTRY_DSN_FILE') or '~/.config/paperboat
 BINARIES = ('pb-linux-amd64', 'pb-linux-arm64', 'pb-darwin-arm64', 'pb-windows-amd64.exe')
 RELEASE_REPO = os.environ.get('E2E_RELEASE_REPO', 'pinksaucepasta/paperboat')
 BUILD_SECONDS = 1500
+BROKEN_WAIT_SECONDS = 3 * BUILD_SECONDS + 600  # the three candidates, built one after the other
+RELEASE_TAG = re.compile(r'20\d\d\.\d\d\.\d\d\.[1-9]\d*')
+RELEASE_MAX_BYTES = 512 << 20  # as the installer's --max-filesize
 BUILD_HOSTS = ('pbvm2', 'hermes')  # the only names E2E_BUILD_HOST takes
 BUILD_HOST_MINUTES = 40
 BUILD_HOST_FREE_KB = 5 * 1024 * 1024
@@ -125,8 +132,10 @@ def cache_of(commit, sabotage=''):
     return CACHE / commit / f'sabotage-{sabotage}' if sabotage else CACHE / commit
 
 
-def cached(commit, sabotage=''):
-    for path in sorted(cache_of(commit, sabotage).glob('dev-*/manifest.json')):
+def cached(commit, sabotage='', source='compile'):
+    """The manifest of a verified build of `commit` of that source (compile: dev-<sha>/, release: <tag>/)."""
+    pattern = '20*/manifest.json' if source == 'release' else 'dev-*/manifest.json'
+    for path in sorted(cache_of(commit, sabotage).glob(pattern)):
         try:
             verify(path, commit, sabotage)
             return path
@@ -149,7 +158,17 @@ def ensure(run_dir, platforms, manifest_path=None):
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / f'.lock-{commit}', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # parallel runs build once
-        return cached(commit) or build(commit)
+        if build_source() == 'compile':
+            return cached(commit) or build(commit)
+        return cached(commit, source='release') or from_release(commit=commit)
+
+
+def build_source():
+    """E2E_BUILD_SOURCE: `release` (unset: the published release of the commit under test) or `compile`."""
+    source = os.environ.get('E2E_BUILD_SOURCE', '').strip() or 'release'
+    if source not in ('release', 'compile'):
+        raise V.SetupError(f'E2E_BUILD_SOURCE={source[:40]!r}: it is release (the default) or compile')
+    return source
 
 
 def broken_name():
@@ -167,12 +186,55 @@ def rollback_variants():
 
 def ensure_broken(manifest_path, name=None):
     """The manifest of one of G-25's broken update candidates, built from the same commit as the build under test."""
-    commit = json.loads(Path(manifest_path).read_text())['commit']
+    under_test = json.loads(Path(manifest_path).read_text())
+    commit = under_test['commit']
     name = name or broken_name()
+    # hostd-old-version names the build under test: a release's tag, not the dev-<sha> of its commit
+    old_version = under_test['version'] if under_test.get('source') == 'release' else ''
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / f'.lock-{commit}-{name}', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return cached(commit, name) or build(commit, name)
+        hit = cached(commit, name)
+        if hit and json.loads(hit.read_text()).get('old_version', '') == old_version:
+            return hit
+        return build(commit, name, old_version)
+
+
+_broken = {}  # the background build of the broken candidates: thread, paths, error
+
+
+def start_broken(manifest_path):
+    """Build G-25's broken candidates (always compiled, from the commit under test) in the background, so every cell
+    that does not need them starts at once. A bad E2E_G25_VARIANT stops the run here."""
+    names = rollback_variants()
+
+    def work():
+        try:
+            _broken['paths'] = os.pathsep.join(str(ensure_broken(manifest_path, name)) for name in names)
+        except BaseException as problem:  # the cell that waits for them must hear of it
+            _broken['error'] = f'{type(problem).__name__}: {problem}'
+    _broken.clear()
+    _broken['thread'] = threading.Thread(target=work, name='broken-candidates', daemon=True)
+    _broken['thread'].start()
+
+
+def broken_paths():
+    """The broken candidates' manifests (an os.pathsep list): once this run's background build has finished, else
+    what the runner exported to this cell (E2E_BUILD_BROKEN)."""
+    thread = _broken.get('thread')
+    if thread is None:
+        return os.environ.get('E2E_BUILD_BROKEN', '')
+    thread.join(BROKEN_WAIT_SECONDS)
+    if thread.is_alive():
+        raise V.SetupError(f'the broken update candidates are not built after {BROKEN_WAIT_SECONDS} s')
+    if 'error' in _broken:
+        raise V.SetupError(f'building the broken update candidates failed: {_broken["error"]}')
+    return _broken['paths']
+
+
+def broken_env():
+    """The environment a cell that needs the broken candidates is started with, after they are built."""
+    return {'E2E_BUILD_BROKEN': broken_paths()}
 
 
 def say(text):
@@ -251,7 +313,7 @@ def take_build_host(commit):
     return None
 
 
-def build(commit, sabotage=''):
+def build(commit, sabotage='', old_version=''):
     api = config.api_url()
     if not DSN_FILE.is_file():
         raise V.SetupError(f'test builds must report to the error tracker: {DSN_FILE} is missing')
@@ -261,7 +323,7 @@ def build(commit, sabotage=''):
         claim, host = own
         try:
             say(f'{label} on the build host {claim.name}')
-            return build_on(host, commit, api, sabotage)
+            return build_on(host, commit, api, sabotage, old_version)
         finally:
             pool.free_quietly(claim, say)
 
@@ -279,22 +341,22 @@ def build(commit, sabotage=''):
                                       log=say)
     try:
         say(f'{label} on {claim.name}')
-        return build_on(host, commit, api, sabotage)
+        return build_on(host, commit, api, sabotage, old_version)
     finally:
         pool.free_quietly(claim, say)  # a build that is ready stays ready, and a failed one says why it failed
 
 
-def build_on(host, commit, api, sabotage=''):
+def build_on(host, commit, api, sabotage='', old_version=''):
     """Build `commit` on `host`, in a directory of this controller process alone, removed on every way out."""
     # unique per process: another controller building the same commit on this host keeps its directory
     remote = f'e2e-build-{commit[:12]}' + (f'-{sabotage}' if sabotage else '') + f'-{os.getpid()}'
     try:
-        return build_in(host, remote, commit, api, sabotage)
+        return build_in(host, remote, commit, api, sabotage, old_version)
     finally:
         host.run(f'rm -rf {remote}', timeout=120)
 
 
-def build_in(host, remote, commit, api, sabotage):
+def build_in(host, remote, commit, api, sabotage, old_version=''):
     with tempfile.TemporaryDirectory(prefix='e2e-src-') as temporary:
         bare = Path(temporary) / 'src.git'
         subprocess.run(['git', 'init', '--quiet', '--bare', str(bare)], check=True, timeout=60)
@@ -326,7 +388,8 @@ def build_in(host, remote, commit, api, sabotage):
         if host.run(f'cat > {remote}/sabotage.py', input=Path(broken_candidate.__file__).read_bytes(),
                     timeout=90).code:
             raise V.SetupError('could not place the sabotage script on the build host')
-        patch = f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit} {shlex.quote(sabotage)}; '
+        patch = (f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit} {shlex.quote(sabotage)}'
+                 + (f' {shlex.quote(old_version)}' if old_version else '') + '; ')
         revision = '"$(git -C src rev-parse HEAD)"'
     cache = OWN_GO_CACHE if isinstance(host, BuildHost) else ''  # a pool runner keeps its warm one
     script = (f'set -e; cd {remote}; git clone --quiet -b build src.git src; '
@@ -352,7 +415,7 @@ def build_in(host, remote, commit, api, sabotage):
         raise V.SetupError(f'could not fetch the build: {fetched.stderr[-500:]}')
     manifest = destination / 'manifest.json'
     if sabotage:
-        mark_sabotaged(manifest, commit, patched, sabotage)
+        mark_sabotaged(manifest, commit, patched, sabotage, old_version)
     manifest.rename(destination / 'manifest.pending')
     for name in BINARIES:
         subprocess.run(['gzip', '-d', '-k', '-f', str(destination / f'{name}.gz')], check=True, timeout=600)
@@ -364,19 +427,21 @@ def build_in(host, remote, commit, api, sabotage):
     return manifest
 
 
-def mark_sabotaged(path, commit, patched, sabotage):
+def mark_sabotaged(path, commit, patched, sabotage, old_version=''):
     """The builder's manifest names the local sabotage commit; keep it, filed under the commit it was built on top of."""
     data = json.loads(path.read_text())
     if not patched or patched == commit or data.get('commit') != patched:
         raise V.SetupError(f'the broken candidate was not built from the sabotage commit ({str(data.get("commit"))[:12]})')
-    path.write_text(json.dumps(dict(data, commit=commit, patched_commit=patched, sabotage=sabotage)))
+    path.write_text(json.dumps(dict(data, commit=commit, patched_commit=patched, sabotage=sabotage,
+                                    old_version=old_version)))
 
 
 def broken(name=None):
-    """The manifest of the broken update candidate `name` among those the runner exported (E2E_BUILD_BROKEN, a path
+    """The manifest of the broken update candidate `name` among those built for this run (waits for the background
+    build in the runner's process; a cell has them in E2E_BUILD_BROKEN, a path
     list), checked to be intact and built on top of the very commit under test."""
     name = name or broken_name()
-    for path in filter(None, os.environ.get('E2E_BUILD_BROKEN', '').split(os.pathsep)):
+    for path in filter(None, broken_paths().split(os.pathsep)):
         if Path(path).is_file() and json.loads(Path(path).read_text()).get('sabotage') == name:
             verify(path, json.loads(manifest().read_text())['commit'], name)
             return Path(path)
@@ -441,3 +506,90 @@ def check_published(t):
                                'shared/ differ (E2E_ALLOW_STALE_RELEASE=1 dry-runs it)')
         t.note('stale_release', tag)
     return tag
+
+
+# ---- the published release as the build under test
+
+def fetch(url, path, limit):
+    """`url` (https only) saved at `path`: at most `limit` bytes, and 10 minutes."""
+    if not url.startswith('https://'):
+        raise V.SetupError(f'refusing to download {url[:80]}: not https')
+    deadline, size = time.monotonic() + 600, 0
+    try:
+        with urllib.request.urlopen(url, timeout=60) as reply, open(path, 'wb') as out:
+            while block := reply.read(1 << 20):
+                size += len(block)
+                if size > limit or time.monotonic() > deadline:
+                    raise V.SetupError(f'{url} is over {limit} bytes or took over 10 minutes')
+                out.write(block)
+    except OSError as problem:
+        raise V.SetupError(f'could not download {url}: {problem}') from None
+
+
+def release_sums(directory, tag, commit):
+    """{asset: sha256} of the release's four binaries from its SHA256SUMS in `directory`, once the signature (by the key
+    embedded in the installer of `commit`, as install.sh checks it) and the release named on its first line are right."""
+    directory = Path(directory)
+    text = git('show', f'{commit}:cli/tools/install.sh').stdout
+    signer = re.search(r'paperboat-release namespaces="paperboat-release" ssh-ed25519 [A-Za-z0-9+/=]+', text)
+    if not signer:
+        raise V.SetupError(f'cli/tools/install.sh of {commit[:12]} embeds no release key')
+    (directory / 'allowed_signers').write_text(signer.group(0) + '\n')
+    with open(directory / 'SHA256SUMS', 'rb') as sums:
+        done = subprocess.run(['ssh-keygen', '-Y', 'verify', '-f', str(directory / 'allowed_signers'), '-I',
+                               'paperboat-release', '-n', 'paperboat-release', '-s', str(directory / 'SHA256SUMS.sig')],
+                              stdin=sums, capture_output=True, timeout=60, check=False)
+    if done.returncode:
+        raise V.SetupError(f'the signature on SHA256SUMS of release {tag} is not valid: {done.stderr[-300:]!r}')
+    say(f'release {tag}: {done.stdout.decode(errors="replace").strip()[:200]}')  # ssh-keygen: Good "paperboat-release" signature
+    lines = (directory / 'SHA256SUMS').read_text().splitlines()
+    if not lines or lines[0] != f'# paperboat-release {tag}':
+        raise V.SetupError(f'SHA256SUMS is signed for a different release than {tag}')
+    listed = [line.split() for line in lines[1:]]
+    found = {}
+    for name in BINARIES:
+        values = [fields[0] for fields in listed if len(fields) == 2 and fields[1] == name]
+        if len(values) != 1 or not re.fullmatch(r'[0-9a-f]{64}', values[0]):
+            raise V.SetupError(f'SHA256SUMS of release {tag} does not list {name} exactly once with a sha256')
+        found[name] = values[0]
+    return found
+
+
+def from_release(tag=None, commit=None):
+    """The manifest of the published release `tag` (default Latest) as the build under test: its four binaries
+    downloaded from the product's release URL, checked against the signed SHA256SUMS, cached as
+    <cache>/<commit>/<tag>/. The release must be of `commit`: no file under cli/ or shared/ differs (SETUP-FAIL names them)."""
+    commit = commit or target_commit()
+    tag = tag or latest_release()
+    if not RELEASE_TAG.fullmatch(tag):
+        raise V.SetupError(f'{tag[:40]!r} is not a release version like 2026.12.02.2')
+    changed = release_differs(tag, commit)
+    if changed:
+        raise V.SetupError(f'the published release {tag} is not the commit under test {commit[:12]}: {len(changed)} files '
+                           f'under cli/ and shared/ differ ({", ".join(changed[:8])}). Wait for a release of it, pin '
+                           'E2E_BUILD_SHA to the released commit, or build it with E2E_BUILD_SOURCE=compile')
+    base = f'{config.release_origin()}/{RELEASE_REPO}/releases/download/{tag}'
+    destination = cache_of(commit) / tag
+    work = cache_of(commit) / f'.{tag}.part-{os.getpid()}'
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    try:
+        for name in ('SHA256SUMS', 'SHA256SUMS.sig'):
+            fetch(f'{base}/{name}', work / name, 1 << 20)
+        signed, artifacts = release_sums(work, tag, commit), {}
+        for name in BINARIES:
+            fetch(f'{base}/{name}', work / name, RELEASE_MAX_BYTES)
+            actual = digest(work / name)
+            if actual != signed[name]:
+                raise V.SetupError(f'{name} of release {tag} does not match its signed checksum')
+            (work / name).chmod(0o755)
+            artifacts[name] = {'sha256': actual, 'bytes': (work / name).stat().st_size}
+        (work / 'manifest.json').write_text(json.dumps(dict(commit=commit, version=tag, artifacts=artifacts,
+                                                            source='release', tag=tag)))
+        shutil.rmtree(destination, ignore_errors=True)
+        work.rename(destination)  # the directory appears whole, manifest included
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    verify(destination / 'manifest.json', commit)
+    say(f'ready: release {tag}: {destination / "manifest.json"}')
+    return destination / 'manifest.json'
