@@ -1342,3 +1342,11 @@ def which(name):
 def runtime_dir(default):
     target = device()
     return target.runtime_dir() if target else default
+
+
+_JSONC = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.S)
+
+
+def loads_jsonc(text):
+    """json.loads for what `pb policy get` prints: HuJSON (// and /* */ comments, trailing commas), since the .jsonc format change."""
+    return json.loads(_JSONC.sub(lambda found: found[0] if found[0][0] == '"' else ('' if found[0] == ',' else ' '), text))

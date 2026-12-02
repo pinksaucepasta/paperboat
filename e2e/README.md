@@ -368,7 +368,7 @@ per-page crash, 5xx or request count and no idle window.
 This row wraps the device-smoke checks instead of porting them (`e2e/fixtures/smoke_g36.py`): each script runs unchanged against the cell's
 own two throwaway accounts (owner, team member) and machines, and every check line it prints is one golden step. Hosts: a Linux peer (the
 target), a Linux token holder, a Linux teammate signed in as the member, and the machine under test (Linux, macOS or Windows; claimed last).
-A paid team with the member is made first, as G-15 does.
+A paid team with the member is made first (`teams.create_with_member`, a Stripe-sandbox purchase), so the row is LAST in its cell, not SHARED.
 
 | Group | Smoke script | Runs |
 |---|---|---|

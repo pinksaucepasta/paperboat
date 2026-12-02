@@ -101,7 +101,7 @@ def main():
         step('the member can exec', rc == 0 and marker in out, out + err)
         rc, out, err = owner('policy', 'get', '--workspace', a.team)
         try:
-            doc = json.loads(out)
+            doc = winhost.loads_jsonc(out)
         except ValueError:
             doc = None
         step('the team policy is plain JSON to extend', doc is not None, out[:200])
@@ -213,7 +213,7 @@ def env_checks(a, owner, step, gen):
         return
     try:
         rc, out, _ = owner('policy', 'get', '--workspace', a.team)
-        rules = json.loads(out).get('rules') or []
+        rules = winhost.loads_jsonc(out).get('rules') or []
         ruled = {'src': [who], 'dst': ['env:team'], 'allow': ['env_read']} in rules
         dec = explain(owner, a.team, '--src', who, '--dst', 'env:team', '--action', 'env_read').get('decision') or {}
         step('F18-07 the grant is the member\'s rule and explain allows env_read', ruled and dec.get('allowed') is True, str(dec))

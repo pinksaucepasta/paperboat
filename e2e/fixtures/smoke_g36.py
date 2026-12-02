@@ -77,8 +77,8 @@ class Lazy:
         if self.done is None:
             try:
                 self.done = self.make()
-            except V.CheckFailed as error:
-                self.problem = str(error)
+            except Exception as error:  # any failure: a later step must not run the script (or make its fixtures) again
+                self.problem = f'{type(error).__name__}: {error}'
                 raise
         return self.done
 

@@ -112,7 +112,7 @@ def tag_scope(a, owner, holder, step, name, marker):
     rc, out, err = owner('policy', 'get', '--workspace', 'personal', '--json')
     try:
         cur = data(out)
-        start, doc = cur['version'], json.loads(cur['policy'])
+        start, doc = cur['version'], winhost.loads_jsonc(cur['policy'])
     except (ValueError, KeyError, TypeError):
         step('read the personal policy', False, out + err)
         return

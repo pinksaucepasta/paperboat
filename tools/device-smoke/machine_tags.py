@@ -72,7 +72,7 @@ def main():
              rc == 0 and 'TAGS' in out and len(rows) == 1 and rows[0].split()[0] == a.target and 'tag:smoke-web' in rows[0], out + err)
         rc, out, err = pb('policy', 'get', '--workspace', 'personal')
         try:
-            tags = json.loads(out).get('tags') or {}
+            tags = winhost.loads_jsonc(out).get('tags') or {}
             ok = tags.get('tag:smoke-web') == ['machine:' + a.target] and 'tag:smoke-prod' not in tags
         except ValueError:
             ok = False

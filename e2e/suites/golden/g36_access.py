@@ -11,7 +11,10 @@ machines, one golden step per smoke check (fixtures/smoke_g36.py reads their PAS
   policy_team.py           F18-02/04/05/07/08: a team member is refused with no rule, allowed by a grant, refused again by a deny
                            rule (the owner's own access cannot be denied), and the rule is named by explain
 then, once the smoke restored the team policy, the member is allowed again by a grant and runs a command.
-The controller is the platform under test (Linux, macOS or Windows); the others are Linux peers."""
+The controller is the platform under test (Linux, macOS or Windows); the others are Linux peers.
+
+LAST: `teams.create_with_member` buys a paid team in the Stripe sandbox, so this row needs its own team and runs after the shared-setup
+rows of its cell; the token holder ends signed out and the team's machine share is removed (cleanups restore the rest)."""
 import shlex
 
 from e2e.core import platforms as P
@@ -71,6 +74,8 @@ DENY = [('owner reads the team policy', 'the owner reads the team policy'),
         ('F18-05 saves and restores are audit events', 'saves and restores are audit events'),
         ('unshare the machine', 'the machine is unshared')]
 ENV_CHECKS = ('F18-07',)
+DRAFTS_UNIX = 'rm -f /tmp/f18-deny-all.jsonc /tmp/f18-draft.jsonc'
+DRAFTS_WINDOWS = "Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $env:TEMP 'f18-deny-all.jsonc'), (Join-Path $env:TEMP 'f18-draft.jsonc')"
 ALLOW_BOUND = 150
 SMOKE = 1500  # seconds one smoke script may run
 
@@ -108,7 +113,7 @@ def echo_origin(peer):
                  '`pb machine tag add/remove/set`, `pb machine list --tag` and `pb status` agree with the policy file',
                  'an API token scoped to exec on one machine (and on a tag) works there and is refused elsewhere, the use is '
                  'attributed to it, and revoking or removing the tag ends it'],
-        timeout=3300, needs=['account:2', 'team', 'devices:4'],
+        timeout=3300, needs=['account:2', 'team', 'devices:4', 'browser'],
         breaks={'target-offline': 'the target machine is switched off before the local access and private tunnel checks',
                 'owner-logged-out': 'the machine under test is signed out before the policy, tag and token checks'})
 def run(t):
@@ -119,6 +124,8 @@ def run(t):
     with t.setup('pb login on the peer, the token holder and the teammate, and a team with the member in it'):
         for machine, account in ((peer, owner), (holder, owner), (teammate, member)):
             common.sign_in(t, machine, account)
+        # policy_token.py leaves the holder signed in with a revoked token: sign it out so nothing stale stays on the host
+        t.cleanup(lambda: holder.pb('auth', 'logout', timeout=60), 'sign the token holder out')
         from e2e.fixtures import teams
         team = teams.create_with_member(t, owner, member)
     subject = t.machine(owner, 'subject')  # last: on macOS and Windows it is that machine
@@ -126,6 +133,8 @@ def run(t):
         common.sign_in(t, subject, owner)
     windows = subject.is_windows
     staged = []
+    # policy_team.py leaves its two policy drafts in the owner side's temp directory
+    t.cleanup(lambda: subject.sh(DRAFTS_WINDOWS if windows else DRAFTS_UNIX, timeout=60), 'the policy drafts policy_team.py wrote')
 
     def directory():
         if not staged:
@@ -197,7 +206,7 @@ def run(t):
     def tunnel_result():
         code, text = tunnel.get()
         found = S.receipt(text)
-        t.check(found, f'tunnel_private_access printed no receipt (exit {code}): {text[-S.KEPT:]!r}')
+        t.check(found, f'tunnel_private_access printed no receipt (exit {code}): {S.SECRET.sub("<redacted>", text)[-S.KEPT:]!r}')
         return found
 
     with t.step('C126 pb access tunnel: help names the loopback listener', independent=True):

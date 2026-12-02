@@ -29,6 +29,7 @@ class Row(unittest.TestCase):
         self.assertEqual(tuple(test.platforms), tuple(P.HOSTS))
         self.assertEqual(set(test.breaks), {'target-offline', 'owner-logged-out'})
         self.assertIn('devices:4', test.needs)
+        self.assertIn('browser', test.needs)
         self.assertEqual(len(test.asserts), 6)
 
     def test_every_smoke_script_it_wraps_exists_in_the_smoke_directory(self):
@@ -95,6 +96,30 @@ class Running(unittest.TestCase):
             with self.assertRaisesRegex(V.CheckFailed, 'script did not run'):
                 failing.get()
         self.assertEqual(calls.count(2), 1)
+
+    def test_lazy_remembers_any_error_not_only_a_failed_check(self):
+        calls = []
+
+        def crashes():
+            calls.append(1)
+            raise OSError('ssh went away')
+        lazy = S.Lazy(crashes)
+        with self.assertRaises(OSError):
+            lazy.get()
+        with self.assertRaisesRegex(V.CheckFailed, 'OSError: ssh went away'):
+            lazy.get()
+        self.assertEqual(len(calls), 1)
+
+    def test_the_smoke_scripts_read_a_policy_with_comments_and_trailing_commas(self):
+        import sys
+        from e2e.core import config
+        sys.path.insert(0, str(config.DEVICE_SMOKE))
+        try:
+            import winhost
+        finally:
+            sys.path.remove(str(config.DEVICE_SMOKE))
+        text = '{\n // c "x"\n "a": "http://x, // kept", /* b */ "t": {"k": [1, 2,],},\n}'
+        self.assertEqual(winhost.loads_jsonc(text), {'a': 'http://x, // kept', 't': {'k': [1, 2]}})
 
     def test_the_staged_archive_holds_the_smoke_scripts_and_only_scripts(self):
         names = tarfile.open(fileobj=io.BytesIO(S.archive()), mode='r:gz').getnames()
