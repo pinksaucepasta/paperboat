@@ -104,6 +104,7 @@ def acquire(t, role, platform, among=None, unused=False):
         device = prepare(claim.name, 'reserve', P.LINUX, clean=not slot or claim.first)
         if isinstance(claim, blacksmith.VM):
             normalise_home(t, device.host)
+            regenerate_ssh_host_keys(t, device.host)
         if slot:
             claim.set_lease(lease_ends[claim.name])
             if claim.first:
@@ -204,6 +205,32 @@ done
 echo "PBE2E-HOME-NORMALISED bad:${bad:- none} home=$(stat -c %a "$HOME") config=$(stat -c %a "$HOME/.config" 2>/dev/null || echo -)"
 [ -z "$bad" ]
 '''
+
+
+# The Blacksmith image is cloned: every VM has the same /etc/ssh/ssh_host_* keys, and pb refuses to publish managed ssh
+# for a second machine with the same identity (server ssh_host_key_in_use; "SSH host keys are identical to ..."). The
+# GitHub-hosted pool hosts have keys of their own (checked on four of them), so only a VM gets new ones. The harness
+# reaches the host through the runner's own sshd on 127.0.0.1:2222 (linuxpool.yml): neither its process nor its host key
+# is touched, and it is not the service restarted here.
+REGENERATE_HOST_KEYS = r'''set -u
+sudo -n rm -f /etc/ssh/ssh_host_* || exit 1
+sudo -n ssh-keygen -A >/dev/null || exit 1
+for unit in ssh sshd; do
+  if systemctl is-active --quiet "$unit" 2>/dev/null; then sudo -n systemctl restart "$unit" || exit 1; fi
+done
+test -s /etc/ssh/ssh_host_ed25519_key.pub || exit 1
+echo "PBE2E-SSH-HOSTKEYS-REGENERATED $(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)"
+'''
+
+
+def regenerate_ssh_host_keys(t, host):
+    """Give a Blacksmith VM sshd host keys of its own, before pb is installed; logged. SetupError (the VM is
+    destroyed) when it cannot."""
+    done = host.run(REGENERATE_HOST_KEYS, timeout=120)
+    last = (done.output or '').strip().splitlines()[-1:] or ['']
+    t.log(f'Blacksmith VM system sshd host keys regenerated (exit {done.code}): {last[0]}'[:600])
+    if done.code:
+        raise V.SetupError(f'the Blacksmith VM\'s ssh host keys cannot be regenerated: {done.output[-300:]}'[:600])
 
 
 def normalise_home(t, host):

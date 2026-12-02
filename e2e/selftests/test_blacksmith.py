@@ -849,10 +849,11 @@ class LinuxFallback(unittest.TestCase):
 
     def whole_cell(self, body, devices=2, hold=0, **script):
         world = self.world_of(hold=hold, **script)
-        self.normalised = []
-        patch = mock.patch.object(devices_module, 'normalise_home', lambda t, host: self.normalised.append(host))
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.normalised, self.rekeyed = [], []
+        for name, seen in (('normalise_home', self.normalised), ('regenerate_ssh_host_keys', self.rekeyed)):
+            patch = mock.patch.object(devices_module, name, lambda t, host, seen=seen: seen.append(host))
+            patch.start()
+            self.addCleanup(patch.stop)
         test = meta.golden('G-12', title='t', platforms=(P.LINUX,), asserts=['a'], timeout=60, needs=[f'devices:{devices}'],
                            breaks={'x': 'break x'})(body).golden
         t = world.cell(test, P.LINUX)
@@ -895,6 +896,43 @@ class LinuxFallback(unittest.TestCase):
         self.assertEqual(record['verdict'], V.PASS, record['reason'])
         self.assertEqual(len(world.fake.calls('take')), 1)
         self.assertEqual(len(self.normalised), 1)  # the pool host is left as it is
+        self.assertEqual(len(self.rekeyed), 1)  # and keeps its own ssh host keys
+
+
+class HostKeys(unittest.TestCase):
+    """Every Blacksmith VM gets sshd host keys of its own (the image is cloned); the runner's own sshd stays."""
+
+    def host(self, code=0, output='PBE2E-SSH-HOSTKEYS-REGENERATED SHA256:abc'):
+        seen = []
+        return mock.Mock(run=lambda script, timeout: seen.append(script) or mock.Mock(code=code, output=output)), seen
+
+    def test_the_system_keys_are_removed_generated_again_and_sshd_restarted_and_it_is_logged(self):
+        host, seen = self.host()
+        t = mock.Mock()
+        devices_module.regenerate_ssh_host_keys(t, host)
+        script = seen[0]
+        self.assertLess(script.index('rm -f /etc/ssh/ssh_host_*'), script.index('ssh-keygen -A'))
+        self.assertLess(script.index('ssh-keygen -A'), script.index('systemctl restart'))
+        self.assertIn('is-active', script)  # only a running sshd is restarted
+        self.assertIn('PBE2E-SSH-HOSTKEYS-REGENERATED', t.log.call_args[0][0])
+
+    def test_the_runners_own_sshd_on_2222_is_never_touched(self):
+        script = devices_module.REGENERATE_HOST_KEYS
+        for word in ('2222', 'pkill', 'killall', 'kill ', 'linuxpool-sshd', 'RUNNER_TEMP', 'sshd_config'):
+            self.assertNotIn(word, script)
+
+    def test_a_failure_is_a_setup_error_so_the_vm_is_destroyed(self):
+        host, _ = self.host(code=1, output='sudo: a password is required')
+        with self.assertRaisesRegex(V.SetupError, 'ssh host keys cannot be regenerated'):
+            devices_module.regenerate_ssh_host_keys(mock.Mock(), host)
+
+    def test_it_runs_for_a_vm_in_a_reservation_after_the_home_is_made_private(self):
+        order = []
+        with mock.patch.object(devices_module, 'normalise_home', lambda t, host: order.append('home')), \
+                mock.patch.object(devices_module, 'regenerate_ssh_host_keys', lambda t, host: order.append('keys')):
+            source = Path(devices_module.__file__).read_text()
+        self.assertLess(source.index('normalise_home(t, device.host)'), source.index('regenerate_ssh_host_keys(t, device.host)'))
+        self.assertIn('if isinstance(claim, blacksmith.VM):', source)
 
 
 class NormaliseHome(unittest.TestCase):

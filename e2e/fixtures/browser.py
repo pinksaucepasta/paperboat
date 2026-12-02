@@ -34,6 +34,7 @@ import urllib.request
 from e2e.core import config, verdict as V
 from e2e.core.context import SUPPORT_REF
 from e2e.fixtures import build
+from e2e.platforms import ssh as sshrun
 
 # pinned: the drivers and both browser engines come from exactly this release
 PW_VERSION = '1.65.1'
@@ -148,12 +149,8 @@ class BrowserHost:
         """(code, stdout, stderr) of a bash script on the runner. Nothing of it is logged here."""
         argv = [*SSH, self.alias, 'bash -lc ' + shlex.quote(script)]
         data = input.encode() if isinstance(input, str) else input
-        try:
-            done = subprocess.run(argv, input=data, capture_output=True, timeout=timeout, check=False,
-                                  **({} if data is not None else {'stdin': subprocess.DEVNULL}))
-        except subprocess.TimeoutExpired as error:
-            return 124, (error.stdout or b'').decode(errors='replace'), (error.stderr or b'').decode(errors='replace')
-        return done.returncode, done.stdout.decode(errors='replace'), done.stderr.decode(errors='replace')
+        code, out, err = sshrun.run_argv(argv, data, timeout)
+        return code, out.decode(errors='replace'), err.decode(errors='replace')
 
     def must(self, script, what, input=None, timeout=60):
         code, out, err = self.ssh(script, input=input, timeout=timeout)

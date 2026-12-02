@@ -17,6 +17,37 @@ OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveI
            '-o', 'StrictHostKeyChecking=accept-new']
 
 
+# The shared jump host sometimes refuses one channel while it is busy (five cells in one second on 2026-12-02): ssh itself
+# fails at once, with exit 255, and the remote command was never started. Only this exact refusal is asked again.
+REFUSED = (b'channel 0: open failed: administratively prohibited: open failed', b'stdio forwarding failed')
+REFUSED_RETRIES = 5
+REFUSED_BACKOFF = 2
+REFUSED_WITHIN = 10  # seconds: a refusal comes at once; a command that ran for long and ended so was started
+
+
+def refused_channel(code, err, seconds):
+    """ssh's own refusal of the channel, before anything ran on the host."""
+    return code == 255 and seconds < REFUSED_WITHIN and all(text in err for text in REFUSED)
+
+
+def run_argv(argv, data, timeout, log=lambda text: None):
+    """(code, stdout, stderr) of one ssh command line, as bytes; a timeout is code 124. A refused channel is retried up
+    to REFUSED_RETRIES times, REFUSED_BACKOFF s apart; no other failure is."""
+    for attempt in range(REFUSED_RETRIES + 1):
+        started = time.monotonic()
+        try:
+            done = subprocess.run(argv, input=data, capture_output=True, timeout=timeout, check=False,
+                                  **({} if data is not None else {'stdin': subprocess.DEVNULL}))
+            code, out, err = done.returncode, done.stdout, done.stderr
+        except subprocess.TimeoutExpired as error:
+            return 124, error.stdout or b'', (error.stderr or b'') + f'\ntimed out after {timeout}s'.encode()
+        if attempt == REFUSED_RETRIES or not refused_channel(code, err, time.monotonic() - started):
+            return code, out, err
+        log(f'ssh {argv[-2] if len(argv) > 1 else ""}: the jump host refused the channel, asking again '
+            f'({attempt + 1}/{REFUSED_RETRIES})')
+        time.sleep(REFUSED_BACKOFF)
+
+
 class SshHost:
     def __init__(self, alias, options=(), claimed_as=None):
         """claimed_as: the golden machine this host was claimed as (fixtures/pool.golden_host). Without it nothing
@@ -34,12 +65,7 @@ class SshHost:
         """command is one remote shell string. A timeout is code 124, a lost connection is ssh's 255."""
         started = time.monotonic()
         data = input.encode() if isinstance(input, str) else input
-        try:
-            done = subprocess.run(self.argv(command), input=data, capture_output=True, timeout=timeout, check=False,
-                                  **({} if data is not None else {'stdin': subprocess.DEVNULL}))
-            code, out, err = done.returncode, done.stdout, done.stderr
-        except subprocess.TimeoutExpired as error:
-            code, out, err = 124, error.stdout or b'', (error.stderr or b'') + f'\ntimed out after {timeout}s'.encode()
+        code, out, err = run_argv(self.argv(command), data, timeout)
         if code == 255 and POWERING_OFF.encode() in err:
             raise V.SetupError(f'{self.alias} is shutting down (ssh refused the login: "{POWERING_OFF}")')
         return Result(code, out.decode(errors='replace'), err.decode(errors='replace'),

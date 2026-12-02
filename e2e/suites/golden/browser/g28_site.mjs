@@ -1,6 +1,7 @@
 // G-28: the marketing site, as a stranger. args {marketing, breakDocs}. Every check runs; the failure lists all.
 import { randomUUID } from "node:crypto"
 import { HarnessError, check, drive, equal, fail, see, textOf, until, where } from "./lib.mjs"
+import { getWithRetry, judgeThirdParty } from "./thirdparty.mjs"
 
 const LEGAL = ["terms", "privacy", "acceptable-use", "refunds", "subprocessors", "dpa"]
 const PLACEHOLDER = /\b(TODO|TBD|FIXME|XXX|lorem ipsum|coming soon|placeholder text)\b|\{\{[^}]*\}\}|\[(?:insert|your|company|date)[^\]]*\]/i
@@ -115,9 +116,12 @@ await drive(async (h) => {
         try {
           if (h.args.breakDocs && /\/docs\/?$/.test(new URL(url).pathname)) status = 404
           else {
-            const response = await page.request.get(url, { failOnStatusCode: false, timeout: 30000, maxRedirects: 10 })
-            status = response.status()
-            if (fragments.size && status < 400) text = await response.text()
+            const answer = await getWithRetry(async (target) => {
+              const response = await page.request.get(target, { failOnStatusCode: false, timeout: 30000, maxRedirects: 10 })
+              return { status: response.status(), text: fragments.size && response.status() < 400 ? await response.text() : "" }
+            }, url)
+            status = answer.status
+            text = answer.text
           }
         } catch (error) {
           status = 0
@@ -128,8 +132,8 @@ await drive(async (h) => {
           // an in-page anchor on our own site must exist; app routes behind sign-in render client side and are skipped
           if (ours(url) && new URL(url).origin === new URL(site).origin)
             for (const fragment of fragments) if (text && !new RegExp(`\\sid=["']?${fragment.replace(/[^\w-]/g, ".")}["'\\s>]`).test(text)) broken.push(`${url}#${fragment} (from ${from}): no such anchor`)
-        } else if (!ours(url) && [401, 403, 429, 999].includes(status)) unverified.push(`${url} ${status}`)
-        else if (!ours(url) && status >= 500 && status < 600) thirdPartyDown.push(`${url} (from ${from}): ${status}`)
+        } else if (!ours(url) && judgeThirdParty(url, status) === "unverified") unverified.push(`${url} ${status}`)
+        else if (!ours(url) && judgeThirdParty(url, status) === "down") thirdPartyDown.push(`${url} (from ${from}): ${status}`)
         else broken.push(`${url} (from ${from}): ${status || text}`)
       }
     }

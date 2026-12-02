@@ -192,13 +192,8 @@ class BuildHost:
     def run(self, command, timeout=60, input=None):
         started = time.monotonic()
         data = input.encode() if isinstance(input, str) else input
-        try:
-            done = subprocess.run(['ssh', *OPTIONS, self.alias, command], input=data, capture_output=True,
-                                  timeout=timeout, check=False,
-                                  **({} if data is not None else {'stdin': subprocess.DEVNULL}))
-            code, out, err = done.returncode, done.stdout, done.stderr
-        except subprocess.TimeoutExpired as error:
-            code, out, err = 124, error.stdout or b'', (error.stderr or b'') + f'\ntimed out after {timeout}s'.encode()
+        from e2e.platforms import ssh  # here: the platforms import this module's neighbours
+        code, out, err = ssh.run_argv(['ssh', *OPTIONS, self.alias, command], data, timeout)
         return Result(code, out.decode(errors='replace'), err.decode(errors='replace'),
                       time.monotonic() - started, command)
 
