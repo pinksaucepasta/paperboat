@@ -9,6 +9,7 @@ import { usageParams, type UsagePeriod } from "@/lib/usage-period"
 import { useWorkspaceId } from "@/lib/workspace"
 import { withDeadline } from "@/lib/deadline"
 import { sessionVerdict } from "@/lib/session-verdict"
+import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
@@ -82,6 +83,11 @@ export function confirmSession(from: string = currentPage()): Promise<void> {
 let confirming: Promise<void> | undefined
 // Set once a sign-in navigation starts: the page stays mounted until the browser leaves it.
 let signingIn = false
+/** Tests only: a fresh page that has not started a sign-in. */
+export function resetSigningInForTests(): void {
+  signingIn = false
+}
+if (typeof window !== "undefined") watchLeaving(window as unknown as Parameters<typeof watchLeaving>[0])
 
 /** The page as it is now: captured before a request so a later redirect returns to it (G-02). */
 export function currentPage(): string {
@@ -94,6 +100,10 @@ async function checkSession(here: string): Promise<void> {
   const verdict = sessionVerdict(session.status)
   if (verdict === "valid") return
   if (verdict === "ended") {
+    // A navigation already leaving this page (after the session ended, a click to another page
+    // becomes a full navigation the proxy sends to sign-in with that page as return_to) keeps the
+    // visitor's target: the URL still reads the old page until it commits, so wait it out first.
+    await untilNotLeaving()
     // Only send this page to sign-in if the browser is still on it: when it has already moved
     // (a router navigation got its own redirect to sign-in) a second assign would abort that
     // one and return to the wrong page.

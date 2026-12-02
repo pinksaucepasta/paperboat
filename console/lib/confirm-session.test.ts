@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
 
-const { api, confirmSession } = await import("@/lib/api")
+const { api, confirmSession, resetSigningInForTests } = await import("@/lib/api")
 const realFetch = globalThis.fetch
 const realWindow = (globalThis as { window?: unknown }).window
 afterEach(() => {
+  resetSigningInForTests()
   globalThis.fetch = realFetch
   ;(globalThis as { window?: unknown }).window = realWindow
 })
@@ -51,6 +52,31 @@ test("401 on a page under /auth/ does not redirect", async () => {
   endedSession()
   await expect(api("me")).rejects.toThrow()
   expect(w.assigned).toEqual([])
+})
+
+test("an ended session waits for a navigation already leaving before sending its own sign-in", async () => {
+  const { noteLeaving, leaveGraceMs } = await import("@/lib/session-redirect")
+  const w = fakeWindow("/")
+  endedSession()
+  noteLeaving(Date.now() - leaveGraceMs + 50) // a click to another page started a moment ago
+  const settled = confirmSession("/").catch((error) => error)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(w.assigned).toEqual([]) // the navigation in flight keeps its own return path
+  expect(((await settled) as { status: number }).status).toBe(401)
+  expect(w.assigned).toEqual(["/auth/sign-in?return_to=%2F"]) // it never left: sign-in goes out after the grace
+  noteLeaving(0)
+})
+
+test("a navigation that left during the wait gets no second sign-in", async () => {
+  const { noteLeaving, leaveGraceMs } = await import("@/lib/session-redirect")
+  const w = fakeWindow("/")
+  endedSession()
+  noteLeaving(Date.now() - leaveGraceMs + 50)
+  const settled = confirmSession("/").catch((error) => error)
+  w.location.pathname = "/auth/sign-in" // the navigation committed to the proxy's sign-in redirect
+  expect(((await settled) as { status: number }).status).toBe(401)
+  expect(w.assigned).toEqual([])
+  noteLeaving(0)
 })
 
 test("401 on an unchanged page redirects once, back to that page", async () => {
