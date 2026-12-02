@@ -871,3 +871,9 @@ func (i *Installer) PublishDefinition(ctx context.Context) error {
 	_, _, err := i.writeDefinition(ctx)
 	return err
 }
+
+// WorkloadRestartExitCode is a workload's request to be started again at once: hostd switching mode after
+// `pb service stop` or `pb service start`. The Windows service entry relaunches the workload in place (Unix hostd
+// re-executes itself), so the switch is no SCM failure (7031/7024, startup-error.log, recovery delay); any other
+// service manager restarts it as for any nonzero exit.
+const WorkloadRestartExitCode = 75

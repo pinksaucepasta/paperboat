@@ -11,6 +11,12 @@ var (
 	errHostdOwnerStarted = errors.New("hostd started by its owner (pb service start); restarting to serve")
 )
 
+// isHostdOwnerSwitch reports an exit that is only the owner's mode switch (nothing else failed, not joined with
+// a failed re-exec), which exits with service.WorkloadRestartExitCode.
+func isHostdOwnerSwitch(err error) bool {
+	return err == errHostdOwnerStopped || err == errHostdOwnerStarted
+}
+
 func signalOwnerChange(changed chan struct{}) {
 	select {
 	case changed <- struct{}{}:

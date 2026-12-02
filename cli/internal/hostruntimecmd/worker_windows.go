@@ -201,6 +201,8 @@ func runWindowsHostdService(install hostinstall.WindowsRuntimeConfig, instance w
 		EnrolledSID: install.OwnerSID,
 		LogPath:     hostinstall.WindowsHostdLogPath(layout.Instance),
 		Environment: environment,
+		// hostd sends the offline goodbye on an SCM stop (runOwnerHostd) instead of being terminated at once.
+		StopInputEnv: ServiceStopInputEnv,
 		LaunchFailure: func(err error) {
 			recordWindowsServiceLaunchFailure(serviceName, err)
 		},
@@ -281,6 +283,9 @@ func recordWindowsLaunchFailure(path string, cause error) {
 }
 
 func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.WindowsRuntimeConfig) (resultErr error) {
+	// An SCM stop closes the service's stop pipe on stdin: a stop signal, so the goodbye below is sent.
+	ctx, stopInput := stopOnServiceInputClose(ctx, os.Stdin)
+	defer stopInput()
 	// The installed configuration names this generation's pipes (hostinstall windowsHostdSocket).
 	socket, tokenPath, executable := install.HostdSocket, os.Getenv("PAPERBOAT_HOSTD_TOKEN_FILE"), os.Getenv("PAPERBOAT_RUNTIME_CURRENT")
 	if tokenPath == "" {
@@ -641,8 +646,10 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 			return runtimeShutdownCause(ctx)
 		case err := <-control:
 			if errors.Is(err, errWorkerControlClosed) {
-				control = nil
-				continue
+				// The hostd closes the control input to stop this worker (Unix sends SIGINT): return so the
+				// deferred feature.Shutdown sends the final observation, the offline goodbye after a stop. The
+				// hostd kills the worker only after its stop grace; ignoring the close lost every goodbye (G-09).
+				return nil
 			}
 			// Drained after a handover (nil), or a handover step failed.
 			return err
@@ -746,20 +753,22 @@ func waitForWindowsHostdPipe(ctx context.Context, socket, ownerSID string, token
 }
 
 type windowsRuntimeWorker struct {
-	command    *exec.Cmd
-	control    io.WriteCloser
-	lines      *bufio.Reader
-	workerID   string
-	mu         sync.Mutex
-	ready      hostdproto.Status
-	active     bool // the control pipe then carries the handover lines (serveWorkerControl)
-	stdout     io.ReadCloser
-	stderr     *tailBuffer
-	outputOnce sync.Once
-	outputErr  error
-	waitOnce   sync.Once
-	waitDone   chan struct{}
-	waitErr    error
+	command *exec.Cmd
+	control io.WriteCloser
+	// closeControl closes control once; the hostd's context ending calls it too (configureWorkerStop).
+	closeControl func() error
+	lines        *bufio.Reader
+	workerID     string
+	mu           sync.Mutex
+	ready        hostdproto.Status
+	active       bool // the control pipe then carries the handover lines (serveWorkerControl)
+	stdout       io.ReadCloser
+	stderr       *tailBuffer
+	outputOnce   sync.Once
+	outputErr    error
+	waitOnce     sync.Once
+	waitDone     chan struct{}
+	waitErr      error
 }
 
 func startWindowsRuntimeWorker(ctx context.Context, executable, socket, tokenPath, ownerSID, workerID string) (*windowsRuntimeWorker, error) {
@@ -784,11 +793,11 @@ func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket
 	stderr := &tailBuffer{limit: 2048}
 	// The worker's carrier lines belong in this service's log; the rest of its stderr is only kept for a failure.
 	command.Stderr = connector.NewCarrierEventSplitter(os.Stderr, stderr)
-	command.WaitDelay = time.Second
+	closeControl := configureWorkerStop(command, control, windowsWorkerStopGrace)
 	if err := command.Start(); err != nil {
 		return nil, runtimeFailure("starting the runtime worker failed", err, control.Close(), stdout.Close())
 	}
-	return &windowsRuntimeWorker{command: command, control: control, lines: bufio.NewReader(io.LimitReader(stdout, 4096)), workerID: workerID, stdout: stdout, stderr: stderr}, nil
+	return &windowsRuntimeWorker{command: command, control: control, closeControl: closeControl, lines: bufio.NewReader(io.LimitReader(stdout, 4096)), workerID: workerID, stdout: stdout, stderr: stderr}, nil
 }
 
 func (w *windowsRuntimeWorker) Ready(ctx context.Context) (hostdproto.Status, error) {
@@ -925,8 +934,12 @@ func (w *windowsRuntimeWorker) Drain(ctx context.Context) error {
 }
 
 func (w *windowsRuntimeWorker) Stop(ctx context.Context) error {
-	return w.stopWithin(ctx, 5*time.Second)
+	return w.stopWithin(ctx, windowsWorkerStopGrace)
 }
+
+// windowsWorkerStopGrace is how long a stopping worker gets to send its goodbye and exit before it is killed
+// (the Unix execWorker.Stop grace).
+const windowsWorkerStopGrace = 5 * time.Second
 
 // stopWithin waits for the worker to exit for grace (until ctx ends when grace is 0), then kills it.
 func (w *windowsRuntimeWorker) stopWithin(ctx context.Context, grace time.Duration) error {
@@ -939,7 +952,10 @@ func (w *windowsRuntimeWorker) stopWithin(ctx context.Context, grace time.Durati
 	closeErr := w.closeOutput()
 	w.mu.Lock()
 	if w.control != nil {
-		closeErr = errors.Join(closeErr, w.control.Close())
+		if w.closeControl == nil {
+			w.closeControl = sync.OnceValue(w.control.Close)
+		}
+		closeErr = errors.Join(closeErr, w.closeControl())
 		w.control = nil
 	}
 	w.mu.Unlock()

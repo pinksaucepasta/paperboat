@@ -75,7 +75,7 @@ func readWorkerControlLine(ctx context.Context, input io.Reader) (string, error)
 	return "", runtimeFailure("worker activation exceeds its size limit")
 }
 
-// errWorkerControlClosed means the hostd closed the worker's control input; the worker keeps serving.
+// errWorkerControlClosed means the hostd closed the worker's control input: its stop request, the worker exits.
 var errWorkerControlClosed = errors.New("the hostd closed the worker control input")
 
 // serveWorkerControl answers the Windows hostd's handover lines after activation (it cannot pass the loopback
