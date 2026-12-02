@@ -394,6 +394,15 @@ last 720 h (30 days); the server's login lifetime is 30 days, rotated when under
 about 6 minutes, but the console session does not depend on it. A rotation by another user of the same state can invalidate the saved
 cookie: `valid()` then fails and the next cell makes a fresh state (about 2 minutes, one runner).
 
+## G-42: accounts: console pages, sign-up, +tag alias refused, deletion
+
+A throwaway account of the row's own signs up through the console (`fresh_account.mjs signup`) and lands signed in. Its address with a
+`+tag` is signed up as a new account and must be refused, naming the existing address (`plus_alias_signup.mjs`). Then the same
+account deletes itself through Delete account (`fresh_account.mjs delete`, signing in again when the server asks for a recent sign-in)
+and the console answers 204 and signs out. The console page checks (`console/scripts` check-layout.mjs, check-answers-readable.mjs,
+check-requests-menu.mjs) read the cell's shared account and change nothing. Every script runs on the browser runner, never on the
+controller, through `e2e/fixtures/smoke_g42.py`. Classification: OWN (the deletion destroys the row's own account; the shared account is read-only).
+
 ## A golden run in shards
 
 Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...
