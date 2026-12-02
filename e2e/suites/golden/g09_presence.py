@@ -30,6 +30,8 @@ def run(t):
     account = t.account()
     observer, observed = common.pairs(t, account)[-1]
     name = observed.name
+    # the stops below leave the observed machine stopped; the next row of a shared cell (core/group.py) needs it running
+    t.cleanup(lambda: restart(observed), f'start {observed.label} again after the stops')
     with t.setup('facts of the machine under test and a browser'):
         version = lifecycle.installed_version(t, observed)
         console = t.browser(account, 'console')
@@ -92,6 +94,14 @@ def run(t):
     with t.step(f'OS stop: after Stop-Service -Force every surface says Offline within '
                 f'{lifecycle.CLEAN_OFFLINE_BOUND} s', independent=True):
         surfaces.offline_after(observed.go_offline, watcher, 'os_stop', 'the OS stop (Stop-Service -Force)')
+
+
+def restart(device):
+    """The machine as the row found it: Paperboat's services running."""
+    if device._offline is not None:
+        device.come_online()
+    elif not device.running():
+        device.daemon_start()
 
 
 class Surfaces:
