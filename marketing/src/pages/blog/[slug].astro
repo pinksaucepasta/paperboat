@@ -1,6 +1,7 @@
 ---
 import { render } from "astro:content"
 import Page from "../../layouts/Page.astro"
+import NightEnd from "../../components/NightEnd.astro"
 import { postDate, posts } from "../../blog"
 import { breadcrumbSchema } from "../../schema"
 
@@ -37,6 +38,7 @@ const article = {
       <Content />
     </div>
   </article>
+  <NightEnd />
 </Page>
 
 <style>

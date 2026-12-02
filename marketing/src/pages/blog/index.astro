@@ -1,5 +1,6 @@
 ---
 import Page from "../../layouts/Page.astro"
+import NightEnd from "../../components/NightEnd.astro"
 import Head from "../../components/Head.astro"
 import { postDate, posts } from "../../blog"
 import { breadcrumbSchema } from "../../schema"
@@ -31,6 +32,7 @@ const all = await posts()
       }
     </ol>
   </div>
+  <NightEnd />
 </Page>
 
 <style>
