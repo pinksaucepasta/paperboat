@@ -350,26 +350,43 @@ ended, `python3 -m e2e report <first run dir> <later shard dirs...> [--out DIR]`
 default `<first>/combined`), naming the shards; shards of different builds, or one without results (still running), are refused.
 Leftover checks run in every cell as always, so they are in the combined report too.
 
-## G-31: a recording opened from a machine tab, and the team recording smoke
+## G-31: a recording opened from a machine tab, and the team recording smokes
 
 The browser part is as before: a console terminal on the cell's Linux host is recorded after the vault is created, and the machine's
 Recordings tab and `/recordings/<id>` play it the same way (locked, a wrong password refused, then the recorded output).
 
-After that, the cell's throwaway account creates a paid team (`teams.create`, Stripe sandbox) and shares the host with it, granting the
-terminal to all members; the share is ended in cleanup. The row then runs `tools/device-smoke/recordings_lifecycle.py` as it is, once per
-phase (`--only manual`, `second`, `rule`, `long`), each phase a golden step. The smoke runs pb locally, so the controller gets its own pb:
-`e2e/fixtures/controller_pb.py` copies the build's Linux binary for the controller's arch into a temporary HOME, signs it in to the
-account (the approval link is a registered secret) and, in cleanup, logs it out and removes the HOME with the vault password file.
-`e2e/fixtures/recordings_smoke.py` maps each phase to one step: a crash, a non-zero exit, no receipt, a status other than PASS or a phase
-missing from the receipt fails it. `rule` changes the team's record policy and the smoke restores it itself.
+After that the row makes a paid team with a member (`teams.create_with_member`, Stripe sandbox), shares the host with it, granting the
+terminal to all members (the share is ended in cleanup), and wraps three tools/device-smoke scripts unchanged, in this order:
 
-Not wrapped: `recordings_planloss.py` (F25-03 plan loss). It needs the operator to end the team's plan, and the operator's
-`plan_revoke` is refused for any workspace with a live Stripe subscription (`server/internal/operatoractions/grant.go`). A team paid by the
-Stripe checkout the row makes can therefore not lose its plan from here; a comp-granted team with its owner signed in on the controller
-would be needed. Until that is decided, G-31 does not run the plan-loss check and is not LAST.
+1. `recordings_key_rotation.py` (first: it needs a team with no recording key; afterwards the key is valid again): replace, reset, a
+   member replaying. It runs on the controller under its own pb client (below) and reaches the member by ssh. A recording starts only
+   in the web terminal, so its `--console-start-cmd` is `console_start_bridge.py`, the files conversation `fixture_checks.py` uses;
+   the row answers each request with the browser driver `browser/g31_record_start.mjs` (opens `/terminals/<session>` in the owner's
+   session, unlocks the vault when asked, clicks Start recording, waits for the REC chip; a refusal is the failed answer).
+2. `recordings_lifecycle.py` once per phase (`--only manual`, `second`, `rule`, `long`), each phase a golden step, also on the
+   controller. `e2e/fixtures/controller_pb.py` copies the build's Linux binary into a temporary HOME, signs it in to the account (the
+   approval link is a registered secret) and, in cleanup, logs it out and removes the HOME with the vault password file.
+   `e2e/fixtures/recordings_smoke.py` maps a phase to a step: a crash, a non-zero exit, no receipt, a status other than PASS or a
+   phase missing from the receipt fails it. `rule` changes the team's record policy and the smoke restores it itself.
+3. `team_bucket_lifecycle.py` (last, on the owner's machine from its staged copy, `e2e/fixtures/smoke_g31k.py`): the bucket's
+   refusals, a saved bucket, an archived recording that replays from the bucket, `pb team bucket remove`. Its S3 store is versitygw
+   in a container on that machine; the endpoint (`E2E_G31_S3_ENDPOINT`, https) must reach it from outside (the product refuses a
+   private address).
+
+Settings: `E2E_G31_S3_ENDPOINT`, `E2E_G31_S3_BUCKET` (default `team-archive`), `E2E_G31_S3_ACCESS_KEY_FILE`,
+`E2E_G31_S3_SECRET_KEY_FILE` (paths, never printed), optional `E2E_G31_S3_IMAGE`. A missing endpoint or key path is a setup failure
+naming the setting.
+
+Classification: LAST in its cell (it buys a team; the team's key is replaced and reset by design).
+
+Not wrapped, a recorded skip: `recordings_planloss.py` (F25-03 plan loss). It needs the operator to end the team's plan, and the
+operator's `plan_revoke` is refused for any workspace with a live Stripe subscription (`server/internal/operatoractions/grant.go`). The
+row's checkout team cannot lose its plan from here, and the row does not comp-grant a team or touch billing. F25-03 stays on the
+smoke until a LAST row that owns a comp-granted team exists.
 
 Selftests: `e2e/selftests/test_g31.py` (receipt mapping with failing cases, argv and environment of each phase, hang and non-zero
-handling, approval-link parsing, the row's registration). Live runs were not done from this worktree.
+handling, approval-link parsing, registration) and `test_g31k.py` (receipt mapping, settings, the console-start bridge answers, claim
+order, member vault). Live runs were not done from this worktree.
 
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
