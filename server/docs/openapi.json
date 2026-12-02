@@ -78,6 +78,16 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Opaque runtime credential issued for exactly one completed active pbh node."
+      },
+      "bearerStatusNodes": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Dedicated status-page node inventory credential; not a user, staff, cookie, or CSRF credential."
+      },
+      "bearerHealthReport": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Dedicated write-only health-report credential for hosts and canaries; not a user, staff, cookie, or CSRF credential."
       }
     },
     "schemas": {
@@ -49123,6 +49133,178 @@
           }
         },
         "description": "Accepts at most 8192 request-body bytes. This route uses only its dedicated bearer and never accepts browser staff authority or CSRF."
+      }
+    },
+    "/v1/operations/status/nodes": {
+      "get": {
+        "operationId": "get_status_nodes",
+        "summary": "Read the managed edge and relay nodes the public status page lists",
+        "security": [
+          {
+            "bearerStatusNodes": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "nodes"
+                      ],
+                      "properties": {
+                        "nodes": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "role",
+                              "region",
+                              "region_name",
+                              "site",
+                              "host",
+                              "tcp_port"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "role": {
+                                "type": "string",
+                                "enum": [
+                                  "edge",
+                                  "relay"
+                                ]
+                              },
+                              "region": {
+                                "type": "string"
+                              },
+                              "region_name": {
+                                "type": "string"
+                              },
+                              "site": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "tcp_port": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 65535
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Uses only its dedicated bearer (PAPERBOAT_STATUS_NODES_TOKEN); the route does not exist without one. It never accepts browser staff authority or CSRF."
+      }
+    },
+    "/v1/operations/host-health/reports": {
+      "post": {
+        "operationId": "post_host_health_report",
+        "summary": "Record the latest host capacity, canary or deploy state",
+        "security": [
+          {
+            "bearerHealthReport": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "payload"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "hosts",
+                      "canary",
+                      "deploy"
+                    ]
+                  },
+                  "payload": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The latest report of that source was replaced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "recorded"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Uses only its dedicated write-only bearer (PAPERBOAT_HEALTH_REPORT_TOKEN); the route does not exist without one. Accepts at most 49152 request-body bytes (exactly the fields source and payload, no duplicates) and a payload of at most 32768. It never accepts browser staff authority or CSRF."
       }
     },
     "/v1/admin/backups": {
