@@ -141,12 +141,6 @@ def member_state():
     return Path(config.setting('E2E_SMOKE_MEMBER_STATE', 'SMOKE_MEMBER_STATE')).expanduser()
 
 
-def sso_state():
-    """The SSO user's console session (a Playwright storage state). It is made from the IdP fixture in
-    ~/.config/paperboat-dev/sso-fixture by `console_session.mjs sso alice <fixture.json> <out>`; there is no default."""
-    return Path(config.setting('E2E_SSO_STATE', 'SMOKE_SSO_STATE')).expanduser()
-
-
 def s3_keys():
     """Paths (never read here) of the S3 fixture's two keys on the controller."""
     home = Path.home()

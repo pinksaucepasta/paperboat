@@ -237,9 +237,9 @@ class Wiring(unittest.TestCase):
             asked[env] = smoke
             return '~/x'
         with mock.patch.object(config, 'setting', side_effect=setting):
-            S.smoke_team(), S.operator_state(), S.member_state(), S.sso_state(), S.s3_image()
+            S.smoke_team(), S.operator_state(), S.member_state(), S.s3_image()
         self.assertEqual(asked, {'E2E_SMOKE_TEAM': 'PAPERBOAT_SMOKE_TEAM', 'E2E_SMOKE_OPERATOR_STATE': 'SMOKE_OPERATOR_STATE',
-                                 'E2E_SMOKE_MEMBER_STATE': 'SMOKE_MEMBER_STATE', 'E2E_SSO_STATE': 'SMOKE_SSO_STATE',
+                                 'E2E_SMOKE_MEMBER_STATE': 'SMOKE_MEMBER_STATE',
                                  'E2E_S3_IMAGE': 'SMOKE_F19_S3_IMAGE'})
 
     def test_the_s3_keys_are_read_by_path_from_the_controllers_home(self):

@@ -207,7 +207,7 @@ def make_session(t, out):
             temporary = f'{out}.new'
             done = subprocess.run(['node', str(config.DEVICE_SMOKE / 'console_session.mjs'), 'sso', USER,
                                    str(FIXTURE_DIR / 'fixture.json'), temporary], capture_output=True, text=True,
-                                  timeout=SESSION_BOUND, env=environment, stdin=subprocess.DEVNULL, check=False)
+                                  timeout=SESSION_BOUND, env=environment, stdin=subprocess.DEVNULL, check=False, umask=0o077)
             if done.returncode:
                 Path(temporary).unlink(missing_ok=True)
                 raise V.SetupError(f'the SSO user\'s console session was not made (exit {done.returncode}): '

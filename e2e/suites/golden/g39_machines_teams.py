@@ -25,7 +25,7 @@ smoke's paid team (Require SSO), so it never shares a cell. SSO hook: identity.s
 when e2e/fixtures/sso_idp.py lands, replace the `sso_user = smoke_g39.fixture_account(...)` line in run() with it."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices, identity, smoke_g39, team_hosts_g39, teams
+from e2e.fixtures import build, devices, identity, smoke_g39, sso_idp, team_hosts_g39, teams
 from e2e.suites.golden import common
 
 PEER_CHECKS = ('rename', 'availability', 'capabilities', 'settings')
@@ -125,6 +125,7 @@ def run(t):
     biz = t.device('biz')  # the smoke owner's machines: all hosts are claimed before any fixture is read
     biz_peer = t.device('biz-peer')
     foreign, store_down, not_enforced = t.broken('foreign-team'), t.broken('store-down'), t.broken('sso-not-enforced')
+    sso_state = sso_idp.ensure_sso_state(t)  # its IdP runner claim comes before the paid team, so a failed claim buys nothing
 
     with t.setup('the Stripe sandbox settings (SETUP-FAIL before anything is bought)'):
         smoke_g39.require_stripe_sandbox()
@@ -140,7 +141,7 @@ def run(t):
         smoke_team = smoke_g39.smoke_team()
         operator = smoke_g39.fixture_account(t, 'operator', smoke_g39.operator_state())
         smoke_member = smoke_g39.fixture_account(t, 'smoke-member', smoke_g39.member_state())
-        sso_user = smoke_g39.fixture_account(t, 'sso-user', smoke_g39.sso_state())  # SSO hook: sso_idp.py goes here
+        sso_user = smoke_g39.fixture_account(t, 'sso-user', sso_state)
         for device, role in ((biz, 'biz'), (biz_peer, 'peer')):
             devices.provision(t, device, operator, t.unique(role))
             common.sign_in(t, device, operator)
