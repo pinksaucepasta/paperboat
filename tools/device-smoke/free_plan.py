@@ -90,7 +90,7 @@ def main():
     if len(matches) > 1:
         matches = [m for m in matches if m['online']]
     if len(matches) != 1:
-        raise RuntimeError('%d machines match %s (need exactly one online)' % (len(matches), args.target))
+        raise RuntimeError('paired machine is not online with terminal and exec on the Free plan: %d machines match %s (need exactly one online)' % (len(matches), args.target))
     me = matches[0]
     if not me['online'] or 'terminal' not in me['permissions'] or 'exec' not in me['permissions']:
         raise RuntimeError('paired machine is not online with terminal and exec on the Free plan')
