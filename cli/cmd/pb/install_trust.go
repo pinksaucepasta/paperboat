@@ -12,18 +12,23 @@ import (
 // including when a ready guard was reused. Browser trust is separate from service
 // readiness and must not turn a committed installation into a failed command.
 func installedTrustWarnings(ctx context.Context) []string {
-	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	client, err := machineguard.Connect(probe, machineguard.DefaultSocket)
-	if err != nil {
-		return nil
-	}
-	defer client.Close()
-	status, err := client.Status(probe)
+	status, err := installedGuardStatus(ctx)
 	if err != nil || !status.Ready || status.TrustReady {
 		return nil
 	}
 	return []string{browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain)}
+}
+
+// installedGuardStatus asks the installed machine guard for its status (2 s bound).
+var installedGuardStatus = func(ctx context.Context) (machineguard.RuntimeStatus, error) {
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	client, err := machineguard.Connect(probe, machineguard.DefaultSocket)
+	if err != nil {
+		return machineguard.RuntimeStatus{}, err
+	}
+	defer client.Close()
+	return client.Status(probe)
 }
 
 // browserTrustPendingMessage is what install, pairing, `pb status` and `pb doctor` say while the local certificate
@@ -33,12 +38,9 @@ func browserTrustPendingMessage(goos, domain string) string {
 	if domain != "" {
 		where += " for *." + domain
 	}
-	retry := "run `pb install` again and approve the certificate prompt"
-	switch goos {
-	case "darwin":
-		retry = "run `pb install` again while at this Mac and approve the prompt"
-	case "windows":
-		retry = "run `pb install` again and approve the Windows certificate prompt"
+	retry := "run `pb trust`"
+	if goos == "darwin" {
+		retry = "run `pb trust` while at this Mac and approve the prompt"
 	}
 	return where + " isn't set up: the certificate wasn't approved. Everything else works. To enable it, " + retry + "."
 }

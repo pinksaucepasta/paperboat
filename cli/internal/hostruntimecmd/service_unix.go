@@ -42,6 +42,22 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 		_, err = machineguard.InstallBrowserDomain(ctx, executable, request.Owner, request.Domain)
 		return err
 	}
+	if len(args) == 1 && args[0] == "trust" {
+		// pb trust: only the browser HTTPS trust step. The guard installer re-runs it (repairing the guard if
+		// needed, as InstallBrowserDomain does); a certificate that was not approved stays pending.
+		if os.Geteuid() != 0 {
+			return hostinstall.ErrNotPrivileged
+		}
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		undo, err := machineguard.Install(ctx, executable, "", nil)
+		if undo != nil {
+			undo.Discard()
+		}
+		return err
+	}
 	if len(args) >= 1 && args[0] == "inventory" {
 		if os.Geteuid() != 0 {
 			return hostinstall.ErrNotPrivileged
