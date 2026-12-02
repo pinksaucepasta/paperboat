@@ -12,7 +12,10 @@
   "/home/ubuntu/e2e-runs/confirm/rr-g07",
   "/home/ubuntu/e2e-runs/confirm/rr-g25w",
   "/home/ubuntu/e2e-runs/confirm/web",
-  "/home/ubuntu/e2e-runs/confirm/g32"
+  "/home/ubuntu/e2e-runs/confirm/g32",
+  "/home/ubuntu/e2e-runs/20261202T151551Z-3929615",
+  "/home/ubuntu/e2e-runs/20261202T172208Z-218110",
+  "/home/ubuntu/e2e-runs/20261202T172232Z-220022"
  ],
  "rows": {
   "G-03/linux": {
@@ -266,6 +269,18 @@
   "G-32/linux": {
    "steps": 658,
    "n": 3
+  },
+  "G-45/linux": {
+   "steps": 776,
+   "n": 1
+  },
+  "G-45/macos": {
+   "steps": 683,
+   "n": 1
+  },
+  "G-45/windows": {
+   "steps": 899,
+   "n": 1
   }
  },
  "signup": 51,
