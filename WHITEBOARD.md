@@ -109,6 +109,7 @@ Left out of the launch golden run on purpose; each still needs its own check lat
 - New relay mid-session.
 - The 10k member limit.
 - Golden runner: container cells for eligible Linux rows (`e2e plan --containers` models it; runner side not built). Cuts the grouped golden from ~65 to ~55 min on 60 Linux hosts.
+  - Option: run container-eligible Linux rows on Modal (modal.com) sandboxes. Seconds to start, no pool claim or 60-host limit; pb is userspace with no TUN. Not for systemd, reboot, install, update, Windows or macOS rows, nor for the canary, which must be always-on.
 
 ## Post-launch tests
 
