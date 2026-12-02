@@ -45,7 +45,6 @@ func (c Config) RedactedJSON() string {
 	redacted.Secrets.StripeWebhookSecret = redact(redacted.Secrets.StripeWebhookSecret)
 	redacted.Secrets.GitHubClientID = redact(redacted.Secrets.GitHubClientID)
 	redacted.Secrets.GitHubClientSecret = redact(redacted.Secrets.GitHubClientSecret)
-	redacted.Secrets.GitHubAppPrivateKey = redact(redacted.Secrets.GitHubAppPrivateKey)
 	redacted.Secrets.EdgeControlCredential = redact(redacted.Secrets.EdgeControlCredential)
 	redacted.Secrets.ReceiptEmailToken = redact(redacted.Secrets.ReceiptEmailToken)
 	if redacted.Secrets.DiagnosticsAccessKey != "" {

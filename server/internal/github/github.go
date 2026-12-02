@@ -140,13 +140,22 @@ type Service struct {
 	client Client
 	cfg    config.Config
 	now    func() time.Time
-	// installations mints repository-scoped App installation tokens for machines.
-	installations InstallationTokenMinter
+	// scoper narrows the user token for machines; nil uses the HTTP client's endpoint.
+	scoper RepositoryTokenScoper
 }
 
-// SetInstallationTokens configures how machine repository credentials are minted.
-// Without it, IssueUserRepositoryAccess refuses: the user token is never leased.
-func (s *Service) SetInstallationTokens(minter InstallationTokenMinter) { s.installations = minter }
+// SetRepositoryTokenScoper replaces how machine repository credentials are narrowed (tests).
+func (s *Service) SetRepositoryTokenScoper(scoper RepositoryTokenScoper) { s.scoper = scoper }
+
+func (s *Service) repositoryTokenScoper() RepositoryTokenScoper {
+	if s.scoper != nil {
+		return s.scoper
+	}
+	if client, ok := s.client.(HTTPClient); ok {
+		return HTTPScopedTokens{BaseURL: client.BaseURL, ClientID: s.cfg.Secrets.GitHubClientID, ClientSecret: s.cfg.Secrets.GitHubClientSecret, Client: client.httpClient(), Now: s.now}
+	}
+	return nil
+}
 
 type RepositoryAccess struct {
 	Token     string
@@ -452,10 +461,10 @@ func (s *Service) ResolvePrivateRepository(ctx context.Context, userID, external
 }
 
 // IssueUserRepositoryAccess issues a machine credential for one config
-// repository: a GitHub App installation token limited to that repository and
-// contents at the asked level (read for fetch, write for publish). The connected
-// user's token only confirms the repository is still theirs and never leaves
-// the server.
+// repository: the owner's user token narrowed (POST /applications/{client_id}/
+// token/scoped) to that repository and contents at the asked level (read for
+// fetch, write for publish). The user token itself never leaves the server; if
+// narrowing fails the request is refused, never answered with the full token.
 func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, repositoryID, contentsPermission string) (RepositoryAccess, error) {
 	if contentsPermission != "read" && contentsPermission != "write" {
 		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
@@ -464,10 +473,12 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 	if parseErr != nil || numericID <= 0 {
 		return RepositoryAccess{}, ErrRepoNotFound
 	}
-	if s.installations == nil {
+	scoper := s.repositoryTokenScoper()
+	if scoper == nil {
 		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
 	}
-	token, _, _, err := s.githubTokenWithExpiry(ctx, userID)
+	// Refreshes an expiring user token first.
+	token, _, providerExpiry, err := s.githubTokenWithExpiry(ctx, userID)
 	if err != nil {
 		return RepositoryAccess{}, err
 	}
@@ -478,7 +489,7 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 	if !repository.Private || repository.CloneURL == "" || repository.DefaultBranch == "" || repository.Owner == "" || repository.Name == "" {
 		return RepositoryAccess{}, ErrRepoNotFound
 	}
-	scoped, expiresAt, err := s.installations.MintRepositoryToken(ctx, repository.Owner, repository.Name, numericID, contentsPermission)
+	scoped, expiresAt, err := scoper.ScopeRepositoryToken(ctx, token, repository.Owner, numericID, contentsPermission)
 	if err != nil {
 		return RepositoryAccess{}, err
 	}
@@ -487,6 +498,9 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 	}
 	if limit := s.now().UTC().Add(15 * time.Minute); expiresAt.After(limit) {
 		expiresAt = limit
+	}
+	if !providerExpiry.IsZero() && providerExpiry.Before(expiresAt) {
+		expiresAt = providerExpiry
 	}
 	return RepositoryAccess{Token: scoped, ExpiresAt: expiresAt}, nil
 }
