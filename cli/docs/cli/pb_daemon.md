@@ -37,5 +37,5 @@ pb daemon [--foreground [-- command...]] [flags]
 * [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
 * [pb daemon machine-guard](pb_daemon_machine-guard.md)	 - Manage protected local machine access
 * [pb daemon run](pb_daemon_run.md)	 - Run Paperboat daemon under service supervision
-* [pb daemon start](pb_daemon_start.md)	 - Start the Paperboat daemon in the background (a container without an init) and return once it has the recipe ENV
+* [pb daemon start](pb_daemon_start.md)	 - Start Paperboat in the background and return once it runs with the recipe ENV
 
