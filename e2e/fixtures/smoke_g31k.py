@@ -190,3 +190,17 @@ def member_vault(t, member, password):
     pb = '"$HOME/.local/bin/pb"'  # an init that failed because the vault exists is fine: the unlock below decides
     member.sh(f'{pb} env init --password-file {shlex.quote(path)} --recovery-file {shlex.quote(recovery)} --json >/dev/null 2>&1; '
               f'{pb} env unlock --password-stdin --json < {shlex.quote(path)} >/dev/null', timeout=180).ok()
+
+
+FIRST_KEY_LIMIT = 300
+
+
+def first_key(t, client, session, password, team, machine, password_file):
+    """G-57 setup: the team's first recording, started in the console, makes recording key generation 1."""
+    script = Path(__file__).with_name('first_recording_key.py')
+    result = run_local(t, client, session, password, script, machine.machine_id, '--team', team.id,
+                       '--vault-password-file', password_file, limit=FIRST_KEY_LIMIT)
+    receipt = result.receipt('first-recording-key')
+    if result.code or not receipt or receipt.get('status') != 'PASS':
+        raise V.SetupError(f'the first console recording did not make the team key: {(receipt or {}).get("error") or result.detail()}')
+    return receipt

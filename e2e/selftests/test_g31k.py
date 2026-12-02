@@ -3,11 +3,13 @@ wrapper needs (refused when missing, never a skip), the console-start adapter, t
 command. The smoke scripts' own logic is theirs to test: nothing of it is repeated here."""
 import json
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 
 from e2e.core import meta, platforms as P, verdict as V
 from e2e.fixtures import smoke_g31k as S
 from e2e.suites.golden import g31_recording as g31
+from e2e.suites.golden import g57_bucket_planloss as g57
 
 
 class Ticket:
@@ -99,12 +101,26 @@ class Wiring(unittest.TestCase):
         self.assertIn('devices:2', test.needs)
         self.assertIn('G-31', meta.IDS)
 
-    def test_the_key_rotation_runs_first_on_the_still_keyless_team_and_the_bucket_last(self):
+    def test_the_key_rotation_runs_first_on_the_still_keyless_team_and_bucket_and_plan_loss_are_g57s(self):
         with open(g31.__file__) as handle:
             names = [line.split("'")[1] for line in handle.read().splitlines() if "t.step('" in line]
         self.assertTrue(names[1].startswith('team recording key'), names)
-        self.assertTrue(names[-2].startswith('team bucket'), names)
-        self.assertTrue(names[-1].startswith('plan loss'), names)  # it ends the plan: nothing may follow
+        self.assertFalse([n for n in names if n.startswith(('team bucket', 'plan loss'))], names)
+        with open(g57.__file__) as handle:
+            text = handle.read()
+        names = [line.split("'")[1] for line in text.splitlines() if "t.step('" in line]
+        self.assertEqual([n.split(':')[0] for n in names], ['team bucket', 'plan loss (last)'])  # it ends the plan
+        first = text.index('t.setup(') if 't.setup(' in text else text.index('t.step(')
+        self.assertTrue(all(text.index(claim) < first for claim in ('t.account(', 't.machine(', 't.browser(')))
+        self.assertLess(text.index('first_key('), text.index("t.step('team bucket"))  # the bucket records: needs the key
+
+    def test_g57_is_its_own_web_row_under_30_minutes(self):
+        test = meta.load('G-57')
+        self.assertIn('G-57', meta.IDS)
+        self.assertEqual(tuple(test.platforms), (P.WEB,))
+        self.assertIn('team', test.needs)
+        self.assertLessEqual(test.timeout, 1800)
+        self.assertEqual(set(test.breaks), {'cancel-not-sent'})
 
 
 class Bridge(unittest.TestCase):
@@ -161,3 +177,24 @@ class Fixtures(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FirstKey(unittest.TestCase):
+    """G-57 setup: the first console recording must report key generation 1, else the setup fails (never a pass)."""
+
+    def outcome(self, code, receipt):
+        run = S.Run(code, json.dumps(receipt))
+        with unittest.mock.patch.object(S, 'run_local', return_value=run) as local:
+            result = S.first_key(Ticket(), None, None, 'pw', SimpleNamespace(id='gpteam-abc-12'),
+                                 SimpleNamespace(machine_id='m1'), '/tmp/v')
+        self.assertTrue(str(local.call_args[0][4]).endswith('first_recording_key.py'))
+        return result
+
+    def test_generation_one_passes(self):
+        self.assertEqual(self.outcome(0, {'check': 'first-recording-key', 'status': 'PASS', 'generation': 1})['generation'], 1)
+
+    def test_a_failed_or_missing_receipt_is_a_setup_failure(self):
+        for code, receipt in ((1, {'check': 'first-recording-key', 'status': 'FAIL', 'error': 'x'}),
+                              (0, {'check': 'other', 'status': 'PASS'})):
+            with self.subTest(receipt), self.assertRaises(V.SetupError):
+                self.outcome(code, receipt)

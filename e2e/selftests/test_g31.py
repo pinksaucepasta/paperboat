@@ -32,8 +32,8 @@ class Row(unittest.TestCase):
         self.assertEqual(tuple(test.platforms), (P.WEB,))
         self.assertIn('team', test.needs)
         self.assertIn('G-31', meta.IDS)
-        self.assertEqual(set(test.breaks), {'replay-unavailable', 'cancel-not-sent'})
-        self.assertEqual(test.timeout, 3600)
+        self.assertEqual(set(test.breaks), {'replay-unavailable'})
+        self.assertEqual(test.timeout, 1800)  # the split keeps it under 30 min
 
     def test_every_smoke_phase_has_a_step_and_its_receipt_names(self):
         self.assertEqual([phase for phase, _ in g31.SMOKE_PHASES], ['manual', 'second', 'rule', 'long'])

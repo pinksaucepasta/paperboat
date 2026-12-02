@@ -1,4 +1,4 @@
-"""G-31 plan loss (planloss_g31 + stripe_sandbox.py cancel-team): the Stripe cancel is sent only for the team's own fresh
+"""G-57 plan loss (planloss_g31 + stripe_sandbox.py cancel-team): the Stripe cancel is sent only for the team's own fresh
 test-mode customer, the smoke's receipt and the recording row become the verdict, and without the cancel (the sabotage) the
 step fails. Stripe, ssh, the SQL tool and the smoke are mocks; the smoke's own logic is its own."""
 import json
@@ -14,7 +14,6 @@ from unittest import mock
 
 from e2e.core import config, meta, verdict as V
 from e2e.fixtures import planloss_g31 as PL
-from e2e.suites.golden import g31_recording as g31
 
 sys.path.insert(0, str(config.DEVICE_SMOKE))
 import stripe_sandbox as SS  # noqa: E402
@@ -186,7 +185,7 @@ class Step(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_the_sabotage_is_declared_and_the_plan_loss_is_asserted(self):
-        test = meta.load('G-31')
+        test = meta.load('G-57')
         self.assertIn('cancel-not-sent', test.breaks)
         self.assertTrue(any('plan loss' in a for a in test.asserts))
 
