@@ -27,3 +27,10 @@ DOCKERFILE
 }
 
 fresh_host_down() { $docker rm -f "$name" >/dev/null 2>&1 || true; $docker volume rm "$name" >/dev/null 2>&1 || true; $docker rmi "$name" >/dev/null 2>&1 || true; }
+fresh_host_finish() { # $1: the script's exit status. Success removes the work dir; failure keeps every output in it and the container's journal, then removes the container
+ if [ "$1" = 0 ]; then rm -rf "$work"; return; fi
+ rm -f "$work/token"
+ inside 'journalctl --no-pager' > "$work/journal.log" 2>&1 || true
+ fresh_host_down
+ echo "FAILED: full outputs and the container journal are in $work" >&2
+}

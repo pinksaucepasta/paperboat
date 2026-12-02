@@ -28,7 +28,8 @@ mounted=1
 
 echo "== sender sends $size_mib MiB"
 out=$(printf '%s\n' "P=~/.local/bin/pb; head -c $((size_mib*1024*1024)) /dev/urandom > /tmp/pb-full-disk.bin; start=\$(date +%s); timeout 120 \$P send /tmp/pb-full-disk.bin --to $name --json; echo \"RC=\$? ELAPSED=\$((\$(date +%s)-start))\"; rm -f /tmp/pb-full-disk.bin" | sh -c "$sender" 2>&1) || true
-echo "$out" | tail -3 | cut -c1-300
+full=$(mktemp "${TMPDIR:-/tmp}/pb-full-disk.XXXXXX.out"); printf '%s\n' "$out" > "$full"
+echo "$out" | tail -3 | cut -c1-300; echo "full send output: $full"
 echo "$out" | grep -q '"code":"destination_storage_full"' || fail "send was not refused as destination_storage_full"
 echo "$out" | grep -q '"state_changed":false' || fail "refusal does not say nothing changed"
 echo "$out" | grep -Eq 'no room|MiB free' || fail "refusal does not say how much room there is"

@@ -19,7 +19,7 @@ name=pb-logout-$(basename "$work" | tr 'A-Z.' 'a-z-')
 step() { printf '== %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 . "$repo/tools/fresh-host.sh"
-trap 'fresh_host_down; rm -rf "$work"' EXIT HUP INT TERM
+trap 'fresh_host_finish $?' EXIT HUP INT TERM
 
 step "fresh $base host, user without lingering"
 fresh_host_up

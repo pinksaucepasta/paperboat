@@ -16,6 +16,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 D="sudo -n docker"
 $D image inspect pb-canary >/dev/null 2>&1 || $D build -q -t pb-canary - <"$here/probe/canary.Dockerfile" >/dev/null || exit 2
 domain=harness.example.test
+logdir=$(mktemp -d "${TMPDIR:-/tmp}/guard-fdstore.XXXXXX") # kept when a round fails
+
+collect() { # container path round: the container files, its journal and its output, before it is removed
+	d=$logdir/$2-$3; mkdir -p "$d"
+	$D cp "$1:/root/." "$d" >/dev/null 2>&1
+	$D logs "$1" >"$d/container.log" 2>&1
+	$D exec "$1" journalctl --no-pager >"$d/journal.log" 2>&1
+}
 
 start() { # name
 	$D rm -f "$1" >/dev/null 2>&1
@@ -80,14 +88,17 @@ for path in $([ "$which" = all ] && echo rollback uninstall purge || echo "$whic
 	for i in $(seq "$iter"); do
 		out=$($D exec $name sh /root/round.sh "$path" "$domain" "$leases" 2>&1); rc=$?
 		if ! alive $name; then
-			crashes=$((crashes + 1)); echo "$path round $i: init died (container exit $($D inspect -f '{{.State.ExitCode}}' $name))"
+			crashes=$((crashes + 1)); echo "$path round $i: init died (container exit $($D inspect -f '{{.State.ExitCode}}' $name)); logs in $logdir/$path-$i"
+			collect $name $path $i
 			start $name || exit 2
 		elif [ $rc != 0 ]; then
-			broken=$((broken + 1)); echo "$path round $i: harness step failed (rc=$rc): $out"
+			broken=$((broken + 1)); printf '%s\n' "$out" >"$logdir/$path-$i.out"; echo "$path round $i: harness step failed (rc=$rc), full output in $logdir/$path-$i.out: $(printf '%s' "$out" | tail -n 3)"
 		fi
 	done
 	echo "$path: $iter rounds, init crashes=$crashes, harness failures=$broken"
 	[ $crashes = 0 ] && [ $broken = 0 ] || fail=1
+	[ $crashes = 0 ] && [ $broken = 0 ] || collect $name $path final
 	$D rm -f $name >/dev/null
 done
+[ $fail = 0 ] && rm -rf "$logdir" || echo "failed rounds: logs kept in $logdir"
 exit $fail

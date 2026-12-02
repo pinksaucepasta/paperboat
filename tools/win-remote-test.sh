@@ -56,14 +56,14 @@ tar -C "$stage" -cf - . | ssh_ "tar -xf - -C $dir"
 echo "win-remote-test: $host: $module${args:+ $args} in the console session" >&2
 # /IT runs in the user's logged-on session without a stored password; the task is the machine's own user, elevated.
 ssh_ "schtasks /create /tn $task /tr \"%USERPROFILE%\\$dir\\.pb-run.cmd\" /sc once /st 00:00 /ru %USERNAME% /it /rl highest /f & schtasks /run /tn $task" >/dev/null
+remote=${dir//\\//} # scp wants forward slashes
+fetch() { mkdir -p "$out"; scp -q -r "$host:$remote/events" "$host:$remote/log.txt" "$host:$remote/exit" "$out/" 2>/dev/null || true; } # whatever the run wrote, partial or not
 deadline=$((SECONDS + 5400))
 until ssh_ "if exist $dir\\exit (exit 0) else (exit 1)" >/dev/null 2>&1; do
-  [ $SECONDS -lt $deadline ] || { echo "win-remote-test: no result after 90 minutes on $host" >&2; exit 1; }
+  [ $SECONDS -lt $deadline ] || { fetch; echo "win-remote-test: no result after 90 minutes on $host; partial events and log in $out" >&2; exit 1; }
   sleep 30
 done
-mkdir -p "$out"
-remote=${dir//\\//} # scp wants forward slashes
-scp -q -r "$host:$remote/events" "$host:$remote/log.txt" "$host:$remote/exit" "$out/"
+fetch
 cat "$out/log.txt"
 echo "win-remote-test: $host $sha: events and log in $out" >&2
 exit "$(tr -d '\r\n ' < "$out/exit")"

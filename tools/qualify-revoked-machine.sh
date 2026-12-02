@@ -25,12 +25,13 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 . "$repo/tools/fresh-host.sh"
 owner_pb() { ssh -o BatchMode=yes "$owner" "~/.local/bin/pb $*"; }
 cleanup() {
+ rc=$?
  # Remove the throwaway's record by its exact name if the run stopped before revoking it.
  if [ -n "${machine_created:-}" ] && ! [ -n "${revoked:-}" ]; then
   code=$(owner_pb machine revoke "$machine" --json 2>/dev/null | python3 -c 'import sys,json;d=json.load(sys.stdin);d=d.get("data",d);print(d.get("confirmation_token",""))' 2>/dev/null || true)
   [ -z "$code" ] || owner_pb machine revoke "$machine" --confirm "$code" --json >/dev/null 2>&1 || true
  fi
- fresh_host_down; rm -rf "$work"
+ fresh_host_finish "$rc"
 }
 trap cleanup EXIT HUP INT TERM
 

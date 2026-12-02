@@ -28,17 +28,19 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 . "$repo/tools/fresh-host.sh"
 owner_pb() { $owner_command "${OWNER_PB:-~/.local/bin/pb} $*"; }  # OWNER_PB: the owner computer's pb (a Windows client: its quoted pb.exe path)
 cleanup() {
+ rc=$?
  if [ -n "${machine_created:-}" ]; then
   code=$(owner_pb machine revoke "$machine" --json 2>/dev/null | python3 -c 'import sys,json;d=json.load(sys.stdin);d=d.get("data",d);print(d.get("confirmation_token",""))' 2>/dev/null || true)
   [ -z "$code" ] || owner_pb machine revoke "$machine" --confirm "$code" --json >/dev/null 2>&1 || true
  fi
- fresh_host_down; rm -rf "$work"
+
+ fresh_host_finish "$rc"
 }
 trap cleanup EXIT HUP INT TERM
 
 step "fresh $base host with sshd"
 fresh_host_up
-inside 'DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server >/dev/null 2>&1 && systemctl enable --now ssh >/dev/null 2>&1; ss -ltn | grep -q ":22 "' || fail "sshd is not listening in the throwaway"
+inside 'DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server && systemctl enable --now ssh; ss -ltn | grep -q ":22 "' > "$work/sshd.log" 2>&1 || fail "sshd is not listening in the throwaway"
 $docker cp "$pb" "$name:/home/tester/pb"
 inside 'chown tester /home/tester/pb; chmod 755 /home/tester/pb'
 
