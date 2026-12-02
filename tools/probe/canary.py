@@ -318,8 +318,9 @@ def collect_browser(alert):
 def fresh_browser_steps(now_epoch=None):
     """The steps of the newest browser run recorded here, [] when it is older than BROWSER_STALE or there is none. The status
     page gets them with every access run, so a unit fed by a browser step (Previews) stays fresh between the 5-minute browser runs."""
-    try:
-        last = json.loads((STATE / "status.json").read_text()).get("browser_last") or {}
+    try:  # BROWSER_CANARY_STATE: the state dir of a browser canary that runs in its own container (read-only mount here)
+        state = Path(os.environ.get("BROWSER_CANARY_STATE") or STATE)
+        last = json.loads((state / "status.json").read_text()).get("browser_last") or {}
         at = datetime.strptime(last["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
         steps = last["steps"]
     except (OSError, ValueError, KeyError, TypeError):

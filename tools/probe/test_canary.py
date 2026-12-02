@@ -51,6 +51,8 @@ class BrowserSteps(unittest.TestCase):
             self.assertEqual(canary.fresh_browser_steps(at + canary.BROWSER_STALE + 1), [])
         with patch.object(canary, "STATE", Path(tempfile.mkdtemp())):
             self.assertEqual(canary.fresh_browser_steps(at), [])
+        with patch.object(canary, "STATE", Path(tempfile.mkdtemp())), patch.dict(os.environ, {"BROWSER_CANARY_STATE": str(self.state("2026-12-02T15:00:00Z", steps))}):
+            self.assertEqual([s["step"] for s in canary.fresh_browser_steps(at + 60)], ["browser_status_preview"])  # a browser canary in its own container
 
     def test_the_mapped_browser_step_becomes_a_previews_result(self):
         import status_report as sr
