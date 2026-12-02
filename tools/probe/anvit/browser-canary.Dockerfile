@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-client 
  && rm -rf /var/lib/apt/lists/* \
  && mkdir /pw && cd /pw && npm install --no-audit --no-fund --omit=dev playwright-core@1.65.1
 WORKDIR /opt/probe
-COPY tools/probe/canary.py tools/probe/status_report.py tools/probe/browser_canary.py tools/probe/browser_canary.mjs tools/probe/account.py tools/probe/console_signout.mjs ./tools/probe/
+COPY tools/probe/canary.py tools/probe/status_report.py tools/probe/browser_canary.py tools/probe/browser_canary.mjs tools/probe/account.py tools/probe/console_signout.mjs tools/probe/console_machines.mjs tools/probe/sweep_daemons.py ./tools/probe/
 COPY tools/device-smoke/console_session.mjs tools/device-smoke/mint_enrollment_token.mjs ./tools/device-smoke/
 COPY deploy/health_report.py ./deploy/
 COPY tools/probe/anvit/run-every.sh tools/probe/anvit/account-slot.sh ./
