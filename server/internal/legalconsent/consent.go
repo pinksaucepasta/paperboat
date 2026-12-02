@@ -8,12 +8,11 @@ import (
 )
 
 // Version is the date the wording was published (the Refund Policy's "updated" date).
-const Version = "2026-11-19"
+const Version = "2026-12-02"
 
 // Text is shown beside the purchase button (console, CLI) and in Stripe Checkout's terms acceptance.
-const Text = "Start the service now. I agree to the Terms of Service and the Refund Policy: the plan renews automatically " +
-	"until I cancel, cancelling stops the next renewal, and payments are not refunded. I ask for the service to start " +
-	"during the 14-day withdrawal period and understand that if I withdraw, I pay for the service up to that point."
+const Text = "I agree to the Terms of Service and the Refund Policy: the plan renews automatically " +
+	"until I cancel, cancelling stops the next renewal, and payments are not refunded."
 
 // TextSHA256 identifies the exact wording a consent record refers to.
 func TextSHA256() string {

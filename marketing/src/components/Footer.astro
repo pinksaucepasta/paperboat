@@ -45,9 +45,11 @@ import { boatPath, socials } from "../site"
   </div>
   <div class="wrap">
     <div class="footer-base">
-      <svg class="sail" viewBox="0 0 600 360" aria-hidden="true">
-        <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
-      </svg>
+      <div class="lane" aria-hidden="true">
+        <svg class="sail" viewBox="0 0 600 360">
+          <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
+        </svg>
+      </div>
       <p>© 2026 Paperboat</p>
       <nav aria-label="Legal">
         <ul class="legal">
@@ -185,15 +187,24 @@ import { boatPath, socials } from "../site"
     transition: color 0.15s ease;
   }
 
-  /* The boat sails slowly along the line above the copyright, then starts again. */
+  /* The boat sails slowly along the line above the copyright: out past the right edge, back in from the left. */
   .footer-base {
     position: relative;
   }
 
-  .sail {
+  .lane {
     position: absolute;
     top: -14.5px;
     left: 0;
+    right: 0;
+    height: 14px;
+    overflow: hidden;
+    pointer-events: none;
+    container-type: inline-size;
+  }
+
+  .sail {
+    display: block;
     width: 24px;
     height: 14px;
     color: #7d9bff;
@@ -202,11 +213,11 @@ import { boatPath, socials } from "../site"
 
   @keyframes sail {
     from {
-      left: 0;
+      transform: translateX(-24px);
     }
 
     to {
-      left: calc(100% - 24px);
+      transform: translateX(100cqw);
     }
   }
 

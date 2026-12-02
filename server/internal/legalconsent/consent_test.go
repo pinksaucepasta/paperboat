@@ -7,7 +7,7 @@ import (
 
 // The Refund Policy promises these terms; the wording must keep saying them.
 func TestTextKeepsThePublishedPromises(t *testing.T) {
-	for _, want := range []string{"renews automatically", "payments are not refunded", "14-day withdrawal period", "Refund Policy"} {
+	for _, want := range []string{"renews automatically", "payments are not refunded", "Refund Policy"} {
 		if !strings.Contains(Text, want) {
 			t.Errorf("consent text lost %q", want)
 		}
