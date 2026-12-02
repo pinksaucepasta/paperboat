@@ -66,6 +66,9 @@ type usageObservedCarrier struct {
 	// refresh asks for fresh relay authority after a refusal (Authority.relayRefused: on the refusal backoff);
 	// admitted ends that backoff once the relay delivers a message (a Connect may return a cached carrier).
 	refresh, admitted func()
+	// dropRetained forgets this relay's grant held back for a withdrawal grace once the relay refused it
+	// (Authority.relayGrantRefused).
+	dropRetained func()
 }
 
 // A lost listening path is real recovery demand even before a session exists.
@@ -99,6 +102,9 @@ func (c *usageObservedCarrier) refreshIfRejected(err error) {
 	// A grant this machine does not hold (relayCredential) already asked on its own backoff: not twice.
 	if errors.Is(err, ErrRelayGrantExpired) || errors.Is(err, errRelayNotCurrent) {
 		return
+	}
+	if errors.Is(err, derpquic.ErrAdmission) && c.dropRetained != nil {
+		c.dropRetained()
 	}
 	if c.refresh != nil && (errors.Is(err, derpquic.ErrExpired) || errors.Is(err, derpquic.ErrAdmission)) {
 		c.refresh()

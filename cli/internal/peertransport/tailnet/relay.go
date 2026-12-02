@@ -575,6 +575,19 @@ func (a *Authority) relayToken(node RegionalNode, renewing bool) (string, error)
 	return tokens[node.NodeID], nil
 }
 
+// relayGrantRefused drops nodeID's grant held back for a withdrawal grace: the relay refused it, so it carries no
+// session there any more, and holding it back made the dial credential answer errRelayNotCurrent while derpquic kept
+// the refusal without dialing again (G-45, 2026-12-02: relays fenced at generation 17, fresh generation-20 grants
+// applied, no relay for minutes).
+func (a *Authority) relayGrantRefused(nodeID string) {
+	a.relay.mu.Lock()
+	defer a.relay.mu.Unlock()
+	if kept := a.relay.retained; kept != nil {
+		delete(kept.grants, nodeID)
+		delete(kept.tokens, nodeID)
+	}
+}
+
 type retainedRelayGrants struct {
 	tokens map[string]string
 	grants map[string]peernetwork.RelayGrant
@@ -660,6 +673,6 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		if a.options.TestOnlyDERPCarrier != nil {
 			carrier = a.options.TestOnlyDERPCarrier(carrier)
 		}
-		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, namespace: namespace, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }}
+		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, namespace: namespace, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }, dropRetained: func() { a.relayGrantRefused(node.NodeID) }}
 	}
 }
