@@ -8,7 +8,7 @@ Every edge/relay node runs the same monitoring, all in Docker: the node's canary
 | `pb-canary` | access canary + status page probe of this vantage (`canary.py`, every minute): the ring steps to the next node's machine, the status checks, alerts | 256 MB |
 | `pb-pair-<node>` | the pair machine of the account probe (systemd container, `TOKEN_CMD=` empty: the probe enrolls and revokes `canary-pair-*` machines on it) | 512 MB |
 | `pb-account-canary` | account probe (`canary.py --account`, same image as the browser canary): in this node's hour of a three-hour rotation (`ACCOUNT_SLOT` 0/1/2 anvit/eu/us) a WorkOS sign-in, enroll, device login, revoke, sign-out | 768 MB |
-| `pb-browser-canary` | browser canary (`browser_canary.py`): headless Chromium (one engine) through the other nodes' edges, every 5 minutes | 300 MB |
+| `pb-browser-canary` | browser canary (`browser_canary.py`): headless Chromium (one engine) through the other nodes' edges, every 5 minutes | 400 MB |
 
 Containers are non-root, read-only root filesystem, no capabilities, no docker socket, restart unless stopped, `oom_score_adj` 800 and
 `cpu_shares` 128 (the kernel kills monitoring before the pbh edge and relay), and mount only their own files read-only. They reach the canary
@@ -62,7 +62,7 @@ signed with the vantage key); lines it did not take are sent again next run.
 ## Browser canary
 
 One engine, Playwright's headless Chromium (chromium-headless-shell): it is there to catch a broken deploy, the E2E suite covers browser
-compatibility. Measured on anvit over 22 runs: cgroup memory.peak 307 MB for chromium-headless-shell against 604 MB for WebKit alone (same checks, both passed every run); at a 300 MB limit it passed 3 of 3 runs on us-west-1 without an OOM kill (page cache is reclaimed), so the limit is the same on all three nodes. It pins each link host to one edge without a container per job by `--host-resolver-rules` (`BROWSER_CANARY_LOCAL=1`,
+compatibility. Measured on anvit over 22 runs: cgroup memory.peak 307 MB for chromium-headless-shell against 604 MB for WebKit alone (same checks, both passed every run); a 300 MB limit passed 3 of 3 runs on us-west-1 but OOM-killed one eu-1 run (browser job 'Page crashed', 12-02 14:55Z), so the limit is 400 MB on all three nodes. It pins each link host to one edge without a container per job by `--host-resolver-rules` (`BROWSER_CANARY_LOCAL=1`,
 `browser_canary.mjs launch`); Playwright reports the address reached, so the "reached the pinned edge" check is unchanged. A node's own edge answers itself on eu-1 and us-west-1; anvit's own public address gets a 503
 (`preview_unserved stage=forward_failed at=forward_open`), so anvit's `CANARY_EDGES` lists the other edges only. Build contexts are the repository root
 (`.dockerignore` next to each Dockerfile keeps them small).

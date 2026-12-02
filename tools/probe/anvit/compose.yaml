@@ -72,7 +72,7 @@ services:
     build: {context: ../../.., dockerfile: tools/probe/anvit/browser-canary.Dockerfile}
     image: pb-browser-canary:local
     container_name: pb-browser-canary
-    mem_limit: ${BROWSER_CANARY_MEM:-300m}   # one headless Chromium run peaks near 300 MB including reclaimable page cache; at this limit it ran with no OOM kill (us-west-1)
+    mem_limit: ${BROWSER_CANARY_MEM:-400m}   # one headless Chromium run peaks near 307 MB including page cache; 300 MB OOM-killed a run on eu-1 (12-02 14:55Z, 'Page crashed'), 400 MB leaves headroom
     cpus: 2
     pids_limit: 1024
     shm_size: 256m
