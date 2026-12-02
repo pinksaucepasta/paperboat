@@ -1,6 +1,5 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
-import Icon from "./Icon.astro"
 import { footerColumns, legalLinks } from "../nav"
 import { boatPath, socials } from "../site"
 ---
@@ -16,11 +15,11 @@ import { boatPath, socials } from "../site"
             <li>
               {social.href ? (
                 <a href={social.href} aria-label={social.label} rel="me noopener">
-                  <Icon name={social.icon} size={18} />
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d={social.path} /></svg>
                 </a>
               ) : (
                 <span title={`${social.label}, soon`}>
-                  <Icon name={social.icon} size={18} />
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d={social.path} /></svg>
                 </span>
               )}
             </li>

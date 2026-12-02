@@ -1,6 +1,8 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
+import { Image } from "astro:assets"
 import Icon from "./Icon.astro"
+import machines from "../assets/console/machines.png"
 import { consoleUrl } from "../site"
 import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
@@ -12,9 +14,9 @@ const group = (title: string): Group => ({
   items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
 })
 const [work, online, setup] = featureGroups.map(group)
-const cases: Group = { title: "Use cases", items: useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` })) }
-// Three columns of about the same height: the short "Put things online" group shares one with the use cases.
-const menuColumns = [[work], [online, cases], [setup]]
+const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
+// The short "Put things online" column goes last, with the spotlight card under it.
+const menuColumns = [work, setup, online]
 ---
 
 <header class="nav" data-nav>
@@ -44,25 +46,31 @@ const menuColumns = [[work], [online, cases], [setup]]
   </div>
 
   <div class="menu" id="nav-menu" hidden>
-    <div class="wrap menu-inner">
+    <div class="menu-inner">
       {
-        menuColumns.map((column) => (
-          <div class="menu-col">
-            {column.map((group) => (
-              <div class:list={["menu-group", { cases: group === cases }]}>
-                <p class="menu-title">{group.title}</p>
-                <ul>
-                  {group.items.map((item) => (
-                    <li>
-                      <a class="menu-item" href={item.href}>
-                        <span class="menu-name">{item.name}</span>
-                        <span class="menu-line">{item.line}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+        menuColumns.map((group, index) => (
+          <div class="menu-group">
+            <p class="menu-title d-mono">{group.title}</p>
+            <ul>
+              {group.items.map((item) => (
+                <li>
+                  <a class="menu-item" href={item.href}>
+                    <span class="menu-name">{item.name}</span>
+                    <span class="menu-line">{item.line}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            {index === menuColumns.length - 1 && (
+              <a class="spot" href="/features/recipes/">
+                <Image src={machines} alt="" widths={[520, 1040]} sizes="260px" format="png" />
+                <span class="spot-text">
+                  <span class="spot-tag d-mono">New</span>
+                  <span class="menu-name">Recipes</span>
+                  <span class="menu-line">Set up a hundred machines in one command, each ready from the start.</span>
+                </span>
+              </a>
+            )}
           </div>
         ))
       }
@@ -82,7 +90,22 @@ const menuColumns = [[work], [online, cases], [setup]]
         </li>
       </ul>
       <div class="menu-foot">
-        <a href="/features/">All features <Icon name="arrow-right" size={14} /></a>
+        <div class="foot-head">
+          <p class="menu-title d-mono">Use cases</p>
+          <a class="all" href="/features/">All features <Icon name="arrow-right" size={14} /></a>
+        </div>
+        <ul class="cases">
+          {
+            cases.map((item) => (
+              <li>
+                <a class="menu-item" href={item.href}>
+                  <span class="menu-name">{item.name}</span>
+                  <span class="menu-line">{item.line}</span>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
       </div>
     </div>
   </div>
@@ -217,55 +240,49 @@ const menuColumns = [[work], [online, cases], [setup]]
     background: var(--paper);
   }
 
+  /* Phones: a full-width sheet under the bar. Wide screens: a floating card (below). */
   .menu {
     position: absolute;
     inset: var(--header) 0 auto 0;
     max-height: calc(100dvh - var(--header));
     overflow-y: auto;
     background: var(--paper);
-    border-top: 0.5px solid var(--rule);
-    box-shadow:
-      0 0.5px 0 var(--rule),
-      0 28px 56px -24px rgb(10 20 50 / 0.28);
+    box-shadow: 0 0.5px 0 var(--rule);
   }
 
   .menu-inner {
     display: grid;
-    gap: var(--s6);
-    padding-block: var(--s5) 0;
-  }
-
-  /* Phones list the groups in one run, use cases after the features. */
-  .menu-col {
-    display: contents;
-  }
-
-  .cases {
-    order: 1;
-  }
-
-  .menu-top {
-    order: 2;
-  }
-
-  .menu-foot {
-    order: 3;
+    gap: var(--s5);
+    padding: var(--s5) var(--gutter, 20px) 0;
   }
 
   .menu-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin-bottom: var(--s2);
-    font-size: var(--text-small);
-    color: var(--fog);
+    font-size: var(--text-tiny);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8a8d94;
+  }
+
+  .menu-title::after {
+    content: "";
+    flex: 1;
+    height: 0.5px;
+    background: var(--rule);
   }
 
   .menu-item {
     display: grid;
     gap: 2px;
-    padding: var(--s2) var(--s3);
+    padding: 10px var(--s3);
     margin-inline: calc(var(--s3) * -1);
-    border-radius: 8px;
+    border-radius: 10px;
     min-height: 44px;
     align-content: center;
+    transition: background 0.12s;
   }
 
   .menu-item:hover {
@@ -285,27 +302,47 @@ const menuColumns = [[work], [online, cases], [setup]]
     color: var(--fog);
   }
 
-  .menu-foot {
-    display: flex;
-    padding-block: var(--s4);
-    border-top: 0.5px solid var(--rule);
+  .spot {
+    display: none;
   }
 
-  .menu-foot a {
+  .menu-foot {
+    order: 1;
+    display: grid;
+    gap: var(--s2);
+  }
+
+  .menu-top {
+    order: 2;
+    padding-bottom: var(--s5);
+  }
+
+  .foot-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
+  }
+
+  .foot-head .menu-title {
+    flex: 1;
+    margin: 0;
+  }
+
+  .all {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 36px;
+    min-height: 44px;
     font-size: var(--text-ui);
     font-weight: 500;
     color: var(--ink);
   }
 
-  .menu-foot a :global(svg) {
+  .all :global(svg) {
     transition: transform 0.15s ease;
   }
 
-  .menu-foot a:hover :global(svg) {
+  .all:hover :global(svg) {
     transform: translateX(3px);
   }
 
@@ -327,25 +364,93 @@ const menuColumns = [[work], [online, cases], [setup]]
       gap: var(--s3);
     }
 
+    .menu {
+      inset: calc(var(--header) - 6px) auto auto 50%;
+      width: min(1080px, calc(100% - 48px));
+      max-height: calc(100dvh - var(--header) - 16px);
+      transform: translateX(-50%);
+      border: 0.5px solid var(--rule);
+      border-radius: 16px;
+      box-shadow:
+        0 1px 2px rgb(10 20 50 / 0.04),
+        0 24px 64px -16px rgb(10 20 50 / 0.22);
+      animation: menu-in 0.16s ease-out;
+    }
+
+    @keyframes menu-in {
+      from {
+        opacity: 0;
+        transform: translate(-50%, -6px);
+      }
+    }
+
     .menu-inner {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      column-gap: var(--s7);
-      row-gap: var(--s6);
-      padding-block: var(--s6) 0;
-    }
-
-    .menu-col {
-      display: grid;
-      align-content: start;
-      gap: var(--s6);
-    }
-
-    .menu-foot {
-      grid-column: 1 / -1;
+      gap: 0 var(--s6);
+      padding: 28px 28px 0;
     }
 
     .menu-line {
       display: block;
+    }
+
+    .spot {
+      display: block;
+      margin-top: var(--s4);
+      border: 0.5px solid var(--rule);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--surface);
+      transition: border-color 0.12s;
+    }
+
+    .spot:hover {
+      border-color: color-mix(in srgb, var(--ink) 25%, transparent);
+    }
+
+    .spot :global(img) {
+      display: block;
+      width: 100%;
+      height: 128px;
+      object-fit: cover;
+      object-position: left top;
+      border-bottom: 0.5px solid var(--rule);
+    }
+
+    .spot-text {
+      display: grid;
+      gap: 2px;
+      padding: 14px 16px 16px;
+    }
+
+    .spot-tag {
+      font-size: var(--text-tiny);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cobalt);
+    }
+
+    .menu-foot {
+      grid-column: 1 / -1;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-items: start;
+      gap: 0 var(--s6);
+      margin: var(--s5) -28px 0;
+      padding: 16px 28px 18px;
+      border-top: 0.5px solid var(--rule);
+      background: var(--surface);
+    }
+
+    .foot-head {
+      grid-column: 1 / -1;
+    }
+
+    .cases {
+      display: contents;
+    }
+
+    .cases .menu-item:hover {
+      background: var(--paper);
     }
   }
 </style>
