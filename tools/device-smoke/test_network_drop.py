@@ -57,6 +57,35 @@ class MacCut(unittest.TestCase):
             self.assertEqual(('block', None), network_drop.cut(480))
         block.assert_called_once_with('pass quick\n' + network_drop.PF_RULE, 480)
 
+    def test_the_refusal_helper_passes_the_cut_by_group_to_the_api_and_dns_only(self):
+        uid = os.getuid()
+        rules = network_drop.pf_helper_rules(['192.0.2.9', '2001:db8::9'])
+        self.assertEqual(['pass out quick on ! lo0 proto { tcp udp } from any to any port 53 group 1 no state',
+                          'pass out quick on ! lo0 proto tcp from any to 192.0.2.9 group 1 no state',
+                          'pass out quick on ! lo0 proto tcp from any to 2001:db8::9 group 1 no state'], rules.splitlines())
+        with patch.object(network_drop, 'DEVICE', None), patch.object(network_drop.winhost, 'PEER_CUT', []), \
+                patch.object(network_drop, 'DARWIN', True), patch.object(network_drop, 'pf_keep_rules', return_value='pass quick\n'), \
+                patch.object(network_drop, 'pf_block', return_value='block') as block:
+            network_drop.cut(480, ['192.0.2.9'])
+        text = block.call_args[0][0]
+        self.assertLess(text.index('pass quick'), text.index('group 1'))
+        self.assertLess(text.index('group 1'), text.index('block drop'))  # the block comes last: quick rules, first match wins
+        self.assertTrue(text.endswith('user %d\n' % uid))
+
+    def test_the_cut_is_narrowed_to_the_api_in_one_load_only_after_it_held(self):
+        counters = ('block drop out quick on ! lo0 proto tcp all user = 501\n  [ Evaluations: 50        Packets: 7         Bytes: 700         States: 0     ]\n')
+        with patch.object(network_drop, 'pf_dropped', return_value=7), patch.object(network_drop, 'sudo', return_value=done()) as load:
+            self.assertEqual('pf cut of uid %d: dropped=7' % os.getuid(), network_drop.pf_api_only(['192.0.2.9']))
+        load.assert_called_once_with('pfctl', '-a', network_drop.ANCHOR, '-f', '-',
+                                     input='block drop out quick on ! lo0 proto { tcp udp } from any to 192.0.2.9 user %d\n' % os.getuid())
+        with patch.object(network_drop, 'pf_dropped', return_value=0), patch.object(network_drop, 'sudo') as load:
+            with self.assertRaisesRegex(RuntimeError, 'not cut'):
+                network_drop.pf_api_only(['192.0.2.9'])
+        load.assert_not_called()
+        with patch.object(network_drop, 'pf_dropped', return_value=7), patch.object(network_drop, 'sudo', return_value=done(code=1)):
+            with self.assertRaisesRegex(RuntimeError, 'narrow'):
+                network_drop.pf_api_only(['192.0.2.9'])
+
     def release(self, counters):
         with patch.object(network_drop.winhost, 'PEER_CUT', []), patch.object(network_drop, 'DARWIN', True), \
                 patch.object(network_drop, 'sudo', return_value=done(counters)), patch.object(network_drop, 'pf_release') as lifted:

@@ -41,6 +41,9 @@ DIAGNOSTICS = Path.home() / ('Library/Application Support/Paperboat/state/diagno
 # The stock macOS pf.conf evaluates com.apple/* anchors, so no change to the main ruleset is needed.
 ANCHOR = 'com.apple/pbsmoke'
 PF_RULE = 'block drop out quick on ! lo0 proto { tcp udp } all user %d\n' % os.getuid()
+# net_blip.py's forced refusal: the helper must reach the API through the cut. pf matches a user or a group, not a program, so the
+# helper runs as this user with the egid of `daemon` (gid 1, which no pb process has) and only its API addresses and DNS pass.
+HELPER_GID = 1
 # A real Linux machine: the controller's SSH tunnel and a hosted runner's job run as the same user as pb, and some pb
 # services run as root, so an owner-drop would sever the first and miss the second. A container has neither.
 UNIT_CUT = (not DEVICE and not DARWIN and os.path.isdir('/run/systemd/system')
@@ -74,6 +77,26 @@ def pf_keep_rules():
         raise RuntimeError('pb and another program both talk to %s: the cut cannot tell them apart, not cut' % ', '.join(shared))
     return ''.join('pass out quick on ! lo0 proto tcp from any to %s port %d user %d flags any no state\n'
                    % (address, port, os.getuid()) for (address, port), commands in sorted(owners.items()) if 'pb' not in commands)
+
+
+def pf_helper_rules(addresses):
+    """Rules ahead of the block that let the refusal helper (egid HELPER_GID) reach `addresses` and DNS."""
+    rules = 'pass out quick on ! lo0 proto { tcp udp } from any to any port 53 group %d no state\n' % HELPER_GID
+    return rules + ''.join('pass out quick on ! lo0 proto tcp from any to %s group %d no state\n' % (address, HELPER_GID)
+                           for address in addresses)
+
+
+def pf_api_only(addresses):
+    """Replaces the anchor's rules, in one load, with a block of this user's traffic to `addresses` only. Returns what the whole
+    cut dropped before (RuntimeError, nothing replaced, when it dropped nothing)."""
+    dropped = pf_dropped()
+    if not dropped:
+        raise RuntimeError('not cut: the pf block rules dropped nothing (or the failsafe had removed them)')
+    rules = ''.join('block drop out quick on ! lo0 proto { tcp udp } from any to %s user %d\n' % (address, os.getuid())
+                    for address in addresses)
+    if sudo('pfctl', '-a', ANCHOR, '-f', '-', input=rules).returncode:
+        raise RuntimeError('pfctl could not narrow the cut to the API addresses')
+    return 'pf cut of uid %d: dropped=%d' % (os.getuid(), dropped)
 
 
 def pf_dropped():
@@ -177,15 +200,17 @@ def require_cut_tool():
         raise RuntimeError('needs sudo without a prompt for ' + command[0])
 
 
-def cut(seconds):
+def cut(seconds, helper_addresses=()):
     """Drop this client's outbound traffic for at most `seconds` (a root failsafe or a timer on the device lifts it
-    whatever happens to this process); returns (block, failsafe) for release() and failsafe.terminate()."""
+    whatever happens to this process); returns (block, failsafe) for release() and failsafe.terminate(). On macOS
+    `helper_addresses` stay reachable for the refusal helper (pf_helper_rules)."""
     if winhost.PEER_CUT:
         return winhost.peer_cut('add', 'all'), None
     if DEVICE:
         raise RuntimeError('a Windows client needs SMOKE_PEER_CUT (container_cut.sh HOST CONTAINER)')
     if DARWIN:
-        return pf_block(pf_keep_rules() + PF_RULE, seconds), None
+        rules = pf_keep_rules() + (pf_helper_rules(helper_addresses) if helper_addresses else '') + PF_RULE
+        return pf_block(rules, seconds), None
     if UNIT_CUT:
         unit_cut('add', 'all', failsafe=seconds)
         return None, None

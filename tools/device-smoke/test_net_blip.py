@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -85,7 +86,7 @@ class NetBlipTests(unittest.TestCase):
         with patch.object(net_blip, 'time', clock), patch.object(net_blip.network_drop, 'DEVICE', device), \
                 patch.object(winhost, 'PEER_CUT', ['host_cut.sh', 'peer', '1001']), \
                 patch.object(winhost, 'peer_cut', side_effect=AssertionError('the row must not cut the peer') if device else None), \
-                patch.object(net_blip.network_drop, 'cut', side_effect=lambda s: events.append('cut local %d' % s) or ('block', None)), \
+                patch.object(net_blip.network_drop, 'cut', side_effect=lambda s, helper=(): events.append('cut local %d' % s) or ('block', None)), \
                 patch.object(net_blip.network_drop, 'release', side_effect=lift), \
                 patch.object(net_blip.network_drop, 'join_cgroup', side_effect=lambda: events.append('join cgroup')), \
                 patch.object(net_blip.network_drop, 'sudo', return_value=subprocess.CompletedProcess([], 0, '', '')), \
@@ -109,6 +110,23 @@ class NetBlipTests(unittest.TestCase):
         code, report, _ = self.row(MagicMock(), proof_error=RuntimeError('not cut: sent=4 captured=40 dropped=9'))
         self.assertEqual((1, 'FAIL', None), (code, report['status'], report['cut']))
         self.assertIn('not cut', report['error'])
+
+    def test_the_mac_helper_runs_as_this_user_with_the_egid_the_pf_cut_lets_through(self):
+        args = unittest.mock.Mock(refusal_helper='/work/net-blip-refusal')
+        with patch.object(net_blip.network_drop, 'DEVICE', None), patch.object(net_blip.network_drop, 'DARWIN', True), \
+                patch.object(net_blip.subprocess, 'run') as run:
+            net_blip.helper_run(args, '--show')
+        argv = run.call_args[0][0]
+        self.assertEqual(['sudo', '-n', 'env'], argv[:3])
+        self.assertEqual([net_blip.DROP_TO_HELPER, str(os.getuid()), str(net_blip.network_drop.HELPER_GID), '/work/net-blip-refusal', '--show'],
+                         argv[argv.index('-c') + 1:])
+
+    def test_the_mac_api_cut_is_lifted_through_its_pf_anchor_and_a_linux_one_through_its_table(self):
+        with patch.object(net_blip.network_drop, 'pf_release') as pf, patch.object(net_blip.network_drop, 'unit_cut') as unit:
+            net_blip.ApiCut(('token', 'failsafe')).release()
+            pf.assert_called_once_with(('token', 'failsafe'))
+            net_blip.ApiCut().release()
+            unit.assert_called_once_with('remove')
 
     def test_a_unix_client_keeps_its_own_cut_and_the_same_deadline(self):
         code, report, events = self.row(None)

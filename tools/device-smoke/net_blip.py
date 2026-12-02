@@ -76,11 +76,11 @@ def doctor_flip(cut_at, deadline, expected=None):
     return overall, None, samples
 
 
-def cut_client(seconds):
-    """Cut the machine under test; returns (block, failsafe)."""
+def cut_client(seconds, helper_addresses=()):
+    """Cut the machine under test; returns (block, failsafe). `helper_addresses`: what the macOS cut leaves reachable for the helper."""
     if network_drop.DEVICE:
         return network_drop.DEVICE.cut_client(seconds), None
-    return network_drop.cut(seconds)
+    return network_drop.cut(seconds, helper_addresses)
 
 
 def release_client(block):
@@ -158,17 +158,32 @@ def fence_events(since):
 
 
 class ApiCut:
-    """A Linux client's cut narrowed, atomically, to the API addresses once the whole-client cut is lifted."""
+    """A Linux or macOS client's cut narrowed, atomically, to the API addresses once the whole-client cut is lifted."""
+
+    def __init__(self, pf_block=None):
+        self.pf_block = pf_block  # macOS: the whole cut's pf anchor and failsafe; None on Linux (a nft table)
 
     def release(self):
-        network_drop.unit_cut('remove')
+        if self.pf_block:
+            network_drop.pf_release(self.pf_block)
+        else:
+            network_drop.unit_cut('remove')
+
+
+DROP_TO_HELPER = ('import os, sys; user, group = int(sys.argv[1]), int(sys.argv[2]); os.setgroups([]); os.setgid(group); '
+                  'os.setuid(user); os.execv(sys.argv[3], sys.argv[3:])')
 
 
 def helper_run(args, *extra):
     """The refusal helper, outside the cut: a Windows cut only blocks pb.exe; on Linux the cut holds this check's cgroup and
-    Paperboat's units, so the helper runs in a transient system unit of the same user (no pb, no cut cgroup)."""
+    Paperboat's units, so the helper runs in a transient system unit of the same user (no pb, no cut cgroup); on macOS the
+    pf cut matches users, so the helper runs as this user with the egid network_drop.pf_helper_rules lets through."""
     if network_drop.DEVICE:
         return network_drop.DEVICE.run([args.refusal_helper, *extra], timeout=90)
+    if network_drop.DARWIN:
+        return subprocess.run(['sudo', '-n', 'env', 'HOME=' + os.environ['HOME'], sys.executable, '-c', DROP_TO_HELPER,
+                               str(os.getuid()), str(network_drop.HELPER_GID), args.refusal_helper, *extra],
+                              capture_output=True, text=True, timeout=90)
     env = ['--setenv=%s=%s' % item for item in os.environ.items() if item[0] == 'HOME' or item[0].startswith(('XDG_', 'PAPERBOAT_'))]
     return subprocess.run(['sudo', '-n', 'systemd-run', '--pipe', '--wait', '--quiet', '--collect', '--uid', str(os.getuid()), *env,
                            args.refusal_helper, *extra], capture_output=True, text=True, timeout=90)
@@ -199,8 +214,8 @@ def main():
     args = parser.parse_args()
     forced = bool(args.refusal_helper)
     strict = forced and bool(network_drop.DEVICE)  # a Windows forced run needs doctor 'unhealthy'; a Linux one, as a plain blip, not healthy
-    if args.refusal_endpoint and not forced or forced and not (network_drop.DEVICE or network_drop.UNIT_CUT):
-        parser.error('forced refusal needs --refusal-helper and a Windows device or a Linux machine with systemd units (the cut by unit)')
+    if args.refusal_endpoint and not forced or forced and not (network_drop.DEVICE or network_drop.UNIT_CUT or network_drop.DARWIN):
+        parser.error('forced refusal needs --refusal-helper and a Windows device, a Mac or a Linux machine with systemd units (the cut by unit)')
     if not network_drop.DEVICE:
         network_drop.require_cut_tool()
     network_drop.join_cgroup()
@@ -210,15 +225,17 @@ def main():
     report = {}
     since = clock()
     control_block = cut_error = None
-    block, failsafe = cut_client(args.down_seconds + 180)
+    server = addresses = None
+    if forced:  # resolved before the cut: a macOS cut lets the helper through to exactly these addresses
+        server = server_url()
+        addresses = api_addresses(server)
+        if not addresses:
+            raise SystemExit('the client could not resolve the API address')
+    block, failsafe = cut_client(args.down_seconds + 180, addresses or ())
     blocked = True
     try:
         cut_at = time.monotonic()
         if forced:
-            server = server_url()
-            addresses = api_addresses(server)
-            if not addresses:
-                raise RuntimeError('the client could not resolve the API address')
             if network_drop.DEVICE:  # Windows: only the API stays blocked, from before the whole cut is lifted
                 control_block = network_drop.DEVICE.cut_network(args.down_seconds + 180, addresses=addresses)
             endpoint = args.refusal_endpoint
@@ -237,7 +254,10 @@ def main():
         report['exec_while_down'] = exec_ok(args.target)
         time.sleep(max(0, args.down_seconds - (time.monotonic() - cut_at)))
         try:
-            if forced and not network_drop.DEVICE:  # one transaction: the whole cut becomes the API-only cut
+            if forced and network_drop.DARWIN:  # one pf load: the whole cut becomes the API-only cut
+                control_block, block, blocked = ApiCut(block), None, False  # released by the finally even if the narrowing fails
+                proof = network_drop.pf_api_only(addresses)
+            elif forced and not network_drop.DEVICE:  # one transaction: the whole cut becomes the API-only cut
                 network_drop.unit_cut('add', 'server', *addresses, failsafe=args.down_seconds + 180, replace=True)
                 control_block, proof = ApiCut(), None
             else:

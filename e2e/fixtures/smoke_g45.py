@@ -8,12 +8,14 @@ import base64
 import io
 import json
 import os
+import pathlib
 import shlex
 import subprocess
 import tarfile
+from types import SimpleNamespace
 
 from e2e.core import config, verdict as V
-from e2e.fixtures import build, pool
+from e2e.fixtures import build, pool, smokerun
 
 DIAGNOSTIC = 'paperboat-f1-error-'  # the smoke's owner-only failure files (pairing_lifecycle.command_diagnostic)
 
@@ -40,18 +42,31 @@ def closure(*scripts):
 
 HELPER = 'net-blip-refusal'
 CUT_SCRIPT = ('host_cut.sh', config.DEVICE_SMOKE / 'host_cut.sh')  # network_drop.py runs it next to itself: not python, so not in closure()
-GOARCH = {'x86_64': 'amd64', 'aarch64': 'arm64'}
+PLATFORM_BUILDS = {('Linux', 'x86_64'): ('linux', 'amd64'), ('Linux', 'aarch64'): ('linux', 'arm64'),
+                   ('Darwin', 'arm64'): ('darwin', 'arm64'), ('Darwin', 'x86_64'): ('darwin', 'amd64')}
+WINDOWS_ARCH = {'AMD64': 'amd64', 'ARM64': 'arm64'}
+
+
+def target_build(device):
+    """-> (GOOS, GOARCH) of the helper `device` runs."""
+    if device.is_windows:
+        said = device.sh('$env:PROCESSOR_ARCHITECTURE', timeout=60).ok().stdout.strip()
+        if said not in WINDOWS_ARCH:
+            raise V.SetupError(f'no net-blip-refusal build for Windows {said!r}')
+        return 'windows', WINDOWS_ARCH[said]
+    said = device.sh('uname -sm', timeout=60).ok().stdout.strip()
+    if tuple(said.split()) not in PLATFORM_BUILDS:
+        raise V.SetupError(f'no net-blip-refusal build for {said!r}')
+    return PLATFORM_BUILDS[tuple(said.split())]
 
 
 def build_helper(device):
     """cli/tools/net-blip-refusal of the controller's HEAD built static for `device` (net_blip.py's forced relay refusal) on a build
-    machine that builds (build.claim_builder, as the golden build: the controller does not build), cached by commit and architecture.
+    machine that builds (build.claim_builder, as the golden build: the controller does not build), cached by commit and platform.
     -> the file's path on the controller."""
-    machine = device.sh('uname -m', timeout=60).ok().stdout.strip()
-    if machine not in GOARCH:
-        raise V.SetupError(f'no net-blip-refusal build for {machine!r}')
+    goos, goarch = target_build(device)
     commit = build.git('rev-parse', 'HEAD').stdout.strip()
-    out = build.CACHE / f'{HELPER}-{commit[:12]}-{GOARCH[machine]}'
+    out = build.CACHE / f'{HELPER}-{commit[:12]}-{goos}-{goarch}'
     if out.exists():
         return out
     claim, host = build.claim_builder(commit, f'e2e {HELPER} build {commit[:12]}')
@@ -62,7 +77,7 @@ def build_helper(device):
             raise V.SetupError(f'cannot export {commit[:12]}: {source.stderr[-300:]}')
         host.run(f'rm -rf {remote} && mkdir -p {remote}', timeout=90)
         script = (f'set -e; cd {remote}; tar -x; ' + build.GO_PATH + build.OWN_GO_CACHE + 'cd cli; '
-                  f'GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH={GOARCH[machine]} go build -trimpath -o ../{HELPER} ./tools/{HELPER}')
+                  f'GOWORK=off CGO_ENABLED=0 GOOS={goos} GOARCH={goarch} go build -trimpath -o ../{HELPER} ./tools/{HELPER}')
         done = host.run(script, input=source.stdout, timeout=build.BUILD_SECONDS)
         if done.code:
             raise V.SetupError(f'cannot build {HELPER} on {host.alias} (exit {done.code}): {done.stderr[-800:]}')
@@ -80,9 +95,18 @@ def build_helper(device):
         pool.free_quietly(claim, build.say)
 
 
+def helper_path(device, directory):
+    """Where stage() put the refusal helper on `device`."""
+    return device.path(directory, HELPER + '.exe') if device.is_windows else f'{directory}/{HELPER}'
+
+
 def stage(device, *scripts, files=()):
     """Copy the checks and what they import to `device`, and `files` ((name, controller path) pairs, executable); returns the
-    directory they run in."""
+    directory they run in. A Windows device runs the checks from the controller (smokerun.run): only the files are copied, as .exe."""
+    if device.is_windows:
+        for name, path in files:
+            device.write(device.path(device.workdir, name + '.exe'), pathlib.Path(path).read_bytes())
+        return device.workdir
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode='w:gz') as archive:
         for name in closure(*scripts):
@@ -130,7 +154,10 @@ def command(directory, script, args):
             f'for f in tmp/{DIAGNOSTIC}*; do [ -f "$f" ] && {{ echo "--- $f"; head -c 3000 "$f"; echo; }}; done; exit $code')
 
 
-def run(device, directory, script, args, check, seconds):
-    """One smoke check on `device` (staged into `directory`). -> its receipt; CheckFailed when it did not pass."""
+def run(device, directory, script, args, check, seconds, t=None):
+    """One smoke check on `device` (staged into `directory`). -> its receipt; CheckFailed when it did not pass. A Windows device's
+    check runs on the controller (smokerun.run, which needs `t` for its log)."""
+    if device.is_windows:
+        return smokerun.run(t or SimpleNamespace(log=lambda text: None), device, directory, script, args, check, seconds)
     result = device.sh(command(directory, script, args), timeout=seconds)
     return judge(result.code, result.output, check)
