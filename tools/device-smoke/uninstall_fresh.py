@@ -29,6 +29,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from results_dir import results_dir
 from ct_env import CT_DOCKER as DOCKER, CT_EXEC as USER_EXEC, CT_HOME, CT_IMAGE, CT_RUNDIR, CT_UID, CT_USER
 PB = f'{CT_HOME}/.local/bin/pb'
 REGISTRATION = f'{CT_HOME}/.local/state/paperboat/runtime/machine-registration.json'
@@ -375,6 +376,14 @@ class Check:
             if self.keep:
                 print('kept container %s on %s (machines %s); remove it and revoke them yourself' % (self.ct, self.host, ' '.join(self.machine_ids)), file=sys.stderr, flush=True)
                 return
+            if self.leftovers:  # the container's journal and every problem, kept private before the container goes
+                folder = results_dir(__file__) / 'diagnostics'
+                folder.mkdir(parents=True, exist_ok=True)
+                _, journal = self.ssh(f'{DOCKER} exec {self.ct} journalctl --no-pager 2>&1 | tail -n 3000')
+                kept = folder / ('uninstall-fresh-%s.log' % self.ct)
+                kept.write_text(redact('\n'.join(self.leftovers) + '\n' + journal))
+                kept.chmod(0o600)
+                print('uninstall-fresh: journal and problems kept in %s' % kept, file=sys.stderr, flush=True)
             self.ssh(f'{DOCKER} rm -f {self.ct} >/dev/null 2>&1; rm -f {self.staged}')
             for machine_id in self.machine_ids:
                 self.step('teardown', lambda: self.revoke(machine_id))

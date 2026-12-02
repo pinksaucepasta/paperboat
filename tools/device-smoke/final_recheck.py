@@ -257,6 +257,13 @@ def run_entry(entry, args, results):
         code, out, secs = run(['bash', '-c', spec], env)
     lines = [l for l in out.strip().splitlines() if l.strip()]
     shown = [l for l in lines if 'FAIL' in l][:2] or lines[-1:] or ['']
+    if code:  # the check's full output, kept private (the table shows only the lines above)
+        folder = results_dir(__file__) / 'diagnostics'
+        folder.mkdir(parents=True, exist_ok=True)
+        kept = folder / ('final-recheck-%s-%d.log' % (entry['check'], int(time.time())))
+        kept.write_text(out)
+        kept.chmod(0o600)
+        shown.append('full output in ' + str(kept))
     results.append({'check': entry['check'], 'kind': entry['kind'], 'status': 'PASS' if code == 0 else 'FAIL', 'seconds': secs, 'detail': ' / '.join(shown)[:1000]})
 
 

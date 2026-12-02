@@ -38,6 +38,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 
 import console_pages
 import console_rows
@@ -158,7 +159,7 @@ def on_machine(prefix, script, args, timeout):
 
 def keep(check, text):
     """The check's full output in the results directory (mode 600); returns its path for the receipt."""
-    folder = results_dir(__file__) / 'fixture-checks'
+    folder = results_dir(__file__) / 'diagnostics'
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / ('%s-%s.log' % (check, time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())))
     path.write_text(text)
@@ -465,11 +466,11 @@ def main(argv):
             try:
                 ok, detail = CHECKS[argv[1]](m)
             except Exception as error:  # noqa: BLE001 the fixture failed: a FAIL with the reason, never a silent skip
-                ok, detail = False, '%s: %s' % (type(error).__name__, error)
+                ok, detail = False, '%s: %s log %s' % (type(error).__name__, error, keep(argv[1], traceback.format_exc()))
         if m.leftovers:  # a record that stays behind is a harness failure, whatever the check said
-            ok, detail = False, '%s; LEFT BEHIND: %s' % (detail[:200], '; '.join(m.leftovers))
+            ok, detail = False, '%s; LEFT BEHIND: %s log %s' % (detail[:200], '; '.join(m.leftovers), keep(argv[1], '\n'.join(m.leftovers)))
     except Exception as error:  # noqa: BLE001 a cleanup step raised
-        ok, detail = False, '%s: %s' % (type(error).__name__, error)
+        ok, detail = False, '%s: %s log %s' % (type(error).__name__, error, keep(argv[1], traceback.format_exc()))
     print(json.dumps({'check': argv[1], 'status': 'PASS' if ok else 'FAIL', 'detail': detail[:400], 'seconds': round(time.monotonic() - began)}), flush=True)
     return 0 if ok else 1
 
