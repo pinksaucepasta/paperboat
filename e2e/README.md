@@ -327,3 +327,11 @@ On Linux, G-35 also covers the account's own (non-recipe) ENV vault on the creat
 then a new interactive shell, `pb env run -- printenv` and `pb exec` show the value, and after `pb env unset` (with its confirmation code) all three lose it.
 `pb ssh` into the same machine is not part of it (a machine does not ssh to itself); the plain-ssh delivery and the scope layers (machine, tag) stay in
 tools/device-smoke (`env_ssh_hook.py`, `env_scopes.py`, `env_delivery.py`).
+
+## A golden run in shards
+
+Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...
+--run-dir <its own dir>` with the same `E2E_BUILD_SHA` (the harness may be newer: the row must exist in it). When the shards have
+ended, `python3 -m e2e report <first run dir> <later shard dirs...> [--out DIR]` writes one report of every cell (results.json + report.md,
+default `<first>/combined`), naming the shards; shards of different builds, or one without results (still running), are refused.
+Leftover checks run in every cell as always, so they are in the combined report too.

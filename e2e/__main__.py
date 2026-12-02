@@ -43,6 +43,8 @@ def main(argv=None):
                          help='build: copy the build under test into the stock image; published: the curl one-liner')
     reporting = commands.add_parser('report')
     reporting.add_argument('run_dir')
+    reporting.add_argument('more', nargs='*', help='later shards of the same golden run (same build): one report of all')
+    reporting.add_argument('--out', default='', help='where the combined report goes (default <run_dir>/combined)')
     one = commands.add_parser('cell')
     one.add_argument('test_id')
     one.add_argument('platform')
@@ -55,7 +57,12 @@ def main(argv=None):
     if args.command == 'cell':
         return run_cell(args.test_id, args.platform, args.copy, args.run_id, args.directory, args.broken)
     if args.command == 'report':
-        print((Path(args.run_dir) / 'report.md').read_text(), end='')
+        if not args.more:
+            print((Path(args.run_dir) / 'report.md').read_text(), end='')
+            return 0
+        from e2e.core import runner
+        out = runner.combine_reports([args.run_dir, *args.more], args.out or str(Path(args.run_dir) / 'combined'))
+        print((Path(out) / 'report.md').read_text(), end='')
         return 0
     tests = meta.collect()
     if args.command == 'list':

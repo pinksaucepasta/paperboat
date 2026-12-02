@@ -247,3 +247,31 @@ def write_report(run_dir, records, planned):
         lines += [f'- {r["id"]} {r["platform"]} #{r["copy"]}: {item}' for r, item in leftovers]
     lines += spend_lines(records)
     (run_dir / 'report.md').write_text('\n'.join(lines) + '\n')
+
+
+def combine_reports(run_dirs, out_dir):
+    """One report of a golden run started in several shards (the first queues, then later shards for rows that landed
+    after): every shard's results.json, written as one report in out_dir. Shards of different builds are refused, since one
+    golden tests one build. Returns out_dir."""
+    records, planned, builds = [], 0, set()
+    for run_dir in run_dirs:
+        path = Path(run_dir) / 'results.json'
+        try:
+            shard = json.loads(path.read_text())
+        except (OSError, ValueError) as problem:
+            raise SystemExit(f'{path}: no results ({type(problem).__name__}); a shard is folded in only after it ended')
+        for record in shard:
+            record.setdefault('notes', {})
+            record['shard'] = Path(run_dir).name
+        records += shard
+        planned += len(shard)
+        builds |= {r['notes'].get('build_sha', '') for r in shard} - {''}
+    if len(builds) > 1:
+        raise SystemExit(f'the shards tested different builds ({", ".join(sorted(builds))}): one golden tests one build')
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    write_report(out, records, planned)
+    shards = ', '.join(Path(run_dir).name for run_dir in run_dirs)
+    report = out / 'report.md'
+    report.write_text(report.read_text().replace('\n', f'\n\nShards: {shards}\n', 1))
+    return str(out)
