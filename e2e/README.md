@@ -394,6 +394,19 @@ last 720 h (30 days); the server's login lifetime is 30 days, rotated when under
 about 6 minutes, but the console session does not depend on it. A rotation by another user of the same state can invalidate the saved
 cookie: `valid()` then fails and the next cell makes a fresh state (about 2 minutes, one runner).
 
+## G-22: config sync, with the device smoke's lifecycle and the console's GitHub refusals
+
+The row's own steps (init, apply, one two-sided conflict, resolve, in sync) run first on the cell's machine. Then two existing
+checks run unchanged: `tools/device-smoke/console_github.mjs` on the browser runner with the account's signed-in state (GitHub
+shows not connected, Connect GitHub starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
+`/github/connect` link and a forged `/github/callback` code are refused, nothing connects), one step per PASS/FAIL line; and
+`tools/device-smoke/config_sync_lifecycle.py` on the machine, one step per F11-01..04 check (the smoke's own receipt says PASS
+for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Its team default check
+needs a team on the account; the row creates one through `teams.create` when the account has none. Wrappers: `e2e/fixtures/smoke_g22.py`
+(selftests `e2e/selftests/test_g22.py`). The SSH repository check needs sshd on the machine: a skipped SSH check is a FAIL.
+
+Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories, and the team default check buys a team in the Stripe sandbox (`teams.create`) when the account has none. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
+
 ## A golden run in shards
 
 Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...
