@@ -6,6 +6,8 @@ Every edge/relay node runs the same monitoring, all in Docker: the node's canary
 |---|---|---|
 | `pb-canary-b` / `pb-canary-eu` / `pb-canary-us` | the node's canary machine (systemd container, `tools/probe/canary-setup.sh`) | 512 MB |
 | `pb-canary` | access canary + status page probe of this vantage (`canary.py`, every minute): the ring steps to the next node's machine, the status checks, alerts | 256 MB |
+| `pb-pair-<node>` | the pair machine of the account probe (systemd container, `TOKEN_CMD=` empty: the probe enrolls and revokes `canary-pair-*` machines on it) | 512 MB |
+| `pb-account-canary` | account probe (`canary.py --account`, same image as the browser canary): in this node's hour of a three-hour rotation (`ACCOUNT_SLOT` 0/1/2 anvit/eu/us) a WorkOS sign-in, enroll, device login, revoke, sign-out | 768 MB |
 | `pb-browser-canary` | browser canary (`browser_canary.py`): Chromium and WebKit through the other edges, every 5 minutes; anvit and eu-1 only | 1 GB |
 
 Containers are non-root, read-only root filesystem, no capabilities, no docker socket, restart unless stopped, `oom_score_adj` 800 and
@@ -51,6 +53,8 @@ anvit `canary-b` → eu `canary-eu` → us `canary-us` → `canary-b`. Nothing r
 (`CANARY_ENV_NAME`/`CANARY_ENV_VALUE` hold the managed ENV fixture). A failing step names the pair in its error (`canary-eu -> canary-us: ...`).
 Every send removes the file it delivered from the receiver's Inbox. A new canary machine receives the ENV value only after a device that holds the
 vault is unlocked once (`pb env unlock --password-file`).
+
+Which steps run where (`PROBE_STEPS`): every node runs the ring steps plus the node-local ones (origin, preview with the verdict and WebSocket hold through the NEXT node's edge, the standing tunnel through the DNS addresses and that edge); `console_reads` only on anvit and `team_exec` (the team machine `canary-t`, a team-owned machine on anvit) only on us. `CANARY_SELF_EDGE` keeps a node's own public edge address out of its DNS lists (anvit's answers its own host with 503; the previous node in the ring covers it).
 
 Alerts (red and recovery lines) go to `/state/alerts.log` and, through the spool `/state/alerts.spool`, to the status Worker (`alert_url`,
 signed with the vantage key); lines it did not take are sent again next run.
