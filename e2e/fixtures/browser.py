@@ -134,7 +134,7 @@ def ssh_alias(device):
 def install_engine(t, alias, engine):
     """The pinned Playwright and `engine` with its system libraries on the runner `alias`, once per runner (a flock'd marker)."""
     t.log(f'browser:{alias} preparing playwright {PW_VERSION} {engine}')
-    script = (f'set -e; command -v node >/dev/null; d="{PW_DIR}"; mkdir -p "$d"; cd "$d"; exec 9>lock; flock -w 900 9; '
+    script = (f'set -e; command -v node >/dev/null || {{ echo "node is not installed on this runner" >&2; exit 3; }}; d="{PW_DIR}"; mkdir -p "$d"; cd "$d"; exec 9>lock; flock -w 900 9; '
               f'if [ ! -f ok-{engine} ]; then '
               f'[ -f node_modules/playwright/package.json ] || npm install --silent --no-audit --no-fund playwright@{PW_VERSION} >npm.log 2>&1 || {{ tail -5 npm.log >&2; exit 4; }}; '
               f'npx playwright install --with-deps {engine} >install-{engine}.log 2>&1 || {{ tail -15 install-{engine}.log >&2; exit 5; }}; '
