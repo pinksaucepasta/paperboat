@@ -311,13 +311,14 @@ managed node `curl -s 127.0.0.1:7278/metrics` and `curl -s 127.0.0.1:7280/metric
 ```sh
 python3 deploy/gated-deploy.py --what 'W4 server 2026.11.11.10 + build-host edge' \
   --commit $C --server-host tester@deployment-host --edge local --edge tester@database-test-host \
+  --canary-host root@node-1 --canary-host root@node-2 --canary-host root@node-3 \
   --deploy "PROBE='...' SQL='...' deploy/check-edges.sh --deploy '<the step 3 or 4 command>' local=<ip> database-test-host=<ip>"
 ```
 
 Name with `--commit` (full sha, repeatable) every commit whose images the command switches to: it refuses (exit 8,
 nothing touched, `--force` does not override) unless each is on `origin/main`, and after the command it reads the
 revision label of every server, relay or edge image that changed on the listed hosts; one that is not a `--commit`
-is rolled back like a failed deploy. It refuses (exit 3) when the production canary is red before the deploy; `--force '<reason>'` overrides
+is rolled back like a failed deploy. It refuses (exit 3) when the production canary is red before the deploy (`--canary-host`: every node that runs a canary controller, tools/probe/anvit/README.md; red if any is red, and the post-deploy run is one run on each, `deploy/canary_nodes.py`); `--force '<reason>'` overrides
 and writes the reason into the lock. It notes the serving server image and both edges' relay/edge images,
 runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then triggers canary runs
 until one that started after the switch passes, for up to `--wait` (420) seconds. A failed command or no

@@ -4,7 +4,7 @@
 Usage: tools/progress.py [--listen HOST:PORT]   (default 127.0.0.1:8090)
 Shows independently verified completion for Linux, macOS and Windows.
 """
-import argparse, collections, html, json, re, subprocess, threading, time
+import argparse, collections, html, json, os, re, subprocess, sys, threading, time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,7 +12,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 MARKS = ("[x]", "[ ]", "[!]", "[~]", "n/a", "—")
 FETCH_EVERY = 60
-CANARY = Path.home() / ".local/state/paperboat-canary"  # written by tools/probe/canary.py
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy"))
+import canary_nodes  # noqa: E402  (the node canaries, over ssh)
 IST = timezone(timedelta(hours=5, minutes=30))
 _page = "progress: first read of CHECKLIST.md still running, reload in a minute"
 
@@ -56,17 +57,11 @@ def parse(text):
 
 
 def canary():
-    """The production canary's status and its last 60 runs; read on every request, never cached."""
-    try:
-        status = json.loads((CANARY / "status.json").read_text())
-    except (OSError, ValueError):
-        status = None
-    try:
-        with open(CANARY / "history.jsonl") as lines:
-            history = [json.loads(line) for line in collections.deque(lines, 60)]
-    except (OSError, ValueError):
-        history = []
-    return {"status": status, "history": history}
+    """The node canaries' merged status and their last 60 runs (PROGRESS_CANARY_HOSTS: ssh targets of the nodes); read on every request, never cached."""
+    hosts = os.environ.get("PROGRESS_CANARY_HOSTS", "").split()
+    if not hosts:
+        return {"status": None, "history": []}
+    return {"status": canary_nodes.status(hosts), "history": canary_nodes.history(hosts)}
 
 
 def ist(stamp):
@@ -83,7 +78,7 @@ def canary_line(state, now=None):
     if not status or not started:
         text, ok = "no result yet", False
     elif (now - started).total_seconds() > 300:
-        text, ok = f"STALE: last run {started:%H:%M} IST (the prober on vantage-a is not running)", False
+        text, ok = f"STALE: last run {started:%H:%M} IST (a node canary is not running)", False
     elif status.get("red"):
         failed = ", ".join(s["step"] for s in run.get("steps", []) if not s.get("ok"))
         since = ist(status.get("red_since")) or started
@@ -101,7 +96,7 @@ def canary_line(state, now=None):
         f'{"" if r.get("ok") else ": " + html.escape(", ".join(s["step"] for s in r.get("steps", []) if not s.get("ok")))}"></i>'
         for r in state["history"])
     return (f'<div class="card canary {"" if ok else "red"}"><div class="row"><span>Production canary '
-            f'(exec, ssh, send, preview, tunnel between two machines, every minute)</span></div>'
+            f'(exec, ssh, send, env, preview, tunnel from each node to the next, every 2 minutes)</span></div>'
             f'<div class="row"><b>{html.escape(text)}</b></div><div class="strip">{cells}</div></div>')
 
 

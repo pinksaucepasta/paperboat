@@ -31,12 +31,12 @@ import argparse, json, os, re, shlex, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import canary_nodes
 import health_report
 import main_commit
 
-STATUS = Path.home() / ".local/state/paperboat-canary/status.json"
-UNIT = "paperboat-canary.service"
-FRESH = 300  # seconds a canary status counts as current; one run a minute, a broken run takes up to ~5 min
+STATUS = Path.home() / ".local/state/paperboat-canary/status.json"  # alerts.log only (the gate's own alerts); the canary state is read from the nodes
+FRESH = 300  # seconds a canary status counts as current; a run every 2 minutes, a broken run takes up to ~5 min
 LABEL_TRIES, LABEL_RETRY_SECONDS = 3, 5  # reads of the switched images' labels before the deploy is held
 PBH = "/usr/local/lib/paperboat-selfhost/pbh"
 SERVER_IMAGE = ("docker inspect --format '{{{{.Config.Image}}}}' \"$(python3 -c \"import json;"
@@ -64,8 +64,9 @@ def parse_edge(text):
 
 class Gate:
     def __init__(self, args, sh, deploy, canary, wall=time.time, mono=time.monotonic, say=print, stage=None,
-                 skew_status=None, alert=None, report=None, publish=None, require_main=None, sleep=time.sleep):
+                 skew_status=None, alert=None, report=None, publish=None, require_main=None, sleep=time.sleep, status=None):
         self.a, self.sh, self.deploy, self.canary, self.stage = args, sh, deploy, canary, stage
+        self.status = status or (lambda: read_status(self.a.canary_status))
         self.wall, self.mono, self.say = wall, mono, say
         self.skew_status, self.alert = skew_status or github_skew_status, alert or send_alert
         self.report = report or health_report.push
@@ -193,7 +194,7 @@ class Gate:
         if self.stage is not None and (code := self.stage()) != 0:
             self.say(f"refused: the staging step failed (exit {code}); fix staging or the build first, prod was not touched")
             return 5
-        status = read_status(self.a.canary_status)
+        status = self.status()
         if not status or self.wall() - parse_iso(status.get("updated")) > FRESH:
             status = self.canary()
         red = not status or status.get("red") is not False
@@ -347,12 +348,12 @@ def main(argv=None):
     p.add_argument("--edge", action="append", default=[], help="edge host: 'local' or an ssh target (repeatable)")
     p.add_argument("--wait", type=int, default=420, help="seconds to wait for a green canary after the switch")
     p.add_argument("--force", default="", help="deploy although the canary is red; the reason is required")
-    p.add_argument("--canary-status", default=str(STATUS))
+    p.add_argument("--canary-host", action="append", default=[], required=True,
+                   help="ssh target of a node that runs a canary controller (repeatable, all of them): red if any is red")
     a = p.parse_args(argv)
 
     def canary():
-        subprocess.run(["systemctl", "--user", "start", UNIT], timeout=420, capture_output=True)
-        return read_status(a.canary_status)
+        return canary_nodes.run_all(a.canary_host)
 
     def deploy():
         return subprocess.run(["sh", "-c", a.deploy]).returncode
@@ -361,7 +362,7 @@ def main(argv=None):
         return subprocess.run(["sh", "-c", a.stage]).returncode
 
     try:
-        return Gate(a, shell, deploy, canary, stage=stage if a.stage else None).run()
+        return Gate(a, shell, deploy, canary, stage=stage if a.stage else None, status=lambda: canary_nodes.status(a.canary_host)).run()
     except RuntimeError as error:  # the lock is already released; nothing was rolled back
         print(f"gate stopped: {error}")
         return 2

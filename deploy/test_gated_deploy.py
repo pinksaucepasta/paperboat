@@ -203,7 +203,7 @@ class GatedDeployTest(unittest.TestCase):
     def test_the_default_wait_covers_two_canary_runs_with_a_websocket_hold(self):
         with mock.patch.object(gated, 'Gate') as made:
             made.return_value.run.return_value = 0
-            gated.main(['--what', 'x', '--deploy', 'true', '--server-host', 'h', '--commit', 'a' * 40])
+            gated.main(['--what', 'x', '--deploy', 'true', '--server-host', 'h', '--commit', 'a' * 40, '--canary-host', 'n1'])
         self.assertEqual(made.call_args.args[0].wait, 420)
 
     def test_red_after_switch_rolls_back_server_and_edge_together(self):
