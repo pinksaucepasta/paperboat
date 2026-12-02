@@ -15,6 +15,7 @@ export const topLinks: NavLink[] = [
   { href: "/pricing/", label: "Pricing" },
   { href: "/security/", label: "Security" },
   { href: "/docs/", label: "Docs" },
+  { href: "/blog/", label: "Blog" },
 ]
 
 /** The comparisons the footer lists by name; the rest are one click away on /compare. */
@@ -28,6 +29,7 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
       { href: "/pricing/", label: "Pricing" },
       { href: "/security/", label: "Security" },
       { href: "/docs/", label: "Docs" },
+  { href: "/blog/", label: "Blog" },
       { href: consoleUrl, label: "Console" },
     ],
   },
