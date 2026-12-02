@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -68,6 +70,15 @@ var recipeVaultEnvironment = func(ctx context.Context, command *cobra.Command) (
 // withRecipeVaultValues adds the recipe's vault values under names the runtime did not set.
 func withRecipeVaultValues(ctx context.Context, command *cobra.Command, values []string) ([]string, error) {
 	extra, err := recipeVaultEnvironment(ctx, command)
+	// A user who cannot read the recipe key (it is the pairing user's, 0600) or has none of their own
+	// gets the recipe part from the daemon's socket while the machine-wide hook is installed; their own
+	// values load either way.
+	if denied := errors.Is(err, fs.ErrPermission); denied || err == nil && extra == nil {
+		if system := loadSystemEnvironmentHook(ctx, envHookSystemEnv()); !system.quiet && system.reason == "" {
+			extra = system.values
+		}
+		err = nil
+	}
 	if err != nil || len(extra) == 0 {
 		return values, err
 	}

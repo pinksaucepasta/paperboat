@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
+	"github.com/spf13/cobra"
 )
 
 func systemHookTestEnv(t *testing.T, goos string, files map[string]string, dirs ...string) systemenv.Env {
@@ -160,5 +162,40 @@ func TestSystemEnvHookLoadsFromDaemonSocket(t *testing.T) {
 	r := loadSystemEnvironmentHook(context.Background(), env)
 	if r.reason != "" || r.quiet || len(r.values) != 1 || r.values[0] != "API_KEY=a'b" {
 		t.Fatalf("result %+v", r)
+	}
+}
+
+// A user with their own hook who cannot read the recipe key keeps their own values and gets the
+// recipe's from the daemon socket; with the socket down they still keep their own values.
+func TestRecipeValuesFallBackToSocketWhenKeyUnreadable(t *testing.T) {
+	env := systemHookTestEnv(t, "linux", nil)
+	oldEnv, oldVault := envHookSystemEnv, recipeVaultEnvironment
+	t.Cleanup(func() { envHookSystemEnv, recipeVaultEnvironment = oldEnv, oldVault })
+	envHookSystemEnv = func() systemenv.Env { return env }
+	recipeVaultEnvironment = func(context.Context, *cobra.Command) ([]string, error) {
+		return nil, &fs.PathError{Op: "open", Path: "/root/.config/paperboat/recipe-key.json", Err: fs.ErrPermission}
+	}
+	own := []string{"OWN=1", "API_KEY=mine"}
+	if got, err := withRecipeVaultValues(context.Background(), nil, own); err != nil || strings.Join(got, ",") != "OWN=1,API_KEY=mine" {
+		t.Fatalf("no system hook: %v %v", got, err)
+	}
+	if _, err := installSystemEnvironmentHook(env, "/usr/local/bin/pb"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := withRecipeVaultValues(context.Background(), nil, own); err != nil || len(got) != 2 {
+		t.Fatalf("socket down: %v %v", got, err)
+	}
+	listener, err := net.Listen("unix", env.SocketPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string][]string{"values": {"API_KEY=recipe", "DB_URL=x"}})
+	})}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	got, err := withRecipeVaultValues(context.Background(), nil, own)
+	if err != nil || strings.Join(got, ",") != "OWN=1,API_KEY=mine,DB_URL=x" {
+		t.Fatalf("with socket: %v %v (own values win, recipe adds the rest)", got, err)
 	}
 }
