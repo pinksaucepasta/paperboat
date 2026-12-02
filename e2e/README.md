@@ -521,3 +521,19 @@ logout on the shared machine rather than under a throwaway HOME, because the che
 
 Smoke fixes made for this row: `workspace_lifecycle.py` called `pb auth switch`, which no longer exists (the workspace switch is the
 top-level `pb switch`).
+
+## G-51: billing edge cases (wraps the billing smoke checks)
+
+G-51 is an OWN row: every wrapped check must start from a Free account and buys, cancels, lets a renewal fail or removes seats, so it makes
+its own throwaway accounts (the smoke's `fresh_account.mjs`, `final-<hex>@`, deleted at its end) and cannot share the cell's account or paid
+workspace; its `needs` is one Linux host only. It runs `tools/device-smoke/fixture_checks.py <check>` unchanged on the controller (six checks,
+at most three at a time), with `SMOKE_FIXTURE_HOST` = the cell's own Linux host (Docker, `sudo -n docker`), `SMOKE_FIXTURE_PB` = the build under test for that
+host's architecture, `SMOKE_RESULTS_DIR` = `<cell>/smoke`, and the Stripe sandbox settings by name (`E2E_STRIPE_SANDBOX_HOST` /
+`SMOKE_STRIPE_SANDBOX_HOST`, `E2E_STRIPE_SANDBOX_KEY_FILE` / `SMOKE_STRIPE_SANDBOX_KEY_FILE`; the key is never read here). One step per check maps
+its receipt (`{"check","status","detail"}`, a missing receipt or a `LEFT BEHIND` detail is FAIL): `billing-declined-card` (PL-30),
+`billing-renewal-failure` (PL-31), `billing-topup` (PL-32), `billing-team-lifecycle` (PL-33 seats), `billing-usage-categories` (PL-34, which runs
+`usage_categories.py`), `billing-sandbox-purchase` (PL-35). Seven more steps read the check's step log for today's billing changes: the seat
+reduction surviving cancel then keep-plan (L37), the Seats section's scheduled seat count while cancelling, after keep-plan, right after
+Remove seats and after a reload (L38), and an abandoned Checkout neither blocking a new one nor staying payable (L38). A timeout interrupts the
+smoke with SIGINT so it deletes its own accounts and containers; the last step lists `fx-*` containers on the host and the cleanup removes them.
+`e2e/selftests/test_g51.py` fails when a step name the row reads is renamed in the smoke.
