@@ -53,7 +53,7 @@ func addPackageManager(t *testing.T, dir, name string) {
 
 func addRootHelper(t *testing.T, dir, name string) {
 	t.Helper()
-	write(t, filepath.Join(dir, name), "#!/bin/sh\nprintf '%s\\n' \"$(basename \"$0\")\" >> \"$PM_LOG\"\nexec \"$@\"\n", 0o700)
+	write(t, filepath.Join(dir, name), "#!/bin/sh\nprintf '%s\\n' \"$(basename \"$0\")\" >> \"$PM_LOG\"\ncase \"$*\" in '-n true'|-v) exit 0 ;; esac\n[ \"$1\" != -n ] || shift\nexec \"$@\"\n", 0o700)
 }
 
 // A computer without ssh-keygen gets it from its package manager first (NetBird and Tailscale install gnupg the same way),
@@ -66,7 +66,7 @@ func TestInstallerInstallsAMissingSshKeygenThroughThePackageManager(t *testing.T
 		want               string
 	}{
 		{"apt as root", "0", "apt-get", "", "apt-get update -qq\napt-get install -y -qq openssh-client\n"},
-		{"apt with sudo", "1000", "apt-get", "sudo", "sudo\napt-get update -qq\nsudo\napt-get install -y -qq openssh-client\n"},
+		{"apt with sudo", "1000", "apt-get", "sudo", "sudo\nsudo\napt-get update -qq\nsudo\napt-get install -y -qq openssh-client\n"}, // sudo -n true (admin_ready) first
 		{"dnf with doas", "1000", "dnf", "doas", "doas\ndnf install -y openssh\n"},
 		{"yum as root", "0", "yum", "", "yum install -y openssh\n"},
 		{"apk as root", "0", "apk", "", "apk add --no-cache openssh-keygen\n"},

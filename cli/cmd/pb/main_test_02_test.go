@@ -838,3 +838,23 @@ func TestCopySSHProxyNamesASSHServerThatClosedFirst(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Every uninstall cleanup step is a live step that ends with ok or failed (off a terminal: plain lines).
+func TestPerformUninstallCleanupShowsEveryStep(t *testing.T) {
+	var out bytes.Buffer
+	route := &stepOutput{}
+	stepOut := route.writer(&out)
+	err := performUninstallCleanupShowing(t.Context(), &out, route, []uninstallCleanupStep{
+		{name: "remove installed CLI manuals", run: func() error { _, err := io.WriteString(stepOut, "removed 3 manuals\n"); return err }},
+		{name: "stop local daemon", run: func() error { return errors.New("still running") }},
+	})
+	if err == nil {
+		t.Fatal("a failed step must fail the cleanup")
+	}
+	got := out.String()
+	for _, want := range []string{"Removing installed CLI manuals...\nremoved 3 manuals\n  ok (", "Stopping local daemon...\n  failed ("} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("cleanup output %q lacks %q", got, want)
+		}
+	}
+}

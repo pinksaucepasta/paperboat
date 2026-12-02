@@ -1,0 +1,48 @@
+.nh
+.TH "PB-TRUST" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-trust - Set up browser HTTPS for local services (shows the certificate prompt again)
+
+
+.SH SYNOPSIS
+\fBpb trust [flags]\fP
+
+
+.SH DESCRIPTION
+Set up browser HTTPS for *.<local access domain> URLs. Runs only the certificate trust step that install runs:
+on a Mac it shows the certificate dialog again (approve it with your admin password at the Mac's screen).
+Nothing else is changed; when browser HTTPS is already set up it says so and does nothing.
+
+.PP
+This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for trust
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

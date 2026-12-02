@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
@@ -34,8 +35,8 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 		check.Recovery, check.Fix = "Run `pb install` to install the matching machine guard.", "pb install"
 	} else if status.Ready && status.DefaultBrowserDomain != "" && !status.TrustReady {
 		check.Status = doctorpkg.StatusWarning
-		check.Summary = "Browser HTTPS trust is pending: browser URLs for local services are not trusted yet."
-		check.Recovery, check.Fix = "Run `pb install` and approve the operating system certificate prompt (on a Mac, at its screen).", "pb install"
+		check.Summary = browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain)
+		check.Recovery, check.Fix = "Run `pb trust` and approve the certificate prompt (on a Mac, at its screen).", "pb trust"
 	}
 	return check
 }

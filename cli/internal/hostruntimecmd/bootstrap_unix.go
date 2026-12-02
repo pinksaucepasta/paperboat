@@ -185,7 +185,11 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if !shouldInstallBootstrapRuntime(material) {
 		return errors.New("enrollment does not contain a managed runtime identity")
 	}
-	fmt.Fprintln(stderr, "Enrollment accepted. Setting up the machine service...")
+	fmt.Fprintln(stderr, "Enrollment accepted.")
+	// A live step through the listener and runtime download (minutes on a slow link).
+	settingUp := newPairStep(stderr, "Setting up the machine service...")
+	settingUp.spin()
+	defer settingUp.end(false) // every early return stops this step's output
 	client, err := enrollment.NewClient(nil, 15*time.Second)
 	if err != nil {
 		return failBootstrapBeforeRuntime(ctx, err, material, *stateRoot, "artifact_verification")
@@ -223,6 +227,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			return fmt.Errorf("persist machine control credential: %w", err)
 		}
 	}
+	settingUp.end(true)
 
 	if NoSystemd() {
 		// A container pairs and stops here: hostd runs in the foreground, so no service is installed.
@@ -285,8 +290,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	defer starting.end(false)
 	installCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	// Spin through the install only when sudo cannot prompt; the first helper byte stops the frames.
-	if sudoWithoutPrompt(installCtx) {
+	// Any sudo password is asked first on a clean line; the step then spins through the install.
+	if authorizeSudoForStep(installCtx) {
 		starting.spin()
 	} else {
 		starting.plain()

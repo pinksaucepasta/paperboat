@@ -7,6 +7,8 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +29,15 @@ func TestEnsureDarwinSystemTrustAddsOnceAndReusesExactRoot(t *testing.T) {
 	// is initially absent. Presence alone must trigger an explicit trust update.
 	trusted := false
 	adds := 0
+	// The dialog wait shows the installer's live step (G-33 macOS #2: 16 s with nothing new on the terminal).
+	var steps []string
+	waiting := false
+	previous := TrustWaitStep
+	t.Cleanup(func() { TrustWaitStep = previous })
+	TrustWaitStep = func(_ io.Writer, text string) func(bool) {
+		steps, waiting = append(steps, text), true
+		return func(ok bool) { waiting = false; steps = append(steps, fmt.Sprintf("end ok=%v", ok)) }
+	}
 	runner := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		if name == "/bin/launchctl" && args[0] == "asuser" { // the add runs in the console user session
 			name, args = args[2], args[3:]
@@ -47,6 +58,9 @@ func TestEnsureDarwinSystemTrustAddsOnceAndReusesExactRoot(t *testing.T) {
 			if args[len(args)-1] != pemPath {
 				t.Fatalf("unexpected certificate path: %v", args)
 			}
+			if !waiting {
+				t.Fatal("certificate dialog runs without the live wait step")
+			}
 			adds++
 			trusted = true
 			return nil, nil
@@ -62,6 +76,9 @@ func TestEnsureDarwinSystemTrustAddsOnceAndReusesExactRoot(t *testing.T) {
 	}
 	if adds != 1 {
 		t.Fatalf("security add-trusted-cert called %d times; want once", adds)
+	}
+	if strings.Join(steps, "|") != "Waiting for the certificate dialog...|end ok=true" {
+		t.Fatalf("wait steps = %q", steps)
 	}
 	receipt, err := os.ReadFile(pemPath + ".installed")
 	if err != nil || string(receipt) != "installed\n" {

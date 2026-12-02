@@ -139,12 +139,14 @@ func resumeOneShotEnrollment(ctx context.Context, input oneShotResumeInput, oper
 	config.ServerURL = resume.ServerURL
 	config.Alias = resume.Alias
 	config.Verifier = resume.Verifier
-	if resume.PairingStarted && input.Status != nil {
-		fmt.Fprintln(input.Status, "Resuming one-shot machine enrollment...")
-	}
-
 	var material bootstrap.Material
 	var err error
+	if resume.PairingStarted && input.Status != nil {
+		// A live step: the approval poll below can wait up to 15 min.
+		step := newPairStep(input.Status, "Resuming one-shot machine enrollment...")
+		step.spin()
+		defer func() { step.end(err == nil) }()
+	}
 	if resumeExpired || resume.RuntimeEnrolled {
 		material, err = operations.RecoverMaterial(ctx, config, resume.RuntimeEnrolled)
 	} else {
@@ -229,7 +231,11 @@ func createOneShotEnrollment(
 		}
 	}
 	if input.Status != nil {
-		fmt.Fprintln(input.Status, "Completing one-shot machine enrollment...")
+		step := newPairStep(input.Status, "Completing one-shot machine enrollment...")
+		step.spin()
+		material, err := operations.WaitForMaterial(ctx, config, pairing.ExpiresAt, input.PollInterval)
+		step.end(err == nil)
+		return material, resume, err
 	}
 	material, err := operations.WaitForMaterial(ctx, config, pairing.ExpiresAt, input.PollInterval)
 	return material, resume, err

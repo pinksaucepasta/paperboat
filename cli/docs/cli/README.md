@@ -269,6 +269,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team sso setup](pb_team_sso_setup.md) | Open the WorkOS Admin Portal to verify a domain and connect your identity provider |
 | [pb team sso status](pb_team_sso_status.md) | Show SSO connection, verified domains, Require SSO and exemptions |
 | [pb team transfer](pb_team_transfer.md) | Transfer team ownership |
+| [pb trust](pb_trust.md) | Set up browser HTTPS for local services (shows the certificate prompt again) |
 | [pb tunnel](pb_tunnel.md) | Manage durable tunnels or start an ephemeral tunnel |
 | [pb tunnel address](pb_tunnel_address.md) | Change a durable tunnel's public address |
 | [pb tunnel create](pb_tunnel_create.md) | Create a durable tunnel |

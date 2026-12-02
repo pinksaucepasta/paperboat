@@ -1,6 +1,7 @@
 package hostruntimecmd
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"golang.org/x/term"
 )
 
@@ -204,3 +206,41 @@ func (s *pairStep) stopOnWrite(w io.Writer) io.Writer {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// The macOS certificate-dialog wait in machineguard shows the same live step as every other install wait.
+// A dialog that was not approved leaves trust pending, never a failed install: it ends with a warning mark.
+func init() {
+	machineguard.TrustWaitStep = func(w io.Writer, text string) func(ok bool) {
+		step := newPairStep(w, text)
+		step.spin()
+		return func(ok bool) {
+			if ok {
+				step.finish("ok")
+			} else {
+				step.finish("warning")
+			}
+		}
+	}
+}
+
+// Step is a live install or uninstall step for other packages: a spinner with elapsed seconds on a terminal
+// ("still waiting" lines otherwise) that ends as [ok] or [failed].
+type Step struct{ s *pairStep }
+
+// StartStep starts a live step on w. privileged asks for any administrator password first, on its own clean line,
+// so the spinner never draws over the prompt; without a terminal to ask on, the step stays a plain line.
+func StartStep(ctx context.Context, w io.Writer, text string, privileged bool) *Step {
+	step := newPairStep(w, text)
+	if !privileged || !step.tty || authorizeAdministratorForStep(ctx) {
+		step.spin()
+	} else {
+		step.plain()
+	}
+	return &Step{s: step}
+}
+
+// End stops the step with its outcome; later calls do nothing.
+func (s *Step) End(ok bool) { s.s.end(ok) }
+
+// Writer returns w for output during the step: on a terminal each write first clears the spinner line.
+func (s *Step) Writer(w io.Writer) io.Writer { return s.s.stopOnWrite(w) }

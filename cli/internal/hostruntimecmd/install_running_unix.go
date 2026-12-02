@@ -144,6 +144,8 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	if err != nil {
 		return "", err
 	}
+	// childStderr carries the privileged child's output; during the install step it prints above the spinner.
+	var childStderr io.Writer = os.Stderr
 	invoke := func(callCtx context.Context, operation string) error {
 		body, err := json.Marshal(request)
 		if err != nil {
@@ -154,7 +156,7 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		// Its reason is also kept (bounded) in the error: scrollback was the only copy, and the local failure record
 		// held just "exit status 1" (macOS in-place upgrade, L337).
 		reason := &tailBuffer{limit: 2048}
-		command.Stdout, command.Stderr = os.Stderr, io.MultiWriter(os.Stderr, reason)
+		command.Stdout, command.Stderr = childStderr, io.MultiWriter(childStderr, reason)
 		// The root child outlives a killed sudo and keeps the stderr pipe open; Run must still return at the bound.
 		command.WaitDelay = privilegedPipeWaitDelay
 		if err = command.Run(); errors.Is(err, exec.ErrWaitDelay) {
@@ -219,9 +221,19 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	// the root step finishing the install behind a reported failure (dadape, 2026-11-26: 3 min deadline, 4 min
 	// install). It has its own generous bound; Ctrl-C still reaches it through the terminal's process group. The
 	// steps after it get the caller's budget again.
-	fmt.Fprintln(os.Stderr, "Installing Paperboat's system services; on a busy disk this can take a few minutes...")
+	// A live step (spinner + elapsed, then [ok]/[failed]). Any sudo password is asked first, on a clean line,
+	// so the spinner never draws over the prompt (G-33: 16 s with nothing new during this step).
+	installing := newPairStep(os.Stderr, "Installing Paperboat's system services (on a busy disk this can take a few minutes)...")
+	if !installing.tty || authorizeSudoForStep(ctx) {
+		installing.spin()
+	} else {
+		installing.plain()
+	}
+	childStderr = installing.stopOnWrite(os.Stderr)
 	stepCtx, cancelStep := context.WithTimeout(context.WithoutCancel(ctx), suppliedInstallBound)
 	err = invoke(stepCtx, "install-supplied")
+	installing.end(err == nil)
+	childStderr = os.Stderr
 	stepEnded := stepCtx.Err() != nil
 	cancelStep()
 	// As root without a transient service the kill ended the step itself: nothing finishes.

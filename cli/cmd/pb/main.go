@@ -552,6 +552,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.AddCommand(setupCommand())
 	root.AddCommand(updateCommand())
 	root.AddCommand(uninstallCommand())
+	root.AddCommand(trustCommand())
 	root.AddCommand(freshEnrollmentResetCommand())
 	root.AddCommand(manualInstallCommand())
 	root.AddCommand(sendCommand())

@@ -300,3 +300,19 @@ func TestInstallerTakesTheEnrollmentTokenFromPBTokenNeverFromArguments(t *testin
 		t.Fatalf("pb reset was not given the PB_TOKEN token: %q", got)
 	}
 }
+
+// Every network wait before the download is a live step that ends with ok (off a terminal: plain lines).
+func TestInstallerShowsTheReleaseLookupAndChecksumsAsSteps(t *testing.T) {
+	skipOnWindows(t)
+	r := macRelease(t)
+	env := []string{"SCENARIO=ok", "CALLS=" + filepath.Join(r.root, "calls"), "CANONICAL=" + filepath.Join(r.root, "installed")}
+	out, err := r.run(t, []string{"--no-setup"}, env...)
+	if err != nil {
+		t.Fatalf("install: %v %s", err, out)
+	}
+	for _, want := range []string{"Finding the latest Paperboat release...\n  ok (", "Downloading the signed checksums of release " + fakeVersion + "...\n  ok ("} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("installer output lacks step %q:\n%s", want, out)
+		}
+	}
+}

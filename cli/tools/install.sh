@@ -223,9 +223,31 @@ install_packages() {
     else return 1; fi
   done
 }
+# admin_ready asks for the sudo password up front, on its own line, so a step spinner never draws over the prompt.
+# It fails when the root helper would still prompt mid-step (doas has no -v); the caller then runs without a spinner.
+admin_ready() {
+  [ -n "$SUDO" ] || return 0
+  [ "$SUDO" = sudo ] || return 1
+  sudo -n true 2>/dev/null && return 0
+  sudo -v && sudo -n true 2>/dev/null
+}
+# packages_step installs packages as a live step (spinner, then [ok] or [failed]); the package manager's output goes
+# to a log that is shown only when the install fails.
+packages_step() {
+  step_title=$1
+  shift
+  if admin_ready; then
+    run_step "$step_title" install_packages_logged "$@" || { tail -n 20 "$temporary/packages.log" >&2 2>/dev/null; return 1; }
+  else
+    install_packages "$@"
+  fi
+}
+# run_plain runs a step whose helper may still prompt (no spinner over the prompt): its label, then the command.
+run_plain() { printf '%s...\n' "$1" >&2; shift; "$@"; }
+install_packages_logged() { install_packages "$@" > "$temporary/packages.log" 2>&1; }
 install_ssh_keygen() {
   echo "pb installer: ssh-keygen is missing; installing OpenSSH to verify the release signature" >&2
-  install_packages openssh-client:openssh:openssh-keygen:openssh:openssh
+  packages_step "Installing OpenSSH" openssh-client:openssh:openssh-keygen:openssh:openssh
 }
 # Downloads need curl and the CA bundle (a stock slim image may have neither when this script came by wget or a copy).
 ca_bundle_present() {
@@ -234,14 +256,14 @@ ca_bundle_present() {
 }
 if [ "$os" = linux ] && { ! command -v curl >/dev/null 2>&1 || ! ca_bundle_present; }; then
   echo "pb installer: installing curl and CA certificates to download the release" >&2
-  install_packages ca-certificates:ca-certificates:ca-certificates:ca-certificates:ca-certificates curl:curl:curl:curl:curl || true
+  packages_step "Installing curl and CA certificates" ca-certificates:ca-certificates:ca-certificates:ca-certificates:ca-certificates curl:curl:curl:curl:curl || true
 fi
 # Tailscale's installer (scripts/installer.sh 399-407) stops the same way when its download tool is still missing.
 command -v curl >/dev/null 2>&1 || { echo "The installer needs curl to download files." >&2; echo "Please install curl to proceed." >&2; exit 1; }
 download() { curl --fail --location --show-error --silent --connect-timeout 15 --max-time "$2" --max-filesize "$3" --proto '=https' --proto-redir '=https' "$1" -o "$4"; }
 # The newest release is the one GitHub marks Latest (set only after the release is fully published).
 if [ "$requested_version" = latest ]; then
-  latest_url=$(curl --silent --show-error --location --head --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' -o /dev/null -w '%{url_effective}' "https://github.com/$repository/releases/latest") || { echo "pb installer: could not reach GitHub to find the latest release; check your network and rerun" >&2; exit 1; }
+  latest_url=$(run_step "Finding the latest Paperboat release" curl --silent --show-error --location --head --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' -o /dev/null -w '%{url_effective}' "https://github.com/$repository/releases/latest") || { echo "pb installer: could not reach GitHub to find the latest release; check your network and rerun" >&2; exit 1; }
   case $latest_url in */releases/tag/*) version=${latest_url##*/} ;; *) echo "pb installer: $repository has no published release yet" >&2; exit 1 ;; esac
 else
   version=$requested_version
@@ -252,8 +274,11 @@ release_url="https://github.com/$repository/releases/download/$version"
 echo "Installing Paperboat $version for $os/$arch" >&2
 # SHA256SUMS carries the release signature only when its first line names this version, so a signed file from
 # another release cannot be replayed here.
-download "$release_url/SHA256SUMS" 60 1048576 "$temporary/SHA256SUMS" || { echo "pb installer: could not download SHA256SUMS for $version; check the version and your network" >&2; exit 1; }
-download "$release_url/SHA256SUMS.sig" 60 65536 "$temporary/SHA256SUMS.sig" || { echo "pb installer: could not download SHA256SUMS.sig for $version" >&2; exit 1; }
+download_sums() {
+  download "$release_url/SHA256SUMS" 60 1048576 "$temporary/SHA256SUMS" || { echo "pb installer: could not download SHA256SUMS for $version; check the version and your network" >&2; return 1; }
+  download "$release_url/SHA256SUMS.sig" 60 65536 "$temporary/SHA256SUMS.sig" || { echo "pb installer: could not download SHA256SUMS.sig for $version" >&2; return 1; }
+}
+run_step "Downloading the signed checksums of release $version" download_sums || exit 1
 command -v ssh-keygen >/dev/null 2>&1 || install_ssh_keygen || { echo "pb installer: ssh-keygen is required to verify the release signature and could not be installed here; install OpenSSH (openssh-client) and rerun" >&2; exit 1; }
 command -v ssh-keygen >/dev/null 2>&1 || { echo "pb installer: ssh-keygen is still missing after installing OpenSSH" >&2; exit 1; }
 printf '%s\n' "$allowed_signers" > "$temporary/allowed_signers"
@@ -312,7 +337,9 @@ if [ "$os" = linux ] && [ ! -d /run/systemd/system ]; then no_systemd=true; fi
 if [ "$pair" = true ] && [ "$no_systemd" = false ]; then
   host=$(hostname)
   [ -n "$host" ] || { echo "pb installer: could not resolve this machine hostname" >&2; exit 1; }
-  "$installer_pb" reset --confirmation 'RESET PAPERBOAT' --hostname "$host" --enrollment-token-file "$token_file" --json > "$temporary/reset.json" || {
+  # Any sudo password is asked before the step spins (admin_ready); without sudo -v the reset runs without a spinner.
+  if admin_ready; then reset_step=run_step; else reset_step=run_plain; fi
+  "$reset_step" "Clearing the previous Paperboat setup" "$installer_pb" reset --confirmation 'RESET PAPERBOAT' --hostname "$host" --enrollment-token-file "$token_file" --json > "$temporary/reset.json" || {
     status=$?
     # pb's user-facing error message (never a secret) names why reset failed; the token stays in its file.
     reason=$(pb_error_message "$temporary/reset.json")

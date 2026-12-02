@@ -1,0 +1,55 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+)
+
+// A certificate dialog that was cancelled, denied or left for its 2 minutes leaves install complete; every surface
+// (install summary, pairing, pb status, pb doctor) says so in the same words.
+func TestBrowserTrustPendingMessageNamesTheDomainAndTheRetry(t *testing.T) {
+	for _, c := range []struct{ goos, domain, want string }{
+		{"darwin", "ppr.boats", "Browser HTTPS for *.ppr.boats isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
+		{"windows", "ppr.boats", "Browser HTTPS for *.ppr.boats isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust`."},
+		{"linux", "", "Browser HTTPS isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust`."},
+	} {
+		if got := browserTrustPendingMessage(c.goos, c.domain); got != c.want {
+			t.Errorf("%s: got %q\nwant %q", c.goos, got, c.want)
+		}
+	}
+}
+
+func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
+	restoreStatus, restoreRetry := installedGuardStatus, retryBrowserTrust
+	t.Cleanup(func() { installedGuardStatus, retryBrowserTrust = restoreStatus, restoreRetry })
+	retries := 0
+	var retryErr error
+	retryBrowserTrust = func(context.Context, io.Writer) error { retries++; return retryErr }
+	run := func(trusted bool) (string, string, error) {
+		installedGuardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
+			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, DefaultBrowserDomain: "ppr.boats"}, nil
+		}
+		command := trustCommand()
+		var out, errOut bytes.Buffer
+		command.SetOut(&out)
+		command.SetErr(&errOut)
+		command.SetArgs(nil)
+		err := command.Execute()
+		return out.String(), errOut.String(), err
+	}
+	if out, _, err := run(true); err != nil || out != "Browser HTTPS is already set up.\n" || retries != 0 {
+		t.Fatalf("already trusted: out %q err %v retries %d", out, err, retries)
+	}
+	if out, _, err := run(false); err != nil || out != "Browser HTTPS is set up.\n" || retries != 1 {
+		t.Fatalf("approved: out %q err %v retries %d", out, err, retries)
+	}
+	retryErr = machineguard.ErrTrustPending
+	if _, errOut, err := run(false); err != nil || !strings.Contains(errOut, "isn't set up: the certificate wasn't approved") || !strings.Contains(errOut, "pb trust") {
+		t.Fatalf("not approved: stderr %q err %v", errOut, err)
+	}
+}

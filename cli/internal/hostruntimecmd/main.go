@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/cli/internal/commandhint"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"io"
 	"os"
 	"strings"
@@ -40,6 +41,9 @@ const NoPendingInstallationExitCode = 80
 
 // RollbackIncompleteExitCode preserves "the command failed and restoring the previous state did not finish".
 const RollbackIncompleteExitCode = 81
+
+// TrustPendingExitCode preserves "the certificate was not approved; browser HTTPS stays pending" across elevation.
+const TrustPendingExitCode = 82
 
 const rollbackIncompleteMessage = "The command failed, and restoring the previous state did not finish, so parts of Paperboat may run different versions. Run pb doctor to see why, then run the same command again: it finishes the restore first."
 
@@ -324,6 +328,9 @@ func serviceFailureExitCode(err error) int {
 	}
 	if errors.Is(err, hostinstall.ErrNoPendingInstallation) {
 		return NoPendingInstallationExitCode
+	}
+	if errors.Is(err, machineguard.ErrTrustPending) {
+		return TrustPendingExitCode
 	}
 	if _, usage := err.(serviceUsageError); usage {
 		return ServiceUsageExitCode

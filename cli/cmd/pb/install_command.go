@@ -74,6 +74,10 @@ func platformInstallCommand() *cobra.Command {
 			}
 			asJSON, _ := c.Flags().GetBool("json")
 			if asJSON {
+				// The installers read only stdout's JSON; the person watching still sees why browser HTTPS is off.
+				for _, warning := range warnings {
+					fmt.Fprintln(c.ErrOrStderr(), warning)
+				}
 				return writeCLIJSON(c.OutOrStdout(), result)
 			}
 			for _, warning := range warnings {
