@@ -20,7 +20,7 @@ from e2e.core import platforms as P
 
 SUITE = 'e2e.suites.golden'
 SUITE_DIR = Path(__file__).resolve().parents[1] / 'suites' / 'golden'
-IDS = tuple(f'G-{number:02d}' for number in (*range(1, 38), 39))  # G-38 is another branch's row
+IDS = tuple(f'G-{number:02d}' for number in (*range(1, 38), 39, 48))  # G-38 is another branch's row
 
 
 @dataclasses.dataclass(frozen=True)

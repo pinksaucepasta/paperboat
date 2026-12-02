@@ -1,6 +1,8 @@
 # Paperboat golden-path E2E
 
 The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-35 and G-48, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -406,6 +408,24 @@ needs a team on the account; the row creates one through `teams.create` when the
 (selftests `e2e/selftests/test_g22.py`). The SSH repository check needs sshd on the machine: a skipped SSH check is a FAIL.
 
 Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories, and the team default check buys a team in the Stripe sandbox (`teams.create`) when the account has none. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
+
+## G-48: Free plan and size limits, and the sign-in rate limit
+
+PL-10, PL-11, PL-13, PL-14, PL-17 and PL-18 (W3-MAP Part A). On one paired Linux machine of a throwaway Free account:
+`tools/device-smoke/free_plan.py` runs as-is (PL-10, through `fixtures/smokerun.py`); a public TCP tunnel is refused with
+the Pro wording (PL-11); a 129-byte ENV name and a 256 KiB + 1 byte ENV value are refused, while a small value still sets
+(PL-13); a 4.9 MiB config file syncs from a local bare repository and a 5 MiB + 1 byte file does not (PL-14); `pb preview
+--ttl 25h` is refused naming the 24 h maximum, and `--ttl 2m` closes on time with its URL stopped (PL-18). Every refusal
+asserts a non-zero exit, that nothing was created, and that no raw Go error appears in the output.
+
+PL-17 runs last: 15 GETs of `/v1/auth/workos/state` from the machine's network must include a 429 `rate_limited` with a
+Retry-After of at least 1 second. That burst blocks sign-in from the host's network for a minute, so the row pauses for it
+before cleanup. The client's own handling of Retry-After is not asserted: no sign-in path in the code shows one.
+
+Class: OWN (its own account and machine), with the sign-in burst last. free_plan.py refuses an account that bought seats, so the row cannot share an account with a row that buys a team; the burst blocks sign-in from the host's network for a minute. The ENV vault is set up (`pb env init` and `unlock`) before the ENV step, so the refusals are the limits and not a missing vault. Cell time: about 15-20 min (sync wait up to 7 min, two 5 min preview waits only on failure, 65 s pause).
+
+Not verified live yet: the exact text of the ENV and config refusals (the row checks non-zero exit, no leak and nothing
+created), and the config sync's first pull (it waits for automatic pull and fails loudly if a review is required first).
 
 ## A golden run in shards
 
