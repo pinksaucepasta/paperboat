@@ -212,11 +212,11 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 			return windowsActivationJournal{}, err
 		}
 		if !stageableWindowsSSHTarget(oldSSH) {
-			return windowsActivationJournal{}, errInvalidWindowsActivation
+			return windowsActivationJournal{}, fmt.Errorf("%w: the legacy SSH wrapper service is incomplete", errInvalidWindowsActivation)
 		}
 	}
 	if !activeWindowsServiceTargetsMatch(layout, config.ActiveVersion, oldHostd, oldUpdater, oldSSH, config.Source) {
-		return windowsActivationJournal{}, errInvalidWindowsActivation
+		return windowsActivationJournal{}, fmt.Errorf("%w: the installed service executables are not the owned runtime paths", errInvalidWindowsActivation)
 	}
 	if !release.SupervisorMaintenance && (strings.EqualFold(oldHostd.Executable, layout.Binary) || strings.EqualFold(oldUpdater.Executable, layout.Binary) || strings.EqualFold(oldSSH.Executable, layout.Binary)) {
 		return windowsActivationJournal{}, errors.New("Windows terminal-preserving updates require the installed native owners to be pinned during maintenance")
@@ -309,7 +309,7 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 		journal.PreviousRuntime = previousBinary
 		journal.PreviousRuntime.Path = previousPaths.Runtime
 		if !matchesWindowsComponent(journal.PreviousRuntime.Path, windowsActivationComponentTarget(previousBinary, config.Architecture)) {
-			return windowsActivationJournal{}, errInvalidWindowsActivation
+			return windowsActivationJournal{}, fmt.Errorf("%w: the previous release slot does not hold the installed binary", errInvalidWindowsActivation)
 		}
 		journal.NewHostd = oldHostd
 		journal.NewUpdater = oldUpdater
@@ -320,14 +320,14 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 		journal.PreviousSource = &local
 	}
 	if journal.PreviousSource == nil {
-		return windowsActivationJournal{}, errInvalidWindowsActivation
+		return windowsActivationJournal{}, fmt.Errorf("%w: the installed source does not describe the active version", errInvalidWindowsActivation)
 	}
 	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
 	if err != nil {
 		return windowsActivationJournal{}, err
 	}
 	if installed.Source != *journal.PreviousSource || installed.OwnerSID != config.OwnerSID || installed.StateRoot != config.RuntimeStateRoot {
-		return windowsActivationJournal{}, errInvalidWindowsActivation
+		return windowsActivationJournal{}, fmt.Errorf("%w: the installed runtime config does not match this updater", errInvalidWindowsActivation)
 	}
 	recorded, err := hostinstall.SessionOwnerRecorded(ctx, hostinstall.Request{OwnerSID: installed.OwnerSID, Source: installed.Source, SessionOwnerGeneration: installed.SessionOwnerGeneration})
 	if err != nil {
@@ -632,7 +632,7 @@ func queryWindowsServiceTarget(name, expectedArgument string) (windowsServiceTar
 	}
 	target, err := parseWindowsRuntimeServiceTarget(name, expectedArgument, config.BinaryPathName)
 	if err != nil || !validPrivilegedWindowsServiceConfig(config, mgr.StartAutomatic, mgr.ErrorNormal) {
-		return windowsServiceTarget{}, errInvalidWindowsActivation
+		return windowsServiceTarget{}, fmt.Errorf("%w: Windows service %s has an unexpected command line or configuration", errInvalidWindowsActivation, name)
 	}
 	if err := validateWindowsRecovery(item); err != nil {
 		return windowsServiceTarget{}, err
