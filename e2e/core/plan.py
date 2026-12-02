@@ -22,7 +22,9 @@ runner per account, pairs a machine to an account when the first row asks for on
 needs it.
 """
 import dataclasses
+import functools
 import json
+import math
 import os
 from pathlib import Path
 import statistics
@@ -179,11 +181,21 @@ class Group:
         return [test.id for test in self.tests]
 
 
-def group_cells(tests, ids=None, platforms=None, copies=3, containers=False):
+def cut(rows, platform, limit):
+    """[rows] of a group: whole, or split into cells of at most `limit` seconds. Parts after the first are named by the
+    number: `name-2`, ..."""
+    if not rows:
+        return []
+    return [rows] if not limit else pack(rows, platform, limit, measured())
+
+
+def group_cells(tests, ids=None, platforms=None, copies=3, containers=False, limit=None):
     """([Group], [(Test, platform, copy)]): the group cells (one per group name, platform and copy) and the cells of
     their own (OWN rows, container rows) of the selection. The same selection rules as runner.plan: an unknown id or an
     empty selection is an error. `containers`: on Linux (and the web cells, whose machines are Linux), the rows whose
-    Row.box says their checks are the same in a container run in a `<name>-box` cell of Docker containers on one host."""
+    Row.box says their checks are the same in a container run in a `<name>-box` cell of Docker containers on one host.
+    `limit`: seconds; a group whose cell would take longer is split into `<name>`, `<name>-2`, ... (pack()), each with its
+    own sign-up and machines."""
     unknown = sorted(set(ids or ()) - set(tests))
     if unknown:
         raise ValueError(f'no such test: {", ".join(unknown)}')
@@ -203,14 +215,15 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False):
             for name in list(named):
                 boxed[name] = [t for t in named[name] if ROWS[t.id].box]
                 named[name] = [t for t in named[name] if not ROWS[t.id].box]
+        parts = []  # (name, rows, box)
+        for name in sorted(named):
+            parts += [(name if n == 1 else f'{name}-{n}', rows, False) for n, rows in enumerate(cut(named[name], platform, limit), 1)]
+        for name in sorted(boxed):
+            parts += [(f'{name}-box' if n == 1 else f'{name}-box-{n}', rows, True)
+                      for n, rows in enumerate(cut(boxed[name], platform, limit), 1)]
         for copy in range(1, copies + 1):
-            for name in sorted(named):
-                if named[name]:
-                    cells.append(Group(name, platform, copy, tuple(by_id[i] for i in order_rows(t.id for t in named[name]))))
-            for name in sorted(boxed):
-                if boxed[name]:
-                    cells.append(Group(f'{name}-box', platform, copy,
-                                       tuple(by_id[i] for i in order_rows(t.id for t in boxed[name])), True))
+            for name, rows, box in parts:
+                cells.append(Group(name, platform, copy, tuple(by_id[i] for i in order_rows(t.id for t in rows)), box))
             grouped = {test.id for rows in list(named.values()) + list(boxed.values()) for test in rows}
             own += [(test, platform, copy) for test in here if test.id not in grouped]
     if not cells and not own:
@@ -219,13 +232,19 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False):
 
 
 # ---- what a plan costs ---------------------------------------------------------------------------------------------
-# The coordinator's audit of the old golden: 2,443 of its 4,327 cell-minutes were setup (host queues, sign-up and sign-in
-# slot waits, installs, pairing). A row's measured seconds are split by that share; a group cell pays the setup of its
-# hungriest row once and the rest of every row's seconds.
-SETUP_SHARE = 0.56
-MIN_BODY = 30  # seconds a row takes at least once the setup is paid
+# From the measured step times (e2e/fixtures/steps.json, `python3 -m e2e.tools.measure_steps`), not from cell totals: those
+# are mostly queueing for runners, sign-in slots and the account's deletion (golden-gaps/TIMINGS.md). With a warm pool a
+# claim costs nothing; what is left of a cell is its sign-up, installs and pairings, its rows' own steps, and a cleanup of
+# about two minutes once the account's deletion is off the critical path (branch e2e-teardown).
+STEPS = Path(__file__).resolve().parents[1] / 'fixtures' / 'steps.json'
+CLEANUP = 120         # seconds per cell
+BROWSER_PREP = 60     # the browser runner's Playwright, once per cell that has an account
+TEAM_SETUP = 300      # a paid team through Stripe's test Checkout, once per cell whose rows need one
+FALLBACK_STEPS = 0.10  # a row never measured: a tenth of its last golden cell (steps were 30 of 291 minutes), else timeout / 10
+LIMIT = 30 * 60       # no cell longer than this: a group is split into cells that each fit
+WARN = 25 * 60
 GOLDEN_RUNS = ('mac', 'windows', 'linux', 'containers', 'held25', 'rr-web', 'rr-mac')  # run dirs of the last golden
-JOBS = (8, 12)
+JOBS = ()
 
 
 def last_golden_roots():
@@ -234,8 +253,8 @@ def last_golden_roots():
 
 
 def measured(roots=None):
-    """{(id, platform): (seconds, where from)} from the results.json of the last golden's run dirs: the median of the
-    PASS cells, else of the FAIL ones (a SETUP-FAIL says nothing about the row)."""
+    """{(id, platform): (seconds, where from)} of whole cells from the results.json of the last golden's run dirs (the
+    median of the PASS cells, else of the FAIL ones): only the fallback for a row with no measured steps."""
     found = {}
     for root in roots if roots is not None else last_golden_roots():
         try:
@@ -252,14 +271,59 @@ def measured(roots=None):
     return table
 
 
-def seconds_of(test, platform, table, data=None):
-    """(seconds one cell of this row took, where the number comes from): the last golden's, else durations.json's p95,
-    else half the row's timeout (never run)."""
-    if (test.id, platform) in table:
-        return table[(test.id, platform)]
-    from e2e.fixtures import durations
-    p95 = durations.measured_p95(data, test.id, platform) if data else None
-    return (float(p95), 'durations.json p95') if p95 else (test.timeout / 2, 'half the timeout (never run)')
+@functools.lru_cache(maxsize=1)
+def step_times():
+    """steps.json, or the numbers TIMINGS.md measured when the file is not there."""
+    try:
+        return json.loads(STEPS.read_text())
+    except (OSError, ValueError):
+        return {'rows': {}, 'signup': 51, 'login': 4, 'install': {'linux': 90, 'macos': 77, 'windows': 132}}
+
+
+def row_steps(test, platform, table=None):
+    """(seconds the row's own steps take, where the number comes from)."""
+    rows = step_times()['rows']
+    if f'{test.id}/{platform}' in rows:
+        return rows[f'{test.id}/{platform}']['steps'], 'measured steps'
+    other = [found['steps'] for key, found in rows.items() if key.split('/')[0] == test.id]
+    if other:
+        return statistics.median(other), 'measured steps of another platform'
+    if table and (test.id, platform) in table:
+        return table[(test.id, platform)][0] * FALLBACK_STEPS, 'a tenth of its last golden cell'
+    return test.timeout * FALLBACK_STEPS, 'a tenth of its timeout (never run)'
+
+
+def fixture_seconds(wanted, team=False):
+    """The setup a cell pays once: sign-up and browser, then each machine's install and login one after the other, and
+    the team. `wanted`: group.setups()."""
+    data = step_times()
+    seconds = (data['signup'] + BROWSER_PREP) if wanted['account'] else 0
+    for platform, count in wanted['devices'].items():
+        seconds += count * (data['install'].get(platform, 90) + data['login'])
+    return seconds + (TEAM_SETUP if team else 0)
+
+
+def cell_parts(tests, platform, table=None):
+    """(fixture, steps, cleanup) seconds of one cell of these rows on this platform."""
+    from e2e.core import group as G
+    wanted = G.setups(tests, platform)
+    steps = sum(row_steps(test, platform, table)[0] for test in tests)
+    return fixture_seconds(wanted, any('team' in test.needs for test in tests)), steps, CLEANUP
+
+
+def pack(tests, platform, limit=LIMIT, table=None):
+    """The rows of one group split into cells that each take `limit` seconds or less, sharing nothing but the group's
+    name: first fit by decreasing steps. A row that does not fit alone is a cell of its own."""
+    bins = []
+    for test in sorted(tests, key=lambda t: (-row_steps(t, platform, table)[0], t.id)):
+        for rows in bins:
+            if sum(cell_parts(rows + [test], platform, table)) <= limit:
+                rows.append(test)
+                break
+        else:
+            bins.append([test])
+    return sorted(([t for i in order_rows(t.id for t in rows) for t in rows if t.id == i] for rows in bins),
+                  key=lambda rows: rows[0].id)
 
 
 def box_hosts(devices):
@@ -269,13 +333,13 @@ def box_hosts(devices):
 
 
 def hosts_of(test, platform, box=False):
-    """{pool: hosts} a cell of the row holds all the time: Linux (devices, the browser runner), and the Mac or Windows
-    host when the row claims one (the platform's machine is one of the devices). `box`: its devices are containers."""
+    """{pool: hosts} a cell of the row holds all the time: Linux (devices, the browser runner's share), the Mac or Windows
+    host when the row claims one (the platform's machine is one of the devices), and `browser`: that share alone, which
+    the runner's browser hosts (E2E_BROWSER_SLOTS cells each) are limited in. `box`: its devices are containers."""
     from e2e.fixtures import hostbudget
-    browser = int(hostbudget.wants_browser(test))
-    devices = hostbudget.linux_need(test, platform) - browser
-    # the browser runner is shared by up to browser_slots() cells (fixtures/hostbudget.py): a share of a host
-    pools = {'linux': (box_hosts(devices) if box else devices) + browser / hostbudget.browser_slots()}
+    browser = int(hostbudget.wants_browser(test)) / hostbudget.browser_slots()
+    devices = hostbudget.linux_need(test, platform) - int(hostbudget.wants_browser(test))
+    pools = {'linux': (box_hosts(devices) if box else devices) + browser, 'browser': browser}
     if platform in (P.MACOS, P.WINDOWS) and any(need.startswith('devices:') for need in test.needs):
         pools[platform] = 1
     return {name: count for name, count in pools.items() if count}
@@ -298,37 +362,42 @@ def boxed(test, platform, containers):
     return bool(containers and platform not in (P.MACOS, P.WINDOWS) and ROWS.get(test.id, Row('', '')).box)
 
 
-def own_cost(test, platform, table, data, containers=False):
-    seconds, source = seconds_of(test, platform, table, data)
-    return {'seconds': seconds, 'hosts': hosts_of(test, platform, boxed(test, platform, containers)), 'source': source, 'accounts': accounts_of(test),
-            'installs': installs_of(test), 'jobs': job_pool(platform), 'label': f'{test.id} {platform}',
-            'setup': seconds * SETUP_SHARE,
-            'why': ROWS[test.id].why if test.id in ROWS else ''}
+def job_pool(platform):
+    """The queue a platform's cells wait in: one per `e2e run` of the golden (containers share one)."""
+    return 'containers' if platform in P.CONTAINERS else platform
 
 
-def group_cost(group, table, data):
-    """What one group cell costs: the setup of its hungriest row once, then every row without its setup."""
+def own_cost(test, platform, table=None, data=None, containers=False):
+    fixture, steps, cleanup = cell_parts([test], platform, table)
+    return {'seconds': fixture + steps + cleanup, 'fixture': fixture, 'steps': steps, 'setup': fixture,
+            'hosts': hosts_of(test, platform, boxed(test, platform, containers)), 'source': row_steps(test, platform, table)[1],
+            'accounts': accounts_of(test), 'installs': installs_of(test), 'jobs': job_pool(platform),
+            'label': f'{test.id} {platform}', 'why': ROWS[test.id].why if test.id in ROWS else ''}
+
+
+def group_cost(group, table=None, data=None):
+    """What one group cell costs: its fixture once, then every row's steps, then the cleanup."""
     from e2e.core import group as G
+    from e2e.fixtures import hostbudget
+    fixture, steps, cleanup = cell_parts(list(group.tests), group.platform, table)
     wanted = G.setups(group.tests, group.platform)
     machines = sum(wanted['devices'].values())
-    rows = [seconds_of(test, group.platform, table, data) for test in group.tests]
-    fixture = max(seconds for seconds, _ in rows) * SETUP_SHARE
-    body = sum(max(seconds * (1 - SETUP_SHARE), MIN_BODY) for seconds, _ in rows)
-    from e2e.fixtures import hostbudget
-    linux = (box_hosts(machines) if group.box else machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)) \
-        + int(wanted['account']) / hostbudget.browser_slots()
-    hosts = {'linux': linux}
+    share = int(wanted['account']) / hostbudget.browser_slots()
+    linux = (box_hosts(machines) if group.box else machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)) + share
+    hosts = {'linux': linux, 'browser': share}
     if group.platform in (P.MACOS, P.WINDOWS) and machines:
         hosts[group.platform] = 1
-    return {'seconds': fixture + body, 'fixture': fixture, 'body': body, 'hosts': {k: v for k, v in hosts.items() if v},
-            'source': ', '.join(sorted({source for _, source in rows})), 'jobs': job_pool(group.platform),
-            'accounts': max((accounts_of(t) for t in group.tests), default=0), 'installs': machines, 'setup': fixture,
+    return {'seconds': fixture + steps + cleanup, 'fixture': fixture, 'steps': steps, 'setup': fixture,
+            'hosts': {k: v for k, v in hosts.items() if v}, 'source': 'measured steps', 'jobs': job_pool(group.platform),
+            'accounts': max((accounts_of(t) for t in group.tests), default=0), 'installs': machines,
             'label': f'{group.name} {group.platform}', 'why': ''}
 
 
 POOL_SCRIPTS = {'linux': ('linuxpool.sh', r'^MAX=(\d+)'), 'macos': ('macpool.sh', r'^MAX=(\d+)'),
                 'windows': ('winpool.sh', r'^SLOTS=\(([\d ]+)\)')}
 POOL_DEFAULT = {'linux': 60, 'macos': 15, 'windows': 14}  # what the scripts said on 2026-12-02, if they cannot be read
+# Blacksmith/pool hosts that serve browser runners at once (TIMINGS.md: the board showed about 24 in use)
+BROWSER_HOSTS = int(os.environ.get('E2E_BROWSER_HOSTS') or 24)
 
 
 def pool_sizes():
@@ -336,7 +405,7 @@ def pool_sizes():
     pool can hold, not what is up now. Nothing about which hosts exist is read or printed."""
     import re
     from e2e.core import config
-    sizes = dict(POOL_DEFAULT)
+    sizes = dict(POOL_DEFAULT, browser=BROWSER_HOSTS)
     for pool, (name, pattern) in POOL_SCRIPTS.items():
         try:
             found = re.search(pattern, (config.DEVICE_SMOKE / name).read_text(), re.MULTILINE)
@@ -345,11 +414,6 @@ def pool_sizes():
         if found:
             sizes[pool] = len(found[1].split()) if ' ' in found[1] or pool == 'windows' else int(found[1])
     return sizes
-
-
-def job_pool(platform):
-    """The queue a platform's cells wait in: one per `e2e run` of the golden (containers share one)."""
-    return 'containers' if platform in P.CONTAINERS else platform
 
 
 def browser_slots():
@@ -391,9 +455,22 @@ def simulate(cells, scenario, pools=None, spacing=None):
     return {'wall': max((item[0] for item in running), default=0), 'ramp': last_start, 'peak': peak}
 
 
+def wave(cells, count, table=None):
+    """{pool name: hosts} the first `count` cells of a run (the order of runner.plan_grouped) hold at once: what
+    `e2e run --preclaim` claims before the first cell starts (fixtures/warm.py). A browser runner is a Linux host."""
+    names = {'linux': 'linuxpool', 'macos': 'macpool', 'windows': 'winpool'}
+    held = {}
+    for cell in cells[:count]:
+        cost = group_cost(cell, table) if isinstance(cell, Group) else own_cost(cell[0], cell[1], table)
+        for key, need in cost['hosts'].items():
+            if key in names:
+                held[names[key]] = held.get(names[key], 0) + need
+    return {name: math.ceil(need - 1e-9) for name, need in held.items()}
+
+
 def scenarios(jobs=JOBS, by=None):
-    """[(label, scenario)]: a total job count each, and the per-platform limits when given."""
-    found = [(f'{n} jobs', {'total': n}) for n in jobs]
+    """[(label, scenario)]: the real pools alone, then a total job count each, and the per-platform limits when given."""
+    found = [('real pools', {})] + [(f'{n} jobs', {'total': n}) for n in jobs]
     if by:
         found.append(('per platform: ' + ', '.join(f'{name} {n}' for name, n in sorted(by.items())), {'by': dict(by)}))
     return found
@@ -401,48 +478,54 @@ def scenarios(jobs=JOBS, by=None):
 
 def estimate(groups, own, jobs=JOBS, roots=None, data=None, by=None, pools=None, containers=False):
     """The plan's cost, grouped against today's mode for the same selection: one cell per row, platform and copy."""
-    if data is None:
-        try:
-            from e2e.fixtures import durations
-            data = durations.load()
-        except (OSError, ValueError):
-            data = None
     table = measured(roots)
-    grouped_cells = [group_cost(group, table, data) for group in groups] + [own_cost(t, p, table, data, containers) for t, p, _ in own]
+    grouped_cells = [group_cost(group, table) for group in groups] + [own_cost(t, p, table, None, containers) for t, p, _ in own]
     todays = list(own)
     for group in groups:
         todays += [(test, group.platform, group.copy) for test in group.tests]
-    today_cells = [own_cost(t, p, table, data) for t, p, _ in todays]
+    today_cells = [own_cost(t, p, table) for t, p, _ in todays]
     wanted = scenarios(jobs, by)
+    sizes = pool_sizes() if pools is None else pools
 
     def total(cells):
         pool_seconds = {}
         for cell in cells:
             for name, count in cell['hosts'].items():
                 pool_seconds[name] = pool_seconds.get(name, 0) + count * cell['seconds']
-        runs = {label: simulate(cells, scenario, pools) for label, scenario in wanted}
+        runs = {label: simulate(cells, scenario, sizes) for label, scenario in wanted}
         return {'cells': len(cells), 'accounts': sum(c['accounts'] for c in cells),
                 'setup': sum(c['setup'] for c in cells),
                 'installs': sum(c['installs'] for c in cells), 'host_seconds': pool_seconds, 'runs': runs,
                 'longest': max((c['seconds'] for c in cells), default=0),
+                'bounds': {name: seconds / sizes[name] for name, seconds in pool_seconds.items() if name in sizes},
                 'claims': {name: sum(c['hosts'].get(name, 0) for c in cells)
                            for name in sorted({n for c in cells for n in c['hosts']})}}
     return {'grouped': total(grouped_cells), 'today': total(today_cells), 'cells': grouped_cells,
             'labels': [label for label, _ in wanted]}
 
 
-def over_limit(groups, own, cells, limit=3600):
-    """[(label, minutes, why)] of every cell longer than `limit` seconds: a group that should be split, or the one row
-    that makes the cell and cannot be."""
+def cells_over(groups, own, cells, floor):
+    """[(label, seconds, why)] of every cell longer than `floor` seconds, longest first. A cell of one row says what it is
+    made of: that is the row that cannot fit."""
+    named = [(f'{g.name} {g.platform} #{g.copy}', list(g.tests)) for g in groups] + \
+        [(f'{t.id} {p} #{c}', [t]) for t, p, c in own]
     found = []
-    for group, cost in zip(groups, cells):
-        if cost['seconds'] > limit:
-            found.append((f'{group.name} {group.platform} #{group.copy}', cost['seconds'] / 60,
-                          f'group of {len(group.tests)} rows: move rows to another group in plan.py'))
-    for (test, platform, copy), cost in zip(own, cells[len(groups):]):
-        if cost['seconds'] > limit:
-            found.append((f'{test.id} {platform} #{copy}', cost['seconds'] / 60, f'one row, not split: {cost["why"]}'))
-    return found
+    for (label, tests), cost in zip(named, cells):
+        if cost['seconds'] > floor:
+            platform = label.split()[1]
+            parts = cell_parts(tests, platform)
+            why = (f'one row: setup {parts[0] / 60:.0f} + steps {parts[1] / 60:.0f} + cleanup {parts[2] / 60:.0f} min; '
+                   f'{cost["why"]}') if len(tests) == 1 else f'{len(tests)} rows: split the group'
+            found.append((label, cost['seconds'], why))
+    return sorted(found, key=lambda item: -item[1])
+
+
+def limiting(result, label):
+    """Which resource sets the wall time of a scenario: the pool whose host-seconds / size is largest, or the ramp."""
+    run, bounds = result['grouped']['runs'][label], result['grouped']['bounds']
+    name, seconds = max(bounds.items(), key=lambda item: item[1])
+    ramp = run['ramp']
+    return name, seconds, ramp, run['wall']
 
 
 def compare(plain, with_boxes, jobs=JOBS, roots=None, by=None):
@@ -453,13 +536,11 @@ def compare(plain, with_boxes, jobs=JOBS, roots=None, by=None):
     lines = ['', f'{"WITHOUT / WITH --containers":30}{"grouped":>12}{"+ containers":>14}']
     for label, key in (('cells', 'cells'), ('sign-ups (accounts)', 'accounts'), ('installs + pairings', 'installs')):
         lines.append(f'{label:30}{one[key]:>12}{two[key]:>14}')
-    lines.append(f'{"host claims linux":30}{one["claims"]["linux"]:>12.1f}{two["claims"]["linux"]:>14.1f}')
     lines.append(f'{"host-hours linux":30}{one["host_seconds"]["linux"] / 3600:>12.1f}{two["host_seconds"]["linux"] / 3600:>14.1f}')
-    lines.append(f'{"lower bound, linux (h)":30}{one["host_seconds"]["linux"] / 3600 / sizes["linux"]:>12.1f}'
-                 f'{two["host_seconds"]["linux"] / 3600 / sizes["linux"]:>14.1f}')
-    lines.append(f'{"setup, all cells (min)":30}{one["setup"] / 60:>12.0f}{two["setup"] / 60:>14.0f}')
+    lines.append(f'{"lower bound, linux (h)":30}{one["host_seconds"]["linux"] / 3600 / sizes["linux"]:>12.2f}'
+                 f'{two["host_seconds"]["linux"] / 3600 / sizes["linux"]:>14.2f}')
     for label in one['runs']:
-        lines.append(f'{"wall, " + label + " (h)":30}{one["runs"][label]["wall"] / 3600:>12.1f}{two["runs"][label]["wall"] / 3600:>14.1f}')
+        lines.append(f'{"wall, " + label + " (min)":30}{one["runs"][label]["wall"] / 60:>12.0f}{two["runs"][label]["wall"] / 60:>14.0f}')
     return lines
 
 
@@ -468,55 +549,58 @@ def render(groups, own, jobs=JOBS, roots=None, by=None, containers=False):
     from e2e.core import group as G
     result = estimate(groups, own, jobs, roots, by=by, containers=containers)
     cells = result['cells']
-    longest_own = max((cost['seconds'] for cost in cells[len(groups):]), default=0)
-    lines = ['GROUP CELLS (each: one sign-up, its rows\' machines paired once, one team if a row needs it, one browser '
-             'runner; they run in parallel)']
+    lines = [f'GROUP CELLS (each: one sign-up, its rows\' machines paired once, one team if a row needs it, one browser '
+             f'runner; at most {LIMIT // 60} min)']
     for group, cost in zip(groups, cells):
         wanted = G.setups(group.tests, group.platform)
         shared_ids = [t.id for t in group.tests if kind(t.id) == SHARED]
         last_ids = [t.id for t in group.tests if kind(t.id) == LAST]
-        flag = '  <- longer than any cell of its own' if cost['seconds'] > longest_own > 0 else ''
         lines.append(f'  {group.name} {group.platform} #{group.copy}: {cost["seconds"] / 60:.0f} min '
-                     f'(setup {cost["fixture"] / 60:.0f} + rows {cost["body"] / 60:.0f}); hosts '
-                     + ', '.join(f'{name} {count}' for name, count in cost['hosts'].items())
-                     + f'; machines {wanted["devices"] or "none"}{flag}')
+                     f'(setup {cost["fixture"] / 60:.1f} + steps {cost["steps"] / 60:.1f} + cleanup {CLEANUP / 60:.0f}); hosts '
+                     + ', '.join(f'{name} {count:g}' for name, count in cost['hosts'].items() if name != 'browser')
+                     + f'; machines {wanted["devices"] or "none"}')
         lines.append(f'      rows: {" ".join(shared_ids) or "-"}   then LAST: {" ".join(last_ids) or "-"}')
     lines.append('CELLS OF THEIR OWN (as today)')
     for (test, platform, copy), cost in zip(own, cells[len(groups):]):
-        hosts = ', '.join(f'{name} {count}' for name, count in cost['hosts'].items()) or 'no host'
-        lines.append(f'  {test.id} {platform} #{copy}: {cost["seconds"] / 60:.0f} min ({cost["source"]}); hosts {hosts}')
-    over = over_limit(groups, own, cells)
-    lines += ['', 'CELLS OVER 60 MIN' + ('' if over else ': none')]
-    lines += [f'  {label}: {minutes:.0f} min; {why}' for label, minutes, why in over]
+        hosts = ', '.join(f'{name} {count:g}' for name, count in cost['hosts'].items() if name != 'browser') or 'no host'
+        lines.append(f'  {test.id} {platform} #{copy}: {cost["seconds"] / 60:.0f} min '
+                     f'(setup {cost["fixture"] / 60:.1f} + steps {cost["steps"] / 60:.1f} + cleanup {CLEANUP / 60:.0f}); hosts {hosts}')
+    near = cells_over(groups, own, cells, WARN)
+    lines += ['', f'CELLS OVER {WARN // 60} MIN' + ('' if near else ': none')]
+    lines += [f'  {label}: {seconds / 60:.0f} min{"  (over " + str(LIMIT // 60) + ")" if seconds > LIMIT else ""}'
+              for label, seconds, _ in near]
+    cannot = [item for item in near if item[1] > LIMIT]
+    lines += ['', f'CELLS THAT CANNOT FIT {LIMIT // 60} MIN' + ('' if cannot else ': none')]
+    lines += [f'  {label}: {seconds / 60:.0f} min; {why}' for label, seconds, why in cannot]
     today, grouped = result['today'], result['grouped']
     lines += ['', f'{"":30}{"today (a cell per row)":>24}{"grouped":>12}']
     for label, key in (('cells', 'cells'), ('sign-ups (accounts)', 'accounts'), ('installs + pairings', 'installs')):
         lines.append(f'{label:30}{today[key]:>24}{grouped[key]:>12}')
-    for name in sorted(set(today['claims']) | set(grouped['claims'])):
-        lines.append(f'{"host claims " + name:30}{today["claims"].get(name, 0):>24}{grouped["claims"].get(name, 0):>12}')
     for name in sorted(set(today['host_seconds']) | set(grouped['host_seconds'])):
         lines.append(f'{"host-hours " + name:30}{today["host_seconds"].get(name, 0) / 3600:>24.1f}'
                      f'{grouped["host_seconds"].get(name, 0) / 3600:>12.1f}')
     lines.append(f'{"longest cell (min)":30}{today["longest"] / 60:>24.0f}{grouped["longest"] / 60:>12.0f}')
     for label in result['labels']:
-        lines.append(f'{"wall, " + label + " (h)":30}{today["runs"][label]["wall"] / 3600:>24.1f}'
-                     f'{grouped["runs"][label]["wall"] / 3600:>12.1f}')
+        lines.append(f'{"wall, " + label + " (min)":30}{today["runs"][label]["wall"] / 60:>24.0f}'
+                     f'{grouped["runs"][label]["wall"] / 60:>12.0f}')
         lines.append(f'{"  last cell starts (min)":30}{today["runs"][label]["ramp"] / 60:>24.0f}'
                      f'{grouped["runs"][label]["ramp"] / 60:>12.0f}')
+    sizes = pool_sizes()
+    for name in sorted(grouped['bounds']):
+        lines.append(f'{"lower bound, " + name + " (min)":30}{today["bounds"].get(name, 0) / 60:>24.0f}'
+                     f'{grouped["bounds"][name] / 60:>12.0f}   (host-minutes / {sizes[name]:g})')
+    first = result['labels'][0]
+    name, seconds, ramp, wall_s = limiting(result, first)
     spacing = signup_spacing()
     lines.append(f'sign-up ramp: {spacing:.0f} s between sign-ups (30/min sign-in limit, ~2 requests each): '
                  f'today {today["accounts"]} sign-ups = {today["accounts"] * spacing / 60:.0f} min, '
                  f'grouped {grouped["accounts"]} = {grouped["accounts"] * spacing / 60:.0f} min before the last cell can start.')
-    sizes = pool_sizes()
-    for name in sorted(set(today['host_seconds']) | set(grouped['host_seconds'])):
-        lines.append(f'{"lower bound, " + name + " (h)":30}{today["host_seconds"].get(name, 0) / 3600 / sizes.get(name, 1):>24.1f}'
-                     f'{grouped["host_seconds"].get(name, 0) / 3600 / sizes.get(name, 1):>12.1f}')
-    lines.append('hosts per cell count a browser runner as 1/' + str(browser_slots()) + ' of a host (shared by that many cells).')
-    lines.append('pools (hosts a cell holds): ' + ', '.join(f'{name} {count}' for name, count in sorted(pool_sizes().items()))
-                 + '; peak held by the plan (grouped, first scenario): ' + ', '.join(
-                     f'{name} {count}' for name, count in sorted(grouped['runs'][result['labels'][0]]['peak'].items())))
-    lines.append(f'seconds per cell: the last golden\'s median per row ({", ".join(GOLDEN_RUNS)} run dirs), else '
-                 f'durations.json p95, else half the row timeout. Grouped: the setup of the hungriest row once '
-                 f'({SETUP_SHARE:.0%} of a row\'s time was setup in the audit) + each row\'s other {1 - SETUP_SHARE:.0%} '
-                 f'(at least {MIN_BODY}s).')
+    lines.append(f'LIMIT: the pool with the largest bound is {name} ({seconds / 60:.0f} min); the plan runs {wall_s / 60:.0f} min '
+                 f'with the last cell starting at {ramp / 60:.0f}; longest cell {grouped["longest"] / 60:.0f} min; '
+                 f'peak held: ' + ', '.join(f'{pool} {count:g}' for pool, count in sorted(grouped['runs'][first]['peak'].items())))
+    lines.append('pools: ' + ', '.join(f'{pool} {count:g}' for pool, count in sorted(sizes.items()))
+                 + f'; a browser runner counts as 1/{browser_slots()} of a host per cell.')
+    lines.append('seconds per cell: measured steps (e2e/fixtures/steps.json; a row never measured: a tenth of its last golden cell, '
+                 f'else of its timeout) + setup (sign-up, installs one by one, team) + cleanup {CLEANUP // 60} min. No claim time: '
+                 'a warm pool.')
     return '\n'.join(lines)

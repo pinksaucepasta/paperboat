@@ -46,6 +46,8 @@ def main(argv=None):
     running.add_argument('--run-dir', default='')
     running.add_argument('--grouped', action='store_true',
                          help='one cell per platform and copy for the rows core/plan.py says can share a fixture')
+    running.add_argument('--preclaim', action='store_true',
+                         help='claim the hosts the first --jobs cells need before the first cell starts (a warm pool)')
     running.add_argument('--build', default='', help='an existing build manifest for the current origin/main')
     running.add_argument('--break', dest='broken', default='', help='G-12:switch[,G-13:switch]: prove it can fail')
     running.add_argument('--container-install', choices=('build', 'published'), default='build',
@@ -58,7 +60,9 @@ def main(argv=None):
     planning.add_argument('--tests', default='')
     planning.add_argument('--platforms', default='')
     planning.add_argument('--copies', type=int, default=3)
-    planning.add_argument('--jobs', default='8,12', help='comma separated: the wall time is estimated for each, that many cells at once')
+    planning.add_argument('--jobs', default='', help='comma separated: one more wall time for each, that many cells at once')
+    planning.add_argument('--limit', type=int, default=30, help='minutes a cell may take; longer groups are split (0: never)')
+    planning.add_argument('--browser-hosts', type=int, default=0, help='browser runner hosts at once (default 24)')
     for name in ('linux', 'macos', 'windows', 'web', 'containers'):
         planning.add_argument(f'--jobs-{name}', type=int, default=0,
                               help=f'cells of the {name} queue at once (any of these gives one more estimate)')
@@ -114,13 +118,15 @@ def main(argv=None):
     if args.command == 'plan':
         select = (split(args.tests) or None, split(args.platforms) or None, args.copies)
         plans.BOX_DENSITY = args.box_density or plans.BOX_DENSITY
-        groups, own = plans.group_cells(tests, *select, containers=args.containers)
+        plans.BROWSER_HOSTS = args.browser_hosts or plans.BROWSER_HOSTS
+        limit = args.limit * 60
+        groups, own = plans.group_cells(tests, *select, containers=args.containers, limit=limit)
         by = {name: getattr(args, f'jobs_{name}') for name in ('linux', 'macos', 'windows', 'web', 'containers')
               if getattr(args, f'jobs_{name}')}
         jobs, roots = tuple(int(n) for n in split(args.jobs)), split(args.runs) or None
         print(plans.render(groups, own, jobs, roots, by or None, args.containers))
         if args.containers:
-            plain = plans.group_cells(tests, *select)
+            plain = plans.group_cells(tests, *select, limit=limit)
             print('\n'.join(plans.compare(plain, (groups, own), jobs, roots, by or None)))
         return 0
     broken = dict(pair.split(':', 1) for pair in split(args.broken))
@@ -141,7 +147,17 @@ def main(argv=None):
         os.environ['E2E_BUILD_BROKEN'] = os.pathsep.join(str(build.ensure_broken(manifest, name))
                                                          for name in build.rollback_variants())
     print(f'run {run_id}: {len(cells)} cells ({len(flat(cells))} rows), {args.jobs} at a time, evidence under {run_dir}', flush=True)
-    records = runner.run(run_dir, run_id, cells, args.jobs, broken)
+    warm_claims = []
+    if args.preclaim:
+        from e2e.fixtures import warm
+        wanted = plans.wave(cells, args.jobs)
+        print(f'warm pool: claiming {wanted}', flush=True)
+        warm_claims = warm.fill(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'golden warm {run_id}')
+    try:
+        records = runner.run(run_dir, run_id, cells, args.jobs, broken)
+    finally:
+        if warm_claims:
+            warm.release(warm_claims)
     print((run_dir / 'report.md').read_text(), end='')
     return V.EXIT[V.worst(record['verdict'] for record in records)]
 

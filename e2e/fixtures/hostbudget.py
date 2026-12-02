@@ -231,9 +231,11 @@ def open_browser_host(browsers, name, ticket, log):
     """A Slot on a newly locked browser host, or None when another lane got it first."""
     guard.require_golden(name, pool.ssh_alias(name))
     purpose = f'golden browser slots {secrets.token_hex(4)}'
-    done = slot_tool('take', name, str(pool.HOLD_MINUTES), purpose)
-    if done.returncode or done.stdout.split()[:1] != [name]:
-        return None
+    from e2e.fixtures import warm
+    if not warm.adopt(name, purpose, session=SLOT_SESSION, log=log):  # a warm host is taken over, with the slot session
+        done = slot_tool('take', name, str(pool.HOLD_MINUTES), purpose)
+        if done.returncode or done.stdout.split()[:1] != [name]:
+            return None
     users = {ticket: os.getpid()}
     browsers[name] = {'purpose': purpose, 'lease_end': None, 'slots': host_slots(None), 'users': users}
     return Slot(name, purpose, ticket, True, log)

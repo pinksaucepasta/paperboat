@@ -301,6 +301,9 @@ def try_claim(name, purpose, log=lambda text: None):
     """The Claim, or None when another lane got there first (or the machine went down). A machine that is not golden
     is never locked (SetupError)."""
     guard.require_golden(name, ssh_alias(name))
+    from e2e.fixtures import warm
+    if warm.adopt(name, purpose, log=log):
+        return Claim(name, purpose, log)
     done = run_tool('take', name, str(HOLD_MINUTES), purpose)
     if done.returncode == 0 and done.stdout.split() and done.stdout.split()[0] == name:
         return Claim(name, purpose, log)
@@ -332,6 +335,13 @@ def static_candidates(pool, text, rejected, log=lambda text: None):
 
 
 def candidates(pool, need, rejected, log=lambda text: None):
+    """Machines to try now: the run's warm hosts first (fixtures/warm.py: already claimed for it), then the rest."""
+    from e2e.fixtures import warm
+    kept = offered(warm.available(pool, rejected), rejected, log)
+    return kept + [name for name in free_candidates(pool, need, rejected, log) if name not in kept]
+
+
+def free_candidates(pool, need, rejected, log=lambda text: None):
     """Machines to try now, in order: free static hosts first (they leave the pool runners to others and never end),
     then free pool runners. Only golden ones."""
     if not static_hosts():

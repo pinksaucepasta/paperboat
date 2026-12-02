@@ -1,0 +1,278 @@
+{
+ "source": [
+  "/home/ubuntu/e2e-runs/confirm/mac",
+  "/home/ubuntu/e2e-runs/confirm/windows",
+  "/home/ubuntu/e2e-runs/confirm/linux",
+  "/home/ubuntu/e2e-runs/confirm/containers",
+  "/home/ubuntu/e2e-runs/confirm/held25",
+  "/home/ubuntu/e2e-runs/confirm/rr-web",
+  "/home/ubuntu/e2e-runs/confirm/rr-mac",
+  "/home/ubuntu/e2e-runs/confirm/rr-linux",
+  "/home/ubuntu/e2e-runs/confirm/rr-win",
+  "/home/ubuntu/e2e-runs/confirm/rr-g07",
+  "/home/ubuntu/e2e-runs/confirm/rr-g25w",
+  "/home/ubuntu/e2e-runs/confirm/web",
+  "/home/ubuntu/e2e-runs/confirm/g32"
+ ],
+ "rows": {
+  "G-03/linux": {
+   "steps": 105,
+   "n": 3
+  },
+  "G-03/macos": {
+   "steps": 96,
+   "n": 3
+  },
+  "G-03/windows": {
+   "steps": 145,
+   "n": 3
+  },
+  "G-04/linux": {
+   "steps": 194,
+   "n": 3
+  },
+  "G-05/macos": {
+   "steps": 198,
+   "n": 5
+  },
+  "G-06/windows": {
+   "steps": 449,
+   "n": 3
+  },
+  "G-07/alpine": {
+   "steps": 721,
+   "n": 5
+  },
+  "G-07/debian": {
+   "steps": 752,
+   "n": 3
+  },
+  "G-07/ubuntu": {
+   "steps": 734,
+   "n": 3
+  },
+  "G-08/linux": {
+   "steps": 116,
+   "n": 3
+  },
+  "G-08/macos": {
+   "steps": 110,
+   "n": 3
+  },
+  "G-08/windows": {
+   "steps": 145,
+   "n": 3
+  },
+  "G-09/linux": {
+   "steps": 73,
+   "n": 3
+  },
+  "G-09/windows": {
+   "steps": 380,
+   "n": 3
+  },
+  "G-10/linux": {
+   "steps": 130,
+   "n": 3
+  },
+  "G-10/macos": {
+   "steps": 137,
+   "n": 3
+  },
+  "G-10/windows": {
+   "steps": 152,
+   "n": 3
+  },
+  "G-11/linux": {
+   "steps": 54,
+   "n": 3
+  },
+  "G-11/macos": {
+   "steps": 45,
+   "n": 3
+  },
+  "G-11/windows": {
+   "steps": 83,
+   "n": 3
+  },
+  "G-12/linux": {
+   "steps": 216,
+   "n": 3
+  },
+  "G-12/windows": {
+   "steps": 141,
+   "n": 3
+  },
+  "G-13/linux": {
+   "steps": 102,
+   "n": 3
+  },
+  "G-13/macos": {
+   "steps": 174,
+   "n": 3
+  },
+  "G-13/windows": {
+   "steps": 162,
+   "n": 3
+  },
+  "G-14/linux": {
+   "steps": 139,
+   "n": 3
+  },
+  "G-14/macos": {
+   "steps": 280,
+   "n": 3
+  },
+  "G-14/windows": {
+   "steps": 465,
+   "n": 5
+  },
+  "G-15/linux": {
+   "steps": 182.0,
+   "n": 4
+  },
+  "G-15/macos": {
+   "steps": 241,
+   "n": 3
+  },
+  "G-15/windows": {
+   "steps": 286,
+   "n": 3
+  },
+  "G-16/linux": {
+   "steps": 48,
+   "n": 3
+  },
+  "G-16/macos": {
+   "steps": 42,
+   "n": 3
+  },
+  "G-16/windows": {
+   "steps": 61,
+   "n": 3
+  },
+  "G-17/linux": {
+   "steps": 60,
+   "n": 3
+  },
+  "G-17/macos": {
+   "steps": 54,
+   "n": 3
+  },
+  "G-17/windows": {
+   "steps": 75,
+   "n": 3
+  },
+  "G-18/linux": {
+   "steps": 102,
+   "n": 3
+  },
+  "G-18/macos": {
+   "steps": 95,
+   "n": 5
+  },
+  "G-18/windows": {
+   "steps": 118,
+   "n": 3
+  },
+  "G-20/web": {
+   "steps": 35,
+   "n": 3
+  },
+  "G-21/linux": {
+   "steps": 69,
+   "n": 3
+  },
+  "G-21/macos": {
+   "steps": 67,
+   "n": 3
+  },
+  "G-21/windows": {
+   "steps": 86,
+   "n": 3
+  },
+  "G-22/linux": {
+   "steps": 234,
+   "n": 3
+  },
+  "G-22/macos": {
+   "steps": 163,
+   "n": 3
+  },
+  "G-22/windows": {
+   "steps": 271,
+   "n": 3
+  },
+  "G-23/linux": {
+   "steps": 278,
+   "n": 3
+  },
+  "G-23/macos": {
+   "steps": 177,
+   "n": 3
+  },
+  "G-23/windows": {
+   "steps": 167,
+   "n": 3
+  },
+  "G-25/linux": {
+   "steps": 1005,
+   "n": 3
+  },
+  "G-25/macos": {
+   "steps": 1035,
+   "n": 3
+  },
+  "G-25/windows": {
+   "steps": 140,
+   "n": 5
+  },
+  "G-26/linux": {
+   "steps": 188,
+   "n": 3
+  },
+  "G-26/macos": {
+   "steps": 174,
+   "n": 3
+  },
+  "G-26/windows": {
+   "steps": 272,
+   "n": 5
+  },
+  "G-27/linux": {
+   "steps": 232.0,
+   "n": 2
+  },
+  "G-27/windows": {
+   "steps": 220,
+   "n": 3
+  },
+  "G-28/web": {
+   "steps": 26.0,
+   "n": 4
+  },
+  "G-29/web": {
+   "steps": 45,
+   "n": 5
+  },
+  "G-30/web": {
+   "steps": 277,
+   "n": 5
+  },
+  "G-31/web": {
+   "steps": 143,
+   "n": 3
+  },
+  "G-32/linux": {
+   "steps": 658,
+   "n": 3
+  }
+ },
+ "signup": 51,
+ "login": 4.0,
+ "install": {
+  "linux": 91,
+  "macos": 77,
+  "windows": 132
+ }
+}

@@ -293,8 +293,8 @@ class Plan(unittest.TestCase):
         self.assertLess(result['grouped']['installs'], result['today']['installs'])
         self.assertLess(result['grouped']['accounts'], result['today']['accounts'])
         text = plan.render(groups, own, (8, 12), roots=[])
+        self.assertIn('wall, real pools', text)
         self.assertIn('wall, 8 jobs', text)
-        self.assertIn('wall, 12 jobs', text)
         self.assertIn('longest cell', text)
 
     def test_measured_takes_the_median_of_pass_cells_and_never_a_setup_fail(self):
@@ -325,13 +325,44 @@ class Schedule(unittest.TestCase):
         run = plan.simulate(cells, {'total': 99}, pools={'linux': 4}, spacing=0)
         self.assertEqual(run['wall'], 1200, '3 + 3 hosts do not fit 4: the second waits')
 
-    def test_a_cell_over_an_hour_is_listed_with_its_reason(self):
+    def test_a_cell_that_cannot_fit_is_listed_with_its_reason(self):
         own = [(fake_test('G-90', None), P.LINUX, 1)]
         cells = [{'seconds': 4000, 'why': 'one long row'}]
         with mock.patch.dict(plan.ROWS, {'G-90': plan.Row(plan.OWN, 'one long row')}):
-            found = plan.over_limit([], own, cells)
-        self.assertEqual([(label, round(minutes), why) for label, minutes, why in found],
-                         [('G-90 linux #1', 67, 'one row, not split: one long row')])
+            found = plan.cells_over([], own, cells, plan.LIMIT)
+        self.assertEqual([(label, round(minutes), why[:8]) for label, minutes, why in found],
+                         [('G-90 linux #1', 67, 'one row:')])
+        self.assertIn('one long row', found[0][2])
+
+    def test_a_group_is_split_into_cells_that_each_fit_the_limit(self):
+        tests = [fake_test(f'G-9{n}', None) for n in range(5)]
+        steps = {f'G-9{n}/linux': {'steps': 600, 'n': 1} for n in range(5)}
+        data = {'rows': steps, 'signup': 50, 'login': 4, 'install': {'linux': 90}}
+        with mock.patch.object(plan, 'step_times', lambda: data):
+            cells = plan.pack(tests, P.LINUX, 1500)
+            self.assertGreater(len(cells), 1, 'five 10-minute rows cannot share one 25-minute cell')
+            self.assertEqual(sorted(t.id for rows in cells for t in rows), sorted(t.id for t in tests))
+            for rows in cells:
+                self.assertLessEqual(sum(plan.cell_parts(rows, P.LINUX)), 1500)
+            alone = plan.pack(tests[:1], P.LINUX, 60)
+        self.assertEqual([[t.id for t in rows] for rows in alone], [['G-90']], 'a row that does not fit is a cell of its own')
+
+    def test_a_row_without_measured_steps_costs_a_tenth_of_what_the_golden_run_took_or_its_timeout(self):
+        test = fake_test('G-91', None)
+        with mock.patch.object(plan, 'step_times', lambda: {'rows': {}, 'signup': 0, 'login': 0, 'install': {}}):
+            self.assertEqual(plan.row_steps(test, P.LINUX, {('G-91', P.LINUX): (1000, 1)})[0], 100)
+            self.assertEqual(plan.row_steps(test, P.LINUX)[0], 6)
+        with mock.patch.object(plan, 'step_times', lambda: {'rows': {'G-91/windows': {'steps': 40}}, 'signup': 0, 'login': 0,
+                                                            'install': {}}):
+            self.assertEqual(plan.row_steps(test, P.LINUX)[0], 40, 'the same row on another platform')
+
+    def test_the_first_wave_is_the_hosts_the_first_cells_hold(self):
+        own = [(fake_test('G-90', None, needs=('account', 'devices:2')), P.LINUX, 1),
+               (fake_test('G-91', None, needs=('account', 'devices:1')), P.LINUX, 1)]
+        wave = plan.wave(own, 1)
+        self.assertEqual(list(wave), ['linuxpool'])
+        self.assertGreaterEqual(wave['linuxpool'], 2)
+        self.assertGreater(plan.wave(own, 2)['linuxpool'], wave['linuxpool'])
 
     def test_pool_sizes_come_from_the_pool_scripts(self):
         sizes = plan.pool_sizes()
