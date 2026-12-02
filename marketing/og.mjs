@@ -55,7 +55,25 @@ const inner = (label, headline, site) =>
     ),
   )
 
-/** The Astro integration: draws every page's share image after the build. */
+/** llms.txt (llmstxt.org): every page's title and description, by section, for AI assistants and their search. */
+function llms(pages, origin) {
+  const home = pages.find((page) => page.path === "/")
+  const groups = new Map()
+  for (const page of pages) {
+    if (page.path === "/") continue
+    const section = sections[page.path.split("/")[1]] ?? "More"
+    groups.set(section, [...(groups.get(section) ?? []), page])
+  }
+  const lines = ["# Paperboat", "", `> ${home?.description ?? ""}`, ""]
+  for (const [section, list] of groups) {
+    lines.push(`## ${section}`, "")
+    for (const page of list) lines.push(`- [${page.title.replace(/ \| Paperboat.*$/, "")}](${origin}${page.path}): ${page.description}`)
+    lines.push("")
+  }
+  return lines.join("\n")
+}
+
+/** The Astro integration: draws every page's share image after the build, and writes llms.txt. */
 export default function og() {
   return {
     name: "paperboat-og",
@@ -66,6 +84,7 @@ export default function og() {
         const site = sitemap.match(/<loc>https?:\/\/([^/]+)/)[1]
         const paths = [...sitemap.matchAll(/<loc>https?:\/\/[^/]+([^<]*)<\/loc>/g)].map((match) => match[1])
         mkdirSync(`${dist}og`, { recursive: true })
+        const index = []
         for (const path of paths) {
           const html = readFileSync(`${dist}${path}index.html`, "utf8")
           const headline = unescape(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)[1]).replace(/\s+/g, " ").trim()
@@ -75,7 +94,11 @@ export default function og() {
           const svg = await satori(path === "/" ? home(headline) : inner(label, headline, site), { width: 1200, height: 630, fonts })
           const name = path.replace(/^\/|\/$/g, "").replace(/\//g, "-") || "home"
           writeFileSync(`${dist}og/${name}.png`, new Resvg(svg).render().asPng())
+          const title = unescape(html.match(/<title>([^<]*)<\/title>/)[1])
+          const description = unescape(html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? "")
+          index.push({ path, title, description })
         }
+        writeFileSync(`${dist}llms.txt`, llms(index, sitemap.match(/<loc>(https?:\/\/[^/]+)/)[1]))
         logger.info(`${paths.length} share images`)
       },
     },

@@ -18,8 +18,12 @@ const article = {
   headline: post.data.title,
   description: post.data.description,
   datePublished: post.data.date.toISOString().slice(0, 10),
+  dateModified: post.data.date.toISOString().slice(0, 10),
   url: new URL(path, Astro.site).href,
-  publisher: { "@type": "Organization", name: "Paperboat" },
+  mainEntityOfPage: new URL(path, Astro.site).href,
+  image: new URL(`/og/blog-${post.id}.png`, Astro.site).href,
+  author: { "@type": "Organization", name: "Paperboat", url: new URL("/", Astro.site).href },
+  publisher: { "@type": "Organization", name: "Paperboat", logo: new URL("/apple-touch-icon.png", Astro.site).href },
 }
 ---
 
@@ -27,6 +31,7 @@ const article = {
   title={`${post.data.title} | Paperboat blog`}
   description={post.data.description}
   schema={[breadcrumbSchema(Astro.site, [["Blog", "/blog/"], [post.data.title, path]]), article]}
+  ogType="article"
 >
   <article class="wrap post">
     <header>

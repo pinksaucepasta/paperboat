@@ -1,6 +1,6 @@
 ---
 import "../styles/global.css"
-import { consoleUrl } from "../site"
+import { consoleUrl, socials } from "../site"
 import figtree from "@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url"
 import geist from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url"
 import mono from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url"
@@ -13,8 +13,12 @@ interface Props {
   schema?: Record<string, unknown>[]
   /** Pages that are not ready to be found (legal drafts, the 404 page). */
   noindex?: boolean
+  /** "article" for blog posts; every other page is a "website". */
+  ogType?: "website" | "article"
+  /** An image to fetch first (the page's largest picture, when CSS draws it). */
+  preloadImage?: string
 }
-const { title, description, schema = [], noindex = false } = Astro.props
+const { title, description, schema = [], noindex = false, ogType = "website", preloadImage } = Astro.props
 const canonical = new URL(Astro.url.pathname, Astro.site).href
 // One share image per page, named after its path (made by checks/og.mjs).
 const ogName = (!noindex && Astro.url.pathname.replace(/^\/|\/$/g, "").replace(/\//g, "-")) || "home"
@@ -24,9 +28,17 @@ const organization = {
   "@type": "Organization",
   name: "Paperboat",
   url: new URL("/", Astro.site).href,
-  logo: new URL("/favicon.svg", Astro.site).href,
+  // Google wants a raster logo of at least 112 px for the Organization.
+  logo: new URL("/apple-touch-icon.png", Astro.site).href,
+  sameAs: socials.flatMap((social) => (social.href ? [social.href] : [])),
 }
-const graph = [organization, ...schema.map((item) => ({ "@context": "https://schema.org", ...item }))]
+// The site's name for search results, on the home page only (Google reads it there).
+const website = { "@context": "https://schema.org", "@type": "WebSite", name: "Paperboat", url: new URL("/", Astro.site).href }
+const graph = [
+  organization,
+  ...(Astro.url.pathname === "/" ? [website] : []),
+  ...schema.map((item) => ({ "@context": "https://schema.org", ...item })),
+]
 ---
 
 <!doctype html>
@@ -37,6 +49,9 @@ const graph = [organization, ...schema.map((item) => ({ "@context": "https://sch
     <title>{title}</title>
     <meta name="description" content={description} />
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    {!noindex && <meta name="robots" content="max-image-preview:large" />}
+    <link rel="alternate" type="application/rss+xml" title="Paperboat blog" href="/blog/rss.xml" />
+    {preloadImage && <link rel="preload" href={preloadImage} as="image" fetchpriority="high" />}
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -45,7 +60,7 @@ const graph = [organization, ...schema.map((item) => ({ "@context": "https://sch
     <link rel="preload" href={geist} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={mono} as="font" type="font/woff2" crossorigin />
     <meta property="og:site_name" content="Paperboat" />
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:url" content={canonical} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />

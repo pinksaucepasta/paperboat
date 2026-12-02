@@ -23,7 +23,7 @@ interface Props {
   closing?: string
 }
 const { slug, name, title, description, headline, faq, related, compare = [], tint, closing } = Astro.props
-const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [name, `/use-cases/${slug}/`]]), faqSchema(faq)]
+const schema = [breadcrumbSchema(Astro.site, [["Use cases", "/use-cases/"], [name, `/use-cases/${slug}/`]]), faqSchema(faq)]
 ---
 
 <Page title={title} description={description} schema={schema}>
