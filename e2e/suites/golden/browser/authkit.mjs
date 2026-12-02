@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { mailtm, newInbox, waitMessage } from "./console_signup.mjs"
 import { CheckFailed, HarnessError, fail, scrub, textOf, until, where, writePrivate } from "./lib.mjs"
+import { INVALID, newestUnused, submitCodes } from "./codes.mjs"
 
 export { mailtm, waitMessage }
 
@@ -130,11 +131,39 @@ async function signUpForm(page, file, identity, seen, resend) {
     if (await asksForCode(page)) throw new HarnessError("mail_lost: the sign-in page waits for the code but none reached the disposable inbox")
     throw new Error("no verification code arrived in the disposable inbox")
   }
-  const code = sixDigits(mail)
   const boxes = page.locator('input[inputmode="numeric"], input[name="code"], input[autocomplete="one-time-code"]')
-  if ((await boxes.count()) > 1) (await boxes.first().click(), await page.keyboard.type(code))
-  else await boxes.first().fill(code)
-  await page.keyboard.press("Enter").catch(() => {})
+  const enter = async (code) => {
+    if ((await boxes.count()) > 1) (await boxes.first().click(), await page.keyboard.type(code))
+    else await boxes.first().fill(code)
+    await page.keyboard.press("Enter").catch(() => {})
+  }
+  // the hosted page may refuse the code it was given ("Invalid one-time code"): the newest unused mail is read and tried
+  const rejected = async () => {
+    const started = Date.now()
+    while (Date.now() < started + 15000) {
+      if (!(await asksForCode(page).catch(() => true))) return false // the page has moved on
+      // the old error text may still be showing for a moment after a new submit: only a refusal that lasts counts
+      if (Date.now() > started + 3000 && INVALID.test(await textOf(page).catch(() => ""))) return true
+      await page.waitForTimeout(500)
+    }
+    return false
+  }
+  const readNewest = async (submitted) => {
+    const end = Date.now() + 60000
+    while (Date.now() < end) {
+      const messages = []
+      for (const summary of (await mailtm("/messages", identity.mailToken))["hydra:member"] ?? []) {
+        const message = await mailtm(`/messages/${summary.id}`, identity.mailToken)
+        messages.push({ createdAt: message.createdAt ?? summary.createdAt, code: sixDigits(message) })
+      }
+      const code = newestUnused(messages, submitted)
+      if (code) return code
+      await new Promise((resolve) => setTimeout(resolve, 4000))
+    }
+    return null
+  }
+  const outcome = await submitCodes({ code: sixDigits(mail), submit: enter, rejected, readNewest })
+  if (outcome.submitted.length > 1) identity.codes_tried = outcome.submitted.length
 }
 
 /** From the console's sign-in redirect (the hosted page is showing): sign up with this identity and come back.
