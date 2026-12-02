@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css"
 import { consoleUrl, socials } from "../site"
+import AnalyticsNotice from "../components/AnalyticsNotice.astro"
 import figtree from "@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url"
 import geist from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url"
 import mono from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url"
@@ -75,6 +76,7 @@ const graph = [
   </head>
   <body data-console={new URL(consoleUrl).origin}>
     <a class="skip" href="#main">Skip to content</a>
+    <AnalyticsNotice />
     <slot />
     <script>
       import { startAnalytics } from "../analytics"
