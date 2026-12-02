@@ -51,6 +51,23 @@ def refetch_files():
     return found
 
 
+def not_real_pages(routes, pages, sections, restored):
+    """Routes that are no console page. A restored route (Access, Recipes) is exempt while console/app lacks its page and
+    sections.ts does not link it yet: the sweep then stays valid on a console from before the restore."""
+    pages = {re.sub(r'\[[^/]+\]', '*', route) for route in pages}
+    slugs = re.findall(r'slug:\s*"([^"]*)"', sections)
+    bad = []
+    for route in routes:
+        shaped = re.sub(r'<machine>', '*', route)
+        tab = re.fullmatch(r'/machines/\*/([^/]+)', shaped)
+        if shaped in pages or (tab and tab.group(1) in slugs):
+            continue
+        if route in restored and f'"{route}"' not in sections:
+            continue
+        bad.append(route)
+    return bad
+
+
 @unittest.skipUnless(NODE, 'no node on this host')
 class Routes(unittest.TestCase):
     def test_every_section_and_machine_tab_is_swept(self):
@@ -74,13 +91,27 @@ class Routes(unittest.TestCase):
             self.assertTrue(reason.strip())
 
     def test_the_routes_are_real_pages(self):
-        pages = {re.sub(r'\[[^/]+\]', '*', route) for route in app_routes(CONSOLE / 'app')}
-        for route in node('s.ROUTES'):
-            shaped = re.sub(r'<machine>', '*', route)
-            tab = re.fullmatch(r'/machines/\*/[^/]+', shaped)
-            self.assertTrue(shaped in pages or tab, f'{route} is not a console page')
-            if tab:
-                self.assertIn(tab.group(0).rsplit('/', 1)[1], re.findall(r'slug:\s*"([^"]+)"', (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')))
+        sections = (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')
+        self.assertEqual(not_real_pages(node('s.ROUTES'), app_routes(CONSOLE / 'app'), sections, node('s.RESTORED')), [])
+
+    def test_a_restored_route_is_only_demanded_once_the_console_has_it(self):
+        routes, restored = node('s.ROUTES'), node('s.RESTORED')
+        self.assertEqual(sorted(restored), ['/access', '/recipes'])
+        self.assertTrue(set(restored) <= set(routes))
+        slugs = 'slug: ""'
+        before, after = {'/', '/terminals'}, {'/', '/terminals', '/access', '/recipes'}
+        self.assertEqual(not_real_pages(['/terminals', '/access', '/recipes'], before, slugs, restored), [])
+        self.assertEqual(not_real_pages(['/terminals', '/access', '/recipes'], after, slugs, restored), [])
+        # sections.ts already links the page but console/app lacks it: that is broken, not "before"
+        linked = 'href: "/access"'
+        self.assertEqual(not_real_pages(['/access'], before, linked, restored), ['/access'])
+        # a route that is not restored never gets the pass
+        self.assertEqual(not_real_pages(['/terminals', '/nope'], before, slugs, restored), ['/nope'])
+
+    def test_a_restored_section_missing_from_routes_would_fail(self):
+        routes = set(node('s.ROUTES')) - set(node('s.RESTORED'))
+        grown = 'access: { href: "/access", title: "Access" }, recipes: { href: "/recipes", title: "Recipes" }'
+        self.assertEqual(sorted(section_routes(grown) - routes), ['/access', '/recipes'])
 
 
 @unittest.skipUnless(NODE, 'no node on this host')

@@ -7,11 +7,15 @@ export const IDLE_SECONDS = 30
 // a page's own start: the load itself may fetch one endpoint a few times (several components, a retry), never more
 export const LOAD_FETCHES = 3
 
+// Pages of the restored Access and Recipes sections (sections.ts). The selftest holds them to console/app and sections.ts
+// only once they are there, so the sweep stays valid on a console tree from before the restore and after it.
+export const RESTORED = ["/access", "/recipes"]
+
 // <machine> becomes the paired machine's id. Mirrors console/lib/sections.ts (sections, machineTabs) plus the settings
 // and account pages of console/app.
 export const ROUTES = [
   "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/config", "/network", "/usage", "/activity",
-  "/settings/api-tokens", "/team", "/billing",
+  "/settings/api-tokens", "/team", "/billing", ...RESTORED,
   "/settings/api-tokens/new", "/account", "/account/delete",
   ...["", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "activity", "recordings"].map((tab) => `/machines/<machine>${tab ? "/" + tab : ""}`),
 ]
@@ -26,6 +30,9 @@ export const NOT_SWEPT = {
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/new": "starts a terminal session (G-10, G-23)",
+  "/recipes/new": "creates a recipe (a first session has none)",
+  "/recipes/[name]": "needs a recipe",
+  "/recipes/[name]/edit": "needs a recipe",
   "/access-login": "sign-in of a tunnel's visitor (G-18)",
   "/auth/deleted": "sign-in outcome page (G-01, G-22)",
   "/auth/failed": "sign-in outcome page (G-01, G-22)",
