@@ -28,7 +28,12 @@ var (
 )
 
 // NoInitNote is printed when Paperboat runs detached because the container has no process supervisor.
-const NoInitNote = "This container has no service manager: Paperboat runs until the container stops. To start it with the container, add `pb daemon --foreground` to its entrypoint."
+const NoInitNote = "This container has no service manager: Paperboat runs until the container stops.\n" +
+	"To start it with the container, add `pb daemon --foreground` to the Dockerfile CMD/ENTRYPOINT (or the docker run / compose command).\n" +
+	"The machine's sign-in is kept across docker restart; to keep the same machine when the container is re-created, mount a volume at " + foregroundStateDir + "."
+
+// foregroundStateDir is pb daemon --foreground's state root (foregroundState), named in the note.
+const foregroundStateDir = "/var/lib/paperboat"
 
 // lockForeground takes the one-supervisor lock that pb daemon --foreground holds for its lifetime. held is false
 // when another supervisor has it. A /run that cannot hold the file (a read-only root) skips the lock: the
