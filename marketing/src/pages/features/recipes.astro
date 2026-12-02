@@ -32,7 +32,7 @@ const faq = [
   },
   {
     q: "Can Paperboat read the vaults a recipe uses?",
-    a: 'No. <a href="/features/env/">ENV</a> vaults stay end-to-end encrypted. The key to read them is in the token, which only you and your machines have.',
+    a: 'No. <a href="/features/env/">ENV</a> vaults stay end-to-end encrypted. Only a machine holding the token can work out the key to read them, and Paperboat never sees the secret part of it.',
   },
   {
     q: "What if a token leaks?",

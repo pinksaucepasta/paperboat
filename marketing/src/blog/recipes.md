@@ -1,47 +1,63 @@
 ---
-title: "Recipes: set up a hundred machines in one command"
-description: A recipe gives every new machine its access, secrets, config and previews before you ever log in to it.
+title: "Recipes: how our test sandboxes turned into a product"
+description: Why we built recipes for our own test sandboxes, how a new machine sets itself up, and what a leaked token can reach.
 date: 2026-12-02
 ---
 
-Most new machines start the same way: install a few things, copy secrets over, add the machine to the right groups, open a port so someone can see what it runs. Do that for one machine and it's a chore. Do it for every sandbox, agent, pull request and CI runner and it's a job.
+Every change to pairing, install, previews or revoke needs a clean machine to test on. Getting one to boot was never the hard part. The hard part came after: pair it to a test account, give it the right secrets, point it at a config repo, open a preview port, and delete it later so the machine list doesn't turn into a graveyard.
 
-A recipe does it once. You write down what a new machine should have, and every machine that installs Paperboat with the recipe's token joins your account already set up.
+We tried cloud-init and a few tools like it. They got us a booted machine with packages on it. Everything after that was glue, and we rewrote the glue for every new kind of sandbox.
 
-## What a recipe sets up
+So we wrote it once, inside `pb`. It began in mid-October as enrollment tokens that only our own test machines used. A month later it had grown enough that we replaced the API tokens we had been handing to machines with it, and called it recipes. Recipes, config sync and policy now share one file format, `.jsonc`, so there is one thing to learn instead of three.
 
-- **Tags**, and through them what the machine may reach.
-- **ENV vaults** it reads its secrets from.
-- **The repository** it takes its config from.
-- **Previews and tunnels** it opens.
-- **When it's removed**, for example 30 minutes after it goes offline.
+We are still the heaviest users.
 
-A recipe file is short:
+When we need a lot of sandboxes at once we start a batch on boat.dev, a service that runs many of them in parallel. Each one runs the install one-liner with a recipe token in `PB_RECIPE`, and by the time it's up it is in our account, tagged, with its vaults and a preview open. When we're done we do nothing. The recipe's `remove_after_offline` deletes them once they've been offline long enough.
+
+## What it looks like
+
+A recipe is a small file. This one is for a CI runner:
 
 ```jsonc
 {
-  "tags": ["sandbox"],
+  "tags": ["ci"],
+  "max_machines": 20,
   "remove_after_offline": "30m",
-  "env": {"vaults": ["sandbox-env"]},
+  "env": {"vaults": ["ci-env"]},
   "preview": [{"port": 3000, "ttl": "2h"}],
 }
 ```
 
-Run `pb recipe create -f sandbox.jsonc` and you get a token. Save it as a secret named `PB_RECIPE` in your CI, your cloud provider or your sandbox platform, and pass it to the install. The install never stops to ask anything, so it works where nobody is watching.
+`pb recipe create -f ci.jsonc` checks the file on your computer, names the recipe `ci` after the file, and prints the token once, along with the install one-liners for Linux, macOS and Windows. The token starts with `pbr_`. You save it as a secret called `PB_RECIPE`.
 
-## What people use it for
+In GitHub Actions that's a repository secret. One step runs the install one-liner with `PB_RECIPE` in its environment, and the next step is whatever the job does. For us that's `pb env run -- npm test`, which hands the vault values to the test process. While the job runs, port 3000 has a preview link for two hours.
 
-- **Development sandboxes**: a fresh machine per branch or per developer, with secrets and config already there.
-- **Agents**: each coding agent gets its own machine that can reach only what the recipe allows.
-- **Pull request reviews**: every pull request gets a machine and a preview link reviewers can open right away.
-- **Tests and CI**: runners join, run and clean themselves up.
+The install never prompts, because nobody is there to answer. It needs root or passwordless sudo, and if it has neither it fails straight away. A CI job stuck on a password prompt for an hour is worse than one that fails. It also checks that `PB_RECIPE` looks like a token before it downloads anything, and running it twice is harmless: the second run says the machine is already paired and exits. That last part matters for cloud-init, where the same line in user-data can run again on a reboot. The token goes into `docker run -e PB_RECIPE` the same way, and into sandbox platforms, agent machines and pull request review boxes.
 
-## Limits and safety
+## What a leaked token can reach
 
-One recipe can start as many machines as your plan allows: 100 on Free, 1,000 on Pro. Set `max_machines` for a lower ceiling.
+CI secrets leak. Build logs get pasted into issues, and pull requests from forks run code you didn't write. So most of the design work went into making a leaked token worth as little as possible.
 
-A token pairs new machines for 90 days by default, up to a year, and can only do what its recipe allows. If one leaks, rotate the recipe for a new token or revoke it. ENV vaults stay end-to-end encrypted: the key to read them is in the token, which only you and your machines have.
+Your computer makes the token, and the server never sees its secret part. From that secret a machine derives two values with HKDF-SHA256. One is an auth value it sends to the server, which keeps only a SHA-256 hash of it. The other is an X25519 private key that stays on the machine. When you create the recipe, your computer wraps the key of each vault it lists to the matching public key (HPKE, AES-256-GCM). So the server holds hashes and wrapped keys, and can't read a single vault value.
 
-## Try it
+The flip side is simple. Whoever has the token can derive that private key and read the vaults the recipe lists. Only those: no other vaults, no other workspaces.
 
-`pb recipe schema` prints every key, limit and example, so you, or your agent, can write a recipe without guessing. The [Recipes page](/features/recipes/) has the rest.
+A recipe has no user-group field. Machines get tags, and `reach` rules say what a machine may touch, like `tag:ci` with only `exec` and `files` allowed. The example above has no `reach` at all, and that is the default: nothing. Pairing creates the machine, adds its tags and shares it into the team in one transaction, so a recipe machine is never briefly untagged.
+
+Inside those rules, a token holder can pair new machines into that one workspace until the token expires or hits `max_machines` or the plan's limit. They act with the creator's rights and never more. Anything outside `reach` gets a 403 `outside_recipe_reach`. They can't manage recipes or make the token live longer, and recipe machines can only pull config, never push it.
+
+Only a personal account's owner, or a team's owners and admins, can create a recipe. If the creator loses those rights, the recipe loses them too, right then. If the creator leaves the team, the recipe is revoked.
+
+Tokens expire after 90 days unless you say otherwise. The most you can ask for is 365, and there is no `never`. To keep one going, you rotate it.
+
+Rotate and revoke do different jobs. `pb recipe rotate ci` gives you a new token, the old one stops working at once, and the machines that already joined keep running. `pb recipe revoke ci` kills the token and removes every machine that came from it. Both show what will change first and want `--confirm` before they do it.
+
+Neither one changes your vault keys. We decided that early: taking someone's access away shouldn't quietly re-key vaults that other machines and people still use. A vault gets a new key only when you ask for one. So if a token leaks, rotate it, assume everything in the vaults it could read is out, and change the secrets that matter.
+
+## What's still rough
+
+A recipe can't run your own commands yet. Your CI job or cloud-init does that part. Config only flows one way, from your repo to the machines, so a hundred sandboxes can't write back to it. There is no recipe editor in the console right now; you write the file. If you'd rather have an agent write it, `pb recipe schema` prints every key, limit and example. And on Windows the install needs an administrator PowerShell, which is fine on a hosted runner and annoying on your own desktop.
+
+We change things as people run into them, and most of what's above came from us running into it first. If you use a CI system or sandbox platform we haven't tried, we'd like to hear what broke.
+
+There are two of us, and the code is open source at [github.com/paperboat-oss](https://github.com/paperboat-oss). Issues and pull requests are welcome, especially from anyone who has fought with Windows runners or has opinions about error messages.
