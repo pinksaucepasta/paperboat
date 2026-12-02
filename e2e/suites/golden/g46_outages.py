@@ -108,6 +108,8 @@ def linux_flow(t, account, host, subject, shared, broken):
         if state.exists():
             S.run(t, 'control_outage.py', ['cleanup', '--host', alias], shared.work / 'cleanup', env, 900)
             state.unlink(missing_ok=True)
+        else:  # a setup that stopped before it wrote its state still created containers
+            host.sh('sudo -n docker rm -f ' + ' '.join(LINUX_NAMES), timeout=120).ok()
     t.cleanup(remove, 'revoke the three containers\' machines and remove the containers')
     with t.step('three containers on the host are paired to the account (control_outage.py setup)'):
         with S.TokenServer(account.enrollment_token, LINUX_NAMES) as server:

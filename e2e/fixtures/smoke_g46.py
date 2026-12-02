@@ -144,10 +144,9 @@ def cut_script(ips, port, seconds, lift_only=False):
     """Root script on a Linux host: drop TCP to the API addresses (its own timer lifts it after `seconds`); with
     lift_only, remove every such rule. Rules are matched by exact address, so nothing else is touched."""
     rules = ' '.join(ips)
-    drop = f'for ip in {rules}; do iptables -D OUTPUT -p tcp -d $ip --dport {int(port)} -j DROP 2>/dev/null; done'
     lift = f'for ip in {rules}; do while iptables -D OUTPUT -p tcp -d $ip --dport {int(port)} -j DROP 2>/dev/null; do :; done; done'
     if lift_only:
         return lift
     return (f'for ip in {rules}; do iptables -C OUTPUT -p tcp -d $ip --dport {int(port)} -j DROP 2>/dev/null || '
             f'iptables -I OUTPUT -p tcp -d $ip --dport {int(port)} -j DROP || exit 1; done; '
-            f'(nohup sh -c "sleep {int(seconds)}; {lift}" >/dev/null 2>&1 &); echo CUT')
+            f"(nohup sh -c 'sleep {int(seconds)}; {lift}' >/dev/null 2>&1 &); echo CUT")

@@ -147,6 +147,8 @@ class Cut(unittest.TestCase):
         for part in ('-d $ip --dport 443 -j DROP', 'sleep 900', 'echo CUT', 'for ip in 203.0.113.5 203.0.113.6'):
             self.assertIn(part, script)
         self.assertNotIn('-F', script)  # nothing is flushed
+        # the timer's script is single-quoted: a double-quoted $ip would be expanded early and lift only the last address
+        self.assertIn("nohup sh -c 'sleep 900; for ip in 203.0.113.5 203.0.113.6; do while iptables -D OUTPUT -p tcp -d $ip", script)
         lift = S.cut_script(['203.0.113.5'], 443, 0, lift_only=True)
         self.assertIn('iptables -D OUTPUT -p tcp -d $ip --dport 443 -j DROP', lift)
         self.assertNotIn('-I OUTPUT', lift)
@@ -312,12 +314,16 @@ class LinuxFlow(unittest.TestCase):
 
     def test_a_setup_that_leaves_no_state_is_setup_fail(self):
         t = cell(self)
-        host = SimpleNamespace(host=SimpleNamespace(alias='pool-linux-1'))
+        ran = []
+        host = SimpleNamespace(host=SimpleNamespace(alias='pool-linux-1'),
+                               sh=lambda script, **k: ran.append(script) or SimpleNamespace(ok=lambda: None))
         shared = SimpleNamespace(work=Path(t.dir) / 'smoke', api_host='h', port=443, ips=['203.0.113.5'], binary='/b/pb')
         with mock.patch.object(S, 'run', return_value=(1, [], 'ssh failed')):
             with self.assertRaises(V.SetupError):
                 g46.linux_flow(t, SimpleNamespace(enrollment_token=lambda: 't'), host, Subject({}), shared,
                                {'plane-not-cut': False, 'restore-late': False})
+        t.run_cleanups()  # no state file: the containers a half-done setup made are still removed
+        self.assertIn('sudo -n docker rm -f rel-sco-a rel-sco-b rel-sco-r', ran)
 
 
 class Resolve(unittest.TestCase):
