@@ -7,6 +7,8 @@ The soft-launch gate tests, G-01..G-35 and G-52, and nothing else. The spec is t
 The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is the golden table (id, steps, pass
 
 The soft-launch gate tests, G-01..G-35, G-40 and G-44, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-54, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -408,6 +410,18 @@ account deletes itself through Delete account (`fresh_account.mjs delete`, signi
 and the console answers 204 and signs out. The console page checks (`console/scripts` check-layout.mjs, check-answers-readable.mjs,
 check-requests-menu.mjs) read the cell's shared account and change nothing. Every script runs on the browser runner, never on the
 controller, through `e2e/fixtures/smoke_g42.py`. Classification: OWN (the deletion destroys the row's own account; the shared account is read-only).
+
+## G-54: CLI help matches the reference; refusals name the step and the fix
+
+SHARED (needs `account`, `devices:2`): one signed-in client and one paired target of the cell. Nothing is installed, paired or bought for the row.
+The client's `pb --json` lists every command and `pb <command> --help --json` its flags (one `sh` loop on the machine, about 300 commands). Both are
+compared with the reference pages of the harness checkout (`cli/docs/cli/pb_*.md`, the Options and inherited-Options blocks), and every mismatch is
+listed: a command without a page, a page without a command (group pages need a child), a documented flag the CLI lacks, a flag the CLI lacks in the docs.
+The refusals (signed out, unknown machine twice, a workspace not joined, a bad machine name, a bad flag, a bad subcommand, and last the offline machine)
+run in text and with `--json`. Signed out uses a throwaway `HOME` on the client, so the shared account stays signed in. Each must exit non-zero, name what
+failed (words per refusal in `refusals()`), name a next step, carry a snake_case code (`error.code`; `pb exec --json` prints `error_code`), and show no raw Go
+error or bare 500. The offline step is last: it stops the target's daemon, and the cleanup starts it and waits for Online. A plan limit is not provoked
+(a throwaway Free account is far from its limits); the Go tests keep it. `stale-docs` and `server-unreachable` are the sabotage variants.
 
 ## A golden run in shards
 

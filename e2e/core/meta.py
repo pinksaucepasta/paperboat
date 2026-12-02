@@ -20,7 +20,7 @@ from e2e.core import platforms as P
 
 SUITE = 'e2e.suites.golden'
 SUITE_DIR = Path(__file__).resolve().parents[1] / 'suites' / 'golden'
-IDS = tuple(f'G-{number:02d}' for number in range(1, 38)) + ('G-39', 'G-40', 'G-42', 'G-44', 'G-51', 'G-52')
+IDS = tuple(f'G-{number:02d}' for number in range(1, 38)) + ('G-39', 'G-40', 'G-42', 'G-44', 'G-51', 'G-52', 'G-54')
 
 
 @dataclasses.dataclass(frozen=True)
