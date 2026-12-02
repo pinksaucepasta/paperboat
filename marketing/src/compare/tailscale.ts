@@ -1,0 +1,241 @@
+import type { Product } from "../compare-data"
+import { cells } from "./shared"
+
+// Every claim below was read on these pages on 2026-12-02. "No" means the page describes no such feature.
+const sources = {
+  ssh: "https://tailscale.com/kb/1193/tailscale-ssh",
+  console: "https://tailscale.com/kb/1216/tailscale-ssh-console",
+  recorder: "https://tailscale.com/docs/features/tsrecorder",
+  pam: "https://tailscale.com/docs/privileged-access-management/what-is-tailscale-pam",
+  pamS3: "https://tailscale.com/docs/privileged-access-management/how-to/session-recordings-s3",
+  taildrop: "https://tailscale.com/kb/1106/taildrop",
+  funnel: "https://tailscale.com/kb/1223/funnel",
+  serve: "https://tailscale.com/kb/1312/serve",
+  policy: "https://tailscale.com/kb/1337/policy-syntax",
+  keys: "https://tailscale.com/kb/1085/auth-keys",
+  api: "https://tailscale.com/kb/1101/api",
+  cli: "https://tailscale.com/docs/reference/tailscale-cli",
+  peer: "https://tailscale.com/docs/features/peer-relay",
+  derp: "https://tailscale.com/kb/1118/custom-derp-servers",
+  outage: "https://tailscale.com/kb/1091/what-happens-if-the-coordination-server-is-down",
+  download: "https://tailscale.com/download",
+  pricing: "https://tailscale.com/pricing",
+}
+
+export const tailscale: Product = {
+  slug: "tailscale",
+  label: "Tailscale",
+  tagline: "Keep Tailscale for the network; add terminals, previews, files and secrets.",
+  description: "Tailscale connects your devices. Paperboat adds terminals that keep running, previews, files and secrets.",
+  verdict:
+    "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets, previews and tunnels, and it runs next to Tailscale.",
+  pickThem: [
+    "You need phones and tablets on the network: Tailscale has iOS and Android apps.",
+    "You need to reach devices that can't run an app, through subnet routers and exit nodes.",
+    "You want network-wide rules, with grants, ACLs and re-authentication for sensitive SSH.",
+    "You want single sign-on on every plan, and free personal use for up to 6 users.",
+  ],
+  pickUs: [
+    "You want terminals that keep running and show what you missed when you reconnect.",
+    "You want public links on your own domains, with a request inspector, on every plan.",
+    "You want secrets, config, files and recordings handled for you on every machine.",
+    "You want one command to set up new machines, with no network to plan.",
+  ],
+  glance: [
+    {
+      label: "Terminal after a dropped connection",
+      them: { text: "A standard SSH session; no replay", source: sources.ssh },
+      us: "Keeps running, replays what you missed",
+    },
+    {
+      label: "Terminal in the browser",
+      them: { text: "SSH Console, for admins, in beta", source: sources.console },
+      us: "Yes, in the web console",
+    },
+    {
+      label: "Session recording",
+      them: { text: "Tailscale PAM (beta); tsrecorder is deprecated", source: sources.recorder },
+      us: "Every plan, encrypted on the machine",
+    },
+    {
+      label: "Send files",
+      them: { text: "Taildrop, between your own devices (alpha)", source: sources.taildrop },
+      us: "pb send, files and folders, to an Inbox",
+    },
+    {
+      label: "Encrypted environment variables",
+      them: { text: "No", source: sources.pricing },
+      us: "Yes, end-to-end encrypted",
+    },
+    {
+      label: "Public link to a port",
+      them: { text: "Funnel, one command (beta)", source: sources.funnel },
+      us: "Yes, with request inspector and replay",
+    },
+    {
+      label: "Your own domain on a public link",
+      them: { text: "No, ts.net names only", source: sources.funnel },
+      us: "Yes, on every plan",
+    },
+    {
+      label: "Operating systems",
+      them: { text: "Linux, macOS, Windows, iOS, Android", source: sources.download },
+      us: "Linux, macOS and Windows",
+    },
+    {
+      label: "Run relays yourself",
+      them: { text: "Peer relays; custom DERP servers in alpha", source: sources.peer },
+      us: "Relays and tunnel servers, every plan",
+    },
+    {
+      label: "Price",
+      them: { text: "Free for personal use; $8 or $18 per user a month", source: sources.pricing },
+      us: "Free; Pro $8 a month; Team $15 per seat",
+    },
+  ],
+  gains: [
+    {
+      title: "Terminals that outlive the connection",
+      body: "A session keeps running on the machine, replays what you missed when you reconnect, and can be shared live by invite.",
+    },
+    {
+      title: "Secrets and config on every machine",
+      body: "ENV delivers end-to-end encrypted variables to terminals, commands and scripts. Config sync applies settings from your own Git repository.",
+    },
+    {
+      title: "Public links on your own domains",
+      body: "Previews and permanent tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and raw TCP, and a request inspector.",
+    },
+    {
+      title: "Recordings on every plan",
+      body: "Record any terminal session, kept encrypted on the machine. On Team, recordings are archived to your own S3 bucket by rule.",
+    },
+    {
+      title: "Files that land in an Inbox",
+      body: "pb send moves files and folders to any machine, resumes after a drop, and puts them in that machine's Inbox.",
+    },
+    {
+      title: "New machines ready in one command",
+      body: "A recipe sets up access, secrets, config and tunnels on any number of machines at once.",
+    },
+  ],
+  theyWin: [
+    {
+      title: "Phones and tablets",
+      body: "Tailscale has iOS and Android apps, and Taildrop and auth keys work on mobile. Paperboat has no mobile apps.",
+      source: sources.download,
+    },
+    {
+      title: "A network for everything",
+      body: "Subnet routers and exit nodes reach devices that can't run Tailscale, and every device gets a MagicDNS name.",
+      source: sources.pricing,
+    },
+    {
+      title: "Network-wide access rules",
+      body: "Grants, ACLs, groups and tags cover every device and service on the network, and SSH check mode asks people to sign in again for sensitive hosts.",
+      source: sources.policy,
+    },
+    {
+      title: "Single sign-on on every plan",
+      body: "SSO with any identity provider is included on all plans, and SCIM from Standard. On Paperboat both are paid add-ons on Team.",
+      source: sources.pricing,
+    },
+  ],
+  together:
+    "Many people run both. Keep Tailscale for the network: phones, subnet routers and exit nodes. Use Paperboat on the machines you work on, for terminals that keep running, previews, files and secrets. Paperboat adds no network adapter, so the two don't conflict.",
+  cells: cells(sources, {
+    terminal_persistent: ["No, a standard SSH session", "ssh"],
+    terminal_replay: ["No", "ssh"],
+    terminal_browser: ["Yes, SSH Console for admins, in beta", "console"],
+    terminal_share: ["No", "ssh"],
+    terminal_record: ["Tailscale PAM (beta); tsrecorder is deprecated", "recorder"],
+    terminal_paste: ["No", "ssh"],
+    exec: ["Through ssh", "ssh"],
+    ssh_keys: ["Yes, Tailscale SSH on Linux and macOS", "ssh"],
+    ssh_tools: ["Yes, ssh, scp and sftp", "ssh"],
+    ssh_vscode: ["As ordinary SSH to a host name", "ssh"],
+    files_send: ["Yes, Taildrop between your own devices (alpha)", "taildrop"],
+    files_inbox: ["No, files go to Downloads or file get", "taildrop"],
+    files_large: ["Files; transfers resume for about an hour", "taildrop"],
+    env_secrets: ["No", "pricing"],
+    env_where: ["n/a"],
+    config_sync: ["No", "pricing"],
+    preview_url: ["Yes, Funnel, one command (beta)", "funnel"],
+    preview_inspect: ["No", "funnel"],
+    preview_private: ["Yes, Serve, to your tailnet", "serve"],
+    tunnel_permanent: ["A ts.net name for each device", "funnel"],
+    tunnel_domains: ["No, ts.net names only", "funnel"],
+    tunnel_protocols: ["TLS on ports 443, 8443 and 10000", "funnel"],
+    tunnel_dns: ["n/a, ts.net names only", "funnel"],
+    private_network: ["Yes, peer-to-peer, with subnet routers", "pricing"],
+    private_names: ["An HTTPS name per device, through Serve", "serve"],
+    no_client: ["No, each device runs the Tailscale app", "download"],
+    setup_one_line: ["Auth keys join devices; the rest is yours", "keys"],
+    encryption_native: ["End to end with WireGuard", "ssh"],
+    encryption_public: ["TLS ends on your device", "funnel"],
+    teams: ["Basic roles on all plans, more from Standard", "pricing"],
+    sso: ["SSO on all plans; SCIM from Standard", "pricing"],
+    audit_log: ["Configuration audit logs on every plan", "pricing"],
+    audit_stream: ["Log streaming on Premium", "pricing"],
+    record_archive: ["PAM recordings to your S3, beta, Premium", "pamS3"],
+    machine_approval: ["Yes, device approval on every plan", "pricing"],
+    access_rules: ["Yes, grants, ACLs, groups and tags", "policy"],
+    api_tokens: ["Yes, API access tokens and OAuth apps", "api"],
+    selfhost: ["Peer relays; custom DERP servers (alpha)", "peer"],
+    outage: ["Mostly, until device keys expire", "outage"],
+    updates: ["No, an upgrade ends Tailscale SSH sessions", "ssh"],
+    automation: ["Yes, a CLI with --json, and an API", "cli"],
+    platforms: ["Linux, macOS, Windows, iOS, Android", "download"],
+    pricing_model: ["Per user: $8 or $18 a month", "pricing"],
+    free_tier: ["Personal: 6 users, non-commercial use", "pricing"],
+  }),
+  pricing: {
+    lines: [
+      "Personal: free, up to 6 users, unlimited devices",
+      "Standard: $8 per user a month",
+      "Premium: $18 per user a month",
+      "Enterprise: custom pricing",
+    ],
+    source: sources.pricing,
+  },
+  switching: [
+    {
+      text: "Install Paperboat on each machine with the one-line installer and sign in. Tailscale can stay where it is.",
+    },
+    {
+      text: "Open a Paperboat terminal for work that must outlast the connection, and use pb ssh or the generated SSH host names where you used tailnet addresses.",
+    },
+    {
+      text: "Replace Funnel links with a preview or a tunnel on your own domain.",
+      code: "pb preview 3000",
+    },
+    {
+      text: "Move what you send with Taildrop to the machines' Inboxes, and put shared variables in ENV.",
+    },
+    {
+      text: "Keep Tailscale for phones, subnet routers and exit nodes, and remove it from a machine only when nothing depends on it.",
+    },
+  ],
+  faq: [
+    {
+      q: "Can I use Paperboat and Tailscale together?",
+      a: "Yes. Paperboat uses its own private names and adds no network adapter, so it runs next to Tailscale or any other VPN.",
+    },
+    {
+      q: "Is Paperboat a replacement for my Tailscale network?",
+      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It has no mobile apps.",
+    },
+    {
+      q: "Is Paperboat end-to-end encrypted like WireGuard?",
+      a: "Yes, between your own devices, and direct when the network allows. Public links end TLS at Paperboat's edge, or pass through to your machine.",
+    },
+    {
+      q: "What about session recording?",
+      a: "Tailscale's tsrecorder is deprecated in favour of Tailscale PAM, which is in beta. Paperboat records on every plan, and Team archives recordings to your own S3 bucket.",
+    },
+    {
+      q: "Do I need Paperboat if I use Tailscale SSH?",
+      a: "Tailscale SSH handles keys and access. If you also want sessions that survive a dropped connection, Paperboat adds them.",
+    },
+  ],
+}

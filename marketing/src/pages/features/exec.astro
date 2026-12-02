@@ -34,7 +34,7 @@ const faq = [
   headline="Run a command on any machine"
   faq={faq}
   related={["terminal", "env", "ssh"]}
-  compare={["ssh-bastion", "teleport"]}
+  compare={["diy", "teleport"]}
 >
   <p slot="lede">Name the machine and the command. You get its output and its exit code back, as if it ran here.</p>
   <Term slot="aside" lines={["$ pb exec studio -- systemctl is-active api", "active", "$ pb exec studio -- git -C /srv/api pull", "Already up to date."]} />

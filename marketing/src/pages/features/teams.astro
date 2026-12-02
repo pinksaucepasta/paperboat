@@ -39,7 +39,7 @@ const faq = [
   headline="Share machines with your team"
   faq={faq}
   related={["recordings", "ssh", "private-access"]}
-  compare={["teleport", "twingate", "enterprise-vpn"]}
+  compare={["teleport", "tailscale", "netbird"]}
 >
   <p slot="lede">Give each person exactly what they need on each machine: a terminal here, a database port there. Take it back in one step.</p>
   <Term slot="aside" lines={["$ pb policy explain --src user:maya \\", "    --dst machine:db --action exec", "DENIED: no rule allows it", "", "$ pb policy explain --dst machine:db", "# who can do what on db"]} />

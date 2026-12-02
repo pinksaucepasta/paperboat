@@ -35,7 +35,7 @@ const faq = [
   headline="SSH without the keys"
   faq={faq}
   related={["terminal", "files", "teams"]}
-  compare={["ssh-bastion", "teleport", "tailscale"]}
+  compare={["diy", "teleport", "tailscale"]}
 >
   <p slot="lede">ssh, scp, sftp and rsync to every machine you own. Paperboat handles the keys, and no port is open to the internet.</p>
   <Term slot="aside" lines={["$ pb ssh studio", "ana@studio:~$", "", "$ pb rsync -a ./site/ studio:/srv/site/", "$ pb scp studio:app.log ."]} />
