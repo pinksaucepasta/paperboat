@@ -497,7 +497,7 @@ func TestRelayRefusalsAskForAGrantOnABoundedBackoff(t *testing.T) {
 	now := time.Unix(1000, 0)
 	asks := 0
 	for end := now.Add(5 * time.Minute); now.Before(end); now = now.Add(time.Second) { // a refusal every second
-		if b.due(now) {
+		if b.due("relay_a", now) {
 			asks++
 		}
 	}
@@ -508,15 +508,23 @@ func TestRelayRefusalsAskForAGrantOnABoundedBackoff(t *testing.T) {
 	if asks < 4 {
 		t.Fatalf("%d grant requests in 5 minutes of refusals: the backoff stopped asking", asks)
 	}
-	b.reset()
-	if !b.due(now) {
+	b.due("relay_a", now) // relay_a is now inside a wait, whether this asked or not
+	if b.due("relay_a", now) || !b.due("relay_b", now) {
+		t.Fatal("a second relay's refusal shares the first one's wait")
+	}
+	b.reset("relay_b") // relay_b admits: relay_a keeps its wait
+	if b.due("relay_a", now) {
+		t.Fatal("another relay's admission ended this relay's backoff")
+	}
+	b.reset("relay_a")
+	if !b.due("relay_a", now) {
 		t.Fatal("an admission did not end the backoff")
 	}
 }
 
 func TestCarrierRefusalsShareTheAuthorityBackoff(t *testing.T) {
 	a, _, _, _ := networkTestAuthority(t)
-	c := &usageObservedCarrier{DERPCarrier: &usageFakeCarrier{err: derpquic.ErrAdmission}, authority: &a.relay, refresh: a.relayRefused, admitted: a.relayAdmitted}
+	c := &usageObservedCarrier{DERPCarrier: &usageFakeCarrier{err: derpquic.ErrAdmission}, authority: &a.relay, refresh: func() { a.relayRefused("relay_a") }, admitted: func() { a.relayAdmitted("relay_a") }}
 	asked := 0
 	for i := 0; i < 50; i++ {
 		_, _, _ = c.RecvDetail()

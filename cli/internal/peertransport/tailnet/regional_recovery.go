@@ -588,10 +588,13 @@ func (r *regionalRecovery) receive(ctx context.Context) {
 			if err != nil || len(nodes) == 0 {
 				// No usable relay grant or configuration (observations are judged as
 				// of signing, so idle time alone never lands here): renew now so the
-				// peer's next probe (it repeats every 250 ms) is answered.
-				r.authority.RequestRefresh()
+				// peer's next probe (it repeats every 250 ms) is answered; on the refusal backoff, not per probe.
+				if r.authority.refusals.due(regionalInboundRefusal, time.Now()) {
+					r.authority.RequestRefresh()
+				}
 				continue
 			}
+			r.authority.relayAdmitted(regionalInboundRefusal)
 			if _, ok := peers[in.peer]; !ok {
 				continue
 			}
@@ -918,7 +921,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				recordRelayAdmission(ctx, RelayAdmissionDeniedCode, "warning", leaseGeneration)
 			}
 			// A refusal answers the grant held: ask for a fresh one on the shared refusal backoff (relay_refusal.go).
-			r.authority.relayRefused()
+			r.authority.relayRefused("")
 			_ = r.engine.SetRelayRegions(nil)
 			r.mu.Lock()
 			r.status = RegionalStatus{Redundancy: RedundancyNone, Reason: "regional_admission_denied", ProbeFailures: failures}
@@ -931,7 +934,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				// STUN ran when the relays did not answer; re-learn the public endpoint now that one does.
 				r.engine.ReSTUN("relay-recovered")
 			}
-			r.authority.relayAdmitted()
+			r.authority.relayAdmitted("")
 			if since, was := fence.clear(); was {
 				diagnosticlog.TryInfo("relays accept this machine again", "refused_for", time.Since(since).Round(time.Second).String())
 				recordRelayAdmission(ctx, RelayAdmissionRestoredCode, "info", leaseGeneration)

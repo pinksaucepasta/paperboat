@@ -64,7 +64,7 @@ type usageObservedCarrier struct {
 	namespace [32]byte
 	closed    atomic.Bool
 	// refresh asks for fresh relay authority after a refusal (Authority.relayRefused: on the refusal backoff);
-	// admitted ends that backoff once the relay accepts the grant.
+	// admitted ends that backoff once the relay delivers a message (a Connect may return a cached carrier).
 	refresh, admitted func()
 }
 
@@ -84,9 +84,6 @@ func (c *usageObservedCarrier) lostPath() {
 
 func (c *usageObservedCarrier) Connect(ctx context.Context) error {
 	err := c.DERPCarrier.Connect(ctx)
-	if err == nil && c.admitted != nil {
-		c.admitted()
-	}
 	if err != nil && ctx.Err() == nil {
 		diagnosticlog.TryInfo("native packet lifecycle", "stage", "relay_connect_failed", "kind", relayErrorKind(err))
 		c.refreshIfRejected(err)
@@ -166,6 +163,9 @@ func (c *usageObservedCarrier) RecvDetail() (derp.ReceivedMessage, int, error) {
 		if errors.As(err, &fatal) && fatal.Fatal() {
 			err = relayRefusedRead{cause: err}
 		}
+	}
+	if err == nil && c.admitted != nil {
+		c.admitted()
 	}
 	if packet, ok := message.(derp.ReceivedPacket); err == nil && ok && wireGuardData(packet.Data) {
 		c.record(packet.Source, true, time.Now())
