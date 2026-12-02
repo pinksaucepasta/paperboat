@@ -36,6 +36,8 @@ elif args[:2] == ['run', 'list']:
     for run in state['runs'].get(repo, []):
         # with --status the caller asks for bare ids (macpool.sh pending)
         print(run['id'] if '--status' in args else f"{run['id']}|{run.get('title', 'pool')}")
+elif args[:2] == ['api', 'repos/{owner}/{repo}'] and '.default_branch' in args:  # pool_ref (REST, not GraphQL)
+    print('main')
 elif args[:2] == ['api', 'repos/{owner}/{repo}']:
     owner = state.get('owners', {}).get(repo, 'main' if repo == 'own' else repo.split('/')[0])
     print(f'{owner} {owner}/{repo.replace("/", "-")}')
