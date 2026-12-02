@@ -4,13 +4,14 @@ import { CaretDownIcon, CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phos
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
-import { ApiError, machineOverviewQuery, useApiQuery, useWorkspace, workspacesQuery, type Workspace } from "@/lib/api"
+import { ApiError, machineOverviewQuery, machinesQuery, useApiQuery, useWorkspace, workspacesQuery, type Workspace } from "@/lib/api"
 import {
   cancelEnrollment,
   enrollmentQuery,
   installCommand,
   installUrlFrom,
   nameProblem,
+  nameTakenProblem,
   normalizeName,
   startEnrollment,
   type Shell,
@@ -101,6 +102,7 @@ function AddMachineChoices({
         key={target}
         installUrl={installUrl}
         workspace={target}
+        workspaceLabel={destination?.name ?? (target === "personal" ? "Personal" : "this workspace")}
         plain={plain}
         onTogglePlain={() => setPlain(!plain)}
         onDone={onDone}
@@ -165,12 +167,14 @@ function WorkspaceSelect({
 function AddMachine({
   installUrl,
   workspace,
+  workspaceLabel,
   plain,
   onTogglePlain,
   onDone,
 }: {
   installUrl: string
   workspace: string
+  workspaceLabel: string
   plain: boolean
   onTogglePlain: () => void
   onDone: () => void
@@ -234,10 +238,12 @@ function AddMachine({
   }, [state, machineId, queryClient, track, workspaceKind])
 
   const finalName = name.replace(/-+$/, "")
-  const problem = nameProblem(name)
+  // Names are unique per workspace: a name another machine already has gets no command at all.
+  const { data: machines } = useApiQuery(machinesQuery(workspace))
+  const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
   const command = plain
     ? installCommand(installUrl, shell)
-    : enrollment && installCommand(installUrl, shell, enrollment.bootstrap_token, finalName || undefined)
+    : enrollment && !problem && installCommand(installUrl, shell, enrollment.bootstrap_token, finalName || undefined)
 
   if (state === "ready" && machineId) {
     return (
@@ -266,6 +272,10 @@ function AddMachine({
         </ToggleGroup>
         {command ? (
           <CommandBlock command={command} />
+        ) : problem && !plain ? (
+          <div className="flex h-[4.25rem] items-center rounded-lg bg-muted px-3.5 text-xs text-muted-foreground">
+            Fix the name to get the command.
+          </div>
         ) : (
           <div className="h-[4.25rem] animate-pulse rounded-lg bg-muted" />
         )}

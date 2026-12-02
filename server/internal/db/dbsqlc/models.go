@@ -3691,6 +3691,7 @@ type UserMachinePairing struct {
 	WorkspaceTeamID                      sql.NullString
 	ReplacesMachineID                    sql.NullString
 	FailureCode                          sql.NullString
+	AliasExplicit                        bool
 }
 
 type UserMachinePairingReset struct {

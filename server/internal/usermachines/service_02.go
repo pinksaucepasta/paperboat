@@ -120,6 +120,8 @@ type SetupInput struct {
 	RuntimeVersions                                                 json.RawMessage
 	AcceptBetaPlatform                                              bool
 	KeepAwake                                                       bool
+	// AliasExplicit: see PairingInput.AliasExplicit.
+	AliasExplicit bool
 	// CLIClientSessionID is the session doing the setup; a recipe session is bound to the machine.
 	CLIClientSessionID string
 }
@@ -173,6 +175,11 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
 				return ErrInvalidSetup
 			}
+			if !in.AliasExplicit {
+				// A hostname-derived name never renames a machine that is already set up: it may hold a numbered
+				// name (homelab-1) because another machine has the plain one.
+				in.Alias = row.Alias
+			}
 			row, err = tx.Queries().UpdateUserMachineMetadata(ctx, dbsqlc.UpdateUserMachineMetadataParams{ID: row.ID, UserID: userID, Alias: strings.TrimSpace(in.Alias), RuntimeVersions: in.RuntimeVersions})
 			if err != nil {
 				return err
@@ -202,10 +209,11 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			return err
 		}
 		machineID := newID("machine")
-		alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, in.Alias)
+		alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, in.Alias, in.AliasExplicit)
 		if err != nil {
 			return err
 		}
+		in.Alias = alias // the installation step below writes in.Alias again
 		row, err = tx.Queries().CreateEnrolledMachine(ctx, dbsqlc.CreateEnrolledMachineParams{
 			ID: machineID, UserID: userID, EnvironmentID: machineID, Alias: alias,
 			Platform: strings.ToLower(strings.TrimSpace(in.Platform)), Architecture: strings.ToLower(strings.TrimSpace(in.Architecture)),
@@ -300,7 +308,7 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 		in.RuntimeVersions = json.RawMessage(`{}`)
 	}
 	expires := s.now().UTC().Add(s.policy.PairingLifetime)
-	params := dbsqlc.CreateUserMachinePairingParams{VerifierHash: verifierHash[:], UserCode: sql.NullString{String: code, Valid: true}, RequestedAlias: sql.NullString{String: strings.TrimSpace(in.Alias), Valid: true}, Platform: sql.NullString{String: strings.ToLower(strings.TrimSpace(in.Platform)), Valid: true}, Architecture: sql.NullString{String: strings.ToLower(strings.TrimSpace(in.Architecture)), Valid: true}, WorkspaceRoot: sql.NullString{String: in.WorkspaceRoot, Valid: true}, RuntimeVersions: in.RuntimeVersions, PublicIdentityKey: sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}, CanReuseRuntimeIdentity: in.CanReuseRuntimeIdentity, KeepAwake: in.KeepAwake, ExpiresAt: expires, ReplacesMachineID: sql.NullString{String: strings.TrimSpace(in.ReplacesMachineID), Valid: strings.TrimSpace(in.ReplacesMachineID) != ""}}
+	params := dbsqlc.CreateUserMachinePairingParams{VerifierHash: verifierHash[:], UserCode: sql.NullString{String: code, Valid: true}, RequestedAlias: sql.NullString{String: strings.TrimSpace(in.Alias), Valid: true}, Platform: sql.NullString{String: strings.ToLower(strings.TrimSpace(in.Platform)), Valid: true}, Architecture: sql.NullString{String: strings.ToLower(strings.TrimSpace(in.Architecture)), Valid: true}, WorkspaceRoot: sql.NullString{String: in.WorkspaceRoot, Valid: true}, RuntimeVersions: in.RuntimeVersions, PublicIdentityKey: sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}, CanReuseRuntimeIdentity: in.CanReuseRuntimeIdentity, KeepAwake: in.KeepAwake, AliasExplicit: in.AliasExplicit, ExpiresAt: expires, ReplacesMachineID: sql.NullString{String: strings.TrimSpace(in.ReplacesMachineID), Valid: strings.TrimSpace(in.ReplacesMachineID) != ""}}
 	if in.SSHUser != "" || in.SSHPort != 0 {
 		params.SshUser = sql.NullString{String: strings.TrimSpace(in.SSHUser), Valid: true}
 		params.SshPort = sql.NullInt32{Int32: int32(in.SSHPort), Valid: true}
@@ -352,7 +360,7 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 				Platform:       params.Platform, Architecture: params.Architecture, WorkspaceRoot: params.WorkspaceRoot,
 				RuntimeVersions: params.RuntimeVersions, PublicIdentityKey: params.PublicIdentityKey,
 				SshUser: params.SshUser, SshPort: params.SshPort,
-				CanReuseRuntimeIdentity: params.CanReuseRuntimeIdentity, KeepAwake: params.KeepAwake, ReplacesMachineID: params.ReplacesMachineID,
+				CanReuseRuntimeIdentity: params.CanReuseRuntimeIdentity, KeepAwake: params.KeepAwake, ReplacesMachineID: params.ReplacesMachineID, AliasExplicit: params.AliasExplicit,
 			})
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrEnrollmentTokenExpired

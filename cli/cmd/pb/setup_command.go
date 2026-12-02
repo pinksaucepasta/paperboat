@@ -294,7 +294,8 @@ func setupCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if strings.TrimSpace(name) == "" {
+			aliasExplicit := strings.TrimSpace(name) != ""
+			if !aliasExplicit {
 				name, err = os.Hostname()
 				if err != nil || strings.TrimSpace(name) == "" {
 					return commandPreparationFailure{step: prepareMachineName, cause: err}
@@ -328,7 +329,7 @@ func setupCommand() *cobra.Command {
 			machine, err := client.SetupMachine(command.Context(), api.MachineSetupInput{
 				Alias: strings.TrimSpace(name), Platform: runtime.GOOS, Architecture: runtime.GOARCH,
 				WorkspaceRoot: workspaceRoot, PublicIdentityKey: publicIdentityKey,
-				RuntimeVersions: map[string]string{"pb": buildinfo.Version},
+				RuntimeVersions: map[string]string{"pb": buildinfo.Version}, AliasExplicit: aliasExplicit,
 			})
 			if err != nil {
 				if errors.Is(err, api.ErrUnauthenticated) {

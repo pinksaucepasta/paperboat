@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { installCommand, installUrlFrom } from "@/lib/enrollment"
+import { installCommand, installUrlFrom, nameTakenProblem } from "@/lib/enrollment"
 
 const url = "https://get.example.test"
 
@@ -16,4 +16,30 @@ test("one address for both shells, with the token in the installer's environment
   // A name without a token has nothing to attach to, and the token never goes in the address.
   expect(installCommand(url, "posix", undefined, "studio")).toBe("curl -fsSL https://get.example.test | sh")
   expect(installCommand(url, "posix", "TOKEN")).not.toContain("?p=")
+})
+
+test("a name another machine in the workspace has is refused, ignoring case and spaces", () => {
+  const machines = [{ alias: "Studio" }, { alias: "laptop" }]
+  expect(nameTakenProblem("studio", machines, "Personal")).toBe(
+    "A machine named studio already exists in Personal. Choose another name.",
+  )
+  expect(nameTakenProblem(" LAPTOP ", machines, "Personal")).toContain("laptop already exists")
+  expect(nameTakenProblem("desk", machines, "Personal")).toBeUndefined()
+  expect(nameTakenProblem("", machines, "Personal")).toBeUndefined()
+  expect(nameTakenProblem("studio", undefined, "Personal")).toBeUndefined()
+})
+
+test("switching workspace re-evaluates the name against that workspace's machines", () => {
+  const personal = [{ alias: "studio" }]
+  const team = [{ alias: "build" }]
+  expect(nameTakenProblem("studio", personal, "Personal")).toBeDefined()
+  expect(nameTakenProblem("studio", team, "Acme")).toBeUndefined()
+  expect(nameTakenProblem("build", team, "Acme")).toContain("already exists in Acme")
+})
+
+test("a taken name offers no command; a free one does", () => {
+  const offered = (name: string) =>
+    nameTakenProblem(name, [{ alias: "studio" }], "Personal") ? undefined : installCommand(url, "posix", "TOKEN", name)
+  expect(offered("studio")).toBeUndefined()
+  expect(offered("desk")).toContain("PB_NAME='desk'")
 })

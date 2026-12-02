@@ -58,8 +58,11 @@ type Config struct {
 	// ReplacesMachineID asks the server to treat this pairing as the same computer coming back
 	// after a reset: it replaces that retired record (a request, never authority).
 	ReplacesMachineID string
-	RuntimeVersions   map[string]string
-	HTTP              *http.Client
+	// AliasExplicit is set when the user typed Alias (--name). A derived (hostname) alias that is taken gets the
+	// next free suffix from the server; a typed one that is taken is refused.
+	AliasExplicit   bool
+	RuntimeVersions map[string]string
+	HTTP            *http.Client
 }
 
 type Pairing struct {
@@ -107,8 +110,8 @@ func CreatePairing(ctx context.Context, config Config) (Pairing, error) {
 		"enrollment_token": config.EnrollmentToken, "verifier": config.Verifier,
 		"alias": strings.ToLower(config.Alias), "platform": runtime.GOOS, "architecture": runtime.GOARCH,
 		"workspace_root": config.WorkspaceRoot, "runtime_versions": config.RuntimeVersions, "public_identity_key": config.PublicIdentityKey,
-		"can_reuse_runtime_identity": config.CanReuseRuntimeIdentity,
-		"ssh_user":                   strings.TrimSpace(config.SSHUser), "ssh_port": config.SSHPort,
+		"can_reuse_runtime_identity": config.CanReuseRuntimeIdentity, "alias_explicit": config.AliasExplicit,
+		"ssh_user": strings.TrimSpace(config.SSHUser), "ssh_port": config.SSHPort,
 	}
 	if config.ReplacesMachineID != "" {
 		fields["replaces_machine_id"] = config.ReplacesMachineID

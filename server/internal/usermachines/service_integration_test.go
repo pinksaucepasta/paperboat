@@ -176,8 +176,41 @@ func TestSetupIsIdempotentAndPreservesCapabilities(t *testing.T) {
 	}
 	replacement := input
 	replacement.PublicIdentityKey = base64.RawURLEncoding.EncodeToString(replacementPublic)
+	replacement.AliasExplicit = true
 	if _, err := service.Setup(ctx, userID, replacement); !errors.Is(err, ErrMachineNameConflict) {
-		t.Fatalf("replacement setup error = %v, want ErrMachineNameConflict", err)
+		t.Fatalf("explicit taken name setup error = %v, want ErrMachineNameConflict", err)
+	}
+	// Machines cloned from one image share a hostname: a derived name that is taken gets the next free suffix,
+	// also when two such machines are added at once.
+	replacement.AliasExplicit = false
+	clone, err := service.Setup(ctx, userID, replacement)
+	if err != nil || clone.Alias != "studio-1" {
+		t.Fatalf("derived taken name: machine=%+v err=%v, want studio-1", clone, err)
+	}
+	concurrentAliases := make(chan string, 2)
+	concurrentErrors := make(chan error, 2)
+	for range 2 {
+		clonePublic, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cloneInput := input
+		cloneInput.PublicIdentityKey = base64.RawURLEncoding.EncodeToString(clonePublic)
+		go func() {
+			machine, err := service.Setup(ctx, userID, cloneInput)
+			concurrentErrors <- err
+			concurrentAliases <- machine.Alias
+		}()
+	}
+	gotConcurrent := map[string]bool{}
+	for range 2 {
+		if err := <-concurrentErrors; err != nil {
+			t.Fatalf("concurrent derived setup: %v", err)
+		}
+		gotConcurrent[<-concurrentAliases] = true
+	}
+	if !gotConcurrent["studio-2"] || !gotConcurrent["studio-3"] {
+		t.Fatalf("concurrent derived aliases=%v, want studio-2 and studio-3", gotConcurrent)
 	}
 	collisionPublic, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -189,12 +222,12 @@ func TestSetupIsIdempotentAndPreservesCapabilities(t *testing.T) {
 	if _, err := service.Setup(ctx, userID, collision); !errors.Is(err, ErrInvalidSetup) {
 		t.Fatalf("invalid alias setup = %v", err)
 	}
-	collision.Alias = "studio-2"
+	collision.Alias = "studio-4"
 	collidingMachine, err := service.Setup(ctx, userID, collision)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if collidingMachine.Alias != "studio-2" {
+	if collidingMachine.Alias != "studio-4" {
 		t.Fatalf("collision alias=%q", collidingMachine.Alias)
 	}
 
@@ -1748,7 +1781,7 @@ func TestDashboardEnrollmentIsIdempotentSingleClaimAndIssuesMaterial(t *testing.
 	if err := store.SQL().QueryRowContext(ctx, `SELECT alias FROM paperboat.user_machines WHERE id=$1`, oldMachineID).Scan(&oldAlias); err != nil {
 		t.Fatal(err)
 	}
-	if newAlias != "studio-2" || oldAlias != "studio" {
+	if newAlias != "studio-1" || oldAlias != "studio" {
 		t.Fatalf("aliases after fresh enrollment: new=%q old=%q", newAlias, oldAlias)
 	}
 	// A new one-use command on the same installed identity is a reconnect,
@@ -1770,7 +1803,7 @@ func TestDashboardEnrollmentIsIdempotentSingleClaimAndIssuesMaterial(t *testing.
 	if err := store.SQL().QueryRowContext(ctx, `SELECT alias FROM paperboat.user_machines WHERE id=$1`, status.UserMachineID).Scan(&newAlias); err != nil {
 		t.Fatal(err)
 	}
-	if newAlias != "studio-2" {
+	if newAlias != "studio-1" {
 		t.Fatalf("same identity changed its alias to %q", newAlias)
 	}
 }
@@ -1830,9 +1863,17 @@ func TestFreshEnrollmentTakesTheNameOnceTheRetiredRecordIsRemoved(t *testing.T) 
 		}
 		return alias
 	}
+	// A typed (explicit) name that is taken is refused at approval instead of being numbered.
+	explicitStart, err := service.StartEnrollment(ctx, userID, "idem-explicit-"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: explicitStart.BootstrapToken, Verifier: "verifier-explicit-" + suffix, Alias: "studio", AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: newIntegrationPublicIdentityKey(t)}); !errors.Is(err, ErrMachineNameConflict) {
+		t.Fatalf("explicit taken name pairing error = %v, want ErrMachineNameConflict", err)
+	}
 	fresh := enroll("studio", integrationPublicIdentityKey)
-	if got := aliasOf(fresh); got != "studio-2" {
-		t.Fatalf("fresh machine beside a retired record alias=%q, want studio-2", got)
+	if got := aliasOf(fresh); got != "studio-1" {
+		t.Fatalf("fresh machine beside a retired record alias=%q, want studio-1", got)
 	}
 	if got := aliasOf("mch_retired_0_" + suffix); got != "studio" {
 		t.Fatalf("retired machine alias=%q, want it untouched", got)
@@ -1846,8 +1887,8 @@ func TestFreshEnrollmentTakesTheNameOnceTheRetiredRecordIsRemoved(t *testing.T) 
 		t.Fatalf("machine added after the old record was removed alias=%q, want studio", got)
 	}
 	live := enroll("desk", newIntegrationPublicIdentityKey(t))
-	if got := aliasOf(live); got != "desk-2" {
-		t.Fatalf("machine beside a live one alias=%q, want desk-2", got)
+	if got := aliasOf(live); got != "desk-1" {
+		t.Fatalf("machine beside a live one alias=%q, want desk-1", got)
 	}
 	if got := aliasOf("mch_retired_1_" + suffix); got != "desk" {
 		t.Fatalf("live machine alias=%q, want desk", got)

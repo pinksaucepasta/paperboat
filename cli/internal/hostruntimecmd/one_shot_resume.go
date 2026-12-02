@@ -73,7 +73,7 @@ func resumeOneShotEnrollment(ctx context.Context, input oneShotResumeInput, oper
 		}
 		if resume.PairingStarted {
 			oldConfig := input.Config
-			oldConfig.ServerURL, oldConfig.Alias, oldConfig.Verifier = resume.ServerURL, resume.Alias, resume.Verifier
+			oldConfig.ServerURL, oldConfig.Alias, oldConfig.AliasExplicit, oldConfig.Verifier = resume.ServerURL, resume.Alias, resume.AliasExplicit, resume.Verifier
 			oldConfig.EnrollmentToken = ""
 			_, err := operations.RecoverMaterial(ctx, oldConfig, false)
 			if !bootstrap.OnlyOutcome(err, bootstrap.ErrPairingExpired, bootstrap.ErrPairingDenied) {
@@ -119,6 +119,7 @@ func resumeOneShotEnrollment(ctx context.Context, input oneShotResumeInput, oper
 			return bootstrap.Material{}, resume, err
 		}
 		resume = bootstrap.NewResumeRecord(input.Config.ServerURL, input.Config.PublicIdentityKey, input.Config.EnrollmentToken, input.Config.Alias, verifier, now.Add(15*time.Minute))
+		resume.AliasExplicit = input.Config.AliasExplicit
 		if err := operations.SaveResume(input.StateRoot, resume); err != nil {
 			return bootstrap.Material{}, resume, fmt.Errorf("persist machine enrollment resume state: %w", err)
 		}
@@ -138,6 +139,7 @@ func resumeOneShotEnrollment(ctx context.Context, input oneShotResumeInput, oper
 	config := input.Config
 	config.ServerURL = resume.ServerURL
 	config.Alias = resume.Alias
+	config.AliasExplicit = resume.AliasExplicit
 	config.Verifier = resume.Verifier
 	if resume.PairingStarted && input.Status != nil {
 		fmt.Fprintln(input.Status, "Resuming one-shot machine enrollment...")

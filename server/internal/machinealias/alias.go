@@ -22,7 +22,7 @@ func Candidate(name string, ordinal int) string {
 		base += "-machine"
 	}
 	suffix := ""
-	if ordinal > 1 {
+	if ordinal > 0 {
 		suffix = "-" + decimal(ordinal)
 	}
 	if len(base)+len(suffix) > 63 {

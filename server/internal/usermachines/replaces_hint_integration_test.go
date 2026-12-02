@@ -125,7 +125,7 @@ func TestFreshEnrollmentReplacesTheNamedRetiredRecord(t *testing.T) {
 	liveSlot := slotOf(live)
 	for _, hint := range []string{foreign, live, "mch_does_not_exist_" + suffix} {
 		fresh := enroll("lab", hint)
-		if alias, _, _ := record(fresh); alias != "lab-2" && alias != "lab-3" && alias != "lab-4" {
+		if alias, _, _ := record(fresh); alias != "lab-1" && alias != "lab-2" && alias != "lab-3" {
 			t.Fatalf("hint %q: fresh alias=%q, want a numbered name", hint, alias)
 		}
 		if slotOf(fresh) == liveSlot {

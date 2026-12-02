@@ -98,6 +98,7 @@ type ResumeRecord struct {
 	EnrollmentTokenSHA      string    `json:"enrollment_token_sha256"`
 	EnrollmentTokenRequired bool      `json:"enrollment_token_required,omitempty"`
 	Alias                   string    `json:"alias"`
+	AliasExplicit           bool      `json:"alias_explicit,omitempty"`
 	Verifier                string    `json:"verifier"`
 	PairingExpiresAt        time.Time `json:"pairing_expires_at"`
 	PairingStarted          bool      `json:"pairing_started,omitempty"`

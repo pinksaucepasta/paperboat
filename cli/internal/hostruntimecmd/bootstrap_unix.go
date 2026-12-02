@@ -66,7 +66,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			token = ""
 		}
 	}
-	if strings.TrimSpace(*name) == "" {
+	aliasExplicit := strings.TrimSpace(*name) != ""
+	if !aliasExplicit {
 		// Dashboard one-shot commands intentionally contain only the opaque
 		// enrollment token. Use the operating-system hostname when no explicit
 		// name was supplied so a non-interactive curl|bash command never blocks
@@ -164,7 +165,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	} else {
 		material, resume, err = resumeOneShotEnrollment(ctx, oneShotResumeInput{
 			StateRoot: *stateRoot, TokenFile: *tokenFile, TokenFileErr: tokenFileErr,
-			Config: bootstrap.Config{ServerURL: *serverURL, EnrollmentToken: token, Alias: *name, WorkspaceRoot: workspace, PublicIdentityKey: publicIdentityKey, RuntimeVersions: map[string]string{"pb": buildinfo.Version}, SSHUser: pairingSSHUser, SSHPort: pairingSSHPort, ReplacesMachineID: bootstrap.LoadReplacement(time.Now())},
+			Config: bootstrap.Config{ServerURL: *serverURL, EnrollmentToken: token, Alias: *name, AliasExplicit: aliasExplicit, WorkspaceRoot: workspace, PublicIdentityKey: publicIdentityKey, RuntimeVersions: map[string]string{"pb": buildinfo.Version}, SSHUser: pairingSSHUser, SSHPort: pairingSSHPort, ReplacesMachineID: bootstrap.LoadReplacement(time.Now())},
 			Resume: resume, ResumeErr: resumeErr, Status: stderr,
 		}, defaultOneShotResumeOperations())
 		if err != nil {
