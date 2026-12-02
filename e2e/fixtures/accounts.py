@@ -33,7 +33,15 @@ import time
 from e2e.core import verdict as V
 from e2e.fixtures import browser
 
-SIGNUP_SLOTS = int(os.environ.get('E2E_SIGNUP_SLOTS', '3'))
+# The server limits the sign-in routes to 30 requests a minute with a burst of 10 per client network
+# (server/internal/config SignInPerMinute, SignInBurst; W3-NEWCHECKS.md item 1). A sign-up or sign-in costs about two of
+# those requests (auth/workos/state, auth/workos/callback), four when it is retried. SIGNUP_SPACING bounds the rate:
+# one start every 8 s is at most 7.5 a minute, 15 requests (50% of the limit; 75% when every one is retried), assuming
+# the worst case, that every cell shares one network. The slots only bound how many are in flight: a sign-up holds its
+# slot for a minute or two, so 3 slots capped the rate near one start in 30 s (audit: 344 min waited over 235 cells)
+# while the limit allowed one in 8 s. 8 slots lets the spacing, not the slot count, set the pace; the burst of 10 is
+# never reached because starts are spaced.
+SIGNUP_SLOTS = int(os.environ.get('E2E_SIGNUP_SLOTS', '8'))
 SIGNUP_SPACING = float(os.environ.get('E2E_SIGNUP_SPACING', '8'))  # seconds between two sign-up starts
 SLOT_WAIT = 1500
 RETRY_SLOT_WAIT = 120  # the second deletion try: a shared slot that is still busy then is the contention again
