@@ -51,14 +51,14 @@ export const REGIONS = "@regions"
 
 /**
  * The static catalog with `@regions` expanded, plus one unit per listed node role named by the node's region and site label.
- * The probes run only on the managed nodes: vantage-b (a fixed one, mumbai) and one `region:<id>` per other region the server's
- * inventory lists. A fixed unit (API, console, ...) is judged by all of them; a node's unit by the others only: the probe in the
+ * The probes run on the managed nodes: vantage-b (a fixed one, mumbai) and one `region:<id>` per other region the server's
+ * inventory lists, plus any other fixed host probe the config still declares (the oracle's vantage-a until it is retired: in no region, so it judges every node). A fixed unit (API, console, ...) is judged by all of them; a node's unit by the others only: the probe in the
  * node's own region is left out, so its results (which still feed the canary alerts) never reach the page.
  */
 export function withNodes(base: Catalog, nodes: StatusNode[]): Catalog {
   const fixed = Object.values(base.regions ?? {}) // a region whose probe host is a fixed vantage point (vantage-b) needs no `region:` one
   const regions = [...new Set(nodes.map((n) => n.region))].filter((r) => !fixed.includes(r)).sort()
-  const probes = [...Object.keys(base.regions ?? {}), ...regions.map(regionVantage)]
+  const probes = [...base.vantages.filter((v) => v !== "cloudflare"), ...regions.map(regionVantage)] // cloudflare is the Worker's own vantage, listed by name where wanted
   const expand = (vs: string[]) => vs.flatMap((v) => (v === REGIONS ? probes : [v]))
   const inRegion = (v: string, region: string) => (base.regions?.[v] ?? (v.startsWith("region:") ? v.slice(7) : undefined)) === region
   return {

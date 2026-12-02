@@ -1,7 +1,9 @@
 // The status page's components: which units each has and which vantage points report them. Plain TypeScript so every bundler reads it.
-// "@regions" is the probe host of every managed-node region (vantage-b = mumbai below, plus region:<id> for each other region the server lists): lib/nodes.ts expands it.
+// "@regions" is every probe host: vantage-b (mumbai, below) and a region:<id> for each other region the server lists (lib/nodes.ts expands it).
+// vantage-a (oracle) is being retired and only keeps the page fresh while the node probes start: delete its line from "vantages" once region:eu and region:us have reported for 10 minutes.
 export default {
   "vantages": [
+    "vantage-a",
     "vantage-b",
     "cloudflare"
   ],
