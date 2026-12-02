@@ -155,3 +155,42 @@ def daemon_start_problems(code, output, already):
     elif already and not DAEMON_ALREADY.search(output):
         problems.append(f'pb daemon start on a running daemon does not say it already runs: {(output or "")[-600:]!r}')
     return problems
+
+
+def _first(pattern, text):
+    found = re.search(pattern, text or '', re.S)
+    return found[1].strip() if found else None
+
+
+def access_page_problems(status, html, kind, domain, alias, port=None):
+    """The styled local access pages (cli/internal/splitdns/pages.go): the bare local domain (kind 'root') lists the
+    machines the gateway routes, each a <details> row that opens to its ports; <alias>.<domain> (kind 'machine') lists
+    that machine's open ports. Both carry the brand lockup, the "Local access" tag and the "<title> · Paperboat" title."""
+    html = html or ''
+    problems = []
+    if status != 200:
+        problems.append(f'{kind} page answered {status}')
+    title, heading = _first(r'<title>(.*?)</title>', html), _first(r'<h1>(.*?)</h1>', html)
+    want = domain if kind == 'root' else alias
+    if title != f'{want} · Paperboat':
+        problems.append(f'title {title!r}, want {want + " · Paperboat"!r}')
+    if heading != want:
+        problems.append(f'heading {heading!r}, want {want!r}')
+    if '<svg class="lockup"' not in html or 'aria-label="Paperboat"' not in html:
+        problems.append('no Paperboat brand lockup')
+    if '<span class="tag">Local access</span>' not in html:
+        problems.append('no "Local access" tag in the header')
+    if kind == 'root':
+        if '<details' not in html or '<summary class="row">' not in html:
+            problems.append('no machine dropdown (<details><summary>)')
+        if alias not in html:
+            problems.append(f'the machine {alias} is not listed')
+        if f'href="https://{alias}.{domain}/"' not in html or 'All ports' not in html:
+            problems.append(f'the dropdown has no "All ports" link to {alias}.{domain}')
+    else:
+        if 'Open ports on this machine' not in html and 'No open ports on' not in html:
+            problems.append('the machine page lists no ports and shows no empty state')
+        if port is not None:
+            if f'Port {port}' not in html or f'href="https://{port}.{alias}.{domain}/"' not in html:
+                problems.append(f'port {port} is not listed with its address {port}.{alias}.{domain}')
+    return problems

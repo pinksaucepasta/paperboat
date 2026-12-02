@@ -276,6 +276,43 @@ class DaemonStartRow(unittest.TestCase):
             self.assertTrue(any('pb daemon start' in a for a in meta.load(row).asserts), row)
 
 
+HEAD = ('<!doctype html><html lang="en"><head><title>{title} · Paperboat</title></head><body><header><div class="bar">'
+        '<svg class="lockup" viewBox="0 0 123.4 20" role="img" aria-label="Paperboat"></svg>'
+        '<span class="tag">Local access</span></div></header><main><h1>{title}</h1>')
+ROOT = (HEAD.format(title='local.example.test') + '<p>Your machines</p><ul class="card"><li><details><summary class="row">'
+        '<span class="name">m-1</span></summary><ul class="services"><li><a class="row" href="https://m-1.local.example.test/">'
+        '<span class="name">All ports</span></a></li></ul></details></li></ul></main></body></html>')
+MACHINE = (HEAD.format(title='m-1') + '<p>Open ports on this machine.</p><ul class="card"><li>'
+           '<a class="row" href="https://8080.m-1.local.example.test/"><span class="name">Port 8080</span></a></li></ul></main></html>')
+
+
+class AccessPages(unittest.TestCase):
+    def test_the_styled_pages_pass(self):
+        self.assertEqual(pc.access_page_problems(200, ROOT, 'root', 'local.example.test', 'm-1'), [])
+        self.assertEqual(pc.access_page_problems(200, MACHINE, 'machine', 'local.example.test', 'm-1', 8080), [])
+        empty = MACHINE.split('<ul')[0].replace('Open ports on this machine.', 'x') + '<div class="empty">No open ports on m-1 yet.</div></main></html>'
+        self.assertEqual(pc.access_page_problems(200, empty, 'machine', 'local.example.test', 'm-1'), [])
+
+    def test_an_unstyled_misrouted_or_incomplete_page_fails(self):
+        d = 'local.example.test'
+        self.assertTrue(pc.access_page_problems(421, ROOT, 'root', d, 'm-1'))
+        self.assertTrue(pc.access_page_problems(200, '<html><title>Index</title>Welcome</html>', 'root', d, 'm-1'))
+        self.assertTrue(pc.access_page_problems(200, ROOT.replace('class="lockup"', 'class="logo"'), 'root', d, 'm-1'))
+        self.assertTrue(pc.access_page_problems(200, ROOT.replace('Local access', 'x'), 'root', d, 'm-1'))
+        self.assertTrue(pc.access_page_problems(200, ROOT.replace('<details>', '<div>'), 'root', d, 'm-1'))  # no dropdown
+        self.assertTrue(pc.access_page_problems(200, ROOT, 'root', d, 'other'))  # machine not listed
+        self.assertTrue(pc.access_page_problems(200, ROOT.replace('All ports', 'Ports'), 'root', d, 'm-1'))
+        self.assertTrue(pc.access_page_problems(200, MACHINE, 'machine', d, 'm-1', 9090))  # port not listed
+        self.assertTrue(pc.access_page_problems(200, MACHINE.replace('<title>m-1', '<title>other'), 'machine', d, 'm-1'))
+        self.assertTrue(pc.access_page_problems(200, MACHINE.replace('Open ports on this machine', 'x'), 'machine', d, 'm-1'))
+
+    def test_the_row_reads_the_domain_from_the_machine_and_types_none(self):
+        text = source('g16_preview.py')
+        self.assertIn("'config', 'local-access', 'show'", text)
+        self.assertIn('access_page_problems', text)
+        self.assertTrue(any('local access pages' in a for a in meta.load('G-16').asserts))
+
+
 class G08(unittest.TestCase):
     def test_the_row_declares_and_runs_the_new_asserts(self):
         test = meta.load('G-08')
