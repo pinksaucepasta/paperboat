@@ -10,5 +10,5 @@ COPY deploy/health_report.py /deploy/health_report.py
 # uid 1000 (the base image's `ubuntu`) is the pbt user of the canary machine: its relay file directory is mode 0700 for that uid only
 USER 1000:1000
 ENV HOME=/tmp
-# two loops: the access canary (a run with the WebSocket holds outlasts a minute) and the status post every minute, which carries the newest run's steps
-ENTRYPOINT ["/bin/sh", "-c", "/opt/probe/run-every.sh 60 python3 /opt/probe/canary.py & exec /opt/probe/run-every.sh 60 python3 /opt/probe/status_run.py"]
+# two loops: the access canary (every 2 minutes: a run with the WebSocket holds takes ~100 s) and the status post every minute, which carries the newest run's steps
+ENTRYPOINT ["/bin/sh", "-c", "/opt/probe/run-every.sh 120 python3 /opt/probe/canary.py & exec /opt/probe/run-every.sh 60 python3 /opt/probe/status_run.py"]
