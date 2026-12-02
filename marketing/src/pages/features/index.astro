@@ -50,6 +50,8 @@ const termArt = [
   'ready on :3000 <span class="dim">· still running</span>',
 ].join("\n")
 const recArt = ['<span class="dim">02:51</span> systemctl restart api', '<span class="dim">02:53</span> <span class="ok">● api.service active</span>'].join("\n")
+// The hero's palette suggests a few features, one or two from each group; the page lists them all.
+const suggested = ["terminal", "previews", "env", "recipes", "private-access"].map(bySlug)
 const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 ---
 
@@ -59,7 +61,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
   schema={[breadcrumbSchema(Astro.site, [["Features", "/features/"]])]}
 >
   <div class="d-page">
-    <PageHero title="Everything in one install" tint="#e3e9fb">
+    <PageHero title="Everything in one install" tint="#e3e9fb" narrow>
       <p slot="lede">Install Paperboat on your machines and all of this works between them, on Linux, macOS and Windows. Every feature is free for personal use.</p>
 
       <div slot="visual" class="palette">
@@ -68,33 +70,24 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
           <span class="d-mono typed">pb<i class="caret" aria-hidden="true"></i></span>
           <kbd class="d-mono">⌘K</kbd>
         </div>
-        <div class="pal-cols">
+        <ul class="pal-list">
           {
-            featureGroups.map((group) => (
-              <div class="pal-col">
-                <p class="pal-group">{group}</p>
-                <ul>
-                  {features
-                    .filter((item) => item.group === group)
-                    .map((item, n) => (
-                      <li>
-                        <a class:list={["pal-row", { active: group === featureGroups[0] && n === 0 }]} href={`/features/${item.slug}/`}>
-                          <span class={`chip ${groups[group].key}`}>
-                            <Icon name={item.icon} size={15} />
-                          </span>
-                          <span class="pal-name">{item.name}</span>
-                          <code class="pal-cmd d-mono">{item.command}</code>
-                        </a>
-                      </li>
-                    ))}
-                </ul>
-              </div>
+            suggested.map((item, n) => (
+              <li>
+                <a class:list={["pal-row", { active: n === 0 }]} href={`/features/${item.slug}/`}>
+                  <span class={`chip ${groups[item.group].key}`}>
+                    <Icon name={item.icon} size={15} />
+                  </span>
+                  <span class="pal-name">{item.name}</span>
+                  <code class="pal-cmd d-mono">{item.command}</code>
+                </a>
+              </li>
             ))
           }
-        </div>
+        </ul>
         <div class="pal-foot d-mono">
           <span><kbd>↵</kbd> open</span>
-          <span class="os">Linux · macOS · Windows</span>
+          <span>Every feature below</span>
         </div>
       </div>
     </PageHero>
@@ -374,28 +367,10 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
     color: var(--fog);
   }
 
-  .pal-cols {
+  .pal-list {
     display: grid;
-    gap: 1px;
-    background: var(--rule);
-  }
-
-  @media (min-width: 960px) {
-    .pal-cols {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
-  .pal-col {
-    padding: 12px 10px 14px;
-    background: var(--paper);
-  }
-
-  .pal-group {
-    padding: 4px 10px 8px;
-    font-size: var(--text-tiny);
-    font-weight: 500;
-    color: #9a9ca3;
+    gap: 2px;
+    padding: 10px;
   }
 
   .pal-row {
@@ -444,8 +419,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
   }
 
   @media (max-width: 620px) {
-    .pal-cmd,
-    .os {
+    .pal-cmd {
       display: none;
     }
   }

@@ -7,8 +7,10 @@ interface Props {
   title: string
   /** The wash, as a CSS colour. */
   tint: string
+  /** A small picture: the frame stays about as wide as the text above it. */
+  narrow?: boolean
 }
-const { title, tint } = Astro.props
+const { title, tint, narrow = false } = Astro.props
 ---
 
 <section class="hero" style={`--tint:${tint}`}>
@@ -21,7 +23,7 @@ const { title, tint } = Astro.props
     </div>
   </div>
   <div class="wrap">
-    <div class="hero-frame"><slot name="visual" /></div>
+    <div class:list={["hero-frame", { narrow }]}><slot name="visual" /></div>
   </div>
 </section>
 
@@ -75,5 +77,10 @@ const { title, tint } = Astro.props
     border-radius: 18px;
     background: var(--paper);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 40px 80px -40px rgb(0 30 80 / 0.25);
+  }
+
+  .narrow {
+    max-width: 760px;
+    margin-inline: auto;
   }
 </style>
