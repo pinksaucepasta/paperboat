@@ -71,7 +71,7 @@ const activity = [
     </div>
   </div>
 
-  <div class="panels">
+  <div class="d-card panels">
     {
       cases.map((item) => (
         <div class={`uc-panel p-${item.key}`}>
@@ -228,9 +228,9 @@ ok   128 tests passed</pre>
     visibility: visible;
   }
 
-  /* No frame around the panel: the text sits on the page and the picture is the one card. */
+  /* One card holds the panel: the text sits straight in it, the picture is the grey stage beside it. */
   .text {
-    padding: var(--s6) var(--s6) var(--s6) 0;
+    padding: var(--s6) 28px;
     container-type: inline-size;
   }
 
