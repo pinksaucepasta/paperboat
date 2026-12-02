@@ -101,6 +101,23 @@ func (b *tokenBucket) retryAfter(now time.Time) time.Duration {
 	return max(0, b.retryUntil.Sub(now))
 }
 
+// waitRetryAfter blocks until the server's Retry-After has passed (re-read: a hold may be extended meanwhile) or ctx ends.
+func (b *tokenBucket) waitRetryAfter(ctx context.Context) error {
+	for {
+		wait := b.retryAfter(time.Now())
+		if wait <= 0 {
+			return nil
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
 // hold blocks renewals for d (a 429's Retry-After, at least one refill); urgent ones for d alone, or one
 // refill when the server named none.
 func (b *tokenBucket) hold(now time.Time, d time.Duration) {
