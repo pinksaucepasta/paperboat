@@ -58,7 +58,9 @@ class Docs(unittest.TestCase):
         self.assertEqual(pages, {'pb exec': {'cwd', 'timeout', 'config'}})
 
     def test_the_real_reference_parses_and_lists_exec(self):
-        pages = g.reference_pages('HEAD')
+        # the index tree, not HEAD: the selftest host holds an archive of the commit, indexed but never committed
+        tree = subprocess.run(['git', '-C', str(g.config.REPO), 'write-tree'], capture_output=True, text=True, check=True).stdout.strip()
+        pages = g.reference_pages(tree)
         self.assertGreater(len(pages), 100)
         self.assertTrue({'cwd', 'env', 'timeout', 'json'} <= pages['pb exec'])
         self.assertNotIn('help', pages['pb exec'])

@@ -124,8 +124,9 @@ class Runner:
         """Runs `fixture_checks.py check`; a Result whatever happens (a timeout or a lost receipt is a failed Result)."""
         with self.gate:
             began = time.monotonic()
-            timeout = min(timeout, int(self.deadline - began))
-            if self.halted or timeout < 60:
+            left = int(self.deadline - began)
+            timeout = min(timeout, left)
+            if self.halted or left < 60:  # a check that cannot get a minute before the deadline is not started
                 return Result(check, False, 'not started: the cell ended or its time ran out', 0, [], receipt=False)
             process = subprocess.Popen([sys.executable, str(self.directory / SCRIPT), check], cwd=self.directory, env=self.env,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL,

@@ -338,7 +338,7 @@ class Body(unittest.TestCase):
 
     def test_cleanups_run_last_registered_first_so_the_checks_are_interrupted_before_the_host_is_cleared(self):
         t = self.go(all_good())
-        self.assertEqual([c.split()[0] for c in t.cleanups], ['remove', 'wait', 'interrupt'])
+        self.assertEqual([c.split()[0] for c in t.cleanups], ['delete', 'remove', 'wait', 'interrupt'])  # delete: the accounts a killed check left, last of all
 
 
 if __name__ == '__main__':

@@ -190,11 +190,12 @@ def run(t):
     host = t.device('docker-host', platform=P.LINUX)
     subject = t.machine(account, 'subject')  # a Mac or Windows machine is claimed last
     broken = {name: t.broken(name) for name in ('plane-not-cut', 'restore-late')}
-    api = urlsplit(config.api_url())
     for key, why in SKIPPED.items():
         t.note(key, why)
-    shared = SimpleNamespace(work=t.dir / 'smoke', api_host=api.hostname or '', port=api.port or 443, ips=[], binary='')
+    shared = SimpleNamespace(work=t.dir / 'smoke', api_host='', port=443, ips=[], binary='')
     with t.step('the docker host runs containers and resolves the API addresses'):
+        api = urlsplit(config.api_url())  # not in setup: setup must survive a harness without the API configured
+        shared.api_host, shared.port = api.hostname or '', api.port or 443
         info = host.sh('sudo -n docker info --format {{.ServerVersion}}', timeout=90)
         if info.code:
             raise V.SetupError(f'docker is not usable on {host.label}: {info.output[-300:]}')
