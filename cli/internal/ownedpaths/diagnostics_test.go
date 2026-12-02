@@ -3,18 +3,26 @@ package ownedpaths
 import "testing"
 
 // TestDiagnosticsRecordsAreOwned: pb doctor reads last-setup-failure.json, so a copy left by uninstall would report
-// an old failure on the next fresh install (golden G-21/G-25 macOS). Every diagnostics record pb writes is owned.
+// an old failure on the next fresh install (golden G-21/G-25 on Linux, macOS and Windows). Every diagnostics record
+// pb writes is owned in each platform's state layout.
 func TestDiagnosticsRecordsAreOwned(t *testing.T) {
-	diag, ok := ForRoot("/x/Paperboat").Child("state")
-	if !ok {
-		t.Fatal("state not owned")
+	layouts := map[string][]string{
+		"linux (XDG state)":      {"/home/u/.local/state/paperboat", "diagnostics"},
+		"macOS":                  {"/Users/u/Library/Application Support/Paperboat", "state", "diagnostics"},
+		"windows (LOCALAPPDATA)": {"C:/Users/u/AppData/Local/Paperboat", "state", "diagnostics"},
 	}
-	if diag, ok = diag.Child("diagnostics"); !ok {
-		t.Fatal("diagnostics not owned")
-	}
-	for _, name := range []string{"last-setup-failure.json", ".last-setup-failure.json123", "last-unexpected-failure.txt", "sentry-flood.json"} {
-		if _, ok := diag.Child(name); !ok {
-			t.Errorf("%s is not owned; pb uninstall would leave it", name)
+	for layout, path := range layouts {
+		tree := ForRoot(path[0])
+		for _, name := range path[1:] {
+			var ok bool
+			if tree, ok = tree.Child(name); !ok {
+				t.Fatalf("%s: %s is not owned", layout, name)
+			}
+		}
+		for _, name := range []string{"last-setup-failure.json", ".last-setup-failure.json123", "last-unexpected-failure.txt", "sentry-flood.json"} {
+			if _, ok := tree.Child(name); !ok {
+				t.Errorf("%s: diagnostics/%s is not owned; pb uninstall would leave it", layout, name)
+			}
 		}
 	}
 }
