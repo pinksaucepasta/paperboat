@@ -19,10 +19,8 @@ import (
 )
 
 var (
-	ErrConflict = errors.New("managed SSH key conflicts with current authority")
-	// ErrHostKeyInUse: the observed host keys already belong to another machine.
-	ErrHostKeyInUse = errors.New("managed SSH host keys belong to another machine")
-	ErrUnavailable  = errors.New("managed SSH authority is unavailable")
+	ErrConflict    = errors.New("managed SSH key conflicts with current authority")
+	ErrUnavailable = errors.New("managed SSH authority is unavailable")
 )
 
 type MachineTarget struct {
@@ -218,12 +216,3 @@ func ValidOSUser(value string) bool {
 		return !unicode.IsPrint(character) || strings.ContainsRune("\"'`$%*,?![]/@;|&<>(){}^#=:+~", character)
 	})
 }
-
-// HostKeyInUseError is ErrHostKeyInUse naming the other machine when the caller may see it.
-type HostKeyInUseError struct {
-	MachineName    string
-	otherMachineID string
-}
-
-func (e *HostKeyInUseError) Error() string        { return ErrHostKeyInUse.Error() }
-func (e *HostKeyInUseError) Is(target error) bool { return target == ErrHostKeyInUse }

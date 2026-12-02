@@ -20,8 +20,8 @@ type MachineSSH struct {
 	// HostKeys are the active host key set's public keys, the strings GET /ssh-host-keys?state=active returns in
 	// `keys`, so a daemon serves known_hosts without a control call per ssh. A promotion publishes the inventory topic.
 	HostKeys []string `json:"host_keys,omitempty"`
-	// HostKeyConflict is present while this machine's latest host-key observation was refused
-	// because another live machine has the same keys (a cloned image).
+	// HostKeyConflict is present while another live machine of the account has the same host keys (a cloned image).
+	// It is a warning: both machines get managed SSH.
 	HostKeyConflict *HostKeyConflict `json:"host_key_conflict,omitempty"`
 	// Unreachable: the machine reports that its SSH server does not answer (observed capability ssh_unreachable).
 	Unreachable bool `json:"unreachable,omitempty"`

@@ -68,7 +68,7 @@ type MachineSSH struct {
 	HostKeyGeneration uint64 `json:"host_key_generation"`
 	// HostKeys is the active host key set (public keys), so known_hosts needs no request per connection.
 	HostKeys []string `json:"host_keys,omitempty"`
-	// HostKeyConflict is set while the server refuses the machine's host keys as another live machine's.
+	// HostKeyConflict is set while the machine's host keys are also another live machine's (a cloned image).
 	HostKeyConflict *HostKeyConflict `json:"host_key_conflict,omitempty"`
 	// Unreachable is set while the machine reports that its SSH server does not answer.
 	Unreachable bool `json:"unreachable,omitempty"`
@@ -116,7 +116,7 @@ type MachineCapabilityPolicy struct {
 type SSHAuthority struct {
 	TargetGeneration  uint64
 	HostKeyGeneration uint64
-	// HostKeyInUse: the server refuses the machine's host keys as HostKeyInUseBy's (empty when not visible).
+	// HostKeyInUse: the machine shares its host keys with HostKeyInUseBy (empty when not visible); a warning only.
 	HostKeyInUse   bool
 	Unreachable    bool // the machine reports that its SSH server does not answer
 	HostKeyInUseBy string
