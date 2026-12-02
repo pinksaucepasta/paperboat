@@ -19,6 +19,8 @@ const (
 	refusalRenewCap  = time.Minute
 	// regionalInboundRefusal is the source for peer probes this machine cannot answer for want of a grant.
 	regionalInboundRefusal = "\x00inbound"
+	// missingGrantSource prefixes a node id for dials that found no current grant for that relay.
+	missingGrantSource = "\x00grant:"
 )
 
 type refusalBackoff struct {
@@ -44,7 +46,12 @@ func (b *refusalBackoff) due(source string, now time.Time) bool {
 	if b.sources == nil {
 		b.sources = make(map[string]refusalWait)
 	}
-	b.sources[source] = w // bounded: one entry per relay of the signed set plus two fixed sources
+	b.sources[source] = w
+	for s, old := range b.sources { // a source quiet past twice the cap (a retired relay) starts over anyway: drop it
+		if now.Sub(old.next) > 2*refusalRenewCap {
+			delete(b.sources, s)
+		}
+	}
 	return true
 }
 

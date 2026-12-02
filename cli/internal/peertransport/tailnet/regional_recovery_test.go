@@ -516,6 +516,10 @@ func TestRelayRefusalsAskForAGrantOnABoundedBackoff(t *testing.T) {
 	if b.due("relay_a", now) {
 		t.Fatal("another relay's admission ended this relay's backoff")
 	}
+	b.due("relay_c", now.Add(5*refusalRenewCap))
+	if len(b.sources) != 1 {
+		t.Fatalf("%d backoff entries after the others went quiet for 5 minutes, want 1", len(b.sources))
+	}
 	b.reset("relay_a")
 	if !b.due("relay_a", now) {
 		t.Fatal("an admission did not end the backoff")
