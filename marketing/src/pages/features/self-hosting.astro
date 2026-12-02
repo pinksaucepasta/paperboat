@@ -18,6 +18,10 @@ const faq = [
     a: "Visitors to your previews and tunnels then connect to your server, on your domain, and their HTTPS ends on a box you run. Public TCP addresses have no limit there.",
   },
   {
+    q: "Are there limits on my own servers?",
+    a: "Once your workspace uses only your own tunnel servers, previews, tunnels and public TCP addresses have no plan limit. Traffic through your servers is never counted, and files sent through your relay have no size cap. Machines and console browser terminals keep your plan's limits.",
+  },
+  {
     q: "How do I upgrade?",
     a: "Run the install line again. It upgrades in place and keeps its data.",
   },
@@ -53,7 +57,7 @@ const commands: [string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">Run the servers that carry your traffic on a Linux box of your own. Traffic through them never counts against your plan.</p>
+  <p slot="lede">Run the servers that carry your traffic on a Linux box of your own. No limit on previews or tunnels, no bandwidth counted, files of any size.</p>
 
   <div slot="visual" class="stage hv">
     <div class="map">
@@ -112,7 +116,24 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="setup-title" title="One line to set up" points={["Ubuntu 22.04 to 26.04, or Debian 12 or 13", "amd64 or arm64, with a public IP address", "Run the line again to upgrade in place"]}>
+  <Row id="limits-title" title="No limits on your own servers" points={["Previews and tunnels: no plan limit", "Bandwidth: never counted against your plan", "File sends: any size, through your relay"]}>
+    <p>Your servers, your capacity. Once your workspace uses only your own tunnel servers, the plan's caps on previews, tunnels and public TCP addresses no longer apply.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>On your own servers</b><span>any plan</span></div>
+          <ul class="kv">
+            <li><span>Live previews and tunnels</span><code>no limit</code></li>
+            <li><span>Public TCP addresses</span><code>no limit</code></li>
+            <li><span>Bandwidth counted</span><code>0 GB</code></li>
+            <li><span>File size through your relay</span><code>no limit</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="setup-title" flip title="One line to set up" points={["Ubuntu 22.04 to 26.04, or Debian 12 or 13", "amd64 or arm64, with a public IP address", "Run the line again to upgrade in place"]}>
     <p>One install line on your server, then paste its address and code into the console. Docker is added if it's missing.</p>
     <div class="setup-install"><Install selfhost /></div>
     <Fragment slot="stage">
