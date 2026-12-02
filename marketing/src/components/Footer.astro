@@ -45,6 +45,9 @@ import { boatPath, socials } from "../site"
   </div>
   <div class="wrap">
     <div class="footer-base">
+      <svg class="sail" viewBox="0 0 600 360" aria-hidden="true">
+        <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
+      </svg>
       <p>© 2026 Paperboat</p>
       <nav aria-label="Legal">
         <ul class="legal">
@@ -59,22 +62,13 @@ import { boatPath, socials } from "../site"
       </nav>
     </div>
   </div>
-  <svg class="mark" viewBox="0 0 600 300" aria-hidden="true">
-    <defs>
-      <linearGradient id="footer-mark-fade" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#7d9bff" stop-opacity="0.28" />
-        <stop offset="1" stop-color="#7d9bff" stop-opacity="0" />
-      </linearGradient>
-    </defs>
-    <path fill-rule="evenodd" fill="url(#footer-mark-fade)" d={boatPath}></path>
-  </svg>
 </footer>
 
 <style>
   /* The night sky of the closing section carries on to the bottom of the page. */
   .footer {
     overflow: hidden;
-    padding-top: clamp(56px, 7vw, 88px);
+    padding-block: clamp(56px, 7vw, 88px) var(--s6);
     background: #010106;
     color: rgb(255 255 255 / 0.6);
   }
@@ -191,11 +185,35 @@ import { boatPath, socials } from "../site"
     transition: color 0.15s ease;
   }
 
-  /* The boat, large and fading, sitting on the bottom edge of the page. */
-  .mark {
-    display: block;
-    width: min(50%, 420px);
-    margin: clamp(32px, 5vw, 64px) auto 0;
+  /* The boat sails slowly along the line above the copyright, then starts again. */
+  .footer-base {
+    position: relative;
+  }
+
+  .sail {
+    position: absolute;
+    top: -14.5px;
+    left: 0;
+    width: 24px;
+    height: 14px;
+    color: #7d9bff;
+    animation: sail 90s linear infinite;
+  }
+
+  @keyframes sail {
+    from {
+      left: 0;
+    }
+
+    to {
+      left: calc(100% - 24px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sail {
+      animation: none;
+    }
   }
 
   @media (min-width: 720px) {
