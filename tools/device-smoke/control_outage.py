@@ -138,19 +138,24 @@ def status_healthy(host):
     return rc == 0 and "Control plane is unavailable" not in out and "Daemon: ready" in out, out.strip()[:300]
 
 
+def blackholes(containers, api_ip, verb):
+    """`ip route add|del blackhole` for every address (comma separated: an API behind several addresses) in each container."""
+    return [f"sudo -n docker exec {ct} ip route {verb} blackhole {ip}" for ct in containers for ip in api_ip.split(",")]
+
+
 def cut_control_plane(host, args):
     """--mode stop stops the staging server container (a window agreed with its owner); --mode blackhole adds a
-    blackhole route to the API address inside the three containers only, the way ssh_control_outage.sh does: the
+    blackhole route to the API address(es) inside the three containers only, the way ssh_control_outage.sh does: the
     shared server keeps running and nothing else is affected."""
     if args.mode == "stop":
         return host_run(host, f"sudo -n docker stop -t 20 {args.server_container}", 120)
-    return host_run(host, " && ".join(f"sudo -n docker exec {ct} ip route add blackhole {args.api_ip}" for ct in NAMES.values()), 60)
+    return host_run(host, " && ".join(blackholes(NAMES.values(), args.api_ip, "add")), 60)
 
 
 def restore_control_plane(host, args):
     if args.mode == "stop":
         return host_run(host, f"sudo -n docker start {args.server_container}", 120)
-    return host_run(host, "; ".join(f"sudo -n docker exec {ct} ip route del blackhole {args.api_ip}" for ct in NAMES.values()), 60)
+    return host_run(host, "; ".join(blackholes(NAMES.values(), args.api_ip, "del")), 60)
 
 
 def drill(args):
@@ -233,8 +238,8 @@ def revoke_drill(args):
     res = Result(args.redact)
     ok, detail = eventually(lambda: exec_ok(host, "r", "b", "revoke-baseline"), 120)
     res.add("baseline exec r->b before the revocation", ok, detail)
-    cut = " && ".join(f"sudo -n docker exec {NAMES[k]} ip route add blackhole {args.api_ip}" for k in ("b", "r"))
-    restore = "; ".join(f"sudo -n docker exec {NAMES[k]} ip route del blackhole {args.api_ip}" for k in ("b", "r"))
+    cut = " && ".join(blackholes((NAMES[k] for k in ("b", "r")), args.api_ip, "add"))
+    restore = "; ".join(blackholes((NAMES[k] for k in ("b", "r")), args.api_ip, "del"))
     rc, out = host_run(host, cut, 60)
     res.add("b and r cut off from the control plane", rc == 0, out.strip()[-120:])
     restored = None
@@ -316,7 +321,7 @@ def main():
     parser.add_argument("--server-container", default="pb-release-staging-server-1")
     parser.add_argument("--outage-seconds", type=int, default=660)
     parser.add_argument("--mode", choices=["blackhole", "stop"], default="blackhole")
-    parser.add_argument("--api-ip", help="the staging API address to cut off in --mode blackhole")
+    parser.add_argument("--api-ip", help="the API address(es), comma separated, to cut off in --mode blackhole")
     parser.add_argument("--revoke-wait", type=int, default=180)
     parser.add_argument("--redact", action="append", default=[], help="host names to replace with example.test in the result")
     args = parser.parse_args()

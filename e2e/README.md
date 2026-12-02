@@ -9,6 +9,8 @@ The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is t
 The soft-launch gate tests, G-01..G-35, G-40 and G-44, and nothing else. The spec is the golden table (id, steps, pass
 
 The soft-launch gate tests, G-01..G-54, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-46, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -582,3 +584,21 @@ Windows device completes `pb ex`), `pb __complete ''` offers the main commands a
 `ping` and `machine revoke`. Both directions on macOS and Windows. The names come from the client's own daemon, so the step first waits (up to
 2 min) until `pb __complete exec ''` offers the target; a Linux client needs `bash-completion` installed (the check loads it before sourcing the
 bash script), else the cell stops in setup naming the package. Sabotage `daemon-stopped` stops the client's daemon, so no names are offered.
+
+## G-46: the control plane is unreachable on the cell's own hosts
+
+Wraps the existing outage smoke as it is (`tools/device-smoke`: `control_outage.py`; `control_outage_mac.py` / `control_outage_windows.py`;
+`update_outage.py`), one step per smoke check, against the cell's own throwaway account and hosts. Claims a Linux docker host and the machine
+under test (a Mac or Windows machine is claimed last). Linux: three containers on the host are paired (`control_outage.py setup`), the drill runs,
+the subject (a real Linux machine) loses its route to the API addresses by its own iptables (lifted by its own timer and by cleanup) and a
+control-plane action (`pb machine add`) must fail in words with no Go error, then `update_outage.py`. macOS and Windows: two containers
+(`tools/probe/canary-setup.sh`), then `drill`, `revoke`, `revoked` and `update_outage.py`. Enrollment tokens are minted on demand by a loopback
+server in the cell's process (never on a command line). The cut is the smoke's own and only touches the cell's machines and containers, for the
+API addresses; the shared server, edges and relays are never stopped, drained or redeployed.
+
+    E2E_G46_OUTAGE_SECONDS=660 python3 -m e2e run --tests G-46 --platforms linux --copies 1     # 660 s is the default (ten minutes)
+    python3 -m e2e run --tests G-46 --platforms linux --copies 1 --break G-46:plane-not-cut      # must FAIL
+
+Not run, and recorded in `result.json` notes: `ssh_control_outage.sh` (enrols its containers from a signed-in operator CLI and cleans up as the
+operator) and a server redeploy (would restart the real server). Linux does not run `control_outage.py revoke` (the drill revokes `r`; a second
+fresh `r` would be a second setup). Class: **OWN** (a network cut on its hosts).
