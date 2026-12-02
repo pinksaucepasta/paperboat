@@ -129,6 +129,14 @@ const date = new Date(`${page.updated}T00:00:00Z`).toLocaleDateString("en-GB", {
     min-width: 560px;
   }
 
+  .legal :global(blockquote) {
+    display: grid;
+    gap: var(--s2);
+    padding: var(--s3) var(--s4);
+    border-left: 2px solid var(--rule);
+    color: var(--ink);
+  }
+
   .legal :global(mark.todo) {
     padding: 0 0.25em;
     border-radius: 3px;

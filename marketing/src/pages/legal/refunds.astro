@@ -5,28 +5,35 @@ import Fact from "../../components/Fact.astro"
 const sections: [string, string][] = [
   ["no-refunds", "No refunds"],
   ["cancel", "Cancelling"],
+  ["withdrawal", "EU and UK consumers: 14 days to withdraw"],
+  ["business", "Business customers"],
   ["consent", "Checkout consent"],
   ["mistakes", "Billing mistakes"],
+  ["form", "Model withdrawal form"],
   ["contact", "Contact"],
 ]
 ---
 
-<Legal slug="refunds" description="Paperboat payments are not refunded. Cancelling stops the next renewal." {sections}>
-  <p slot="intro">Every feature is free for personal use, so you can try Paperboat fully before paying. Payments are final.</p>
+<Legal
+  slug="refunds"
+  description="Paperboat payments are not refunded except where the law requires it. Cancelling stops the next renewal."
+  {sections}
+>
+  <p slot="intro">Every feature is free for personal use, so you can try Paperboat fully before paying. Payments are final, except where the law says otherwise.</p>
 
   <section id="no-refunds">
     <h2>No refunds</h2>
     <div class="prose">
       <p>
-        Payments for plans, seats and extra bandwidth are not refunded, in full or in part. That includes cancelling early, downgrading,
-        removing seats, unused bandwidth, forgetting to cancel, and suspension for breaking our terms.
+        Payments for plans, seats and extra bandwidth are not refunded, in full or in part, except where the law requires it. That includes
+        cancelling early, downgrading, removing seats, unused bandwidth, forgetting to cancel, and suspension for breaking our terms.
       </p>
-      <p>The exceptions, where we refund the unused prepaid part:</p>
+      <p>We refund the unused prepaid part when:</p>
       <ul>
         <li>we close your account without cause;</li>
         <li>we stop the service;</li>
         <li>you end a service after a subprocessor objection we could not resolve under the <a href="/legal/dpa/#subprocessors">DPA</a>;</li>
-        <li>the law requires a refund.</li>
+        <li>the law requires a refund, such as the withdrawal right below.</li>
       </ul>
     </div>
   </section>
@@ -41,17 +48,48 @@ const sections: [string, string][] = [
     </div>
   </section>
 
-  <section id="consent">
-    <h2>Checkout consent</h2>
+  <section id="withdrawal">
+    <h2>EU and UK consumers: 14 days to withdraw</h2>
     <div class="prose">
       <p>
-        Before paying, you confirm in the console that you agree to the Terms of Service and this policy: the plan renews until you cancel,
-        and payments are not refunded.
+        If you live in the European Union or the United Kingdom and buy for yourself, not for a business, you can withdraw from a paid plan
+        within 14 days of buying it, without giving a reason.
       </p>
-      <p>Stripe emails you a receipt for each payment.</p>
+      <p>
+        At checkout you ask us to start the service straight away, so you can use it during those 14 days. If you then withdraw, you pay for
+        the service up to the day you tell us, in proportion to the whole period you paid for, and we refund the rest. For example, withdrawing
+        on day 5 of a monthly plan costs 5/30 of the month's price.
+      </p>
+      <p>
+        To withdraw, email <Fact name="legalEmail" /> before the 14 days end, with a clear statement that you are withdrawing. You can use the
+        <a href="#form">model form</a> below, but you don't have to. Cancelling in the console only stops the next renewal; it is not a
+        withdrawal. We refund within 14 days of your message, to the card you paid with.
+      </p>
     </div>
   </section>
 
+  <section id="business">
+    <h2>Business customers</h2>
+    <div class="prose">
+      <p>
+        If you buy for your trade, business or profession, there is no right of withdrawal. The no-refund rule above applies, with its listed
+        exceptions.
+      </p>
+    </div>
+  </section>
+
+  <section id="consent">
+    <h2>Checkout consent</h2>
+    <div class="prose">
+      <p>Before paying, you tick this box in the console:</p>
+      <blockquote>
+        Start the service now. I agree to the Terms of Service and the Refund Policy: the plan renews automatically until I cancel, cancelling
+        stops the next renewal, and payments are not refunded except where the law requires it. I ask for the service to start during the
+        14-day withdrawal period and understand that if I withdraw, I pay for the service up to that point.
+      </blockquote>
+      <p>Stripe emails you a receipt for each payment, with this text on it.</p>
+    </div>
+  </section>
 
   <section id="mistakes">
     <h2>Billing mistakes</h2>
@@ -60,6 +98,23 @@ const sections: [string, string][] = [
         If you were charged twice, after a cancellation took effect, or a price other than the one shown, tell us within 60 days and we return
         the difference. Please contact us before disputing a charge with your bank.
       </p>
+    </div>
+  </section>
+
+  <section id="form">
+    <h2>Model withdrawal form</h2>
+    <div class="prose">
+      <p>Complete and send this form only if you want to withdraw from the contract.</p>
+      <blockquote>
+        <p>To: Paperboat, operated by <Fact name="operators" />, <Fact name="address" />, <Fact name="legalEmail" /></p>
+        <p>I/We (*) hereby give notice that I/We (*) withdraw from my/our (*) contract for the provision of the following service (*):</p>
+        <p>Ordered on (*):</p>
+        <p>Name of consumer(s):</p>
+        <p>Address of consumer(s):</p>
+        <p>Signature of consumer(s) (only if this form is sent on paper):</p>
+        <p>Date:</p>
+        <p>(*) Delete as appropriate.</p>
+      </blockquote>
     </div>
   </section>
 
