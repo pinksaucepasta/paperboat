@@ -148,6 +148,7 @@ func TestRejectedRelayGrantAsksForFreshAuthority(t *testing.T) {
 	}{
 		{fmt.Errorf("dial: %w", derpquic.ErrExpired), 1},
 		{derpquic.ErrAdmission, 1},
+		{fmt.Errorf("dial: %w", ErrRelayGrantExpired), 0}, // relayCredential already asked on its own backoff
 		{io.EOF, 0},
 	} {
 		refreshes := 0

@@ -96,6 +96,10 @@ func (c *usageObservedCarrier) Connect(ctx context.Context) error {
 // The carrier already remembers refusals for the same grant, and the authority
 // owner coalesces and rate-limits requests for a replacement.
 func (c *usageObservedCarrier) refreshIfRejected(err error) {
+	// A grant this machine does not hold (relayCredential) already asked on its own backoff: not twice.
+	if errors.Is(err, ErrRelayGrantExpired) || errors.Is(err, errRelayNotCurrent) {
+		return
+	}
 	if c.refresh != nil && (errors.Is(err, derpquic.ErrExpired) || errors.Is(err, derpquic.ErrAdmission)) {
 		c.refresh()
 	}

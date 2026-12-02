@@ -86,6 +86,9 @@ type regionalRecovery struct {
 	wake      chan struct{} // the engine's network monitor reports a change; nil never wakes
 	grantWake chan struct{} // new relay grants landed: sweep now without lifting a refusal fence; nil never wakes
 	control   *regionalControl
+	// recorder receives the relay admission events: from any PrepareRegional caller that carries one, since the
+	// first caller (a peer wake on context.Background) may not.
+	recorder  atomic.Pointer[diagnostics.Recorder]
 	mu        sync.Mutex
 	engine    relayEngine
 	peerID    string
@@ -207,11 +210,14 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 		// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
 		return engine.SetPeerRelayRegion(peer, regionID)
 	}
+	if recorder := diagnostics.FromContext(ctx); recorder != nil {
+		r.recorder.Store(recorder)
+	}
 	r.mu.Lock()
 	if r.engine == nil {
 		r.engine = engine
 		r.peerID, r.peerAt = peerID, time.Now()
-		lifetime, cancel := context.WithCancel(regionalLifetime(ctx))
+		lifetime, cancel := context.WithCancel(context.Background())
 		r.cancel = cancel
 		a.recoveryWorkers.Add(1)
 		go func() { defer safego.Report(); defer a.recoveryWorkers.Done(); r.run(lifetime) }()
@@ -275,11 +281,6 @@ const regionalProvisionalBound = 30 * time.Second
 // relay grant and exact application peer scope remain the authorization
 // boundary; this only chooses a current DERP rendezvous while the recovery
 // worker continues looking for an acknowledged common route.
-// regionalLifetime is the recovery loop's context: not ended by the caller's, carrying its diagnostics recorder.
-func regionalLifetime(ctx context.Context) context.Context {
-	return diagnostics.WithRecorder(context.Background(), diagnostics.FromContext(ctx))
-}
-
 func (r *regionalRecovery) prepareProvisional(ctx context.Context, peerID string) error {
 	nodes, peers, _, err := r.snapshot()
 	if err != nil {
@@ -919,7 +920,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		if refused.Load() > 0 && prepared.Load() == 0 {
 			if fence.deny(leaseGeneration, time.Now()) { // logged when the state begins, not at every sweep
 				diagnosticlog.TryWarn("every relay refused admission; they are tried again with backoff, at once on a network change or a new grant", "generation", leaseGeneration, "failures", fmt.Sprint(failures))
-				recordRelayAdmission(ctx, RelayAdmissionDeniedCode, "warning", leaseGeneration)
+				recordRelayAdmission(r.recorder.Load(), RelayAdmissionDeniedCode, "warning", leaseGeneration)
 			}
 			// A refusal answers the grant held: ask for a fresh one on the shared refusal backoff (relay_refusal.go).
 			r.authority.relayRefused("")
@@ -936,9 +937,14 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				r.engine.ReSTUN("relay-recovered")
 			}
 			r.authority.relayAdmitted("")
+			r.mu.Lock()
+			if r.status.Reason == "regional_admission_denied" { // an unbound listener has no scored sweep to replace it
+				r.status.Reason = ""
+			}
+			r.mu.Unlock()
 			if since, was := fence.clear(); was {
 				diagnosticlog.TryInfo("relays accept this machine again", "refused_for", time.Since(since).Round(time.Second).String())
-				recordRelayAdmission(ctx, RelayAdmissionRestoredCode, "info", leaseGeneration)
+				recordRelayAdmission(r.recorder.Load(), RelayAdmissionRestoredCode, "info", leaseGeneration)
 			}
 		}
 		if r.pair() == "" {

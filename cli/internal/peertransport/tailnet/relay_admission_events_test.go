@@ -1,7 +1,6 @@
 package tailnet
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -15,11 +14,11 @@ func TestRelayAdmissionEventsAreRecorded(t *testing.T) {
 			t.Fatalf("%s rejected: %v", c.code, err)
 		}
 		recorder := diagnostics.NewMemoryRecorder()
-		recordRelayAdmission(diagnostics.WithRecorder(context.Background(), recorder), c.code, c.severity, 7)
+		recordRelayAdmission(recorder, c.code, c.severity, 7)
 		recent := recorder.Recent()
 		if len(recent) != 1 || recent[0].Code != c.code || recent[0].Fields["generation"] != "7" {
 			t.Fatalf("recent = %+v, want one %s event", recent, c.code)
 		}
 	}
-	recordRelayAdmission(context.Background(), RelayAdmissionDeniedCode, "warning", 7) // no recorder: no panic
+	recordRelayAdmission(nil, RelayAdmissionDeniedCode, "warning", 7) // no recorder: no panic
 }

@@ -470,6 +470,10 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI, report func(erro
 			case <-a.refreshNow:
 			default:
 			}
+			select { // nor does a relay answer queued before it skip the next failure's wait
+			case <-a.relayAnswered:
+			default:
+			}
 			err := a.refresh(request, client, time.Time{})
 			lastRefresh = time.Now()
 			cancel()

@@ -443,17 +443,12 @@ func TestRegionalRecoveryTriesRefusedRelaysAgainWithoutANewGrant(t *testing.T) {
 
 // G-45: while every relay refuses and renewals fail (the API was cut), the fence keeps asking for a fresh grant on
 // its backoff and tells Run a relay answered, so a renewal on its failure backoff retries now; once a relay accepts,
-// both typed admission events are on the recorder the loop's context carries.
+// both typed admission events are on the recorder a PrepareRegional caller lent; the refused status is cleared.
 func TestRegionalRefusalKeepsAskingForAGrantAndRecordsAdmissionEvents(t *testing.T) {
 	a, r, engine := refusingRecovery(t)
 	recorder := diagnostics.NewMemoryRecorder()
-	parent, cancelParent := context.WithCancel(diagnostics.WithRecorder(t.Context(), recorder))
-	lifetime := regionalLifetime(parent)
-	cancelParent() // the caller's context ends; the loop's must not
-	if lifetime.Err() != nil || diagnostics.FromContext(lifetime) != recorder {
-		t.Fatal("the recovery loop's context ended with its caller's or lost the recorder")
-	}
-	ctx, cancel := context.WithCancel(lifetime)
+	r.recorder.Store(recorder) // as PrepareRegional does for a caller carrying one
+	ctx, cancel := context.WithCancel(t.Context())
 	go r.run(ctx)
 	defer func() { cancel(); <-r.done }()
 	answered := func(limit time.Duration) bool {
@@ -487,6 +482,12 @@ func TestRegionalRefusalKeepsAskingForAGrantAndRecordsAdmissionEvents(t *testing
 	}
 	if got := codes(); len(got) != 2 || got[0] != RelayAdmissionDeniedCode || got[1] != RelayAdmissionRestoredCode {
 		t.Fatalf("admission events = %v, want [%s %s]", got, RelayAdmissionDeniedCode, RelayAdmissionRestoredCode)
+	}
+	r.mu.Lock()
+	reason := r.status.Reason
+	r.mu.Unlock()
+	if reason == "regional_admission_denied" {
+		t.Fatal("relays accept this machine again but the status still says admission denied")
 	}
 }
 
