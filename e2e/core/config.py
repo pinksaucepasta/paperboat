@@ -2,6 +2,7 @@
 the file is never read as a whole into a log, and no value here is a credential)."""
 import json
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -56,3 +57,24 @@ def docs_url():
 def support_mailto():
     """The Support link the console's sidebar must carry: a mailto: address."""
     return setting('E2E_SUPPORT_MAILTO', default=published('support_mailto'))
+
+
+def github_fixture_state():
+    """The controller's console session of the GitHub-connected fixture account (the operator account): a Playwright
+    storage-state file. Only ever read here; a copy goes to the cell's browser runner to mint a short-lived token."""
+    return Path(setting('E2E_GITHUB_FIXTURE_STATE', 'SMOKE_OPERATOR_STATE')).expanduser()
+
+
+def github_config_repo():
+    """The name of the fixture account's connected private GitHub config repository: the short name, which is how a recipe
+    names it (`owner/` is dropped)."""
+    return setting('E2E_GITHUB_CONFIG_REPO', 'SMOKE_CONFIG_REPO').rsplit('/', 1)[-1]
+
+
+def github_other_repo():
+    """owner/name of ANOTHER private repository of the same GitHub account, which a recipe machine's credential must not
+    read."""
+    value = setting('E2E_GITHUB_OTHER_REPO', 'SMOKE_OTHER_PRIVATE_REPO')
+    if not re.fullmatch(r'[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}', value):
+        raise V.SetupError('E2E_GITHUB_OTHER_REPO is owner/name')
+    return value
