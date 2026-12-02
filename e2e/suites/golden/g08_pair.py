@@ -74,9 +74,12 @@ def run(t):
 
     with t.step('without a token pb login prints the approval link and enrolls nothing', independent=True):
         before = {m.get('id') for m in account.machines()}
-        process = second.spawn_pb('login', '--no-browser', '--json')
-        link = t.secret(json.loads(process.expect(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")', 90)[1]))
-        process.kill()
+        # SIGINT after 20 s makes pb cancel the pending sign-in itself (nothing stays pending on this machine or the
+        # server); `second` is installed but never signed in, so nothing is signed out either
+        done = second.sh(f'timeout -s INT 20 {second.pb_path} login --no-browser --json', timeout=120)
+        found = re.search(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")', done.output)
+        t.check(found, f'pb login printed no approval link (exit {done.code}): {re.sub(r"https?://[^\s\"]+", "<link>", done.output)[-600:]!r}')
+        link = t.secret(json.loads(found[1]))
         problems = product_checks.approval_link_problems(link)
         t.check(not problems, '; '.join(problems))
         t.equal(product_checks.added_machines(account, before), [], 'machines enrolled by an unapproved pb login')

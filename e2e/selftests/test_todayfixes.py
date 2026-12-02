@@ -323,6 +323,13 @@ class G08(unittest.TestCase):
         for needle in ('dialog_problems', 'approval_link_problems', 'name_refusal_problems', 'suffix_problems', 'one_paste_pair'):
             self.assertIn(needle, text)
         self.assertEqual(text.count('t.account()'), 1)  # no second account: the row's own
+        # pb login is bounded by SIGINT so it cancels its own pending sign-in; a spawned, killed one would stay pending
+        self.assertIn("timeout -s INT 20 {second.pb_path} login --no-browser --json", text)
+        self.assertNotIn("spawn_pb('login'", text)
+
+    def test_the_mac_trust_step_is_last_so_a_setup_error_skips_nothing(self):
+        text = source('g27_doctor.py')
+        self.assertGreater(text.index('the unapproved certificate is named'), text.index('docs and support linked'))
 
 
 if __name__ == '__main__':
