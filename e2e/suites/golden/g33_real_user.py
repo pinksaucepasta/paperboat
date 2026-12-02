@@ -85,8 +85,8 @@ def point_at_ps1(script, release_dir, allowed_signers):
         (re.escape("else { 'latest' }"), "else { '" + FAKE_RELEASE + "' }"),
         (re.escape('$releaseUrl = "https://github.com/$repository/releases/download/$version"'),
          f'$releaseUrl = {ps_quote(release_dir)}'),
-        (re.escape("if ($Url -notmatch '^https://') { throw 'Paperboat downloads require HTTPS.' }"),
-         "if ($Url -match '://') { throw 'pbe2e: only the served test release is downloaded.' }"),
+        (re.escape("if ($Url -notmatch '^https://') { Fail 'downloads require HTTPS.' }"),
+         "if ($Url -match '://') { Fail 'pbe2e: only the served test release is downloaded.' }"),
         (re.escape('Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Output -TimeoutSec $TimeoutSeconds '
                    '-MaximumRedirection 5'), 'Copy-Item -LiteralPath $Url -Destination $Output'),
     ])
