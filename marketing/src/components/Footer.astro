@@ -45,10 +45,12 @@ import { boatPath, socials } from "../site"
   </div>
   <div class="wrap">
     <div class="footer-base">
-      <div class="lane" aria-hidden="true">
-        <svg class="sail" viewBox="0 0 600 360">
-          <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
-        </svg>
+      <div class="lane">
+        <button class="sail" type="button" aria-label="Speed up the boat">
+          <svg viewBox="0 0 600 360" aria-hidden="true">
+            <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
+          </svg>
+        </button>
       </div>
       <p>© 2026 Paperboat</p>
       <nav aria-label="Legal">
@@ -187,44 +189,41 @@ import { boatPath, socials } from "../site"
     transition: color 0.15s ease;
   }
 
-  /* The boat sails slowly along the line above the copyright: out past the right edge, back in from the left. */
+  /* The boat sails slowly along the line above the copyright, off the right edge and back in from the left. */
   .footer-base {
     position: relative;
   }
 
   .lane {
     position: absolute;
-    top: -14.5px;
+    top: -22.5px;
     left: 0;
     right: 0;
-    height: 14px;
+    height: 22px;
     overflow: hidden;
     pointer-events: none;
-    container-type: inline-size;
   }
 
   .sail {
-    display: block;
+    position: absolute;
+    bottom: 0;
+    left: 0;
     width: 24px;
     height: 14px;
+    padding: 0;
+    border: 0;
+    background: none;
     color: #7d9bff;
-    animation: sail 90s linear infinite;
+    cursor: pointer;
+    pointer-events: auto;
+    transform-origin: 25% 90%;
+    will-change: transform;
   }
 
-  @keyframes sail {
-    from {
-      transform: translateX(-24px);
-    }
-
-    to {
-      transform: translateX(100cqw);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .sail {
-      animation: none;
-    }
+  .sail svg {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
 
   @media (min-width: 720px) {
@@ -247,3 +246,52 @@ import { boatPath, socials } from "../site"
     }
   }
 </style>
+
+<script>
+  // Copies the console's brand bar (console/components/brand-bar.tsx): a click opens the throttle, the bow lifts
+  // with speed and acceleration, then the boat eases back to its slow drift.
+  const drift = 90 // s to cross the lane at rest
+  const boost = 700 // px/s a click adds, fading out
+  const boostFade = 1100 // ms for a click's boost to fade to 37%
+  const speedLag = 160 // ms: the hull takes time to pick up speed
+  const topSpeed = 700
+  const maxTilt = 8 // degrees of bow lift at top speed
+  const throttleTilt = 5 // extra degrees while accelerating
+  const fullThrottle = 2000 // px/s²
+  const brakeShare = 0.3
+  const tiltLag = 90 // ms
+
+  const boat = document.querySelector<HTMLButtonElement>(".footer-base .sail")
+  if (boat && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const lane = boat.parentElement!
+    let x = -24
+    let v = 0
+    let extra = 0
+    let tilt = 0
+    let last = 0
+    let frame = 0
+    const tick = (now: number) => {
+      const dt = Math.min(100, last ? now - last : 16)
+      last = now
+      const width = lane.clientWidth
+      extra *= Math.exp(-dt / boostFade)
+      const target = (width + 24) / drift + extra
+      const before = v
+      v += (target - v) * (1 - Math.exp(-dt / speedLag))
+      const throttle = Math.max(-1, Math.min(1, ((v - before) / dt) * 1000 / fullThrottle))
+      const want = -maxTilt * Math.min(1, v / topSpeed) ** 1.2 - throttleTilt * (throttle < 0 ? throttle * brakeShare : throttle)
+      tilt += (want - tilt) * (1 - Math.exp(-dt / tiltLag))
+      x += (v * dt) / 1000
+      if (x > width) x = -24
+      boat.style.transform = `translateX(${x.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg)`
+      frame = requestAnimationFrame(tick)
+    }
+    boat.addEventListener("click", () => (extra += boost))
+    // Only animate while the footer is on screen.
+    new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(frame)
+      last = 0
+      if (entry.isIntersecting) frame = requestAnimationFrame(tick)
+    }).observe(lane)
+  }
+</script>
