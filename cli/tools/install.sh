@@ -408,6 +408,8 @@ elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" = 0 ]; then
   # pb login below, which starts the user's own detached daemon (no systemd needed).
   echo "Next: create a machine token with pb machine add (on a signed-in computer or the console), then run:" >&2
   echo "  PAPERBOAT_ENROLLMENT_CREDENTIAL=<token> $target daemon --foreground" >&2
+  echo "Paired from a recipe? Start Paperboat in the background and run your app with the recipe ENV:" >&2
+  echo "  $target daemon start && $target env run -- <command>" >&2
 elif [ "$join" = true ]; then
   # No token: continue into the browser approval, which adds this computer to the account.
   "$target" login

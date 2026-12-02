@@ -95,6 +95,7 @@ func NewCommand() *cobra.Command {
 			return nil
 		}
 		if foreground, _ := command.Flags().GetBool("foreground"); foreground {
+			go recipeEnvForForeground(command) // a recipe container gets its ENV machine-wide
 			if code := hostruntimecmd.RunForeground(command.Context(), command.OutOrStdout(), command.ErrOrStderr()); code != 0 {
 				return exitCodeError{code: code}
 			}
@@ -117,6 +118,7 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(privilegedHostServiceCommand())
 	root.AddCommand(configRuntimeCommand())
 	root.AddCommand(runDaemonCommand())
+	root.AddCommand(daemonStartCommand())
 	AddMachineGuardCommand(root)
 	if platformUpdateProbeCommand != nil {
 		root.AddCommand(platformUpdateProbeCommand())
@@ -124,7 +126,25 @@ func NewCommand() *cobra.Command {
 	return root
 }
 
+// recipeEnvForForeground loads the recipe's ENV machine-wide once paired and keeps it current; the
+// foreground service in a container may run no recipe loop of its own.
+func recipeEnvForForeground(command *cobra.Command) {
+	defer safego.Report()
+	f := foregroundRecipeEnv(command)
+	f.values(command.Context())
+	f.refresh(command.Context())
+}
+
 func foregroundWithChild(command *cobra.Command, argv []string) int {
+	f := foregroundRecipeEnv(command)
+	f.argv = argv
+	f.service = func(ctx context.Context) int {
+		return hostruntimecmd.RunForeground(ctx, command.OutOrStdout(), command.ErrOrStderr())
+	}
+	return f.run(command.Context())
+}
+
+func foregroundRecipeEnv(command *cobra.Command) foregroundChild {
 	configPath, _ := command.Flags().GetString("config")
 	keyPath := configPath
 	if keyPath == "" {
@@ -133,10 +153,6 @@ func foregroundWithChild(command *cobra.Command, argv []string) int {
 	env := systemenv.Host(goruntime.GOOS)
 	run := pbRunner(configPath)
 	return foregroundChild{
-		argv: argv,
-		service: func(ctx context.Context) int {
-			return hostruntimecmd.RunForeground(ctx, command.OutOrStdout(), command.ErrOrStderr())
-		},
 		values: waitRecipeValues(keyPath, env, run),
 		// In a container the recipe loop may not run: rewrite the values on a timer (pb removes them if
 		// the recipe declines).
@@ -156,7 +172,7 @@ func foregroundWithChild(command *cobra.Command, argv []string) int {
 		},
 		stderr:  command.ErrOrStderr(),
 		signals: foregroundSignals,
-	}.run(command.Context())
+	}
 }
 
 type exitCodeError struct{ code int }
