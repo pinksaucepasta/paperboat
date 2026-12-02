@@ -16,7 +16,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
   {
     title: "Limits",
     rows: [
-      { feature: "Bandwidth on our edges and relays", cells: [`${plans[0].bandwidth}/mo`, `${plans[1].bandwidth}/mo`, `${plans[2].bandwidth.replace(" a seat", "/seat")}/mo`] },
+      { feature: "Hosted bandwidth", cells: [`${plans[0].bandwidth}/mo`, `${plans[1].bandwidth}/mo`, `${plans[2].bandwidth.replace(" a seat", "/seat")}/mo`] },
       { feature: "Relay speed", cells: [speeds.relay[0], speeds.relay[1], speeds.relay[2]] },
       { feature: "Your own edges and relays", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: "Direct traffic between your machines", cells: ["Unlimited", "Unlimited", "Unlimited"] },
@@ -60,7 +60,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Team members with lasting access to shared machines", cells: [false, false, true] },
       { feature: "Roles: owner, admin, billing, auditor, member", cells: [false, false, true] },
       { feature: "Single sign-on (SAML, OIDC) and directory sync (SCIM), as add-ons", cells: [false, false, "From $" + addons.sso + "/mo"] },
-      { feature: "Audit log export and streaming", cells: [false, false, true] },
+      { feature: "Audit log export (CSV, JSON) and streaming to your SIEM or S3", cells: [false, false, true] },
       { feature: "Session recordings archived to your own S3 bucket, with recording by rule", cells: [false, false, true] },
       { feature: "Invoices and receipts", cells: [false, true, true] },
     ],
