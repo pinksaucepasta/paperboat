@@ -305,6 +305,12 @@ class HealthPush(unittest.TestCase):
 
 
 
+class AlertMessages(unittest.TestCase):
+    def test_an_errors_stack_lines_stay_with_their_alert(self):
+        message = "canary RED: browser_session failed 1 run: boom\n    at Object.session (x.mjs:62)\n    at async y {\ncanary RED: other failed 1 run"
+        self.assertEqual(canary.alert_messages(message), ["canary RED: browser_session failed 1 run: boom at Object.session (x.mjs:62) at async y {", "canary RED: other failed 1 run"])
+
+
 class AlertDelivery(unittest.TestCase):
     """Alert lines go to the status Worker (alert_url) through a spool: taken or refused lines leave it, others are sent again."""
     def setUp(self):

@@ -273,8 +273,19 @@ def flush_alerts(messages=()):
         print(f"alert delivery failed: {error}", file=sys.stderr)
 
 
+def alert_messages(message):
+    """The alert lines of one message: a line starting "canary " opens a new alert, any other line (an error's stack) belongs to the one before it."""
+    out = []
+    for line in message.split("\n"):
+        if line.strip() and (line.startswith("canary ") or not out):
+            out.append(line)
+        elif line.strip():
+            out[-1] += " " + line.strip()
+    return out
+
+
 def send_alert(message):
-    flush_alerts([m for m in message.split("\n") if m])
+    flush_alerts(alert_messages(message))
     thread = os.environ.get("CANARY_ALERT_THREAD")
     if not thread:
         return
