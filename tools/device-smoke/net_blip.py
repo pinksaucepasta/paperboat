@@ -13,14 +13,18 @@ iptables rule). Prints one JSON line.
 """
 import argparse
 import datetime
+import glob
 import json
-from pathlib import Path
+import os
+import re
+import socket
 import subprocess
 import sys
 import time
 import uuid
 from urllib.parse import urlsplit
 
+import cli_credential
 import network_drop
 from session_cleanup import cleanup
 from session_lifecycle import ready
@@ -98,42 +102,98 @@ def attach(target, name):
         terminal.close()
 
 
-def fence_events(since):
+def events_since(since, pattern='.'):
+    """The daemon's diagnostic events written at or after `since` whose line matches the regex `pattern` (on the device for a
+    Windows client, else this machine's state directory)."""
     device = network_drop.DEVICE
-    directory = device.runtime_dir().parent / 'state' / 'diagnostics'
-    # Diagnostics deliberately discard arbitrary log messages; the source
-    # location is their retained evidence. Resolve it from this build's source.
-    source = Path(__file__).resolve().parents[2] / 'cli/internal/peertransport/tailnet/regional_recovery.go'
-    locations = {}
-    for number, line in enumerate(source.read_text().splitlines(), 1):
-        if 'diagnosticlog.TryWarn("every relay refused admission' in line:
-            locations['entered'] = str(number)
-        if 'diagnosticlog.TryInfo("relays accept this machine again' in line:
-            locations['cleared'] = str(number)
-    if len(locations) != 2:
-        raise RuntimeError('cannot locate refusal diagnostics in the tested build source')
-    lines = device.matching_lines(directory, '*.ndjson', 'regional_recovery.go')
-    events = [json.loads(line) for line in lines]
+    if device:
+        lines = device.matching_lines(device.runtime_dir().parent / 'state' / 'diagnostics', '*.ndjson', pattern)
+    else:
+        lines = []
+        for path in glob.glob(str(network_drop.DIAGNOSTICS / '*.ndjson')):
+            with open(path, errors='replace') as handle:
+                lines += [line for line in handle if re.search(pattern, line)]
     cutoff = datetime.datetime.fromisoformat(since.replace('Z', '+00:00'))
-    fresh = [event for event in events
-             if datetime.datetime.fromisoformat(event['at'].replace('Z', '+00:00')) >= cutoff]
-    proof = [{'at': event['at'], 'source_file': source.name,
-              'source_line': event['fields']['source_line'], 'severity': event['severity']}
-             for event in fresh if event.get('fields', {}).get('source_line') in locations.values()]
-    return {**{kind: sum(event['source_line'] == number for event in proof)
-               for kind, number in locations.items()}, 'events': proof}
+    events = []
+    for line in lines:
+        try:
+            event = json.loads(line)
+            if datetime.datetime.fromisoformat(event['at'].replace('Z', '+00:00')) >= cutoff:
+                events.append(event)
+        except (ValueError, KeyError):
+            continue
+    return events
+
+
+def clock():
+    """Now, on the machine under test (ISO 8601, UTC)."""
+    if network_drop.DEVICE:
+        return network_drop.DEVICE.ps('device clock', '[DateTime]::UtcNow.ToString("o")')[1]
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def peer_streams_since(moment):
+    """How many peer streams the daemon opened successfully at or after `moment`: the recovery event of a blip, since none can open
+    while the network is down (stream_open / peer_stream_opened, cli/internal/localdaemon/peer_stream.go:172)."""
+    return sum(event.get('category') == 'stream_open' and event.get('code') == 'peer_stream_opened'
+               and event.get('fields', {}).get('outcome') == 'success' for event in events_since(moment, 'peer_stream_opened'))
+
+
+def fence_events(since):
+    """How often the all-relays-refused state was entered and left: the diagnostics events of cli/internal/peertransport/tailnet/
+    regional_recovery.go, the only file with a diagnosticlog call there besides these two (a diagnosticlog event keeps no message,
+    only its source: category logging, source_file, source_line): the TryWarn at line 911 is `warning`, the TryInfo at 933 is `info`.
+    The typed relay_admission_denied event beside them is not written (the loop's context has no recorder), so it is not counted."""
+    events = [event for event in events_since(since, 'regional_recovery.go')
+              if event.get('category') == 'logging' and event.get('fields', {}).get('source_file') == 'regional_recovery.go']
+    proof = [{'at': event['at'], 'severity': event['severity'], 'source_line': event['fields'].get('source_line')} for event in events]
+    return {'entered': sum(e['severity'] == 'warning' for e in proof), 'cleared': sum(e['severity'] == 'info' for e in proof), 'events': proof}
+
+
+class ApiCut:
+    """A Linux client's cut narrowed, atomically, to the API addresses once the whole-client cut is lifted."""
+
+    def release(self):
+        network_drop.unit_cut('remove')
+
+
+def helper_run(args, *extra):
+    """The refusal helper, outside the cut: a Windows cut only blocks pb.exe; on Linux the cut holds this check's cgroup and
+    Paperboat's units, so the helper runs in a transient system unit of the same user (no pb, no cut cgroup)."""
+    if network_drop.DEVICE:
+        return network_drop.DEVICE.run([args.refusal_helper, *extra], timeout=90)
+    env = ['--setenv=%s=%s' % item for item in os.environ.items() if item[0] == 'HOME' or item[0].startswith(('XDG_', 'PAPERBOAT_'))]
+    return subprocess.run(['sudo', '-n', 'systemd-run', '--pipe', '--wait', '--quiet', '--collect', '--uid', str(os.getuid()), *env,
+                           args.refusal_helper, *extra], capture_output=True, text=True, timeout=90)
+
+
+def api_addresses(server):
+    """The API host's addresses as the client resolves them."""
+    if network_drop.DEVICE:
+        device = network_drop.DEVICE
+        found = json.loads(device.ps('resolve API on device', '[Net.Dns]::GetHostAddresses($req.host) | ForEach-Object {$_.IPAddressToString} | ConvertTo-Json -Compress',
+                                     host=urlsplit(server).hostname)[1])
+        return [found] if isinstance(found, str) else found
+    return sorted({item[4][0] for item in socket.getaddrinfo(urlsplit(server).hostname, None, proto=socket.IPPROTO_TCP)})
+
+
+def server_url():
+    if network_drop.DEVICE:
+        return json.loads((network_drop.DEVICE.runtime_dir() / 'machine-registration.json').read_text())['server_url']
+    return cli_credential.server_url()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target')
     parser.add_argument('--down-seconds', type=int, default=300)
-    parser.add_argument('--refusal-helper', help='Windows net-blip-refusal.exe, built from cli/tools/net-blip-refusal')
-    parser.add_argument('--refusal-endpoint', help='exact throwaway CLI endpoint id to rotate and restore')
+    parser.add_argument('--refusal-helper', help='net-blip-refusal (net-blip-refusal.exe on Windows), built from cli/tools/net-blip-refusal')
+    parser.add_argument('--refusal-endpoint', help='exact throwaway CLI endpoint id to rotate and restore (default: the signed-in CLI\'s own)')
     args = parser.parse_args()
     forced = bool(args.refusal_helper)
-    if bool(args.refusal_helper) != bool(args.refusal_endpoint) or forced and not network_drop.DEVICE:
-        parser.error('forced refusal needs a Windows device, --refusal-helper and --refusal-endpoint')
+    strict = forced and bool(network_drop.DEVICE)  # a Windows forced run needs doctor 'unhealthy'; a Linux one, as a plain blip, not healthy
+    if args.refusal_endpoint and not forced or forced and not (network_drop.DEVICE or network_drop.UNIT_CUT):
+        parser.error('forced refusal needs --refusal-helper and a Windows device or a Linux machine with systemd units (the cut by unit)')
     if not network_drop.DEVICE:
         network_drop.require_cut_tool()
     network_drop.join_cgroup()
@@ -141,35 +201,40 @@ def main():
         raise SystemExit('precondition: exec to %s does not work before the blip' % args.target)
     name = 'smoke-blip-' + uuid.uuid4().hex[:10]
     report = {}
-    since = (network_drop.DEVICE.ps('device clock', '[DateTime]::UtcNow.ToString("o")')[1]
-             if network_drop.DEVICE else datetime.datetime.now(datetime.timezone.utc).isoformat())
+    since = clock()
     control_block = cut_error = None
     block, failsafe = cut_client(args.down_seconds + 180)
     blocked = True
     try:
         cut_at = time.monotonic()
         if forced:
-            device = network_drop.DEVICE
-            server = json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['server_url']
-            addresses = json.loads(device.ps('resolve API on device',
-                                   '[Net.Dns]::GetHostAddresses($req.host) | ForEach-Object {$_.IPAddressToString} | ConvertTo-Json -Compress',
-                                   host=urlsplit(server).hostname)[1])
-            if isinstance(addresses, str):
-                addresses = [addresses]
+            server = server_url()
+            addresses = api_addresses(server)
             if not addresses:
-                raise RuntimeError('the device could not resolve the API address')
-            control_block = device.cut_network(args.down_seconds + 180, addresses=addresses)
-            rotation = device.run([args.refusal_helper, '--endpoint', args.refusal_endpoint, '--server', server], timeout=90)
+                raise RuntimeError('the client could not resolve the API address')
+            if network_drop.DEVICE:  # Windows: only the API stays blocked, from before the whole cut is lifted
+                control_block = network_drop.DEVICE.cut_network(args.down_seconds + 180, addresses=addresses)
+            endpoint = args.refusal_endpoint
+            if not endpoint:
+                shown = helper_run(args, '--server', server, '--show')
+                if shown.returncode:
+                    raise RuntimeError('refusal helper could not name this CLI endpoint: ' + shown.stderr)
+                endpoint = json.loads(shown.stdout)['endpoint_id']
+            rotation = helper_run(args, '--endpoint', endpoint, '--server', server)
             if rotation.stdout.strip():
                 report['refusal_rotation'] = json.loads(rotation.stdout)
             if rotation.returncode:
                 raise RuntimeError('forced refusal registration failed: ' + rotation.stderr)
         report['doctor_while_down'], report['doctor_flipped_after_s'], report['doctor_samples'] = doctor_flip(
-            cut_at, min(DOCTOR_DEADLINE, args.down_seconds), 'unhealthy' if forced else None)
+            cut_at, min(DOCTOR_DEADLINE, args.down_seconds), 'unhealthy' if strict else None)
         report['exec_while_down'] = exec_ok(args.target)
         time.sleep(max(0, args.down_seconds - (time.monotonic() - cut_at)))
         try:
-            proof = release_client(block)
+            if forced and not network_drop.DEVICE:  # one transaction: the whole cut becomes the API-only cut
+                network_drop.unit_cut('add', 'server', *addresses, failsafe=args.down_seconds + 180, replace=True)
+                control_block, proof = ApiCut(), None
+            else:
+                proof = release_client(block)
             if proof:
                 report['cut'] = proof
         except (RuntimeError, subprocess.SubprocessError) as error:  # it did not hold: still measure the recovery, then fail
@@ -190,7 +255,7 @@ def main():
                 time.sleep(3)
             control_block.release()
             control_block = None
-        restored = time.monotonic()
+        restored, restored_at = time.monotonic(), clock()
         report['exec_after_s'] = None
         while time.monotonic() - restored < RECOVER_SECONDS:
             if exec_ok(args.target, 10):  # short tries: one hung request must not use the whole 30 s
@@ -204,6 +269,10 @@ def main():
         else:
             answered = attach(args.target, name)
             report['terminal_after_s'] = round(answered - restored, 1)
+            deadline = time.monotonic() + 15  # diagnostics persistence may trail the successful stream
+            while not report.get('peer_streams_after') and time.monotonic() < deadline:
+                report['peer_streams_after'] = peer_streams_since(restored_at)
+                time.sleep(2)
         if forced:
             events = fence_events(since)
             deadline = time.monotonic() + 15  # diagnostics persistence may trail the successful stream
@@ -212,8 +281,7 @@ def main():
                 events = fence_events(since)
             report['refused_fence_clears'] = events['cleared']
             report['refusal_fence_events'] = events['events']
-            verified = device.run([args.refusal_helper, '--endpoint', args.refusal_endpoint,
-                                   '--server', server, '--verify'], timeout=45)
+            verified = helper_run(args, '--endpoint', endpoint, '--server', server, '--verify')
             if verified.returncode:
                 raise RuntimeError('recovered registration verification failed: ' + verified.stderr)
             report['recovered_registration'] = json.loads(verified.stdout)
@@ -248,10 +316,11 @@ def main():
     ok = (report.get('doctor_flipped_after_s') is not None and report.get('exec_while_down') is False and not cut_error
           and (not network_drop.DEVICE or bool(report.get('cut')))
           and report.get('exec_after_s') is not None and report['exec_after_s'] <= RECOVER_SECONDS
-          and report.get('terminal_after_s') is not None and report['terminal_after_s'] <= RECOVER_SECONDS)
+          and report.get('terminal_after_s') is not None and report['terminal_after_s'] <= RECOVER_SECONDS
+          and report.get('peer_streams_after', 0) > 0)
     if forced:
-        ok = (ok and report.get('doctor_while_down') == 'unhealthy'
-              and report.get('refused_fence_entries', 0) > 0 and report.get('refused_fence_clears', 0) > 0)
+        ok = (ok and (report.get('doctor_while_down') == 'unhealthy' or not strict)
+              and report.get('refused_fence_entries', 0) > 0 and (report.get('refused_fence_clears', 0) > 0 or not strict))
     print(json.dumps({'check': 'net-blip', 'target': args.target, 'down_seconds': args.down_seconds,
                       'started_at': since, 'forced_refusal': forced,
                       'status': 'PASS' if ok else 'FAIL', **report}), flush=True)

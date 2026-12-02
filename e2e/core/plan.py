@@ -98,6 +98,7 @@ ROWS = {
     'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row'),
     'G-42': own('signs a throwaway account up and deletes it; the shared account is only read'),
     'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package'),
+    'G-45': own('cuts the network of its two machines (the client for a 5 minute blip and a refused-relay window, the target for UDP): its README says OWN'),
     'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers'),
     'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row'),
     'G-48': own('plan limits on a throwaway account of its own: refuses oversized transfers and bursts that block sign-in from the host network for about a minute; free_plan.py refuses an account that bought seats'),

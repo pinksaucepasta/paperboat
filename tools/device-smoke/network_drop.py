@@ -155,7 +155,7 @@ def leave_cgroup(mine, home):
     sudo('sh', '-c', 'for p in $(cat %s/cgroup.procs); do echo $p >%s/cgroup.procs; done 2>/dev/null; rmdir %s' % (mine, home, mine))
 
 
-def unit_cut(*action, failsafe=900):
+def unit_cut(*action, failsafe=900, replace=False):
     """host_cut.sh on this machine, with this check's cgroup and the machine guard cut too."""
     also = [group for group in (CLIENT_CGROUP, GUARD_CGROUP) if (CGROUPS / group).is_dir()]
     if action[0] == 'add' and CLIENT_CGROUP not in also:
@@ -163,7 +163,7 @@ def unit_cut(*action, failsafe=900):
     try:
         done = subprocess.run([str(Path(__file__).resolve().parent / 'host_cut.sh'), 'local', str(os.getuid()), *action],
                               capture_output=True, text=True, timeout=120,
-                              env=dict(os.environ, PB_CUT_FAILSAFE=str(failsafe), PB_CUT_ALSO=' '.join(also)))
+                              env=dict(os.environ, PB_CUT_FAILSAFE=str(failsafe), PB_CUT_ALSO=' '.join(also), PB_CUT_REPLACE='1' if replace else ''))
     except subprocess.TimeoutExpired:
         raise RuntimeError('client cut %s did not finish in 120 s' % action[0])
     if done.returncode:

@@ -313,19 +313,11 @@ def take_build_host(commit):
     return None
 
 
-def build(commit, sabotage='', old_version=''):
-    api = config.api_url()
-    if not DSN_FILE.is_file():
-        raise V.SetupError(f'test builds must report to the error tracker: {DSN_FILE} is missing')
-    label = f'{commit[:12]}{" " + sabotage if sabotage else ""}'
+def claim_builder(commit, purpose):
+    """(claim, host) of a machine that builds: a free build host (E2E_BUILD_HOST), else a prepared linuxpool runner. The caller frees the claim."""
     own = take_build_host(commit)
     if own:
-        claim, host = own
-        try:
-            say(f'{label} on the build host {claim.name}')
-            return build_on(host, commit, api, sabotage, old_version)
-        finally:
-            pool.free_quietly(claim, say)
+        return own
 
     def prepare(name):
         host = pool.golden_host(name)
@@ -337,14 +329,20 @@ def build(commit, sabotage='', old_version=''):
             raise V.SetupError(f'no Go toolchain: {check.output[-300:]}')
         return host
 
-    claim, host = pool.claim_prepared('linuxpool', BUILD_SECONDS + 600, f'golden build {commit[:12]}', prepare,
-                                      log=say)
+    return pool.claim_prepared('linuxpool', BUILD_SECONDS + 600, purpose, prepare, log=say)
+
+
+def build(commit, sabotage='', old_version=''):
+    api = config.api_url()
+    if not DSN_FILE.is_file():
+        raise V.SetupError(f'test builds must report to the error tracker: {DSN_FILE} is missing')
+    label = f'{commit[:12]}{" " + sabotage if sabotage else ""}'
+    claim, host = claim_builder(commit, f'golden build {commit[:12]}')
     try:
-        say(f'{label} on {claim.name}')
+        say(f'{label} on {"the build host " if isinstance(host, BuildHost) else ""}{claim.name}')
         return build_on(host, commit, api, sabotage, old_version)
     finally:
         pool.free_quietly(claim, say)  # a build that is ready stays ready, and a failed one says why it failed
-
 
 def build_on(host, commit, api, sabotage='', old_version=''):
     """Build `commit` on `host`, in a directory of this controller process alone, removed on every way out."""

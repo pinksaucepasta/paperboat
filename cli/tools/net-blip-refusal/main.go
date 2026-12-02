@@ -67,8 +67,9 @@ func run() error {
 	endpoint := flag.String("endpoint", "", "exact throwaway CLI endpoint id")
 	server := flag.String("server", "", "server URL from the runner registration")
 	verify := flag.Bool("verify", false, "report the recovered cached registration without rotating")
+	show := flag.Bool("show", false, "print this signed-in CLI's endpoint id and exit")
 	flag.Parse()
-	if *endpoint == "" {
+	if *endpoint == "" && !*show {
 		return errors.New("exact --endpoint required")
 	}
 	cfg, err := config.Load("")
@@ -86,6 +87,9 @@ func run() error {
 	profile, err := store.Load(cfg.ServerURL)
 	if err != nil {
 		return err
+	}
+	if *show {
+		return json.NewEncoder(os.Stdout).Encode(map[string]string{"endpoint_id": profile.CLIClientSessionID})
 	}
 	if profile.CLIClientSessionID != *endpoint {
 		return errors.New("endpoint does not match this signed-in CLI")

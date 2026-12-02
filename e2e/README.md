@@ -717,3 +717,33 @@ API addresses; the shared server, edges and relays are never stopped, drained or
 Not run, and recorded in `result.json` notes: `ssh_control_outage.sh` (enrols its containers from a signed-in operator CLI and cleans up as the
 operator) and a server redeploy (would restart the real server). Linux does not run `control_outage.py revoke` (the drill revokes `r`; a second
 fresh `r` would be a second setup). Class: **OWN** (a network cut on its hosts).
+
+## G-45: network drop, a 5 minute blip and UDP blocked (Linux)
+
+Wraps three existing device-smoke checks, run as they are on the client machine of the cell's own pair (`e2e/fixtures/smoke_g45.py`),
+against the cell's own throwaway account and two Linux machines. The cuts happen only on those machines: the client (`network_drop.py`
+with `--drop-seconds 30`, a held terminal: same shell, every line once; `net_blip.py` with `--down-seconds 300`: exec and a native terminal
+back within 30 s, `pb doctor` not healthy while down, and the daemon's own record of the recovery: a `peer_stream_opened` diagnostics event
+(category `stream_open`, outcome `success`, written by `cli/internal/localdaemon/peer_stream.go:172` when a peer stream opens) dated after the
+network returned; none can open while it is down. The step message and the transcript carry the measured seconds) and the target (`udp_blocked.py`: outbound UDP blocked except DNS and 443, exec must
+still work over TCP within 90 s). The row is OWN: it cuts networks, so it owns its two machines.
+
+**Forced relay refusal (the last step).** A plain blip never makes every relay refuse, so `net_blip.py --refusal-helper` forces it: while the
+whole-client cut holds, `cli/tools/net-blip-refusal` rotates and restores the client CLI's own endpoint key through the registration API (the
+relay floor rises, the daemon's cached grants are refused), then the cut is narrowed in one nft transaction (`host_cut.sh`, `PB_CUT_REPLACE=1`) to the
+API addresses only, so the daemon cannot fetch a fresh grant. The API stays blocked until the diagnostics event of the `TryWarn` at `cli/internal/peertransport/tailnet/regional_recovery.go:911` (category
+`logging`, `source_file` regional_recovery.go, severity warning: a diagnosticlog event keeps only its source) is read from the daemon's diagnostics;
+it is released, and the step needs exec within 30 s and a native terminal within 30 s, and the plain blip's recovery event as well. The event of the
+`TryInfo` at `:933` ("relays accept this machine again", severity info) is measured (`refused_fence_clears`) but **not asserted** on Linux: in the live
+run 20261202T104915Z (two Linux machines, direct path) exec and the terminal recovered in 20.7 s and 23.6 s, but no `:933` event was written in the
+following 80 s, because a refused sweep asks for a fresh grant once per generation (`regional_recovery.go:914`), while the API was still blocked.
+A Windows run still needs it (`net_blip.py` strict mode).
+The typed `relay_admission_denied`/`relay_admission_restored` events beside them (`relay_admission_events.go`) are **not written**: the recovery loop
+runs on `context.Background()` (`regional_recovery.go:213`), which carries no recorder, so they are not asserted. On Linux the helper
+runs in a transient system unit (`sudo systemd-run --uid`), outside the cut cgroups; it is built from the controller's HEAD on a build machine
+(`build.claim_builder`) and copied to the client. Linux machines with systemd units only. **macOS is not covered**: its cut is a pf rule by user,
+which would also cut the helper, and the CLI token is in the login keychain. Windows keeps its own path (`windows_checks.py`).
+
+Not wrapped: `rebind.py` and `relay_paths.py` need two containers behind a NAT lab on a shared Docker host (not a cell machine, and their
+cut touches that host's firewall and conntrack), so PL-02's NAT rebinding and PL-03's relay-only paths stay with tools/device-smoke. The
+mid-ssh cut of PL-01 is not in any of the three checks. Mac and Windows are not covered (their smoke runs are not wrapped).
