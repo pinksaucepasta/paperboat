@@ -258,10 +258,19 @@ class Check:
         return data['machines'] or []
 
     def named(self, name):
-        return [m for m in self.machines() if m.get('alias') == name]
+        """The machines of this id or called name: the alias itself, or name-<digits> when the name was taken (never a bare prefix)."""
+        alias = re.compile(r'^%s(-\d+)?$' % re.escape(name))
+        return [m for m in self.machines() if m.get('id') == name or alias.match(m.get('alias') or '')]
+
+    def one(self, name):
+        """The one machine of that name: the online one when several match; anything else fails."""
+        found = self.named(name)
+        found = [m for m in found if m.get('online')] or found
+        need(len(found) == 1, '%d machines match %s: %s' % (len(found), name, ', '.join(m.get('alias', '') for m in found)))
+        return found[0]
 
     def gone(self, *names):
-        left = [m['alias'] for m in self.machines() if m.get('alias') in names]
+        left = [m['alias'] for name in names for m in self.named(name)]
         need(not left, 'still listed: %s' % ', '.join(left))
 
     def bare(self, role):
@@ -686,10 +695,10 @@ def check_install(check, platform):
 
         def tagged():
             for host in (name, peer['name']):
-                rows = check.named(host)
-                need(len(rows) == 1 and rows[0]['id'] == ids[host], '%s is listed %d times or with another id' % (host, len(rows)))
-                need(rows[0].get('tags') == ['tag:' + tag], '%s has tags %s' % (host, rows[0].get('tags')))
-            need(not check.named(s.creator_name)[0].get('tags'), 'the creator got a tag')
+                row = check.one(host)
+                need(row['id'] == ids[host], '%s has id %s, not %s' % (host, row['id'], ids[host]))
+                need(row.get('tags') == ['tag:' + tag], '%s has tags %s' % (host, row.get('tags')))
+            need(not check.one(s.creator_name).get('tags'), 'the creator got a tag')
         wait_for('both machines tagged', tagged, 60)
     with steps.step('recipe-show-applied'):
         def applied():
@@ -930,7 +939,7 @@ def check_apply(check, platform):
 def recipe_step(device):
     """pb doctor's line about applying the recipe (why a section has not applied)."""
     said = device.pb('doctor', '-v', timeout=120).text  # -v names each check's code
-    return next((' '.join(line.split())[:300] for line in said.splitlines() if 'daemon:recipe:' in line), 'pb doctor shows no recipe failure')
+    return next((' '.join(line.split())[:300] for line in said.splitlines() if 'daemon:recipe ' in line), 'pb doctor shows no recipe failure')
 
 
 def config_assignment(device):
