@@ -30,7 +30,8 @@ export interface UnitSpec { id: string; name?: string; vantages: string[]; slowM
 export interface NodeUnits { role: "edge" | "relay"; vantages: string[]; slowMs: number }
 export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[]; nodes?: NodeUnits }
 export interface StatusNode { id: string; role: "edge" | "relay"; region: string; region_name: string; site: string; host: string; tcp_port: number }
-export interface Catalog { vantages: string[]; components: ComponentSpec[] }
+/** `regions`: the server region a probe host sits in, for the fixed vantage points that sit on a managed node (vantage-b). Others are `region:<id>`, see lib/nodes.ts. */
+export interface Catalog { vantages: string[]; regions?: Record<string, string>; components: ComponentSpec[] }
 
 export type Shown = State | "maintenance"
 export interface Incident {
