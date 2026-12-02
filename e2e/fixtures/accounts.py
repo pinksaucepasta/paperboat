@@ -22,12 +22,14 @@ cooldown. The result notes it (mail_retry_<role>); losing the second one too is 
 """
 import contextlib
 import fcntl
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import shlex
+import threading
 import time
 
 from e2e.core import verdict as V
@@ -67,9 +69,36 @@ def _try_slot():
     return None
 
 
+_EGRESS = {}  # runner alias -> the key its sign-ups are spaced by; a runner's address does not change within a run
+_EGRESS_LOCK = threading.Lock()
+
+
+def _network(t, runner):
+    """The runner's public egress address, the way the server groups clients (server/internal/httpapi
+    resolvedRequestNetwork: the exact client IP, no IPv6 prefix), so runners behind one NAT share one bucket. Learned once
+    per runner from E2E_EGRESS_ECHO_URL; unset or failing, the alias stands in for it."""
+    with _EGRESS_LOCK:
+        if runner.alias in _EGRESS:
+            return _EGRESS[runner.alias]
+        key, why = runner.alias, 'E2E_EGRESS_ECHO_URL is not set'
+        url = os.environ.get('E2E_EGRESS_ECHO_URL', '').strip()
+        if url:
+            try:
+                code, out, err = runner.ssh(f'curl -fsS -m 10 {shlex.quote(url)}', timeout=20)
+                if code:
+                    raise ValueError(f'curl exit {code}')
+                key = str(ipaddress.ip_address(out.strip()))
+                why = ''
+            except (ValueError, V.SetupError, OSError) as problem:
+                why = f'the echo call failed ({problem})'
+        if why:
+            t.log(f'sign-up spacing: {runner.alias} is keyed by its alias, not its egress address: {why}')
+        _EGRESS[runner.alias] = key
+        return key
+
+
 def _space_out(t, network):
-    # shortcut: one public address per runner (true for pool and static hosts), so the runner's alias names its network
-    with open(LOCKS / f'signup-last-{re.sub("[^a-z0-9-]", "_", network.lower())}', 'a+') as handle:
+    with open(LOCKS / f'signup-last-{re.sub("[^a-z0-9.-]", "_", network.lower())}', 'a+') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
         try:
@@ -88,7 +117,7 @@ def _acquire(t, runner, wait=None):
     LOCKS.mkdir(parents=True, exist_ok=True)
     handle = t.wait_until(_try_slot, wait or SLOT_WAIT, 'a free sign-in slot', interval=2, error=V.SetupError)
     try:
-        _space_out(t, runner.alias)
+        _space_out(t, _network(t, runner))
     except BaseException:
         handle.close()
         raise

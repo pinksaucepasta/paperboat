@@ -238,6 +238,41 @@ class Accounts(unittest.TestCase):
         handle.close()
         self.t.run_cleanups()
 
+    def egress_runner(self, alias, answer):
+        runner = FakeRunner(self.t)
+        runner.alias, runner.ssh = alias, lambda script, input=None, timeout=60: answer
+        return runner
+
+    def test_runners_behind_one_address_share_a_bucket_and_others_do_not(self):
+        echo = mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': 'https://echo.example.test'})
+        echo.start()
+        self.addCleanup(echo.stop)
+        accounts._EGRESS.clear()
+        pauses = []
+        with mock.patch('e2e.core.context.T.pause', lambda t, seconds, why: pauses.append(seconds)), \
+                mock.patch.object(accounts, 'SIGNUP_SPACING', 8):
+            for alias, answer in (('az-1', (0, '203.0.113.7\n', '')), ('az-2', (0, '203.0.113.7', '')),
+                                  ('az-3', (0, '203.0.113.8', '')), ('az-4', (0, '2001:DB8::1', '')),
+                                  ('az-5', (0, '2001:db8:0::1', '')), ('az-6', (0, '2001:db8::2', ''))):
+                accounts._space_out(self.t, accounts._network(self.t, self.egress_runner(alias, answer)))
+        # az-2 shares az-1's address and az-5 is az-4's address spelled differently; the IPv6 neighbour az-6 is another client
+        self.assertEqual(len(pauses), 2, pauses)
+
+    def test_the_egress_address_is_learned_once_and_the_alias_stands_in_when_it_cannot_be(self):
+        accounts._EGRESS.clear()
+        runner = self.egress_runner('az-9', (0, '203.0.113.9', ''))
+        runner.ssh = mock.Mock(return_value=(0, '203.0.113.9', ''))
+        with mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': ''}):  # unset: no call, the alias, logged
+            self.assertEqual(accounts._network(self.t, runner), 'az-9')
+        runner.ssh.assert_not_called()
+        accounts._EGRESS.clear()
+        with mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': 'https://echo.example.test'}):
+            self.assertEqual(accounts._network(self.t, runner), '203.0.113.9')
+            self.assertEqual(accounts._network(self.t, runner), '203.0.113.9')
+            runner.ssh.assert_called_once()
+            for alias, answer in (('az-a', (7, '', 'refused')), ('az-b', (0, '<html>blocked</html>', ''))):
+                self.assertEqual(accounts._network(self.t, self.egress_runner(alias, answer)), alias)  # fell back, no raise
+
     def test_sign_ups_are_spaced_per_runner_network_not_globally(self):
         pauses = []
         with mock.patch('e2e.core.context.T.pause', lambda t, seconds, why: pauses.append(seconds)), \
