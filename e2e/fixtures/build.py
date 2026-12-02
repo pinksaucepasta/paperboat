@@ -541,6 +541,7 @@ def release_sums(directory, tag, commit):
                               stdin=sums, capture_output=True, timeout=60, check=False)
     if done.returncode:
         raise V.SetupError(f'the signature on SHA256SUMS of release {tag} is not valid: {done.stderr[-300:]!r}')
+    say(f'release {tag}: {done.stdout.decode(errors="replace").strip()[:200]}')  # ssh-keygen: Good "paperboat-release" signature
     lines = (directory / 'SHA256SUMS').read_text().splitlines()
     if not lines or lines[0] != f'# paperboat-release {tag}':
         raise V.SetupError(f'SHA256SUMS is signed for a different release than {tag}')
