@@ -1,11 +1,18 @@
 """G-13: pb ssh and plain ssh reach a machine; a new host identity is shown and trusted exactly once."""
+import base64
+from pathlib import Path
 import re
+import secrets
+import subprocess
+import tempfile
 
-from e2e.core import platforms as P
+from e2e.core import platforms as P, verdict as V
 from e2e.core.meta import golden
+from e2e.fixtures import product_checks
 from e2e.suites.golden import common, sshsetup
 
 PENDING = re.compile(r'pb ssh trust-host (\S+) --fingerprint ([^\s`"\']+)')
+SHARED_BOUND = 300  # both runtimes restart, publish the key and the server names the clone
 KEY_BOUND = 180  # the restarted host runtime reports the new key; keys reach the target after trust
 # the managed fragment's line per machine (cli/internal/managedssh: formatOwnedOpenSSH)
 MANAGED_MATCH = re.compile(r'Match host (\S+) user "([^"]*)" exec \S.*')
@@ -70,13 +77,53 @@ def rotate_host_key(t, target):
     target.daemon_restart()
 
 
+def new_host_key():
+    """An ed25519 sshd host key made on the controller and thrown away there: (private, public) text."""
+    with tempfile.TemporaryDirectory() as folder:
+        key = Path(folder, 'key')
+        done = subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'pbe2e', '-f', str(key)],
+                              capture_output=True, text=True, timeout=60, check=False, stdin=subprocess.DEVNULL)
+        if done.returncode:
+            raise V.SetupError(f'ssh-keygen could not make a host key: {done.stderr[-300:]}')
+        return key.read_text(), Path(f'{key}.pub').read_text()
+
+
+def set_host_key(t, device, private, public):
+    """The same ed25519 host key as another machine's, in this one's sshd (a cloned image), then its runtime reports it.
+    Restoring it (fresh keys, rotate_host_key) is registered first."""
+    t.cleanup(lambda: rotate_host_key(t, device), f'fresh sshd host keys on {device.label}')
+    sudo = '' if device.platform in P.CONTAINERS else 'sudo -n '
+    reload = ('kill -HUP "$(cat /run/sshd.pid)"' if device.platform in P.CONTAINERS else
+              'true' if device.platform == P.MACOS else '(sudo -n systemctl reload ssh || sudo -n systemctl reload sshd)')
+    tmp = f'/tmp/pbe2e-hostkey-{secrets.token_hex(4)}'
+    device.write(tmp, private.encode())
+    device.write(tmp + '.pub', public.encode())
+    device.sh(f'{sudo}install -m 600 -o root {tmp} /etc/ssh/ssh_host_ed25519_key && '
+              f'{sudo}install -m 644 -o root {tmp}.pub /etc/ssh/ssh_host_ed25519_key.pub; '
+              f'code=$?; rm -f {tmp} {tmp}.pub; [ $code = 0 ] && {reload}', timeout=90).ok()
+    device.daemon_restart()
+
+
+def shared_keys_pair(directions):
+    """The first direction whose two machines are both not Windows: what the shared-host-key step runs between."""
+    return next(((client, target) for client, target in directions if not client.is_windows and not target.is_windows), None)
+
+
+def snapshot(device):
+    result = device.pb('status', '--json', timeout=90)
+    return common.document(result.stdout) if result.code == 0 else {}
+
+
 @golden('G-13', title='pb ssh shell, plain ssh through the managed target, host identity trusted once', platforms=P.HOSTS,
         asserts=['`pb ssh <m> -- cmd` returns the exact output and exit code 37',
                  '`pb ssh <m>` opens an interactive shell that exits 0',
                  'plain `ssh <user>@<managed host>`, with the user pb\'s managed config names for that host, runs a '
                  'command on the machine without any prompt',
                  'a changed host identity is refused and named with its fingerprint; a wrong fingerprint is refused; '
-                 'trusting the right one once is enough for the next connections (not run against a Windows target)'],
+                 'trusting the right one once is enough for the next connections (not run against a Windows target)',
+                 'two machines of the account whose sshd has the same host key are both reachable with pb ssh, and pb status '
+                 'shows the plain host_keys_shared warning (shares its SSH host keys, pb ssh works, ssh-keygen -A); not run '
+                 'where either machine is Windows'],
         timeout=1200, needs=['account', 'devices:2'],
         breaks={'daemon-stopped': "the target is taken offline before the first command"})
 def run(t):
@@ -85,6 +132,10 @@ def run(t):
     for client, target in directions:
         sshsetup.ensure_sshd(t, target)
         sshsetup.ensure_client_tools(t, client)
+    shared = shared_keys_pair(directions)
+    if shared:  # both ends are ssh servers and ssh clients in the last step
+        sshsetup.ensure_sshd(t, shared[0])
+        sshsetup.ensure_client_tools(t, shared[1])
     if t.broken('daemon-stopped'):
         directions[0][1].go_offline()
 
@@ -131,6 +182,28 @@ def run(t):
                          'pb ssh to work after trust-host', interval=3)
             exact(t, client, target, f'PB_SSH_{t.unique("a")}')
             exact(t, client, target, f'PB_SSH_{t.unique("b")}')
+
+    if not shared:
+        t.note('shared_host_keys', 'not run: a Windows machine is one end of every direction')
+        return
+    client, target = shared
+    with t.step(f'two machines with the same sshd host key: the warning is plain and pb ssh reaches both ({client.platform} <-> {target.platform})'):
+        private, public = new_host_key()
+        t.secret(private)
+        t.secret(base64.b64encode(private.encode()).decode())
+        for device in (target, client):
+            set_host_key(t, device, private, public)
+
+        def warned():
+            for device in (client, target):
+                problems = product_checks.shared_keys_problems(snapshot(device), [client.name, target.name])
+                if not problems:
+                    return True
+            raise AssertionError('; '.join(problems))
+        t.wait_until(warned, SHARED_BOUND, 'pb status to show the host_keys_shared warning on a machine', interval=10)
+        for one, other in ((client, target), (target, client)):
+            first_connect(t, one, other)
+            exact(t, one, other, f'PB_SSH_{t.unique("s")}')
 
 
 def plain_ssh(t, client, target):

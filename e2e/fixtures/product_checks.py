@@ -113,3 +113,28 @@ def trust_help_problems(code, text):
     if 'browser https' not in (text or '').lower():
         return [f'pb trust --help does not describe browser HTTPS: {(text or "")[-300:]!r}']
     return []
+
+
+def host_keys_shared_items(snapshot):
+    """Every `host_keys_shared` health item of a `pb status --json` snapshot (the daemon's and each machine's)."""
+    lists = [(snapshot or {}).get('health') or []] + [(m.get('health') or []) for m in (snapshot or {}).get('machines') or []]
+    return [item for items in lists for item in items if item.get('code') == 'host_keys_shared']
+
+
+def shared_keys_problems(snapshot, names):
+    """Two machines of one account share sshd host keys (a cloned image): a plain, non-blocking warning that names the
+    other machine and says pb ssh still works (cli/internal/localdaemon/inventory.go hostKeysSharedHealth)."""
+    items = host_keys_shared_items(snapshot)
+    if not items:
+        return ['no host_keys_shared health item in pb status --json']
+    problems = []
+    for item in items:
+        if item.get('severity') != 'warning':
+            problems.append(f'the shared host keys are not a plain warning: {item.get("severity")!r}')
+        if 'shares its SSH host keys with' not in item.get('title', '') or 'cloned image' not in item.get('title', ''):
+            problems.append(f'the warning does not say the machine shares its SSH host keys: {item.get("title")!r}')
+        if 'pb ssh works' not in item.get('recovery', '') or 'ssh-keygen -A' not in item.get('recovery', ''):
+            problems.append(f'the warning does not say pb ssh works and how to give the machine its own keys: {item.get("recovery")!r}')
+    if not any(name in item.get('title', '') for item in items for name in names):
+        problems.append(f'the warning names neither machine {names}: {[i.get("title") for i in items]}')
+    return problems

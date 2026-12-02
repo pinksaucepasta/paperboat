@@ -1,13 +1,15 @@
 """The judges of e2e/fixtures/product_checks.py (what the 2026-12 product fixes say) with real failing cases, and the
 rows' wiring to them. Product wording comes from integ/launch-batch."""
 import json
+import shutil
 import types
 import unittest
 from pathlib import Path
 
-from e2e.core import meta
+from e2e.core import meta, platforms as P, verdict as V
 from e2e.fixtures import product_checks as pc
 from e2e.platforms.base import Result
+from e2e.suites.golden import g13_ssh
 
 GOLDEN = Path(__file__).resolve().parents[1] / 'suites' / 'golden'
 TAKEN_MESSAGE = ('A machine with this name is already in your account. Pair with another name (pb pair --name <name>), '
@@ -118,6 +120,87 @@ class OnePaste(unittest.TestCase):
         self.assertTrue(remove[0].startswith('rm -f /root/.pbe2e-onepaste-'))
         self.assertEqual(device.args[0][:2], ('pair', '--enrollment-token-file'))
         self.assertNotIn('--name', device.args[0])  # the host name derives the name
+
+
+SHARED = {'severity': 'warning', 'code': 'host_keys_shared',
+          'title': 'b-1 shares its SSH host keys with a-1 (cloned image)',
+          'recovery': 'pb ssh works; to give it its own identity, run ssh-keygen -A on it and restart sshd'}
+
+
+def snap(*items):
+    return {'health': [], 'machines': [{'alias': 'b-1', 'health': list(items)}]}
+
+
+class SharedKeys(unittest.TestCase):
+    def test_the_plain_warning_passes_whichever_machine_shows_it(self):
+        self.assertEqual(pc.shared_keys_problems(snap(SHARED), ['a-1', 'b-1']), [])
+        self.assertEqual(pc.shared_keys_problems({'health': [SHARED], 'machines': []}, ['a-1']), [])
+
+    def test_no_warning_a_refusal_or_the_wrong_words_fail(self):
+        self.assertTrue(pc.shared_keys_problems(snap(), ['a-1']))
+        self.assertTrue(pc.shared_keys_problems({}, ['a-1']))
+        self.assertTrue(pc.shared_keys_problems(snap({**SHARED, 'severity': 'error'}), ['a-1']))
+        self.assertTrue(pc.shared_keys_problems(snap({**SHARED, 'title': 'b-1 cannot use SSH'}), ['a-1']))
+        self.assertTrue(pc.shared_keys_problems(snap({**SHARED, 'recovery': 'run pb repair'}), ['a-1']))
+        self.assertTrue(pc.shared_keys_problems(snap(SHARED), ['c-9']))  # it names neither machine
+        self.assertTrue(pc.shared_keys_problems(snap({**SHARED, 'code': 'ssh_server_unreachable'}), ['a-1']))
+
+
+class FakeDevice:
+    def __init__(self, platform, windows=False):
+        self.platform, self.is_windows, self.label, self.calls, self.writes = platform, windows, platform, [], []
+
+    def write(self, path, data):
+        self.writes.append(path)
+
+    def sh(self, script, timeout=60, input=None, env=None):
+        self.calls.append(script)
+        return types.SimpleNamespace(ok=lambda: None)
+
+    def daemon_restart(self):
+        self.calls.append('daemon_restart')
+
+
+class FakeT:
+    def __init__(self):
+        self.order = []
+
+    def cleanup(self, action, label):
+        self.order.append(('cleanup', label))
+
+
+class HostKeys(unittest.TestCase):
+    def test_the_pair_skips_a_windows_end_and_picks_the_first_posix_direction(self):
+        a, b, w = FakeDevice('linux'), FakeDevice('macos'), FakeDevice('windows', windows=True)
+        self.assertEqual(g13_ssh.shared_keys_pair([(w, a), (a, b), (b, a)]), (a, b))
+        self.assertIsNone(g13_ssh.shared_keys_pair([(w, a), (a, w)]))
+
+    def test_the_key_goes_in_per_platform_and_the_restore_is_registered_first(self):
+        for platform, sudo, reload in (('linux', 'sudo -n install', 'systemctl reload ssh'), ('macos', 'sudo -n install', 'true'),
+                                       ('ubuntu', 'install -m 600', 'kill -HUP')):
+            device, t = FakeDevice(platform), FakeT()
+            g13_ssh.set_host_key(t, device, 'PRIVATE', 'PUBLIC')
+            self.assertEqual(t.order[0][0], 'cleanup', platform)
+            script = device.calls[0]
+            self.assertIn(sudo, script, platform)
+            self.assertIn(reload, script, platform)
+            self.assertIn('/etc/ssh/ssh_host_ed25519_key', script)
+            self.assertEqual(device.calls[-1], 'daemon_restart')
+            self.assertEqual(len(device.writes), 2)
+            self.assertNotIn('PRIVATE', ' '.join(device.calls))  # the key travels as file data, never in a script
+
+    @unittest.skipUnless(shutil.which('ssh-keygen'), 'no ssh-keygen on this host')
+    def test_the_controller_makes_a_real_host_key_each_time(self):
+        first, second = g13_ssh.new_host_key(), g13_ssh.new_host_key()
+        self.assertIn('OPENSSH PRIVATE KEY', first[0])
+        self.assertTrue(first[1].startswith('ssh-ed25519 '))
+        self.assertNotEqual(first, second)
+
+    def test_the_row_runs_the_step_last_and_declares_it(self):
+        text = source('g13_ssh.py')
+        self.assertIn('shared_keys_problems', text)
+        self.assertGreater(text.index('two machines with the same sshd host key'), text.index('trusted once'))
+        self.assertTrue(any('host_keys_shared' in a for a in meta.load('G-13').asserts))
 
 
 class G08(unittest.TestCase):
