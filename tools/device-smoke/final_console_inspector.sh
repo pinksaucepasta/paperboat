@@ -8,7 +8,7 @@ HOST=${1:?docker host} CT=${2:?container}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SMOKE_CT_DOCKER=${SMOKE_CT_DOCKER:-docker}; . "$(cd "$(dirname "$0")" && pwd)/ct_env.sh"; DOCKER=$CT_DOCKER
 X() { ssh -o BatchMode=yes "$HOST" "$DOCKER exec -i -u $CT_USER -w $CT_HOME -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CT bash -lc $(printf '%q' "$*")"; }
-FAILED=0
+FAILED=0 STAMP=$(date +%s)
 ID= PHOST=
 started() { # started NAME: a fresh preview for step NAME, or a FAIL line for it (never a silent skip)
   new_preview && return 0
@@ -22,9 +22,11 @@ new_preview() { # new_preview: a fresh background preview of a marker origin; se
   PHOST=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("data",d)["endpoint"].split("//")[1])' "$json")
 }
 stop_preview() { X ".local/bin/pb preview stop $ID --json >/dev/null 2>&1" || true; }
+DIAG=$ROOT/tools/device-smoke/results/diagnostics; (umask 077; mkdir -p "$DIAG")
 step() { # step NAME COMMAND...
   local name=$1 out; shift
   out=$("$@" 2>&1); local code=$?
+  [ $code = 0 ] || printf '%s\n' "$out" >"$DIAG/final-inspector-$name-$STAMP.log" # the full output, private
   printf '%s %s: %s\n' "$([ $code = 0 ] && echo PASS || echo FAIL)" "$name" "$(grep -m2 FAIL <<<"$out" | tr '\n' ' ' ; tail -n1 <<<"$out")"
   [ $code = 0 ] || FAILED=1
 }

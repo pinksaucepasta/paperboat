@@ -9,6 +9,7 @@
 # password from SUDO_PW_FILE there. The UDP block is a pf anchor with a 600 s failsafe. Prints one JSON line.
 set -uo pipefail
 ALIAS=${1:?alias}
+HERE=$(cd "$(dirname "$0")" && pwd)
 M() { $MAC_CMD "SUDO_PW_FILE=${SUDO_PW_FILE:?path of the sudo password file on the Mac}; $1"; }
 T() { $TARGET_CMD "$1"; }
 ANCHOR=com.apple/pbxfer
@@ -23,6 +24,10 @@ exited() { M "grep -h '^EXIT=' ~/x-$1.log 2>/dev/null"; }
 R=()
 finish() {
   unblock
+  if [ "$1" != PASS ]; then # the Mac's send logs are removed below: keep them here, private
+    local diag=$HERE/results/diagnostics; (umask 077; mkdir -p "$diag")
+    M "for f in ~/x-*.log; do echo == \$f; cat \$f; done 2>/dev/null" >"$diag/transfer-modes-mac-$ALIAS-$(date +%s).log" || true
+  fi
   # an interrupted send leaves its transfers open on the target, holding its receive slots
   M "for t in \$(~/.local/bin/pb send list --on $ALIAS 2>/dev/null | awk '\$2==\"uploading\"||\$2==\"created\"{print \$1}'); do ~/.local/bin/pb send cancel \$t --on $ALIAS >/dev/null 2>&1; done"
   M "rm -rf ~/x-auto.bin ~/x-batch ~/x-huge.bin ~/x-unl.bin ~/x-*.log"

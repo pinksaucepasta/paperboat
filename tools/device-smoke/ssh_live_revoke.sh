@@ -37,6 +37,11 @@ finish() {
   if [ "$MODE" != cli ] && [ -n "$TID" ]; then
     owner "\$PB team machine unshare \$TEAM $TID --generation \$(gen) --json >/dev/null 2>&1; [ -z '$BID' ] || \$PB team remove \$TEAM $BID --generation \$(gen) --json >/dev/null 2>&1" >/dev/null 2>&1 || true
   fi
+  if [ "$status" = FAIL ]; then # both containers' journals and the daemons' ndjson, before they are removed (no tokens are read here)
+    local diag=$HERE/results/diagnostics; (umask 077; mkdir -p "$diag")
+    ssh "$HOST" "for ct in $C $T; do echo == \$ct; $CT_DOCKER exec \$ct journalctl --no-pager 2>&1 | tail -n 3000; done" 2>&1 | sed -E 's/[A-Za-z0-9_+\/=-]{24,}/<redacted>/g' >"$diag/ssh-live-revoke-$MODE-$(date +%s).log"
+    echo "FAIL: journals kept in $diag" >&2
+  fi
   ssh "$HOST" "$CT_DOCKER rm -f $T $C >/dev/null 2>&1; rm -f /tmp/$T-pb" || true
   for id in $IDS; do python3 "$HERE/cleanup_test_account.py" --id "$id" --stale '0 seconds' --apply >/dev/null 2>&1 || detail="$detail; revoke of $id failed"; done
   python3 -c 'import json,sys;print(json.dumps({"check":"ssh-live-revoke","mode":sys.argv[1],"status":sys.argv[2],"machine_ids":sys.argv[3].split(),"detail":sys.argv[4]}))' "$MODE" "$status" "$IDS" "$detail"

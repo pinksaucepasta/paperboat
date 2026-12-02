@@ -21,7 +21,7 @@ pair_user() { # pair_user CONTAINER USER UID NAME: install $FRESH_BINARY as USER
   $CT_DOCKER exec $ct systemctl start user@$uid.service
   $CT_DOCKER cp "$FRESH_BINARY" $ct:/home/$user/pb
   $CT_DOCKER exec $ct bash -c "chown $user:$user /home/$user/pb; chmod 755 /home/$user/pb"
-  $X bash -c 'cd ~ && ./pb install >/dev/null'
+  $X bash -c 'cd ~ && ./pb install >~/install.log 2>&1'
   $mint machine add --name $name --json | TOKEN=/tmp/$ct-$user-token python3 -c '
 import json, os, re, subprocess, sys
 added = json.load(sys.stdin)

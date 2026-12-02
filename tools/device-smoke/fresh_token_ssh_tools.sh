@@ -18,6 +18,11 @@ MACHINE_IDS=
 
 finish() {
   local status=$1 detail=$2 id
+  if [ "$status" = FAIL ]; then # full output and both containers' journals, before they are removed (no tokens: they stay in 0600 files)
+    local diag=$HERE/results/diagnostics; (umask 077; mkdir -p "$diag")
+    { printf '%s\n' "${out:-}"; ssh "$HOST" "for c in $TARGET $CLIENT; do echo == \$c; $CT_DOCKER exec \$c journalctl --no-pager 2>&1 | tail -n 3000; done"; } 2>&1 | sed -E 's/[A-Za-z0-9_+\/=-]{24,}/<redacted>/g' >"$diag/fresh-tools-$STAMP.log"
+    echo "FAIL: full output and journals kept in $diag/fresh-tools-$STAMP.log" >&2
+  fi
   ssh "$HOST" "$CT_DOCKER rm -f $TARGET $CLIENT >/dev/null 2>&1; rm -f /tmp/$TARGET-pb /tmp/$TARGET-client.sh" || true
   for id in $MACHINE_IDS; do
     python3 "$HERE/cleanup_test_account.py" --id "$id" --stale '0 seconds' --apply >/dev/null 2>&1 || detail="$detail; revoke of $id failed"

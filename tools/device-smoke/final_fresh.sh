@@ -11,13 +11,16 @@
 set -uo pipefail
 MODE=${1:?up|down} HOST=${2:?host} STAMP=${3:?stamp} MINT2=${4:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
+DIAG=$HERE/results/diagnostics; (umask 077; mkdir -p "$DIAG")
+redact() { sed -E "s/[A-Za-z0-9_+\/=-]{24,}/<redacted>/g"; }
 SHIM=; [ "${SMOKE_CT_DOCKER:-}" = docker ] && SHIM='sudo() { shift; "$@"; }'
-if [ "$MODE" = down ]; then
+if [ "$MODE" = down ]; then # every container's journal into results/diagnostics before it is removed
+  ssh "$HOST" "for c in final-a-$STAMP final-b-$STAMP final-c-$STAMP final-d-$STAMP; do echo == \$c; $CT_DOCKER exec \$c journalctl --no-pager 2>&1 | tail -n 3000; done" 2>&1 | redact >"$DIAG/final-fresh-$STAMP.journal.log" || true
   ssh "$HOST" "$CT_DOCKER rm -f final-a-$STAMP final-b-$STAMP final-c-$STAMP final-d-$STAMP >/dev/null 2>&1; true"
   exit 0
 fi
 : "${FRESH_MINT:?the pb of the fresh throwaway account}"
-{ echo "FRESH_MINT=$FRESH_MINT MINT2=$MINT2 STAMP=$STAMP"; echo "$SHIM"; ct_env_remote; cat "$HERE/fresh_pair_lib.sh"; cat <<'REMOTE'; } | ssh "$HOST" "bash -s" 2>&1
+{ echo "FRESH_MINT=$FRESH_MINT MINT2=$MINT2 STAMP=$STAMP"; echo "$SHIM"; ct_env_remote; cat "$HERE/fresh_pair_lib.sh"; cat <<'REMOTE'; } | ssh "$HOST" "bash -s" 2>&1 | tee >(redact >"$DIAG/final-fresh-$STAMP.log")
 set -euo pipefail
 fresh_official final-a-$STAMP fx-a
 fresh_official final-b-$STAMP fx-b

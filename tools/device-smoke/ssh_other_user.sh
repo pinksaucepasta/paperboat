@@ -22,6 +22,11 @@ T=test-sou-t-$STAMP C=test-sou-c-$STAMP ALIAS=test-sou-$STAMP
 IDS=
 finish() {
   local status=$1 detail=$2 id
+  if [ "$status" = FAIL ]; then # the run's output and both journals, before the containers go; long tokens (bob's password) are redacted
+    local diag=$HERE/results/diagnostics; (umask 077; mkdir -p "$diag")
+    { printf '%s\n' "${res:-}" "${out:-}"; ssh "$HOST" "for ct in $C $T; do echo == \$ct; $CT_DOCKER exec \$ct journalctl --no-pager 2>&1 | tail -n 3000; done"; } 2>&1 | sed -E 's/[A-Za-z0-9_+\/=-]{24,}/<redacted>/g' >"$diag/ssh-other-user-$STAMP.log"
+    echo "FAIL: full output and journals kept in $diag/ssh-other-user-$STAMP.log" >&2
+  fi
   ssh "$HOST" "$CT_DOCKER rm -f $T $C >/dev/null 2>&1; rm -f /tmp/$T-pb" || true
   for id in $IDS; do python3 "$HERE/cleanup_test_account.py" --id "$id" --stale '0 seconds' --apply >/dev/null 2>&1 || detail="$detail; revoke of $id failed"; done
   python3 -c 'import json,sys;print(json.dumps({"check":"ssh-other-user","status":sys.argv[1],"machine_ids":sys.argv[2].split(),"detail":sys.argv[3]}))' "$status" "$IDS" "$detail"

@@ -43,6 +43,11 @@ MACHINE_IDS=
 
 finish() {
   local status=$1 detail=$2
+  if [ "$status" = FAIL ]; then # full output and both containers' journals, before they go (long tokens redacted)
+    local diag=$HERE/results/diagnostics; (umask 077; mkdir -p "$diag")
+    { printf '%s\n' "${res:-}" "${out:-}"; ssh "$HOST" "for ct in $T $P; do echo == \$ct; ${SMOKE_CT_DOCKER:-$CT_DOCKER} exec \$ct journalctl --no-pager 2>&1 | tail -n 3000; done"; } 2>&1 | sed -E 's/[A-Za-z0-9_+\/=-]{24,}/<redacted>/g' >"$diag/final-extras-$MODE-$(date +%s).log"
+    echo "FAIL: full output and journals kept in $diag" >&2
+  fi
   ssh "$HOST" "${SMOKE_CT_DOCKER:-$CT_DOCKER} rm -f $T $P >/dev/null 2>&1; rm -f /tmp/$T-ds.tgz /tmp/$T-dev" || true
   python3 -c 'import json,sys;print(json.dumps({"check":"final-extras-"+sys.argv[1],"status":sys.argv[2],"machine_ids":sys.argv[3].split(),"detail":sys.argv[4]}))' "$MODE" "$status" "$MACHINE_IDS" "$detail"
   [ "$status" = PASS ]

@@ -15,6 +15,9 @@ SELF_B=$(X "$B" "python3 -c 'import json;print(json.load(open(\".local/state/pap
 PEER=$(python3 -c 'import json,sys;l=json.loads(sys.argv[1])["machines"];print(*[m["alias"] for m in l if m["id"]==sys.argv[2]])' "$LIST" "$SELF_B")
 OFFLINE=$(python3 -c 'import json,sys;l=json.loads(sys.argv[1])["machines"];o=[m["id"] for m in l if not m["online"]];print(o[0] if o else "")' "$LIST")
 [ -n "$PEER" ] && [ -n "$OFFLINE" ] || { echo "FAIL files: need container B's alias and one offline machine on the account"; exit 1; }
-X "$A" "printf %s $CONTENT > $NAME && .local/bin/pb send $NAME --to $PEER --json >/dev/null && rm -f $NAME" || { echo "FAIL files: could not send the fixture to $PEER"; exit 1; }
-exec node "$ROOT/console/scripts/run-console-check.mjs" "$ROOT/console/scripts/check-files-machine.js" /files \
-  "{\"__online\":\"$SELF_B\",\"__offline\":\"$OFFLINE\",\"__file\":\"$NAME\",\"__content\":\"$CONTENT\",\"__delete\":true}"
+DIAG=$ROOT/tools/device-smoke/results/diagnostics; (umask 077; mkdir -p "$DIAG")
+X "$A" "printf %s $CONTENT > $NAME && .local/bin/pb send $NAME --to $PEER --json && rm -f $NAME" >"$DIAG/final-files-send-$STAMP.log" 2>&1 || { echo "FAIL files: could not send the fixture to $PEER; full output in $DIAG/final-files-send-$STAMP.log"; exit 1; }
+# the check's full output goes to results/diagnostics as well as the console
+node "$ROOT/console/scripts/run-console-check.mjs" "$ROOT/console/scripts/check-files-machine.js" /files \
+  "{\"__online\":\"$SELF_B\",\"__offline\":\"$OFFLINE\",\"__file\":\"$NAME\",\"__content\":\"$CONTENT\",\"__delete\":true}" 2>&1 | tee "$DIAG/final-files-$STAMP.log"
+exit "${PIPESTATUS[0]}"
