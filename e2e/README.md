@@ -317,8 +317,8 @@ G-34 also wraps three recipe checks of `tools/device-smoke/recipe_checks.py` (ru
 its own step): `recipe-lifecycle` (create, list, show, update, rotate, revoke), `recipe-apply:container` (one recipe file with every
 section applied once, not again after a daemon restart) and `recipe-install:container` (malformed PB_RECIPE, the one-liner pairs with
 no prompt, a rerun is a no-op, tags, reach). Ownership: **OWN** for those three: the smoke makes its own throwaway console account
-and fixture containers on `SMOKE_FIXTURE_HOST` and removes them (`fresh-account` in needs), so they use neither the cell's account
-nor its machines. They run last in the row and take `SMOKE_FIXTURE_PB` from the build under test. Not wrapped: `recipe-install:linux`
+and fixture containers on `SMOKE_FIXTURE_HOST` and removes them (no cell fixture is needed for them), so they use neither the cell's account
+nor its machines. They run last in the row and take `SMOKE_FIXTURE_PB` from the build under test; the one-liner of `recipe-install:container` and the targets of `recipe-apply:container` install the published release through the installer, as the user's paste does (the build under test runs the creator only). Not wrapped: `recipe-install:linux`
 (a real runner, installed and uninstalled), `recipe-install:macos`, `recipe-install:windows`, `recipe-apply:windows`; each would not fit
 the row's 3600 s bound next to the steps above.
 

@@ -52,7 +52,7 @@ def needs_review(state):
                  'recipe-lifecycle: recipe create, list, show, rotate and revoke with a confirmation (the token is shown once)',
                  'recipe-apply:container: one recipe file with every section (tags, reach, env, config, preview, tunnel) is applied once after pairing and not again after a daemon restart',
                  'recipe-install:container: a malformed PB_RECIPE stops at once; the printed one-liner pairs with no prompt; a rerun is a no-op; tags at pairing; [reach] allow and refuse'],
-        timeout=3600, needs=['account', 'devices:2', 'browser', 'github-fixture', 'fresh-account'],
+        timeout=3600, needs=['account', 'devices:2', 'browser', 'github-fixture'],  # the recipe smoke makes its own throwaway account and containers (OWN row)
         breaks={'change-not-pushed': 'the second commit is never pushed to the repository',
                 'other-repo-is-own': 'the credential is also asked to read the recipe\'s own repository as "the other one"'})
 def run(t):

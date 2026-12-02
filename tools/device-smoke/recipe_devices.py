@@ -78,6 +78,8 @@ POSIX_APPLY_RECORD = ('for f in "$HOME/.config/paperboat/recipe-apply.json" "$HO
 # the line `pb env hook` (installed by pairing) adds to a shell startup file
 HOOK_MARK = '# paperboat-env-hook'
 HOOK_FILES = ' '.join('"$HOME/%s"' % name for name in ('.bashrc', '.bash_profile', '.bash_login', '.profile', '.zshrc', '.zshenv', '.zprofile', '.config/fish/config.fish'))
+# a recipe machine's ENV is machine-wide now (pb env hook --install --system): the marked source line is in the system rc files
+SYSTEM_HOOK_FILES = '/etc/bash.bashrc /etc/bashrc /etc/zsh/zshenv /etc/zshenv'
 
 
 class Posix:
@@ -116,7 +118,7 @@ class Posix:
 
     def hooks(self):
         """Shell startup files that carry Paperboat's ENV hook line."""
-        done = self.sh('grep -l %s %s 2>/dev/null; echo END' % (shlex.quote(HOOK_MARK), HOOK_FILES), timeout=90)
+        done = self.sh('grep -l %s %s %s 2>/dev/null; echo END' % (shlex.quote(HOOK_MARK), HOOK_FILES, SYSTEM_HOOK_FILES), timeout=90)
         lines = done.out.split('\n')
         lines = [line.strip() for line in lines if line.strip()]
         if done.code or not lines or lines[-1] != 'END':
