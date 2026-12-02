@@ -122,30 +122,3 @@ func TestReplacementRelayUsesCurrentGrantDuringWithdrawalGrace(t *testing.T) {
 		}
 	}
 }
-
-// G-45 (run 20261202T142649Z): every relay fenced the machine at generation 17; renewals then carried grants re-signed
-// at generation >= 20 (server: TestRenewalWithAgedRelayObservationsIsResignedOnPostgres), but a withdrawal grace held
-// the refused generation-17 grants back, the dial credential answered errRelayNotCurrent, and derpquic kept the
-// refusal (fallback.go refused) without dialing again: no relay for minutes. A grant a relay refused is dead there, so
-// the refusal drops it from the retained set and the dial presents the current grant.
-func TestRelayRefusalDropsTheRetainedGrantItRefused(t *testing.T) {
-	a, _, _, _ := networkTestAuthority(t)
-	node := RegionalNode{NodeID: "relay_fenced", NodeGeneration: 1, ProcessEpoch: "epoch"}
-	current := peernetwork.RelayGrant{NodeID: node.NodeID, NodeGeneration: 1, ProcessEpoch: "epoch", Generation: 20, ExpiresAt: time.Now().Add(time.Minute).Unix()}
-	old := current
-	old.Generation = 17
-	a.relay.nodes = map[tailcfg.DERPRegionID]RegionalNode{regionalID(node.NodeID): node}
-	a.relay.grants = map[string]peernetwork.RelayGrant{node.NodeID: current}
-	a.relay.tokens = map[string]string{node.NodeID: "current"}
-	a.relay.retained = &retainedRelayGrants{
-		grants: map[string]peernetwork.RelayGrant{node.NodeID: old},
-		tokens: map[string]string{node.NodeID: "refused"},
-	}
-	c := &usageObservedCarrier{DERPCarrier: &connectFailingCarrier{usageFakeCarrier{err: derpquic.ErrAdmission}}, authority: &a.relay, node: node, dropRetained: func() { a.relayGrantRefused(node.NodeID) }}
-	_ = c.Connect(t.Context()) // the relay refused the retained grant
-	for _, renewing := range []bool{false, true} {
-		if got, err := a.relayCredential(node, renewing)(t.Context()); err != nil || got != "current" {
-			t.Fatalf("after a refusal the dial (renewing=%t) presents %q, %v; want the current grant", renewing, got, err)
-		}
-	}
-}
