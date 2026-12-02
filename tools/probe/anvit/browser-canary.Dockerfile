@@ -2,7 +2,7 @@
 # its Chromium and WebKit jobs run as children with the pinned edge addresses in the job (BROWSER_CANARY_LOCAL). Build context: the repository root (canary.py reaches deploy/health_report.py two directories up).
 # The Playwright version must equal browser_canary.py IMAGE.
 FROM mcr.microsoft.com/playwright:v1.65.1-noble
-RUN apt-get update && apt-get install -y --no-install-recommends libnss-wrapper openssh-client \
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir /pw && cd /pw && npm install --no-audit --no-fund --omit=dev playwright-core@1.65.1
 WORKDIR /opt/probe

@@ -17,8 +17,8 @@
 #   CANARY_TEAM / CANARY_TEAM_MACHINE  a team the canary account owns and a machine the team owns with an exact exec
 #                        grant to that account (fixture); when set, team_exec runs A -> that machine in the team workspace
 #   ssh_b_to_a send_b_to_a env_b_to_a api_auth_b  (opt-in; exec_b_to_a always runs) the same actions driven from B, for the vantage point that hosts B
-#                        (tools/probe/status_run.py). Across regions the canary machines form a ring (oracle a -> anvit b -> eu -> us -> a): the oracle runs
-#                        a -> b, and every other vantage runs B -> "A" with CANARY_B its own machine and CANARY_A the NEXT machine in the ring
+#                        (tools/probe/status_run.py). Across regions the canary machines form a ring (anvit b -> eu -> us -> b): every node runs
+#                        B -> "A" with CANARY_B its own machine and CANARY_A the NEXT machine in the ring (tools/probe/anvit/README.md)
 #   Every send removes what it delivered from the receiver's Inbox (~/Paperboat) and any canary marker file there older than 5 minutes
 #   (a run killed halfway leaves one); only names of the form canary-<digits>-<digits>.txt are ever removed
 #   CANARY_EDGES         every managed edge address (space separated); each must serve the canary tunnel

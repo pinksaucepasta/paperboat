@@ -5,6 +5,7 @@ anvit is the India edge and relay node (`pbh`, region `mumbai`). It also hosts c
 | Container | What | Schedule |
 |---|---|---|
 | `pb-canary-b` | canary machine B (systemd container, `tools/probe/canary-setup.sh`) | always |
+| `pb-canary` | access canary controller (`canary.py`, same image as the status probe): the ring steps from B to the next machine, consecutive-failure alerts in `/state/alerts.log` | every minute |
 | `pb-status-probe` | status page vantage point B (`status_run.py`): http/tuf checks, relay checks, canary steps run on B | every minute |
 | `pb-browser-canary` | browser canary (`browser_canary.py`): Chromium and WebKit through every edge | every 5 minutes |
 
@@ -21,6 +22,9 @@ network `pb-probe` (key in `/etc/paperboat-probe`), not through the docker socke
                                             relay_set_cmd 'cat /relays/peer-network-relays-v1-*.json', probe.env.RUN_B = the ssh prefix below)
 /etc/paperboat-probe/status.key             vantage signing key (mounted read-only at /status/status.key, inside the writable
                                             /var/lib/paperboat-probe/status where status_report.py keeps <key_file>.nodes.json)
+/etc/paperboat-probe/canary.env             pb-canary: RUN_B (ssh prefix below, with canary.key), CANARY_B = this node's machine, CANARY_A = the next in the ring,
+                                            PROBE_STEPS, CANARY_ENV_NAME/VALUE (mode 0600)
+/etc/paperboat-probe/canary.key, canary.known_hosts   pb-canary's ssh key (uid 1000) and the canary machine's host key; same names on every node
 /etc/paperboat-probe/canary-b.key, canary-b-status.key, canary-b.known_hosts   ssh keys (browser canary uid 10001, status probe uid 1000) for pbt on B, B's host key (mode 0444)
 /etc/paperboat-probe/browser-canary.env     CANARY_TUNNEL_URL, CANARY_EDGES, BROWSER_CANARY_CONSOLE, BROWSER_CANARY_RUN
 /etc/paperboat-probe/browser-canary/{email,password}   the console account of the browser canary
@@ -48,8 +52,8 @@ Moving the existing B: write the probe key into it (`CANARY_PROBE_KEY` step of c
 `docker commit pb-canary-b pb-canary-b:state`, `docker rename pb-canary-b pb-canary-b-old`, `docker run` the same flags as
 canary-setup.sh with `CANARY_DOCKER_ARGS` and the committed image; remove `-old` when the probes are green.
 
-The browser canary pins each link host to one edge without a container per job: Chromium by `--host-resolver-rules`, WebKit by
-`nss_wrapper` (`BROWSER_CANARY_LOCAL=1`, `browser_canary.mjs launchOptions`). Playwright still reports the address actually reached,
+The browser canary pins each link host to one edge without a container per job: Chromium by `--host-resolver-rules`, WebKit through a local SOCKS5 mapper
+(`BROWSER_CANARY_LOCAL=1`, `browser_canary.mjs launch`). Playwright reports the address reached (WebKit: the mapper reports its dial),
 so the "reached the pinned edge" check is unchanged.
 
 Not tested here: anvit's own edge. A request from anvit to its own public address gets a 503 from the edge (`preview_unserved
@@ -63,9 +67,9 @@ Edge/relay nodes (eu-1, us-west-1) run the status probe with a small canary mach
 
 ## Canary ring
 
-Every region's canary machine tests the next, with the full set (exec, ssh, send, env, api_auth), so each region pair direction runs once per minute:
-oracle `canary-a` → anvit `canary-b` → eu `canary-eu` → us `canary-us` → `canary-a`. The oracle runs a → b itself (`canary.py`); each node's
-status probe runs "its" machine → the next in `status.json` `probe.env`, with `CANARY_B` = its own machine, `CANARY_A` = the next one in the ring,
-`RUN_A=false`, and `steps` = `exec_b_to_a ssh_b_to_a send_b_to_a env_b_to_a api_auth_b` (`CANARY_ENV_NAME`/`CANARY_ENV_VALUE` as on the oracle).
+Each node's canary machine tests the next, with the full set (exec, ssh, send, env, api_auth), so every region pair direction runs once a minute:
+anvit `canary-b` → eu `canary-eu` → us `canary-us` → `canary-b`. Nothing runs on the build host. Each node's `pb-canary` (`canary.py`) runs
+probe.sh's B-driven steps (`canary.env`): `CANARY_B` = its own machine, `CANARY_A` = the next one in the ring, `RUN_A=false`, `PROBE_STEPS` =
+`exec_b_to_a ssh_b_to_a send_b_to_a env_b_to_a api_auth_b` (`CANARY_ENV_NAME`/`CANARY_ENV_VALUE` hold the managed ENV fixture).
 A failing step names the pair in its error (`canary-eu -> canary-us: ...`). Every send removes the file it delivered from the receiver's Inbox.
 A new canary machine receives the ENV value only after a device that holds the vault is unlocked once (`pb env unlock --password-file`).

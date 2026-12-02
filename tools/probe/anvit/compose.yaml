@@ -41,6 +41,25 @@ services:
       - /etc/paperboat-probe/canary-b.known_hosts:/config/canary-b.known_hosts:ro
       - pb-canary-b-relays:/relays:ro
 
+  # The access canary controller (canary.py, every minute): the ring step set from this node's canary machine to the next one in the
+  # ring (README.md "Canary ring"), consecutive-failure alerts in /state/alerts.log. Same image as the status probe.
+  canary:
+    <<: *hardened
+    image: pb-status-probe:local
+    container_name: pb-canary
+    entrypoint: ["/opt/probe/run-every.sh", "60", "python3", "/opt/probe/canary.py"]
+    user: "1000:1000"
+    mem_limit: ${CANARY_MEM:-256m}
+    cpus: 1
+    pids_limit: 256
+    tmpfs: ["/tmp:size=64m"]
+    env_file: /etc/paperboat-probe/canary.env   # RUN_B, CANARY_A/B, PROBE_STEPS, CANARY_ENV_NAME/VALUE
+    environment: {CANARY_STATE: /state}
+    volumes:
+      - /var/lib/paperboat-probe/canary:/state
+      - /etc/paperboat-probe/canary.key:/config/canary.key:ro
+      - /etc/paperboat-probe/canary.known_hosts:/config/canary.known_hosts:ro
+
   browser-canary:
     <<: *hardened
     build: {context: ../../.., dockerfile: tools/probe/anvit/browser-canary.Dockerfile}
