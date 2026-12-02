@@ -39,9 +39,9 @@ const uses = [
 ]
 
 const commands: [string, string][] = [
-  ["pb connect studio", "Open your shell on studio, or go back to it"],
-  ["pb connect studio --session logs", "Open a second, named session"],
+  ["pb connect studio --name logs", "Open a new shell on studio, named logs"],
   ["pb session list studio", "See every session and what it's running"],
+  ["pb connect studio --session logs", "Go back to the session named logs"],
   ["pb session share S12 --team acme --all", "Let your team watch a session"],
   ["pb session unshare S12", "Stop sharing it"],
 ]
