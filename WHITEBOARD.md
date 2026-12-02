@@ -108,6 +108,7 @@ Left out of the launch golden run on purpose; each still needs its own check lat
 - SSH CA rotation.
 - New relay mid-session.
 - The 10k member limit.
+- Golden runner: container cells for eligible Linux rows (`e2e plan --containers` models it; runner side not built). Cuts the grouped golden from ~65 to ~55 min on 60 Linux hosts.
 
 ## Post-launch tests
 
