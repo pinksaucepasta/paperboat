@@ -16,6 +16,7 @@ Public status for Paperboat, built to never show a wrong status.
 2. A probe host checks its own internet first (and again after any failure); if that fails it sends a heartbeat and no results.
 3. A bad unit is green again only after 5 passes in a row on two vantage points (one if only one reports).
 4. Degraded: two vantage points slow (over the unit's threshold) or failing less than red; a component with some but not all units red.
+5a. A unit with no decision yet (a node just enrolled) is "new" ("Collecting data"): its own row, ignored by its component, never the page-wide "Status data delayed"; after 30 minutes without a decision it is delayed (`NEW_MS` in `lib/store.ts`).
 5. No result from any vantage point for 3 minutes: "Status data delayed", never green. The page shows "Unknown" when its fetch fails.
 6. Incidents and maintenance are written by an operator in the admin panel; subscribers get email through the Resend-style mail API; `/api/feed.xml` is RSS.
 7. Probe writes are HMAC-signed per vantage point (`x-status-signature` over `vantage\nts\nbody`, 2 minute skew); admin calls need the bearer token.

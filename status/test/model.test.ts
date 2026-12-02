@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { ago, byMonth, dayLines, duration, incidentsOn, kindOf, lastDays, overall, shownState, type Component, type Incident, type Payload } from "../src/scripts/model.ts"
+import { STATE_WORD, ago, byMonth, dayLines, duration, incidentsOn, kindOf, lastDays, overall, shownState, type Component, type Incident, type Payload } from "../src/scripts/model.ts"
 
 const NOW = Date.UTC(2026, 10, 18, 12, 0, 0)
 const comp = (state: Component["state"]): Component => ({ id: "api", name: "API", note: "", state, since: 0, units: [], days: [], uptime: null })
@@ -82,4 +82,11 @@ test("'Updated … ago' reads naturally as it ticks", () => {
   assert.equal(ago(20_000), "20 s ago")
   assert.equal(ago(125_000), "2 min ago")
   assert.equal(ago(3 * 3600_000), "3 h ago")
+})
+
+test("a new unit is its own row: a decided page with a collecting component is not delayed; a page with nothing decided is", () => {
+  assert.equal(overall(payload([comp("operational"), comp("new")])), "operational")
+  assert.equal(overall(payload([comp("degraded"), comp("new")])), "degraded")
+  assert.equal(overall(payload([comp("new")])), "delayed")
+  assert.equal(STATE_WORD.new, "Collecting data")
 })

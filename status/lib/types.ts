@@ -1,4 +1,4 @@
-import type { Evidence, State } from "./decide.ts"
+import type { Evidence, UnitState } from "./decide.ts"
 import type { UptimeDay } from "./uptime.ts"
 export type { UptimeDay }
 
@@ -33,7 +33,7 @@ export interface StatusNode { id: string; role: "edge" | "relay"; region: string
 /** `regions`: the server region a probe host sits in, for the fixed vantage points that sit on a managed node (vantage-b). Others are `region:<id>`, see lib/nodes.ts. */
 export interface Catalog { vantages: string[]; regions?: Record<string, string>; components: ComponentSpec[] }
 
-export type Shown = State | "maintenance"
+export type Shown = UnitState | "maintenance"
 export interface Incident {
   id: string; title: string; status: string; components: string[]
   created: number; updated: number; resolved: number | null
@@ -42,7 +42,7 @@ export interface Incident {
 export interface Maintenance { id: string; title: string; body: string; components: string[]; starts: number; ends: number }
 export interface PublicComponent {
   id: string; name: string; note: string; state: Shown; since: number
-  units: { id: string; name: string; state: State }[]
+  units: { id: string; name: string; state: UnitState }[]
   days: UptimeDay[]; uptime: number | null
 }
 export interface Snapshot {

@@ -1,7 +1,7 @@
 // The status page's logic, free of the DOM so it can be tested: what the banner says, how a day reads, how incidents group.
 import { uptimeBar, type DayKind } from "../../lib/uptime.ts"
 
-export type State = "operational" | "degraded" | "major" | "delayed" | "maintenance"
+export type State = "operational" | "degraded" | "major" | "delayed" | "maintenance" | "new"
 export interface Day { day: string; up: number; degraded: number; down: number; delayed: number }
 export interface Unit { id: string; name: string; state: State }
 export interface Component { id: string; name: string; note: string; state: State; since: number; units: Unit[]; days: Day[]; uptime: number | null }
@@ -13,7 +13,7 @@ export interface Payload { now: number; at: number | null; delayed: boolean; pub
 export const STALE_MS = 180_000
 export const PHASES = ["investigating", "identified", "monitoring", "resolved"] as const
 export const PHASE_WORD: Record<string, string> = { investigating: "Investigating", identified: "Identified", monitoring: "Monitoring", resolved: "Resolved" }
-export const STATE_WORD: Record<State | "unknown", string> = { operational: "Operational", degraded: "Degraded", major: "Major outage", delayed: "Status data delayed", maintenance: "Maintenance", unknown: "Unknown" }
+export const STATE_WORD: Record<State | "unknown", string> = { operational: "Operational", degraded: "Degraded", major: "Major outage", delayed: "Status data delayed", new: "Collecting data", maintenance: "Maintenance", unknown: "Unknown" }
 
 export type Overall = "operational" | "incident" | "degraded" | "major" | "maintenance" | "delayed" | "unavailable"
 
@@ -23,6 +23,7 @@ export function overall(p: Payload | null): Overall {
   if (!p || !data || data.components.length === 0) return "unavailable"
   if (p.delayed || p.at === null || p.now - p.at > STALE_MS) return "delayed"
   const s = data.components.map((c) => c.state)
+  if (s.every((x) => x === "new")) return "delayed" // nothing decided yet: never green. A "new" component next to decided ones is just its own row.
   for (const x of ["major", "degraded", "maintenance", "delayed"] as const) if (s.includes(x)) return x
   // The checks are green but a person has declared an incident: the page says so rather than "all operational".
   return data.incidents.some((i) => i.status !== "resolved") ? "incident" : "operational"

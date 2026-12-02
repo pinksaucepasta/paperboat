@@ -9,6 +9,7 @@ import Base from "../../layouts/Base.astro"
       <li><b>Checks:</b> real actions, every minute, from independent locations.</li>
       <li><b>Down:</b> two locations each fail three checks in a row. <b>Degraded:</b> some parts fail or are slow.</li>
       <li><b>Back to normal:</b> five passes in a row. No data for 3 minutes shows "Status data delayed", never green.</li>
+      <li><b>New checks:</b> a check that has just started (a new server, for example) shows "Collecting data" until it has five passes in a row. It does not change the banner.</li>
       <li><b>Uptime:</b> a major-outage minute counts as down, a degraded minute as 30% down; minutes without data are left out.</li>
     </ul>
   </section>

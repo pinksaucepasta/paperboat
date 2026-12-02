@@ -16,6 +16,7 @@ const ICON: Record<string, [string, string]> = { // [colour class, inner svg pat
   degraded: ["warn", '<path d="M10 1.8l8.6 15.4H1.4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.6v4.2M10 14.2v.1" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>'],
   major: ["bad", '<circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M6.8 6.8l6.4 6.4M13.2 6.8l-6.4 6.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>'],
   maintenance: ["maint", '<circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M10 5.5v5l3 1.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
+  new: ["none", '<circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.4"/><path d="M10 6v8M6 10h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
   delayed: ["none", '<circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 5.5v5l3 1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
   unknown: ["none", '<circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.8 8a2.3 2.3 0 114 1.5c-.8.7-1.8 1-1.8 2.3M10 14.6v.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
 }
@@ -31,7 +32,7 @@ export function icon(state: string): SVGSVGElement {
 const info = () => { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("aria-hidden", "true"); s.innerHTML = '<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 7.2v3.6M8 5.2v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'; return s }
 const chevron = () => { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 14 14"); s.setAttribute("aria-hidden", "true"); s.innerHTML = '<path d="M5 3l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'; return s }
 
-const tone = (s: string) => ({ operational: "", degraded: "warn", major: "bad", maintenance: "maint", delayed: "none", unknown: "none" })[s] ?? "none"
+const tone = (s: string) => ({ operational: "", degraded: "warn", major: "bad", maintenance: "maint", delayed: "none", new: "none", unknown: "none" })[s] ?? "none"
 
 const dateFmt = new Intl.DateTimeFormat([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" })
 const dayFmt = new Intl.DateTimeFormat([], { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })

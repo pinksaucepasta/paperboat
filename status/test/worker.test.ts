@@ -12,6 +12,7 @@ import { sign, verifyProbe } from "../lib/probe.ts"
 import { admitProbe, buildSnapshot, catalog, evaluate, loadCatalog, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
 import { parseNodes, refreshNodes, withNodes } from "../lib/nodes.ts"
 import { uptimeBar, uptimePercent } from "../lib/uptime.ts"
+import { overall, type Payload } from "../src/scripts/model.ts"
 import type { Env, StatusNode } from "../lib/types.ts"
 
 let db: D1Database
@@ -263,8 +264,9 @@ async function minuteQ(bad: Record<string, string[]> = {}, silent: string[] = []
     await saveReport(db, v, now, now, true, "test", r)
   }
   const evidence = await evaluate(db, now)
-  const units = Object.fromEntries((await buildSnapshot(db, now)).public.components.flatMap((c) => c.units.map((u) => [u.id, u.state])))
-  return { units, evidence }
+  const snap = (await buildSnapshot(db, now)).public
+  const units = Object.fromEntries(snap.components.flatMap((c) => c.units.map((u) => [u.id, u.state])))
+  return { units, evidence, comps: snap.components, now }
 }
 
 test("quorum: a node's own region never judges it; vantage points outside it do", async () => {
@@ -360,6 +362,31 @@ test("transition: while the node probes start, vantage-a and vantage-b keep ever
   }
   assert.equal(units["relay:mumbai"], "operational") // judged by vantage-a alone (vantage-b sits in mumbai): not delayed
   assert.ok(Object.values(units).every((s) => s === "operational"), JSON.stringify(units))
+  await setNodes(NODES)
+})
+
+test("a unit with no decision yet is 'new / collecting data' on its own row and never turns the page delayed; green after five passes", async () => {
+  await setNodes(NODES)
+  await db.prepare("DELETE FROM reports").run()
+  for (let i = 0; i < 7; i++) await minuteQ()
+  await setNodes([...NODES, node("ap-1", "relay", "Singapore")]) // enrolled in the panel
+  const page = (q: Awaited<ReturnType<typeof minuteQ>>) => overall({ now: q.now, at: q.now, delayed: false, public: { components: q.comps, incidents: [], maintenance: [] } } as unknown as Payload)
+  let q = await minuteQ()
+  assert.equal(q.units["relay:ap-1"], "new")
+  assert.equal(q.comps.find((c) => c.id === "relays")!.state, "operational") // the new row says nothing about the component
+  assert.equal(page(q), "operational") // never "Status data delayed" for a node that is just starting
+  for (let i = 0; i < 3; i++) q = await minuteQ()
+  assert.equal(q.units["relay:ap-1"], "new")
+  for (let i = 0; i < 3; i++) q = await minuteQ()
+  assert.equal(q.units["relay:ap-1"], "operational")
+  // a node no probe ever reports: new for 30 minutes, then delayed (it must not hide forever)
+  await setNodes([...NODES, node("xx-9", "relay", "Nowhere")])
+  const all = (await loadCatalog(db)).vantages
+  q = await minuteQ({}, all)
+  assert.equal(q.units["relay:xx-9"], "new")
+  qi += 31
+  q = await minuteQ({}, all)
+  assert.equal(q.units["relay:xx-9"], "delayed")
   await setNodes(NODES)
 })
 
@@ -490,7 +517,7 @@ test("a unit never seen before is not green on its first healthy sample", async 
   const t = Date.UTC(2026, 10, 24, 9, 0, 0)
   for (const v of ["vantage-b", "region:eu-1"]) await saveReport(db, v, t + 5_000, t + 5_000, true, "t", report(v))
   await evaluate(db, t + 10_000)
-  assert.equal((await db.prepare("SELECT state FROM unit_state WHERE unit = 'api_read'").first<{ state: string }>())!.state, "delayed")
+  assert.equal((await db.prepare("SELECT state FROM unit_state WHERE unit = 'api_read'").first<{ state: string }>())!.state, "new") // not green, and "new / collecting data" rather than "delayed" (page banner)
 })
 
 test("subscribe: a failed send does not make the retry look like 'already sent'", async () => {
