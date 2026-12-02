@@ -94,6 +94,13 @@ func (b *tokenBucket) wait(ctx context.Context, urgent bool) error {
 	}
 }
 
+// retryAfter is how long the server's Retry-After still holds renewals at now.
+func (b *tokenBucket) retryAfter(now time.Time) time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return max(0, b.retryUntil.Sub(now))
+}
+
 // hold blocks renewals for d (a 429's Retry-After, at least one refill); urgent ones for d alone, or one
 // refill when the server named none.
 func (b *tokenBucket) hold(now time.Time, d time.Duration) {

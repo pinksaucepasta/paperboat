@@ -3,10 +3,13 @@ package tailnet
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptrace"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
 // The retry doubles to about a minute and is spread over half to one and a half times its base, so a
@@ -169,4 +172,41 @@ func TestStaleRelayObservationsMakeAHostRenewInsteadOfIgnoringTheProbe(t *testin
 	}
 	cancel()
 	<-finished
+}
+
+// A relay answer (the refusal fence asks on every renew step) retries a failing renewal now, but never inside the
+// server's Retry-After, also for an authority outside the renewal budget (CLI role).
+func TestRelayAnswerWaitsForTheServersRetryAfter(t *testing.T) {
+	previous := renewalBudget
+	renewalBudget = &tokenBucket{refill: time.Nanosecond, burst: 1e9}
+	t.Cleanup(func() { renewalBudget = previous })
+	a, c, signer, _ := networkTestAuthority(t)
+	if err := a.Apply(t.Context(), networkToken(t, signer, c)); err != nil {
+		t.Fatal(err)
+	}
+	if a.budgeted() {
+		t.Fatal("the test authority must be outside the budget")
+	}
+	var calls atomic.Int32
+	client := networkAPIFunc{configuration: func(ctx context.Context, _ string) (string, error) {
+		reached(ctx)
+		if calls.Add(1) == 1 {
+			return "", &api.APIError{Status: http.StatusTooManyRequests, RetryAfter: 4 * time.Second}
+		}
+		c.Generation++
+		return networkToken(t, signer, c), nil
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx, client, nil) }()
+	defer func() { cancel(); <-done }()
+	waitFor(t, 10*time.Second, "the refused renewal", func() bool { return calls.Load() >= 1 })
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		a.relayAnswer()
+		a.RequestRefresh()
+		if got := calls.Load(); got > 1 {
+			t.Fatalf("%d renewals inside a 4 s Retry-After", got)
+		}
+	}
+	waitFor(t, 5*time.Second, "the renewal after the Retry-After", func() bool { return calls.Load() >= 2 })
 }
