@@ -12,6 +12,7 @@ from unittest import mock
 from e2e.core import meta, platforms as P, plan as plans, verdict as V
 from e2e.fixtures import hostbudget, modal_host, pool
 from e2e.platforms import guard
+from e2e.platforms.modal import ModalDevice
 
 NAME = 'modal-abc123def456'
 ANSWER = {'id': 'sb-ABC123def456', 'host': 'r1.modal.host', 'port': 4242, 'host_key': 'ssh-ed25519 AAAAkey'}
@@ -34,9 +35,11 @@ class Calls:
 
     def __init__(self, case, terminate_fails=0):
         self.made, self.terminate_fails = [], terminate_fails
-        for target, new in (('call', self.call), ('CONF_DIR', Path(tempfile.mkdtemp())),
-                            ('public_key', lambda: 'ssh-ed25519 AAAApub')):
-            patch = mock.patch.object(modal_host, target, new)
+        self.directory = Path(tempfile.mkdtemp())
+        for owner, target, new in ((modal_host, 'call', self.call), (modal_host, 'CONF_DIR', self.directory),
+                                   (guard, 'MODAL_SSH_DIR', self.directory),
+                                   (modal_host, 'public_key', lambda: 'ssh-ed25519 AAAApub')):
+            patch = mock.patch.object(owner, target, new)
             patch.start()
             case.addCleanup(patch.stop)
         probe = mock.patch.object(modal_host.SshHost, 'probe', return_value=True)
@@ -79,6 +82,56 @@ class Guard(unittest.TestCase):
 
     def test_no_lease_is_needed_from_a_sandbox(self):
         self.assertIsNone(pool.require_lease(mock.MagicMock(), NAME, 3600))
+
+
+class OwnSshConfig(unittest.TestCase):
+    def test_every_ssh_call_for_a_sandbox_names_the_harness_file_and_nothing_else_is_read(self):
+        calls = Calls(self)
+        claim = modal_host.take(FakeT(), P.DEBIAN, 1000, 'x')
+        conf = calls.directory / f'{NAME}.conf'
+        with mock.patch.object(guard, 'configured_hostname', return_value='r1.modal.host') as asked:
+            host = pool.golden_host(NAME)
+        self.assertEqual(host.argv('true')[0], 'ssh')
+        pairs = [host.options[i:i + 2] for i in range(len(host.options))]
+        self.assertIn(['-F', str(conf)], pairs)
+        asked.assert_called_once_with(NAME, ['-F', str(conf)])
+        self.assertEqual(guard.modal_ssh_options('linuxpool-1'), [])  # pool hosts keep the default configuration
+        claim.release()
+
+    def test_the_files_are_private_hold_no_key_and_go_with_the_sandbox(self):
+        calls = Calls(self)
+        claim = modal_host.take(FakeT(), P.DEBIAN, 1000, 'x')
+        for name in (f'{NAME}.conf', f'{NAME}.known'):
+            self.assertEqual((calls.directory / name).stat().st_mode & 0o777, 0o600, name)
+        text = (calls.directory / f'{NAME}.conf').read_text()
+        self.assertNotIn('PRIVATE KEY', text)
+        self.assertIn(f'IdentityFile {modal_host.SSH_KEY}', text)  # the path, never the key
+        claim.release()
+        self.assertEqual(list(calls.directory.iterdir()), [])
+
+    def test_sweep_removes_every_sandbox_file(self):
+        calls = Calls(self)
+        (calls.directory / 'modal-abc123def456.conf').write_text('x')
+        modal_host.sweep()
+        self.assertEqual(list(calls.directory.iterdir()), [])
+
+    def test_the_build_goes_over_the_sandbox_host_not_the_shared_staging_script(self):
+        directory = Path(tempfile.mkdtemp())
+        (directory / 'pb-linux-amd64').write_bytes(b'binary')
+        manifest = directory / 'manifest.json'
+        manifest.write_text('{}')
+        host = mock.MagicMock()
+        host.run.return_value = mock.MagicMock(code=0, stdout='x86_64\n', stderr='', output='x86_64')
+        host.run.return_value.ok.return_value = host.run.return_value
+        device = ModalDevice('l', P.DEBIAN, host)
+        with mock.patch('e2e.platforms.modal.ContainerDevice.create'), \
+                mock.patch.object(ModalDevice, '_packages'):
+            device._copy_build(manifest)
+        sent = [call for call in host.run.call_args_list if call.kwargs.get('input')]
+        self.assertEqual(len(sent), 1)
+        import gzip
+        self.assertEqual(gzip.decompress(sent[0].kwargs['input']), b'binary')
+        self.assertIn('gunzip > /tmp/pb-new', sent[0].args[0])
 
 
 class Worker(unittest.TestCase):

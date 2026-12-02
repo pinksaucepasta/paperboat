@@ -18,7 +18,8 @@ E2E_MODAL        1: container devices run in Modal sandboxes
 E2E_MODAL_MAX    sandboxes one cell process may hold at a time (default 8)
 E2E_MODAL_PYTHON the python of the modal tool (default ~/.local/share/uv/tools/modal/bin/python)
 E2E_MODAL_SSH_KEY the private key the harness's ssh uses for pool hosts (default ~/.ssh/winpool_controller)
-~/.ssh/config must start with `Include modal.d/*.conf`: each sandbox is an ssh alias written there.
+E2E_MODAL_SSH_DIR where each sandbox's own ssh configuration goes (default ~/.cache/pbe2e-golden/modal-ssh, mode 0700);
+                 ssh is always called with `-F` that file, so ~/.ssh/config is neither read nor written for a sandbox.
 """
 import json
 import os
@@ -36,7 +37,7 @@ PYTHON = Path(os.environ.get('E2E_MODAL_PYTHON') or Path.home() / '.local' / 'sh
 WORKER = Path(__file__).with_name('modal_worker.py')
 SHIM = Path(__file__).with_name('modal_docker.sh')
 SSH_KEY = Path(os.environ.get('E2E_MODAL_SSH_KEY') or Path.home() / '.ssh' / 'winpool_controller')
-CONF_DIR = Path(os.environ.get('E2E_MODAL_SSH_DIR') or Path.home() / '.ssh' / 'modal.d')
+CONF_DIR = guard.MODAL_SSH_DIR
 NAME = guard.MODAL_SANDBOX
 IMAGES = {P.DEBIAN: 'debian:13', P.UBUNTU: 'ubuntu:26.04'}  # = platforms.CONTAINER_IMAGES; alpine has no apt
 MARGIN = 900            # seconds a sandbox lives past the cell's lease need
@@ -90,10 +91,16 @@ def write_alias(name, answer):
     over Modal's API, so nothing is trusted on first use)."""
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     known = CONF_DIR / f'{name}.known'
-    known.write_text(f'[{answer["host"]}]:{answer["port"]} {answer["host_key"]}\n')
-    conf_path(name).write_text(
-        f'Host {name}\n  HostName {answer["host"]}\n  Port {answer["port"]}\n  User root\n'
-        f'  IdentityFile {SSH_KEY}\n  IdentitiesOnly yes\n  UserKnownHostsFile {known}\n  StrictHostKeyChecking yes\n')
+    private(known, f'[{answer["host"]}]:{answer["port"]} {answer["host_key"]}\n')
+    private(conf_path(name), f'Host {name}\n  HostName {answer["host"]}\n  Port {answer["port"]}\n  User root\n'
+            f'  IdentityFile {SSH_KEY}\n  IdentitiesOnly yes\n  UserKnownHostsFile {known}\n  StrictHostKeyChecking yes\n')
+
+
+def private(path, text):
+    """A 0600 file (the key's path and the sandbox's address are not for others)."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, 'w') as out:
+        out.write(text)
 
 
 def remove_alias(name):
@@ -164,7 +171,7 @@ def take(t, platform, need, purpose):
     claim = Sandbox(t, name, answer['id'])
     try:
         write_alias(name, answer)
-        host = SshHost(name)
+        host = SshHost(name, options=guard.modal_ssh_options(name))
         deadline = time.monotonic() + SSH_WAIT
         while not host.probe():
             if time.monotonic() > deadline:
@@ -180,8 +187,11 @@ def take(t, platform, need, purpose):
 
 
 def sweep():
-    """End every sandbox of our app; the ids that were ended and any still listed."""
-    return call('sweep', {}, 600)
+    """End every sandbox of our app; the ids that were ended and any still listed. Their ssh files go too."""
+    answer = call('sweep', {}, 600)
+    for path in CONF_DIR.glob('modal-*') if CONF_DIR.is_dir() else ():
+        path.unlink(missing_ok=True)
+    return answer
 
 
 if __name__ == '__main__':

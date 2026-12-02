@@ -97,7 +97,7 @@ def golden_host(name):
     """The SshHost of a claimed machine, only for a golden one."""
     alias = ssh_alias(name)
     guard.require_golden(name, alias)
-    return SshHost(alias, claimed_as=name)
+    return SshHost(alias, options=guard.modal_ssh_options(name), claimed_as=name)
 
 
 def offered(names, rejected, log=lambda text: None):

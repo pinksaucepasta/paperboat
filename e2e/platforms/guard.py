@@ -13,6 +13,8 @@ leave out:
      answer `hostname` with an az- name.
 """
 import functools
+import os
+from pathlib import Path
 import re
 import subprocess
 
@@ -21,6 +23,9 @@ from e2e.core import verdict as V
 POOL_RUNNER = re.compile(r'(?:linux|mac|win)pool-[0-9]+')
 MODAL_SANDBOX = re.compile(r'modal-[a-z0-9]{8,26}')  # a sandbox of our own Modal app (fixtures/modal_host.py)
 MODAL_ADDRESS = '.modal.host'
+# The harness's own ssh configuration of its sandboxes, one file each (fixtures/modal_host.py). The user's ~/.ssh/config
+# is never read for them nor written: every ssh call for a sandbox passes `-F` this file.
+MODAL_SSH_DIR = Path(os.environ.get('E2E_MODAL_SSH_DIR') or Path.home() / '.cache' / 'pbe2e-golden' / 'modal-ssh')
 OWN_PREFIX = 'az-'
 LANE_HOST = re.compile(r'(?:pbvm|hermes|apple|oracle|anvit)', re.IGNORECASE)  # matched at the start of a host name
 DESTRUCTIVE = ('uninstall', 'purge', 'cleanup')
@@ -43,10 +48,15 @@ def refuse_lane_alias(alias):
         refuse(alias, 'it is a lane host with a live installation')
 
 
-def configured_hostname(alias):
+def modal_ssh_options(name):
+    """ssh options that make a Modal sandbox's own configuration the only one used; none for any other machine."""
+    return ['-F', str(MODAL_SSH_DIR / f'{name}.conf')] if isinstance(name, str) and MODAL_SANDBOX.fullmatch(name) else []
+
+
+def configured_hostname(alias, options=()):
     """The HostName ssh would connect to for `alias`, from the local ssh configuration. Connects nowhere."""
     try:
-        done = subprocess.run(['ssh', '-G', alias], capture_output=True, text=True, timeout=30, check=False,
+        done = subprocess.run(['ssh', '-G', *options, alias], capture_output=True, text=True, timeout=30, check=False,
                               stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as problem:
         refuse(alias, f'its ssh configuration cannot be read: {type(problem).__name__}')
@@ -68,8 +78,8 @@ def require_golden(name, alias):
     if MODAL_SANDBOX.fullmatch(name):  # throwaway by construction: only its own alias, only a Modal tunnel address
         if alias != name:
             refuse(name, 'a Modal sandbox is reached only under its own name')
-        if not configured_hostname(alias).endswith(MODAL_ADDRESS):
-            refuse(name, f'its ssh alias does not lead to a {MODAL_ADDRESS} address (is `Include modal.d/*.conf` the first line of ~/.ssh/config?)')
+        if not configured_hostname(alias, modal_ssh_options(name)).endswith(MODAL_ADDRESS):
+            refuse(name, f'its own ssh configuration does not lead to a {MODAL_ADDRESS} address')
         return
     if not name.startswith(OWN_PREFIX):
         refuse(name, 'it is neither a pool runner, a Modal sandbox nor an az-* machine')
