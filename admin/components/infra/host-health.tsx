@@ -18,8 +18,8 @@ export function HostHealth() {
   const now = useNow()
   if (q.error) return <ErrorBlock what="host health" error={q.error} retry={() => q.refetch()} />
   if (!q.data) return <Skeleton className="h-48 w-full" />
-  const hosts = pick<HostsPayload>(q.data.reports, "hosts")
-  const canary = pick<CanaryPayload>(q.data.reports, "canary")
+  const hosts = pick(q.data.reports, "hosts")
+  const canary = pick(q.data.reports, "canary")
   const alerts = openAlerts(q.data.reports, now)
   return (
     <div className="flex flex-col gap-8" data-host-health data-open-alerts={alerts.length}>

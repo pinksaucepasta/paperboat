@@ -23,7 +23,7 @@ class Response:
 
 
 class PushTest(unittest.TestCase):
-    def env(self, d, url="https://api.example.test/", token="secret-token\n"):
+    def env(self, d, url="https://api.example.test/", token="secret-token-secret-token-secret-token\n"):
         token_file = Path(d) / "token"
         token_file.write_text(token)
         return {"PAPERBOAT_HEALTH_REPORT_URL": url, "PAPERBOAT_HEALTH_REPORT_TOKEN_FILE": str(token_file)}
@@ -36,7 +36,7 @@ class PushTest(unittest.TestCase):
         (request,) = sent
         self.assertEqual(request.full_url, "https://api.example.test/v1/operations/host-health/reports")
         self.assertEqual(json.loads(request.data), {"source": "deploy", "payload": {"rolled_back": True}})
-        self.assertEqual(request.get_header("Authorization"), "Bearer secret-token")
+        self.assertEqual(request.get_header("Authorization"), "Bearer secret-token-secret-token-secret-token")
 
     def test_a_refusal_is_returned_not_raised(self):
         def refuse(self, request, timeout):
@@ -58,9 +58,16 @@ class PushTest(unittest.TestCase):
             with mock.patch.dict(os.environ, self.env(d, url="http://api.example.test"), clear=True), \
                     mock.patch.object(health_report.urllib.request.OpenerDirector, "open", side_effect=AssertionError("must not send")):
                 self.assertIn("https://", health_report.push("hosts", {}))
-            with mock.patch.dict(os.environ, self.env(d, token="\n"), clear=True), \
-                    mock.patch.object(health_report.urllib.request.OpenerDirector, "open", side_effect=AssertionError("must not send")):
-                self.assertIn("empty", health_report.push("hosts", {}))
+            for bad in ("\n", "short", "two\nlines-two-lines-two-lines-two-lines-xx", "has space has space has space has space"):
+                with mock.patch.dict(os.environ, self.env(d, token=bad), clear=True), \
+                        mock.patch.object(health_report.urllib.request.OpenerDirector, "open", side_effect=AssertionError("must not send")):
+                    error = health_report.push("hosts", {})
+                    self.assertIn("one token", error)
+                    self.assertNotIn("lines-two", error)  # the file's content is never echoed
+            for bad_url in ("https://user@api.example.test", "https://api.example.test/path", "https://api.example.test/?x=1"):
+                with mock.patch.dict(os.environ, self.env(d, url=bad_url), clear=True), \
+                        mock.patch.object(health_report.urllib.request.OpenerDirector, "open", side_effect=AssertionError("must not send")):
+                    self.assertIn("bare https", health_report.push("hosts", {}))
 
     def test_a_redirect_is_not_followed(self):
         self.assertIsNone(health_report.NoRedirect().redirect_request(None, None, 302, "", {}, "https://elsewhere.example.test/"))

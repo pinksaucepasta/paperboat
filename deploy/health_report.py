@@ -9,12 +9,15 @@ Best effort: a failed push never fails the caller.
 """
 import json
 import os
+import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 PATH = "/v1/operations/host-health/reports"
+TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{32,512}")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -23,11 +26,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def send(url, token_file, source, payload):
-    if not url.startswith("https://"):
-        raise RuntimeError("PAPERBOAT_HEALTH_REPORT_URL must be an https:// origin: the token is sent to it")
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.path not in ("", "/") or parts.query or parts.fragment:
+        raise RuntimeError("PAPERBOAT_HEALTH_REPORT_URL must be a bare https:// origin: the token is sent to it")
     token = Path(token_file).read_text().strip()
-    if not token:
-        raise RuntimeError("the health report token file is empty")
+    if not TOKEN.fullmatch(token):  # one printable line: a malformed file must not put its content into an error message or a header
+        raise RuntimeError("the health report token file must hold one token (32 to 512 letters, digits or ._~+/=-)")
     request = urllib.request.Request(url.rstrip("/") + PATH, method="POST", data=json.dumps({"source": source, "payload": payload}).encode(),
                                      headers={"content-type": "application/json", "authorization": f"Bearer {token}"})
     try:

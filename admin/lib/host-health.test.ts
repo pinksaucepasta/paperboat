@@ -50,3 +50,17 @@ test("a deploy kept on the migrated schema is a roll-forward alert", () => {
   expect(alerts[0].level).toBe("critical")
   expect(alerts[0].body).toContain("Deploy a fix forward")
 })
+
+test("whatever a reporter sends, the panel does not throw and malformed parts read as absent", () => {
+  const hostile = [
+    report("hosts", { hosts: { evil: {} } }), report("canary", { red: true }),
+    report("deploy", { rolled_back: true, what: "x", at: "not-a-date" }),
+  ]
+  expect(() => openAlerts(hostile, now)).not.toThrow()
+  expect(openAlerts(hostile, now).map((a) => [a.id, a.since])).toEqual([["deploy:rolled-back", undefined]])
+  for (const payload of [{}, { hosts: null }, { hosts: { a: { resources: null } } }, { red: true, failing: { x: 1 }, last: { steps: {} } }, { failing: [1] }, [], "x", null]) {
+    for (const source of ["hosts", "canary", "deploy"]) expect(() => openAlerts([{ source, payload, reported_at: fresh } as unknown as Reports[number]], now)).not.toThrow()
+  }
+  expect(openAlerts([report("canary", { red: true, failing: { x: 1 }, last: { steps: {} } })], now).map((a) => a.id)).toEqual(["canary:x"])
+  expect(openAlerts([{ source: "hosts", payload: { hosts: {} }, reported_at: "bad" } as Reports[number]], now)).toEqual([])
+})

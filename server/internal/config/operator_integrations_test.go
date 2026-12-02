@@ -20,6 +20,11 @@ func TestOperatorIntegrationSecretsAndValidation(t *testing.T) {
 	if strings.Contains(raw, "backup-private") || strings.Contains(raw, "sentry-private") || strings.Contains(raw, "status-private") || strings.Contains(raw, "health-private") {
 		t.Fatal("integration credential leaked")
 	}
+	c.Secrets.HealthReportToken = strings.Repeat("health-private", 3) + "\n"
+	if c.validateOperatorIntegrations() == nil {
+		t.Fatal("a health report token with a trailing newline allowed: every request would be refused")
+	}
+	c.Secrets.HealthReportToken = strings.Repeat("health-private", 3)
 	c.Secrets.StatusNodesToken = "short"
 	if c.validateOperatorIntegrations() == nil {
 		t.Fatal("short status inventory token allowed")
