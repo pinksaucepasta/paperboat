@@ -181,7 +181,8 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 	// (created on first use), and so one of the managed nodes the serving set, wildcard DNS and drains read.
 	region := "gr" + strings.ToLower(randomIdentity()[:8])
 	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.operator_regions WHERE id=$1`, region)
-	address, code = newHelper("--region", region)
+	// A global edge cannot start without the route domains, so pbh refuses its claim without them.
+	address, code = newHelper("--region", region, "--preview-domain", "preview.example.test", "--tunnel-domain", "tunnel.example.test", "--runtime-domain", "runtime.example.test", "--browser-access")
 	service.DialAddress = func(context.Context, string) (string, error) { return address, nil }
 	managed, err := service.Enroll(ctx, account, EnrollRequest{Address: address, Code: code, Scope: Scope{Kind: "global"}}, true)
 	if err != nil || len(managed) != 2 {
