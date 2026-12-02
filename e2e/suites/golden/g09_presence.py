@@ -31,7 +31,7 @@ def run(t):
     observer, observed = common.pairs(t, account)[-1]
     name = observed.name
     # the stops below leave the observed machine stopped; the next row of a shared cell (core/group.py) needs it running
-    t.cleanup(lambda: restart(observed), f'start {observed.label} again after the stops')
+    t.cleanup(lambda: restart(observed), 'start the observed machine again after the stops')
     with t.setup('facts of the machine under test and a browser'):
         version = lifecycle.installed_version(t, observed)
         console = t.browser(account, 'console')

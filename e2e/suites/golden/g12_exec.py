@@ -24,7 +24,7 @@ def run(t):
         label = f'{client.platform} -> {target.platform}'
         if t.broken('daemon-stopped'):
             target.go_offline()
-            t.cleanup(target.come_online, f'bring {target.label} back online after the sabotaged stop')
+            t.cleanup(target.come_online, 'bring the target back online after the sabotaged stop')
         with t.step(f'output and exit code ({label})', independent=True):
             result = client.pb('exec', target.name, '--timeout', '60s', '--',
                                *common.posix_or(target, 'echo hi; exit 7', 'echo hi& exit /b 7'), timeout=120)
@@ -41,7 +41,7 @@ def run(t):
     client, target = directions[0]
     target.go_offline()
     # the next row of a shared cell needs this machine online (core/group.py); come_online is a no-op when it is already
-    t.cleanup(target.come_online, f'bring {target.label} back online after the offline step')
+    t.cleanup(target.come_online, 'bring the target back online after the offline step')
     with t.step(f'offline machine: bounded, actionable error ({client.platform} -> {target.platform})'):
         # The server may still hold the machine Online for a moment after the daemon stops: every attempt must
         # itself end within the bound, and the answer must become the offline one.
