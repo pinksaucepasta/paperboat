@@ -523,7 +523,8 @@ func (a *Authority) verifyRelayGrantsLocked(node RegionalNode, cert *x509.Certif
 func (a *Authority) relayCredential(node RegionalNode, renewing bool) func(context.Context) (string, error) {
 	return func(context.Context) (string, error) {
 		token, err := a.relayToken(node, renewing)
-		if errors.Is(err, ErrRelayGrantExpired) || errors.Is(err, errRelayNotCurrent) {
+		// On the node's refusal backoff: a relay withheld from every grant was otherwise asked for on every dial.
+		if (errors.Is(err, ErrRelayGrantExpired) || errors.Is(err, errRelayNotCurrent)) && a.refusals.due(node.NodeID, time.Now()) {
 			a.RequestRefresh()
 		}
 		return token, err
@@ -654,6 +655,6 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		if a.options.TestOnlyDERPCarrier != nil {
 			carrier = a.options.TestOnlyDERPCarrier(carrier)
 		}
-		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, namespace: namespace, refresh: a.relayRefused, admitted: a.relayAdmitted}
+		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, namespace: namespace, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }}
 	}
 }

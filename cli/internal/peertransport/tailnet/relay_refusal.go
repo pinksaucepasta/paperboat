@@ -7,48 +7,62 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 )
 
-// A relay refusing this machine's grant (every relay in a recovery sweep, or one carrier's dial or read) asks for a
-// fresh grant on one jittered backoff, reset only when a relay admits the machine. Asking at once on every refusal
-// was ~22 renewals a minute from one relay refusing every ~5 s (pbvm4, 12-02); once per generation never asked
-// again after a failed renewal (G-45). Tailscale's map poll retries on a 30 s capped backoff
-// (control/controlclient/auto.go mapRoutine); renewals themselves still honour the server's Retry-After (refresh).
+// A relay refusing this machine's grant, a dial finding no current grant, or a probe arriving with no usable grant
+// asks for a fresh grant on a jittered backoff per source (a relay's node id; "" for a recovery sweep every relay
+// refused; regionalInboundRefusal for unanswerable probes), reset only by that source's own admission. Asking at once
+// was ~22 renewals a minute from one relay refusing every ~5 s (pbvm4, 12-02); asking once per generation never asked
+// again after a failed renewal (G-45). Per source, so a relay that admits does not reset the wait of one that keeps
+// refusing. Tailscale's map poll retries on a 30 s capped backoff (control/controlclient/auto.go mapRoutine);
+// renewals themselves still honour the server's Retry-After (refresh).
 const (
 	refusalRenewBase = 2 * time.Second
 	refusalRenewCap  = time.Minute
+	// regionalInboundRefusal is the source for peer probes this machine cannot answer for want of a grant.
+	regionalInboundRefusal = "\x00inbound"
 )
 
 type refusalBackoff struct {
-	mu   sync.Mutex
+	mu      sync.Mutex
+	sources map[string]refusalWait
+}
+
+type refusalWait struct {
 	asks int
 	next time.Time
 }
 
-// due reports whether a refusal at now may ask for a fresh grant, and if so starts the next wait.
-func (b *refusalBackoff) due(now time.Time) bool {
+// due reports whether a refusal from source at now may ask for a fresh grant, and if so starts its next wait.
+func (b *refusalBackoff) due(source string, now time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if now.Before(b.next) {
+	w := b.sources[source]
+	if now.Before(w.next) {
 		return false
 	}
-	b.asks++
-	b.next = now.Add(backoff.Retry(b.asks, refusalRenewBase, refusalRenewCap))
+	w.asks++
+	w.next = now.Add(backoff.Retry(w.asks, refusalRenewBase, refusalRenewCap))
+	if b.sources == nil {
+		b.sources = make(map[string]refusalWait)
+	}
+	b.sources[source] = w // bounded: one entry per relay of the signed set plus two fixed sources
 	return true
 }
 
-func (b *refusalBackoff) reset() {
+func (b *refusalBackoff) reset(source string) {
 	b.mu.Lock()
-	b.asks, b.next = 0, time.Time{}
+	delete(b.sources, source)
 	b.mu.Unlock()
 }
 
-// relayRefused asks for a fresh grant when the refusal backoff allows. A refusal is also a relay answer, so a renewal
+// relayRefused asks for a fresh grant when source's backoff allows. A refusal is also a relay answer, so a renewal
 // failing on its backoff retries now (still after any Retry-After).
-func (a *Authority) relayRefused() {
-	if a.refusals.due(time.Now()) {
+func (a *Authority) relayRefused(source string) {
+	if a.refusals.due(source, time.Now()) {
 		a.RequestRefresh()
 		a.relayAnswer()
 	}
 }
 
-// relayAdmitted ends the refusal backoff: a relay accepted this machine's grant.
-func (a *Authority) relayAdmitted() { a.refusals.reset() }
+// relayAdmitted ends source's refusal backoff: that relay delivered a message under this machine's grant (or, for
+// the recovery sweep, a relay prepared).
+func (a *Authority) relayAdmitted(source string) { a.refusals.reset(source) }
