@@ -7,7 +7,7 @@ from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
 from e2e.fixtures import build
 from e2e.platforms.linux import manifest_version
-from e2e.suites.golden import common, lifecycle
+from e2e.suites.golden import common, daemon_start, lifecycle
 
 
 def device_tool(t, device, script, args, extra=None, timeout=900):
@@ -37,7 +37,8 @@ def no_console_window(t, device, executable, arguments):
                  'the Paperboat services are running and start automatically; pb service status says running',
                  'pb setup prepared OpenSSH: the recorded SSH port is listening',
                  'restarting the service from the signed-in desktop opens no console window (F1-13)',
-                 'pb doctor is clean and the account sees the machine Online'],
+                 'pb doctor is clean and the account sees the machine Online',
+                 'pb daemon start brings a stopped daemon back Online with hostd running, and run again says it already runs and leaves the same hostd process'],
         timeout=1500, needs=['account', 'devices:1'],
         breaks={'service-stopped': 'the daemon service is stopped after setup'})
 def run(t):
@@ -109,3 +110,6 @@ def run(t):
     with t.step('Online in the account'):
         item = lifecycle.wait_online(t, account, name)
         t.equal(item.get('id'), device.machine_id, 'the listed machine is the one pb setup returned')
+
+    with t.step('pb daemon start starts the stopped daemon, and a second one changes nothing'):
+        daemon_start.check(t, account, device, name)

@@ -271,7 +271,7 @@ class DaemonStartRow(unittest.TestCase):
         self.assertTrue(any('exited 1' in f for f in self.run_check(device)))
 
     def test_every_installing_row_runs_it_after_its_own_steps(self):
-        for name, row in (('g04_install_linux.py', 'G-04'), ('g05_install_macos.py', 'G-05'),):
+        for name, row in (('g04_install_linux.py', 'G-04'), ('g05_install_macos.py', 'G-05'), ('g06_install_windows.py', 'G-06'),):
             self.assertIn('daemon_start.check(', source(name), name)
             self.assertTrue(any('pb daemon start' in a for a in meta.load(row).asserts), row)
 
