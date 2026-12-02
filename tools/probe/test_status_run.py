@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Tests for status_run.canary_steps: a node posts the steps of the newest finished access run, or one failed step that says why not."""
+import json, sys, tempfile, unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import canary, status_run  # noqa: E402
+
+
+class CanarySteps(unittest.TestCase):
+    def state(self, finished_ago):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        patcher = patch.object(canary, "STATE", Path(tmp.name)); patcher.start(); self.addCleanup(patcher.stop)
+        if finished_ago is not None:
+            at = (datetime.now(timezone.utc) - timedelta(seconds=finished_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            (Path(tmp.name) / "status.json").write_text(json.dumps({"last": {"finished": at, "steps": [{"step": "exec_b_to_a", "ok": True}]}}))
+
+    def test_a_fresh_run_is_posted_as_it_is(self):
+        self.state(100)
+        self.assertEqual(status_run.canary_steps(), [{"step": "exec_b_to_a", "ok": True}])
+
+    def test_a_stale_or_missing_run_is_one_failed_step_with_the_reason(self):
+        self.state(400)
+        [step] = status_run.canary_steps()
+        self.assertFalse(step["ok"]); self.assertIn("no access canary run finished", step["error"])
+        self.state(None)
+        self.assertIn("no access canary run has finished", status_run.canary_steps()[0]["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

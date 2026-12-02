@@ -7,7 +7,7 @@ The browser state and the CLI home live in one private temp directory that is re
 env (the canary unit's EnvironmentFile): ACCOUNT_ORIGIN console origin, ACCOUNT_EMAIL, ACCOUNT_PASSWORD_FILE (read by the node script,
 never printed), ACCOUNT_RUN (command prefix that runs its trailing arguments as the pair host's pb user, like RUN_A in probe.sh:
 the container made by `CANARY_SERVER=<url> TOKEN_CMD= tools/probe/canary-setup.sh local pb-canary-pair canary-pair-1 <pb>`),
-ACCOUNT_SERVER (the control plane URL, passed as --server), PW_CHROMIUM, [PW_MODULE playwright-core index.mjs].
+ACCOUNT_SERVER (the control plane URL, passed as --server), ACCOUNT_RUN_SHELL=1 when ACCOUNT_RUN is an ssh command (arguments are quoted for its remote shell), PW_CHROMIUM, [PW_MODULE playwright-core index.mjs].
 Steps: signin (console_session.mjs password), pair (enrollment token from that session, the pair host joins as canary-pair-<epoch> and is
 seen online), login (CLI session revoked, a new `pb auth login` approved by the browser session, auth status signed in), cleanup (the CLI session
 logged out, the pair host's daemon stopped, then every canary-pair-* machine revoked by exact id; runs on every path, also sweeps what a killed run left), signout (console_signout.mjs: /api/v1/me is 401 afterwards).
@@ -39,8 +39,15 @@ def node(script, *args, extra=None, timeout=120):
         raise RuntimeError(f"{Path(script).name} failed: {(done.stderr or done.stdout)[-200:]}")
 
 
+def on_host(*argv):
+    """The command line that runs argv on the pair host. With ACCOUNT_RUN_SHELL=1 the prefix is an ssh command, which hands its
+    arguments to a remote shell as one string, so each is quoted (a docker exec prefix passes them as they are)."""
+    quote = shlex.quote if os.environ.get("ACCOUNT_RUN_SHELL") else str
+    return [*shlex.split(os.environ["ACCOUNT_RUN"]), *map(quote, argv)]
+
+
 def pb_argv(*args):
-    return [*shlex.split(os.environ["ACCOUNT_RUN"]), ".local/bin/pb", "--server", os.environ["ACCOUNT_SERVER"], *args]
+    return on_host(".local/bin/pb", "--server", os.environ["ACCOUNT_SERVER"], *args)
 
 
 def pb(*args, timeout=90):
@@ -56,7 +63,7 @@ def wait_pair_host(seconds=90):
     """Wait until the pair host's user manager is up again after its container restarted (docker restart policy)."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        done = subprocess.run([*shlex.split(os.environ["ACCOUNT_RUN"]), "systemctl", "--user", "is-system-running", "--wait"],
+        done = subprocess.run(on_host("systemctl", "--user", "is-system-running", "--wait"),
                               capture_output=True, text=True, timeout=60)
         if done.stdout.strip() in ("running", "degraded"):
             return
@@ -122,7 +129,7 @@ def stop_pair_daemon():
     except (OSError, subprocess.SubprocessError) as error:
         problems.append(f"the pair host's daemon did not stop: {type(error).__name__}")
     try:
-        subprocess.run([*shlex.split(os.environ["ACCOUNT_RUN"]), "sudo", "-n", "python3", "-"],
+        subprocess.run(on_host("sudo", "-n", "python3", "-"),
                        input=(HERE / "sweep_daemons.py").read_text(), capture_output=True, text=True, check=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as error:
         problems.append(f"the pair host's foreign-config daemon sweep failed: {type(error).__name__}")
@@ -157,13 +164,13 @@ def pair(state):
                            capture_output=True, text=True, timeout=120)
     if token.returncode:
         raise RuntimeError(f"enrollment token: {token.stderr[-200:]}")
-    subprocess.run([*shlex.split(os.environ["ACCOUNT_RUN"]), "sh", "-c", "umask 077; cat > /home/pbt/token; chmod 600 /home/pbt/token"], input=token.stdout, text=True, check=True, timeout=30)
+    subprocess.run(on_host("sh", "-c", "umask 077; cat > /home/pbt/token; chmod 600 /home/pbt/token"), input=token.stdout, text=True, check=True, timeout=30)
     name = f"{PREFIX}{int(time.time())}"
     try:
         rc, out = run_pair(name)
         if rc and ("pb reset" in json.dumps(out) or "already has a Paperboat machine enrollment" in json.dumps(out)):
             # the previous run's (revoked) enrollment is still on the host: reset discards it so this run pairs afresh
-            host = subprocess.run([*shlex.split(os.environ["ACCOUNT_RUN"]), "hostname"], capture_output=True, text=True, timeout=30).stdout.strip()
+            host = subprocess.run(on_host("hostname"), capture_output=True, text=True, timeout=30).stdout.strip()
             rc, out = pb("reset", "--confirmation", "RESET PAPERBOAT", "--hostname", host, "--enrollment-token-file", "/home/pbt/token", "--json", timeout=120)
             if rc:
                 raise RuntimeError(f"pb reset exited {rc}: {json.dumps(out)[:300]}")
@@ -171,7 +178,7 @@ def pair(state):
         if rc:
             raise RuntimeError(f"pb pair exited {rc}: {json.dumps(out)[:300]}")
     finally:
-        subprocess.run([*shlex.split(os.environ["ACCOUNT_RUN"]), "truncate", "-s0", "/home/pbt/token"], timeout=30)
+        subprocess.run(on_host("truncate", "-s0", "/home/pbt/token"), timeout=30)
     machines = [m for m in probe_machines() if m.get("alias") == name]
     if not machines or not machines[0].get("online"):
         raise RuntimeError(f"machine {name} is not online after pairing")

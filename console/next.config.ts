@@ -18,7 +18,7 @@ const release =
 
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
-  // tools/console-live.sh builds into the slot the live server is not running from.
+  // tools/console-prod.sh builds into the slot the live server is not running from.
   distDir: process.env.NEXT_DIST_DIR || ".next",
   cacheComponents: true,
   partialPrefetching: true,

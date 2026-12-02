@@ -2,8 +2,8 @@
 """Browser canary: the canary tunnel and a fresh preview as a person's browser sees them (CHECKLIST F9-08).
 
 The access canary (canary.py) and every scripted row fetch with curl, and the Free plan sign-in gate acts only on browser
-page loads, so a link that 404s its own owner in a browser stayed green. This opens both links in Chromium and WebKit
-through EACH address in CANARY_EDGES (a container per edge whose hosts file pins the link hosts), signed out and signed in
+page loads, so a link that 404s its own owner in a browser stayed green. This opens both links in headless Chromium (one engine: it catches a broken deploy,
+the E2E suite covers browser compatibility) through EACH address in CANARY_EDGES (a container per edge whose hosts file pins the link hosts), signed out and signed in
 as the owner, and then asks the console API what it says about the links: "Live" while a visitor got a 5xx is a failure.
 
 Runs every 5 minutes on a host with docker, never the build host (deploy/paperboat-browser-canary.{service,timer}).
@@ -13,7 +13,7 @@ every other step. Steps:
   browser_session                         the owner's console session is usable (a password sign-in only when it is gone,
                                           at most one in SIGNIN_EVERY: sign-ins are rate limited and mail new-device alerts)
   browser_preview_create                  a fresh preview of its own origin was made on the preview machine
-  browser_<tunnel|preview>_<out|owner>_<edge address>   both engines ended where they should through that edge
+  browser_<tunnel|preview>_<out|owner>_<edge address>   the browser ended where it should through that edge
   browser_status_<tunnel|preview|listed>  the console does not call a link Live while its visitors get a 5xx
 A failed visit keeps its hop chain, final status, X-Paperboat-Reference and a screenshot (CANARY_STATE/shots).
 Expected end: the owner reaches the app (its body is the canary marker). Signed out: BROWSER_CANARY_SIGNED_OUT, default
@@ -24,7 +24,7 @@ env: CANARY_TUNNEL_URL, CANARY_EDGES (space separated), BROWSER_CANARY_CONSOLE (
 BROWSER_CANARY_SECRETS (directory holding the mode-0600 files email and password; never printed),
 BROWSER_CANARY_RUN (command prefix running its trailing arguments as the preview machine's pb user, like RUN_B in probe.sh),
 BROWSER_CANARY_PW (directory holding node_modules/playwright-core of the image's version), CANARY_STATE,
-[BROWSER_CANARY_ENGINES "chromium webkit", BROWSER_CANARY_IMAGE, BROWSER_CANARY_DOCKER "sudo -n docker",
+[BROWSER_CANARY_ENGINES "chromium", BROWSER_CANARY_IMAGE, BROWSER_CANARY_DOCKER "sudo -n docker",
 BROWSER_CANARY_LOCAL (1: this process already runs in the browser image, with CANARY_STATE=/state, BROWSER_CANARY_SECRETS=/secret
 and PW_MODULE set, so each job is a node child here and no docker is needed: tools/probe/anvit),
 BROWSER_CANARY_MACHINES: alias prefix of the machines whose listed previews are checked, default "canary-"].
@@ -59,7 +59,7 @@ class Config:
         self.image = env.get("BROWSER_CANARY_IMAGE", IMAGE)
         self.docker = shlex.split(env.get("BROWSER_CANARY_DOCKER", "sudo -n docker"))
         self.local = env.get("BROWSER_CANARY_LOCAL") == "1"
-        self.engines = env.get("BROWSER_CANARY_ENGINES", "chromium webkit").split()
+        self.engines = env.get("BROWSER_CANARY_ENGINES", "chromium").split()
         self.signed_out = env.get("BROWSER_CANARY_SIGNED_OUT", "signin")
         self.machines = env.get("BROWSER_CANARY_MACHINES", "canary-")
         self.pb = env.get("PB", ".local/bin/pb")
@@ -193,7 +193,7 @@ def chain(result):
 
 
 def visit_step(cfg, link, who, edge, results, seconds, utc):
-    """One step for both engines of one link, one visitor and one edge."""
+    """One step for one link, one visitor and one edge, over every configured engine (default: chromium only)."""
     want = expected(cfg, who)
     scenarios, errors, evidence = [], [], []
     for engine in cfg.engines:

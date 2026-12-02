@@ -7,48 +7,16 @@
 //   {"action":"visit", console, state, shots, timeoutMs, visits:[{id,url,who:"out"|"owner",engine,marker}]}
 //   {"action":"api", console, state, paths:["/v1/..."]}
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import net from "node:net"
 
 const pw = await import(process.env.PW_MODULE ?? "/pw/node_modules/playwright-core/index.mjs")
 const job = JSON.parse(readFileSync(0, "utf8"))
 const consoleHost = new URL(job.console).hostname
-// job.hosts {name: address} pins link hosts to one edge when no container does it (BROWSER_CANARY_LOCAL): Chromium by
-// resolver rule; WebKit through a local SOCKS5 mapper (its resolver offered no reliable pin: nss_wrapper was applied on some
-// connections only), whose dials are what the visit reports as the address reached, because serverAddr() then names the proxy.
-function pinProxy(pins) {
-  const to = new Map(pins), reached = new Map()
-  const reply = (code) => Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0])
-  const server = net.createServer((client) => {
-    client.on("error", () => client.destroy())
-    client.once("data", () => {
-      client.write(Buffer.from([5, 0]))
-      client.once("data", (req) => {
-        if (req[1] !== 1 || ![1, 3].includes(req[3])) return client.end(reply(8))
-        const named = req[3] === 3
-        const host = named ? req.toString("utf8", 5, 5 + req[4]) : [...req.subarray(4, 8)].join(".")
-        const ip = to.get(host) ?? host
-        const upstream = net.connect(req.readUInt16BE(named ? 5 + req[4] : 8), ip, () => {
-          reached.set(host, ip)
-          client.write(reply(0))
-          client.pipe(upstream)
-          upstream.pipe(client)
-        })
-        upstream.on("error", () => client.destroy())
-        client.on("close", () => upstream.destroy())
-      })
-    })
-  })
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ port: server.address().port, reached })))
-}
+// job.hosts {name: address} pins link hosts to one edge when no container does it (BROWSER_CANARY_LOCAL): by Chromium's resolver rule.
+// Playwright's serverAddr() still reports the address reached. Headless Chromium here is Playwright's chromium-headless-shell.
 async function launch(engine) {
   const pins = Object.entries(job.hosts ?? {})
   if (!pins.length) return pw[engine].launch()
-  if (engine === "chromium")
-    return pw.chromium.launch({ args: ["--host-resolver-rules=" + pins.map(([host, ip]) => `MAP ${host} ${ip}`).join(",")] })
-  const proxy = await pinProxy(pins)
-  const browser = await pw[engine].launch({ proxy: { server: `socks5://127.0.0.1:${proxy.port}` } })
-  browser.reached = proxy.reached
-  return browser
+  return pw[engine].launch({ args: ["--host-resolver-rules=" + pins.map(([host, ip]) => `MAP ${host} ${ip}`).join(",")] })
 }
 const emit = (line) => process.stdout.write(JSON.stringify(line) + "\n")
 
@@ -158,11 +126,9 @@ async function visit(browser, v) {
     if (reference) hop.reference = reference
     hops.push(hop)
     pending.push(
-      (browser.reached
-        ? Promise.resolve({ ipAddress: browser.reached.get(new URL(response.url()).hostname) })
-        : response.serverAddr()
-      )
-        .then((address) => address?.ipAddress && (hop.ip = address.ipAddress))
+      response
+        .serverAddr()
+        .then((address) => address && (hop.ip = address.ipAddress))
         .catch(() => {}),
     )
   })

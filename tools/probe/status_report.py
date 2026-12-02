@@ -277,6 +277,24 @@ def post(cfg, results, net_ok):
     return False
 
 
+def post_alerts(cfg, lines):
+    """POST alert lines {id, kind, step, text, at} (at most 20, 8192 bytes) to cfg["alert_url"], signed like a probe post with a
+    fresh ts. Returns (accepted ids, rejected ids): both are done with and leave the spool; raises OSError when nothing was
+    accepted (down, 401, 413, 429), so the caller keeps the lines and sends the same ones again with the same ids."""
+    ts = int(time.time() * 1000)
+    body = json.dumps({"vantage": cfg["vantage"], "ts": ts, "lines": lines}, separators=(",", ":"))
+    key = open(cfg["key_file"]).read().strip()
+    sig = hmac.new(key.encode(), f"{cfg['vantage']}\n{ts}\n{body}".encode(), hashlib.sha256).hexdigest()
+    request = urllib.request.Request(cfg["alert_url"], data=body.encode(), method="POST",
+                                     headers={"content-type": "application/json", "x-status-signature": sig,
+                                              "user-agent": "paperboat-status-probe/1"})
+    with urllib.request.urlopen(request, timeout=10) as res:
+        answer = json.loads(res.read())
+    if not isinstance(answer, dict):
+        raise OSError("unreadable alerts answer")
+    return [i for i in answer.get("accepted", []) if isinstance(i, str)], [i for i in answer.get("rejected", []) if isinstance(i, str)]
+
+
 def report(cfg, extra_results=()):
     """Run this host's checks and post them; returns what was posted (None when the host's internet is down)."""
     try:

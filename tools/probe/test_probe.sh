@@ -118,6 +118,13 @@ out=$(PROBE_STEPS="preview edge_127.0.0.1" CANARY_EDGES="127.0.0.1" PB=false "$h
 # A preview made from B works the same way (database test host's vantage point has only B).
 out=$(PROBE_STEPS="preview edge_127.0.0.1" PREVIEW_ON=B CANARY_EDGES="127.0.0.1" "$here/probe.sh") || { echo "B preview run failed: $out"; exit 1; }
 [ "$(grep -c '"ok":true' <<<"$out")" = 2 ] || { echo "B preview: $out"; exit 1; }
+# A vantage with only B (a ring node) serves the origin, reads the console and runs the team step on B: RUN_A is unusable there.
+out=$(RUN_A=false PREVIEW_ON=B PROBE_STEPS="origin console_reads team_exec" CANARY_TEAM=t CANARY_TEAM_MACHINE=c "$here/probe.sh") || { echo "B-only run failed: $out"; exit 1; }
+[ "$(grep -c '"ok":true' <<<"$out")" = 3 ] || { echo "B-only steps: $out"; exit 1; }
+# This host's own edge address is left out of the DNS addresses (a host cannot fetch its own public edge address): localhost has only that one.
+out=$(PROBE_STEPS="origin tunnel" CANARY_TUNNEL_URL=http://localhost:$port "$here/probe.sh") || { echo "tunnel via localhost failed: $out"; exit 1; }
+if out=$(PROBE_STEPS="origin tunnel" CANARY_SELF_EDGE=127.0.0.1 CANARY_TUNNEL_URL=http://localhost:$port "$here/probe.sh"); then echo "own edge address was fetched: $out"; exit 1; fi
+grep -q 'no address for localhost' <<<"$out" || { echo "own edge exclusion: $out"; exit 1; }
 # A step list runs only those steps, and the tunnel URL is not needed when the tunnel step is not wanted.
 out=$(PROBE_STEPS="exec_a_to_b exec_b_to_a" CANARY_TUNNEL_URL= "$here/probe.sh") || { echo "step list run failed: $out"; exit 1; }
 [ "$(grep -c '"ok":true' <<<"$out")" = 2 ] && [ "$(grep -c '"step"' <<<"$out")" = 2 ] || { echo "step list: $out"; exit 1; }

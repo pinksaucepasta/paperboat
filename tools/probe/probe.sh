@@ -29,8 +29,11 @@
 #                        message every 10 s for 90 s, one step per address, ws_<address>; any drop or missed echo fails it,
 #                        with no reconnect (probe_ws.py; CANARY_WS_HOLD, CANARY_WS_INTERVAL, CANARY_WS_ECHO_TIMEOUT).
 #                        The holds run while the other steps do, so they are reported last and the preview is stopped after them
+#   CANARY_SELF_EDGE     this host's own edge address: left out of every DNS address list (a host cannot fetch its own public edge address: the edge answers
+#                        503), the ring covers it from the previous node
 #   console_reads        every GET behind the console's dashboard, from A with A's sign-in, 5 s each (console_reads.py)
-#   PREVIEW_ON           A (default) or B: the machine that makes the preview (database test host's vantage point has only B); each preview gets its own short-lived origin
+#   PREVIEW_ON           A (default) or B: the machine that serves the origin, makes the preview, reads the console and runs team_exec (a node's controller has only B:
+#                        its own machine); each preview gets its own short-lived origin
 set -uo pipefail
 a=${CANARY_A:?} b=${CANARY_B:?} tunnel=${CANARY_TUNNEL_URL:-} port=${CANARY_PORT:-18099}
 pb=${PB:-.local/bin/pb} limit=${PROBE_STEP_TIMEOUT:-45}
@@ -84,7 +87,7 @@ fetch_via() { # ip url [evidence file]: this one edge address must serve the run
   cat "$one" >>"${3:-$tmp/evidence}"
   echo "edge $1: $(describe "$one" | sed "s/^edge [^ ]* //")" >&2; return 1
 }
-addresses() { local host=${1#*://}; host=${host%%/*}; host=${host%%:*}; getent ahostsv4 "$host" | awk '{print $1}' | sort -u; }
+addresses() { local host=${1#*://}; host=${host%%/*}; host=${host%%:*}; getent ahostsv4 "$host" | awk '{print $1}' | sort -u | { grep -vxF "${CANARY_SELF_EDGE:-none}" || true; }; }
 fetch_all() { # url: every edge address in DNS must serve the run marker (DNS alone would test one at random)
   local ip bad= ips; ips=$(addresses "$1")
   [ -n "$ips" ] || { echo "no address for ${1#*://}" >&2; return 1; }
@@ -92,7 +95,7 @@ fetch_all() { # url: every edge address in DNS must serve the run marker (DNS al
   [ -z "${bad// /}" ] || { echo "$bad" >&2; return 1; }
 }
 
-origin() { on A "mkdir -p canary-www && echo $marker >canary-www/index.html && curl -fsS --max-time 5 http://127.0.0.1:$port/" >"$tmp/got" && want; }
+origin() { on "${PREVIEW_ON:-A}" "mkdir -p canary-www && echo $marker >canary-www/index.html && curl -fsS --max-time 5 http://127.0.0.1:$port/" >"$tmp/got" && want; }
 exec_ab() { on A "$pb exec $b -- echo $marker" >"$tmp/got" && want; }
 exec_ba() { on B "$pb exec $a -- echo $marker" >"$tmp/got" && want; }
 env_from() { # FROM TO: machine FROM runs a command on TO: the managed ENV value must arrive (never printed)
@@ -102,7 +105,7 @@ env_from() { # FROM TO: machine FROM runs a command on TO: the managed ENV value
 }
 env_exec() { env_from A "$b"; }
 env_ba() { env_from B "$a"; }
-team_exec() { on A "$pb --workspace ${CANARY_TEAM:?} exec $CANARY_TEAM_MACHINE -- echo $marker" >"$tmp/got" && want; }
+team_exec() { on "${PREVIEW_ON:-A}" "$pb --workspace ${CANARY_TEAM:?} exec $CANARY_TEAM_MACHINE -- echo $marker" >"$tmp/got" && want; }
 ssh_ab() { on A "$pb ssh $b -- echo $marker" >"$tmp/got" && want; }
 send_dir() { # FROM TO: FROM sends a file to machine TO, which finds it in its Inbox with the marker inside, then removes it
   local from=$1 to=$2 fromname=$3 toname=$4
@@ -123,8 +126,8 @@ api_auth() { # X peer: an authenticated read of the account's machines from mach
   on "$1" "$pb machine list --json" >"$tmp/got" 2>"$tmp/execerr" || { tail -c 200 "$tmp/execerr" >&2; return 1; }
   grep -qF "$2" "$tmp/got" || { echo "machine list does not show $2" >&2; return 1; }
 }
-console_reads() { # the reads behind the console's dashboard, with A's own sign-in; the pb call first renews an expiring token
-  on A "$pb machine list --json </dev/null >/dev/null || exit 1
+console_reads() { # the reads behind the console's dashboard, with the sign-in of A (PREVIEW_ON); the pb call first renews an expiring token
+  on "${PREVIEW_ON:-A}" "$pb machine list --json </dev/null >/dev/null || exit 1
 python3 - <<'CONSOLE_READS'
 $(cat "$here/console_reads.py")
 CONSOLE_READS"
