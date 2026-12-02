@@ -1,6 +1,6 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-35, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -423,3 +423,37 @@ the target container, so nothing is made on the pool host). The scripts' own `cl
 production database, so the cell runs them from a private copy with a no-op in its place; the account's deletion removes the machines.
 Not covered by the smoke logic, so not claimed: a guest account joining a shared session, ssh -R and -D, macOS and Windows targets.
 Sabotage: `target-offline`, `build-missing`.
+## G-39: machines and teams, by wrapping the device-smoke scripts
+
+G-39 does not repeat the logic of `tools/device-smoke`: each script runs as it is and what it reports becomes one step
+(`e2e/fixtures/smoke_g39.py`). On the cell's own machines the scripts are staged like smoke.sh stages them (`stage_fixtures.py`, a private
+directory removed with the cell) and run as the device under test (`PB_SMOKE_ALLOW_REAL_HOME=1`, SIGINT before the kill); on the
+controller they run as subprocesses. A step passes on exit 0, no `FAIL` line or receipt, and the script's own PASS receipt.
+
+| Part | Script | Runs on |
+|---|---|---|
+| machine rename, availability (keep-awake), capabilities, settings | `machine_lifecycle.py` | the owner's machine |
+| `pb reset` then `pb pair` (+ the old record checked from the other machine in between), revoke | `reset_lifecycle.py`, `machine_lifecycle.py revoke` | the peer, then the owner's machine |
+| team commands and the refusals of one account alone | `team_commands.py` | the owner's machine, on a team the cell buys (as G-23) |
+| invite/accept/decline/cancel, role, remove, leave, transfer ownership | `teammate_login.py`, `team_lifecycle.py --roles` | the owner's machine; the second account is a profile signed in with its 1-day token |
+| roles, SSO/SCIM status and commands, audit search and export, HTTPS and S3 streaming | `team_business.py --identity-commands` | the controller, against two machines of the smoke team's owner |
+| team billing: seats, invoices, cancel, yearly, top-up, refund, failed renewal | `billing_checks.py` through `fixture_checks.py <name>` | the controller (two chains, beside the rest of the row) |
+
+SSO sign-in and Require SSO: `sso_windows.py` needs a Windows device and a controller browser, so the same sequence runs on a Linux device
+(`e2e/fixtures/identity.py`): `pb login` approved in the SSO user's console session, `pb team get` as that user, then a non-SSO member refused
+with `team_sso_required` while Require SSO is on, working when exempt and when it is off. The owner's side is an isolated profile with a 1-day token.
+The Windows run of `sso_windows.py` itself is not part of this row.
+
+The smoke's non-throwaway fixtures are read through settings (environment, else the operator-local `~/.config/paperboat-dev/targets.json` smoke
+values), copied once to the cell's own browser runner and never to a device: `E2E_SMOKE_TEAM` / `PAPERBOAT_SMOKE_TEAM` (the paid team),
+`E2E_SMOKE_OPERATOR_STATE` / `SMOKE_OPERATOR_STATE` (its owner), `E2E_SMOKE_MEMBER_STATE` / `SMOKE_MEMBER_STATE` (a non-SSO member),
+`E2E_SSO_STATE` / `SMOKE_SSO_STATE` (the SSO user's console session; made from the IdP fixture in `~/.config/paperboat-dev/sso-fixture` with
+`console_session.mjs sso <user> <fixture.json> <out>`; no default), `E2E_S3_IMAGE` / `SMOKE_F19_S3_IMAGE`. The audit stream's S3 store is a versitygw
+container on the host of the smoke owner's first machine (`--network host`, port 7070 on loopback); its keys are `~/.f19-s3ak` and `~/.f19-s3sk` on the
+controller, read by path, registered as secrets and written to 0600 files on that machine only. Cleanup removes the container and the key files,
+turns Require SSO off on the smoke team and removes the staged scripts. The billing checks need `SMOKE_STRIPE_SANDBOX_HOST` and
+`SMOKE_STRIPE_SANDBOX_KEY_FILE` (the host that holds the key; the key is never read here): without them the row is SETUP-FAIL naming both.
+They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST`, node and Chromium on the controller, so the row is an operator row (one cell at a time).
+Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
+Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
+owner's two machines are paired through `devices.provision`. `pb reset`, the re-pair and the revoke run last. Classification: LAST.
