@@ -164,7 +164,7 @@ func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
 	if entries, _ := os.ReadDir(directory); len(entries) != 1 {
 		t.Fatalf("install left %d entries, want only pb", len(entries))
 	}
-	for _, want := range []string{"no systemd", target + " daemon --foreground", "PAPERBOAT_ENROLLMENT_CREDENTIAL"} {
+	for _, want := range []string{"no systemd", "pb login, or pb pair with a token, starts Paperboat"} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("message %q lacks %q", stderr.String(), want)
 		}

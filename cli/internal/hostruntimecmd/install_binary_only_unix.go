@@ -36,7 +36,8 @@ func installBinaryOnly(executable, directory string, stderr io.Writer) (string, 
 			return "", fmt.Errorf("installing pb to %s failed: %w", target, err)
 		}
 	}
-	fmt.Fprintf(stderr, "Installed pb at %s.\n%s\n", target, ForegroundHint(target))
+	// pb pair (with a token) and pb login start pb daemon --foreground themselves on a machine without systemd.
+	fmt.Fprintf(stderr, "Installed pb at %s. This machine has no systemd: pb login, or pb pair with a token, starts Paperboat here.\n", target)
 	return target, nil
 }
 

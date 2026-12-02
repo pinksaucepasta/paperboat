@@ -11,7 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
-func TestPairWithoutSystemdChangesNothingAndPrintsTheForegroundCommand(t *testing.T) {
+// Root without systemd with a token (the console's one-liner): pair starts pb daemon --foreground itself, with that
+// token, and never reaches the service bootstrap.
+func TestPairWithoutSystemdStartsTheForegroundDaemonWithTheToken(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("systemd and its foreground hint exist only on Linux")
 	}
@@ -26,6 +28,11 @@ func TestPairWithoutSystemdChangesNothingAndPrintsTheForegroundCommand(t *testin
 			return 1
 		}
 	}))
+	oldStart := startForegroundDaemon
+	var gotToken string
+	startForegroundDaemon = func(_ context.Context, token, _ string, _ io.Writer) error { gotToken = token; return nil }
+	t.Cleanup(func() { startForegroundDaemon = oldStart })
+	command.PersistentFlags().String("server", "", "") // the root command's flag
 	var stdout, stderr bytes.Buffer
 	command.SetOut(&stdout)
 	command.SetErr(&stderr)
@@ -33,7 +40,35 @@ func TestPairWithoutSystemdChangesNothingAndPrintsTheForegroundCommand(t *testin
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stderr.String(), "daemon --foreground") || !strings.Contains(stderr.String(), "no systemd") || strings.Contains(stderr.String(), "SECRETTOKEN123") {
+	if gotToken != "SECRETTOKEN123" {
+		t.Fatalf("foreground daemon started with token %q", gotToken)
+	}
+	if strings.Contains(stderr.String(), "SECRETTOKEN123") {
+		t.Fatalf("message = %q", stderr.String())
+	}
+}
+
+// Without a token nothing can enroll: pair changes nothing and prints how to run the foreground daemon.
+func TestPairWithoutSystemdOrTokenPrintsTheForegroundCommand(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd and its foreground hint exist only on Linux")
+	}
+	old, oldEUID, oldStart := hostruntimecmd.NoSystemd, pairEUID, startForegroundDaemon
+	hostruntimecmd.NoSystemd, pairEUID = func() bool { return true }, func() int { return 0 }
+	startForegroundDaemon = func(context.Context, string, string, io.Writer) error {
+		t.Fatal("a daemon was started without a token")
+		return nil
+	}
+	t.Cleanup(func() { hostruntimecmd.NoSystemd, pairEUID, startForegroundDaemon = old, oldEUID, oldStart })
+	command := pairCommand()
+	var stdout, stderr bytes.Buffer
+	command.SetOut(&stdout)
+	command.SetErr(&stderr)
+	command.SetArgs(nil)
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr.String(), "daemon --foreground") || !strings.Contains(stderr.String(), "no systemd") {
 		t.Fatalf("message = %q", stderr.String())
 	}
 }

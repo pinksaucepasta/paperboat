@@ -77,6 +77,15 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 	if !serverclock.Now().Before(enrollment.ExpiresAt) {
 		return errors.New("the approval to add this computer expired; run `pb login` again")
 	}
+	if hostruntimecmd.NoSystemd() && os.Geteuid() == 0 {
+		// Root without systemd (a container): the approval's token enrolls through pb daemon --foreground, started
+		// detached here, so signing in is the only step.
+		errOut := c.ErrWriter
+		if c.Bool("json") {
+			errOut = io.Discard
+		}
+		return startForegroundDaemon(c.Context, enrollment.BootstrapToken, server, errOut)
+	}
 	dir, err := os.MkdirTemp("", "pb-login-")
 	if err != nil {
 		return fmt.Errorf("prepare pairing: %w", err)
