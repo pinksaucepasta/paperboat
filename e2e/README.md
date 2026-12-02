@@ -1,6 +1,6 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-35, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-35 and G-48, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -341,6 +341,22 @@ The row now needs `account:2, team, devices:4` (creator, target, a machine to re
 (the host budget is per row) and leave the two spare ones unused. `xplat_envscopes.py` and `xplat_vault.py` are not wrapped: they drive a fixed
 three-OS fleet (xplat_fleet.py) and a shared vault password in the operator's home, which a cell does not have.
 Breaks: `scopes-wrong-target`, `vault-wrong-password`.
+
+## G-48: Free plan and size limits, and the sign-in rate limit
+
+PL-10, PL-11, PL-13, PL-14, PL-17 and PL-18 (W3-MAP Part A). On one paired Linux machine of a throwaway Free account:
+`tools/device-smoke/free_plan.py` runs as-is (PL-10, through `fixtures/smokerun.py`); a public TCP tunnel is refused with
+the Pro wording (PL-11); a 129-byte ENV name and a 256 KiB + 1 byte ENV value are refused, while a small value still sets
+(PL-13); a 4.9 MiB config file syncs from a local bare repository and a 5 MiB + 1 byte file does not (PL-14); `pb preview
+--ttl 25h` is refused naming the 24 h maximum, and `--ttl 2m` closes on time with its URL stopped (PL-18). Every refusal
+asserts a non-zero exit, that nothing was created, and that no raw Go error appears in the output.
+
+PL-17 runs last: 15 GETs of `/v1/auth/workos/state` from the machine's network must include a 429 `rate_limited` with a
+Retry-After of at least 1 second. That burst blocks sign-in from the host's network for a minute, so the row pauses for it
+before cleanup. The client's own handling of Retry-After is not asserted: no sign-in path in the code shows one.
+
+Not verified live yet: the exact text of the ENV and config refusals (the row checks non-zero exit, no leak and nothing
+created), and the config sync's first pull (it waits for automatic pull and fails loudly if a review is required first).
 
 ## A golden run in shards
 
