@@ -114,12 +114,12 @@ class Wiring(unittest.TestCase):
         self.assertTrue(all(text.index(claim) < first for claim in ('t.account(', 't.machine(', 't.browser(')))
         self.assertLess(text.index('first_key('), text.index("t.step('team bucket"))  # the bucket records: needs the key
 
-    def test_g57_is_its_own_web_row_under_30_minutes(self):
+    def test_g57_is_its_own_web_row_bounded_at_45_minutes(self):
         test = meta.load('G-57')
         self.assertIn('G-57', meta.IDS)
         self.assertEqual(tuple(test.platforms), (P.WEB,))
         self.assertIn('team', test.needs)
-        self.assertLessEqual(test.timeout, 1800)
+        self.assertEqual(test.timeout, 2700)  # worst case about 38 min plus margin
         self.assertEqual(set(test.breaks), {'cancel-not-sent'})
 
 

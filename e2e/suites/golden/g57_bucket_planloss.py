@@ -1,5 +1,5 @@
 """G-57: the team's own S3 bucket, then the team losing its plan (tools/device-smoke: team_bucket_lifecycle.py,
-recordings_planloss.py), on a paid team of its own (split from G-31 to keep both rows under 30 minutes).
+recordings_planloss.py), on a paid team of its own (split from G-31 to keep G-31 under 30 minutes).
 
 The owner buys the team the way G-31 does, shares a Linux machine with it, and makes the team's recording key with one
 console recording (first_recording_key.py through the console-start bridge). The bucket step archives a recording to the
@@ -20,7 +20,7 @@ from e2e.suites.golden import common
                  'plan loss (last): with a recording running, the team\'s Stripe subscription is cancelled at once; after the '
                  'webhook the team\'s recordings are refused with team_plan_required and a new start is refused; the '
                  'recording is kept (state ended, at least one segment) and ended at the loss with no stop sent'],
-        timeout=1800, needs=['account', 'team', 'devices:1', 'browser'],
+        timeout=2700, needs=['account', 'team', 'devices:1', 'browser'],
         breaks={'cancel-not-sent': 'the Stripe cancel is not sent, so the plan is never lost'})
 def run(t):
     account = t.account('owner')

@@ -87,7 +87,8 @@ def team_customer(call, email, team, now=None):
     if len(found) != 1:
         raise Refused('expected exactly one Stripe customer for the team, found %d' % len(found))
     customer = found[0]
-    if customer.get('livemode') is not False or customer.get('created', 0) < (now or time.time()) - 6 * 3600:
+    if (customer.get('livemode') is not False or str(customer.get('email', '')).lower() != email.lower()
+            or customer.get('created', 0) < (now or time.time()) - 6 * 3600):
         raise Refused('the customer is not a fresh test-mode one: nothing was done')
     return customer
 

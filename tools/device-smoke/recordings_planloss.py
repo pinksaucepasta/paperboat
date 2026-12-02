@@ -64,7 +64,11 @@ def main():
             restored(args, wait, recording, armed_at, lost_at, receipt)
     finally:
         session.end()
-        rec.cleanup(PB, args.target, name)
+        try:
+            rec.cleanup(PB, args.target, name)
+        except Exception:  # noqa: BLE001
+            if not args.plan_stays_lost:
+                raise  # a plan lost for good puts the team's machine out of reach: the account's deletion removes the session
     print(json.dumps(receipt), flush=True)
 
 

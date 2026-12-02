@@ -119,7 +119,7 @@ def step(t, client, team, owner, target, vault_file, sabotage=False):
         if sabotage:
             t.note('cancel', 'not sent (sabotage)')
         else:
-            t.note('cancel', json.dumps(cancel(owner.email, team.id)))
+            t.note('cancel', cancel(owner.email, team.id).get('status'))  # the subscription id stays out of the result
         code = process.wait(timeout=SMOKE_LIMIT)
     except subprocess.TimeoutExpired:
         raise V.CheckFailed(f'recordings_planloss did not finish in {SMOKE_LIMIT} s') from None

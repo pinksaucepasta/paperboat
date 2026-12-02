@@ -36,8 +36,8 @@ class FakeStripe:
         raise AssertionError(path)
 
 
-def customer(team='gpteam-abc-12', created=None, livemode=False):
-    return {'id': 'cus_1', 'livemode': livemode, 'created': created or time.time() - 60,
+def customer(team='gpteam-abc-12', created=None, livemode=False, email='gp-0a1b2c3d@example.test'):
+    return {'id': 'cus_1', 'livemode': livemode, 'email': email, 'created': created or time.time() - 60,
             'metadata': {'workspace_id': 'team:' + team}}
 
 
@@ -53,6 +53,7 @@ class StripeCancel(unittest.TestCase):
         cases = {'not a harness address': ('alice@example.test', [customer()]),
                  'live mode': ('gp-0a1b2c3d@example.test', [customer(livemode=True)]),
                  'old customer': ('gp-0a1b2c3d@example.test', [customer(created=time.time() - 7 * 3600)]),
+                 'another address': ('gp-0a1b2c3d@example.test', [customer(email='gp-ffffffff@example.test')]),
                  'no team customer': ('gp-0a1b2c3d@example.test', [customer('other')])}
         for name, (email, customers) in cases.items():
             with self.subTest(name):

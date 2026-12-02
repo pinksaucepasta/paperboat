@@ -403,8 +403,8 @@ optional `E2E_FIXTURES_URL` (default `<api>/v1/test-fixtures`) and `E2E_S3_FIXTU
    segment or more) and ended at the loss. Sabotage `cancel-not-sent` skips the cancel and must fail. Cleanup is unchanged: deleting
    the owner deletes the team, and account deletion skips a subscription already cancelled.
 
-Classification: LAST in its cell (it buys a team and ends its plan). Bound: 30 min; the bucket smoke's archive wait alone may take
-up to 25 min (a machine told "no bucket" asks again after 10 min), so a slow archive can exceed the row.
+Classification: LAST in its cell (it buys a team and ends its plan). Bound: 45 min = measured worst case (team purchase 5-8, archive wait up to 25 because a machine told "no bucket"
+asks again after 10 min, plan loss up to 8, about 38) plus margin; set from the measured time after the first live run.
 
 Selftests: `test_g31pl.py` (the Stripe cancel fences, the receipt and recording-row verdicts, the step with a mocked smoke, the
 sabotage) and `test_g31k.py` (G-57 registration, step order, claims first, first key).
