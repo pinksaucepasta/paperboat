@@ -158,7 +158,8 @@ class Cache(unittest.TestCase):
                                       .write_text('') or seen.append(os.environ.get('E2E_BUILD_BROKEN')) or
                                       given.append(broken_env and broken_env()) or []), \
                     mock.patch.object(cli.V, 'worst', return_value=V.PASS), mock.patch('builtins.print'), \
-                    mock.patch.dict(os.environ, {'E2E_BUILD_BROKEN': '/stale/of/another/run', 'E2E_G25_VARIANT': ''}):
+                    mock.patch.dict(os.environ, {'E2E_BUILD_BROKEN': '/stale/of/another/run', 'E2E_G25_VARIANT': '',
+                                                'E2E_EGRESS_ECHO_URL': 'https://echo.example.test'}):
                 cli.main(['run', '--tests', tests, '--copies', '1', '--run-dir', str(temporary(self))])
             self.assertEqual(asked, wanted, tests)
             self.assertEqual(seen, [None], tests)  # never exported to the cells before they start: the runner hands it over

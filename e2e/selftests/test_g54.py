@@ -57,6 +57,8 @@ class Docs(unittest.TestCase):
         pages = self.pages(**{'pb_exec': ['cwd', 'timeout']})
         self.assertEqual(pages, {'pb exec': {'cwd', 'timeout', 'config'}})
 
+    @unittest.skipUnless(subprocess.run(['git', '-C', str(g.config.REPO), 'rev-parse', '--git-dir'], capture_output=True).returncode == 0,
+                         'the tree is not a git checkout (a copied tree needs `git init && git add -A` first)')
     def test_the_real_reference_parses_and_lists_exec(self):
         # the index tree, not HEAD: the selftest host holds an archive of the commit, indexed but never committed
         tree = subprocess.run(['git', '-C', str(g.config.REPO), 'write-tree'], capture_output=True, text=True, check=True).stdout.strip()
