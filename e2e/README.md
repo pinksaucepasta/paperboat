@@ -485,3 +485,19 @@ They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST`, node and C
 Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
 Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
 owner's two machines are paired through `devices.provision`. The team-machine transfer and removal, `pb reset`, the re-pair and the revoke run last. The row needs five Linux machines (`devices:5`). Classification: LAST.
+
+## G-45: network drop, a 5 minute blip and UDP blocked (Linux)
+
+Wraps three existing device-smoke checks, run as they are on the client machine of the cell's own pair (`e2e/fixtures/smoke_g45.py`),
+against the cell's own throwaway account and two Linux machines. The cuts happen only on those machines: the client (`network_drop.py`
+with `--drop-seconds 30`, a held terminal: same shell, every line once; `net_blip.py` with `--down-seconds 300`: exec and a native terminal
+back within 30 s, `pb doctor` not healthy while down) and the target (`udp_blocked.py`: outbound UDP blocked except DNS and 443, exec must
+still work over TCP within 90 s). The row is OWN: it cuts networks, so it owns its two machines.
+
+Known product gap, kept as a failing step: `net_blip.py` forces a relay refusal only from a Windows device (`--refusal-helper`), and the
+refusal's diagnostics event (`TryWarn` at `cli/internal/peertransport/tailnet/regional_recovery.go:910`) is not written as a diagnostics
+event, so the "refusal fence logged" step fails on Linux until that is fixed.
+
+Not wrapped: `rebind.py` and `relay_paths.py` need two containers behind a NAT lab on a shared Docker host (not a cell machine, and their
+cut touches that host's firewall and conntrack), so PL-02's NAT rebinding and PL-03's relay-only paths stay with tools/device-smoke. The
+mid-ssh cut of PL-01 is not in any of the three checks. Mac and Windows are not covered (their smoke runs are not wrapped).
