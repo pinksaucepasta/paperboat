@@ -90,9 +90,14 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
   </div>
 </header>
 
-<script is:inline>
-  // The console sets pb_signed_in (no secret, only a hint) on the site's parent domain; read it before paint so the right button shows.
-  if (/(?:^|; )pb_signed_in=1(?:;|$)/.test(document.cookie)) document.documentElement.dataset.signedIn = ""
+<script is:inline define:vars={{ consoleUrl }}>
+  // Ask the console (same site, so its session cookie goes along) whether the visitor is signed in; tailscale.com's self/external design.
+  fetch(new URL("/api/self/external", consoleUrl), { credentials: "include", signal: AbortSignal.timeout(3000) })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => {
+      if (body && body.signed_in === true) document.documentElement.dataset.signedIn = ""
+    })
+    .catch(() => {})
 </script>
 
 <script>
