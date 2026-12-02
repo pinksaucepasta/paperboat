@@ -114,4 +114,7 @@ jobs:
             ${{ runner.temp }}/qu-out/update.raw
             ${{ runner.temp }}/qu-out/events.jsonl
             ${{ runner.temp }}/qu-out/gen-watch.txt
+            ${{ runner.temp }}/qu-out/features.out
+            ${{ runner.temp }}/qu-out/run/web.out
+            ${{ runner.temp }}/qu-out/run/web-events.jsonl
           if-no-files-found: ignore
