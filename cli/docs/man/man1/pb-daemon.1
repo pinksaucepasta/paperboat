@@ -6,14 +6,14 @@ pb-daemon - Paperboat endpoint daemon
 
 
 .SH SYNOPSIS
-\fBpb daemon [flags]\fP
+\fBpb daemon [--foreground [-- command...]] [flags]\fP
 
 
 .SH DESCRIPTION
 Paperboat endpoint daemon
 
 .PP
-Run the daemon under supervision or manage the privileged machine guard. Most users should use pb service to install, start, stop, and inspect the background process. In a Linux container without systemd, pb daemon --foreground is the container's main command: it enrolls the machine on its first start from PAPERBOAT_ENROLLMENT_CREDENTIAL (a token from pb machine add), keeps the enrollment in the state volume so a restart needs no token, runs the Paperboat service as an unprivileged runtime user and stops cleanly on SIGTERM.
+Run the daemon under supervision or manage the privileged machine guard. Most users should use pb service to install, start, stop, and inspect the background process. In a Linux container without systemd, pb daemon --foreground is the container's main command: it enrolls the machine on its first start from PAPERBOAT_ENROLLMENT_CREDENTIAL (a token from pb machine add), keeps the enrollment in the state volume so a restart needs no token, runs the Paperboat service as an unprivileged runtime user and stops cleanly on SIGTERM. To start it in the background and run your app with a recipe's ENV: pb daemon start && pb env run -- npm start.
 
 .PP
 With --json, this command group lists its available commands.
@@ -54,4 +54,4 @@ With --json, this command group lists its available commands.
 
 
 .SH SEE ALSO
-\fBpb(1)\fP, \fBpb-daemon-machine-guard(1)\fP, \fBpb-daemon-run(1)\fP
+\fBpb(1)\fP, \fBpb-daemon-machine-guard(1)\fP, \fBpb-daemon-run(1)\fP, \fBpb-daemon-start(1)\fP

@@ -80,6 +80,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb daemon machine-guard run](pb_daemon_machine-guard_run.md) | Run the machine guard under service supervision |
 | [pb daemon machine-guard uninstall](pb_daemon_machine-guard_uninstall.md) | Remove machine access while retaining cached-address protection |
 | [pb daemon run](pb_daemon_run.md) | Run Paperboat daemon under service supervision |
+| [pb daemon start](pb_daemon_start.md) | Start the Paperboat daemon in the background (a container without an init) and return once it has the recipe ENV |
 | [pb doctor](pb_doctor.md) | Check Paperboat connectivity and readiness |
 | [pb domain](pb_domain.md) | Add your own domains to the workspace |
 | [pb domain add](pb_domain_add.md) | Add a domain and show its DNS records |
