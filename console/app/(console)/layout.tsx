@@ -19,9 +19,9 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
             <ActiveNavigation />
           </Suspense>
         }
+        helpLinks={<HelpLinks />}
         userMenu={
           <WithSession>
-            <HelpLinks />
             <UserMenu statusUrl={statusUrl(process.env.PAPERBOAT_SITE_URL, process.env.PAPERBOAT_STATUS_URL)} />
           </WithSession>
         }

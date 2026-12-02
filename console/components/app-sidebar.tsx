@@ -17,8 +17,16 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 
-/** `navigation` and `userMenu` are passed in so the server layout owns their Suspense boundaries. */
-export function AppSidebar({ navigation, userMenu }: { navigation: React.ReactNode; userMenu: React.ReactNode }) {
+/** `navigation` and `userMenu` are passed in so the server layout owns their Suspense boundaries. `helpLinks` sits above the footer's border. */
+export function AppSidebar({
+  navigation,
+  helpLinks,
+  userMenu,
+}: {
+  navigation: React.ReactNode
+  helpLinks?: React.ReactNode
+  userMenu: React.ReactNode
+}) {
   const { setOpenMobile } = useSidebar()
   return (
     <Sidebar>
@@ -30,6 +38,7 @@ export function AppSidebar({ navigation, userMenu }: { navigation: React.ReactNo
         <div className="flex flex-col py-2">{navigation}</div>
       </SidebarContent>
       <SidebarFooter className="gap-0 p-0">
+        {helpLinks && <div className="px-2 pb-1">{helpLinks}</div>}
         <div className="border-t p-2">{userMenu}</div>
       </SidebarFooter>
     </Sidebar>
