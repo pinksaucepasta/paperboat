@@ -1,0 +1,98 @@
+// G-19 console sweep: the pages every account can open and what an idle page may request. Pure data and judgement, no
+// browser: g19_pages.mjs drives it, test_g19_sweep.py checks ROUTES against console/lib/sections.ts and console/app and
+// POLLS against the console source (refetchInterval), so a new page or a new poll fails the selftests until it is added here.
+import { judgePolling, shape } from "./polling.mjs"
+
+export const IDLE_SECONDS = 30
+// a page's own start: the load itself may fetch one endpoint a few times (several components, a retry), never more
+export const LOAD_FETCHES = 3
+
+// <machine> becomes the paired machine's id. Mirrors console/lib/sections.ts (sections, machineTabs) plus the settings
+// and account pages of console/app.
+export const ROUTES = [
+  "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/config", "/network", "/usage", "/activity",
+  "/settings/api-tokens", "/team", "/billing",
+  "/settings/api-tokens/new", "/account", "/account/delete",
+  ...["", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "activity", "recordings"].map((tab) => `/machines/<machine>${tab ? "/" + tab : ""}`),
+]
+
+// console/app pages that are not swept, each with why
+export const NOT_SWEPT = {
+  "/machines/[machineId]/[tab]": "its tabs are listed above",
+  "/previews/[id]": "needs a preview, which a first session does not have",
+  "/previews/[id]/inspect": "needs a preview",
+  "/tunnels/[id]": "needs a tunnel",
+  "/recordings/[id]": "needs a recording",
+  "/terminal/[id]": "a live terminal session (G-10, G-23)",
+  "/terminals/[id]": "a live terminal session (G-10, G-23)",
+  "/terminals/new": "starts a terminal session (G-10, G-23)",
+  "/access-login": "sign-in of a tunnel's visitor (G-18)",
+  "/auth/deleted": "sign-in outcome page (G-01, G-22)",
+  "/auth/failed": "sign-in outcome page (G-01, G-22)",
+  "/cli/authorize": "needs a CLI approval code (G-03)",
+  "/github/callback": "GitHub redirect target (G-34)",
+  "/github/connect": "starts the GitHub connection (G-34)",
+  "/github/done": "GitHub redirect target (G-34)",
+}
+
+// What the console polls (console/lib/*.ts, console/components/**): path of the request with ids as :id, every = seconds
+// between two requests in the poll's fastest state (a poll that speeds up while something settles is given its fast rate),
+// source = the file with the refetchInterval, pages = the routes that mount it ("all": every console page; [] = only a
+// dialog or a state a first session does not reach), n = queries of that path with their own interval.
+const tab = (...names) => names.map((name) => `/machines/<machine>${name ? "/" + name : ""}`)
+const machineTabs = tab("", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "activity", "recordings")
+const poll = (path, every, source, pages = [], n = 1) => ({ path: `/api/v1/${path}`, every, source, pages, n })
+const pickers = ["/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/activity"] // machine picker
+export const POLLS = [
+  poll("team-inbox/requests", 30, "lib/requests.ts", "all"),
+  poll("team-invitations", 30, "lib/requests.ts", "all"),
+  poll("teams/:id", 30, "lib/requests.ts", "all"),
+  poll("machines", 3, "lib/api.ts", [...pickers, ...machineTabs, "/network", "/settings/api-tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
+  poll("machines", 3, "lib/machine-list.ts", ["/"]),
+  poll("machines/summary", 15, "lib/api.ts", ["/"]),
+  poll("machines/running-counts", 30, "lib/api.ts", ["/"]),
+  poll("machines/:id", 3, "lib/api.ts", [...machineTabs, "/files", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]), // only while the id is not in the list
+  poll("machines/:id/network-latency", 120, "lib/api.ts", ["/machines/<machine>"]),
+  poll("previews", 10, "lib/tunnels.ts", ["/previews", "/machines/<machine>/previews"], 3), // page + active and ended counts
+  poll("tunnels", 15, "lib/tunnels.ts", ["/tunnels", "/machines/<machine>/tunnels"]),
+  poll("tunnels/:id", 3, "lib/tunnels.ts", ["/tunnels/[id]"]),
+  poll("tunnels/:id/status", 10, "lib/tunnels.ts", ["/tunnels/[id]"], 2),
+  poll("tunnels/:id/domains", 15, "lib/tunnels.ts", ["/tunnels/[id]"]),
+  poll("previews/:id", 10, "components/tunnels/preview-page.tsx", ["/previews/[id]"]),
+  poll("previews/:id", 10, "components/tunnels/inspector-page.tsx", ["/previews/[id]/inspect"]),
+  poll("previews/:id", 1, "components/tunnels/new-preview.tsx", []), // the create dialog, until routing
+  poll("selfhost/installations", 10, "lib/network.ts", ["/network"], 2), // installations + pool servers
+  poll("selfhost/installations", 5, "components/network/regions-section.tsx", ["/network"]),
+  poll("selfhost/installations", 3, "components/network/add-machine-to-region-dialog.tsx", []),
+  poll("selfhost/regions", 10, "lib/network.ts", ["/network"]),
+  poll("edges/pair", 30, "lib/network.ts", ["/network"]),
+  poll("domains", 5, "lib/workspace-domains.ts", ["/network", "/tunnels/[id]"]), // 60 s unless one is settling
+  poll("config-sync/status", 15, "lib/config-sync.ts", ["/config", "/machines/<machine>/config"], 3),
+  poll("machines/:id/inbox", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
+  poll("team-inbox/requests", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
+  poll("terminal-sessions", 15, "lib/terminal/queries.ts", ["/terminals", "/machines/<machine>/terminals"], 3), // page + open and closed counts
+  poll("terminal-sessions/:id/sharing", 4, "lib/terminal/queries.ts", ["/terminals/[id]"]),
+  poll("terminal-sessions/:id/browser-session", 4, "components/terminal/terminal-join.tsx", ["/terminal/[id]"]),
+  poll("machine-enrollments/:id", 2, "lib/enrollment.ts", []), // the Add machine dialog
+  poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
+  poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
+  poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/previews/[id]/inspect"]),
+]
+// timers that make no HTTP request
+export const NOT_HTTP = ["lib/use-now.ts", "lib/inspector/feed.ts"]
+
+const keyOf = shape
+
+/** counted: [[path, times]] of /api/ requests one page made; route: its ROUTES entry (ids as <machine>); seconds: how long it was watched. -> problems. */
+export function judgeIdle(counted, route, seconds) {
+  const problems = judgePolling(counted, 0, seconds) // no shared poll faster than every 3 s, whatever the table says
+  const here = POLLS.filter((poll) => poll.pages === "all" || poll.pages.includes(route))
+  const merged = new Map()
+  for (const [path, count] of counted) merged.set(keyOf(path), (merged.get(keyOf(path)) ?? 0) + count)
+  for (const [key, count] of merged) {
+    const polls = here.filter((entry) => entry.path === key)
+    const allowed = LOAD_FETCHES + polls.reduce((sum, entry) => sum + entry.n * Math.floor(seconds / entry.every), 0)
+    if (count > allowed) problems.push(`${key} was requested ${count} times in ${Math.round(seconds)}s, at most ${allowed} (${polls.length ? `polled every ${polls.map((entry) => entry.every).join("s and every ")}s` : "not a poll"}) on ${route}`)
+  }
+  return problems
+}

@@ -297,8 +297,10 @@ done
     # Host processes only: pb inside containers on the same runner is not an install on this host.
     LEFTOVERS = r'''
 for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /usr/bin/pb; do [ -e "$p" ] && echo "binary $p"; done
-for d in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /opt/paperboat; do
+for d in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /opt/paperboat /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish; do
   sudo -n test -e "$d" && echo "state $d"; done
+# the recipe ENV hook also edits shared files; a line or block of it left there is a leftover
+for f in /etc/environment /etc/bash.bashrc /etc/bashrc /etc/zshenv /etc/zsh/zshenv; do sudo -n grep -qiE "paperboat-env-hook|paperboat recipe ENV" "$f" 2>/dev/null && echo "state $f (recipe ENV hook)"; done
 for f in "$HOME"/.config/systemd/user/paperboat* /etc/systemd/system/paperboat*; do [ -e "$f" ] && echo "unit $f"; done
 mine=$(readlink /proc/self/ns/pid)
 for p in $(pgrep '^(pb$|paperboat)' 2>/dev/null); do
@@ -326,6 +328,7 @@ rm -f "$HOME"/.config/systemd/user/paperboat*; sudo -n rm -f /etc/systemd/system
 systemctl --user daemon-reload 2>/dev/null; sudo -n systemctl daemon-reload
 rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb
 sudo -n rm -rf "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /opt/paperboat
+sudo -n rm -f /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
 true
 '''

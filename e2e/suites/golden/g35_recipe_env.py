@@ -1,0 +1,270 @@
+"""G-35: a machine paired from a recipe gets the recipe's vault values system-wide, follows a changed value, and loses them on uninstall.
+
+A creator machine of a throwaway account makes an ENV vault with one value (it contains a space) and a recipe that reads the
+vault. A fresh machine pairs from the recipe, and the value must be in everything new that starts on it: a non-interactive ssh
+command, an interactive login shell, a new service-manager job (a systemd user unit, a launchd job, a process started by Windows'
+Task Scheduler with the machine environment) and `pb exec`; a stock container without systemd gets it through `pb daemon start`
+and `pb env run`, and a login shell in it. A changed value must arrive within 6 minutes. `pb uninstall` takes it away again and
+leaves nothing behind."""
+import json
+import re
+import secrets
+
+from e2e.core import platforms as P
+from e2e.core.meta import golden
+from e2e.fixtures import build
+from e2e.suites.golden import common, g13_ssh, sshsetup
+
+UPDATE_BOUND = 360  # the user's bound for a changed value to reach the machine
+PAIR_BOUND = 300
+TOKEN = re.compile(r'pbr_[a-z0-9]{10}_[a-z0-9]{52}')
+
+
+def variable_name(tag):
+    """A valid, non-reserved variable name for this cell."""
+    return 'G35_' + re.sub(r'[^A-Za-z0-9]', '', tag).upper()
+
+
+def value_of(tag, word):
+    """A value with a space, a quote and a dollar sign: what a shell hook gets wrong first."""
+    return f"{word} value {tag} it's $HOME"
+
+
+def recipe_source(vault):
+    return json.dumps({'env': {'vaults': [vault]}}, indent=2) + '\n'
+
+
+def echo_command(device, name):
+    """The command that prints the variable's value and nothing else, for the shell `device` runs commands in."""
+    if device.is_windows:
+        return f'[Console]::Out.Write($env:{name})'
+    return f'printenv {name}'
+
+
+def ssh_command(device, name):
+    """The same for a command `pb ssh` runs (Windows OpenSSH runs it in cmd.exe)."""
+    return f'echo %{name}%' if device.is_windows else f'printenv {name}'
+
+
+def scan_command(device, name):
+    """Lists where on the machine the variable still is, empty when nowhere. Not for Windows (see windows_scan)."""
+    files = '/etc/environment /etc/profile.d /etc/systemd /etc/bash.bashrc /etc/bashrc /etc/zshenv /etc/zsh /etc/fish /etc/paperboat'
+    return f'grep -rIl {name} {files} 2>/dev/null; true'
+
+
+def windows_scan(name):
+    return (f"[Environment]::GetEnvironmentVariable('{name}','Machine'); "
+            "if (Test-Path (Join-Path $env:ProgramData 'Paperboat\\env-hook.json')) { 'env-hook.json' }")
+
+
+def same(got, wanted):
+    return got.replace('\r\n', '\n').rstrip('\n') == wanted
+
+
+@golden('G-35', title='recipe machine gets the vault value system-wide, follows a change, loses it on uninstall',
+        platforms=(P.LINUX, P.MACOS, P.WINDOWS, P.DEBIAN),
+        asserts=['a machine paired from a recipe whose vault has a value (with a space) has it in a non-interactive ssh '
+                 'command, an interactive login shell, a new service-manager job (systemd unit, launchd job, Windows '
+                 'service-started process) and `pb exec`',
+                 'in a stock container without systemd, `pb daemon start` then `pb env run -- env` shows the value, and '
+                 'so does a login shell (`bash -lc env`)',
+                 'a value changed in the vault reaches the machine within 6 minutes',
+                 '`pb uninstall` removes the value from every one of those places and leaves nothing behind',
+                 'Linux: a value of the account\'s own (non-recipe) ENV vault, set with `pb env set`, shows in a new interactive '
+                 'shell after `pb env hook --install`, in `pb env run` and in `pb exec`, and is gone from all three once it is '
+                 'removed'],
+        timeout=2700, needs=['account', 'devices:2'],
+        breaks={'value-not-changed': 'the vault value is not changed, so the machine cannot follow it',
+                'value-left-behind': 'the value is written into a login-shell file again after the uninstall',
+                'normal-value-kept': 'the account\'s own vault value is not removed before the removal checks'})
+def run(t):
+    account = t.account()
+    creator = t.machine(account, 'creator', platform=P.LINUX)
+    with t.setup('pb login on the creator'):
+        common.sign_in(t, creator, account)
+    container = t.platform in P.CONTAINERS
+    target = t.device('target')
+    alias = t.unique('g35m')
+    with t.setup('install pb on the target'):
+        target.install_build(build.manifest()).ok()
+        if not container:
+            sshsetup.ensure_sshd(t, target)
+    tag = t.unique('g35')
+    name, vault = variable_name(tag), t.unique('g35v')
+    first, second = value_of(tag, 'first'), value_of(tag, 'second')
+    password = t.secret('Pw-' + secrets.token_urlsafe(18))
+
+    with t.setup('the vault and its value on the creator'):
+        creator.pb('env', 'init', '--password-stdin', input=password + '\n', timeout=240).ok()
+        creator.pb('env', 'unlock', '--password-stdin', input=password + '\n', timeout=120).ok()
+        creator.pb('env', 'vault', 'create', vault, timeout=120).ok()
+        creator.pb('env', 'set', name, '--vault', vault, '--value-stdin', input=first, timeout=120).ok()
+    t.cleanup(lambda: creator.pb('env', 'vault', 'delete', vault, timeout=90), f'vault {vault}')
+
+    recipe = t.unique('g35r')
+    with t.setup('the recipe'):
+        path = creator.path(creator.workdir, f'{recipe}.jsonc')
+        creator.write(path, recipe_source(vault).encode())
+        made = creator.pb('recipe', 'create', '-f', path, '--json', timeout=120).ok()
+        found = TOKEN.findall(f'{made.stdout}{made.stderr}')
+        for secret in found:
+            t.secret(secret)
+        recipe_token = found[0] if found else None
+    t.cleanup(lambda: revoke_recipe(creator, recipe), f'recipe {recipe}')
+
+    with t.step('pair from the recipe'):
+        t.check(recipe_token, 'pb recipe create printed no recipe token')
+        paired = target.pb('pair', '--name', alias, '--json', env={'PB_RECIPE': recipe_token}, timeout=PAIR_BOUND)
+        t.check(paired.code == 0, f'pb pair exit {paired.code}: {(paired.stdout + paired.stderr)[-400:]}')
+        t.check(recipe_token not in paired.stdout + paired.stderr, 'pb pair printed the recipe token')
+        target.name = alias
+        if container:
+            started = target.pb('daemon', 'start', timeout=180)
+            t.check(started.code == 0, f'pb daemon start exit {started.code}: {(started.stdout + started.stderr)[-400:]}')
+
+    def exec_value():
+        result = creator.pb('exec', alias, '--timeout', '60s', '--', *echo_argv(target, name), timeout=120)
+        assert result.code == 0, f'exit {result.code}: {(result.stderr or result.stdout)[-300:]}'
+        return result.stdout
+
+    surfaces = {}  # label -> function giving the value a NEW process on the target sees
+
+    def login_shell():
+        if target.is_windows:
+            return target.sh(f'powershell -NoProfile -Command "{echo_command(target, name)}"', timeout=90).ok().stdout
+        if target.platform == P.MACOS:
+            return target.sh(f'zsh -l -i -c "printenv {name}"', timeout=90).ok().stdout
+        return target.sh(f'bash -l -i -c "printenv {name}" 2>/dev/null', timeout=90).ok().stdout
+
+    def service_job():
+        return service_value(target, name, tag)
+
+    surfaces['pb exec'] = exec_value
+    surfaces['interactive login shell'] = login_shell
+    if container:
+        surfaces['pb env run'] = lambda: target.pb('env', 'run', '--', 'printenv', name, timeout=90).ok().stdout
+        surfaces['docker exec bash -lc env'] = lambda: target.sh(f'bash -lc "printenv {name}"', timeout=90).ok().stdout
+    else:
+        surfaces['non-interactive ssh'] = lambda: g13_ssh.remote_ssh(creator, target, ssh_command(target, name)).stdout
+        surfaces['new service-manager job'] = service_job
+        with t.step('pb ssh reaches the target', independent=True):
+            g13_ssh.first_connect(t, creator, target)
+
+    def check_all(wanted, when):
+        failed = []
+        for label, read in surfaces.items():
+            try:
+                got = read()
+            except Exception as problem:  # noqa: BLE001 every surface is judged, none stops the others
+                failed.append(f'{label}: {type(problem).__name__}: {str(problem)[-160:]}')
+                continue
+            if not same(got, wanted):
+                failed.append(f'{label}: {got!r}')
+        t.check(not failed, f'{when}: the value {wanted!r} is not what these see: ' + '; '.join(failed))
+
+    with t.step('the value is everywhere new on the machine', independent=True):
+        t.wait_until(lambda: same(exec_value(), first), PAIR_BOUND, 'pb exec to see the recipe value', interval=6)
+        check_all(first, 'after pairing')
+
+    with t.step('a changed value arrives within 6 minutes', independent=True):
+        if not t.broken('value-not-changed'):
+            creator.pb('env', 'set', name, '--vault', vault, '--value-stdin', input=second, timeout=120).ok()
+        t.wait_until(lambda: same(exec_value(), second), UPDATE_BOUND, 'the changed value to reach the machine', interval=10)
+        check_all(second, 'after the change')
+
+    if t.platform == P.LINUX:
+        normal_vault(t, creator, tag)
+
+    with t.step('pb uninstall removes the value and leaves nothing behind', independent=True):
+        result = target.uninstall()
+        t.equal(result.code, 0, f'pb uninstall exit ({result.output[-800:]})')
+        if t.broken('value-left-behind') and not target.is_windows:
+            target.sh(f"echo 'export {name}=x' | sudo -n tee -a /etc/environment >/dev/null", timeout=60)
+        if target.is_windows:
+            left = target.sh(windows_scan(name), timeout=90).stdout.strip()
+        else:
+            left = target.sh(scan_command(target, name), timeout=90).stdout.strip()
+            if target.platform == P.MACOS:
+                left += target.sh(f'launchctl getenv {name}', timeout=60).stdout.strip()
+        t.check(not left, f'the value or the hook is still on the machine after the uninstall: {left!r}')
+        if not container:
+            t.check(not service_value(target, name, tag), 'a new service-manager job still sees the value')
+        remaining = target.installed_leftovers() if container else target.leftovers()
+        t.check(not remaining, f'pb uninstall left behind: {remaining}')
+
+
+def echo_argv(device, name):
+    return ['powershell', '-NoProfile', '-Command', echo_command(device, name)] if device.is_windows else ['printenv', name]
+
+
+def service_value(device, name, tag):
+    """The value a job started by the service manager sees: a systemd user unit, a launchd job, a process started by Windows'
+    Task Scheduler. Empty when none."""
+    job = f'pbe2e-{tag}'
+    if device.is_windows:
+        out = f'$env:TEMP\\{job}.txt'
+        script = (f"$a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c echo %{name}%> {out}'; "
+                  f"Register-ScheduledTask -TaskName {job} -Action $a -User SYSTEM -RunLevel Highest -Force | Out-Null; "
+                  f"Start-ScheduledTask -TaskName {job}; Start-Sleep -Seconds 5; "
+                  f"Unregister-ScheduledTask -TaskName {job} -Confirm:$false; "
+                  f"if (Test-Path {out}) {{ Get-Content {out} -Raw; Remove-Item {out} }}")
+        return device.sh(script, timeout=120).stdout.strip().replace(f'%{name}%', '')
+    if device.platform == P.MACOS:
+        out = f'/tmp/{job}.txt'
+        script = (f'launchctl submit -l {job} -o {out} -e {out} -- /usr/bin/printenv {name}; sleep 4; '
+                  f'launchctl remove {job} 2>/dev/null; cat {out} 2>/dev/null; rm -f {out}')
+        return device.sh(script, timeout=90).stdout.rstrip('\n')
+    script = f'systemd-run --user --quiet --pipe --wait --collect --unit={job} printenv {name} 2>/dev/null; true'
+    return device.sh(script, timeout=90).stdout.rstrip('\n')
+
+
+def revoke_recipe(creator, recipe):
+    """Cleanup: revoke the recipe (removes its machines); the confirmation code comes with the first call."""
+    first = creator.pb('recipe', 'revoke', recipe, '--json', timeout=90)
+    step = common.payload(common.document(first.stdout or first.stderr))
+    code = (step.get('confirmation_token') or step.get('confirm')) if isinstance(step, dict) else None
+    if code:
+        creator.pb('recipe', 'revoke', recipe, '--confirm', code, '--json', timeout=90)
+
+
+def normal_vault(t, creator, tag):
+    """The account's own ENV vault on a normally paired machine (the creator): a value, the shell hook, pb env run and pb exec,
+    then its removal. The creator's ENV vault is unlocked already; the value is the account's personal one, so it applies to
+    every machine of the account."""
+    name = 'G35N_' + re.sub(r'[^A-Za-z0-9]', '', tag).upper()
+    value = value_of(tag, 'personal')
+
+    def shell():
+        return creator.sh(f'bash -i -c "printenv {name}" 2>/dev/null; true', timeout=90).stdout
+
+    def run_env():
+        return creator.pb('env', 'run', '--', 'printenv', name, timeout=90).stdout
+
+    def executed():
+        result = creator.pb('exec', creator.name, '--timeout', '60s', '--', 'printenv', name, timeout=120)
+        return result.stdout if result.code == 0 else ''
+
+    t.cleanup(lambda: creator.pb('env', 'hook', '--uninstall', timeout=60), 'the ENV shell hook on the creator')
+    t.cleanup(lambda: unset(creator, name), f'ENV value {name}')
+    with t.step('a value of the account\'s own vault shows in a new shell, pb env run and pb exec', independent=True):
+        creator.pb('env', 'set', name, '--value-stdin', '--json', input=value, timeout=120).ok()
+        installed = creator.pb('env', 'hook', '--install', timeout=90)
+        t.check(installed.code == 0, f'pb env hook --install exit {installed.code}: {(installed.stdout + installed.stderr)[-300:]}')
+        t.wait_until(lambda: same(shell(), value), 90, 'a new interactive shell to show the value', interval=5)
+        t.wait_until(lambda: same(run_env(), value), 90, 'pb env run to show the value', interval=5)
+        t.wait_until(lambda: same(executed(), value), 150, 'pb exec to show the value', interval=10)
+    with t.step('the removed value is gone from a new shell, pb env run and pb exec', independent=True):
+        if not t.broken('normal-value-kept'):
+            unset(creator, name)
+        t.wait_until(lambda: not shell().strip(), 90, 'a new shell to lose the value', interval=5)
+        t.wait_until(lambda: not run_env().strip(), 90, 'pb env run to lose the value', interval=5)
+        t.wait_until(lambda: not executed().strip(), 150, 'pb exec to lose the value', interval=10)
+
+
+def unset(creator, name):
+    """`pb env unset` asks for a confirmation code first (a destructive change); never raises, it is also the cleanup."""
+    first = creator.pb('env', 'unset', name, '--json', timeout=90)
+    step = common.payload(common.document(first.stdout or first.stderr))
+    code = step.get('confirmation_token') if isinstance(step, dict) else None
+    if code:
+        creator.pb('env', 'unset', name, '--json', '--confirm', code, timeout=90)

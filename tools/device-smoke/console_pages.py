@@ -610,9 +610,12 @@ def console_terminal_fleet(m):
     results = []
     for target in wanted:
         name, _, kind = target.partition(':')
-        found = [i for i in data(m, state, '/v1/machines?workspace=personal&limit=100&q=' + name)['items'] if i['alias'] == name]
+        items = data(m, state, '/v1/machines?workspace=personal&limit=100&q=' + name)['items']
+        # a taken name gets "-<N>" (machinealias.Candidate): match the id, the name or name-<digits>, never a bare prefix
+        found = [i for i in items if name in (i['id'], i['alias']) or re.fullmatch(re.escape(name) + r'-\d+', i['alias'])]
+        found = [i for i in found if i.get('online')] or found  # several matches: the online one
         if len(found) != 1 or not found[0].get('online'):
-            results.append(step('f307-' + name, False, '%s is not one online machine of the account' % name))
+            results.append(step('f307-' + name, False, '%s is not one online machine of the account (%d match)' % (name, len(found))))
             continue
         results.append(terminal_check(m, 'f307', found[0]['id'], state, 'f307-' + name, env={'MACHINE_SHELL': kind} if kind else None))
     return console_rows.verdict('console-terminal-fleet', results)

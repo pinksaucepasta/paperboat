@@ -1,6 +1,6 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-34, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-35, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -312,3 +312,39 @@ with git over HTTPS through the controller's own `gh auth git-credential` (no to
 `g34/<tag>.txt` and removes it in cleanup. The machine's own repository grant is asked for with its session (the call `pb config sync validate`
 makes) and used by git through a 0600 askpass script; the script prints only exit codes. Every pull revision needs `pb config approve`
 (review is mandatory on a pull machine), which the cell does from the creator.
+
+## G-35: a recipe machine gets the vault value system-wide
+
+A creator machine of a throwaway account makes an ENV vault (`pb env init`, `pb env vault create`, `pb env set --value-stdin`) with one
+value that holds a space, a quote and a dollar sign, and a recipe `{"env": {"vaults": [<vault>]}}`; a fresh machine pairs with `PB_RECIPE`.
+The value must be what every NEW process sees: `pb exec`, an interactive login shell, `pb ssh <machine> -- printenv` (non-interactive),
+and a job the service manager starts (`systemd-run --user --pipe --wait`, `launchctl submit`, a SYSTEM scheduled task on Windows). The container
+row runs `pb daemon start`, then `pb env run -- printenv` and `bash -lc printenv`. The vault value is then changed and must reach the machine
+within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/etc/profile.d`, `/etc/systemd`, the shared rc files and `/etc/paperboat`
+(Windows: the machine environment variable and `ProgramData\Paperboat\env-hook.json`) and leave the platform's leftover check clean.
+
+On Linux, G-35 also covers the account's own (non-recipe) ENV vault on the creator, a normally paired machine: `pb env set` (personal layer), `pb env hook --install`,
+then a new interactive shell, `pb env run -- printenv` and `pb exec` show the value, and after `pb env unset` (with its confirmation code) all three lose it.
+`pb ssh` into the same machine is not part of it (a machine does not ssh to itself); the plain-ssh delivery and the scope layers (machine, tag) stay in
+tools/device-smoke (`env_ssh_hook.py`, `env_scopes.py`, `env_delivery.py`).
+
+## A golden run in shards
+
+Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...
+--run-dir <its own dir>` with the same `E2E_BUILD_SHA` (the harness may be newer: the row must exist in it). When the shards have
+ended, `python3 -m e2e report <first run dir> <later shard dirs...> [--out DIR]` writes one report of every cell (results.json + report.md,
+default `<first>/combined`), naming the shards; shards of different builds, or one without results (still running), are refused.
+Leftover checks run in every cell as always, so they are in the combined report too.
+
+## G-19 sweep: every console page loads, throws nothing and does not loop
+
+After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
+machine tabs, `/settings/api-tokens/new`, `/account`, `/account/delete`; four pages at a time, each in its own context with the session) and
+leaves it idle for 30 s. Each page must settle with no error-boundary text, no uncaught `pageerror` and no 5xx, and its `/api/` requests are
+judged by `judgeIdle`: `polling.mjs` `judgePolling` (no shared poll faster than every 3 s) plus, per endpoint, at most 3 fetches for the load and
+one per documented poll interval. The documented polls are the table `POLLS` (path, seconds, source file, pages), one row per `refetchInterval`
+in `console/`. Only loads, crashes and loops are checked; page actions are a person's check. Pages that need a created preview, tunnel,
+recording or terminal session are listed with the reason in `NOT_SWEPT`. `e2e/selftests/test_g19_sweep.py` fails when `sections.ts` or
+`console/app` gains a page, or `console/` gains a poll, that `sweep.mjs` does not list. `tools/device-smoke/console_all_pages.mjs` (read-only
+walk of check-all-pages.js in one page by client-side navigation: error text, dead links, raw text, empty states) is not wrapped: it has no
+per-page crash, 5xx or request count and no idle window.

@@ -55,6 +55,17 @@ def listing(team, machine=None):
     return pb_json(*args)['recordings']
 
 
+def resolve_target(target):
+    """The one machine a target names: its id, its alias, or alias-<N> (a taken name gets "-<N>", machinealias.Candidate).
+    Several matches: the online one. Not exactly one: fail. A lookup error is raised, never swallowed."""
+    machines = pb_json('--workspace', os.environ['PB_SMOKE_WORKSPACE'], 'machine', 'list', '--all')['machines']
+    found = [m for m in machines if target in (m['id'], m['alias']) or re.fullmatch(re.escape(target) + r'-\d+', m['alias'])]
+    found = [m for m in found if m.get('online')] or found
+    if len(found) != 1:
+        raise RuntimeError('%r names %d machines of %s, want exactly one' % (target, len(found), os.environ['PB_SMOKE_WORKSPACE']))
+    return found[0]
+
+
 def unlock(password_file):
     if not password_file:
         return
@@ -335,6 +346,7 @@ def main():
     args = parser.parse_args()
     os.environ['PB_SMOKE_WORKSPACE'] = args.team
     unlock(args.vault_password_file)
+    args.target = resolve_target(args.target)['alias']  # every later step then uses the machine's actual alias
     if command_result(PB, 'recordings', '--help', timeout=60).returncode:
         raise RuntimeError('pb recordings --help failed')
     phases = args.only.split(',')
