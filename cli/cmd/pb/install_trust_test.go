@@ -14,8 +14,8 @@ import (
 // (install summary, pairing, pb status, pb doctor) says so in the same words.
 func TestBrowserTrustPendingMessageNamesTheDomainAndTheRetry(t *testing.T) {
 	for _, c := range []struct{ goos, domain, want string }{
-		{"darwin", "ppr.boats", "Browser HTTPS for *.ppr.boats isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
-		{"windows", "ppr.boats", "Browser HTTPS for *.ppr.boats isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust`."},
+		{"darwin", "example.test", "Browser HTTPS for *.example.test isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
+		{"windows", "example.test", "Browser HTTPS for *.example.test isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust`."},
 		{"linux", "", "Browser HTTPS isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust`."},
 	} {
 		if got := browserTrustPendingMessage(c.goos, c.domain); got != c.want {
@@ -32,7 +32,7 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 	retryBrowserTrust = func(context.Context, io.Writer) error { retries++; return retryErr }
 	run := func(trusted bool) (string, string, error) {
 		installedGuardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
-			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, DefaultBrowserDomain: "ppr.boats"}, nil
+			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, DefaultBrowserDomain: "example.test"}, nil
 		}
 		command := trustCommand()
 		var out, errOut bytes.Buffer
