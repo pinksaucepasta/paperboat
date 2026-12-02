@@ -39,13 +39,14 @@ def curl(url, resolve=None, pin=None, insecure=False):
 
 def relay_pins(text, now=None):
     """{(host, port): 'sha256//<base64>'} from a relay file (the daemon's copy of the signed candidate set). The set is already
-    verified by the daemon that wrote it; an expired or unreadable set gives no identities, never a guess."""
+    verified by the daemon that wrote it. An expired or unreadable set raises ValueError('relay set unreadable: <why>'): a probe that
+    is told to pin must never fall back to an unpinned check."""
     try:
         token = json.loads(text)["candidate_set"]
         payload = token.split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         if claims["exp"] <= (now if now is not None else time.time()):
-            return {}
+            raise ValueError("relay set unreadable: the signed set has expired")
         pins = {}
         for node in claims["nodes"]:
             spki = node.get("tls_spki_sha256")
@@ -53,30 +54,36 @@ def relay_pins(text, now=None):
                 raw = base64.urlsafe_b64decode(spki + "=" * (-len(spki) % 4))
                 pins[(node["endpoint_host"], int(node["endpoint_tcp_port"]))] = "sha256//" + base64.b64encode(raw).decode()
         return pins
-    except (ValueError, KeyError, TypeError, IndexError):
-        return {}
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+        if str(error).startswith("relay set unreadable"):
+            raise
+        raise ValueError("relay set unreadable: the output is not exactly one signed relay set (is the glob matching one file?)") from error
 
 
 def load_relay_pins(cfg):
+    """None when no relay_set_cmd is configured (relay checks then judge validity only); else the pins, or ValueError('relay set unreadable: <why>')."""
     cmd = cfg.get("relay_set_cmd")
     if not cmd:
-        return {}
+        return None
     try:
         done = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=20)
-        return relay_pins(done.stdout) if done.returncode == 0 else {}
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(f"relay set unreadable: the command failed ({type(error).__name__})") from error
+    if done.returncode != 0:
+        raise ValueError(f"relay set unreadable: the command exited {done.returncode}")
+    return relay_pins(done.stdout)
 
 
-def with_identities(checks, pins):
-    """Relay checks get the key the signed set names for their host and port, when it names one."""
+def with_identities(checks, pins, why=""):
+    """With a relay_set_cmd (pins is not None) every relay check carries the key the signed set names for its host and port, or fails
+    saying why: an unreadable set (`why`) or a set that names no key for that relay. Without one the check judges validity only."""
     out = []
     for c in checks:
-        if c.get("kind") == "relay" and "pin" not in c:
+        if c.get("kind") == "relay" and "pin" not in c and (pins is not None or why):
             hostport = c["url"].split("://", 1)[1].split("/", 1)[0]
             host, _, port = hostport.rpartition(":")
-            pin = pins.get((host, int(port))) if port.isdigit() else None
-            c = {**c, "pin": pin} if pin else c
+            pin = (pins or {}).get((host, int(port))) if port.isdigit() else None
+            c = {**c, "pin": pin} if pin else {**c, "fail": why or f"relay set names no key for {hostport}"}
         out.append(c)
     return out
 
@@ -96,6 +103,8 @@ def cert_valid_now(host, port, now=None):
 def one(check):
     """One check -> (ok, ms, error)."""
     kind, start = check["kind"], time.monotonic()
+    if check.get("fail"):  # decided before the network: this check cannot be judged
+        return False, 0, check["fail"][:150]
     try:
         if kind == "tcp":
             socket.create_connection((check["host"], int(check["port"])), timeout=5).close()
@@ -273,7 +282,11 @@ def report(cfg, extra_results=()):
     try:
         net_ok = internet_ok(cfg["net_urls"])
         checks = cfg.get("checks", []) + (node_checks(fetch_nodes(cfg), cfg) if net_ok else [])
-        results = run_checks(with_identities(checks, load_relay_pins(cfg))) + list(extra_results) if net_ok else []
+        try:
+            pins, why = load_relay_pins(cfg), ""
+        except ValueError as error:  # the relay checks fail with the reason; every other check still runs
+            pins, why = {}, str(error)
+        results = run_checks(with_identities(checks, pins, why)) + list(extra_results) if net_ok else []
         if net_ok and any(not r["ok"] for r in results):  # a drop during the run must not read as an outage
             net_ok = internet_ok(cfg["net_urls"])
     except Exception as error:  # a bug in this host's own checking: say so with a heartbeat that vouches for nothing

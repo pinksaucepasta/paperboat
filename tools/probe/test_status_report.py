@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for status_report.py: checks against a local server, step mapping, signing, and the 'my internet is down' rule."""
-import base64, hashlib, json, socket, ssl, subprocess, sys, tempfile, threading, unittest
+import base64, hashlib, json, os, socket, ssl, subprocess, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -134,10 +134,43 @@ class PinnedRelay(unittest.TestCase):
         self.assertIn("//", pin.removeprefix("sha256//"))
         self.assertEqual(list(sr.relay_pins(self.relay_file(pin)).values()), [pin])
 
-    def test_an_expired_or_unreadable_set_names_no_identity(self):
-        self.assertEqual(sr.relay_pins(self.relay_file(self.pin, exp=1)), {})
-        self.assertEqual(sr.relay_pins("not json"), {})
-        self.assertEqual(sr.relay_pins('{"candidate_set": "x"}'), {})
+    def test_an_expired_or_unreadable_set_is_an_error_not_a_missing_pin(self):
+        for text in (self.relay_file(self.pin, exp=1), "not json", '{"candidate_set": "x"}', ""):
+            with self.assertRaisesRegex(ValueError, "^relay set unreadable"):
+                sr.relay_pins(text)
+
+    def relay_cmd_result(self, files):
+        """What a probe with `relay_set_cmd: cat <dir>/peer-network-relays-v1-*.json` does when the directory holds `files` (name -> text)."""
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in files.items():
+                open(os.path.join(d, name), "w").write(text)
+            cfg = {"relay_set_cmd": f"cat {d}/peer-network-relays-v1-*.json"}
+            try:
+                pins, why = sr.load_relay_pins(cfg), ""
+            except ValueError as error:
+                pins, why = {}, str(error)
+            return sr.run_checks(sr.with_identities([{"unit": "relay_x", "kind": "relay", "url": self.url}], pins, why))[0]
+
+    def test_zero_or_two_relay_files_fail_the_relay_check_with_the_reason_never_unpinned(self):
+        one = self.relay_file(self.pin)
+        got = self.relay_cmd_result({"peer-network-relays-v1-a.json": one})
+        self.assertTrue(got["ok"], got)
+        for files in ({}, {"peer-network-relays-v1-a.json": one, "peer-network-relays-v1-b.json": one}):
+            got = self.relay_cmd_result(files)
+            self.assertFalse(got["ok"], got)  # the relay itself is healthy: only the unreadable set fails it
+            self.assertTrue(got["error"].startswith("relay set unreadable"), got)
+
+    def test_a_set_that_names_no_key_for_the_checked_relay_fails_it(self):
+        claims = {"exp": 4102444800, "nodes": [{"endpoint_host": "other.example.test", "endpoint_tcp_port": 443, "tls_spki_sha256": "AAAA"}]}
+        text = json.dumps({"candidate_set": "h." + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=") + ".s"})
+        got = sr.run_checks(sr.with_identities([{"unit": "relay_x", "kind": "relay", "url": self.url}], sr.relay_pins(text)))[0]
+        self.assertFalse(got["ok"], got)
+        self.assertIn("names no key", got["error"])
+
+    def test_no_relay_set_command_means_validity_only(self):
+        self.assertIsNone(sr.load_relay_pins({}))
+        got = sr.run_checks(sr.with_identities([{"unit": "relay_x", "kind": "relay", "url": self.url}], None))[0]
+        self.assertTrue(got["ok"], got)
 
     def test_a_relay_not_in_the_set_is_still_checked_for_an_expired_certificate(self):
         self.assertTrue(sr.cert_valid_now("127.0.0.1", self.server.server_port))
@@ -214,6 +247,23 @@ class Nodes(unittest.TestCase):
             sr.report(cfg)
         self.assertEqual(ran, ["api_health", "relay:eu-1", "edge:eu-1"])  # the fixed check and both node units, from the cached list
         self.assertEqual(posted, [ran])
+
+    def test_an_unreadable_relay_set_fails_only_the_relay_units_and_the_report_still_goes_out(self):
+        key = tempfile.NamedTemporaryFile("w", delete=False); key.write("secret\n"); key.close()
+        cfg = {"url": "https://status.example.test/api/probe", "vantage": "region:eu", "key_file": key.name, "net_urls": ["http://a.test", "http://b.test"],
+               "checks": [{"unit": "api_health", "kind": "http", "url": "http://x.test"}], "relay_set_cmd": "echo not-a-relay-set"}
+        sr.write_cache(key.name + ".nodes.json", [n for n in self.NODES if n["role"] == "relay"])
+        cfg["nodes_url"] = "https://status.example.test/api/probe/nodes"
+        posted = []
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")), patch.object(sr, "internet_ok", return_value=True), \
+                patch.object(sr, "curl", return_value=(200, 0.01, "")), patch.object(sr, "post", side_effect=lambda cfg, results, net_ok: posted.append((results, net_ok))):
+            sr.report(cfg)
+        results, net_ok = posted[0]
+        self.assertTrue(net_ok)
+        by = {r["unit"]: r for r in results}
+        self.assertTrue(by["api_health"]["ok"])
+        self.assertFalse(by["relay:eu-1"]["ok"])
+        self.assertTrue(by["relay:eu-1"]["error"].startswith("relay set unreadable"), by["relay:eu-1"])
 
 
 class Reporting(unittest.TestCase):
