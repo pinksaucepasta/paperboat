@@ -32,7 +32,7 @@ class Row(unittest.TestCase):
         self.assertEqual(tuple(test.platforms), (P.WEB,))
         self.assertIn('team', test.needs)
         self.assertIn('G-31', meta.IDS)
-        self.assertEqual(set(test.breaks), {'replay-unavailable'})
+        self.assertEqual(set(test.breaks), {'replay-unavailable', 'cancel-not-sent'})
         self.assertEqual(test.timeout, 3600)
 
     def test_every_smoke_phase_has_a_step_and_its_receipt_names(self):

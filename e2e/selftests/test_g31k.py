@@ -103,7 +103,8 @@ class Wiring(unittest.TestCase):
         with open(g31.__file__) as handle:
             names = [line.split("'")[1] for line in handle.read().splitlines() if "t.step('" in line]
         self.assertTrue(names[1].startswith('team recording key'), names)
-        self.assertTrue(names[-1].startswith('team bucket'), names)
+        self.assertTrue(names[-2].startswith('team bucket'), names)
+        self.assertTrue(names[-1].startswith('plan loss'), names)  # it ends the plan: nothing may follow
 
 
 class Bridge(unittest.TestCase):

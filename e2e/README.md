@@ -383,10 +383,13 @@ optional `E2E_FIXTURES_URL` (default `<api>/v1/test-fixtures`) and `E2E_S3_FIXTU
 
 Classification: LAST in its cell (it buys a team; the team's key is replaced and reset by design).
 
-Not wrapped, a recorded skip: `recordings_planloss.py` (F25-03 plan loss). It needs the operator to end the team's plan, and the
-operator's `plan_revoke` is refused for any workspace with a live Stripe subscription (`server/internal/operatoractions/grant.go`). The
-row's checkout team cannot lose its plan from here, and the row does not comp-grant a team or touch billing. F25-03 stays on the
-smoke until a LAST row that owns a comp-granted team exists.
+4. `recordings_planloss.py --plan-stays-lost` (F25-03, LAST: it ends the team's plan; `e2e/fixtures/planloss_g31.py`): once the
+   smoke has a recording running and prints `armed`, the team's Stripe sandbox subscription is cancelled at once (DELETE, no
+   proration) by `stripe_sandbox.py cancel-team` on the billing rows' key host (`SMOKE_STRIPE_SANDBOX_HOST` /
+   `SMOKE_STRIPE_SANDBOX_KEY_FILE`; only the path is passed). The smoke waits up to 5 min for the webhook to end the plan
+   (`team_plan_required`) and requires a new start refused; the recording is then read with the read-only SQL tool: kept (ended, a
+   segment or more) and ended at the loss. Sabotage `cancel-not-sent` skips the cancel and must fail. Cleanup is unchanged: deleting
+   the owner deletes the team, and account deletion skips a subscription already cancelled.
 
 Selftests: `e2e/selftests/test_g31.py` (receipt mapping with failing cases, argv and environment of each phase, hang and non-zero
 handling, approval-link parsing, registration) and `test_g31k.py` (receipt mapping, settings, the console-start bridge answers, claim
