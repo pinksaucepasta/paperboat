@@ -67,9 +67,9 @@ Edge/relay nodes (eu-1, us-west-1) run the status probe with a small canary mach
 
 ## Canary ring
 
-Every region's canary machine tests the next, with the full set (exec, ssh, send, env, api_auth), so each region pair direction runs once per minute:
-oracle `canary-a` → anvit `canary-b` → eu `canary-eu` → us `canary-us` → `canary-a`. The oracle runs a → b itself (`canary.py`); each node's
-status probe runs "its" machine → the next in `status.json` `probe.env`, with `CANARY_B` = its own machine, `CANARY_A` = the next one in the ring,
-`RUN_A=false`, and `steps` = `exec_b_to_a ssh_b_to_a send_b_to_a env_b_to_a api_auth_b` (`CANARY_ENV_NAME`/`CANARY_ENV_VALUE` as on the oracle).
+Each node's canary machine tests the next, with the full set (exec, ssh, send, env, api_auth), so every region pair direction runs once a minute:
+anvit `canary-b` → eu `canary-eu` → us `canary-us` → `canary-b`. Nothing runs on the build host. Each node's `pb-canary` (`canary.py`) runs
+probe.sh's B-driven steps (`canary.env`): `CANARY_B` = its own machine, `CANARY_A` = the next one in the ring, `RUN_A=false`, `PROBE_STEPS` =
+`exec_b_to_a ssh_b_to_a send_b_to_a env_b_to_a api_auth_b` (`CANARY_ENV_NAME`/`CANARY_ENV_VALUE` hold the managed ENV fixture).
 A failing step names the pair in its error (`canary-eu -> canary-us: ...`). Every send removes the file it delivered from the receiver's Inbox.
 A new canary machine receives the ENV value only after a device that holds the vault is unlocked once (`pb env unlock --password-file`).
