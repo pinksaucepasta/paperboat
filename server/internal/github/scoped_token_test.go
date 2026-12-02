@@ -200,3 +200,11 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 		t.Fatalf("hidden repo err = %v calls=%v", err, scoper.calls)
 	}
 }
+
+// The zero-value scoper must not fall back to http.DefaultClient (no timeout): tools/verify-source-policy.sh default-http.
+func TestScopedTokensZeroClientIsBounded(t *testing.T) {
+	c := (HTTPScopedTokens{}).httpClient()
+	if c == http.DefaultClient || c.Timeout <= 0 {
+		t.Fatalf("zero-value client = %+v, want a client with a timeout", c)
+	}
+}

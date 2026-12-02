@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 )
 
 // RepositoryTokenScoper narrows a connected user's GitHub App user token to
@@ -47,7 +49,7 @@ func (h HTTPScopedTokens) httpClient() *http.Client {
 	if h.Client != nil {
 		return h.Client
 	}
-	return http.DefaultClient
+	return serverdiagnostics.DefaultProviderClient("github")
 }
 
 func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin string, repositoryID int64, contentsPermission string) (string, time.Time, error) {
