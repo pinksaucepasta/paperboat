@@ -54,6 +54,12 @@ def main(argv=None):
     reporting.add_argument('run_dir')
     reporting.add_argument('more', nargs='*', help='later shards of the same golden run (same build): one report of all')
     reporting.add_argument('--out', default='', help='where the combined report goes (default <run_dir>/combined)')
+    planning = commands.add_parser('plan', help='cells, rows, hosts and estimated time of a grouped run, against today')
+    planning.add_argument('--tests', default='')
+    planning.add_argument('--platforms', default='')
+    planning.add_argument('--copies', type=int, default=3)
+    planning.add_argument('--jobs', type=int, default=8)
+    planning.add_argument('--runs', default='', help='run dirs with a results.json to take durations from (comma separated)')
     grouped = commands.add_parser('group')
     grouped.add_argument('platform')
     grouped.add_argument('copy', type=int)
@@ -98,6 +104,10 @@ def main(argv=None):
             print(f'{len(tests)}/{len(meta.IDS)} tests' + (f'; missing {", ".join(missing)}' if missing else ''))
         return 0
 
+    if args.command == 'plan':
+        groups, own = plans.group_cells(tests, split(args.tests) or None, split(args.platforms) or None, args.copies)
+        print(plans.render(groups, own, args.jobs, split(args.runs) or None))
+        return 0
     broken = dict(pair.split(':', 1) for pair in split(args.broken))
     os.environ['E2E_CONTAINER_INSTALL'] = args.container_install
     select = (split(args.tests) or None, split(args.platforms) or None, args.copies)

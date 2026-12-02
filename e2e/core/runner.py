@@ -52,7 +52,8 @@ def plan_grouped(tests, ids=None, platforms=None, copies=3, data=None):
     """The cells of `e2e run --grouped`: the group cells (longest first), then the cells of their own as plan() orders
     them. Every group cell is one process; every row of it still gets a record."""
     groups, own = plans.group_cells(tests, ids, platforms, copies)
-    groups.sort(key=lambda group: (-len(group.tests), group.platform, group.copy))
+    table = plans.measured()
+    groups.sort(key=lambda group: (-plans.group_cost(group, table, None)['seconds'], group.platform, group.copy))
     return groups + (longest_first(own, data) if own else [])
 
 

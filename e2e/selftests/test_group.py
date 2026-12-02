@@ -283,6 +283,22 @@ class Plan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no cells'):
             plan.group_cells(meta.collect(), ['G-01'], [P.LINUX])
 
+    def test_the_estimate_counts_what_grouping_saves(self):
+        tests = meta.collect()
+        groups, own = plan.group_cells(tests, ['G-10', 'G-11', 'G-14'], [P.LINUX], 3)
+        result = plan.estimate(groups, own, 8, roots=[])
+        self.assertEqual((result['today']['cells'], result['grouped']['cells']), (9, 3))
+        self.assertLess(result['grouped']['installs'], result['today']['installs'])
+        self.assertLess(result['grouped']['accounts'], result['today']['accounts'])
+        self.assertIn('est. wall', plan.render(groups, own, 8, roots=[]))
+
+    def test_measured_takes_the_median_of_pass_cells_and_never_a_setup_fail(self):
+        directory = Path(tempfile.mkdtemp())
+        rows = [{'id': 'G-10', 'platform': 'linux', 'seconds': s, 'verdict': v}
+                for s, v in ((100, 'PASS'), (300, 'PASS'), (900, 'FAIL'), (5000, 'SETUP-FAIL'))]
+        (directory / 'results.json').write_text(json.dumps(rows))
+        self.assertEqual(plan.measured([directory])[('G-10', 'linux')][0], 200)
+
 
 class Launch(unittest.TestCase):
     def test_a_rows_own_result_stands_whatever_the_cell_process_exited_with(self):

@@ -16,6 +16,10 @@ needs once, shares one browser runner per account, pairs a machine to the accoun
 creates a team when the first row needs it. (core/group.py is the runner; `python3 -m e2e plan` prints the result.)
 """
 import dataclasses
+import json
+import os
+from pathlib import Path
+import statistics
 
 from e2e.core import meta, platforms as P
 
@@ -158,3 +162,161 @@ def group_cells(tests, ids=None, platforms=None, copies=3):
         raise ValueError('the selection has no cells')
     return groups, own
 
+
+# ---- what a plan costs ---------------------------------------------------------------------------------------------
+SETUP_ACCOUNT = 150   # seconds one sign-up takes (assumed: the share of a row's measured time that grouped mode saves)
+SETUP_MACHINE = 180   # seconds one install + pair + Online takes (assumed)
+GOLDEN_RUNS = ('mac', 'windows', 'linux', 'containers', 'held25', 'rr-web', 'rr-mac')  # run dirs of the last golden
+
+
+def last_golden_roots():
+    root = Path(os.environ.get('E2E_RUNS', Path.home() / 'e2e-runs')) / 'confirm'
+    return [root / name for name in GOLDEN_RUNS]
+
+
+def measured(roots=None, data=None):
+    """{(id, platform): (seconds, where from)} from the results.json of the last golden's run dirs: the median of the
+    PASS cells, else of the FAIL ones (a SETUP-FAIL says nothing about the row); then durations.json's p95; the row's
+    own timeout (half of it) is the caller's last resort."""
+    found = {}
+    for root in roots if roots is not None else last_golden_roots():
+        try:
+            records = json.loads((Path(root) / 'results.json').read_text())
+        except (OSError, ValueError):
+            continue
+        for record in records:
+            if record.get('seconds') and record.get('verdict') in ('PASS', 'FAIL'):
+                found.setdefault((record['id'], record['platform'], record['verdict']), []).append(record['seconds'])
+    table = {}
+    for (test_id, platform, verdict), seconds in found.items():
+        if verdict == 'PASS' or (test_id, platform) not in table:
+            table[(test_id, platform)] = (statistics.median(seconds), f'last golden, {verdict} x{len(seconds)}')
+    return table
+
+
+def seconds_of(test, platform, table, data=None):
+    """(seconds one cell of this row took, where the number comes from)."""
+    if (test.id, platform) in table:
+        return table[(test.id, platform)]
+    from e2e.fixtures import durations
+    p95 = durations.measured_p95(data, test.id, platform) if data else None
+    return (float(p95), 'durations.json p95') if p95 else (test.timeout / 2, 'half the timeout (never run)')
+
+
+def row_setup(test, platform):
+    """The seconds of a row's measured time that sign-up and installs account for (assumed constants above)."""
+    accounts = 1 if any(need == 'browser' or need.startswith('account') for need in test.needs) else 0
+    machines = sum(int(need.partition(':')[2]) for need in test.needs if need.startswith('devices:'))
+    return accounts * SETUP_ACCOUNT + machines * SETUP_MACHINE
+
+
+def hosts_of(test, platform):
+    """{pool: hosts} a cell of the row holds all the time: Linux (devices, the browser runner), and the Mac or Windows
+    host when the row claims one (the platform's machine is one of the devices)."""
+    from e2e.fixtures import hostbudget
+    pools = {'linux': hostbudget.linux_need(test, platform)}
+    if platform in (P.MACOS, P.WINDOWS) and any(need.startswith('devices:') for need in test.needs):
+        pools[platform] = 1
+    return {name: count for name, count in pools.items() if count}
+
+
+def accounts_of(test):
+    """Sign-ups a cell of the row makes, from its needs (`account`, `account:2`, `accounts:2`; a team adds the member)."""
+    counts = [int(n.partition(':')[2] or 1) for n in test.needs if n.startswith('account')]
+    most = max(counts, default=0)
+    return max(most, 2) if 'team' in test.needs else most
+
+
+def own_cost(test, platform, table, data):
+    seconds, source = seconds_of(test, platform, table, data)
+    return {'seconds': seconds, 'hosts': hosts_of(test, platform), 'source': source,
+            'accounts': accounts_of(test),
+            'installs': sum(int(n.partition(':')[2]) for n in test.needs if n.startswith('devices:'))}
+
+
+def group_cost(group, table, data):
+    """What one group cell costs: its fixture once, then every row's measured time without its own setup."""
+    from e2e.core import group as G
+    wanted = G.setups(group.tests, group.platform)
+    machines = sum(wanted['devices'].values())
+    seconds = int(wanted['account']) * SETUP_ACCOUNT + machines * SETUP_MACHINE
+    sources = set()
+    for test in group.tests:
+        row, source = seconds_of(test, group.platform, table, data)
+        sources.add(source)
+        seconds += max(row - row_setup(test, group.platform), 30)
+    linux = machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0) + int(wanted['account'])
+    hosts = {'linux': linux}
+    if group.platform in (P.MACOS, P.WINDOWS) and machines:
+        hosts[group.platform] = 1
+    return {'seconds': seconds, 'hosts': {k: v for k, v in hosts.items() if v}, 'source': ', '.join(sorted(sources)),
+            'accounts': max((accounts_of(t) for t in group.tests), default=0),
+            'installs': machines}
+
+
+def wall(seconds_list, jobs):
+    """Wall time of running the cells `jobs` at a time, the longest first (what runner.run does)."""
+    slots = [0.0] * max(1, jobs)
+    for seconds in sorted(seconds_list, reverse=True):
+        slots[slots.index(min(slots))] += seconds
+    return max(slots)
+
+
+def estimate(groups, own, jobs=8, roots=None, data=None):
+    """The plan's cost, grouped against today's mode for the same selection: one cell per row, platform and copy."""
+    if data is None:
+        try:
+            from e2e.fixtures import durations
+            data = durations.load()
+        except (OSError, ValueError):
+            data = None
+    table = measured(roots)
+    grouped_cells = [group_cost(group, table, data) for group in groups] + [own_cost(t, p, table, data) for t, p, _ in own]
+    todays = list(own)
+    for group in groups:
+        todays += [(test, group.platform, group.copy) for test in group.tests]
+    today_cells = [own_cost(t, p, table, data) for t, p, _ in todays]
+
+    def total(cells):
+        pools = {}
+        for cell in cells:
+            for name, count in cell['hosts'].items():
+                pools[name] = pools.get(name, 0) + count * cell['seconds']
+        return {'cells': len(cells), 'accounts': sum(c['accounts'] for c in cells), 'installs': sum(c['installs'] for c in cells),
+                'host_seconds': pools, 'wall': wall([c['seconds'] for c in cells], jobs),
+                'claims': {name: sum(c['hosts'].get(name, 0) for c in cells) for name in sorted({n for c in cells for n in c['hosts']})}}
+    return {'grouped': total(grouped_cells), 'today': total(today_cells), 'cells': grouped_cells}
+
+
+def render(groups, own, jobs=8, roots=None):
+    """The text `python3 -m e2e plan` prints."""
+    from e2e.core import group as G
+    result = estimate(groups, own, jobs, roots)
+    lines = ['GROUPED CELLS (one account, one set of paired machines, one team, one browser runner per cell)']
+    for group, cost in zip(groups, result['cells']):
+        wanted = G.setups(group.tests, group.platform)
+        shared_ids = [t.id for t in group.tests if kind(t.id) == SHARED]
+        last_ids = [t.id for t in group.tests if kind(t.id) == LAST]
+        lines.append(f'  {group.platform} #{group.copy}: {len(group.tests)} rows ~{cost["seconds"] / 60:.0f} min; hosts '
+                     + ', '.join(f'{name} {count}' for name, count in cost['hosts'].items())
+                     + f'; machines {wanted["devices"] or "none"}; account {"yes" if wanted["account"] else "no"}')
+        lines.append(f'      shared: {" ".join(shared_ids) or "-"}')
+        lines.append(f'      last:   {" ".join(last_ids) or "-"}')
+    lines.append('CELLS OF THEIR OWN (as today)')
+    for (test, platform, copy), cost in zip(own, result['cells'][len(groups):]):
+        hosts = ', '.join(f'{name} {count}' for name, count in cost['hosts'].items()) or 'no host'
+        lines.append(f'  {test.id} {platform} #{copy}: ~{cost["seconds"] / 60:.0f} min ({cost["source"]}); hosts {hosts}')
+    lines += ['', f'{"":18}{"today (a cell per row)":>24}{"grouped":>14}']
+    today, grouped = result['today'], result['grouped']
+    for label, key in (('cells', 'cells'), ('sign-ups (accounts)', 'accounts'), ('installs + pairings', 'installs')):
+        lines.append(f'{label:18}{today[key]:>24}{grouped[key]:>14}')
+    for name in sorted(set(today['claims']) | set(grouped['claims'])):
+        lines.append(f'{"host claims " + name:18}{today["claims"].get(name, 0):>24}{grouped["claims"].get(name, 0):>14}')
+    for name in sorted(set(today['host_seconds']) | set(grouped['host_seconds'])):
+        lines.append(f'{"host-hours " + name:18}{today["host_seconds"].get(name, 0) / 3600:>24.1f}'
+                     f'{grouped["host_seconds"].get(name, 0) / 3600:>14.1f}')
+    lines.append(f'{"est. wall, " + str(jobs) + " jobs":18}{today["wall"] / 3600:>23.1f}h{grouped["wall"] / 3600:>13.1f}h')
+    lines.append(f'seconds per cell: the last golden\'s median per row ({", ".join(GOLDEN_RUNS)} run dirs), else '
+                 f'durations.json p95, else half the row timeout; grouped = fixture once ({SETUP_ACCOUNT}s sign-up, '
+                 f'{SETUP_MACHINE}s per machine, assumed) + each row without its own setup.')
+    return '\n'.join(lines)

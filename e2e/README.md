@@ -13,11 +13,12 @@ untouched and are not part of this suite.
 
 Not reproduced: the Mac user is new and has no desktop session or Terminal.app; over ssh Windows shows no UAC.
 
-## Grouped mode: one cell shares one fixture (`e2e run --grouped`)
+## Grouped mode: one cell shares one fixture (`e2e run --grouped`, `e2e plan`)
 
 Today's `e2e run` is one cell per row, platform and copy: each signs up its own account, installs and pairs its own
 machines and buys its own team. `--grouped` runs, per platform and copy, **one cell** for every row that can share:
 
+    python3 -m e2e plan --copies 3                 # cells -> rows -> hosts, counts per pool, estimated time, against today
     python3 -m e2e run --grouped --platforms linux --copies 3 --jobs 8      # the old mode is unchanged without the flag
 
 `e2e/core/plan.py` is the one table that says what every row is (the lead adds a new row there; a selftest fails for a row
