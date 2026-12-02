@@ -32,3 +32,14 @@ export async function sendIncident(env: Env, subs: { email: string; token: strin
   }
   return failed
 }
+
+export const alertMailEnabled = (env: Env) => Boolean(env.MAIL_ENDPOINT && env.MAIL_KEY && env.MAIL_FROM && env.ALERT_MAIL_TO)
+
+export interface AlertLine { id: string; kind: "red" | "recovered"; step: string; text: string; at: string }
+/** One mail per post of canary alert lines to the owner address from config; the provider's idempotency key makes a retry of the same post one mail. */
+export function sendAlertMail(env: Env, vantage: string, lines: AlertLine[]) {
+  const head = lines[0], more = lines.length > 1 ? ` (+${lines.length - 1} more)` : ""
+  const subject = `[Paperboat canary] ${head.kind === "red" ? "RED" : "RECOVERED"} ${head.step} (${vantage})${more}`.replace(/[\r\n]/g, " ")
+  const html = lines.map((l) => `<p><b>${l.kind === "red" ? "RED" : "RECOVERED"}</b> ${esc(l.step)} · ${esc(l.at)}<br>${esc(l.text)}</p>`).join("") + `<p>From ${esc(vantage)}.</p>`
+  return send(env, env.ALERT_MAIL_TO!, subject, html, `alert-${vantage}-${lines.map((l) => l.id).join("-")}`.slice(0, 200))
+}

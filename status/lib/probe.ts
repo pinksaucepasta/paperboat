@@ -1,4 +1,4 @@
-import type { Env } from "./types.ts"
+import type { Catalog, Env } from "./types.ts"
 import { loadCatalog, unitIds, type Reported } from "./store.ts"
 
 const SKEW_MS = 120_000
@@ -12,11 +12,14 @@ export async function sign(key: string, message: string): Promise<string> {
 
 export interface Parsed { vantage: string; probeTs: number; netOk: boolean; build: string; results: Reported }
 
-/** A probe write is `HMAC-SHA256(vantage key, "<vantage>\n<timestamp>\n<body>")` in x-status-signature. Returns the parsed body or an error. */
-export async function verifyProbe(env: Env, request: Request, body: string, now: number): Promise<Parsed | string> {
+type Signed = { vantage: string; ts: number; data: Record<string, unknown>; cat: Catalog }
+
+/** A signed write is `HMAC-SHA256(vantage key, "<vantage>\n<timestamp>\n<body>")` in x-status-signature, from a declared vantage with a key and a timestamp within SKEW_MS. */
+export async function verifySigned(env: Env, request: Request, body: string, now: number): Promise<Signed | string> {
   let keys: Record<string, string>
-  let data: { vantage?: unknown; ts?: unknown; net_ok?: unknown; build?: unknown; results?: unknown }
+  let data: Record<string, unknown>
   try { keys = JSON.parse(env.PROBE_KEYS) ; data = JSON.parse(body) } catch { return "bad request" }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return "bad request"
   const vantage = data.vantage
   const cat = await loadCatalog(env.DB)
   if (typeof vantage !== "string" || !cat.vantages.includes(vantage) || !keys[vantage]) return "unknown vantage"
@@ -24,6 +27,14 @@ export async function verifyProbe(env: Env, request: Request, body: string, now:
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(keys[vantage]), { name: "HMAC", hash: "SHA-256" }, false, ["verify"])
   const sig = request.headers.get("x-status-signature") ?? ""
   if (!/^[0-9a-f]{64}$/.test(sig) || !(await crypto.subtle.verify("HMAC", key, hex(sig), new TextEncoder().encode(`${vantage}\n${data.ts}\n${body}`)))) return "bad signature"
+  return { vantage, ts: data.ts, data, cat }
+}
+
+/** A probe write: a signed body with the results of this minute. Returns the parsed body or an error. */
+export async function verifyProbe(env: Env, request: Request, body: string, now: number): Promise<Parsed | string> {
+  const signed = await verifySigned(env, request, body, now)
+  if (typeof signed === "string") return signed
+  const { vantage, ts, data, cat } = signed
   const results: Reported = {}
   const known = unitIds(cat)
   if (data.net_ok === true && Array.isArray(data.results)) {
@@ -32,7 +43,7 @@ export async function verifyProbe(env: Env, request: Request, body: string, now:
         results[r.unit] = [r.ok ? 1 : 0, Math.max(0, Math.round(Number(r.ms) || 0)), typeof r.error === "string" ? r.error.slice(0, 160) : undefined]
     }
   }
-  return { vantage, probeTs: data.ts, netOk: data.net_ok === true, build: typeof data.build === "string" ? data.build : "", results }
+  return { vantage, probeTs: ts, netOk: data.net_ok === true, build: typeof data.build === "string" ? data.build : "", results }
 }
 
 /** A probe host asks which managed nodes to check: the same signature as a report, over `<vantage>\n<timestamp>\nnodes`, in headers. Returns the vantage name or an error. */

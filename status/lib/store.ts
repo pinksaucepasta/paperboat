@@ -16,6 +16,7 @@ const DAY = 86_400_000
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 export const minute = (ms: number) => Math.floor(ms / 60_000) * 60_000
 export const HISTORY_DAYS = 90
+export const ALERT_KEEP = 1000, ALERT_KEEP_MS = 30 * DAY // the alert log (lib/alerts.ts): newest rows and age
 /** How long a unit with no decision yet may show as "new / collecting data" before it is "delayed": a node that no probe ever reports must still show up. */
 export const NEW_MS = 30 * 60_000
 
@@ -100,6 +101,7 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
   const put = (k: string, v: string) => db.prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v)
   writes.push(db.prepare("DELETE FROM reports WHERE ts < ?").bind(now - 3_600_000))
   writes.push(put("evidence", JSON.stringify(evidence)), put("evaluated_at", String(now)))
+  writes.push(db.prepare("DELETE FROM alerts WHERE received < ? OR seq < (SELECT seq FROM alerts ORDER BY seq DESC LIMIT 1 OFFSET ?)").bind(now - ALERT_KEEP_MS, ALERT_KEEP - 1)) // the alert log stays bounded
   writes.push(db.prepare("DELETE FROM uptime_day WHERE day < ?").bind(dayOf(now - (HISTORY_DAYS + 10) * DAY)))
   writes.push(db.prepare("DELETE FROM kv WHERE (k LIKE 'sub:%' AND k < ?) OR (k LIKE 'idem:%' AND CAST(json_extract(v, '$.ts') AS INTEGER) < ?)").bind(`sub:${dayOf(now - 7 * DAY)}`, now - 86_400_000))
   await db.batch(writes)

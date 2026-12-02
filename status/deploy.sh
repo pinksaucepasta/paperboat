@@ -8,6 +8,8 @@
 #                   STATUS_NODES_URL (the server's /v1/operations/status/nodes: the relay and edge components)
 #   probe-<vantage>.key  one signing key per probe host      admin.token  the admin panel's bearer token
 #   nodes.token     the server's PAPERBOAT_STATUS_NODES_TOKEN (the relay and edge components come from the server's managed nodes)
+#   alerts.token    the bearer token of the read-only alert log (GET /api/alerts), for the relay that forwards canary alerts (optional)
+#   deploy.env also takes ALERT_MAIL_TO: the owner's address for canary alert mail (needs mail.key; alerts are stored and pullable without it)
 #   checks.json     the cron's own checks [{unit,url,expect?,redirect?}]      mail.key  mail provider key (optional)
 # usage: status/deploy.sh
 set -euo pipefail
@@ -25,7 +27,8 @@ wr d1 execute paperboat-status --remote --file schema.sql >/dev/null
 
 mail=(); [ ! -f "$cfg/mail.key" ] || mail=(--var "MAIL_ENDPOINT:$MAIL_ENDPOINT" --var "MAIL_FROM:$MAIL_FROM")
 nodes=(); [ ! -f "$cfg/nodes.token" ] || nodes=(--var "STATUS_NODES_URL:${STATUS_NODES_URL:?STATUS_NODES_URL is needed with nodes.token}")
-wr deploy --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} >/dev/null
+alert=(); [ -z "${ALERT_MAIL_TO:-}" ] || alert=(--var "ALERT_MAIL_TO:$ALERT_MAIL_TO")
+wr deploy --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} ${alert[@]+"${alert[@]}"} >/dev/null
 
 # Secrets in one bulk call from a private temp file; nothing is echoed.
 tmp=$(umask 077; mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -39,6 +42,8 @@ if os.path.exists(f"{cfg}/mail.key"):
     out["MAIL_KEY"] = read("mail.key")
 if os.path.exists(f"{cfg}/nodes.token"):
     out["STATUS_NODES_TOKEN"] = read("nodes.token")
+if os.path.exists(f"{cfg}/alerts.token"):
+    out["ALERTS_TOKEN"] = read("alerts.token")
 print(json.dumps(out))
 PY
 wr secret bulk "$tmp/secrets.json" >/dev/null

@@ -390,6 +390,114 @@ test("a unit with no decision yet is 'new / collecting data' on its own row and 
   await setNodes(NODES)
 })
 
+// Canary alerts: signed lines from a node probe, stored once by id, one mail per post, a bounded log with an authenticated pull.
+const MAILENV = () => ({ ...env(), MAIL_ENDPOINT: "https://mail.test/send", MAIL_KEY: "mk", MAIL_FROM: "status@example.test", ALERT_MAIL_TO: "owner@example.test", ALERTS_TOKEN: "read-secret" }) as Env
+const aline = (i: number, over: object = {}) => ({ id: `alert-${String(i).padStart(6, "0")}`, kind: "red", step: "exec_b_to_a", text: `canary-eu -> canary-us: step ${i} failed`, at: "2026-12-02T12:00:00Z", ...over })
+async function postAlert(lines: unknown[], e: Env = MAILENV(), { key = "k-anvit", vantage = "vantage-b", ts = Date.now(), raw }: { key?: string; vantage?: string; ts?: number; raw?: string } = {}) {
+  const body = raw ?? JSON.stringify({ vantage, ts, lines })
+  return call(new Request("https://status.test/api/probe/alert", { method: "POST", body, headers: { "x-status-signature": await sign(key, `${vantage}\n${ts}\n${body}`) } }), e, ctx)
+}
+async function withMail<T>(run: (sent: { to: string[]; subject: string; html: string }[]) => Promise<T>, status = 200): Promise<T> {
+  const real = globalThis.fetch, sent: { to: string[]; subject: string; html: string }[] = []
+  globalThis.fetch = (async (_u: unknown, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return new Response("{}", { status }) }) as typeof fetch
+  try { return await run(sent) } finally { globalThis.fetch = real }
+}
+const alertRows = async () => (await db.prepare("SELECT id, mailed FROM alerts ORDER BY seq").all<{ id: string; mailed: number }>()).results
+
+test("alerts: a bad signature, an unknown vantage, a stale post and an oversize body are refused and store nothing", async () => {
+  await db.prepare("DELETE FROM alerts").run()
+  assert.equal((await postAlert([aline(1)], MAILENV(), { key: "wrong" })).status, 401)
+  assert.equal((await postAlert([aline(1)], MAILENV(), { key: "k-eu" })).status, 401) // another host's key
+  assert.equal((await postAlert([aline(1)], MAILENV(), { vantage: "vantage-z", key: "k-anvit" })).status, 401)
+  assert.equal((await postAlert([aline(1)], MAILENV(), { vantage: "cloudflare", key: "k-anvit" })).status, 401) // the Worker's own vantage has no key
+  assert.equal((await postAlert([aline(1)], MAILENV(), { ts: Date.now() - 600_000 })).status, 401)
+  const big = await postAlert([aline(1, { text: "x".repeat(300) })], MAILENV(), { raw: JSON.stringify({ vantage: "vantage-b", ts: Date.now(), lines: [], pad: "x".repeat(9000) }) })
+  assert.equal(big.status, 413)
+  assert.equal((await postAlert([], MAILENV())).status, 400)
+  assert.equal((await postAlert(Array.from({ length: 21 }, (_, i) => aline(i)), MAILENV())).status, 400)
+  assert.equal((await postAlert([aline(1)], MAILENV(), { raw: "not json" })).status, 401) // an unreadable body never reaches the lines
+  assert.deepEqual(await alertRows(), [])
+})
+
+test("alerts: a line is stored and mailed once however often it is posted; one mail covers a post", async () => {
+  await db.prepare("DELETE FROM alerts").run()
+  await withMail(async (sent) => {
+    const first = await postAlert([aline(1), aline(2, { kind: "recovered", step: "ssh_b_to_a" })])
+    assert.equal(first.status, 200)
+    const out = (await first.json()) as { accepted: string[]; rejected: unknown[]; mail: string }
+    assert.deepEqual(out.accepted, ["alert-000001", "alert-000002"])
+    assert.equal(out.mail, "sent")
+    assert.equal(sent.length, 1) // one mail for the post
+    assert.deepEqual(sent[0].to, ["owner@example.test"])
+    assert.match(sent[0].subject, /RED exec_b_to_a \(vantage-b\) \(\+1 more\)/)
+    const again = (await (await postAlert([aline(1), aline(2, { kind: "recovered", step: "ssh_b_to_a" })])).json()) as { accepted: string[]; mail: string }
+    assert.deepEqual(again.accepted, ["alert-000001", "alert-000002"]) // a duplicate is accepted so the node drops it from its spool
+    assert.equal(again.mail, "off")
+    assert.equal(sent.length, 1) // and not mailed again
+    await postAlert([aline(3), aline(3)]) // the same id twice in one post: one row
+    assert.equal(sent.length, 2)
+  })
+  assert.deepEqual((await alertRows()).map((r) => [r.id, r.mailed]), [["alert-000001", 1], ["alert-000002", 1], ["alert-000003", 1]])
+})
+
+test("alerts: a badly shaped line is rejected by itself, the rest of the post is kept; no mail config still stores", async () => {
+  await db.prepare("DELETE FROM alerts").run()
+  const bad = [aline(10, { kind: "weird" }), aline(11, { text: "two\nlines" }), aline(12, { text: "x".repeat(301) }), { id: "short" }, "junk", aline(13, { at: "not a date" })]
+  const res = await postAlert([...bad, aline(14)], { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env)
+  const out = (await res.json()) as { accepted: string[]; rejected: (string | null)[]; mail: string }
+  assert.deepEqual(out.accepted, ["alert-000014"])
+  assert.equal(out.rejected.length, 6)
+  assert.equal(out.mail, "off")
+  assert.deepEqual((await alertRows()).map((r) => r.id), ["alert-000014"])
+})
+
+test("alerts: a failing mail provider never loses the line", async () => {
+  await db.prepare("DELETE FROM alerts").run()
+  await withMail(async () => {
+    const out = (await (await postAlert([aline(20)])).json()) as { accepted: string[]; mail: string }
+    assert.deepEqual(out.accepted, ["alert-000020"])
+    assert.equal(out.mail, "failed")
+  }, 503)
+  assert.deepEqual(await alertRows(), [{ id: "alert-000020", mailed: 0 }])
+})
+
+test("alerts: one vantage may add 120 new lines an hour; resending known lines is never limited", async () => {
+  await db.prepare("DELETE FROM alerts").run()
+  const e = { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env
+  for (let post = 0; post < 6; post++) assert.equal((await postAlert(Array.from({ length: 20 }, (_, i) => aline(100 + post * 20 + i)), e)).status, 200)
+  const over = await postAlert([aline(900)], e)
+  assert.equal(over.status, 429)
+  assert.equal(over.headers.get("retry-after"), "60")
+  assert.equal((await postAlert([aline(100)], e)).status, 200) // already known: accepted again, not counted
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 120)
+})
+
+test("alerts: the pull endpoint needs its own token, is absent without one, pages by seq, and the log stays bounded", async () => {
+  await db.prepare("DELETE FROM alerts").run()
+  const e = { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env
+  await postAlert([aline(1), aline(2), aline(3)], e)
+  const pull = (query: string, token = "read-secret", ev = e) => call(new Request(`https://status.test/api/alerts${query}`, { headers: { authorization: `Bearer ${token}` } }), ev, ctx)
+  assert.equal((await pull("", "read-secret", { ...e, ALERTS_TOKEN: undefined } as Env)).status, 404)
+  assert.equal((await pull("", "wrong")).status, 401)
+  assert.equal((await pull("", "admin-secret")).status, 401) // the admin token is not a read key
+  assert.equal((await call(new Request("https://status.test/api/alerts"), e, ctx)).status, 401)
+  const all = (await (await pull("")).json()) as { alerts: { seq: number; id: string; vantage: string; kind: string; step: string; text: string; at: string; received: number }[]; next: number }
+  assert.deepEqual(all.alerts.map((a) => a.id), ["alert-000001", "alert-000002", "alert-000003"])
+  assert.equal(all.next, all.alerts[2].seq)
+  assert.deepEqual(Object.keys(all.alerts[0]).sort(), ["at", "id", "kind", "mailed", "received", "seq", "step", "text", "vantage"])
+  const rest = (await (await pull(`?after=${all.alerts[0].seq}&limit=1`)).json()) as { alerts: { id: string }[]; next: number }
+  assert.deepEqual(rest.alerts.map((a) => a.id), ["alert-000002"])
+  const none = (await (await pull(`?after=${all.next}`)).json()) as { alerts: unknown[]; next: number }
+  assert.deepEqual([none.alerts.length, none.next], [0, all.next])
+  // bounded: more than 1000 rows are cut to the newest 1000 by the next evaluation
+  const now = Date.now()
+  await db.batch(Array.from({ length: 1100 }, (_, i) => db.prepare("INSERT INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('vantage-b', ?, 'red', 's', 't', 'a', ?)").bind(`bulk-${String(i).padStart(5, "0")}`, now)))
+  await evaluate(db, now)
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 1000)
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts WHERE id = 'alert-000001'").first<{ n: number }>())!.n, 0) // the oldest went
+  await db.prepare("DELETE FROM alerts").run()
+})
+
 test("quorum: a region's probe host signs in only for a region the inventory lists", async () => {
   const post = async (vantage: string, key: string) => {
     const body = JSON.stringify({ vantage, ts: Date.now(), net_ok: true, build: "t", results: [] })
