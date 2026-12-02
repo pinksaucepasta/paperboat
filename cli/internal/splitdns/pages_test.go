@@ -70,8 +70,18 @@ func assertPageSecurity(t *testing.T, recorder *httptest.ResponseRecorder) strin
 	if !strings.Contains(csp, "style-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") {
 		t.Fatalf("CSP %q does not admit the served style block", csp)
 	}
+	if !strings.Contains(csp, "font-src https://fonts.gstatic.com;") || strings.Count(csp, "https://") != 2 {
+		t.Fatalf("CSP must allow only Google Fonts besides the page: %q", csp)
+	}
+	links := regexp.MustCompile(`https?://[^"\s)]+`).FindAllString(body, -1)
+	for _, link := range links {
+		if !strings.HasPrefix(link, "https://fonts.googleapis.com/css2?") && link != "https://fonts.gstatic.com" && !strings.HasSuffix(strings.SplitN(strings.TrimPrefix(link, "https://"), "/", 2)[0], testBrowserDomain) && !strings.HasPrefix(link, "https://console.example.test/") {
+			t.Fatalf("page references %q", link)
+		}
+	}
+	body = strings.NewReplacer("https://fonts.googleapis.com", "", "https://fonts.gstatic.com", "").Replace(body)
 	lower := strings.ToLower(body)
-	for _, banned := range []string{"<script", " on", "javascript:", "http://", "//fonts", "<link", "<img", "url(h", "url(/", "url('", `url("`} {
+	for _, banned := range []string{"<script", " on", "javascript:", "http://", "//fonts", "<img", "url(h", "url(/", "url('", `url("`} {
 		if banned == " on" {
 			if regexp.MustCompile(`<[^>]*\son[a-z]+=`).MatchString(lower) {
 				t.Fatalf("page has an inline event handler: %s", body)
