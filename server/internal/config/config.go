@@ -590,11 +590,14 @@ type Secrets struct {
 	WorkOSActionsSecret string   `json:"workos_actions_secret"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
-	ConsoleClientIPKey    string   `json:"console_client_ip_key"`
-	StripeAPIKey          string   `json:"stripe_api_key"`
-	StripeWebhookSecret   string   `json:"stripe_webhook_secret"`
-	GitHubClientID        string   `json:"github_client_id"`
-	GitHubClientSecret    string   `json:"github_client_secret"`
+	ConsoleClientIPKey  string `json:"console_client_ip_key"`
+	StripeAPIKey        string `json:"stripe_api_key"`
+	StripeWebhookSecret string `json:"stripe_webhook_secret"`
+	GitHubClientID      string `json:"github_client_id"`
+	GitHubClientSecret  string `json:"github_client_secret"`
+	// GitHubAppPrivateKey (PEM) signs App JWTs that mint repository-scoped
+	// installation tokens for machines' config repository access.
+	GitHubAppPrivateKey   string   `json:"github_app_private_key"`
 	EdgeControlCredential string   `json:"edge_control_credential"`
 	MintSigningKeys       []string `json:"mint_signing_keys"`
 	DiagnosticsAccessKey  string   `json:"diagnostics_access_key"`

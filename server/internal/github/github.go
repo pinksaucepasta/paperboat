@@ -140,7 +140,13 @@ type Service struct {
 	client Client
 	cfg    config.Config
 	now    func() time.Time
+	// installations mints repository-scoped App installation tokens for machines.
+	installations InstallationTokenMinter
 }
+
+// SetInstallationTokens configures how machine repository credentials are minted.
+// Without it, IssueUserRepositoryAccess refuses: the user token is never leased.
+func (s *Service) SetInstallationTokens(minter InstallationTokenMinter) { s.installations = minter }
 
 type RepositoryAccess struct {
 	Token     string
@@ -445,15 +451,23 @@ func (s *Service) ResolvePrivateRepository(ctx context.Context, userID, external
 	return repository, accountLogin, nil
 }
 
-// IssueUserRepositoryAccess leases the connected user's current provider
-// credential to an authenticated config worker after confirming the selected
-// private repository remains visible. Provider permissions and branch rules
-// remain authoritative; contentsPermission cannot elevate the credential.
+// IssueUserRepositoryAccess issues a machine credential for one config
+// repository: a GitHub App installation token limited to that repository and
+// contents at the asked level (read for fetch, write for publish). The connected
+// user's token only confirms the repository is still theirs and never leaves
+// the server.
 func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, repositoryID, contentsPermission string) (RepositoryAccess, error) {
 	if contentsPermission != "read" && contentsPermission != "write" {
 		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
 	}
-	token, _, providerExpiry, err := s.githubTokenWithExpiry(ctx, userID)
+	numericID, parseErr := strconv.ParseInt(repositoryID, 10, 64)
+	if parseErr != nil || numericID <= 0 {
+		return RepositoryAccess{}, ErrRepoNotFound
+	}
+	if s.installations == nil {
+		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
+	}
+	token, _, _, err := s.githubTokenWithExpiry(ctx, userID)
 	if err != nil {
 		return RepositoryAccess{}, err
 	}
@@ -461,14 +475,20 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 	if err != nil {
 		return RepositoryAccess{}, err
 	}
-	if !repository.Private || repository.CloneURL == "" || repository.DefaultBranch == "" {
+	if !repository.Private || repository.CloneURL == "" || repository.DefaultBranch == "" || repository.Owner == "" || repository.Name == "" {
 		return RepositoryAccess{}, ErrRepoNotFound
 	}
-	expiresAt := s.now().UTC().Add(15 * time.Minute)
-	if !providerExpiry.IsZero() && providerExpiry.Before(expiresAt) {
-		expiresAt = providerExpiry
+	scoped, expiresAt, err := s.installations.MintRepositoryToken(ctx, repository.Owner, repository.Name, numericID, contentsPermission)
+	if err != nil {
+		return RepositoryAccess{}, err
 	}
-	return RepositoryAccess{Token: token, ExpiresAt: expiresAt}, nil
+	if scoped == "" || scoped == token {
+		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
+	}
+	if limit := s.now().UTC().Add(15 * time.Minute); expiresAt.After(limit) {
+		expiresAt = limit
+	}
+	return RepositoryAccess{Token: scoped, ExpiresAt: expiresAt}, nil
 }
 
 func (s *Service) githubToken(ctx context.Context, userID string) (string, string, error) {
