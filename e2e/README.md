@@ -369,13 +369,17 @@ terminal to all members (the share is ended in cleanup), and wraps three tools/d
    `e2e/fixtures/recordings_smoke.py` maps a phase to a step: a crash, a non-zero exit, no receipt, a status other than PASS or a
    phase missing from the receipt fails it. `rule` changes the team's record policy and the smoke restores it itself.
 3. `team_bucket_lifecycle.py` (last, on the owner's machine from its staged copy, `e2e/fixtures/smoke_g31k.py`): the bucket's
-   refusals, a saved bucket, an archived recording that replays from the bucket, `pb team bucket remove`. Its S3 store is versitygw
-   in a container on that machine; the endpoint (`E2E_G31_S3_ENDPOINT`, https) must reach it from outside (the product refuses a
-   private address).
+   refusals, a saved bucket, an archived recording that replays from the bucket, `pb team bucket remove`. Its S3 store is the public
+   S3 fixture (`e2e/fixtures/s3_fixture.py`): this run's own versitygw, bucket, port and random root keys on one fixed host, at
+   `https://<name>:<port>` with a Let's Encrypt certificate that lego issues and renews on the controller by DNS-01 through
+   `/v1/test-fixtures/dns` (which also keeps the name's A record on the host). Parallel copies share the host by port: each gateway
+   holds a `flock` on one of ports 9440-9449 (open inbound on the host), so ten copies at most; an eleventh is a setup failure.
+   Cleanup stops the gateway and removes its data and key files.
 
-Settings: `E2E_G31_S3_ENDPOINT`, `E2E_G31_S3_BUCKET` (default `team-archive`), `E2E_G31_S3_ACCESS_KEY_FILE`,
-`E2E_G31_S3_SECRET_KEY_FILE` (paths, never printed), optional `E2E_G31_S3_IMAGE`. A missing endpoint or key path is a setup failure
-naming the setting.
+Settings: `E2E_S3_FIXTURE_HOST` (ssh alias of the fixed host), `E2E_S3_FIXTURE_NAME` (a name under the test zone),
+`E2E_S3_FIXTURE_LEGO` (path to the lego binary), `E2E_FIXTURES_TOKEN_FILE` (the fixtures endpoint's token, a path, never printed),
+optional `E2E_FIXTURES_URL` (default `<api>/v1/test-fixtures`) and `E2E_S3_FIXTURE_STATE` (certificate and record ids, default
+`~/.config/paperboat-dev/s3-fixture`). Each also reads `smoke.SMOKE_<same suffix>`. A missing one is a setup failure naming it.
 
 Classification: LAST in its cell (it buys a team; the team's key is replaced and reset by design).
 

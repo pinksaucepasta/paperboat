@@ -85,10 +85,8 @@ class Mapping(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_the_store_settings_are_required_and_named(self):
-        with self.assertRaises(V.SetupError):
-            S.key_file('E2E_G31K_UNSET_KEY_FILE', 'SMOKE_G31K_UNSET_KEY_FILE')
-        with self.assertRaises(V.SetupError):
-            S.bucket_settings()
+        with self.assertRaisesRegex(V.SetupError, 'E2E_S3_FIXTURE_HOST'):
+            S.s3_fixture.settings()
 
     def test_the_member_command_reaches_the_member_by_ssh(self):
         member = Device('member')
