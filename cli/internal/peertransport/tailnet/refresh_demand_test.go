@@ -191,7 +191,7 @@ func TestRelayAnswerWaitsForTheServersRetryAfter(t *testing.T) {
 	client := networkAPIFunc{configuration: func(ctx context.Context, _ string) (string, error) {
 		reached(ctx)
 		if calls.Add(1) == 1 {
-			return "", &api.APIError{Status: http.StatusTooManyRequests, RetryAfter: 4 * time.Second}
+			return "", &api.APIError{Status: http.StatusTooManyRequests, RetryAfter: 6 * time.Second}
 		}
 		c.Generation++
 		return networkToken(t, signer, c), nil
@@ -205,8 +205,37 @@ func TestRelayAnswerWaitsForTheServersRetryAfter(t *testing.T) {
 		a.relayAnswer()
 		a.RequestRefresh()
 		if got := calls.Load(); got > 1 {
-			t.Fatalf("%d renewals inside a 4 s Retry-After", got)
+			t.Fatalf("%d renewals inside a 6 s Retry-After", got)
 		}
 	}
-	waitFor(t, 5*time.Second, "the renewal after the Retry-After", func() bool { return calls.Load() >= 2 })
+	waitFor(t, 8*time.Second, "the renewal after the Retry-After", func() bool { return calls.Load() >= 2 })
+}
+
+// A CLI-role authority (outside the budget) does not renew for an admission or a registration inside the server's
+// Retry-After either.
+func TestUnbudgetedRefreshesWaitForTheServersRetryAfter(t *testing.T) {
+	previous := renewalBudget
+	renewalBudget = &tokenBucket{refill: time.Nanosecond, burst: 1e9}
+	t.Cleanup(func() { renewalBudget = previous })
+	a, c, signer, _ := networkTestAuthority(t)
+	if err := a.Apply(t.Context(), networkToken(t, signer, c)); err != nil {
+		t.Fatal(err)
+	}
+	client := networkAPIFunc{configuration: func(context.Context, string) (string, error) {
+		c.Generation++
+		return networkToken(t, signer, c), nil
+	}}
+	for name, call := range map[string]func(context.Context) error{
+		"Refresh":             func(ctx context.Context) error { return a.Refresh(ctx, client) },
+		"RefreshForAdmission": func(ctx context.Context) error { return a.RefreshForAdmission(ctx, client) },
+	} {
+		renewalBudget.hold(time.Now(), 2*time.Second)
+		started := time.Now()
+		if err := call(t.Context()); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if waited := time.Since(started); waited < 1500*time.Millisecond {
+			t.Fatalf("%s renewed after %v, inside a 2 s Retry-After", name, waited)
+		}
+	}
 }
