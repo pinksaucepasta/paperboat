@@ -46,7 +46,15 @@ type ServiceEntryConfig struct {
 	// StartPrivilegedSidecar starts fixed LocalSystem-only infrastructure owned
 	// by the SCM parent. The returned function must stop it synchronously.
 	StartPrivilegedSidecar func(context.Context) (PrivilegedSidecar, error)
+	// StopInputEnv, when set, makes the workload's stdin a pipe the service closes on an SCM stop, and sets this
+	// variable to "1" in its environment: the workload then shuts down itself (the SIGTERM a Unix service manager
+	// sends) and is terminated only after workloadStopGrace. Without it an SCM stop terminates the workload at once.
+	StopInputEnv string
 }
+
+// workloadStopGrace bounds a workload's own shutdown after the service closed its stop input: hostd's worker
+// sends its offline goodbye within its 5 s stop grace (hostruntimecmd windowsWorkerStopGrace), then hostd exits.
+const workloadStopGrace = 20 * time.Second
 
 type PrivilegedSidecar struct{ Done <-chan error }
 
@@ -261,31 +269,11 @@ func (s *serviceEntry) Execute(_ []string, requests <-chan svc.ChangeRequest, st
 		}
 		return failed, code
 	}
-	var waitHandle windows.Handle
-	if err := windows.DuplicateHandle(windows.CurrentProcess(), process.process, windows.CurrentProcess(), &waitHandle, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+	done, err := watchWorkload(process)
+	if err != nil {
 		return finish(1, true)
 	}
-	done := make(chan struct {
-		code uint32
-		err  error
-	}, 1)
-	go func() {
-		waitResult, waitErr := windows.WaitForSingleObject(waitHandle, windows.INFINITE)
-		var code uint32
-		var exitErr error
-		if waitErr != nil {
-			exitErr = waitErr
-		} else if waitResult != windows.WAIT_OBJECT_0 {
-			exitErr = windows.ERROR_INVALID_HANDLE
-		} else {
-			exitErr = windows.GetExitCodeProcess(waitHandle, &code)
-		}
-		exitErr = errors.Join(exitErr, windows.Close(waitHandle))
-		done <- struct {
-			code uint32
-			err  error
-		}{code: code, err: exitErr}
-	}()
+	launchedAt := time.Now()
 	accepts := svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange
 	statuses <- svc.Status{State: svc.Running, Accepts: accepts}
 	workloadInterrupted := false
@@ -303,6 +291,31 @@ func (s *serviceEntry) Execute(_ []string, requests <-chan svc.ChangeRequest, st
 			return finish(1, true)
 		case exit := <-done:
 			code := exit.code
+			if restartRequested(exit, workloadInterrupted, time.Since(launchedAt)) {
+				// hostd switches mode (pb service stop/start): start it again here, as Unix hostd re-executes.
+				if err := closeProcess(); err != nil {
+					if s.config.LaunchFailure != nil {
+						s.config.LaunchFailure(err)
+					}
+					return finish(1, true)
+				}
+				next, err := launchEnrolledProcess(s.config)
+				if err != nil {
+					if next != nil {
+						err = errors.Join(err, next.Close())
+					}
+					if s.config.LaunchFailure != nil {
+						s.config.LaunchFailure(err)
+					}
+					return finish(1, true)
+				}
+				process, processClosed = next, false
+				if done, err = watchWorkload(process); err != nil {
+					return finish(1, true)
+				}
+				launchedAt = time.Now()
+				continue
+			}
 			if s.config.LaunchFailure != nil {
 				if exit.err != nil {
 					s.config.LaunchFailure(exit.err)
@@ -329,6 +342,9 @@ func (s *serviceEntry) Execute(_ []string, requests <-chan svc.ChangeRequest, st
 			case svc.Interrogate:
 				statuses <- request.CurrentStatus
 			case svc.Stop, svc.Shutdown:
+				if process.requestStop() {
+					awaitWorkloadExit(done, statuses, workloadStopGrace)
+				}
 				return finish(0, false)
 			case svc.SessionChange:
 				// Lock, unlock, disconnect, and fast-user switching retain the
@@ -437,15 +453,87 @@ func validateServiceEntry(config ServiceEntryConfig) error {
 	return nil
 }
 
+type workloadExit struct {
+	code uint32
+	err  error
+}
+
+// workloadRestartFloor keeps a workload that asks for a restart at once after every launch from looping here:
+// such an exit is left to the SCM's recovery delay as a failure.
+const workloadRestartFloor = 5 * time.Second
+
+// restartRequested reports a workload exit that asks to be started again in place (WorkloadRestartExitCode).
+func restartRequested(exit workloadExit, interrupted bool, ran time.Duration) bool {
+	return exit.err == nil && exit.code == WorkloadRestartExitCode && !interrupted && ran >= workloadRestartFloor
+}
+
+// watchWorkload reports the workload process's exit on the returned channel.
+func watchWorkload(process *enrolledProcess) (<-chan workloadExit, error) {
+	var waitHandle windows.Handle
+	if err := windows.DuplicateHandle(windows.CurrentProcess(), process.process, windows.CurrentProcess(), &waitHandle, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		return nil, err
+	}
+	done := make(chan workloadExit, 1)
+	go func() {
+		waitResult, waitErr := windows.WaitForSingleObject(waitHandle, windows.INFINITE)
+		var code uint32
+		var exitErr error
+		if waitErr != nil {
+			exitErr = waitErr
+		} else if waitResult != windows.WAIT_OBJECT_0 {
+			exitErr = windows.ERROR_INVALID_HANDLE
+		} else {
+			exitErr = windows.GetExitCodeProcess(waitHandle, &code)
+		}
+		exitErr = errors.Join(exitErr, windows.Close(waitHandle))
+		done <- workloadExit{code: code, err: exitErr}
+	}()
+	return done, nil
+}
+
+// awaitWorkloadExit waits up to grace for the workload to exit after its stop request, reporting stop progress.
+func awaitWorkloadExit(done <-chan workloadExit, statuses chan<- svc.Status, grace time.Duration) {
+	checkpoint := uint32(1)
+	statuses <- svc.Status{State: svc.StopPending, WaitHint: 90_000, CheckPoint: checkpoint}
+	expired := time.NewTimer(grace)
+	defer expired.Stop()
+	progress := time.NewTicker(5 * time.Second)
+	defer progress.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-expired.C:
+			return
+		case <-progress.C:
+			checkpoint++
+			statuses <- svc.Status{State: svc.StopPending, WaitHint: 90_000, CheckPoint: checkpoint}
+		}
+	}
+}
+
 type enrolledProcess struct {
-	process                 windows.Handle
-	job                     windows.Handle
+	process windows.Handle
+	job     windows.Handle
+	// stopInput is the write end of the workload's stdin when the service asked for a stop input (StopInputEnv).
+	stopInput               windows.Handle
 	jobTerminationRequested bool
 	sessionID               uint32
 	profile                 *loadedOwnerProfile
 }
 
+// requestStop closes the workload's stop input; it reports whether there was one to close.
+func (p *enrolledProcess) requestStop() bool {
+	if p.stopInput == 0 {
+		return false
+	}
+	_ = windows.CloseHandle(p.stopInput)
+	p.stopInput = 0
+	return true
+}
+
 func (p *enrolledProcess) Close() error {
+	p.requestStop()
 	if err := p.closeJob(); err != nil {
 		return err
 	}
@@ -583,15 +671,28 @@ func launchEnrolledProcess(config ServiceEntryConfig) (result *enrolledProcess, 
 	if err != nil {
 		return nil, err
 	}
-	environment, err := ownerEnvironment(primary, config.Environment)
+	overrides := config.Environment
+	if config.StopInputEnv != "" {
+		overrides = make(map[string]string, len(config.Environment)+1)
+		for key, value := range config.Environment {
+			overrides[key] = value
+		}
+		overrides[config.StopInputEnv] = "1"
+	}
+	environment, err := ownerEnvironment(primary, overrides)
 	if err != nil {
 		return nil, err
 	}
-	startup, closeStartup, err := enrolledProcessStartupWithStdio(config.LogPath)
+	startup, stopInput, closeStartup, err := enrolledProcessStartupWithStdio(config.LogPath, config.StopInputEnv != "")
 	if err != nil {
 		return nil, err
 	}
 	defer closeStartup()
+	defer func() {
+		if stopInput != 0 {
+			_ = windows.CloseHandle(stopInput)
+		}
+	}()
 	var processInfo windows.ProcessInformation
 	// The process must not execute before its kill-on-close job owns it. In
 	// particular, a fast process could otherwise create grandchildren between
@@ -614,8 +715,8 @@ func launchEnrolledProcess(config ServiceEntryConfig) (result *enrolledProcess, 
 	if err := windows.Close(processInfo.Thread); err != nil {
 		return nil, errors.Join(err, cleanFailedEnrolledLaunch(processInfo, job))
 	}
-	result = &enrolledProcess{process: processInfo.Process, job: job, sessionID: sessionID, profile: profile}
-	profile = nil
+	result = &enrolledProcess{process: processInfo.Process, job: job, stopInput: stopInput, sessionID: sessionID, profile: profile}
+	stopInput, profile = 0, nil
 	return result, nil
 }
 

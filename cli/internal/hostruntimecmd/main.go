@@ -132,6 +132,11 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 	if args[0] == "hostd" {
 		if err := runHostd(ctx, args[1:], stdout); err != nil {
+			if isHostdOwnerSwitch(err) {
+				// The owner asked for the other mode: a restart, not a failure to report.
+				_, _ = fmt.Fprintf(stderr, "pb: %v\n", err)
+				return service.WorkloadRestartExitCode
+			}
 			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
 		}
 		return 0
