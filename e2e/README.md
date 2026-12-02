@@ -448,6 +448,67 @@ ended, `python3 -m e2e report <first run dir> <later shard dirs...> [--out DIR]`
 default `<first>/combined`), naming the shards; shards of different builds, or one without results (still running), are refused.
 Leftover checks run in every cell as always, so they are in the combined report too.
 
+## G-31: a recording opened from a machine tab, and the team recording smokes
+
+The browser part is as before: a console terminal on the cell's Linux host is recorded after the vault is created, and the machine's
+Recordings tab and `/recordings/<id>` play it the same way (locked, a wrong password refused, then the recorded output).
+
+After that the row makes a paid team with a member (`teams.create_with_member`, Stripe sandbox), shares the host with it, granting the
+terminal to all members (the share is ended in cleanup), and wraps two tools/device-smoke scripts unchanged, in this order:
+
+1. `recordings_key_rotation.py` (first: it needs a team with no recording key; afterwards the key is valid again): replace, reset, a
+   member replaying. It runs on the controller under its own pb client (below) and reaches the member by ssh. A recording starts only
+   in the web terminal, so its `--console-start-cmd` is `console_start_bridge.py`, the files conversation `fixture_checks.py` uses;
+   the row answers each request with the browser driver `browser/g31_record_start.mjs` (opens `/terminals/<session>` in the owner's
+   session, unlocks the vault when asked, clicks Start recording, waits for the REC chip; a refusal is the failed answer).
+2. `recordings_lifecycle.py` once per phase (`--only manual`, `second`, `rule`, `long`), each phase a golden step, also on the
+   controller. `e2e/fixtures/controller_pb.py` copies the build's Linux binary into a temporary HOME, signs it in to the account (the
+   approval link is a registered secret) and, in cleanup, logs it out and removes the HOME with the vault password file.
+   `e2e/fixtures/recordings_smoke.py` maps a phase to a step: a crash, a non-zero exit, no receipt, a status other than PASS or a
+   phase missing from the receipt fails it. `rule` changes the team's record policy and the smoke restores it itself.
+3.Classification: LAST in its cell (it buys a team; the team's key is replaced and reset by design). Bound: 30 min (the team bucket
+and plan loss moved to G-57 to keep it there).
+
+lftests: `e2e/selftests/test_g31.py` (receipt mapping with failing cases, argv and environment of each phase, hang and non-zero
+handling, approval-link parsing, registration) and `test_g31k.py` (receipt mapping, settings, the console-start bridge answers, claim
+order, member vault, G-57's first key). Live runs were not done from this worktree.
+
+## G-57: team bucket and plan loss
+
+Its own throwaway account and paid team (`teams.create`, Stripe sandbox, as G-31 buys one), a Linux host shared with it, the owner's
+vault initialised and unlocked on the host, and a controller pb client. The team's recording key is made by one console recording
+(`e2e/fixtures/first_recording_key.py` through `smoke_g31k.run_local` and the console-start bridge; it must report generation 1,
+else a setup failure). Then two steps, in this order:
+
+1. `team_bucket_lifecycle.py` (on the owner's machine from its staged copy, `e2e/fixtures/smoke_g31k.py`): the bucket's
+   refusals, a saved bucket, an archived recording that replays from the bucket, `pb team bucket remove`. Its S3 store is the public
+   S3 fixture (`e2e/fixtures/s3_fixture.py`): this run's own versitygw, bucket, port and random root keys on one fixed host, at
+   `https://<name>:<port>` with a Let's Encrypt certificate that lego issues and renews on the controller by DNS-01 through
+   `/v1/test-fixtures/dns` (which also keeps the name's A record on the host). Parallel copies share the host by port: each gateway
+   holds a `flock` on one of ports 9440-9449 (open inbound on the host), so ten copies at most; an eleventh is a setup failure.
+   Cleanup stops the gateway and removes its data and key files.
+
+Settings: `E2E_S3_FIXTURE_HOST` (ssh alias of the fixed host), `E2E_S3_FIXTURE_NAME` (a name under the test zone),
+`E2E_S3_FIXTURE_LEGO` (path to the lego binary), `E2E_FIXTURES_TOKEN_FILE` (the fixtures endpoint's token, a path, never printed),
+optional `E2E_FIXTURES_URL` (default `<api>/v1/test-fixtures`) and `E2E_S3_FIXTURE_STATE` (certificate and record ids, default
+`~/.config/paperboat-dev/s3-fixture`). Each also reads `smoke.SMOKE_<same suffix>`. A missing one is a setup failure naming it.
+
+2. `recordings_planloss.py --plan-stays-lost` (F25-03, LAST: it ends the team's plan; `e2e/fixtures/planloss_g31.py`): once the
+   smoke has a recording running and prints `armed`, the team's Stripe sandbox subscription is cancelled at once (DELETE, no
+   proration) by `stripe_sandbox.py cancel-team` on the billing rows' key host (`SMOKE_STRIPE_SANDBOX_HOST` /
+   `SMOKE_STRIPE_SANDBOX_KEY_FILE`; only the path is passed). The smoke waits up to 5 min for the webhook to end the plan
+   (`team_plan_required`) and requires a new start refused; the recording is then read with the read-only SQL tool: kept (ended, a
+   segment or more) and ended at the loss. Sabotage `cancel-not-sent` skips the cancel and must fail. Cleanup is unchanged: deleting
+   the owner deletes the team, and account deletion skips a subscription already cancelled.
+
+Classification: LAST in its cell (it buys a team and ends its plan). Bound: 45 min = measured worst case (team purchase 5-8, archive wait up to 25 because a machine told "no bucket"
+asks again after 10 min, plan loss up to 8, about 38) plus margin; set from the measured time after the first live run.
+
+Selftests: `test_g31pl.py` (the Stripe cancel fences, the receipt and recording-row verdicts, the step with a mocked smoke, the
+sabotage) and `test_g31k.py` (G-57 registration, step order, claims first, first key).
+
+
+
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
 After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
