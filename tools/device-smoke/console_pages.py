@@ -610,7 +610,8 @@ def console_terminal_fleet(m):
     results = []
     for target in wanted:
         name, _, kind = target.partition(':')
-        found = [i for i in data(m, state, '/v1/machines?workspace=personal&limit=100&q=' + name)['items'] if i['alias'] == name]
+        found = [i for i in data(m, state, '/v1/machines?workspace=personal&limit=100&q=' + name)['items']
+                 if i['alias'] == name or i['alias'].startswith(name + '-')]  # a re-pair suffixed a taken name (name-2, ...)
         if len(found) != 1 or not found[0].get('online'):
             results.append(step('f307-' + name, False, '%s is not one online machine of the account' % name))
             continue
