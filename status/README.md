@@ -20,6 +20,7 @@ Public status for Paperboat, built to never show a wrong status.
 6. Incidents and maintenance are written by an operator in the admin panel; subscribers get email through the Resend-style mail API; `/api/feed.xml` is RSS.
 7. Probe writes are HMAC-signed per vantage point (`x-status-signature` over `vantage\nts\nbody`, 2 minute skew); admin calls need the bearer token.
 8. 90-day bars come from per-minute counts of component states (`uptime_day`), maintenance minutes excluded.
+9. A managed node is judged only from outside its own region (`lib/nodes.ts` `withNodes`): a probe host on a node reports as `region:<region id>` (signing key `probe-region:<id>.key`; accepted only for a region the server's inventory lists; `regions` in `config/components.ts` names the region of a fixed vantage point, vantage-b = mumbai), its results for its own region's nodes are stored but never decided, and vantage-a (in no region) judges every node. The usual rules then give: one outside vantage failing is at most degraded, two agreeing is red, a silent one is never red.
 
 ## Local run
 `bun install && bun run test`; `bun run check` type-checks the Worker and the page. `wrangler dev --config dev/wrangler.staging.jsonc --local --test-scheduled` runs the staging catalog (trigger the cron with `GET /cdn-cgi/handler/scheduled`); `dev/seed.mjs` fills a demo database and `node dev/serve.mjs` serves `dist/` against it.

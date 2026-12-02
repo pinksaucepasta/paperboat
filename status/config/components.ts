@@ -5,6 +5,7 @@ export default {
     "vantage-b",
     "cloudflare"
   ],
+  "regions": { "vantage-b": "mumbai" },
   "components": [
     {
       "id": "api",

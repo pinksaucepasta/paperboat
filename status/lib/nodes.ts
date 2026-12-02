@@ -8,6 +8,9 @@ const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/ // a DNS name or 
 /** A unit id for one role of one node. The probe hosts build the same id (tools/probe/status_report.py node_checks). */
 export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">) => `${n.role}:${n.id}`
 
+/** The probe host of a region's managed nodes reports as `region:<region id>`; only regions the inventory lists are accepted (withNodes). */
+export const regionVantage = (region: string) => `region:${region}`
+
 /** The server's answer, kept only when every node in it is well formed: a half-valid list must not drop components from the page. */
 export function parseNodes(body: unknown): StatusNode[] | null {
   const list = (body as { data?: { nodes?: unknown } } | null)?.data?.nodes
@@ -41,15 +44,29 @@ export async function loadNodes(db: D1Database): Promise<StatusNode[]> {
   try { return row ? (parseNodes({ data: { nodes: JSON.parse(row.v) } }) ?? []) : [] } catch { return [] }
 }
 
-/** The static catalog plus one unit per listed node role, named by the node's region and site label. */
+/**
+ * The static catalog plus one unit per listed node role, named by the node's region and site label. A node is judged only from
+ * outside its own region: the vantage points that sit in the node's region are left out of its unit, so its own probe's results
+ * (which still feed the canary alerts) never reach the page. The probe hosts in the other regions are the `region:<id>` vantage
+ * points, one per region the inventory lists; vantage points in no region (vantage-a) judge every node.
+ */
 export function withNodes(base: Catalog, nodes: StatusNode[]): Catalog {
+  const fixed = Object.values(base.regions ?? {}) // a region whose probe host is a fixed vantage point (vantage-b) needs no `region:` one
+  const regions = [...new Set(nodes.map((n) => n.region))].filter((r) => !fixed.includes(r)).sort()
+  const inRegion = (v: string, region: string) => (base.regions?.[v] ?? (v.startsWith("region:") ? v.slice(7) : undefined)) === region
   return {
-    vantages: base.vantages,
+    ...base,
+    vantages: [...base.vantages, ...regions.map(regionVantage)],
     components: base.components.map((c): ComponentSpec => {
       const spec = c.nodes
       if (!spec) return c
       const mine = nodes.filter((n) => n.role === spec.role)
-      const units: UnitSpec[] = mine.map((n) => ({ id: nodeUnitId(n), name: `${n.region_name} · ${n.site || n.id}`, vantages: spec.vantages, slowMs: spec.slowMs }))
+      const units: UnitSpec[] = mine.map((n) => ({
+        id: nodeUnitId(n),
+        name: `${n.region_name} · ${n.site || n.id}`,
+        vantages: [...spec.vantages, ...regions.map(regionVantage)].filter((v) => !inRegion(v, n.region)),
+        slowMs: spec.slowMs,
+      }))
       return { ...c, units: [...c.units, ...units] }
     }),
   }

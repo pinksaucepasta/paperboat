@@ -216,8 +216,8 @@ test("the server being down changes nothing on the page: the stored node list st
     const now = T0 + 51 * 60_000
     for (const v of ["vantage-a", "vantage-b"]) await saveReport(db, v, now, now, true, "test", report(v, ["relay:us-west-1"]))
     const evidence = await evaluate(db, now)
-    assert.ok(evidence["relay:eu-1"].every((e) => e.view !== "stale")) // both vantage points' results for the stored node were accepted and counted
-    assert.ok(evidence["relay:us-west-1"].every((e) => e.view !== "stale"))
+    for (const id of ["relay:eu-1", "relay:us-west-1"]) // both vantage points' results for the stored node were accepted and counted
+      assert.ok(evidence[id].filter((e) => e.vantage.startsWith("vantage-")).every((e) => e.view !== "stale"))
   } finally {
     globalThis.fetch = real
     await setNodes(NODES)
@@ -235,10 +235,91 @@ test("a probe host fetches the node list with a signed request only", async () =
   assert.equal((await ask("k-oracle", "nobody")).status, 401)
 })
 
-test("catalog: unit ids are unique and every unit's vantages are declared", () => {
+test("catalog: unit ids are unique and every unit's vantages are declared", async () => {
   const ids = allUnits.map((u) => u.id)
   assert.equal(new Set(ids).size, ids.length)
-  for (const u of allUnits) for (const v of u.vantages) assert.ok(catalog.vantages.includes(v), `${u.id}: ${v}`)
+  const declared = (await loadCatalog(db)).vantages
+  for (const u of allUnits) for (const v of u.vantages) assert.ok(declared.includes(v), `${u.id}: ${v}`)
+})
+
+// Quorum: a node is judged only from outside its own region. Regions: eu-1 and us-west-1 carry `region:<id>` probe hosts,
+// mumbai's probe host is the fixed vantage-b (config/components.ts `regions`), vantage-a (oracle) is in no region.
+const QUORUM_NODES = [node("eu-1", "relay", "Frankfurt"), node("us-west-1", "relay", "Oregon"), node("mumbai", "relay", "Mumbai")]
+const QENV = () => ({ ...env(), PROBE_KEYS: JSON.stringify({ "vantage-a": "k-oracle", "vantage-b": "k-anvit", "region:eu-1": "k-eu", "region:us-west-1": "k-us" }) }) as Env
+let qi = 100
+/** One minute from every probe host that is not in `silent`; `bad` lists the units each reports failing. Own-region units are never in a host's own report: `own` adds them. */
+async function minuteQ(bad: Record<string, string[]> = {}, silent: string[] = [], own: Record<string, string[]> = {}) {
+  const now = T0 + qi++ * 60_000 + 5_000
+  for (const v of (await loadCatalog(db)).vantages) {
+    if (silent.includes(v)) continue
+    const r = report(v, bad[v] ?? [])
+    for (const u of own[v] ?? []) r[u] = [(bad[v] ?? []).includes(u) ? 0 : 1, 100]
+    await saveReport(db, v, now, now, true, "test", r)
+  }
+  const evidence = await evaluate(db, now)
+  const units = Object.fromEntries((await buildSnapshot(db, now)).public.components.flatMap((c) => c.units.map((u) => [u.id, u.state])))
+  return { units, evidence }
+}
+
+test("quorum: a node's own region never judges it; vantage points outside it do", async () => {
+  await setNodes(QUORUM_NODES)
+  await db.prepare("DELETE FROM reports").run() // earlier tests post on the real clock; these ones run on the simulated one
+  const vs = Object.fromEntries(allUnits.filter((u) => u.id.startsWith("relay:")).map((u) => [u.id, u.vantages]))
+  assert.deepEqual(vs["relay:eu-1"], ["vantage-a", "vantage-b", "region:us-west-1"])
+  assert.deepEqual(vs["relay:us-west-1"], ["vantage-a", "vantage-b", "region:eu-1"])
+  assert.deepEqual(vs["relay:mumbai"], ["vantage-a", "region:eu-1", "region:us-west-1"]) // vantage-b sits in mumbai
+  assert.ok(!(await loadCatalog(db)).vantages.includes("region:mumbai")) // its probe host is vantage-b, not a second one
+  for (let i = 0; i < 5; i++) await minuteQ()
+  assert.ok(Object.values((await minuteQ()).units).every((s) => s === "operational"))
+})
+
+test("quorum: a node's own probe failing it, even on every check, never reaches the page", async () => {
+  const own = { "region:eu-1": ["relay:eu-1"], "vantage-b": ["relay:mumbai"] }
+  const bad = { "region:eu-1": ["relay:eu-1"], "vantage-b": ["relay:mumbai"] }
+  let q = await minuteQ()
+  for (let i = 0; i < 5; i++) q = await minuteQ(bad, [], own)
+  assert.equal(q.units["relay:eu-1"], "operational")
+  assert.equal(q.units["relay:mumbai"], "operational")
+  assert.ok(q.evidence["relay:eu-1"].every((e) => e.vantage !== "region:eu-1")) // not even listed as evidence
+  assert.ok(q.evidence["relay:mumbai"].every((e) => e.vantage !== "vantage-b"))
+  // and the Worker accepted such a report (the same probe host feeds its canary alerts), it just is not used
+  const stored = await db.prepare("SELECT results FROM reports WHERE vantage = 'region:eu-1' ORDER BY ts DESC LIMIT 1").first<{ results: string }>()
+  assert.equal(JSON.parse(stored!.results)["relay:eu-1"][0], 0)
+})
+
+test("quorum: one outside region failing is not down; both is; a silent region never makes it down", async () => {
+  for (let i = 0; i < 6; i++) await minuteQ() // clean slate: everything green
+  let q = await minuteQ()
+  for (let i = 0; i < 4; i++) q = await minuteQ({ "region:us-west-1": ["relay:eu-1"] }) // only us-west-1 sees eu-1 down
+  assert.notEqual(q.units["relay:eu-1"], "major")
+  for (let i = 0; i < 6; i++) q = await minuteQ()
+  for (let i = 0; i < 4; i++) q = await minuteQ({ "region:us-west-1": ["relay:eu-1"], "vantage-b": ["relay:eu-1"] }) // both the other regions agree
+  assert.equal(q.units["relay:eu-1"], "major")
+  assert.equal(q.units["relay:us-west-1"], "operational")
+  for (let i = 0; i < 6; i++) q = await minuteQ()
+  assert.equal(q.units["relay:eu-1"], "operational")
+  // a heartbeat gap: the second region is silent, so one failing region cannot make the node red
+  for (let i = 0; i < 5; i++) q = await minuteQ({ "vantage-b": ["relay:eu-1"] }, ["region:us-west-1", "vantage-a"])
+  assert.equal(q.units["relay:eu-1"], "degraded")
+  // every outside probe silent: unknown, not down
+  for (let i = 0; i < 4; i++) q = await minuteQ({}, ["region:us-west-1", "vantage-a", "vantage-b"])
+  assert.equal(q.units["relay:eu-1"], "delayed")
+  for (let i = 0; i < 6; i++) q = await minuteQ()
+  assert.equal(q.units["relay:eu-1"], "operational")
+})
+
+test("quorum: a region's probe host signs in only for a region the inventory lists", async () => {
+  const post = async (vantage: string, key: string) => {
+    const body = JSON.stringify({ vantage, ts: Date.now(), net_ok: true, build: "t", results: [] })
+    return call(new Request("https://status.test/api/probe", { method: "POST", body, headers: { "x-status-signature": await sign(key, `${vantage}\n${JSON.parse(body).ts}\n${body}`) } }), QENV())
+  }
+  assert.equal((await post("region:us-west-1", "k-us")).status, 200)
+  assert.equal((await post("region:us-west-1", "wrong")).status, 401)
+  assert.equal((await post("region:nowhere", "k-us")).status, 401) // not in the inventory: a typo cannot count as an outside region
+  await setNodes(NODES) // eu-1 and us-west-1 stay listed, mumbai goes
+  await setNodes([node("eu-1", "relay", "Frankfurt")])
+  assert.equal((await post("region:us-west-1", "k-us")).status, 401) // its last node left the inventory
+  await setNodes(NODES)
 })
 
 test("an admin write refreshes incident text but never makes old decisions look fresh", async () => {

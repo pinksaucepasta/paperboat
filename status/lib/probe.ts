@@ -1,5 +1,5 @@
 import type { Env } from "./types.ts"
-import { catalog, loadCatalog, unitIds, type Reported } from "./store.ts"
+import { loadCatalog, unitIds, type Reported } from "./store.ts"
 
 const SKEW_MS = 120_000
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16))
@@ -18,13 +18,14 @@ export async function verifyProbe(env: Env, request: Request, body: string, now:
   let data: { vantage?: unknown; ts?: unknown; net_ok?: unknown; build?: unknown; results?: unknown }
   try { keys = JSON.parse(env.PROBE_KEYS) ; data = JSON.parse(body) } catch { return "bad request" }
   const vantage = data.vantage
-  if (typeof vantage !== "string" || !catalog.vantages.includes(vantage) || !keys[vantage]) return "unknown vantage"
+  const cat = await loadCatalog(env.DB)
+  if (typeof vantage !== "string" || !cat.vantages.includes(vantage) || !keys[vantage]) return "unknown vantage"
   if (typeof data.ts !== "number" || Math.abs(now - data.ts) > SKEW_MS) return "stale timestamp"
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(keys[vantage]), { name: "HMAC", hash: "SHA-256" }, false, ["verify"])
   const sig = request.headers.get("x-status-signature") ?? ""
   if (!/^[0-9a-f]{64}$/.test(sig) || !(await crypto.subtle.verify("HMAC", key, hex(sig), new TextEncoder().encode(`${vantage}\n${data.ts}\n${body}`)))) return "bad signature"
   const results: Reported = {}
-  const known = unitIds(await loadCatalog(env.DB))
+  const known = unitIds(cat)
   if (data.net_ok === true && Array.isArray(data.results)) {
     for (const r of data.results.slice(0, 500)) {
       if (r && typeof r.unit === "string" && known.has(r.unit) && typeof r.ok === "boolean")
@@ -39,7 +40,7 @@ export async function verifyNodesRequest(env: Env, request: Request, now: number
   const vantage = request.headers.get("x-status-vantage") ?? "", ts = Number(request.headers.get("x-status-ts"))
   let keys: Record<string, string>
   try { keys = JSON.parse(env.PROBE_KEYS) } catch { return "bad request" }
-  if (!catalog.vantages.includes(vantage) || !keys[vantage]) return "unknown vantage"
+  if (!(await loadCatalog(env.DB)).vantages.includes(vantage) || !keys[vantage]) return "unknown vantage"
   if (!Number.isFinite(ts) || Math.abs(now - ts) > SKEW_MS) return "stale timestamp"
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(keys[vantage]), { name: "HMAC", hash: "SHA-256" }, false, ["verify"])
   const sig = request.headers.get("x-status-signature") ?? ""

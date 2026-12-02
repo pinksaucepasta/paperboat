@@ -145,7 +145,7 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
     },
     admin: {
       evidence: evid ? JSON.parse(evid.v) : {},
-      vantages: catalog.vantages.map((v) => {
+      vantages: cat.vantages.map((v) => {
         const h = heart.results.find((r) => r.vantage === v)
         return { vantage: v, last: h?.last ?? null, net_ok: h ? h.net_ok === 1 : null, build: h?.build ?? "" }
       }),
