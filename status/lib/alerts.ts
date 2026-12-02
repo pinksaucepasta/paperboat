@@ -31,15 +31,17 @@ export async function postAlerts(env: Env, request: Request, body: string, now: 
   }
   const accepted = [...new Set(valid.map((l) => l.id))]
   const known = new Set<string>()
-  for (const id of accepted) if (await db.prepare("SELECT 1 AS x FROM alerts WHERE vantage = ? AND id = ?").bind(vantage, id).first()) known.add(id)
+  if (accepted.length > 0) {
+    const marks = accepted.map(() => "?").join(",")
+    for (const r of (await db.prepare(`SELECT id FROM alerts WHERE vantage = ? AND id IN (${marks})`).bind(vantage, ...accepted).all<{ id: string }>()).results) known.add(r.id)
+  }
   const added = valid.filter((l, i) => !known.has(l.id) && valid.findIndex((m) => m.id === l.id) === i)
+  // Known and rejected lines are always answered: a node must be able to drain its spool whatever the rate says.
+  if (added.length === 0) return { status: 200, body: { accepted, rejected, mail: "off" } }
   const recent = (await db.prepare("SELECT COUNT(*) AS n FROM alerts WHERE vantage = ? AND received > ?").bind(vantage, now - 3_600_000).first<{ n: number }>())?.n ?? 0
   if (recent + added.length > ALERT_RATE_PER_HOUR) return { status: 429, body: { error: "too many alerts" }, retryAfter: 60 }
-  const fresh: AlertLine[] = []
-  for (const l of added) {
-    const res = await db.prepare("INSERT OR IGNORE INTO alerts (vantage, id, kind, step, text, at, received) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(vantage, l.id, l.kind, l.step, l.text, l.at, now).run()
-    if (res.meta.changes === 1) fresh.push(l) // a concurrent post of the same id inserted it first: that post mails it
-  }
+  const inserted = await db.batch(added.map((l) => db.prepare("INSERT OR IGNORE INTO alerts (vantage, id, kind, step, text, at, received) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(vantage, l.id, l.kind, l.step, l.text, l.at, now)))
+  const fresh = added.filter((_, i) => inserted[i].meta.changes === 1) // a concurrent post of the same id inserted it first: that post mails it
   let mail = "off"
   if (fresh.length > 0 && alertMailEnabled(env)) {
     try {
@@ -53,8 +55,9 @@ export async function postAlerts(env: Env, request: Request, body: string, now: 
 
 /** GET /api/alerts?after=<seq>&limit=<n>: the bounded log, for a reader that holds ALERTS_TOKEN (checked by the caller). */
 export async function listAlerts(env: Env, url: URL): Promise<Answer> {
-  const after = Math.max(0, Math.floor(Number(url.searchParams.get("after") ?? 0)) || 0)
-  const limit = Math.min(100, Math.max(1, Math.floor(Number(url.searchParams.get("limit") ?? 100)) || 100))
+  const num = (v: string | null, fallback: number) => { const n = Math.floor(Number(v ?? fallback)); return Number.isSafeInteger(n) ? n : fallback }
+  const after = Math.max(0, num(url.searchParams.get("after"), 0))
+  const limit = Math.min(100, Math.max(1, num(url.searchParams.get("limit"), 100)))
   const rows = (await env.DB.prepare("SELECT seq, vantage, id, kind, step, text, at, received, mailed FROM alerts WHERE seq > ? ORDER BY seq LIMIT ?").bind(after, limit).all<{ seq: number }>()).results
   return { status: 200, body: { alerts: rows, next: rows.length ? rows[rows.length - 1].seq : after } }
 }

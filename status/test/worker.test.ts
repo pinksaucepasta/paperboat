@@ -428,6 +428,10 @@ test("alerts: a bad signature, an unknown vantage, a stale post and an oversize 
   assert.equal((await postAlert([], MAILENV())).status, 400)
   assert.equal((await postAlert(Array.from({ length: 21 }, (_, i) => aline(i)), MAILENV())).status, 400)
   assert.equal((await postAlert([aline(1)], MAILENV(), { raw: "not json" })).status, 401) // an unreadable body never reaches the lines
+  // a signed alert post replayed against the probe endpoint is no heartbeat: it carries no net_ok
+  const replay = JSON.stringify({ vantage: "vantage-b", ts: Date.now(), lines: [aline(1)] })
+  const probe = new Request("https://status.test/api/probe", { method: "POST", body: replay, headers: { "x-status-signature": await sign("k-anvit", `vantage-b\n${JSON.parse(replay).ts}\n${replay}`) } })
+  assert.equal((await call(probe, MAILENV(), ctx)).status, 401)
   assert.deepEqual(await alertRows(), [])
 })
 
@@ -482,6 +486,10 @@ test("alerts: one vantage may add 120 new lines an hour; resending known lines i
   assert.equal(over.headers.get("retry-after"), "60")
   assert.equal((await postAlert([aline(100)], e)).status, 200) // already known: accepted again, not counted
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 120)
+  await db.prepare("INSERT INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('vantage-b', 'over-limit-1', 'red', 's', 't', 'a', ?)").bind(Date.now()).run() // 121 in the hour (two posts raced)
+  assert.equal((await postAlert([aline(101), aline(102)], e)).status, 200) // a spool of known lines still drains
+  assert.equal((await postAlert([{ id: "bad" }], e)).status, 200) // and an all-rejected post is answered, not rate-limited
+  assert.equal((await postAlert([aline(901)], e)).status, 429)
 })
 
 test("alerts: the pull endpoint needs its own token, is absent without one, pages by seq, and the log stays bounded", async () => {
@@ -497,6 +505,8 @@ test("alerts: the pull endpoint needs its own token, is absent without one, page
   assert.deepEqual(all.alerts.map((a) => a.id), ["alert-000001", "alert-000002", "alert-000003"])
   assert.equal(all.next, all.alerts[2].seq)
   assert.deepEqual(Object.keys(all.alerts[0]).sort(), ["at", "id", "kind", "mailed", "received", "seq", "step", "text", "vantage"])
+  assert.equal((await pull("?after=Infinity&limit=NaN")).status, 200) // junk query values fall back to the defaults
+  assert.equal((await call(new Request("https://status.test/api/alerts", { headers: { authorization: "read-secret" } }), e, ctx)).status, 401) // the Bearer scheme is required
   const rest = (await (await pull(`?after=${all.alerts[0].seq}&limit=1`)).json()) as { alerts: { id: string }[]; next: number }
   assert.deepEqual(rest.alerts.map((a) => a.id), ["alert-000002"])
   const none = (await (await pull(`?after=${all.next}`)).json()) as { alerts: unknown[]; next: number }

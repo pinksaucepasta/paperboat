@@ -35,6 +35,7 @@ export async function verifyProbe(env: Env, request: Request, body: string, now:
   const signed = await verifySigned(env, request, body, now)
   if (typeof signed === "string") return signed
   const { vantage, ts, data, cat } = signed
+  if (typeof data.net_ok !== "boolean") return "bad request" // a signed alert post replayed here carries no net_ok: it must not become a no-internet heartbeat
   const results: Reported = {}
   const known = unitIds(cat)
   if (data.net_ok === true && Array.isArray(data.results)) {

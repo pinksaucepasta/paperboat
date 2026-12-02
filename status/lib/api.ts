@@ -19,6 +19,7 @@ const page = (text: string) => new Response(`<!doctype html><meta charset=utf-8>
 const same = (a: Uint8Array, b: Uint8Array) => a.reduce((diff, x, i) => diff | (x ^ b[i]), 0) === 0
 
 async function bearerIs(token: string, request: Request) {
+  if (!token || !(request.headers.get("authorization") ?? "").startsWith("Bearer ")) return false
   const given = (request.headers.get("authorization") ?? "").replace(/^Bearer /, "")
   const [a, b] = await Promise.all([given, token].map((s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))))
   return same(new Uint8Array(a), new Uint8Array(b))
