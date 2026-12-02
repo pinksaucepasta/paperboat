@@ -917,15 +917,8 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				diagnosticlog.TryWarn("every relay refused admission; they are tried again with backoff, at once on a network change or a new grant", "generation", leaseGeneration, "failures", fmt.Sprint(failures))
 				recordRelayAdmission(ctx, RelayAdmissionDeniedCode, "warning", leaseGeneration)
 			}
-			if fence.renew(leaseGeneration, time.Now()) {
-				// A refusal answers the grant held (a relay fence above its generation after a peer or key change):
-				// ask for a fresh one now instead of waiting for the idle renewal. A refusal is also a relay answer,
-				// so a renewal failing on its backoff retries now (G-45: the request was dropped while the API was
-				// back but the failure backoff ran). Spaced by renew's backoff, so a revoked endpoint, which gets no
-				// newer grant, asks at most about once a minute (fleet outage 2026-11-12: 1.5 h unreachable).
-				r.authority.RequestRefresh()
-				r.authority.relayAnswer()
-			}
+			// A refusal answers the grant held: ask for a fresh one on the shared refusal backoff (relay_refusal.go).
+			r.authority.relayRefused()
 			_ = r.engine.SetRelayRegions(nil)
 			r.mu.Lock()
 			r.status = RegionalStatus{Redundancy: RedundancyNone, Reason: "regional_admission_denied", ProbeFailures: failures}
@@ -938,6 +931,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				// STUN ran when the relays did not answer; re-learn the public endpoint now that one does.
 				r.engine.ReSTUN("relay-recovered")
 			}
+			r.authority.relayAdmitted()
 			if since, was := fence.clear(); was {
 				diagnosticlog.TryInfo("relays accept this machine again", "refused_for", time.Since(since).Round(time.Second).String())
 				recordRelayAdmission(ctx, RelayAdmissionRestoredCode, "info", leaseGeneration)
@@ -1045,19 +1039,11 @@ type deniedFence struct {
 	failures   int
 	next       time.Time
 	since      time.Time
-	renewed    uint64    // the generation a fresh grant was last asked for
-	renewals   int       // fresh grants asked for under renewed
-	renewAt    time.Time // when the next one may be asked for under renewed
 }
 
 const (
 	deniedBackoffBase = 500 * time.Millisecond
 	deniedBackoffCap  = 5 * time.Second
-	// A refused machine asks for a fresh grant on this backoff while its generation stays: Tailscale's map poll
-	// retries on a 30 s capped backoff until control answers (control/controlclient/auto.go mapRoutine), and the
-	// renewal's own failure backoff caps at a minute (refreshRetryDelay).
-	deniedRenewBase = 2 * time.Second
-	deniedRenewCap  = time.Minute
 )
 
 // holds is whether the relays refused for generation stay unprobed at now.
@@ -1074,19 +1060,6 @@ func (f *deniedFence) deny(lease uint64, now time.Time) bool {
 	f.generation, f.failures = lease, f.failures+1
 	f.next = now.Add(backoff.Retry(f.failures, deniedBackoffBase, deniedBackoffCap))
 	return began
-}
-
-// renew reports whether a refused sweep under lease should ask for a fresh grant: at once for a new generation,
-// then on a jittered backoff until a grant of a newer generation arrives or a relay prepares (clear).
-func (f *deniedFence) renew(lease uint64, now time.Time) bool {
-	if f.renewed != lease {
-		f.renewed, f.renewals = lease, 0
-	} else if now.Before(f.renewAt) {
-		return false
-	}
-	f.renewals++
-	f.renewAt = now.Add(backoff.Retry(f.renewals, deniedRenewBase, deniedRenewCap))
-	return true
 }
 
 // networkChanged lifts the wait and restarts its backoff; the refused state itself stays until a relay prepares.
