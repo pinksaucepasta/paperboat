@@ -91,9 +91,10 @@ def mark_missing(result, fragment, at_least=1):
     return '; '.join(bad)
 
 
-def environment(host, binary, results, sabotage_key=False):
+def environment(host, binary, results, tag, sabotage_key=False):
     """What the smoke is given: the cell's host and build; the Stripe sandbox settings by name (never the key); a results directory."""
-    env = dict(os.environ, SMOKE_FIXTURE_HOST=str(host), SMOKE_FIXTURE_PB=str(binary), SMOKE_RESULTS_DIR=str(results),
+    # TMPDIR: the smoke keeps each throwaway account's login under it, so a hard kill leaves them for delete_accounts
+    env = dict(os.environ, TMPDIR=str(Path(results) / 'tmp'), SMOKE_RUN_TAG=tag, SMOKE_FIXTURE_HOST=str(host), SMOKE_FIXTURE_PB=str(binary), SMOKE_RESULTS_DIR=str(results),
                SMOKE_STRIPE_SANDBOX_HOST=config.setting(*HOST),
                SMOKE_STRIPE_SANDBOX_KEY_FILE=config.setting(*KEY_FILE),
                # the smoke reads these with ENV[...]: a missing one would be a FAIL receipt (KeyError), not a SETUP-FAIL
@@ -112,8 +113,9 @@ def fixture_binary(device, manifest):
 class Runner:
     """Starts smoke checks (each in its own process), keeps them to a number at a time, and can interrupt them all."""
 
-    def __init__(self, log, env, results, directory=None, parallel=3):
-        self.log, self.env, self.results = log, env, Path(results)
+    def __init__(self, log, env, results, deadline, directory=None, parallel=3):
+        """deadline: time.monotonic() by which every check has ended, so a slow one fails its step instead of the row timing out."""
+        self.log, self.env, self.results, self.deadline = log, env, Path(results), deadline
         self.directory = Path(directory or config.DEVICE_SMOKE)
         self.gate = threading.BoundedSemaphore(parallel)
         self.running, self.lock, self.halted = [], threading.Lock(), False
@@ -122,8 +124,9 @@ class Runner:
         """Runs `fixture_checks.py check`; a Result whatever happens (a timeout or a lost receipt is a failed Result)."""
         with self.gate:
             began = time.monotonic()
-            if self.halted:
-                return Result(check, False, 'not started: the cell ended', 0, [], receipt=False)
+            timeout = min(timeout, int(self.deadline - began))
+            if self.halted or timeout < 60:
+                return Result(check, False, 'not started: the cell ended or its time ran out', 0, [], receipt=False)
             process = subprocess.Popen([sys.executable, str(self.directory / SCRIPT), check], cwd=self.directory, env=self.env,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL,
                                        start_new_session=True)
@@ -174,5 +177,21 @@ def require_docker(host):
     host.run('sudo -n docker info --format {{.ServerVersion}}', timeout=90).ok()
 
 
-LEFT = "sudo -n docker ps -a --filter name=^fx- --format '{{.Names}}'"
-CLEAR = "sudo -n docker ps -aq --filter name=^fx- | xargs -r sudo -n docker rm -f"
+def left(tag):
+    """This cell's fixture containers only (fx-<label>-<tag><time>-<hex>), never another cell's on the same host."""
+    return f"sudo -n docker ps -a --filter name=^fx-[a-z0-9-]*-{tag} --format '{{{{.Names}}}}'"
+
+
+def clear(tag):
+    return f"sudo -n docker ps -aq --filter name=^fx-[a-z0-9-]*-{tag} | xargs -r sudo -n docker rm -f"
+
+
+def delete_accounts(results, directory=None):
+    """Deletes the throwaway accounts whose login a killed smoke left in this cell's TMPDIR (each by its own session: exact account)."""
+    left = []
+    for state in sorted((Path(results) / 'tmp').glob('fx-*/state.json')):
+        done = subprocess.run(['node', 'fresh_account.mjs', 'delete', str(state.parent)], cwd=directory or config.DEVICE_SMOKE,
+                              env=dict(os.environ, STATE=str(state)), capture_output=True, text=True, timeout=300)
+        left += [state.parent.name] if done.returncode else []
+    if left:
+        raise RuntimeError(f'throwaway accounts NOT deleted, logins kept in {Path(results) / "tmp"}: {left}')

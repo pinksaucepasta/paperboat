@@ -6,6 +6,7 @@ import os
 import stat
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -108,7 +109,7 @@ class Given(unittest.TestCase):
 
     def test_the_smoke_gets_the_cells_host_build_results_and_the_sandbox_names_only(self):
         with mock.patch.dict(os.environ, self.ENV):
-            env = smoke.environment('linuxpool-3', '/b/pb-linux-arm64', '/r/smoke')
+            env = smoke.environment('linuxpool-3', '/b/pb-linux-arm64', '/r/smoke', 'g51abc')
         self.assertEqual((env['SMOKE_FIXTURE_HOST'], env['SMOKE_FIXTURE_PB'], env['SMOKE_RESULTS_DIR']),
                          ('linuxpool-3', '/b/pb-linux-arm64', '/r/smoke'))
         self.assertEqual((env['SMOKE_STRIPE_SANDBOX_HOST'], env['SMOKE_STRIPE_SANDBOX_KEY_FILE']), ('sandbox.example.test', '/keys/sandbox'))
@@ -117,14 +118,14 @@ class Given(unittest.TestCase):
 
     def test_the_sabotage_points_the_key_at_a_file_that_does_not_exist(self):
         with mock.patch.dict(os.environ, self.ENV):
-            env = smoke.environment('h', 'b', '/r/smoke', sabotage_key=True)
+            env = smoke.environment('h', 'b', '/r/smoke', 'g51abc', sabotage_key=True)
         self.assertEqual(env['SMOKE_STRIPE_SANDBOX_KEY_FILE'], '/r/smoke/no-such-sandbox-key')
         self.assertFalse(Path(env['SMOKE_STRIPE_SANDBOX_KEY_FILE']).exists())
 
     def test_an_unconfigured_sandbox_is_a_setup_failure(self):
         with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(config, 'setting', side_effect=V.SetupError('not configured')):
             with self.assertRaises(V.SetupError):
-                smoke.environment('h', 'b', '/r')
+                smoke.environment('h', 'b', '/r', 'g51abc')
 
     def test_the_binary_is_the_fixture_hosts_architecture(self):
         device = mock.Mock()
@@ -168,7 +169,7 @@ class Subprocess(unittest.TestCase):
         (self.directory / smoke.SCRIPT).write_text(FAKE)
         self.logged = []
         env = dict(os.environ, SMOKE_FIXTURE_HOST='linuxpool-9', SMOKE_FIXTURE_PB='/b/pb', SMOKE_RESULTS_DIR=str(self.results))
-        self.runner = smoke.Runner(self.logged.append, env, self.results, self.directory, parallel=2)
+        self.runner = smoke.Runner(self.logged.append, env, self.results, time.monotonic() + 3000, self.directory, parallel=2)
 
     def test_a_pass_receipt_and_its_steps(self):
         got = self.runner.run('ok', 30)
@@ -342,3 +343,19 @@ class Body(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ScopeTest(unittest.TestCase):
+    def test_container_filter_is_this_cells_only(self):
+        import re as r
+        pattern = r.search(r'name=(\S+)', smoke.clear('g51abc'))[1]
+        self.assertTrue(r.search(pattern, 'fx-solo-g51abc101112-ab12'))
+        self.assertTrue(r.search(pattern, 'fx-left-g51abc'))
+        self.assertFalse(r.search(pattern, 'fx-solo-101112-ab12'))
+        self.assertFalse(r.search(pattern, 'fx-solo-g51fff101112-ab12'))
+
+    def test_no_check_starts_past_the_deadline(self):
+        runner = smoke.Runner(print, {}, '/nonexistent', time.monotonic() + 30)
+        result = runner.run('billing-topup', 3300)
+        self.assertFalse(result.ok)
+        self.assertIn('time ran out', result.detail)

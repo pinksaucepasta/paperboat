@@ -3,6 +3,8 @@
 Each check makes its own throwaway account(s) and machines (on this cell's Linux host, with the build under test), pays on Stripe's
 test-mode pages and deletes everything it made; its receipt and step log become the asserts. See e2e/fixtures/smoke_g51.py."""
 import concurrent.futures
+import secrets
+import time
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
@@ -55,13 +57,16 @@ def run(t):
         binary = smoke.fixture_binary(host, build.manifest())
         t.note('fixture host', f'{host.label}')
         results = t.dir / 'smoke'
-        results.mkdir(parents=True, exist_ok=True)
-        env = smoke.environment(host.host.alias, binary, results, sabotage_key=t.broken('sandbox-key-missing'))
+        (results / 'tmp').mkdir(parents=True, exist_ok=True)
+        tag = 'g51' + secrets.token_hex(3)  # cell-unique part of every fixture container name
+        env = smoke.environment(host.host.alias, binary, results, tag, sabotage_key=t.broken('sandbox-key-missing'))
     # cleanups run last-registered first: interrupt the checks (they delete their accounts), wait for them, then clear the host
-    t.cleanup(lambda: host.host.run(smoke.CLEAR, timeout=300), 'remove fixture containers from the host')
+    t.cleanup(lambda: smoke.delete_accounts(results), "delete this cell's throwaway accounts a killed check left")
+    t.cleanup(lambda: host.host.run(smoke.clear(tag), timeout=300), "remove this cell's fixture containers from the host")
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(CHECKS))
     t.cleanup(lambda: pool.shutdown(wait=True, cancel_futures=True), 'wait for the smoke checks')
-    runner = smoke.Runner(t.log, env, results)
+    # row timeout 3600 s = checks + one interrupt (smoke.INTERRUPT_WAIT) + 300 s for the cleanups
+    runner = smoke.Runner(t.log, env, results, time.monotonic() + 3600 - smoke.INTERRUPT_WAIT - 300)
     t.cleanup(runner.stop, 'interrupt the smoke checks still running (they delete their accounts and containers on interrupt)')
     futures = {check: pool.submit(runner.run, check, seconds) for check, _, _, seconds in CHECKS}
 
@@ -77,6 +82,6 @@ def run(t):
             t.check(not problem, f'{check}: {problem}')
     with t.step('nothing is left on the fixture host'):
         if t.broken('container-left'):
-            host.host.run('sudo -n docker create --name fx-g51-left test-systemd', timeout=120).ok()
-        left = host.host.run(smoke.LEFT, timeout=120).ok().stdout.split()
+            host.host.run(f'sudo -n docker create --name fx-left-{tag} test-systemd', timeout=120).ok()
+        left = host.host.run(smoke.left(tag), timeout=120).ok().stdout.split()
         t.check(not left, f'fixture containers left on the host: {left}')
