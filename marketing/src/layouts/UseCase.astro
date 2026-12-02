@@ -1,12 +1,13 @@
 ---
 /**
- * A use-case page in the home page's style: a tinted hero with the page's own picture (slot
- * "visual"), the page's story, then questions, related features and the night-sky ending.
+ * A use-case page in the home page's style: the tinted hero (PageHero) with the page's own picture,
+ * the page's story, then questions, related features and the night-sky ending.
  */
 import Page from "./Page.astro"
 import Faq, { type Question } from "../components/Faq.astro"
 import Related from "../components/Related.astro"
 import NightEnd from "../components/NightEnd.astro"
+import PageHero from "../components/PageHero.astro"
 import { breadcrumbSchema, faqSchema } from "../schema"
 interface Props {
   slug: string
@@ -26,20 +27,11 @@ const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [name,
 ---
 
 <Page title={title} description={description} schema={schema}>
-  <div class="d-page uc-page" style={`--tint:${tint}`}>
-    <section class="hero">
-      <div class="wrap hero-text">
-        <h1 class="hero-title">{headline}</h1>
-        <div class="hero-lede"><slot name="lede" /></div>
-        <div class="hero-actions">
-          <a class="button button-primary" href="#get-started">Get started free</a>
-          <a class="button button-quiet" href="/docs/">Read the docs</a>
-        </div>
-      </div>
-      <div class="wrap">
-        <div class="hero-frame"><slot name="visual" /></div>
-      </div>
-    </section>
+  <div class="d-page uc-page">
+    <PageHero title={headline} tint={tint}>
+      <slot name="lede" slot="lede" />
+      <slot name="visual" slot="visual" />
+    </PageHero>
 
     <slot />
 
@@ -50,57 +42,6 @@ const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [name,
 </Page>
 
 <style>
-  .hero {
-    padding-top: clamp(56px, 7vw, 96px);
-    background:
-      radial-gradient(70% 55% at 50% 0%, var(--tint), transparent 70%),
-      linear-gradient(to bottom, color-mix(in srgb, var(--tint) 35%, var(--ground)), var(--ground) 520px);
-  }
-
-  .hero-text {
-    display: grid;
-    justify-items: center;
-    text-align: center;
-  }
-
-  .hero-title {
-    max-width: 20ch;
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-h1);
-    line-height: 1.04;
-    letter-spacing: -0.04em;
-    color: var(--ink);
-    text-wrap: balance;
-  }
-
-  .hero-lede {
-    max-width: 34em;
-    margin-top: 22px;
-    font-size: var(--text-lede);
-    line-height: 1.55;
-    color: #3d4047;
-    text-wrap: balance;
-  }
-
-  .hero-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--s3);
-    margin-top: var(--s6);
-  }
-
-  /* The picture: a white frame that floats over the end of the wash. */
-  .hero-frame {
-    margin-top: clamp(48px, 6vw, 72px);
-    padding: var(--s2);
-    border: 1px solid var(--rule);
-    border-radius: 18px;
-    background: var(--paper);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 40px 80px -40px rgb(0 30 80 / 0.25);
-  }
-
   /* The page's sections, in the home page's rhythm. */
   .uc-page :global(.uc-block) {
     padding-top: clamp(72px, 9vw, 120px);

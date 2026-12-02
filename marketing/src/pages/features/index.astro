@@ -1,10 +1,56 @@
 ---
+/**
+ * Every feature, as the redesigned pages show things: a hero whose picture is the command palette
+ * of everything Paperboat does, then one bento per group (the big cells carry a small picture of the
+ * feature at work), the use cases, and the night-sky ending.
+ */
 import Page from "../../layouts/Page.astro"
-import Head from "../../components/Head.astro"
-import FeatureIndex from "../../components/FeatureIndex.astro"
-import Closing from "../../components/Closing.astro"
-import { useCases } from "../../features"
+import PageHero from "../../components/PageHero.astro"
+import NightEnd from "../../components/NightEnd.astro"
+import Icon from "../../components/Icon.astro"
+import { featureGroups, features, useCases, type Feature } from "../../features"
 import { breadcrumbSchema } from "../../schema"
+import { localDomain, previewDomain } from "../../site"
+
+const groups = {
+  "Work on your machines": {
+    key: "work",
+    title: "Work on your machines.",
+    line: "A shell, a command, a file or a port on any machine you own, as if it were the one in front of you.",
+    // Spans add up to whole rows of three.
+    order: [["terminal", 2], ["exec", 1], ["ssh", 1], ["private-access", 2], ["recordings", 2], ["files", 1]],
+  },
+  "Put things online": {
+    key: "online",
+    title: "Put things online.",
+    line: "A link for what you're building, a permanent address for what you run, on servers you choose.",
+    order: [["previews", 2], ["tunnels", 1], ["self-hosting", 3]],
+  },
+  "Set up and share": {
+    key: "setup",
+    title: "Set up and share.",
+    line: "Secrets, config and access, the same on every machine and every teammate.",
+    order: [["recipes", 2], ["env", 1], ["teams", 1], ["console", 2], ["config-sync", 3]],
+  },
+} as const
+
+const bySlug = (slug: string): Feature => {
+  const found = features.find((item) => item.slug === slug)
+  if (!found) throw new Error(`features index: unknown feature ${slug}`)
+  return found
+}
+const placed = featureGroups.flatMap((group) => groups[group].order.map(([slug]) => slug))
+if (placed.length !== features.length) throw new Error("features index: every feature must be placed exactly once")
+
+const useCaseTints: Record<string, string> = { "ai-agents": "#dfe7ff", teams: "#e7e2ff", homelab: "#dff3e6" }
+const useCaseIcons: Record<string, string> = { "ai-agents": "robot", teams: "users-three", homelab: "house-line" }
+const termArt = [
+  '<span class="dim">you@laptop $</span> pb connect studio',
+  '<span class="ok">↳ reattached</span> npm run dev',
+  'ready on :3000 <span class="dim">· still running</span>',
+].join("\n")
+const recArt = ['<span class="dim">02:51</span> systemctl restart api', '<span class="dim">02:53</span> <span class="ok">● api.service active</span>'].join("\n")
+const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 ---
 
 <Page
@@ -12,64 +58,977 @@ import { breadcrumbSchema } from "../../schema"
   description="Terminals, SSH, files, private addresses, previews, tunnels, secrets, recipes and recordings. All on the free plan."
   schema={[breadcrumbSchema(Astro.site, [["Features", "/features/"]])]}
 >
-  <Head title="Everything in one install">
-    <p>Install Paperboat on your machines and all of this works between them. Every feature is on the free plan.</p>
-  </Head>
+  <div class="d-page">
+    <PageHero title="Everything in one install" tint="#e3e9fb">
+      <p slot="lede">Install Paperboat on your machines and all of this works between them, on Linux, macOS and Windows. Every feature is free for personal use.</p>
 
-  <section class="section list">
-    <div class="wrap">
-      <FeatureIndex />
-    </div>
-  </section>
+      <div slot="visual" class="palette">
+        <div class="search">
+          <Icon name="magnifying-glass" size={16} class="search-icon" />
+          <span class="d-mono typed">pb<i class="caret" aria-hidden="true"></i></span>
+          <kbd class="d-mono">⌘K</kbd>
+        </div>
+        <div class="pal-cols">
+          {
+            featureGroups.map((group) => (
+              <div class="pal-col">
+                <p class="pal-group">{group}</p>
+                <ul>
+                  {features
+                    .filter((item) => item.group === group)
+                    .map((item, n) => (
+                      <li>
+                        <a class:list={["pal-row", { active: group === featureGroups[0] && n === 0 }]} href={`/features/${item.slug}/`}>
+                          <span class={`chip ${groups[group].key}`}>
+                            <Icon name={item.icon} size={15} />
+                          </span>
+                          <span class="pal-name">{item.name}</span>
+                          <code class="pal-cmd d-mono">{item.command}</code>
+                        </a>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ))
+          }
+        </div>
+        <div class="pal-foot d-mono">
+          <span><kbd>↵</kbd> open</span>
+          <span class="os">Linux · macOS · Windows</span>
+        </div>
+      </div>
+    </PageHero>
 
-  <section class="section section-tint" aria-labelledby="uses-title">
-    <div class="wrap cols">
-      <h2 class="h2" id="uses-title">Use cases</h2>
+    {
+      featureGroups.map((group) => {
+        const g = groups[group]
+        return (
+          <section class={`wrap block group ${g.key}`} aria-labelledby={`${g.key}-title`}>
+            <div class="d-head">
+              <h2 class="d-title" id={`${g.key}-title`}>{g.title}</h2>
+              <p>{g.line}</p>
+            </div>
+            <ul class="bento">
+              {g.order.map(([slug, span]) => {
+                const item = bySlug(slug)
+                return (
+                  <li class={`cell span-${span}`}>
+                    <a href={`/features/${item.slug}/`}>
+                      <div class="cell-text">
+                        <span class={`chip ${g.key}`}>
+                          <Icon name={item.icon} size={18} />
+                        </span>
+                        <h3>{item.name}</h3>
+                        <p>{item.line}</p>
+                      </div>
+
+                      {slug === "terminal" && (
+                        <div class="art dark">
+                          <div class="art-bar d-mono">studio · default · 3h 12m</div>
+                          <pre class="d-mono" set:html={termArt} />
+                        </div>
+                      )}
+                      {slug === "private-access" && (
+                        <div class="art ports">
+                          {[
+                            ["3000", `3000.studio.${localDomain}`],
+                            ["8080", `api.studio.${localDomain}`],
+                            ["5432", "studio:5432"],
+                          ].map(([port, name]) => (
+                            <div class="port d-mono">
+                              <span class="port-n">:{port}</span>
+                              <span class="arrow" aria-hidden="true">→</span>
+                              <span class="port-name">{name}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {slug === "recordings" && (
+                        <div class="art dark rec">
+                          <div class="art-bar d-mono">
+                            <span>rec · prod-2 · 4m 31s</span>
+                            <span class="red">● replay</span>
+                          </div>
+                          <div class="scrub" aria-hidden="true">
+                            <span class="played" />
+                            <i style="left:18%" />
+                            <i style="left:46%" />
+                            <i style="left:63%" class="here" />
+                          </div>
+                          <pre class="d-mono" set:html={recArt} />
+                        </div>
+                      )}
+                      {slug === "previews" && (
+                        <div class="art browser-art">
+                          <div class="url-bar d-mono">
+                            <Icon name="lock-simple" size={11} />
+                            quiet-river-4821.{previewDomain}
+                          </div>
+                          <ul class="reqs d-mono">
+                            <li><span class="ok2">200</span><span>GET /</span><span class="ms">38 ms</span></li>
+                            <li><span class="ok2">200</span><span>GET /api/session</span><span class="ms">61 ms</span></li>
+                            <li><span class="warn2">404</span><span>GET /favicon.png</span><span class="ms">4 ms</span></li>
+                          </ul>
+                        </div>
+                      )}
+                      {slug === "self-hosting" && (
+                        <div class="art hosts">
+                          {[
+                            ["Relay", "relay.example.com", "carries encrypted traffic when a direct path fails"],
+                            ["Edge", "edge.example.com", "serves your previews and tunnels"],
+                          ].map(([name, host, line]) => (
+                            <div class="host">
+                              <span class="host-icon">
+                                <Icon name="hard-drives" size={16} />
+                              </span>
+                              <div>
+                                <b>{name}</b>
+                                <code class="d-mono">{host}</code>
+                                <span>{line}</span>
+                              </div>
+                              <span class="yours d-mono">yours</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {slug === "recipes" && (
+                        <div class="art fleet">
+                          <div class="fleet-head d-mono">
+                            <span>recipe ci</span>
+                            <span>32 machines</span>
+                          </div>
+                          <div class="dots" aria-hidden="true">
+                            {fleet.map((starting) => (
+                              <i class:list={{ starting }} />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {slug === "console" && (
+                        <div class="art console-art">
+                          <div class="side">
+                            {["studio", "homelab", "prod-2", "ci-runner-12"].map((name, n) => (
+                              <span class:list={["m", { on: n === 0 }]}>
+                                <i />
+                                {name}
+                              </span>
+                            ))}
+                          </div>
+                          <div class="pane dark">
+                            <span class="d-mono">ana@studio:~$ git status</span>
+                            <span class="d-mono dim">nothing to commit</span>
+                          </div>
+                        </div>
+                      )}
+                      {slug === "config-sync" && (
+                        <div class="art sync">
+                          <div class="repo d-mono">
+                            <Icon name="git-branch" size={14} />
+                            ana/dotfiles
+                          </div>
+                          <span class="line-to" aria-hidden="true" />
+                          <div class="machines">
+                            {["laptop", "studio", "homelab"].map((name) => (
+                              <span class="d-mono">
+                                {name} <em>in sync</em>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {slug === "exec" && (
+                        <div class="art mini">
+                          <div class="row d-mono"><span>make test</span><em class="good">exit 0</em></div>
+                          <div class="row d-mono"><span>make lint</span><em class="bad">exit 2</em></div>
+                        </div>
+                      )}
+                      {slug === "ssh" && (
+                        <div class="art mini">
+                          <div class="row d-mono"><span>ssh studio</span><em class="good">signed in</em></div>
+                          <div class="row d-mono"><span>certificate</span><em>12 hours</em></div>
+                        </div>
+                      )}
+                      {slug === "files" && (
+                        <div class="art mini">
+                          <div class="row d-mono"><span>build.tar.gz</span><em>48 MB</em></div>
+                          <div class="bar-done" aria-hidden="true"><span /></div>
+                          <div class="row d-mono"><span>studio · Inbox</span><em class="good">delivered</em></div>
+                        </div>
+                      )}
+                      {slug === "tunnels" && (
+                        <div class="art mini">
+                          <div class="row d-mono"><span>api.example.com</span><em class="good">live</em></div>
+                          <div class="row d-mono"><span>port 8080</span><em>HTTPS</em></div>
+                        </div>
+                      )}
+                      {slug === "env" && (
+                        <div class="art mini">
+                          {["API_KEY", "DATABASE_URL"].map((name) => (
+                            <div class="row d-mono">
+                              <span>{name}</span>
+                              <em class="good">encrypted</em>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {slug === "teams" && (
+                        <div class="art mini">
+                          <div class="row d-mono"><span>raj → prod</span><em class="good">allowed</em></div>
+                          <div class="row d-mono"><span>maya → db-1</span><em class="bad">denied</em></div>
+                        </div>
+                      )}
+
+                      <code class="cmd d-mono">
+                        <span class="dollar">$</span> {item.command}
+                      </code>
+                    </a>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )
+      })
+    }
+
+    <section class="wrap block uses-block" aria-labelledby="uses-title">
+      <div class="d-head">
+        <h2 class="d-title" id="uses-title">Put together for you.</h2>
+        <p>Three ways people use Paperboat, each with its own page.</p>
+      </div>
       <ul class="uses">
         {
           useCases.map((item) => (
             <li>
-              <a href={`/use-cases/${item.slug}/`}>
-                <span class="name">{item.name}</span>
-                <span class="line">{item.line}</span>
+              <a href={`/use-cases/${item.slug}/`} style={`--tint:${useCaseTints[item.slug]}`}>
+                <span class="use-icon">
+                  <Icon name={useCaseIcons[item.slug]} size={20} />
+                </span>
+                <b>{item.name}</b>
+                <span class="use-line">{item.line}</span>
+                <span class="use-go" aria-hidden="true">→</span>
               </a>
             </li>
           ))
         }
       </ul>
-    </div>
-  </section>
+    </section>
 
-  <Closing />
+    <NightEnd />
+  </div>
 </Page>
 
 <style>
-  .list {
-    padding-top: 0;
+  /* Hero picture: the command palette of everything Paperboat does. */
+  .palette {
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    background: var(--paper);
+    overflow: hidden;
   }
 
-  .uses {
-    border-top: 1px solid var(--rule);
-  }
-
-  .uses a {
-    display: grid;
-    gap: 2px;
-    padding-block: var(--s4);
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 20px;
     border-bottom: 1px solid var(--rule);
+    color: #9a9ca3;
   }
 
-  .name {
-    font-weight: 500;
+  .typed {
+    flex: 1;
+    font-size: var(--text-ui);
     color: var(--ink);
   }
 
-  .uses a:hover .name {
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: -3px;
+    background: var(--cobalt);
+    animation: blink 1.1s steps(1) infinite;
+  }
+
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .caret {
+      animation: none;
+    }
+  }
+
+  kbd {
+    padding: 2px 7px;
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    background: var(--ground);
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .pal-cols {
+    display: grid;
+    gap: 1px;
+    background: var(--rule);
+  }
+
+  @media (min-width: 960px) {
+    .pal-cols {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .pal-col {
+    padding: 12px 10px 14px;
+    background: var(--paper);
+  }
+
+  .pal-group {
+    padding: 4px 10px 8px;
+    font-size: var(--text-tiny);
+    font-weight: 500;
+    color: #9a9ca3;
+  }
+
+  .pal-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: var(--text-small);
+    color: var(--ink);
+    transition: background 0.12s;
+  }
+
+  .pal-row:hover,
+  .pal-row.active {
+    background: #f1f4fd;
+  }
+
+  .pal-name {
+    flex: none;
+  }
+
+  .pal-cmd {
+    min-width: 0;
+    margin-left: auto;
+    overflow: hidden;
+    font-size: var(--text-tiny);
+    color: #9a9ca3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pal-foot {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 20px;
+    border-top: 1px solid var(--rule);
+    background: var(--ground);
+    font-size: var(--text-tiny);
+    color: #9a9ca3;
+  }
+
+  .pal-foot kbd {
+    margin-right: 6px;
+    padding: 0 5px;
+  }
+
+  @media (max-width: 620px) {
+    .pal-cmd,
+    .os {
+      display: none;
+    }
+  }
+
+  /* Icon chips, one colour per group. */
+  .chip {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .chip.work {
+    background: #e7edff;
     color: var(--cobalt);
   }
 
-  .line {
+  .chip.online {
+    background: #fff1e3;
+    color: #b45309;
+  }
+
+  .chip.setup {
+    background: #e2f4ea;
+    color: #127a45;
+  }
+
+  .pal-row .chip {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+
+  /* The groups. */
+  .block {
+    padding-top: clamp(72px, 9vw, 120px);
+  }
+
+  .bento {
+    display: grid;
+    gap: var(--s3);
+    margin-top: var(--s6);
+  }
+
+  @media (min-width: 900px) {
+    .bento {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .span-2 {
+      grid-column: span 2;
+    }
+
+    .span-3 {
+      grid-column: span 3;
+    }
+  }
+
+  .cell a {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+    height: 100%;
+    padding: var(--s5);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s,
+      transform 0.15s;
+  }
+
+  .cell a:hover {
+    border-color: #d6d8dd;
+    box-shadow: 0 18px 40px -24px rgb(0 30 80 / 0.25);
+    transform: translateY(-2px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cell a:hover {
+      transform: none;
+    }
+  }
+
+  .cell-text {
+    display: grid;
+    gap: var(--s2);
+  }
+
+  .cell h3 {
+    margin-top: var(--s2);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--text-card);
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .cell p {
+    max-width: 44ch;
     font-size: var(--text-ui);
+    line-height: 1.55;
     color: var(--fog);
+  }
+
+  .cmd {
+    margin-top: auto;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--surface);
+    font-size: var(--text-tiny);
+    color: #3d4047;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dollar {
+    color: #9a9ca3;
+  }
+
+  /* Wide cells put the picture beside the text. */
+  @media (min-width: 900px) {
+    .span-3 a {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+      grid-template-rows: 1fr auto;
+      column-gap: var(--s7);
+    }
+
+    .span-3 .art {
+      grid-row: span 2;
+      align-self: center;
+    }
+
+    .span-3 .cmd {
+      align-self: end;
+    }
+  }
+
+  /* The small pictures. */
+  .art {
+    border-radius: 10px;
+    font-size: var(--text-tiny);
+  }
+
+  .dark {
+    background: #0e0f11;
+    color: #d9dbe0;
+    overflow: hidden;
+  }
+
+  .art-bar {
+    display: flex;
+    justify-content: space-between;
+    padding: 9px 14px;
+    border-bottom: 1px solid #222428;
+    color: #8a8d94;
+  }
+
+  .art pre {
+    padding: 12px 14px 14px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+  }
+
+  .dim {
+    color: #7d8088;
+  }
+
+  .ok {
+    color: #6fd49a;
+  }
+
+  .red {
+    color: #ff8a80;
+  }
+
+  .ports {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+    background: var(--surface);
+  }
+
+  .port {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    background: var(--paper);
+  }
+
+  .port-n {
+    width: 44px;
+    color: var(--cobalt);
+  }
+
+  .arrow {
+    color: #c2c4c9;
+  }
+
+  .port-name {
+    overflow: hidden;
+    color: #3d4047;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .scrub {
+    position: relative;
+    height: 4px;
+    margin: 14px 14px 0;
+    border-radius: 2px;
+    background: #2a2c31;
+  }
+
+  .played {
+    position: absolute;
+    inset: 0 37% 0 0;
+    border-radius: 2px;
+    background: #4b6bfb;
+  }
+
+  .scrub i {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 10px;
+    border-radius: 1px;
+    background: #8a8d94;
+  }
+
+  .scrub .here {
+    top: -4px;
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .browser-art {
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  .url-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--ground);
+    color: #3d4047;
+  }
+
+  .url-bar :global(svg) {
+    color: #1f8a4c;
+  }
+
+  .reqs {
+    padding: 4px 12px 8px;
+  }
+
+  .reqs li {
+    display: flex;
+    gap: 12px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--surface);
+  }
+
+  .reqs li:last-child {
+    border: 0;
+  }
+
+  .ms {
+    margin-left: auto;
+    color: #9a9ca3;
+  }
+
+  .ok2 {
+    color: #1f8a4c;
+  }
+
+  .warn2 {
+    color: #b45309;
+  }
+
+  .hosts {
+    display: grid;
+    gap: var(--s2);
+  }
+
+  @media (min-width: 620px) {
+    .hosts {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .host {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 14px;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--ground);
+  }
+
+  .host div {
+    display: grid;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .host b {
+    font-size: var(--text-small);
+    color: var(--ink);
+  }
+
+  .host code {
+    color: #3d4047;
+  }
+
+  .host div span {
+    color: var(--fog);
+  }
+
+  .host-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: #fff1e3;
+    color: #b45309;
+  }
+
+  .yours {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e2f4ea;
+    color: #127a45;
+  }
+
+  .fleet {
+    padding: 12px 14px 14px;
+    border: 1px solid var(--rule);
+    background: var(--ground);
+  }
+
+  .fleet-head {
+    display: flex;
+    justify-content: space-between;
+    color: var(--fog);
+  }
+
+  .dots {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 6px;
+    margin-top: 12px;
+  }
+
+  .dots i {
+    aspect-ratio: 1;
+    border-radius: 4px;
+    background: #bfe6cf;
+  }
+
+  .dots .starting {
+    background: #f3d48a;
+  }
+
+  .console-art {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--rule);
+    background: var(--ground);
+  }
+
+  .side {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+  }
+
+  .m {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    color: #3d4047;
+  }
+
+  .m i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #22a06b;
+  }
+
+  .m.on {
+    background: var(--paper);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  }
+
+  .pane {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 6px;
+  }
+
+  .sync {
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
+  }
+
+  .repo {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+
+  .line-to {
+    flex: 1;
+    min-width: 24px;
+    border-top: 1px dashed #c2c4c9;
+  }
+
+  .machines {
+    display: grid;
+    gap: 6px;
+  }
+
+  .machines span {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px 12px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    background: var(--ground);
+    color: #3d4047;
+  }
+
+  .machines em {
+    font-style: normal;
+    color: #1f8a4c;
+  }
+
+  .mini {
+    display: grid;
+    gap: 6px;
+  }
+
+  .mini .row {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--s3);
+    padding: 9px 12px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    background: var(--ground);
+    color: #3d4047;
+  }
+
+  .mini em {
+    font-style: normal;
+    color: #9a9ca3;
+  }
+
+  .mini .good {
+    color: #1f8a4c;
+  }
+
+  .mini .bad {
+    color: #b42318;
+  }
+
+  .bar-done {
+    height: 4px;
+    margin-inline: 2px;
+    border-radius: 2px;
+    background: var(--surface-strong);
+  }
+
+  .bar-done span {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: #22a06b;
+  }
+
+  /* Use cases: one card each, in the colour of its page. */
+  .uses-block {
+    padding-bottom: clamp(72px, 9vw, 120px);
+  }
+
+  .uses {
+    display: grid;
+    gap: var(--s3);
+    margin-top: var(--s6);
+  }
+
+  @media (min-width: 760px) {
+    .uses {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .uses a {
+    position: relative;
+    display: grid;
+    gap: var(--s2);
+    padding: var(--s6) var(--s5);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(160deg, var(--tint), var(--paper) 70%);
+    transition: box-shadow 0.15s;
+  }
+
+  .uses a:hover {
+    box-shadow: 0 18px 40px -24px rgb(0 30 80 / 0.25);
+  }
+
+  .use-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    margin-bottom: var(--s3);
+    border-radius: 10px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  }
+
+  .uses b {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--text-card);
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .use-line {
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  .use-go {
+    position: absolute;
+    top: var(--s6);
+    right: var(--s5);
+    color: #9a9ca3;
+    transition: transform 0.15s;
+  }
+
+  .uses a:hover .use-go {
+    transform: translateX(3px);
+    color: var(--ink);
   }
 </style>
