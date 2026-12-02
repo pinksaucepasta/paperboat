@@ -13,20 +13,25 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PagerBar } from "@/components/data-table"
 import { useCursorList } from "@/lib/paging"
-import { operatorAction, useOperator, type Data } from "@/lib/api"
+import { operatorAction, useApiQuery, useOperator, type Data } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
 
 type Inventory = Data<"/v1/admin/selfhost/installations">
 type Installation = Inventory["installations"][number]
+type InstallOptions = Data<"/v1/admin/selfhost/install-options">
 
 const kinds: [string, string][] = [["relay", "Relay"], ["tunnel", "Edge (previews and tunnels)"], ["both", "Relay and edge"]]
 const slug = /^[a-z][a-z0-9_-]{0,62}$/
 const host = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/
 
-/** The command the operator runs on the new host; the one-time code is made there, by `pbh`, not by the server. */
-export function installCommand(kind: string, endpointHost: string, region: string, name: string): string {
+/**
+ * The command the operator runs on the new host; the one-time code is made there, by `pbh`, not by the server.
+ * A Paperboat-run edge cannot start without the server's route domains, so an edge (or both) carries `serverFlags`.
+ */
+export function installCommand(kind: string, endpointHost: string, region: string, name: string, serverFlags: string[] = []): string {
   const parts = ["sudo pbh install", `--${kind === "tunnel" ? "edge" : kind}`, `--endpoint-host ${endpointHost}`, `--region ${region}`]
   if (name) parts.push(`--name '${name.replaceAll("'", "")}'`)
+  if (kind !== "relay") parts.push(...serverFlags)
   return parts.join(" ")
 }
 
@@ -41,8 +46,12 @@ function EnrolFlow() {
   const [name, setName] = useState("")
   const [address, setAddress] = useState("")
   const [code, setCode] = useState("")
+  const options = useApiQuery<InstallOptions>(["selfhost-install-options"], "/v1/admin/selfhost/install-options")
   const ready = host.test(endpoint) && slug.test(region) && name.length <= 80
-  const command = ready ? installCommand(kind, endpoint, region, name) : ""
+  const needsFlags = kind !== "relay"
+  const flags = options.data?.server_flags
+  const command = ready && (flags || !needsFlags) ? installCommand(kind, endpoint, region, name, flags) : ""
+  const waiting = ready && needsFlags && !flags
   return (
     <Panel title="Enrol a node">
       <div className="flex flex-col gap-4" data-enrol-node>
@@ -54,7 +63,8 @@ function EnrolFlow() {
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Run on the host</span>
-          {command ? <CommandBlock command={command} data-install-command /> : <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the hostname and region.</p>}
+          {waiting && options.error ? <ErrorBlock what="install options" error={options.error} retry={() => options.refetch()} /> : null}
+          {command ? <CommandBlock command={command} data-install-command /> : !waiting && <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the hostname and region.</p>}
           <span className="text-xs text-muted-foreground">Needs root, Docker and systemd. It prints a claim address and code.</span>
         </div>
         <ActionDialog
