@@ -362,3 +362,24 @@ recording or terminal session are listed with the reason in `NOT_SWEPT`. `e2e/se
 `console/app` gains a page, or `console/` gains a poll, that `sweep.mjs` does not list. `tools/device-smoke/console_all_pages.mjs` (read-only
 walk of check-all-pages.js in one page by client-side navigation: error text, dead links, raw text, empty states) is not wrapped: it has no
 per-page crash, 5xx or request count and no idle window.
+
+## G-36: access (private local access, policy file and deny rule, machine tags, scoped tokens)
+
+This row wraps the device-smoke checks instead of porting them (`e2e/fixtures/smoke_g36.py`): each script runs unchanged against the cell's
+own two throwaway accounts (owner, team member) and machines, and every check line it prints is one golden step. Hosts: a Linux peer (the
+target), a Linux token holder, a Linux teammate signed in as the member, and the machine under test (Linux, macOS or Windows; claimed last).
+A paid team with the member is made first, as G-15 does.
+
+| Group | Smoke script | Runs |
+|---|---|---|
+| local access: `https://<port>.<machine>.<domain>`, `https://<machine>.<domain>:<port>`, raw TCP on the 127.100.x address, `pb access machine --listen` | `local_access.py --controller local --only ...` | copied to the machine under test, run there (Windows: from here with `--controller windows`) |
+| `pb access tunnel` by route and by tunnel id, refusals, help | `tunnel_private_access.py` (Windows: `tunnel_private_access_windows.py`, which makes its own tunnel) | the row makes a private tunnel with a tcp_private route to an echo server on the peer, the script runs on the machine under test |
+| `pb policy` get/set/test/explain/versions/restore/schema, `pb api-token` create/list/revoke | `policy_cli.py` | on the machine under test |
+| `pb machine tag`, `pb machine list --tag`, `pb status` | `machine_tags.py --owner-cmd 'bash -c'` | on the machine under test |
+| scoped API tokens (one machine, one tag), attribution, end | `policy_token.py` | from here, owner = machine under test over ssh, token holder = the holder machine |
+| deny rule (team): no rule refuses, grant allows, deny refuses again, explain names the rule | `policy_team.py` | from here, owner = machine under test, member = teammate |
+
+After `policy_team.py` has restored the policy and unshared the machine, the row shares and grants again and the member runs a command
+(allowing again restores access). The F18-07 team-ENV checks of `policy_team.py` need a team vault this row does not make; they are not judged.
+Windows: `SMOKE_WINDOWS_SSH` / `PB_SMOKE_WINDOWS_PB` are set from the cell's own runner. Sabotage: `target-offline` (peer switched off before the
+access checks), `owner-logged-out` (the machine under test signed out before the policy, tag and token checks).
