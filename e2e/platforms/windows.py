@@ -357,7 +357,18 @@ Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|
         out = self.sh(self.LEFTOVERS, timeout=120)
         if out.code:
             raise V.SetupError(f'cannot inspect {self.label}: {out.output[-500:]}')
-        return [line.strip() for line in out.stdout.splitlines() if line.strip()]
+        return self.without_plain_logs([line.strip() for line in out.stdout.splitlines() if line.strip()])
+
+    def files_under(self, path):
+        p = ps_quote(path)
+        done = self.sh(f'$i = Get-Item -Force -LiteralPath {p} -ErrorAction Stop; '
+                       'if (-not $i.PSIsContainer) { $items = @($i) } else { $items = @(Get-ChildItem -Force -Recurse -LiteralPath '
+                       f'{p} -ErrorAction Stop | Where-Object {{ -not $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }}) }}; '
+                       'foreach ($f in $items) { if ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) { "link:$($f.FullName)" } '
+                       'else { $f.FullName } }', timeout=120)
+        if done.code:
+            raise RuntimeError(f'cannot list {path}: {done.output[-200:]}')
+        return [line.strip() for line in done.stdout.splitlines() if line.strip()]
 
     def uninstall(self):
         """`pb uninstall`, then its detached helper: Windows finishes after the command returns. A receipt that says

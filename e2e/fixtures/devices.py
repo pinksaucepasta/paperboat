@@ -166,6 +166,26 @@ def acquire(t, role, platform, among=None, unused=False):
         t.note(f'{what} on {device.label}', f'{path.name}: {text[:700]}')
 
     device.record_problem = record_problem
+    seen_logs = set()
+
+    def ignored_log(path):
+        """A plain log left by pb's removal is no failure (platforms/base.py): it stays visible in the evidence."""
+        if path in seen_logs:
+            return
+        seen_logs.add(path)
+        line = f'ignored plain log: {path}'
+        t.log(f'{device.label}: {line}')
+        try:
+            directory = t.dir / 'evidence'
+            directory.mkdir(exist_ok=True)
+            with open(directory / f'ignored-plain-logs-{device.label}.log', 'a', encoding='utf-8') as out:
+                out.write(t.redact(line) + '\n')
+        except OSError as problem:
+            t.log(f'could not keep {line}: {problem}')
+        if len(seen_logs) == 1:
+            t.note(f'ignored_plain_logs_{device.label}', 'see evidence/ignored-plain-logs-%s.log' % device.label)
+
+    device.ignored_log = ignored_log
     if not shared:  # a shared host's logs and processes are other cells' too: no evidence of the host is taken
         t.devices.append(device)
     t.cleanup(release, f'leave the shared browser host {claim.name}' if shared else f'clean and free {device.label}')

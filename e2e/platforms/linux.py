@@ -311,7 +311,7 @@ true
         out = self.sh(self.LEFTOVERS, timeout=90)
         if out.code:
             raise V.SetupError(f'cannot inspect {self.label}: {out.output[-500:]}')
-        return [line for line in out.stdout.splitlines() if line.strip()]
+        return self.without_plain_logs([line for line in out.stdout.splitlines() if line.strip()])
 
     def uninstall(self):
         return self.sh('if [ -x "$HOME/.local/bin/pb" ]; then "$HOME/.local/bin/pb" uninstall --confirmation "UNINSTALL PAPERBOAT" '
