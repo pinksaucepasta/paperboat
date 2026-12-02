@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
@@ -22,5 +23,22 @@ func installedTrustWarnings(ctx context.Context) []string {
 	if err != nil || !status.Ready || status.TrustReady {
 		return nil
 	}
-	return []string{"Paperboat is installed and its local service is ready; browser HTTPS trust is pending. Recovery: retry `pb install` and approve the operating system certificate trust request."}
+	return []string{browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain)}
+}
+
+// browserTrustPendingMessage is what install, pairing, `pb status` and `pb doctor` say while the local certificate
+// was not approved (dialog cancelled, denied or left for its 2 minutes): install still completes.
+func browserTrustPendingMessage(goos, domain string) string {
+	where := "Browser HTTPS"
+	if domain != "" {
+		where += " for *." + domain
+	}
+	retry := "run `pb install` again and approve the certificate prompt"
+	switch goos {
+	case "darwin":
+		retry = "run `pb install` again while at this Mac and approve the prompt"
+	case "windows":
+		retry = "run `pb install` again and approve the Windows certificate prompt"
+	}
+	return where + " isn't set up: the certificate wasn't approved. Everything else works. To enable it, " + retry + "."
 }

@@ -90,7 +90,7 @@ func ensureDarwinSystemTrust(ctx context.Context, pemPath string, consoleUID int
 	// nothing new for over 10 s while the dialog waits (G-33 macOS #2: 16 s of silence).
 	endWait := startTrustWaitStep(os.Stderr, "Waiting for the certificate dialog...")
 	output, err := run(ctx, name, args...)
-	endWait(err == nil)
+	endWait(err == nil) // not ok: the step ends with a warning mark, install continues with trust pending
 	if err != nil {
 		if ctx.Err() != nil {
 			err = fmt.Errorf("nobody entered the admin password in the certificate dialog on the Mac's screen in time; sign in at the Mac and retry `pb install`: %w", err)

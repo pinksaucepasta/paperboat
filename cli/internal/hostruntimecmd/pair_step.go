@@ -208,7 +208,20 @@ type writerFunc func([]byte) (int, error)
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 // The macOS certificate-dialog wait in machineguard shows the same live step as every other install wait.
-func init() { machineguard.TrustWaitStep = StartWaitStep }
+// A dialog that was not approved leaves trust pending, never a failed install: it ends with a warning mark.
+func init() {
+	machineguard.TrustWaitStep = func(w io.Writer, text string) func(ok bool) {
+		step := newPairStep(w, text)
+		step.spin()
+		return func(ok bool) {
+			if ok {
+				step.finish("ok")
+			} else {
+				step.finish("warning")
+			}
+		}
+	}
+}
 
 // Step is a live install or uninstall step for other packages: a spinner with elapsed seconds on a terminal
 // ("still waiting" lines otherwise) that ends as [ok] or [failed].
