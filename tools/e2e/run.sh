@@ -6,7 +6,7 @@
 #   PAPERBOAT_TEST_DATABASE_DSN  isolated *_test database (CI service container)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-root=$PWD work=$(mktemp -d) stages=${E2E_STAGES:-pair} pids=()
+root=$PWD work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/e2e.XXXXXX") stages=${E2E_STAGES:-pair} pids=()
 host=e2e-server.example.test
 # Per run: ports and container names, so two runs on one host (or this and TestE2ECore) cannot collide.
 # four distinct free ports in 20000-29999 (not the kernel's range: a firewall that admits containers to the host
@@ -30,7 +30,10 @@ diagnose() { # on failure: what the server answered and what the daemons said
   echo "--- leader log"; grep -H "leader" "$work"/server?.log 2>&1 | cut -c1-260 | tail -30 || true
   echo "--- advisory locks"; psql "$PAPERBOAT_TEST_DATABASE_DSN" -c "select l.pid,l.granted,a.state,a.backend_start,now() from pg_locks l left join pg_stat_activity a using(pid) where l.locktype='advisory'" 2>&1 || true
   echo "--- machines"; psql "$PAPERBOAT_TEST_DATABASE_DSN" -c "select alias,state,online,seat_state,configured_capabilities,observed_capabilities,last_seen_at,now() from paperboat.user_machines" 2>&1 || true
-  for c in e2e-a e2e-b e2e-c; do echo "--- $c daemon"; docker exec -u pbt -e XDG_RUNTIME_DIR=/run/user/1000 "$(ctr $c)" journalctl --user --no-pager -n 25 2>&1 | cut -c1-300 || true; done
+  for c in e2e-a e2e-b e2e-c; do # full journal kept in $work before the EXIT trap removes the container
+    docker exec -u pbt -e XDG_RUNTIME_DIR=/run/user/1000 "$(ctr $c)" journalctl --user --no-pager >"$work/$c.journal.log" 2>&1 || true
+    echo "--- $c daemon (last 25 lines; full journal: $work/$c.journal.log)"; tail -n 25 "$work/$c.journal.log" | cut -c1-300
+  done
 }
 trap 'rc=$?; [ $rc -eq 0 ] || diagnose; touch "$work/stop"; sleep 3; docker rm -f "$(ctr e2e-a)" "$(ctr e2e-b)" "$(ctr e2e-c)" >/dev/null 2>&1 || true; kill $(jobs -p) 2>/dev/null || true' EXIT
 step() { printf '\n== %s\n' "$*"; }

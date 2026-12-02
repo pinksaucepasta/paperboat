@@ -176,7 +176,7 @@ sed 's/^/  failed request: /' "$work/probe-failed"
 if [ $fail = 0 ] && [ -z "${KEEP_LOGS:-}" ]; then echo "edge gate: PASS"; exit 0; fi
 # The replaced container is removed with its logs, so the edge logs of the window are kept for the post-mortem.
 keepdir=${KEEP_DIR:-/tmp}
-kept=$(mktemp -d "$keepdir"/pb-gate-failed.XXXXXX); cp "$work"/edge-*.log "$kept"/
+kept=$(mktemp -d "$keepdir"/pb-gate-failed.XXXXXX); cp -r "$work"/. "$kept"/ # edge logs, probe-failed, offline, refused-*, 5xx-*
 echo "edge logs of the window kept in $kept"
 # Only the newest KEEP_LAST (default 5) kept directories stay in KEEP_DIR (default /tmp); each deploy would otherwise add one for good.
 ls -dt "$keepdir"/pb-gate-failed.* | tail -n +$(( ${KEEP_LAST:-5} + 1 )) | while read -r old; do rm -rf -- "$old"; done

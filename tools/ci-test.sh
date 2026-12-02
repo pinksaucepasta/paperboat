@@ -130,9 +130,11 @@ conclusion=$(jq -r .conclusion <<<"$final")
 if [ "$conclusion" != success ]; then
   echo
   echo "failing tests and packages:"
-  gh run view "$id" --log-failed 2>/dev/null |
-    grep -E -- '--- FAIL|^[^	]*	[^	]*	[^ ]+ FAIL|panic:|DATA RACE|\[build failed\]|##\[error\]' |
+  log=$(mktemp "${TMPDIR:-/tmp}/ci-test-$id.XXXXXX.log")
+  gh run view "$id" --log-failed >"$log" 2>&1 || true
+  grep -E -- '--- FAIL|^[^	]*	[^	]*	[^ ]+ FAIL|panic:|DATA RACE|\[build failed\]|##\[error\]' "$log" |
     sed -E 's/^([^	]*)	[^	]*	[^ ]+ /\1: /' | head -60 || true
+  echo "full failed-job log: $log"
 fi
 echo
 echo "ci-test: $conclusion ($url)"
