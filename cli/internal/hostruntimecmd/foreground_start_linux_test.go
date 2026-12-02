@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -70,12 +71,13 @@ func TestStartDetachedForegroundRunsInANewSessionWithTheCredential(t *testing.T)
 	fake := filepath.Join(dir, "pb")
 	report := filepath.Join(dir, "report")
 	script := "#!/bin/sh\n" +
-		"printf '%s|%s|%s|%s\\n' \"$1 $2\" \"$PAPERBOAT_ENROLLMENT_CREDENTIAL\" \"$PAPERBOAT_CONTROL_URL\" \"$(cut -d' ' -f6 /proc/$$/stat)\" > " + report + "\n" +
+		"printf '%s|%s|%s|%s|%s\\n' \"$1 $2\" \"$PAPERBOAT_ENROLLMENT_CREDENTIAL\" \"$PAPERBOAT_CONTROL_URL\" \"$(cut -d' ' -f6 /proc/$$/stat)\" \"$(umask)\" > " + report + "\n" +
 		"echo daemon-output\n"
 	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	logPath := filepath.Join(dir, "daemon.log")
+	previous := syscall.Umask(0o077) // a hand-run pb pair from a restrictive shell
 	exited, err := startDetachedForeground(fake, "https://control.example", "SECRETTOKEN", logPath)
 	if err != nil {
 		t.Fatal(err)
@@ -88,12 +90,13 @@ func TestStartDetachedForegroundRunsInANewSessionWithTheCredential(t *testing.T)
 	case <-time.After(10 * time.Second):
 		t.Fatal("the fake daemon did not finish")
 	}
+	syscall.Umask(previous)
 	body, err := os.ReadFile(report)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fields := strings.Split(strings.TrimSpace(string(body)), "|")
-	if len(fields) != 4 || fields[0] != "daemon --foreground" || fields[1] != "SECRETTOKEN" || fields[2] != "https://control.example" {
+	if len(fields) != 5 || strings.TrimLeft(fields[4], "0") != "22" || fields[0] != "daemon --foreground" || fields[1] != "SECRETTOKEN" || fields[2] != "https://control.example" {
 		t.Fatalf("child saw %q", fields)
 	}
 	own, _ := unix.Getsid(0)

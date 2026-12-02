@@ -118,7 +118,12 @@ func startDetachedForeground(executable, controlURL, token, logPath string) (<-c
 	command.Dir = "/"
 	command.Stdout, command.Stderr = logFile, logFile
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := command.Start(); err != nil {
+	// The supervisor creates directories its runtime user must read: a restrictive umask from the caller's shell
+	// (umask 077) left them root-only and the machine never came online. Start it with the usual 022.
+	previous := syscall.Umask(0o022)
+	err = command.Start()
+	syscall.Umask(previous)
+	if err != nil {
 		return nil, fmt.Errorf("starting pb daemon --foreground failed: %w", err)
 	}
 	exited := make(chan error, 1)
