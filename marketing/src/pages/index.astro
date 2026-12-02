@@ -132,31 +132,27 @@ const versus = [
     text-wrap: balance;
   }
 
-  /* The announcement above the title: small and quiet, one line even on a phone. */
+  /* The announcement above the title: plain text, no pill; one line even on a phone. */
   .announce {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     max-width: 100%;
-    margin-bottom: 24px;
-    padding: 4px 12px;
-    border: 1px solid rgb(255 255 255 / 0.6);
-    border-radius: 999px;
-    background: rgb(255 255 255 / 0.4);
-    backdrop-filter: blur(12px);
-    font-size: var(--text-small);
+    margin-bottom: 20px;
+    font-size: var(--text-ui);
+    font-weight: 500;
     color: #1f2733;
+    text-shadow: 0 0 16px rgb(255 255 255 / 0.7);
     white-space: nowrap;
-    transition: background 0.15s;
   }
 
   .announce:hover {
-    background: rgb(255 255 255 / 0.6);
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
 
   .announce-tag {
-    font-weight: 600;
-    color: var(--cobalt);
+    font-weight: 700;
   }
 
   .hero-title {
