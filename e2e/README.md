@@ -1,6 +1,8 @@
 # Paperboat golden-path E2E
 
 The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-35 and G-52, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -494,3 +496,28 @@ They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST`, node and C
 Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
 Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
 owner's two machines are paired through `devices.provision`. The team-machine transfer and removal, `pb reset`, the re-pair and the revoke run last. The row needs five Linux machines (`devices:5`). Classification: LAST.
+
+
+## G-52: pb switch between Personal and a team, pb auth, pb setup recovery, pb reset then pb pair
+
+The row wraps four device-smoke checks on the cell's own account and machine (`e2e/fixtures/smoke_g52.py`, the smoke files copied
+with `smokerun.stage`): `workspace_lifecycle.py` (switch to an empty team and back: no personal machines or environments there, the
+enrollment unchanged), `setup_recovery.py` (`sigint`: Ctrl-C at the admitted checkpoint; `network`: the server connection cut mid-pair;
+both must recover the same machine identity, Inbox and a healthy doctor), `auth_lifecycle.py` (logout revokes the session, signed-out
+commands say `pb login`, a browser approval signs in again) and `reset_lifecycle.py` (`reset`, then `pair`: a wrong hostname is refused;
+the new record keeps the name and local address, the old record is gone, the Inbox file stays).
+
+The workspace check cannot buy its own team (`pb team create` opens a paid Checkout), so the row buys one in the console
+(`teams.create`) and passes it as `PAPERBOAT_SMOKE_TEAM`; the account's deletion removes it. The machine runs the checks with its
+real HOME (`PB_SMOKE_ALLOW_REAL_HOME=1`, the device under test). `auth_lifecycle.py` waits for a browser approval: it runs detached on
+the device, its approval link is approved as the owner (`approve_cli_login`), and its receipt is read when it ends.
+
+The row is LAST: the network cut, the logout and the reset sign the shared machine out or change its setup, so they run after the
+non-destructive checks, and the machine is signed in as the owner again before the row ends (also in cleanup).
+
+Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, `--managed-ssh`, `--recovery-output`, foreground, machine-guard)
+have no smoke check on main beyond the interrupted and recovered setup above; `auth_lifecycle.py`'s signed-out commands run after its
+logout on the shared machine rather than under a throwaway HOME, because the check's own logout is what makes them signed out.
+
+Smoke fixes made for this row: `workspace_lifecycle.py` called `pb auth switch`, which no longer exists (the workspace switch is the
+top-level `pb switch`).
