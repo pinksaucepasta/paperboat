@@ -109,6 +109,9 @@ class Accounts(unittest.TestCase):
                                       STORE=self.store)
         patcher.start()
         self.addCleanup(patcher.stop)
+        known = mock.patch.dict(accounts._EGRESS, {'linuxpool-0': '203.0.113.1', 'az-1': '203.0.113.2'})  # its egress address is already learned
+        known.start()
+        self.addCleanup(known.stop)
 
     def signed_up(self, *deletions, identity=None):
         runner = FakeRunner(self.t, {'account_signup': {'email': 'gp-0123456789@example.test', 'account_id': 'user_1'},
@@ -258,20 +261,22 @@ class Accounts(unittest.TestCase):
         # az-2 shares az-1's address and az-5 is az-4's address spelled differently; the IPv6 neighbour az-6 is another client
         self.assertEqual(len(pauses), 2, pauses)
 
-    def test_the_egress_address_is_learned_once_and_the_alias_stands_in_when_it_cannot_be(self):
+    def test_the_egress_address_is_learned_once_and_a_missing_one_stops_the_cell(self):
         accounts._EGRESS.clear()
         runner = self.egress_runner('az-9', (0, '203.0.113.9', ''))
         runner.ssh = mock.Mock(return_value=(0, '203.0.113.9', ''))
-        with mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': ''}):  # unset: no call, the alias, logged
-            self.assertEqual(accounts._network(self.t, runner), 'az-9')
+        with mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': ''}), \
+                mock.patch('e2e.core.config.setting', side_effect=V.SetupError('not configured: set E2E_EGRESS_ECHO_URL')):
+            with self.assertRaises(V.SetupError):  # unset: no call, no alias fallback
+                accounts._network(self.t, runner)
         runner.ssh.assert_not_called()
-        accounts._EGRESS.clear()
         with mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': 'https://echo.example.test'}):
             self.assertEqual(accounts._network(self.t, runner), '203.0.113.9')
             self.assertEqual(accounts._network(self.t, runner), '203.0.113.9')
             runner.ssh.assert_called_once()
             for alias, answer in (('az-a', (7, '', 'refused')), ('az-b', (0, '<html>blocked</html>', ''))):
-                self.assertEqual(accounts._network(self.t, self.egress_runner(alias, answer)), alias)  # fell back, no raise
+                with self.assertRaisesRegex(V.SetupError, alias):
+                    accounts._network(self.t, self.egress_runner(alias, answer))
 
     def test_sign_ups_are_spaced_per_runner_network_not_globally(self):
         pauses = []

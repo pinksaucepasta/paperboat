@@ -84,6 +84,12 @@ def mail():
     return {**found, **({'E2E_MAIL_DOMAIN': domain} if domain else {})}
 
 
+def egress_echo_url():
+    """A URL that answers with the caller's public address as plain text: a runner curls it once, so sign-ups are paced per
+    client network the way the server limits them. Required: a run without it is refused before any cell starts."""
+    return setting('E2E_EGRESS_ECHO_URL', 'SMOKE_EGRESS_ECHO_URL')
+
+
 def github_fixture_state():
     """The controller's console session of the GitHub-connected fixture account (the operator account): a Playwright
     storage-state file. Only ever read here; a copy goes to the cell's browser runner to mint a short-lived token."""

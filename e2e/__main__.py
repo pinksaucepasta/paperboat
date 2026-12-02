@@ -150,6 +150,11 @@ def main(argv=None):
             print('\n'.join(plans.compare(plain, (groups, own), jobs, roots, by or None)))
         return 0
     broken = dict(pair.split(':', 1) for pair in split(args.broken))
+    from e2e.core import config
+    try:
+        config.egress_echo_url()  # sign-ups are paced per egress address: no echo URL, no run
+    except V.SetupError as problem:
+        parser.error(str(problem))
     os.environ['E2E_CONTAINER_INSTALL'] = args.container_install
     select = (split(args.tests) or None, split(args.platforms) or None, args.copies)
     cells = runner.plan_grouped(tests, *select) if args.grouped else runner.plan(tests, *select)

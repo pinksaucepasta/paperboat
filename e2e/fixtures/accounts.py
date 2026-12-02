@@ -32,7 +32,7 @@ import shlex
 import threading
 import time
 
-from e2e.core import verdict as V
+from e2e.core import config, verdict as V
 from e2e.fixtures import browser
 
 # The server limits the sign-in routes to 30 requests a minute with a burst of 10 per client network
@@ -76,25 +76,20 @@ _EGRESS_LOCK = threading.Lock()
 def _network(t, runner):
     """The runner's public egress address, the way the server groups clients (server/internal/httpapi
     resolvedRequestNetwork: the exact client IP, no IPv6 prefix), so runners behind one NAT share one bucket. Learned once
-    per runner from E2E_EGRESS_ECHO_URL; unset or failing, the alias stands in for it."""
+    per runner from the echo URL (config.egress_echo_url); with no answer the cell stops: pacing by alias would hide a
+    shared address and bring the 429s back."""
     with _EGRESS_LOCK:
-        if runner.alias in _EGRESS:
-            return _EGRESS[runner.alias]
-        key, why = runner.alias, 'E2E_EGRESS_ECHO_URL is not set'
-        url = os.environ.get('E2E_EGRESS_ECHO_URL', '').strip()
-        if url:
+        if runner.alias not in _EGRESS:
+            url = config.egress_echo_url()
             try:
                 code, out, err = runner.ssh(f'curl -fsS -m 10 {shlex.quote(url)}', timeout=20)
                 if code:
                     raise ValueError(f'curl exit {code}')
-                key = str(ipaddress.ip_address(out.strip()))
-                why = ''
-            except (ValueError, V.SetupError, OSError) as problem:
-                why = f'the echo call failed ({problem})'
-        if why:
-            t.log(f'sign-up spacing: {runner.alias} is keyed by its alias, not its egress address: {why}')
-        _EGRESS[runner.alias] = key
-        return key
+                _EGRESS[runner.alias] = str(ipaddress.ip_address(out.strip()))
+            except (ValueError, OSError) as problem:
+                raise V.SetupError(f'cannot learn the public address of runner {runner.alias} from the echo URL ({problem}); '
+                                   'fix E2E_EGRESS_ECHO_URL or the runner\'s network') from None
+        return _EGRESS[runner.alias]
 
 
 def _space_out(t, network):
