@@ -97,12 +97,13 @@ const held = [
     <h2>Automatic error reports</h2>
     <div class="prose">
       <p>
-        By default, the Paperboat app (pb, on your machines) sends crash and error reports, and anonymous failure counts, to our self-hosted
-        error tracker. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
+        By default, the Paperboat app (pb, on your machines) sends crash and error reports, and anonymous failure counts, to Sentry
+        (Functional Software, Inc.), our error-tracking provider, which stores them in its EU region in Frankfurt, Germany. This lets us find
+        and fix failures. A report contains the app version, OS and architecture, the error type, the stack
         trace, and failure counts by reason. A report can include the machine's Paperboat ID, which we can link to your account.
       </p>
       <p>
-        Automatic error reports include IP addresses, as our server logs do; those logs are kept about 7 days.
+        Automatic error reports include the IP address they are sent from. Our server logs hold IP addresses too; those are kept about 7 days.
         Reports never contain your account email, hostname, file contents, keys, tokens, or the traffic of your previews and
         tunnels. Secrets are removed before anything is sent.
       </p>

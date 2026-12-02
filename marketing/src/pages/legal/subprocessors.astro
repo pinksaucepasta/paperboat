@@ -6,7 +6,7 @@ const sections: [string, string][] = [
   ["list", "Current list"],
   ["changes", "Changes"],
 ]
-// [provider, purpose, data] (confirmed 2026-11-19). Self-hosted GlitchTip runs on our own server and is not a subprocessor.
+// [provider, purpose, data] (confirmed 2026-12-02).
 const providers = [
   ["Hetzner Online GmbH", "Hosting: control plane, relays, edges, diagnostics", "Data the service holds; relayed ciphertext; public link requests in transit"],
   ["PlanetScale, Inc.", "Database", "Data the service stores"],
@@ -14,6 +14,7 @@ const providers = [
   ["Stripe, Inc.", "Payments and tax", "Billing details and card data (card data stays with Stripe)"],
   ["Resend, Inc.", "Service email", "Recipient address and message"],
   ["PostHog, Inc.", "Product analytics", "Pseudonymous usage events"],
+  ["Functional Software, Inc. (Sentry), EU data region (Germany)", "Error and crash reports from the pb app", "App version, OS, error type, stack trace, the machine's Paperboat ID, IP address"],
   ["Cloudflare, Inc.", "Website, status page, and DNS for certificates", "Website visits; domain names"],
   ["GitHub, Inc.", "pb downloads", "Network address of downloaders"],
 ]
