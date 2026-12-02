@@ -72,7 +72,17 @@ const graph = [organization, ...schema.map((item) => ({ "@context": "https://sch
         const status = el.querySelector("[data-copy-status]")
         el.addEventListener("click", async () => {
           try {
-            await navigator.clipboard.writeText(el.dataset.copy ?? "")
+            const text = el.dataset.copy ?? ""
+            // navigator.clipboard exists only on HTTPS or localhost; elsewhere use the older copy command.
+            if (navigator.clipboard) await navigator.clipboard.writeText(text)
+            else {
+              const area = Object.assign(document.createElement("textarea"), { value: text })
+              document.body.append(area)
+              area.select()
+              const ok = document.execCommand("copy")
+              area.remove()
+              if (!ok) throw new Error("copy refused")
+            }
             el.dataset.copied = ""
             if (status) status.textContent = "Copied"
             setTimeout(() => {
