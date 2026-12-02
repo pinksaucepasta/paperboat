@@ -20,6 +20,22 @@ def restore_sign_in(t, device, owner):
         common.sign_in(t, device, owner)
 
 
+def recover(t, device, directory, owner, reset, scratch):
+    """Cleanup. A reset that failed before its pair ran leaves the machine unpaired, so finish the pair (reset_lifecycle
+    pair), then sign in again, then prove the machine is enrolled and answers: otherwise this cell fails here."""
+    try:
+        if reset['started'] and not reset['paired']:
+            code, output = smoke_g52.run_script(device, directory, 'reset_lifecycle', ['pair'], None, 900, scratch)
+            t.log(f'reset_lifecycle pair after a failed reset exit={code}\n{output[-1500:]}')
+    finally:
+        smoke_g52.drop_scratch(scratch)
+    restore_sign_in(t, device, owner)
+    if reset['started']:
+        t.wait_until(lambda: device.pb('exec', device.name, '--timeout', '30s', '--', *device.echo('enrolled'),
+                                       timeout=60).code == 0, 180, 'the machine is enrolled and answers after the reset step',
+                     interval=5)
+
+
 def expect(found, *keys):
     """Each key of a smoke receipt must be true; the step names what was not."""
     for key in keys:
@@ -47,7 +63,8 @@ def run(t):
         directory = smokerun.stage(device, *smoke_g52.SCRIPTS)
     with t.setup('a paid team for the workspace check'):
         team = teams.create(t, owner, strict=True)
-    t.cleanup(lambda: restore_sign_in(t, device, owner), 'sign the machine back in')
+    scratch, reset = smoke_g52.make_scratch(device), {'started': False, 'paired': False}
+    t.cleanup(lambda: recover(t, device, directory, owner, reset, scratch), 'finish an interrupted reset, sign the machine back in')
     if t.broken('signed-out'):
         device.pb('logout', '--json', timeout=60).ok()
     team_env = {'PAPERBOAT_SMOKE_TEAM': t.unique('gpnoteam') if t.broken('no-team') else team}
@@ -78,8 +95,10 @@ def run(t):
         expect(receipt, 'logout_revokes', 'signed_out_hint', 'login_restores')
     with t.step('pb reset refuses a wrong hostname; reset then pb pair replaces the record (LAST)', independent=True):
         restore_sign_in(t, device, owner)
-        smoke_g52.phase(device, directory, 'reset_lifecycle', ['reset'])
-        found = smoke_g52.check(device, directory, 'reset_lifecycle', ['pair'], 'reset-lifecycle', 900)
+        reset['started'] = True
+        smoke_g52.phase(device, directory, 'reset_lifecycle', ['reset'], scratch=scratch)
+        reset['paired'] = True  # the pair phase removes its state whether it works or not
+        found = smoke_g52.check(device, directory, 'reset_lifecycle', ['pair'], 'reset-lifecycle', 900, scratch=scratch)
         expect(found, 'wrong_hostname_refused', 'new_record_same_alias', 'old_record_removed', 'local_address_kept',
                'inbox_preserved')
     restore_sign_in(t, device, owner)

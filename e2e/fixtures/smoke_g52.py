@@ -6,6 +6,7 @@ retained team for workspace_lifecycle), a check that waits for a browser approva
 plain run for the reset phases, which print no receipt until the second phase. On Windows the check runs on the
 controller and reaches pb.exe over ssh, as smokerun.run does.
 """
+import contextlib
 import shlex
 import shutil
 import subprocess
@@ -21,11 +22,23 @@ SCRIPTS = ('workspace_lifecycle', 'auth_lifecycle', 'setup_recovery', 'reset_lif
 ALLOW_REAL_HOME = {'PB_SMOKE_ALLOW_REAL_HOME': '1'}
 
 
-def run_script(device, directory, script, args, env, seconds):
-    """-> (exit code, output) of one smoke script with `env` added to ALLOW_REAL_HOME."""
+def make_scratch(device):
+    """The check's TMPDIR on the controller, kept for both phases of reset_lifecycle (it keeps its state there between
+    them); None for a Unix device, whose TMPDIR is the staged directory's tmp."""
+    return tempfile.mkdtemp(prefix='pbe2e-smoke-') if device.is_windows else None
+
+
+def drop_scratch(scratch):
+    if scratch:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def run_script(device, directory, script, args, env, seconds, scratch=None):
+    """-> (exit code, output) of one smoke script with `env` added to ALLOW_REAL_HOME. `scratch`: make_scratch's directory."""
     env = {**ALLOW_REAL_HOME, **(env or {})}
     if device.is_windows:
-        with tempfile.TemporaryDirectory(prefix='pbe2e-smoke-') as scratch:
+        with contextlib.ExitStack() as stack:
+            scratch = scratch or stack.enter_context(tempfile.TemporaryDirectory(prefix='pbe2e-smoke-'))
             done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / f'{script}.py'), *map(str, args)],
                                   capture_output=True, text=True, timeout=seconds, cwd=config.DEVICE_SMOKE,
                                   env=dict(smokerun.environment(device), **env, TMPDIR=scratch, TEMP=scratch, TMP=scratch),
@@ -38,14 +51,14 @@ def run_script(device, directory, script, args, env, seconds):
     return result.code, result.output
 
 
-def check(device, directory, script, args, name, seconds, env=None):
+def check(device, directory, script, args, name, seconds, env=None, scratch=None):
     """One smoke check that must print its PASS receipt `name`; -> the receipt (CheckFailed otherwise)."""
-    return smokerun.judge(*run_script(device, directory, script, args, env, seconds), name)
+    return smokerun.judge(*run_script(device, directory, script, args, env, seconds, scratch), name)
 
 
-def phase(device, directory, script, args, env=None, seconds=600):
+def phase(device, directory, script, args, env=None, seconds=600, scratch=None):
     """A smoke phase that prints no receipt (reset_lifecycle reset): -> its output, V.CheckFailed when it exits non-zero."""
-    code, output = run_script(device, directory, script, args, env, seconds)
+    code, output = run_script(device, directory, script, args, env, seconds, scratch)
     if code != 0:
         raise V.CheckFailed(f'{script} {" ".join(args)} exited {code}: {output[-1500:]}')
     return output
@@ -70,9 +83,10 @@ class Background:
             self.scratch = tempfile.mkdtemp(prefix='pbe2e-auth-')
             self.url_path = Path(self.scratch) / 'login-url'
             self.out_path = Path(self.scratch) / 'out'
+            self.out_file = open(self.out_path, 'w')
             self.process = subprocess.Popen(
                 [sys.executable, str(config.DEVICE_SMOKE / f'{script}.py'), target, str(self.url_path)],
-                stdout=open(self.out_path, 'w'), stderr=subprocess.STDOUT, cwd=config.DEVICE_SMOKE,
+                stdout=self.out_file, stderr=subprocess.STDOUT, cwd=config.DEVICE_SMOKE,
                 env=dict(smokerun.environment(device), **self.env), stdin=subprocess.DEVNULL)
         else:
             command = smokerun.command(directory, script, [target, self.url])
@@ -99,4 +113,8 @@ class Background:
 
     def discard(self):
         if self.device.is_windows:
+            if self.process.poll() is None:  # an approval that never came: do not leave pb login running
+                self.process.kill()
+                self.process.wait()
+            self.out_file.close()
             shutil.rmtree(self.scratch, ignore_errors=True)

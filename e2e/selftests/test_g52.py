@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from e2e.core import config, meta, platforms as P, verdict as V
 from e2e.fixtures import smoke_g52
@@ -91,6 +92,40 @@ class Background(unittest.TestCase):
         device = Device((0, ''), (0, '3\n'), (0, 'boom'))
         job = smoke_g52.Background(device, '/w', 'auth_lifecycle', 'machine-a', {}, 'auth')
         self.assertEqual(job.ended(), (3, 'boom'))
+
+
+class ResetRecovery(unittest.TestCase):
+    def test_both_phases_of_a_windows_reset_share_one_scratch_directory(self):
+        device = SimpleNamespace(is_windows=True)
+        scratch = smoke_g52.make_scratch(device)
+        seen = []
+        done = SimpleNamespace(returncode=0, stdout='', stderr='')
+        with mock.patch.object(smoke_g52.subprocess, 'run', side_effect=lambda *a, **k: seen.append(k['env']['TMPDIR']) or done), \
+                mock.patch.object(smoke_g52.smokerun, 'environment', return_value={}):
+            smoke_g52.run_script(device, '', 'reset_lifecycle', ['reset'], None, 5, scratch)
+            smoke_g52.run_script(device, '', 'reset_lifecycle', ['pair'], None, 5, scratch)
+        smoke_g52.drop_scratch(scratch)
+        self.assertEqual(seen, [scratch, scratch])
+        self.assertFalse(Path(scratch).exists())
+
+    def cleanup(self, reset, answers):
+        device = Device(*answers)
+        device.name, device.echo = 'm', lambda text: ['echo', text]
+        device.pb = lambda *a, **k: SimpleNamespace(code=0)
+        t = SimpleNamespace(log=lambda *_: None, wait_until=lambda probe, *a, **k: probe())
+        with mock.patch.object(g52, 'restore_sign_in') as signed:
+            g52.recover(t, device, '/w', object(), reset, None)
+        return device, signed
+
+    def test_a_reset_that_failed_before_its_pair_gets_the_pair_phase_in_cleanup(self):
+        device, signed = self.cleanup({'started': True, 'paired': False}, [(0, '')])
+        self.assertIn('reset_lifecycle.py pair', device.calls[0][0])
+        signed.assert_called_once()
+
+    def test_no_pair_phase_when_the_row_never_reset_or_already_paired(self):
+        for reset in ({'started': False, 'paired': False}, {'started': True, 'paired': True}):
+            device, _ = self.cleanup(reset, [])
+            self.assertEqual(device.calls, [])
 
 
 if __name__ == '__main__':
