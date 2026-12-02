@@ -7,6 +7,7 @@ thing was not created, and that no raw Go error reached the output. PL-17 runs l
 host's network for about a minute."""
 import json
 import re
+import secrets
 import shlex
 
 from e2e.core import config, platforms as P
@@ -29,15 +30,6 @@ def refused(t, result, what):
     problem = S.refusal_problem(result.code, text)
     t.check(not problem, f'{what}: {problem}')
     return text
-
-
-def confirmed(t, machine, *args, timeout=150):
-    """pb's two-step confirmation: the first run returns a token, the second one carries it (as G-17)."""
-    first = machine.pb(*args, '--json', timeout=timeout)
-    answer = common.payload(common.document(first.stdout or first.stderr))
-    token = answer.get('confirmation_token') if isinstance(answer, dict) else None
-    t.check(token, f'pb {" ".join(args)} gave no confirmation step: exit {first.code} {first.stdout[-500:]}')
-    return common.pb_json(t, machine, *args, '--confirm', token, '--json', timeout=timeout)
 
 
 def previews(t, machine):
@@ -87,6 +79,11 @@ def run(t):
             t.check(phrase in text, f'the refusal does not say {phrase!r}: {text[-400:]}')
         listed = common.pb_json(t, machine, 'tunnel', 'list', '--json', timeout=90)
         t.check(name not in json.dumps(listed), 'a tunnel with the refused name was created')
+
+    with t.setup('the ENV vault of the account on the machine, so a refusal is the limit and not a missing vault'):
+        password = t.secret('Pw-' + secrets.token_urlsafe(18))
+        machine.pb('env', 'init', '--password-stdin', input=password + '\n', timeout=240).ok()
+        machine.pb('env', 'unlock', '--password-stdin', input=password + '\n', timeout=120).ok()
 
     with t.step('an ENV name over 128 bytes and an ENV value over 256 KiB are refused; a small value still sets',
                 independent=True):

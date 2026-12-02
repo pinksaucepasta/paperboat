@@ -355,6 +355,8 @@ PL-17 runs last: 15 GETs of `/v1/auth/workos/state` from the machine's network m
 Retry-After of at least 1 second. That burst blocks sign-in from the host's network for a minute, so the row pauses for it
 before cleanup. The client's own handling of Retry-After is not asserted: no sign-in path in the code shows one.
 
+Class: OWN (its own account and machine), with the sign-in burst last. free_plan.py refuses an account that bought seats, so the row cannot share an account with a row that buys a team; the burst blocks sign-in from the host's network for a minute. The ENV vault is set up (`pb env init` and `unlock`) before the ENV step, so the refusals are the limits and not a missing vault. Cell time: about 15-20 min (sync wait up to 7 min, two 5 min preview waits only on failure, 65 s pause).
+
 Not verified live yet: the exact text of the ENV and config refusals (the row checks non-zero exit, no leak and nothing
 created), and the config sync's first pull (it waits for automatic pull and fails loudly if a review is required first).
 
