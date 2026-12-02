@@ -51,10 +51,18 @@ bare() {
   [ "${PIPESTATUS[0]}" = 0 ] || { down ""; echo "fixture_machine: could not start the container on $HOST" >&2; exit 1; }
 }
 
+# keep_diag OUTPUT: the container's journal and the pairing output, into results/diagnostics before the container is removed
+keep_diag() {
+  local d=${RESULTS_DIR:-$HERE/results}/diagnostics
+  (umask 077; mkdir -p "$d") || return 0
+  { printf '%s\n' "$1"; ssh -n "$HOST" "$X journalctl --user --no-pager 2>&1 | tail -n 2000"; } 2>/dev/null | redact >"$d/fixture-$NAME.log"
+  echo "fixture_machine: journal and output kept in $d/fixture-$NAME.log" >&2
+}
+
 up() {
   local bin=${4:-} state=${5:-} out id
   [ -r "$bin" ] && [ -r "$state" ] && [ -n "${ORIGIN:-}" ] && [ -n "${PW_CHROMIUM:-}" ] || usage
-  fail() { echo "fixture_machine: $1" >&2; down "${2:-}"; exit 1; }
+  fail() { echo "fixture_machine: $1" >&2; keep_diag "$out"; down "${2:-}"; exit 1; }
   ensure_image || fail "could not build the container image on $HOST"
   stage_binary "$bin" "$HOST" "/tmp/$NAME.pb" || fail "could not stage the build on $HOST"
   # SMOKE_CT_TZ: the container's local time zone (the host's zone file becomes its /etc/localtime; the image has no tzdata),

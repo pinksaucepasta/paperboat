@@ -52,7 +52,13 @@ git fetch -q origin --tags
 prev_sha=$(git rev-parse --verify "$prev^{commit}")
 arch=$(ssh -o BatchMode=yes "$host" uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 stage=$(mktemp -d)
-trap '[ -z "${pool:-}" ] || "$pool" stop "${host#linuxpool-}" >&2 || true; rm -rf "$stage"' EXIT
+# The run's logs live on the runner: copy them into results/diagnostics before the runner is stopped.
+keep_logs() {
+  [ -n "${dest:-}" ] && [ -n "${host:-}" ] || return 0
+  keep=$root/tools/device-smoke/results/diagnostics/skew-$worktree
+  mkdir -p "$keep" && rsync -az -e 'ssh -o BatchMode=yes' --include='*.log' --exclude='*' "$host:$dest/" "$keep/" || echo "skew-check: could not copy the logs from $host:$dest" >&2
+}
+trap 'keep_logs; [ -z "${pool:-}" ] || "$pool" stop "${host#linuxpool-}" >&2 || true; rm -rf "$stage"' EXIT
 mkdir -p "$stage/head" "$stage/previous-src" "$stage/previous"
 git archive HEAD -- . ':!console' ':!marketing' ':!admin' | tar x -C "$stage/head"
 git archive "$prev_sha" -- . ':!console' ':!marketing' ':!admin' | tar x -C "$stage/previous-src"
