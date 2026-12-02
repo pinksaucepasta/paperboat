@@ -121,6 +121,11 @@ func uninstallCommand() *cobra.Command {
 					_, err := removeEnvHookFromRCFiles(home)
 					return err
 				}},
+				{name: "remove the machine-wide ENV hook", run: func() error {
+					env := envHookSystemEnv()
+					_, err := env.Remove(envHookSystemManager(env))
+					return err
+				}},
 				{name: "remove pb from shell PATH startup files", run: func() error {
 					if homeErr != nil {
 						return homeErr

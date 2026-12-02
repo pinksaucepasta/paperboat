@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
@@ -75,9 +77,25 @@ func NewCommand() *cobra.Command {
 	root.PersistentFlags().String("config", "", "configuration file")
 	root.PersistentFlags().String("server", "", "Paperboat server URL")
 	root.Flags().Bool("foreground", false, "run the Paperboat service in the foreground as a container's main command (Linux)")
+	root.Use = "daemon [--foreground [-- command...]]"
+	root.Args = commandArgs(func(command *cobra.Command, args []string) error {
+		if foreground, _ := command.Flags().GetBool("foreground"); foreground && command.ArgsLenAtDash() == 0 {
+			return nil
+		}
+		return cobra.NoArgs(command, args)
+	})
 	localDaemon := root.RunE
 	root.RunE = func(command *cobra.Command, args []string) error {
+		if foreground, _ := command.Flags().GetBool("foreground"); foreground && len(args) > 0 {
+			// pb daemon --foreground -- <command…>: the container's app runs as a child with the recipe ENV.
+			code := foregroundWithChild(command, args)
+			if code != 0 {
+				return exitCodeError{code: code}
+			}
+			return nil
+		}
 		if foreground, _ := command.Flags().GetBool("foreground"); foreground {
+			go recipeEnvForForeground(command) // a recipe container gets its ENV machine-wide
 			if code := hostruntimecmd.RunForeground(command.Context(), command.OutOrStdout(), command.ErrOrStderr()); code != 0 {
 				return exitCodeError{code: code}
 			}
@@ -100,11 +118,61 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(privilegedHostServiceCommand())
 	root.AddCommand(configRuntimeCommand())
 	root.AddCommand(runDaemonCommand())
+	root.AddCommand(daemonStartCommand())
 	AddMachineGuardCommand(root)
 	if platformUpdateProbeCommand != nil {
 		root.AddCommand(platformUpdateProbeCommand())
 	}
 	return root
+}
+
+// recipeEnvForForeground loads the recipe's ENV machine-wide once paired and keeps it current; the
+// foreground service in a container may run no recipe loop of its own.
+func recipeEnvForForeground(command *cobra.Command) {
+	defer safego.Report()
+	f := foregroundRecipeEnv(command)
+	f.values(command.Context())
+	f.refresh(command.Context())
+}
+
+func foregroundWithChild(command *cobra.Command, argv []string) int {
+	f := foregroundRecipeEnv(command)
+	f.argv = argv
+	f.service = func(ctx context.Context) int {
+		return hostruntimecmd.RunForeground(ctx, command.OutOrStdout(), command.ErrOrStderr())
+	}
+	return f.run(command.Context())
+}
+
+func foregroundRecipeEnv(command *cobra.Command) foregroundChild {
+	configPath, _ := command.Flags().GetString("config")
+	keyPath := configPath
+	if keyPath == "" {
+		keyPath, _ = config.DefaultPath()
+	}
+	env := systemenv.Host(goruntime.GOOS)
+	run := pbRunner(configPath)
+	return foregroundChild{
+		values: waitRecipeValues(keyPath, env, run),
+		// In a container the recipe loop may not run: rewrite the values on a timer (pb removes them if
+		// the recipe declines).
+		refresh: func(ctx context.Context) {
+			ticker := time.NewTicker(recipeEnvRefreshInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if _, isRecipe, _ := recipekey.Load(keyPath); isRecipe {
+						_, _ = run(ctx, "env", "hook", "--install", "--system")
+					}
+				}
+			}
+		},
+		stderr:  command.ErrOrStderr(),
+		signals: foregroundSignals,
+	}
 }
 
 type exitCodeError struct{ code int }
@@ -485,6 +553,10 @@ func localDaemonCommand() *cobra.Command {
 					machineSource, _ := configsync.DefaultMachineSourcePath()
 					applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path())}
 					go refreshRecipe(ctx, steps, applier, cfg.Path(), fetchRecipe, reportRecipe, recipeEvents.Changed())
+					go func() {
+						defer safego.Report()
+						refreshRecipeEnvironment(ctx, applier, recipeEnvRefreshInterval)
+					}()
 				}
 				teamShared := &teamSharedMachines{}
 				return runLocalDaemon(ctx, localdaemon.DaemonConfig{

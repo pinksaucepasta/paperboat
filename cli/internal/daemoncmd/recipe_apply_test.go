@@ -44,7 +44,7 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"preview 3000 --background --ttl 2h0m0s --json", "tunnel create runner-7 --json --port 8123 --private",
-		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --confirm K3M9QX", "env hook --install"}
+		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --confirm K3M9QX", "env hook --install --system"}
 	if strings.Join(ran, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
 	}
@@ -66,12 +66,14 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 
 	ran = nil
-	if _, err := a.apply(context.Background(), 1, r); err != nil || len(ran) != 0 {
+	// Only the machine-wide ENV is rewritten (vault values change without a new revision).
+	if _, err := a.apply(context.Background(), 1, r); err != nil || strings.Join(ran, "\n") != "env hook --install --system" {
 		t.Fatalf("re-apply ran %v (%v)", ran, err)
 	}
 
+	ran = nil
 	r.Preview = nil
-	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "preview stop calm-summer-beach --json" {
+	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "preview stop calm-summer-beach --json\nenv hook --install --system" {
 		t.Fatalf("removed preview: ran %v (%v)", ran, err)
 	}
 }

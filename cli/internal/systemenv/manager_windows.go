@@ -1,0 +1,65 @@
+//go:build windows
+
+package systemenv
+
+import (
+	"errors"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+const machineEnvironmentKey = `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`
+
+// HostManager is the Windows machine environment: every process started from now on (new ssh
+// sessions, services after a restart) gets the values.
+func HostManager(Env) Manager { return machineEnvironment{} }
+
+type machineEnvironment struct{}
+
+func (machineEnvironment) Set(values map[string]string) error {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, machineEnvironmentKey, registry.SET_VALUE|registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	var failures []error
+	for _, name := range sortedNames(values) {
+		if old, _, err := key.GetStringValue(name); err == nil && old == values[name] {
+			continue
+		}
+		failures = append(failures, key.SetStringValue(name, values[name]))
+	}
+	broadcastEnvironmentChange()
+	return errors.Join(failures...)
+}
+
+func (machineEnvironment) Unset(names []string) error {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, machineEnvironmentKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	var failures []error
+	for _, name := range names {
+		if err := key.DeleteValue(name); err != nil && !errors.Is(err, registry.ErrNotExist) && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			failures = append(failures, err)
+		}
+	}
+	broadcastEnvironmentChange()
+	return errors.Join(failures...)
+}
+
+var sendMessageTimeout = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW")
+
+// broadcastEnvironmentChange tells running programs (Explorer) to reread the environment.
+func broadcastEnvironmentChange() {
+	const hwndBroadcast, wmSettingChange, smtoAbortIfHung = 0xffff, 0x001A, 0x0002
+	text, err := windows.UTF16PtrFromString("Environment")
+	if err != nil {
+		return
+	}
+	var result uintptr
+	_, _, _ = sendMessageTimeout.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(text)), smtoAbortIfHung, 5000, uintptr(unsafe.Pointer(&result)))
+}

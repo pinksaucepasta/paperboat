@@ -1,0 +1,115 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
+	"github.com/spf13/cobra"
+)
+
+func machineEnvTestEnv(t *testing.T) systemenv.Env {
+	t.Helper()
+	root := t.TempDir()
+	env := systemenv.Env{GOOS: "linux", Root: root, Getenv: func(string) string { return "" }, Exists: func(path string) bool { _, err := os.Stat(path); return err == nil }}
+	old := envHookSystemEnv
+	envHookSystemEnv = func() systemenv.Env { return env }
+	t.Cleanup(func() { envHookSystemEnv = old })
+	return env
+}
+
+// Question 1: a user with their own hook who cannot read the recipe key keeps their own values and
+// gets the recipe's from the machine-wide record; before it exists, their own values still load.
+func TestRecipeValuesFallBackToMachineRecordWhenKeyUnreadable(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	oldVault := recipeVaultEnvironment
+	t.Cleanup(func() { recipeVaultEnvironment = oldVault })
+	recipeVaultEnvironment = func(context.Context, *cobra.Command) ([]string, error) {
+		return nil, &fs.PathError{Op: "open", Path: "/root/.config/paperboat/recipe-key.json", Err: fs.ErrPermission}
+	}
+	own := []string{"OWN=1", "API_KEY=mine"}
+	if got, err := withRecipeVaultValues(context.Background(), nil, own); err != nil || strings.Join(got, ",") != "OWN=1,API_KEY=mine" {
+		t.Fatalf("no machine record: %v %v (the key error must not break the hook)", got, err)
+	}
+	if _, err := env.Install(map[string]string{"API_KEY": "recipe", "DB_URL": "x"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := withRecipeVaultValues(context.Background(), nil, own)
+	if err != nil || strings.Join(got, ",") != "OWN=1,API_KEY=mine,DB_URL=x" {
+		t.Fatalf("with record: %v %v (own values win, the recipe adds the rest)", got, err)
+	}
+}
+
+// Question 2: a machine not paired from a recipe has no machine-wide record, so the hook and pb
+// exec/ssh add nothing.
+func TestNonRecipeMachineAddsNothing(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	if v := env.Values(); len(v) != 0 {
+		t.Fatalf("values %v", v)
+	}
+	oldVault := recipeVaultEnvironment
+	t.Cleanup(func() { recipeVaultEnvironment = oldVault })
+	recipeVaultEnvironment = func(context.Context, *cobra.Command) ([]string, error) { return nil, nil }
+	if got, err := withRecipeVaultValues(context.Background(), nil, []string{"OWN=1"}); err != nil || strings.Join(got, ",") != "OWN=1" {
+		t.Fatalf("got %v %v", got, err)
+	}
+	if left := env.Leftovers(); len(left) != 0 {
+		t.Fatalf("files %v", left)
+	}
+}
+
+func TestRecipeWantsMachineEnv(t *testing.T) {
+	for _, tc := range []struct {
+		spec string
+		want bool
+	}{
+		{`{"env":{"vaults":["ci"]}}`, true}, // shell defaults to true
+		{`{"env":{"vaults":["ci"],"shell":true}}`, true},
+		{`{"env":{"vaults":["ci"],"shell":false}}`, false},
+		{`{}`, false},
+	} {
+		if got := recipeWantsMachineEnv(json.RawMessage(tc.spec)); got != tc.want {
+			t.Fatalf("%s: %v", tc.spec, got)
+		}
+	}
+}
+
+// `pb daemon --foreground &` then `pb env run -- npm start`: env run waits for the daemon to write the
+// values, shows progress, and gives up after its budget.
+func TestEnvRunWaitsForMachineRecipeValues(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		_, _ = env.Install(map[string]string{"API_KEY": "late"}, nil)
+	}()
+	var progress bytes.Buffer
+	got := waitMachineRecipeValues(context.Background(), env, 5*time.Second, 50*time.Millisecond, &progress)
+	if strings.Join(got, ",") != "API_KEY=late" || !strings.Contains(progress.String(), "Waiting for the Paperboat daemon") {
+		t.Fatalf("got %v, progress %q", got, progress.String())
+	}
+
+	empty := machineEnvTestEnv(t)
+	progress.Reset()
+	start := time.Now()
+	if got := waitMachineRecipeValues(context.Background(), empty, 200*time.Millisecond, 50*time.Millisecond, &progress); len(got) != 0 || time.Since(start) > 3*time.Second || !strings.Contains(progress.String(), "not ready") {
+		t.Fatalf("budget: %v %q", got, progress.String())
+	}
+	// A recipe that declines records it: no wait at all.
+	if _, err := empty.Decline(nil); err != nil {
+		t.Fatal(err)
+	}
+	progress.Reset()
+	if got := waitMachineRecipeValues(context.Background(), empty, 5*time.Second, 50*time.Millisecond, &progress); len(got) != 0 || progress.Len() != 0 {
+		t.Fatalf("declined: %v %q", got, progress.String())
+	}
+	if _, err := os.Stat(filepath.Join(empty.Root, "etc/profile.d/paperboat-env.sh")); !os.IsNotExist(err) {
+		t.Fatalf("declined wrote exports: %v", err)
+	}
+}
