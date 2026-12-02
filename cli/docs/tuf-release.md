@@ -52,7 +52,7 @@ The embedded release key and GitHub (repository and release write access) are th
 1. Create and push a release tag.
 2. The workflow validates the tag and source commit, the protected release endpoints and that the production metadata origin is readable, and that the deployed server already contains this release's server and shared commits (server first, then client).
 3. It builds the five assets (Linux amd64 and arm64, macOS arm64, Windows amd64 and arm64) and smoke-tests each with `--version`; the Windows jobs also record native-qualification evidence.
-4. It signs `SHA256SUMS` (`cli/tools/sign-release-assets.sh`, which also proves the public key embedded in `install.sh` and `install.ps1` verifies it), creates or resumes the GitHub release through the GitHub API, uploads the missing assets as a draft (the five products, `SHA256SUMS` and `SHA256SUMS.sig`), and verifies the API-reported size and digest.
+4. It signs `SHA256SUMS` (`cli/tools/sign-release-assets.sh`, which also proves the public key embedded in `install.sh` and `install.ps1` verifies it), creates or resumes the GitHub release through the GitHub API, uploads the missing assets as a draft (the five products, `SHA256SUMS`, `SHA256SUMS.sig`, `install.sh`, `install.ps1` and the self-host `selfhost-install.sh`), and verifies the API-reported size and digest.
 5. The TUF signer updates the signed targets with their GitHub URLs and inline release policy.
 6. The workflow stages the TUF metadata for atomic activation on the server origin, verifies the public `SHA256SUMS` and its signature against each installer's key, and only then marks the release Latest.
 
@@ -60,7 +60,7 @@ The release workflow runs no test suite of its own: pull requests and `main` run
 
 ## Installers
 
-Users start with the fixed installer, which `get.<domain>` redirects to the script in the repository (a Cloudflare redirect rule keyed on the `PowerShell` user agent for `install.ps1`, everything else gets `install.sh`):
+Users start with the fixed installer, which `get.<domain>` redirects to the Latest release's asset, `https://github.com/<owner>/<repo>/releases/latest/download/install.sh` (`get.<domain>/selfhost` to `selfhost-install.sh`; a Cloudflare redirect rule keyed on the `PowerShell` user agent for `install.ps1`, everything else gets `install.sh`), so the one-liner runs the installer of the release it installs:
 
 `curl -fsSL https://get.pprbt.dev | sh`
 

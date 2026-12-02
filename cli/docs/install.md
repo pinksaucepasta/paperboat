@@ -42,8 +42,9 @@ in the environment (`PB_TOKEN`), never in the address. Run the one for the new m
 
 ## What the installer checks
 
-The installer is one fixed script in the Paperboat repository (`cli/tools/install.sh`, `install.ps1`); no Paperboat
-server takes part in the first install. It resolves the latest GitHub release, downloads `pb` with that release's
+The installer is one fixed script in the Paperboat repository (`cli/tools/install.sh`, `install.ps1`), published as
+an asset of every release; the install address serves the Latest release's copy, and the site's "View install script"
+link shows the same file at that release's tag. No Paperboat server takes part in the first install. It resolves the latest GitHub release, downloads `pb` with that release's
 `SHA256SUMS` and `SHA256SUMS.sig`, and verifies the signature with the release key embedded in the script before it
 trusts any hash. Then it checks the download against `SHA256SUMS` and refuses on any mismatch. `ssh-keygen` does the
 verification; when it is missing the installer installs OpenSSH with your package manager (or the Windows OpenSSH

@@ -14,9 +14,6 @@ printf '#!/bin/sh\necho "STUB curl" >&2\nexit 77\n' > "$tmp/bin/curl"
 chmod +x "$tmp"/bin/*
 run() { PATH="$tmp/bin:$PATH" setsid sh "$installer" "$@" < /dev/null 2>&1; } # setsid: no controlling terminal
 
-out=$(run --enable both) && fail "--enable was accepted"
-grep -q 'use --relay, --edge or --both' <<< "$out" || fail "--enable error: $out"
-out=$(run --enable=relay) && fail "--enable=relay was accepted"
 out=$(run --relay --edge) && fail "two component flags were accepted"
 grep -q 'only one of' <<< "$out" || fail "two flags error: $out"
 

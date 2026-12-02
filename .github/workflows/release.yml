@@ -735,8 +735,12 @@ jobs:
           # The installers carry the public key; this refuses a release neither of them can verify.
           sh tools/sign-release-assets.sh "$sums" "$RELEASE_VERSION" "$key" tools/install.sh tools/install.ps1
           rm -f "$key"
-          # Only the checksum file and its signature are new assets; the five products upload from candidate-artifacts.
+          # The new assets are the checksum file, its signature and the three installers (get.<domain> and
+          # get.<domain>/selfhost serve them from the Latest release, so a one-liner runs the script of the release it
+          # installs); the five products upload from candidate-artifacts.
           find "$sums" -type f ! -name SHA256SUMS ! -name SHA256SUMS.sig -delete
+          cp tools/install.sh tools/install.ps1 "$sums/"
+          cp ../helper/deploy/install.sh "$sums/selfhost-install.sh"
           test "$(grep -c . "$sums/SHA256SUMS")" = 6
       - name: Upload only missing draft assets; never replace published bytes
         env:

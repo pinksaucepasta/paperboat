@@ -7,7 +7,7 @@ import (
 )
 
 // installerBase is the one install address from server discovery: it serves install.sh to curl and install.ps1 to
-// PowerShell (the server itself serves neither; the address redirects to the scripts on GitHub).
+// PowerShell (the server itself serves neither; the address redirects to the Latest release's installer assets on GitHub).
 func installerBase(installerBaseURL string) (string, error) {
 	base, err := url.Parse(installerBaseURL)
 	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {

@@ -53,6 +53,17 @@ export const socials: { label: string; path: string; href?: string }[] = [
 /** The public source repository (LICENSE: MIT and AGPL-3.0). */
 export const sourceUrl = "https://github.com/pinksaucepasta/paperboat"
 
+/**
+ * The release GitHub marks Latest, read when the site builds, the way the installers find it. The install
+ * address serves that release's installer assets, so "View install script" shows the same file at that tag.
+ * Rebuild the site after a release to move the links.
+ */
+const latest = await fetch(`${sourceUrl}/releases/latest`, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
+const releaseTag = latest.headers.get("location")?.match(/\/releases\/tag\/([^/?#]+)$/)?.[1]
+if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release (HTTP ${latest.status})`)
+type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1" | "helper/deploy/install.sh"
+export const installScriptUrl = (path: InstallScript) => `${sourceUrl}/blob/${releaseTag}/${path}`
+
 /** One address: it serves install.sh to curl and install.ps1 to PowerShell. */
 export const installCommand = `curl -fsSL ${installerBase} | sh`
 export const windowsInstallCommand = `irm ${installerBase} | iex`

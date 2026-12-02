@@ -1,11 +1,34 @@
 #!/bin/sh
-# The fixed Paperboat installer: one file for every release. It finds the latest GitHub release, downloads
-# the binary with the release's SHA256SUMS and SHA256SUMS.sig, verifies the signature with the key embedded
-# below, and only then trusts the hashes. No Paperboat server is involved. Environment (all optional):
-#   PB_TOKEN    machine enrollment token from the console (Add machine)
-#   PB_RECIPE   recipe token: pair this computer from a recipe instead
-#   PB_NAME     machine name        PB_VERSION  install this release instead of the latest
-#   PB_REPO     owner/repo that publishes the releases
+# Paperboat installer for macOS and Linux.
+#
+# Installs pb from the latest GitHub release (or PB_VERSION), then adds this computer to your account. It
+# downloads the release's SHA256SUMS and SHA256SUMS.sig, verifies the signature with the release key below, and
+# only then trusts the hash of the binary. It talks to GitHub only, never a Paperboat server. The script is the
+# same for every release; each release also publishes it as an asset, which the install address serves.
+#
+# Usage:
+#   curl -fsSL <installer address> | sh
+#   curl -fsSL <installer address> | sh -s -- [options]     (options: see --help)
+#
+# Environment (all optional):
+#   PB_TOKEN               enrollment token from the console (Add machine); pairs this computer
+#   PB_RECIPE              recipe token (pbr_...); pairs this computer from a recipe
+#   PB_NAME                machine name
+#   PB_VERSION             install this release (like 2026.11.18.1) instead of the latest
+#   PB_REPO                owner/repo that publishes the releases
+#   PB_NO_MODIFY_PATH      1: do not add pb's directory to shell startup files (same as --no-modify-path)
+#   PAPERBOAT_INSTALL_DIR  Linux only: where pb is linked (default ~/.local/bin, /usr/local/bin as root)
+#
+# Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input;
+# a failing pb command passes its own exit code through.
+#
+# House style for every Paperboat install script (this file, install.ps1, helper/deploy/install.sh): a header
+# like this one; strict mode (set -eu; Set-StrictMode -Version Latest); the work wrapped in a function called
+# on the last line, so a truncated `curl | sh` runs nothing (Tailscale scripts/installer.sh); one message
+# style, `pb installer: <what failed>; <what to do>` on stderr through fail/usage_error (rustup-init.sh
+# err/need_cmd); waits shown as live steps; HTTPS only, every download bounded in time and size; the
+# temporary directory removed on every exit; no dead code and no compatibility paths.
+
 # BEGIN step helpers
 # Live progress for a waiting step, matching pb's own steps (cli/internal/hostruntimecmd/pair_step.go): on a
 # terminal a spinner with the elapsed seconds, "  [⠙] Downloading Paperboat (12s)" (braille on a UTF-8 locale,
@@ -71,6 +94,10 @@ run_step() {
 }
 # END step helpers
 
+say() { printf '%s\n' "$*" >&2; }
+fail() { say "pb installer: $*"; exit 1; }
+usage_error() { say "pb installer: $*"; exit 2; }
+
 # Keep a truncated curl | sh download from running a partial installation.
 main() {
 set -eu
@@ -95,22 +122,18 @@ ssh_port=
 recovery_output=
 unset PB_TOKEN || true
 [ -z "$token" ] || pair=true
-case $repository in */*) ;; *) echo "pb installer: PB_REPO must look like owner/repo" >&2; exit 2 ;; esac
-case /$repository/ in *//*|*/./*|*/../*|*[!A-Za-z0-9_./-]*) echo "pb installer: PB_REPO must look like owner/repo" >&2; exit 2 ;; esac
-case $repository in */*/*) echo "pb installer: PB_REPO must look like owner/repo" >&2; exit 2 ;; esac
+case $repository in */*) ;; *) usage_error "PB_REPO must look like owner/repo" ;; esac
+case /$repository/ in *//*|*/./*|*/../*|*[!A-Za-z0-9_./-]*) usage_error "PB_REPO must look like owner/repo" ;; esac
+case $repository in */*/*) usage_error "PB_REPO must look like owner/repo" ;; esac
 # PB_RECIPE pairs this computer from a recipe token. It refuses at once, before anything is installed, when
 # the value is not a recipe token (PLAN F26).
 recipe=false
 if [ -n "${PB_RECIPE:-}" ]; then
   recipe=true join=false
   case $PB_RECIPE in
-    pbr_*) [ "${#PB_RECIPE}" -eq 67 ] || recipe_bad=true ;;
-    *) recipe_bad=true ;;
-  esac
-  if [ "${recipe_bad:-false}" = true ]; then
-    echo "Paperboat: PB_RECIPE is not a recipe token. A token starts with pbr_ and is 67 characters; this value is ${#PB_RECIPE}. Copy it again from where you saved it." >&2
-    exit 2
-  fi
+    pbr_*) [ "${#PB_RECIPE}" -eq 67 ] ;;
+    *) false ;;
+  esac || usage_error "PB_RECIPE is not a recipe token. A token starts with pbr_ and is 67 characters; this value is ${#PB_RECIPE}. Copy it again from where you saved it."
 fi
 
 usage() { cat <<'EOF'
@@ -135,7 +158,7 @@ EOF
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version|--install-dir|--enrollment-token|--enrollment-token-file|--name|--ssh-port|--recovery-output)
-      [ "$#" -ge 2 ] || { echo "pb installer: $1 requires a value" >&2; exit 2; }
+      [ "$#" -ge 2 ] || usage_error "$1 requires a value"
       case "$1" in
         --version) requested_version=$2 ;;
         --install-dir) install_dir=$2; install_dir_requested=true ;;
@@ -151,25 +174,24 @@ while [ "$#" -gt 0 ]; do
     --no-setup) setup=false; pair=false; join=false; shift ;;
     --no-modify-path) PB_NO_MODIFY_PATH=1; export PB_NO_MODIFY_PATH; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "pb installer: unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *) say "pb installer: unknown option: $1"; usage >&2; exit 2 ;;
   esac
 done
 
-[ "$setup" != true ] || [ "$pair" != true ] || { echo "pb installer: use either --setup or --pair" >&2; exit 2; }
-[ "$recipe" != true ] || { [ "$setup" != true ] && [ "$pair" != true ]; } || { echo "pb installer: a recipe install pairs from PB_RECIPE; drop --setup, --pair and enrollment tokens" >&2; exit 2; }
+[ "$setup" != true ] || [ "$pair" != true ] || usage_error "use either --setup or --pair"
+[ "$recipe" != true ] || { [ "$setup" != true ] && [ "$pair" != true ]; } || usage_error "a recipe install pairs from PB_RECIPE; drop --setup, --pair and enrollment tokens"
 if [ "$setup" = true ] || [ "$pair" = true ]; then join=false; fi
-[ -z "$token" ] || [ -z "$token_file" ] || { echo "pb installer: use only one enrollment token source" >&2; exit 2; }
-[ "$pair" != true ] || [ -n "$token" ] || [ -n "$token_file" ] || { echo "pb installer: --pair requires --enrollment-token or --enrollment-token-file" >&2; exit 2; }
-[ -z "$ssh_port" ] || [ "$setup" = true ] || [ "$pair" = true ] || { echo "pb installer: --ssh-port requires --setup or --pair" >&2; exit 2; }
-[ -z "$recovery_output" ] || [ "$setup" = true ] || { echo "pb installer: --recovery-output requires --setup" >&2; exit 2; }
+[ -z "$token" ] || [ -z "$token_file" ] || usage_error "use only one enrollment token source"
+[ "$pair" != true ] || [ -n "$token" ] || [ -n "$token_file" ] || usage_error "--pair requires --enrollment-token or --enrollment-token-file"
+[ -z "$ssh_port" ] || [ "$setup" = true ] || [ "$pair" = true ] || usage_error "--ssh-port requires --setup or --pair"
+[ -z "$recovery_output" ] || [ "$setup" = true ] || usage_error "--recovery-output requires --setup"
 
-case $(uname -s) in Darwin) os=darwin ;; Linux) os=linux ;; *) echo "pb installer: only macOS and Linux are supported" >&2; exit 1 ;; esac
+case $(uname -s) in Darwin) os=darwin ;; Linux) os=linux ;; *) fail "only macOS and Linux are supported" ;; esac
 if [ "$os" = darwin ] && [ "$(id -u)" -eq 0 ]; then
-  echo "On macOS, Paperboat installs for your own user, not root. Run \`pb install\`, \`pb pair\` and \`pb update\` (or the install command) as your normal macOS user without sudo; it asks for administrator approval when it needs it." >&2
-  exit 1
+  fail "On macOS, Paperboat installs for your own user, not root. Run \`pb install\`, \`pb pair\` and \`pb update\` (or the install command) as your normal macOS user without sudo; it asks for administrator approval when it needs it."
 fi
-case $(uname -m) in x86_64|amd64) arch=amd64 ;; arm64|aarch64) arch=arm64 ;; *) echo "pb installer: unsupported architecture: $(uname -m)" >&2; exit 1 ;; esac
-[ "$os" != darwin ] || [ "$arch" = arm64 ] || { echo "pb installer: macOS releases support arm64" >&2; exit 1; }
+case $(uname -m) in x86_64|amd64) arch=amd64 ;; arm64|aarch64) arch=arm64 ;; *) fail "unsupported architecture: $(uname -m)" ;; esac
+[ "$os" != darwin ] || [ "$arch" = arm64 ] || fail "macOS releases support arm64"
 
 
 # TMPDIR may end in "/" (macOS) or repeat slashes: pb rejects a token file path that is not clean, so use the resolved directory.
@@ -183,15 +205,15 @@ trap cleanup EXIT HUP INT TERM
 if [ "$pair" = true ]; then
   staged_token_file="$temporary/enrollment-token"
   if [ -n "$token_file" ]; then
-    case "$token_file" in /*) ;; *) echo "pb installer: --enrollment-token-file must be absolute" >&2; exit 2 ;; esac
-    [ -f "$token_file" ] && [ ! -L "$token_file" ] && [ -O "$token_file" ] || { echo "pb installer: enrollment token file must be a regular owner-owned file" >&2; exit 2; }
+    case "$token_file" in /*) ;; *) usage_error "--enrollment-token-file must be absolute" ;; esac
+    if [ ! -f "$token_file" ] || [ -L "$token_file" ] || [ ! -O "$token_file" ]; then usage_error "enrollment token file must be a regular owner-owned file"; fi
     if stat -f '%Lp' "$token_file" >/dev/null 2>&1; then token_mode=$(stat -f '%Lp' "$token_file"); else token_mode=$(stat -c '%a' "$token_file"); fi
-    case "$token_mode" in *00) ;; *) echo "pb installer: enrollment token file must not grant group or other access" >&2; exit 2 ;; esac
+    case "$token_mode" in *00) ;; *) usage_error "enrollment token file must not grant group or other access" ;; esac
     token_size=$(wc -c < "$token_file" | tr -d ' ')
-    [ "$token_size" -le 512 ] || { echo "pb installer: enrollment token file is too large" >&2; exit 2; }
+    [ "$token_size" -le 512 ] || usage_error "enrollment token file is too large"
     token=$(cat "$token_file")
   fi
-  [ -n "$token" ] && [ "${#token}" -le 512 ] || { echo "pb installer: enrollment token is invalid" >&2; exit 2; }
+  if [ -z "$token" ] || [ "${#token}" -gt 512 ]; then usage_error "enrollment token is invalid"; fi
   (umask 077 && printf '%s' "$token" > "$staged_token_file")
   token_file=$staged_token_file
   token=
@@ -246,7 +268,7 @@ packages_step() {
 run_plain() { printf '%s...\n' "$1" >&2; shift; "$@"; }
 install_packages_logged() { install_packages "$@" > "$temporary/packages.log" 2>&1; }
 install_ssh_keygen() {
-  echo "pb installer: ssh-keygen is missing; installing OpenSSH to verify the release signature" >&2
+  say "pb installer: ssh-keygen is missing; installing OpenSSH to verify the release signature"
   packages_step "Installing OpenSSH" openssh-client:openssh:openssh-keygen:openssh:openssh
 }
 # Downloads need curl and the CA bundle (a stock slim image may have neither when this script came by wget or a copy).
@@ -255,50 +277,50 @@ ca_bundle_present() {
   return 1
 }
 if [ "$os" = linux ] && { ! command -v curl >/dev/null 2>&1 || ! ca_bundle_present; }; then
-  echo "pb installer: installing curl and CA certificates to download the release" >&2
+  say "pb installer: installing curl and CA certificates to download the release"
   packages_step "Installing curl and CA certificates" ca-certificates:ca-certificates:ca-certificates:ca-certificates:ca-certificates curl:curl:curl:curl:curl || true
 fi
 # Tailscale's installer (scripts/installer.sh 399-407) stops the same way when its download tool is still missing.
-command -v curl >/dev/null 2>&1 || { echo "The installer needs curl to download files." >&2; echo "Please install curl to proceed." >&2; exit 1; }
+command -v curl >/dev/null 2>&1 || fail "The installer needs curl to download files. Please install curl to proceed."
 download() { curl --fail --location --show-error --silent --connect-timeout 15 --max-time "$2" --max-filesize "$3" --proto '=https' --proto-redir '=https' "$1" -o "$4"; }
 # The newest release is the one GitHub marks Latest (set only after the release is fully published).
 if [ "$requested_version" = latest ]; then
-  latest_url=$(run_step "Finding the latest Paperboat release" curl --silent --show-error --location --head --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' -o /dev/null -w '%{url_effective}' "https://github.com/$repository/releases/latest") || { echo "pb installer: could not reach GitHub to find the latest release; check your network and rerun" >&2; exit 1; }
-  case $latest_url in */releases/tag/*) version=${latest_url##*/} ;; *) echo "pb installer: $repository has no published release yet" >&2; exit 1 ;; esac
+  latest_url=$(run_step "Finding the latest Paperboat release" curl --silent --show-error --location --head --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' -o /dev/null -w '%{url_effective}' "https://github.com/$repository/releases/latest") || fail "could not reach GitHub to find the latest release; check your network and rerun"
+  case $latest_url in */releases/tag/*) version=${latest_url##*/} ;; *) fail "$repository has no published release yet" ;; esac
 else
   version=$requested_version
 fi
-case $version in 20[0-9][0-9].[0-9][0-9].[0-9][0-9].*) ;; *) echo "pb installer: $version is not a release version like 2026.11.18.1" >&2; exit 1 ;; esac
-case ${version#????.??.??.} in 0) ;; ''|0*|*[!0123456789]*) echo "pb installer: $version is not a release version like 2026.11.18.1" >&2; exit 1 ;; esac
+case $version in 20[0-9][0-9].[0-9][0-9].[0-9][0-9].*) ;; *) fail "$version is not a release version like 2026.11.18.1" ;; esac
+case ${version#????.??.??.} in 0) ;; ''|0*|*[!0123456789]*) fail "$version is not a release version like 2026.11.18.1" ;; esac
 release_url="https://github.com/$repository/releases/download/$version"
 echo "Installing Paperboat $version for $os/$arch" >&2
 # SHA256SUMS carries the release signature only when its first line names this version, so a signed file from
 # another release cannot be replayed here.
 download_sums() {
-  download "$release_url/SHA256SUMS" 60 1048576 "$temporary/SHA256SUMS" || { echo "pb installer: could not download SHA256SUMS for $version; check the version and your network" >&2; return 1; }
-  download "$release_url/SHA256SUMS.sig" 60 65536 "$temporary/SHA256SUMS.sig" || { echo "pb installer: could not download SHA256SUMS.sig for $version" >&2; return 1; }
+  download "$release_url/SHA256SUMS" 60 1048576 "$temporary/SHA256SUMS" || { say "pb installer: could not download SHA256SUMS for $version; check the version and your network"; return 1; }
+  download "$release_url/SHA256SUMS.sig" 60 65536 "$temporary/SHA256SUMS.sig" || { say "pb installer: could not download SHA256SUMS.sig for $version"; return 1; }
 }
 run_step "Downloading the signed checksums of release $version" download_sums || exit 1
-command -v ssh-keygen >/dev/null 2>&1 || install_ssh_keygen || { echo "pb installer: ssh-keygen is required to verify the release signature and could not be installed here; install OpenSSH (openssh-client) and rerun" >&2; exit 1; }
-command -v ssh-keygen >/dev/null 2>&1 || { echo "pb installer: ssh-keygen is still missing after installing OpenSSH" >&2; exit 1; }
+command -v ssh-keygen >/dev/null 2>&1 || install_ssh_keygen || fail "ssh-keygen is required to verify the release signature and could not be installed here; install OpenSSH (openssh-client) and rerun"
+command -v ssh-keygen >/dev/null 2>&1 || fail "ssh-keygen is still missing after installing OpenSSH"
 printf '%s\n' "$allowed_signers" > "$temporary/allowed_signers"
-ssh-keygen -Y verify -f "$temporary/allowed_signers" -I paperboat-release -n paperboat-release -s "$temporary/SHA256SUMS.sig" < "$temporary/SHA256SUMS" > /dev/null 2>&1 || { echo "pb installer: the release signature on SHA256SUMS is not valid (needs ssh-keygen from OpenSSH 8.0 or newer); nothing was installed" >&2; exit 1; }
-[ "$(sed -n 1p "$temporary/SHA256SUMS")" = "# paperboat-release $version" ] || { echo "pb installer: SHA256SUMS is signed for a different release than $version" >&2; exit 1; }
-product_sha=$(awk -v a="$asset" '$2 == a { print $1; n++ } END { if (n != 1) exit 1 }' "$temporary/SHA256SUMS") || { echo "pb installer: SHA256SUMS does not list $asset exactly once" >&2; exit 1; }
-[ "${#product_sha}" -eq 64 ] || { echo 'pb installer: published product digest is invalid' >&2; exit 1; }
-case "$product_sha" in *[!0123456789abcdef]*) echo 'pb installer: published product digest is invalid' >&2; exit 1 ;; esac
+ssh-keygen -Y verify -f "$temporary/allowed_signers" -I paperboat-release -n paperboat-release -s "$temporary/SHA256SUMS.sig" < "$temporary/SHA256SUMS" > /dev/null 2>&1 || fail "the release signature on SHA256SUMS is not valid (needs ssh-keygen from OpenSSH 8.0 or newer); nothing was installed"
+[ "$(sed -n 1p "$temporary/SHA256SUMS")" = "# paperboat-release $version" ] || fail "SHA256SUMS is signed for a different release than $version"
+product_sha=$(awk -v a="$asset" '$2 == a { print $1; n++ } END { if (n != 1) exit 1 }' "$temporary/SHA256SUMS") || fail "SHA256SUMS does not list $asset exactly once"
+[ "${#product_sha}" -eq 64 ] || fail "published product digest is invalid"
+case "$product_sha" in *[!0123456789abcdef]*) fail "published product digest is invalid" ;; esac
 product_file="$temporary/$asset"
 run_step "Downloading Paperboat $version" download "$release_url/$asset" 300 536870912 "$product_file"
 if command -v shasum >/dev/null 2>&1; then actual_sha=$(shasum -a 256 "$product_file" | awk '{print $1}');
 elif command -v sha256sum >/dev/null 2>&1; then actual_sha=$(sha256sum "$product_file" | awk '{print $1}');
 elif command -v openssl >/dev/null 2>&1; then actual_sha=$(openssl dgst -sha256 "$product_file" | awk '{print $NF}');
-else echo "pb installer: shasum, sha256sum, or openssl is required" >&2; exit 1; fi
-[ "$actual_sha" = "$product_sha" ] || { echo "pb installer: product digest mismatch" >&2; exit 1; }
+else fail "shasum, sha256sum, or openssl is required"; fi
+[ "$actual_sha" = "$product_sha" ] || fail "product digest mismatch"
 
 if [ "$os" = linux ]; then
-  case "$install_dir" in /*) ;; *) echo "pb installer: --install-dir must be absolute" >&2; exit 2 ;; esac
+  case "$install_dir" in /*) ;; *) usage_error "--install-dir must be absolute" ;; esac
 else
-  [ "$install_dir_requested" = false ] && [ -z "${PAPERBOAT_INSTALL_DIR:-}" ] || { echo "pb installer: --install-dir is not supported on macOS" >&2; exit 2; }
+  if [ "$install_dir_requested" = true ] || [ -n "${PAPERBOAT_INSTALL_DIR:-}" ]; then usage_error "--install-dir is not supported on macOS"; fi
 fi
 chmod 0755 "$product_file"
 installer_pb=$product_file
@@ -336,23 +358,23 @@ if [ "$os" = linux ] && [ ! -d /run/systemd/system ]; then no_systemd=true; fi
 
 if [ "$pair" = true ] && [ "$no_systemd" = false ]; then
   host=$(hostname)
-  [ -n "$host" ] || { echo "pb installer: could not resolve this machine hostname" >&2; exit 1; }
+  [ -n "$host" ] || fail "could not resolve this machine hostname"
   # Any sudo password is asked before the step spins (admin_ready); without sudo -v the reset runs without a spinner.
   if admin_ready; then reset_step=run_step; else reset_step=run_plain; fi
   "$reset_step" "Clearing the previous Paperboat setup" "$installer_pb" reset --confirmation 'RESET PAPERBOAT' --hostname "$host" --enrollment-token-file "$token_file" --json > "$temporary/reset.json" || {
     status=$?
     # pb's user-facing error message (never a secret) names why reset failed; the token stays in its file.
     reason=$(pb_error_message "$temporary/reset.json")
-    echo "pb installer: pb reset failed${reason:+: $reason}; rerun this installer to retry machine enrollment" >&2
+    say "pb installer: pb reset failed${reason:+: $reason}; rerun this installer to retry machine enrollment"
     exit "$status"
   }
   if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
     resume=$(/usr/bin/plutil -extract data.resume raw -o - "$temporary/reset.json")
     resume_executable=$(/usr/bin/plutil -extract data.executable raw -o - "$temporary/reset.json")
   else
-    resume=$(pb_json_data_field "$temporary/reset.json" resume bool) || { echo "pb installer: reset returned invalid JSON" >&2; exit 1; }
+    resume=$(pb_json_data_field "$temporary/reset.json" resume bool) || fail "reset returned invalid JSON"
     if [ "$resume" = true ]; then
-      resume_executable=$(pb_json_data_field "$temporary/reset.json" executable path) || { echo "pb installer: reset returned invalid executable JSON" >&2; exit 1; }
+      resume_executable=$(pb_json_data_field "$temporary/reset.json" executable path) || fail "reset returned invalid executable JSON"
     else
       resume_executable=
     fi
@@ -364,8 +386,8 @@ fi
 
 if [ "$resume" = true ]; then
   if [ -n "$resume_executable" ]; then
-    case "$resume_executable" in /*) ;; *) echo "pb installer: reset returned a non-absolute resume executable" >&2; exit 1 ;; esac
-    [ -x "$resume_executable" ] || { echo "pb installer: reset returned an unavailable resume executable" >&2; exit 1; }
+    case "$resume_executable" in /*) ;; *) fail "reset returned a non-absolute resume executable" ;; esac
+    [ -x "$resume_executable" ] || fail "reset returned an unavailable resume executable"
     target=$resume_executable
   else
     target=$installer_pb
@@ -382,20 +404,17 @@ else
     # pb install printed its refusal of a recipe install without root or passwordless sudo, which says what to do
     # (L30); other install errors can carry captured privileged-step details, so they stay unprinted.
     case $(pb_error_message "$install_result") in "Installing needs root or passwordless sudo"*) exit "$status" ;; esac
-    echo "pb installer: pb install failed; rerun this installer and approve administrator access when prompted" >&2
+    say "pb installer: pb install failed; rerun this installer and approve administrator access when prompted"
     exit "$status"
   }
-  if [ --json = --print-executable ]; then
-    [ "$(wc -l < "$install_result" | tr -d ' ')" = 1 ] || { echo "pb installer: install returned an unexpected result" >&2; exit 1; }
-    target=$(cat "$install_result")
-  elif [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
+  if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
     target=$(/usr/bin/plutil -extract data.executable raw -o - "$install_result")
   else
-    target=$(pb_json_data_field "$install_result" executable path) || { echo "pb installer: install returned invalid JSON" >&2; exit 1; }
+    target=$(pb_json_data_field "$install_result" executable path) || fail "install returned invalid JSON"
   fi
 fi
-case "$target" in /*) ;; *) echo "pb installer: install returned a non-absolute executable path" >&2; exit 1 ;; esac
-[ -x "$target" ] || { echo "pb installer: installed executable is unavailable at $target" >&2; exit 1; }
+case "$target" in /*) ;; *) fail "install returned a non-absolute executable path" ;; esac
+[ -x "$target" ] || fail "installed executable is unavailable at $target"
 [ "$resume" = true ] || echo "Installed pb to $target" >&2
 # pb install added pb's directory to the shell startup files (unless PB_NO_MODIFY_PATH), so new terminals find pb;
 # the shell that piped this installer cannot pick that up, so say how to use pb in it now.

@@ -1,6 +1,6 @@
 ---
 import Icon from "./Icon.astro"
-import { installCommand, selfhostInstallUrl, sourceUrl, windowsInstallCommand } from "../site"
+import { installCommand, installScriptUrl, selfhostInstallUrl, windowsInstallCommand } from "../site"
 /**
  * The install command, with its copy button inside the box; below it the platform switch and a link
  * to the script itself. No script: radio inputs pick the platform, so both commands share one box.
@@ -21,12 +21,12 @@ const commands = selfhost
         command: `curl -fsSL ${selfhostInstallUrl} | sh -s -- --both`,
         shown: `curl -fsSL \\\n  ${selfhostInstallUrl} \\\n  | sh -s -- --both`,
         prompt: "$",
-        script: `${sourceUrl}/blob/main/helper/deploy/install.sh`,
+        script: installScriptUrl("helper/deploy/install.sh"),
       },
     ]
   : [
-  { key: "unix", label: "macOS & Linux", command: installCommand, prompt: "$", script: `${sourceUrl}/blob/main/cli/tools/install.sh` },
-  { key: "windows", label: "Windows", command: windowsInstallCommand, prompt: ">", script: `${sourceUrl}/blob/main/cli/tools/install.ps1` },
+  { key: "unix", label: "macOS & Linux", command: installCommand, prompt: "$", script: installScriptUrl("cli/tools/install.sh") },
+  { key: "windows", label: "Windows", command: windowsInstallCommand, prompt: ">", script: installScriptUrl("cli/tools/install.ps1") },
 ]
 ---
 
