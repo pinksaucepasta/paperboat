@@ -350,6 +350,27 @@ ended, `python3 -m e2e report <first run dir> <later shard dirs...> [--out DIR]`
 default `<first>/combined`), naming the shards; shards of different builds, or one without results (still running), are refused.
 Leftover checks run in every cell as always, so they are in the combined report too.
 
+## G-31: a recording opened from a machine tab, and the team recording smoke
+
+The browser part is as before: a console terminal on the cell's Linux host is recorded after the vault is created, and the machine's
+Recordings tab and `/recordings/<id>` play it the same way (locked, a wrong password refused, then the recorded output).
+
+After that, the cell's throwaway account creates a paid team (`teams.create`, Stripe sandbox) and shares the host with it, granting the
+terminal to all members; the share is ended in cleanup. The row then runs `tools/device-smoke/recordings_lifecycle.py` as it is, once per
+phase (`--only manual`, `second`, `rule`, `long`), each phase a golden step. The smoke runs pb locally, so the controller gets its own pb:
+`e2e/fixtures/controller_pb.py` copies the build's Linux binary for the controller's arch into a temporary HOME, signs it in to the
+account (the approval link is a registered secret) and, in cleanup, logs it out and removes the HOME with the vault password file.
+`e2e/fixtures/recordings_smoke.py` maps each phase to one step: a crash, a non-zero exit, no receipt, a status other than PASS or a phase
+missing from the receipt fails it. `rule` changes the team's record policy and the smoke restores it itself.
+
+Not wrapped: `recordings_planloss.py` (F25-03 plan loss). It needs the operator to end the team's plan, and the operator's
+`plan_revoke` is refused for any workspace with a live Stripe subscription (`server/internal/operatoractions/grant.go`). A team paid by the
+Stripe checkout the row makes can therefore not lose its plan from here; a comp-granted team with its owner signed in on the controller
+would be needed. Until that is decided, G-31 does not run the plan-loss check and is not LAST.
+
+Selftests: `e2e/selftests/test_g31.py` (receipt mapping with failing cases, argv and environment of each phase, hang and non-zero
+handling, approval-link parsing, the row's registration). Live runs were not done from this worktree.
+
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
 After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
