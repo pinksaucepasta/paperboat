@@ -9,8 +9,10 @@ from e2e.core.meta import golden
                  'the machine page and its overview, terminals, previews, tunnels, files, environment, config, '
                  'usage and activity tabs render for that machine',
                  'previews, tunnels, files, terminals, account and API tokens render',
-                 'every page settles with no load error, raw value, uncaught page error or 5xx'],
-        timeout=900, needs=['account', 'devices:1', 'browser'],
+                 'every page settles with no load error, raw value, uncaught page error or 5xx',
+                 'sweep: every console route (sections, machine tabs, settings, account) loads with no uncaught page error, '
+                 'error boundary or 5xx, and left idle for 30 s requests no endpoint more often than its documented poll allows'],
+        timeout=1500, needs=['account', 'devices:1', 'browser'],
         breaks={'machine-removed': 'the machine is removed from the account before its pages are opened'})
 def run(t):
     account = t.account()
@@ -21,4 +23,4 @@ def run(t):
         t.equal(status, 200, 'sabotage: removing the machine')
     with t.step('every first-session page renders with data'):
         session.run('g19_pages', args={'machineId': machine.machine_id, 'machineName': machine.name,
-                                       'email': account.email}, timeout=780)
+                                       'email': account.email}, timeout=1320)

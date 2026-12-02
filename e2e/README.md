@@ -335,3 +335,16 @@ Rows that land after a golden started run as later shards against the same build
 ended, `python3 -m e2e report <first run dir> <later shard dirs...> [--out DIR]` writes one report of every cell (results.json + report.md,
 default `<first>/combined`), naming the shards; shards of different builds, or one without results (still running), are refused.
 Leftover checks run in every cell as always, so they are in the combined report too.
+
+## G-19 sweep: every console page loads, throws nothing and does not loop
+
+After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
+machine tabs, `/settings/api-tokens/new`, `/account`, `/account/delete`; four pages at a time, each in its own context with the session) and
+leaves it idle for 30 s. Each page must settle with no error-boundary text, no uncaught `pageerror` and no 5xx, and its `/api/` requests are
+judged by `judgeIdle`: `polling.mjs` `judgePolling` (no shared poll faster than every 3 s) plus, per endpoint, at most 3 fetches for the load and
+one per documented poll interval. The documented polls are the table `POLLS` (path, seconds, source file, pages), one row per `refetchInterval`
+in `console/`. Only loads, crashes and loops are checked; page actions are a person's check. Pages that need a created preview, tunnel,
+recording or terminal session are listed with the reason in `NOT_SWEPT`. `e2e/selftests/test_g19_sweep.py` fails when `sections.ts` or
+`console/app` gains a page, or `console/` gains a poll, that `sweep.mjs` does not list. `tools/device-smoke/console_all_pages.mjs` (read-only
+walk of check-all-pages.js in one page by client-side navigation: error text, dead links, raw text, empty states) is not wrapped: it has no
+per-page crash, 5xx or request count and no idle window.

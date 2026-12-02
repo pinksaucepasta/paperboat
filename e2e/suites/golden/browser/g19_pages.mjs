@@ -1,7 +1,13 @@
 // G-19: every first-session page of an account with one online machine renders with its data. Every page is
 // checked even after one fails; the failure lists them all. args {machineId, machineName, email}.
+// Then the sweep: every console route (sweep.mjs ROUTES) is opened on its own page, must settle with no uncaught page
+// error, no error boundary text and no 5xx, and is left idle for 30 s; the /api/ requests it made are judged against the
+// console's documented polls (sweep.mjs POLLS). Loads, crashes and loops only: no page action is taken.
 import { check, drive, fail, see, until } from "./lib.mjs"
 import { main, open } from "./pages.mjs"
+import { IDLE_SECONDS, ROUTES, judgeIdle } from "./sweep.mjs"
+
+const PARALLEL = 4 // pages swept at once: the sweep is 26 routes x (load + 30 s idle)
 
 await drive(async (h) => {
   const { machineId, machineName, email } = h.args
@@ -48,5 +54,35 @@ await drive(async (h) => {
     }
   }
   if (problems.length) fail(`${problems.length}/${pages.length} pages failed: ${problems.join(" || ")}`)
-  return { rendered: rendered.length }
+
+  h.step("sweep: every console page loads, throws nothing and does not loop")
+  const sweepProblems = []
+  const sweep = async (route) => {
+    const path = route.replace("<machine>", machineId)
+    const swept = await h.context({ state: h.input.state, label: "sweep" }).then((context) => context.newPage())
+    const counted = new Map()
+    const thrown = []
+    const broken = []
+    const started = Date.now()
+    swept.on("request", (request) => {
+      const url = new URL(request.url())
+      if (url.origin === h.origin && url.pathname.startsWith("/api/")) counted.set(url.pathname, (counted.get(url.pathname) ?? 0) + 1)
+    })
+    swept.on("pageerror", (error) => thrown.push(error.message.slice(0, 160)))
+    swept.on("response", (response) => response.status() >= 500 && broken.push(`${response.status()} ${new URL(response.url()).pathname}`))
+    try {
+      await open(h, swept, path, { what: route })
+      await swept.waitForTimeout(IDLE_SECONDS * 1000)
+      const found = [...thrown.map((m) => `uncaught page error: ${m}`), ...broken.map((m) => `server error: ${m}`), ...judgeIdle([...counted], route, (Date.now() - started) / 1000)]
+      if (found.length) sweepProblems.push(`${route}: ${found.join("; ")}`)
+    } catch (error) {
+      sweepProblems.push(`${route}: ${error.message.slice(0, 260)}`)
+      await h.shot(swept, `sweep-failed-${sweepProblems.length}`)
+    } finally {
+      await swept.context().close().catch(() => {})
+    }
+  }
+  for (let i = 0; i < ROUTES.length; i += PARALLEL) await Promise.all(ROUTES.slice(i, i + PARALLEL).map(sweep))
+  if (sweepProblems.length) fail(`${sweepProblems.length}/${ROUTES.length} swept pages failed: ${sweepProblems.join(" || ")}`)
+  return { rendered: rendered.length, swept: ROUTES.length }
 })

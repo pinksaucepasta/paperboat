@@ -1,0 +1,147 @@
+"""G-19 console sweep: the route list and the poll table of browser/sweep.mjs match the console source, and the judgement
+(run in node) flags a request loop and passes the documented polls. A new route in console/lib/sections.ts, a new page
+under console/app or a new refetchInterval in console/ fails here until sweep.mjs lists it."""
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import unittest
+
+from e2e.core import config
+
+CONSOLE = config.REPO / 'console'
+BROWSER = config.REPO / 'e2e' / 'suites' / 'golden' / 'browser'
+SWEEP = BROWSER / 'sweep.mjs'
+NODE = shutil.which('node')
+
+
+def node(expression):
+    code = f'import * as s from {json.dumps(SWEEP.as_uri())};\nconsole.log(JSON.stringify({expression}))'
+    done = subprocess.run([NODE, '--input-type=module', '-e', code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def section_routes(text):
+    """The sidebar hrefs and machine tab slugs of console/lib/sections.ts, as the console paths they open."""
+    hrefs = re.findall(r'href:\s*"(/[^"]*)"', text)
+    tabs = re.findall(r'\{\s*slug:\s*"([^"]*)"', text)
+    return set(hrefs) | {'/machines/<machine>' + ('/' + tab if tab else '') for tab in tabs}
+
+
+def app_routes(root):
+    """Every page under console/app as its URL, route groups dropped: /machines/[machineId]/[tab]."""
+    found = set()
+    for page in root.rglob('page.tsx'):
+        parts = [p for p in page.parent.relative_to(root).parts if not (p.startswith('(') and p.endswith(')'))]
+        found.add('/' + '/'.join(parts))
+    return found
+
+
+def refetch_files():
+    """console source files that poll: path relative to console/ -> every number in their refetchInterval lines."""
+    found = {}
+    for path in list(CONSOLE.glob('lib/**/*.ts*')) + list(CONSOLE.glob('components/**/*.ts*')):
+        if path.name.endswith(('.test.ts', '.test.tsx')) or 'node_modules' in path.parts:
+            continue
+        lines = [line for line in path.read_text(encoding='utf-8').splitlines() if re.search(r'refetchInterval:|window\.setInterval|\bsetInterval\(', line)]
+        if lines:
+            found[str(path.relative_to(CONSOLE))] = lines
+    return found
+
+
+@unittest.skipUnless(NODE, 'no node on this host')
+class Routes(unittest.TestCase):
+    def test_every_section_and_machine_tab_is_swept(self):
+        routes = set(node('s.ROUTES'))
+        text = (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')
+        want = section_routes(text)
+        self.assertGreaterEqual(len(want), 20, want)  # the parse found the sections
+        self.assertEqual(sorted(want - routes), [], 'sections.ts has routes the sweep lacks: add them to ROUTES in sweep.mjs')
+
+    def test_a_new_section_route_would_fail(self):
+        text = (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')
+        grown = text.replace('billing: {', 'invoices: { href: "/invoices", title: "Invoices" },\n  billing: {', 1)
+        self.assertIn('/invoices', section_routes(grown) - set(node('s.ROUTES')))
+
+    def test_every_console_page_is_swept_or_has_a_reason(self):
+        routes = set(node('s.ROUTES'))
+        listed = {route.replace('<machine>', '[machineId]') for route in routes} | set(node('s.NOT_SWEPT'))
+        missing = sorted(app_routes(CONSOLE / 'app') - listed)
+        self.assertEqual(missing, [], 'console/app pages in neither ROUTES nor NOT_SWEPT of sweep.mjs')
+        for reason in node('s.NOT_SWEPT').values():
+            self.assertTrue(reason.strip())
+
+    def test_the_routes_are_real_pages(self):
+        pages = {re.sub(r'\[[^/]+\]', '*', route) for route in app_routes(CONSOLE / 'app')}
+        for route in node('s.ROUTES'):
+            shaped = re.sub(r'<machine>', '*', route)
+            tab = re.fullmatch(r'/machines/\*/[^/]+', shaped)
+            self.assertTrue(shaped in pages or tab, f'{route} is not a console page')
+            if tab:
+                self.assertIn(tab.group(0).rsplit('/', 1)[1], re.findall(r'slug:\s*"([^"]+)"', (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')))
+
+
+@unittest.skipUnless(NODE, 'no node on this host')
+class Polls(unittest.TestCase):
+    def test_every_polling_file_of_the_console_is_in_the_table(self):
+        listed = {poll['source'] for poll in node('s.POLLS')} | set(node('s.NOT_HTTP'))
+        self.assertEqual(sorted(set(refetch_files()) - listed), [], 'console files that poll but are in neither POLLS nor NOT_HTTP of sweep.mjs')
+        self.assertEqual(sorted(listed - set(refetch_files())), [], 'sweep.mjs names a file with no poll')
+
+    def test_each_table_interval_is_in_its_source(self):
+        constants = {'MACHINE_PRESENCE_POLL_MS': 3000, 'participantsPollMs': 4000}  # intervals the source names, not spells
+        for poll in node('s.POLLS'):
+            text = (CONSOLE / poll['source']).read_text(encoding='utf-8')
+            wanted = poll['every'] * 1000
+            numbers = {int(n.replace('_', '')) for n in re.findall(r'\b(\d[\d_]*)\b', text)}
+            by_name = any(name in text and value == wanted for name, value in constants.items())
+            self.assertTrue(wanted in numbers or by_name, f"{poll['source']} has no interval of {wanted} ms for {poll['path']}")
+
+    def test_every_poll_page_is_a_swept_route_or_a_known_unswept_page(self):
+        known = set(node('s.ROUTES')) | set(node('s.NOT_SWEPT'))
+        for poll in node('s.POLLS'):
+            pages = poll['pages']
+            for page in ([] if pages == 'all' else pages):
+                self.assertIn(page, known, poll)
+
+
+@unittest.skipUnless(NODE, 'no node on this host')
+class Judgement(unittest.TestCase):
+    def judge(self, counted, route='/', seconds=40):
+        return node(f'(s.judgeIdle({json.dumps(counted)}, {json.dumps(route)}, {seconds}))')
+
+    def test_the_documented_poll_passes(self):
+        self.assertEqual(self.judge([['/api/v1/machines', 14]], seconds=40), [])
+
+    def test_a_loop_on_any_endpoint_fails(self):
+        problems = self.judge([['/api/v1/machines', 14], ['/api/v1/me', 25]], seconds=40)
+        self.assertTrue(any('/api/v1/me was requested 25 times' in problem for problem in problems), problems)
+        self.assertFalse(any('/api/v1/machines' in problem for problem in problems), problems)
+
+    def test_a_poll_faster_than_documented_fails_though_below_the_shared_limit(self):
+        self.assertTrue(self.judge([['/api/v1/machines', 40]], seconds=40))
+
+    def test_per_id_paths_add_up_by_shape(self):
+        problems = self.judge([[f'/api/v1/machines/{i}{i}{i}{i}', 2] for i in range(1, 4)], seconds=40)
+        self.assertTrue(problems and ':id' in problems[0], problems)
+
+
+class Driver(unittest.TestCase):
+    def test_the_driver_sweeps_with_the_shared_judgement_and_checks_errors(self):
+        text = (BROWSER / 'g19_pages.mjs').read_text(encoding='utf-8')
+        for needle in ('ROUTES', 'judgeIdle', 'IDLE_SECONDS', 'pageerror', 'status() >= 500', 'open(h, swept, path'):
+            self.assertIn(needle, text)
+        self.assertIn('judgePolling', (BROWSER / 'sweep.mjs').read_text(encoding='utf-8'))
+        self.assertIn('Something went wrong', (BROWSER / 'pages.mjs').read_text(encoding='utf-8'))  # the error boundary text open() rejects
+
+    @unittest.skipUnless(NODE, 'no node on this host')
+    def test_the_scripts_are_valid_javascript(self):
+        for name in ('g19_pages.mjs', 'sweep.mjs'):
+            done = subprocess.run([NODE, '--check', str(BROWSER / name)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()
