@@ -157,6 +157,8 @@ class World:
             mock.patch('e2e.suites.golden.g14_file_tools.files', return_value={}),
             mock.patch('e2e.suites.golden.g14_file_tools.make_tree', return_value={}),
             mock.patch('e2e.suites.golden.g22_config_sync.Repository'),
+            mock.patch('e2e.fixtures.smoke_g45.build_helper', return_value='/built'),  # G-45 builds its helper in setup
+            mock.patch('e2e.fixtures.smoke_g45.stage', return_value='/work/smoke'),
             mock.patch('e2e.suites.golden.lifecycle.wait_offline'),
             mock.patch.object(T, 'secret', lambda self, value: value),
             mock.patch.object(T, 'equal'), mock.patch.object(T, 'check'),

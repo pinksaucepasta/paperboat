@@ -1,4 +1,4 @@
-"""G-45 (network drop, a 5 minute blip and UDP blocked on Linux): the smoke wrapper's receipt mapping, its command and staging,
+"""G-45 (network drop, a 5 minute blip and UDP blocked on Linux; the blip and the relay refusal on macOS and Windows): the smoke wrapper's receipt mapping, its command and staging,
 the row's step asserts on failing receipts, and the row's registration. Fake devices only; no machine is touched."""
 import contextlib
 import inspect
@@ -37,6 +37,7 @@ class FakeDevice:
         self.code, self.output, self.scripts, self.timeouts = code, output, [], []
         self.workdir = '/work/cell'
         self.is_windows = False
+        self.platform = P.LINUX
 
     def sh(self, script, timeout=60, input=None, env=None):
         self.scripts.append(script)
@@ -122,6 +123,31 @@ class Wiring(unittest.TestCase):
         with self.assertRaises(V.SetupError):
             smoke_g45.build_helper(FakeDevice(output='riscv64'))
 
+    def test_the_helper_is_built_for_the_os_and_architecture_of_the_device(self):
+        for said, want in (('Linux x86_64', ('linux', 'amd64')), ('Linux aarch64', ('linux', 'arm64')),
+                           ('Darwin arm64', ('darwin', 'arm64')), ('Darwin x86_64', ('darwin', 'amd64'))):
+            self.assertEqual(want, smoke_g45.target_build(FakeDevice(output=said)), said)
+        windows = FakeDevice(output='AMD64\n')
+        windows.is_windows = True
+        self.assertEqual(('windows', 'amd64'), smoke_g45.target_build(windows))
+        windows.output = 'x86'
+        with self.assertRaises(V.SetupError):
+            smoke_g45.target_build(windows)
+
+    def test_a_windows_device_gets_the_helper_as_an_exe_and_runs_its_checks_from_the_controller(self):
+        import pathlib, tempfile
+        from unittest import mock
+        helper = pathlib.Path(tempfile.mkdtemp()) / 'built'
+        helper.write_bytes(b'MZ')
+        device = SimpleNamespace(is_windows=True, workdir='C:\\cell', path=lambda *parts: '\\'.join(parts), write=mock.Mock())
+        directory = smoke_g45.stage(device, 'net_blip', files=[(smoke_g45.HELPER, helper)])
+        device.write.assert_called_once_with('C:\\cell\\' + smoke_g45.HELPER + '.exe', b'MZ')
+        self.assertEqual('C:\\cell\\' + smoke_g45.HELPER + '.exe', smoke_g45.helper_path(device, directory))
+        with mock.patch.object(smoke_g45.smokerun, 'run', return_value={'check': 'net-blip'}) as ran:
+            smoke_g45.run(device, directory, 'net_blip', ['peer', '--down-seconds', 300], 'net-blip', 900)
+        self.assertEqual(('net_blip', ['peer', '--down-seconds', 300], 'net-blip', 900), ran.call_args[0][3:])
+        self.assertEqual(f'/work/cell/smoke/{smoke_g45.HELPER}', smoke_g45.helper_path(FakeDevice(), '/work/cell/smoke'))
+
     def test_closure_refuses_a_check_that_is_not_there(self):
         with self.assertRaises(V.SetupError):
             smoke_g45.closure('no_such_check_for_g45')
@@ -188,13 +214,20 @@ class Asserts(unittest.TestCase):
 
 
 class Row(unittest.TestCase):
-    def test_registered_on_linux_with_two_machines_and_its_sabotage_switches(self):
+    def test_registered_on_the_three_hosts_with_two_machines_and_its_sabotage_switches(self):
         test = meta.load('G-45')
-        self.assertEqual(tuple(test.platforms), (P.LINUX,))
+        self.assertEqual(tuple(test.platforms), P.HOSTS)
         self.assertEqual(len(test.asserts), 4)
         self.assertEqual(set(test.breaks), {'no-drop', 'no-refusal', 'target-offline'})
         self.assertIn('devices:2', test.needs)
         self.assertIn('G-45', meta.IDS)
+
+    def test_a_mac_or_windows_cell_says_which_steps_it_did_not_run(self):
+        source = inspect.getsource(g45.run)
+        for step in ('network-drop', 'udp-blocked'):
+            self.assertIn(f"t.note('not run: {step}', NOT_RUN['{step}'])", source)
+            self.assertTrue(g45.NOT_RUN[step])
+        self.assertIn('if linux:', source)
 
     def test_the_machines_are_claimed_before_the_first_step(self):
         source = inspect.getsource(g45.run)
