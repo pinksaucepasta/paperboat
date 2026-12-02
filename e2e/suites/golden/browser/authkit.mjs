@@ -119,7 +119,9 @@ export async function toCodeStep(page, file, identity, resubmit, wait = CODE_STE
  * (delivered ones take 20-40s; a lost one never comes) is asked for again once; the identity records both. */
 async function signUpForm(page, file, identity, seen, resend) {
   await toCodeStep(page, file, identity, resend)
+  const asked = Date.now()
   let mail = await waitMessage(identity.mailToken, seen, sixDigits, resend ? 75000 : 150000)
+  console.error(`step: the code mail ${mail ? "arrived" : "did not arrive"} ${Math.round((Date.now() - asked) / 1000)}s after the code page`)
   if (!mail && resend) {
     const again = page.getByRole("button", { name: /resend/i }).or(page.getByRole("link", { name: /resend/i })).first()
     if (await again.click({ timeout: 10000 }).then(() => true, () => false)) identity.resent = true
@@ -264,7 +266,9 @@ export async function signIn(origin, page, identity, { timeout = 240000 } = {}) 
       await page.keyboard.press("Enter")
       done.add("password-again")
     } else if (!done.has("code") && (await settled(CODE_INPUTS))) {
+      const asked = Date.now()
       const mail = await waitMessage(identity.mailToken, seen, (message) => /\b\d{6}\b/.test(message.text ?? ""), 120000)
+      console.error(`step: the sign-in code mail arrived ${Math.round((Date.now() - asked) / 1000)}s after the code page`)
       if (!mail) fail("no sign-in code arrived in the inbox within 120s")
       const code = mail.text.match(/\b(\d{6})\b/)[1]
       const boxes = page.locator(CODE_INPUTS)
