@@ -166,6 +166,22 @@ async function signUpForm(page, file, identity, seen, resend) {
   if (outcome.submitted.length > 1) identity.codes_tried = outcome.submitted.length
 }
 
+/** AuthKit may offer passkey enrollment after the password (seen 2026-12-01, as tools/device-smoke/console_session.mjs): skip it. */
+export async function skipPasskey(page) {
+  if (!/passkey\/enroll/.test(page.url())) return
+  await page.getByText(/skip for now/i).first().click({ timeout: 15000 }).catch(() => {})
+}
+
+/** Wait for the console after the sign-up form, skipping the passkey page on the way. */
+async function toConsole(origin, page, timeout = 180000) {
+  const end = Date.now() + timeout
+  while (!onConsole(origin, new URL(page.url()))) {
+    if (Date.now() > end) throw new Error(`page.waitForURL: Timeout ${timeout}ms exceeded.`)
+    await skipPasskey(page)
+    await page.waitForTimeout(1000)
+  }
+}
+
 /** From the console's sign-in redirect (the hosted page is showing): sign up with this identity and come back.
  * `resend` is only for sign-ups that are a fixture, never for a row whose behaviour is the sign-up. */
 export async function completeSignUp(origin, page, file, identity, seen = new Set(), { resend = false } = {}) {
@@ -178,7 +194,7 @@ export async function completeSignUp(origin, page, file, identity, seen = new Se
   saveIdentity(file, identity)
   try {
     await signUpForm(page, file, identity, seen, resend)
-    await page.waitForURL((url) => onConsole(origin, url), { waitUntil: "domcontentloaded", timeout: 180000 })
+    await toConsole(origin, page)
   } catch (error) {
     const limited = await throttled(page)
     if (limited) throw new HarnessError(`the sign-in provider is limiting this runner: ${limited}`)
@@ -234,6 +250,7 @@ export async function signIn(origin, page, identity, { timeout = 240000 } = {}) 
   const end = Date.now() + timeout
   while (Date.now() < end) {
     await page.waitForTimeout(2000)
+    await skipPasskey(page)
     const url = new URL(page.url())
     if (onConsole(origin, url)) {
       if (done.size) return [...done]
