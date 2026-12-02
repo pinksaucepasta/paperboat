@@ -93,7 +93,9 @@ type CoordinatorConfig struct {
 	ConnectNameClient func(context.Context) (guardedNameClient, error)
 	DialMachine       func(context.Context, string, int) (net.Conn, error)
 	ApprovePeer       func(context.Context, string, bool) error
-	ReconcileTimeout  time.Duration
+	// ConsoleURL returns the console address from server discovery for the local access page; nil means none.
+	ConsoleURL       func(context.Context) string
+	ReconcileTimeout time.Duration
 	// RetryBase and RetryMax bound the reconcile-retry backoff; zero means the package defaults.
 	RetryBase            time.Duration
 	RetryMax             time.Duration

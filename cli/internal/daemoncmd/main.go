@@ -392,6 +392,16 @@ func localDaemonCommand() *cobra.Command {
 					return localdaemon.ApproveOwnedMachineEnrollment(ctx, store, profile, client, machineID)
 				}
 			}
+			if profileErr == nil {
+				coordinatorConfig.ConsoleURL = cachedConsoleURL(func(ctx context.Context) (string, error) {
+					credential, credentialErr := authSource.WithContext(ctx).Credential()
+					if credentialErr != nil {
+						return "", credentialErr
+					}
+					configuration, err := api.New(cfg.ServerURL, credential, &http.Client{Transport: controlTransport}).ClientConfiguration(ctx)
+					return configuration.ConsoleURL, err
+				})
+			}
 			issuer := dynamicNativePrivateGrantIssuer{serverURL: cfg.ServerURL, auth: authSource, client: &http.Client{Transport: controlTransport}}
 			access, accessErr := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession})
 			if accessErr != nil {

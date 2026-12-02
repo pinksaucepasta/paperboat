@@ -32,9 +32,15 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 	if err != nil {
 		return nil, err
 	}
-	alias, _, err := splitdns.ParseBrowserHostname(hostname, domain)
-	if err != nil {
-		return nil, err
+	// The bare domain carries the local access page; it names no machine, so its certificate covers only itself.
+	bare := hostname == domain
+	alias, cacheKey, names := "", domain, []string{domain}
+	if !bare {
+		alias, _, err = splitdns.ParseBrowserHostname(hostname, domain)
+		if err != nil {
+			return nil, err
+		}
+		cacheKey, names = alias+"."+domain, []string{"*." + domain, "*." + alias + "." + domain}
 	}
 	g.mu.Lock()
 	if g.certificateGate == nil {
@@ -59,7 +65,6 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 	if g.certificates[conn] == nil {
 		g.certificates[conn] = map[string]cachedCertificate{}
 	}
-	cacheKey := alias + "." + domain
 	if cached, ok := g.certificates[conn][cacheKey]; ok && time.Now().Before(cached.renewAt) {
 		g.mu.Unlock()
 		return cached.bundle, nil
@@ -78,7 +83,7 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 	if ca == nil {
 		return nil, errors.New("local browser CA is not ready; retry Paperboat installation")
 	}
-	certificate, key, err := ca.IssueCertificate([]string{"*." + domain, "*." + alias + "." + domain})
+	certificate, key, err := ca.IssueCertificate(names)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +119,9 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 }
 func (g *guardServer) certificateRequestAuthorizedDomain(conn controlConn, owner, hostname, alias, domain string) bool {
 	selected, err := selectedBrowserDomain(g.cfg.StateDir, owner)
+	if err == nil && selected == domain && hostname == domain {
+		return g.ownsHTTPSGateway(conn, owner) // the page lists only what this owner's own gateway routes
+	}
 	if err != nil || selected != domain || !g.certificateAuthorizedDomain(conn, owner, alias, domain) {
 		return false
 	}

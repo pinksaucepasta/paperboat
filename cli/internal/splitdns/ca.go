@@ -65,7 +65,7 @@ func LoadConstrainedCA(directory, domain string) (*CA, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || cert.PermittedDNSDomains[0] != "."+clean {
+	if !cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || !CAConstraintMatches(cert.PermittedDNSDomains[0], clean) {
 		return nil, errors.New("approved CA namespace does not match protected selection")
 	}
 	if cert.NotAfter.Before(time.Now().Add(minimumLeafLifetime)) {
@@ -96,7 +96,7 @@ func loadOrCreateCA(caDir, suffix string) (*CA, error) {
 		if cert.NotAfter.Before(now.Add(minimumLeafLifetime)) {
 			return nil, fmt.Errorf("existing Paperboat CA expires at %s and cannot issue a certificate valid for 24 hours; reinstall Paperboat to renew local HTTPS trust (state retained at %s and %s)", cert.NotAfter.UTC().Format(time.RFC3339), certPath, keyPath)
 		}
-		if suffix != "" && (!cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || cert.PermittedDNSDomains[0] != "."+suffix) {
+		if suffix != "" && (!cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || !CAConstraintMatches(cert.PermittedDNSDomains[0], suffix)) {
 			return nil, errors.New("existing Paperboat CA is not constrained to the active private suffix")
 		}
 		ca.caCert, ca.caKey, ca.caCertPEM = cert, key, certBytes
@@ -132,7 +132,7 @@ func loadOrCreateCA(caDir, suffix string) (*CA, error) {
 	}
 	if suffix != "" {
 		caTemplate.PermittedDNSDomainsCritical = true
-		caTemplate.PermittedDNSDomains = []string{"." + suffix}
+		caTemplate.PermittedDNSDomains = []string{suffix} // the domain itself and every name beneath it (RFC 5280 4.2.1.10)
 	}
 
 	caDer, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &privKey.PublicKey, privKey)
@@ -210,7 +210,8 @@ func (c *CA) IssueCertificate(domains []string) ([]byte, []byte, error) {
 		if d == "" || len(d) > 253 || strings.ContainsAny(d, "/:@") {
 			return nil, nil, errors.New("invalid certificate name")
 		}
-		if net.ParseIP(d) != nil || !strings.HasSuffix(d, "."+domain) || strings.Contains(strings.TrimPrefix(d, "*."), "*") {
+		apex := d == domain && c.caCert.PermittedDNSDomains[0] == domain // only a CA constrained to the domain itself covers it
+		if net.ParseIP(d) != nil || !apex && !strings.HasSuffix(d, "."+domain) || strings.Contains(strings.TrimPrefix(d, "*."), "*") {
 			return nil, nil, errors.New("certificate name is outside local browser namespace")
 		}
 		for _, label := range strings.Split(strings.TrimPrefix(d, "*."), ".") {
@@ -328,3 +329,9 @@ func readCAFile(path string, limit int64) ([]byte, error) {
 func (c *CA) CRLPath() string { c.mu.RLock(); defer c.mu.RUnlock(); return CRLPath(c.caCert.Raw) }
 
 func (c *CA) ExpiresAt() time.Time { c.mu.RLock(); defer c.mu.RUnlock(); return c.caCert.NotAfter }
+
+// CAConstraintMatches reports whether a local CA's single permitted DNS constraint scopes it to domain:
+// ".<domain>" (names beneath it, older CAs) or "<domain>" (the domain itself too, which the bare-domain page needs).
+func CAConstraintMatches(constraint, domain string) bool {
+	return domain != "" && (constraint == domain || constraint == "."+domain)
+}

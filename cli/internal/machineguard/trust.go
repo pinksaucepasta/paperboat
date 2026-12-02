@@ -27,7 +27,7 @@ func parseLocalTrustRoot(certificatePEM []byte) (*x509.Certificate, error) {
 		return nil, errors.New("certificate is not the constrained Paperboat local CA")
 	}
 	domain := strings.TrimPrefix(certificate.PermittedDNSDomains[0], ".")
-	if clean, err := splitdns.NormalizeBrowserDomain(domain); err != nil || clean != domain || certificate.PermittedDNSDomains[0] != "."+domain {
+	if clean, err := splitdns.NormalizeBrowserDomain(domain); err != nil || clean != domain || !splitdns.CAConstraintMatches(certificate.PermittedDNSDomains[0], domain) {
 		return nil, errors.New("invalid Paperboat local CA namespace")
 	}
 	if certificate.Subject.CommonName != "Paperboat Local Root CA" || len(certificate.Subject.Organization) != 1 || certificate.Subject.Organization[0] != "Paperboat Local Development CA" {
