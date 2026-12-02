@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
@@ -475,6 +477,12 @@ func localDaemonCommand() *cobra.Command {
 					machineSource, _ := configsync.DefaultMachineSourcePath()
 					applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path())}
 					go refreshRecipe(ctx, steps, applier, cfg.Path(), fetchRecipe, reportRecipe, recipeEvents.Changed())
+					go func() {
+						defer safego.Report()
+						if err := serveRecipeEnvironment(ctx, systemenv.Host(goruntime.GOOS), pbRunner(cfg.Path())); err != nil {
+							diagnosticlog.TryWarn("recipe ENV socket unavailable", "error", err)
+						}
+					}()
 				}
 				teamShared := &teamSharedMachines{}
 				return runLocalDaemon(ctx, localdaemon.DaemonConfig{

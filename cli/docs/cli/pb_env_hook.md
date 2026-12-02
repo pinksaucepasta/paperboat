@@ -4,7 +4,7 @@ Load ENV in plain ssh and VS Code shells through a shell startup hook
 
 ### Synopsis
 
-Without flags, print the hook line for a shell. --install adds that line to the shell's startup file (~/.bashrc, ~/.zshenv, ~/.config/fish/config.fish or, on Windows, the PowerShell profile.ps1 of Windows PowerShell and PowerShell 7; cmd.exe has no hook, use `pb env run -- <command>`) for the account logged in here and the active workspace, and defines a pb shell function so `pb env load` loads ENV into the current shell; --uninstall removes it. VS Code Remote-SSH: after installing, run "Remote-SSH: Kill VS Code Server on Host" and reconnect.
+Without flags, print the hook line for a shell. --install adds that line to the shell's startup file (~/.bashrc, ~/.zshenv, ~/.config/fish/config.fish or, on Windows, the PowerShell profile.ps1 of Windows PowerShell and PowerShell 7; cmd.exe has no hook, use `pb env run -- <command>`) for the account logged in here and the active workspace, and defines a pb shell function so `pb env load` loads ENV into the current shell; --uninstall removes it. VS Code Remote-SSH: after installing, run "Remote-SSH: Kill VS Code Server on Host" and reconnect. A machine paired from a recipe with ENV gets the machine-wide hook (--install --system) in every user's bash, sh, zsh, fish and PowerShell automatically, unless the recipe sets "env": {"shell": false}; services and systemd units start no shell, so run them as `pb env run -- <command>`.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
@@ -18,6 +18,7 @@ pb env hook [bash|zsh|fish|powershell] [flags]
   -h, --help        help for hook
       --install     add the hook line to the shell startup file and record the account and workspace
       --status      show whether the hook is installed and whose ENV it loads
+      --system      with --install or --uninstall: the machine-wide hook every user's shells read (needs root or an administrator; recipe machines get it automatically)
       --uninstall   remove the hook line from every shell startup file and forget the recorded choice
 ```
 

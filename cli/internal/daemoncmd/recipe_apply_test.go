@@ -44,7 +44,7 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"preview 3000 --background --ttl 2h0m0s --json", "tunnel create runner-7 --json --port 8123 --private",
-		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --confirm K3M9QX", "env hook --install"}
+		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --confirm K3M9QX", "env hook --install --system"}
 	if strings.Join(ran, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
 	}

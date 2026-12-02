@@ -52,6 +52,8 @@ type recipeApplyState struct {
 	Tunnels  map[string]string `json:"tunnels"`
 	Config   string            `json:"config"`
 	Hook     bool              `json:"hook"`
+	// SystemHook: the machine-wide hook (every user's shells) is installed.
+	SystemHook bool `json:"system_hook"`
 }
 
 // recipeRunner runs one pb command and returns its stdout.
@@ -224,9 +226,15 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 		}
 		note("config", err)
 	}
-	if r.Env != nil && r.Env.Shell && !state.Hook {
-		_, err := a.run(ctx, "env", "hook", "--install")
-		state.Hook = err == nil
+	// A recipe with ENV loads it in every shell of every user unless it sets "env": {"shell": false}.
+	wantHook := r.Env != nil && r.Env.Shell
+	if wantHook && !state.SystemHook {
+		_, err := a.run(ctx, "env", "hook", "--install", "--system")
+		state.SystemHook = err == nil
+		note("env", err)
+	} else if !wantHook && state.SystemHook {
+		_, err := a.run(ctx, "env", "hook", "--uninstall", "--system")
+		state.SystemHook = err != nil
 		note("env", err)
 	}
 	state.Revision = revision

@@ -53,11 +53,13 @@ func emitEnvironmentHook(command *cobra.Command, shell string) {
 	}
 	ctx, cancel := context.WithTimeout(command.Context(), envHookBudget)
 	defer cancel()
-	record, err := readEnvHookRecord(command)
-	if err != nil {
-		return
+	var result envHookResult
+	if record, err := readEnvHookRecord(command); err == nil {
+		result = loadEnvironmentHook(ctx, command, record)
+	} else {
+		// No hook of this user's own: the machine-wide recipe hook, served by the daemon.
+		result = loadSystemEnvironmentHook(ctx, envHookSystemEnv())
 	}
-	result := loadEnvironmentHook(ctx, command, record)
 	if result.quiet {
 		return
 	}
