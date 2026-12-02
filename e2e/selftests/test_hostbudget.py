@@ -63,7 +63,9 @@ class DeclaredNeed(unittest.TestCase):
         placed = mock.patch.dict('os.environ', {
             'E2E_G32_EU_HOSTS': 'linuxpool-1,linuxpool-2', 'E2E_G32_US_HOSTS': 'linuxpool-3',
             'E2E_G32_EU_NODE': 'eu.node.example.test', 'E2E_G32_US_NODE': 'us.node.example.test',
-            'E2E_G32_EU_REGION': 'eu', 'E2E_NETBLOCK_STATE': str(world.directory / 'netblocks')})
+            'E2E_G32_EU_REGION': 'eu',
+            # fixtures a pool host or CI runner has no smoke config for (oracle has it, which hid this)
+            'E2E_GITHUB_CONFIG_REPO': 'owner/config.example.test', 'E2E_NETBLOCK_STATE': str(world.directory / 'netblocks')})
         placed.start()
         self.addCleanup(placed.stop)
         patches = world.row_fakes() + [
