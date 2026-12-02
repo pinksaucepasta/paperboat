@@ -61,7 +61,7 @@ Neither one changes your vault keys. We decided that early: taking someone's acc
 
 A recipe can't run your own commands yet. Your CI job or cloud-init does that part. Config only flows one way, from your repo to the machines, so a hundred sandboxes can't write back to it. And on Windows the install needs an administrator PowerShell, which is fine on a hosted runner and annoying on your own desktop.
 
-If you want an agent to write recipes for you, give it the [recipe schema](/schemas/recipe.json): every key, limit and example, exact. `pb recipe schema` prints the same thing.
+If you want an agent to write recipes for you, give it the [recipe schema](https://github.com/pinksaucepasta/paperboat/releases/latest/download/recipe.schema.json): every key, limit and example, exact. `pb recipe schema` prints the same thing.
 
 We change things as people run into them, and most of what's above came from us running into it first. If you use a CI system or sandbox platform we haven't tried, we'd like to hear what broke.
 
