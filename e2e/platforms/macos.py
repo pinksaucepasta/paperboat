@@ -125,8 +125,9 @@ true
 
     LEFTOVERS = r'''
 for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /opt/homebrew/bin/pb; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
-for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat"; do
+for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat" /etc/paperboat; do
   sudo -n test -e "$d" && echo "state $d"; done
+for f in /etc/bashrc /etc/zshenv; do sudo -n grep -qi "paperboat-env-hook" "$f" 2>/dev/null && echo "state $f (recipe ENV hook)"; done
 for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat* /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && echo "unit $f"; done
 for p in $( (pgrep -x pb; pgrep '^paperboat') 2>/dev/null); do echo "process $p $(ps -o comm= -p $p)"; done
 true
@@ -138,7 +139,7 @@ for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperbo
 for f in /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && { sudo -n launchctl bootout system "$f"; sudo -n rm -f "$f"; }; done
 sudo -n pkill -x pb; sudo -n pkill '^paperboat'
 rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb /opt/homebrew/bin/pb
-sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat"
+sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat /etc/paperboat"
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
 true
 '''

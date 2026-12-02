@@ -1,6 +1,6 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-34, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-35, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -312,3 +312,13 @@ with git over HTTPS through the controller's own `gh auth git-credential` (no to
 `g34/<tag>.txt` and removes it in cleanup. The machine's own repository grant is asked for with its session (the call `pb config sync validate`
 makes) and used by git through a 0600 askpass script; the script prints only exit codes. Every pull revision needs `pb config approve`
 (review is mandatory on a pull machine), which the cell does from the creator.
+
+## G-35: a recipe machine gets the vault value system-wide
+
+A creator machine of a throwaway account makes an ENV vault (`pb env init`, `pb env vault create`, `pb env set --value-stdin`) with one
+value that holds a space, a quote and a dollar sign, and a recipe `{"env": {"vaults": [<vault>]}}`; a fresh machine pairs with `PB_RECIPE`.
+The value must be what every NEW process sees: `pb exec`, an interactive login shell, `pb ssh <machine> -- printenv` (non-interactive),
+and a job the service manager starts (`systemd-run --user --pipe --wait`, `launchctl submit`, a SYSTEM scheduled task on Windows). The container
+row runs `pb daemon start`, then `pb env run -- printenv` and `bash -lc printenv`. The vault value is then changed and must reach the machine
+within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/etc/profile.d`, `/etc/systemd`, the shared rc files and `/etc/paperboat`
+(Windows: the machine environment variable and `ProgramData\Paperboat\env-hook.json`) and leave the platform's leftover check clean.
