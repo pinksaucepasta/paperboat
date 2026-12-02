@@ -1,22 +1,22 @@
 ---
-title: "Recipes: how my test sandboxes turned into a product"
-description: Why I built recipes for my own test sandboxes, how a new machine sets itself up, and what a leaked token can reach.
+title: "Recipes: how our test sandboxes turned into a product"
+description: Why we built recipes for our own test sandboxes, how a new machine sets itself up, and what a leaked token can reach.
 date: 2026-12-02
 ---
 
 Every change to pairing, install, previews or revoke needs a clean machine to test on. Getting one to boot was never the hard part. The hard part came after: pair it to a test account, give it the right secrets, point it at a config repo, open a preview port, and delete it later so the machine list doesn't turn into a graveyard.
 
-I tried cloud-init and a few tools like it. They got me a booted machine with packages on it. Everything after that was glue, and I rewrote the glue for every new kind of sandbox.
+We tried cloud-init and a few tools like it. They got us a booted machine with packages on it. Everything after that was glue, and we rewrote the glue for every new kind of sandbox.
 
-So I wrote it once, inside `pb`. It began in mid-October as enrollment tokens that only my own test machines used. A month later it had grown enough that it replaced the API tokens I had been handing to machines, and it got a name: recipes. Recipes, config sync and policy now share one file format, `.jsonc`, so there is one thing to learn instead of three.
+So we wrote it once, inside `pb`. It began in mid-October as enrollment tokens that only our own test machines used. A month later it had grown enough that it replaced the API tokens we had been handing to machines, and it got a name: recipes. Recipes, config sync and policy now share one file format, `.jsonc`, so there is one thing to learn instead of three.
 
-I'm still the heaviest user.
+We're still the heaviest users.
 
-When I need a lot of sandboxes at once I start a batch on boat.dev, the sandbox provider I test most things on. Each one runs the install one-liner with a recipe token in `PB_RECIPE`, and by the time it's up it is in my account, tagged, with its secrets, its dotfiles and a preview open. When I'm done I do nothing. The recipe's `remove_after_offline` deletes them once they've been offline long enough.
+When we need a lot of sandboxes at once we start a batch on boat.dev, the sandbox provider we test most things on. Each one runs the install one-liner with a recipe token in `PB_RECIPE`, and by the time it's up it is in our account, tagged, with its secrets, its dotfiles and a preview open. When we're done we do nothing. The recipe's `remove_after_offline` deletes them once they've been offline long enough.
 
 ## What it looks like
 
-Most people will make recipes in the console: pick the tags, the vaults, the config repo and the previews, and it gives you the token. Under the hood a recipe is a small file, and you can write that file yourself if you'd rather keep it in git. This one is for a CI runner:
+A recipe is a small `.jsonc` file. Most people will write it in the console's recipe editor, which formats and validates it as you go and shows you the changes before you save. If you'd rather keep it in git next to your CI config, the same file works with `pb`. This one is for a CI runner:
 
 ```jsonc
 {
@@ -29,7 +29,7 @@ Most people will make recipes in the console: pick the tags, the vaults, the con
 }
 ```
 
-`pb recipe create -f ci.jsonc` checks the file on your computer, names the recipe `ci` after the file, and prints the token once, along with the install one-liners for Linux, macOS and Windows. The console shows you the same. The token starts with `pbr_`, and it goes into a secret called `PB_RECIPE`.
+`pb recipe create -f ci.jsonc` checks the file on your computer, names the recipe `ci` after the file, and prints the token once, along with the install one-liners for Linux, macOS and Windows. Saving a new recipe in the console does the same. The token starts with `pbr_`, and it goes into a secret called `PB_RECIPE`.
 
 Every machine from this recipe pulls the `dotfiles` config repo when it joins, so your shell, editor and git settings are there from the first login. The values in `ci-env` are set in every shell on the machine, so `npm test`, a terminal you open from the console and an agent's commands all see them without any extra step.
 
@@ -55,7 +55,7 @@ Tokens expire after 90 days unless you say otherwise. The most you can ask for i
 
 Rotate and revoke do different jobs. Rotating gives you a new token, the old one stops working at once, and the machines that already joined keep running. Revoking kills the token and removes every machine that came from it. Both show what will change before they do it, in the console or with `pb recipe rotate` and `pb recipe revoke`.
 
-Neither one changes your vault keys. I decided that early: taking someone's access away shouldn't quietly re-key vaults that other machines and people still use. A vault gets a new key only when you ask for one. So if a token leaks, rotate it, assume everything in the vaults it could read is out, and change the secrets that matter.
+Neither one changes your vault keys. We decided that early: taking someone's access away shouldn't quietly re-key vaults that other machines and people still use. A vault gets a new key only when you ask for one. So if a token leaks, rotate it, assume everything in the vaults it could read is out, and change the secrets that matter.
 
 ## What's still rough
 
@@ -63,6 +63,6 @@ A recipe can't run your own commands yet. Your CI job or cloud-init does that pa
 
 If you want an agent to write recipes for you, give it the [recipe schema](#): every key, limit and example, exact. `pb recipe schema` prints the same thing.
 
-I change things as people run into them, and most of what's above came from me running into it first. If you use a CI system or sandbox platform I haven't tried, I'd like to hear what broke.
+We change things as people run into them, and most of what's above came from us running into it first. If you use a CI system or sandbox platform we haven't tried, we'd like to hear what broke.
 
-Paperboat is one person, and the code is open source at [github.com/paperboat-oss](https://github.com/paperboat-oss). Issues and pull requests are welcome, from a typo fix to a new install target.
+Paperboat has one developer, so help goes a long way. The code is open source at [github.com/paperboat-oss](https://github.com/paperboat-oss). Issues and pull requests are welcome, from a typo fix to a new install target.
