@@ -248,25 +248,24 @@ func stopAndDeleteAccountService(ctx context.Context, manager *mgr.Mgr, name str
 	if err != nil {
 		return hostInstallFailure("query Windows service "+name, err)
 	}
-	if status.State != svc.Stopped {
+	deadline := time.Now().Add(windowsAccountServiceStopTimeout)
+	for status.State != svc.Stopped {
 		if status.State != svc.StopPending {
-			if _, err := current.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+			// A start-pending service refuses the stop: it is sent again on the next turn.
+			if _, err := current.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) && !errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) && !errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) {
 				return hostInstallFailure("stop Windows service "+name, err)
 			}
 		}
-		deadline := time.Now().Add(windowsAccountServiceStopTimeout)
-		for status.State != svc.Stopped {
-			if !time.Now().Before(deadline) {
-				return hostInstallFailure("Windows service "+name+" did not stop in time", context.DeadlineExceeded)
-			}
-			select {
-			case <-ctx.Done():
-				return hostInstallFailure("stop Windows service "+name, ctx.Err())
-			case <-time.After(100 * time.Millisecond):
-			}
-			if status, err = current.Query(); err != nil {
-				return hostInstallFailure("query Windows service "+name, err)
-			}
+		if !time.Now().Before(deadline) {
+			return hostInstallFailure("Windows service "+name+" did not stop in time", context.DeadlineExceeded)
+		}
+		select {
+		case <-ctx.Done():
+			return hostInstallFailure("stop Windows service "+name, ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+		if status, err = current.Query(); err != nil {
+			return hostInstallFailure("query Windows service "+name, err)
 		}
 	}
 	if err := current.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {

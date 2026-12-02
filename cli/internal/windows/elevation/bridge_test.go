@@ -11,6 +11,11 @@ func TestOperationDurationBoundsRuntimeActivation(t *testing.T) {
 			t.Fatalf("runtime action %q duration = %s, want %s", action, got, RuntimeActivationDuration)
 		}
 	}
+	for _, action := range []string{ActionPurge, ActionResetPurge} {
+		if got := operationDuration(OperationRuntimeService, action); got != PurgeDuration {
+			t.Fatalf("purge %q duration = %s, want %s", action, got, PurgeDuration)
+		}
+	}
 	if got := operationDuration(OperationRuntimeService, ActionRepair); got != MaxOperationDuration {
 		t.Fatalf("repair duration = %s, want maintenance duration %s", got, MaxOperationDuration)
 	}

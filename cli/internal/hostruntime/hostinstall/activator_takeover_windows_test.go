@@ -9,10 +9,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -67,7 +69,8 @@ func TestPurgeTakesOverRunningUpdateActivator(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) }) // runs last: after the service and its process are gone
-	executable := filepath.Join(root, "versions", "2026.12.02.9", "pb.exe")
+	// A custom build's slot (WindowsPinnedSourcePath): an activator there is ours too.
+	executable := filepath.Join(root, "versions", "custom-"+strings.Repeat("ab", 32), "pb.exe")
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +90,14 @@ func TestPurgeTakesOverRunningUpdateActivator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer manager.Disconnect()
+	t.Cleanup(func() { _ = manager.Disconnect() }) // registered first, so it runs after the cleanups that use it
+	// An updater that already read the journal would recreate the activator mid-purge; the takeover disables it.
+	updaterName := "PaperboatUpdated-" + instance
+	updater, err := manager.CreateService(updaterName, executable, mgr.Config{ServiceStartName: "LocalSystem", StartType: mgr.StartAutomatic}, "daemon", "__runtime-updated", "--instance", instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = updater.Delete(); _ = updater.Close() })
 	item, err := manager.CreateService(name, executable, mgr.Config{ServiceStartName: "LocalSystem", StartType: mgr.StartManual}, "daemon", "__runtime-activate", "--instance", instance)
 	if err != nil {
 		t.Fatal(err)
@@ -95,8 +105,9 @@ func TestPurgeTakesOverRunningUpdateActivator(t *testing.T) {
 	var pid uint32
 	t.Cleanup(func() {
 		if pid != 0 {
-			if process, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid); err == nil {
+			if process, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid); err == nil {
 				_ = windows.TerminateProcess(process, 1)
+				_, _ = windows.WaitForSingleObject(process, 10_000) // the root is removed only after the image exits
 				_ = windows.CloseHandle(process)
 			}
 		}
@@ -155,6 +166,9 @@ func TestPurgeTakesOverRunningUpdateActivator(t *testing.T) {
 			t.Fatalf("activator process %d still runs after the takeover", pid)
 		}
 	}
+	if config, err := updater.Config(); err != nil || config.StartType != mgr.StartDisabled {
+		t.Fatalf("updater left startable during the purge: start type %d, %v", config.StartType, err)
+	}
 	if _, err := os.Stat(journal); !os.IsNotExist(err) {
 		t.Fatalf("activation journal survived the takeover: %v", err)
 	}
@@ -167,5 +181,12 @@ func TestPurgeTakesOverRunningUpdateActivator(t *testing.T) {
 	}
 	if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		t.Fatalf("open activator after takeover: %v", err)
+	}
+}
+
+// The takeover must finish inside the purge's elevation budget, with room for the rest of the purge.
+func TestActivatorExitWaitFitsPurgeBudget(t *testing.T) {
+	if windowsActivatorExitWait+2*time.Minute > elevation.PurgeDuration {
+		t.Fatalf("activator wait %s does not fit the purge budget %s", windowsActivatorExitWait, elevation.PurgeDuration)
 	}
 }

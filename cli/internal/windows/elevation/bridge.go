@@ -47,6 +47,10 @@ const (
 	MaxRequestBytes      = 128 << 10
 	MaxResultBytes       = 16 << 10
 	MaxOperationDuration = 5 * time.Minute
+	// PurgeDuration bounds uninstall and reset purges. A purge first takes over a running update activator, which
+	// rolls back (at most 5 min) before it exits (hostinstall windowsActivatorExitWait, 7 min); canceling that
+	// rollback would leave a half-activated installation, so the caller waits for it.
+	PurgeDuration = 10 * time.Minute
 	// Runtime activation only touches local files and SCM registrations. It
 	// must not leave a one-shot installer waiting behind an opaque privileged
 	// child for the general five-minute maintenance window. Measured on a
@@ -211,6 +215,9 @@ func operationDuration(operation, action string) time.Duration {
 
 	if operation == OperationRuntimeService && (action == ActionCommit || action == ActionUninstall || action == ActionStop || action == ActionConfigInstall || action == ActionConfigRemove || action == ActionDaemonInstall || action == ActionDaemonRemove || action == ActionDaemonStart || action == ActionDaemonStop || action == ActionBrowserDomain) {
 		return RuntimeActivationDuration
+	}
+	if operation == OperationRuntimeService && (action == ActionPurge || action == ActionResetPurge) {
+		return PurgeDuration
 	}
 	return MaxOperationDuration
 }

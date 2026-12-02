@@ -2041,10 +2041,6 @@ func stopWindowsServiceNames(ctx context.Context, names []string) (resultErr err
 		if openErr != nil {
 			return openErr
 		}
-		_, controlErr := current.Control(svc.Stop)
-		if controlErr != nil && !errors.Is(controlErr, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return hostInstallFailure("stopping Windows service failed", controlErr, current.Close())
-		}
 		for {
 			status, queryErr := current.Query()
 			if queryErr != nil {
@@ -2052,6 +2048,13 @@ func stopWindowsServiceNames(ctx context.Context, names []string) (resultErr err
 			}
 			if status.State == svc.Stopped {
 				break
+			}
+			if status.State != svc.StopPending {
+				// A start-pending service refuses the stop: it is sent again on the next turn.
+				_, controlErr := current.Control(svc.Stop)
+				if controlErr != nil && !errors.Is(controlErr, windows.ERROR_SERVICE_NOT_ACTIVE) && !errors.Is(controlErr, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) && !errors.Is(controlErr, windows.ERROR_SERVICE_REQUEST_TIMEOUT) {
+					return hostInstallFailure("stopping Windows service failed", controlErr, current.Close())
+				}
 			}
 			select {
 			case <-ctx.Done():
@@ -2511,7 +2514,7 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 	}
 	// Nothing is removed while an update activation still runs: it would rebuild what uninstall removes.
 	if err := takeOverWindowsActivation(ctx, layout); err != nil {
-		return hostInstallFailure("stop the running update before uninstalling", err)
+		return hostInstallFailure("stopping the running update failed; wait for the update to finish and run the command again", err)
 	}
 	unlock, err := lockWindowsLocalDaemonMigration(ctx)
 	if err != nil {
@@ -2796,6 +2799,7 @@ func removeWindowsActivatorService(ctx context.Context, layout service.Layout) e
 
 // windowsActivatorExitWait bounds the wait for a stopped activator: it cancels the activation, rolls back (bounded
 // by the release's rollback timeout, at most 5 min) and restores the updater before its process exits.
+// It must fit the purge's elevation budget (elevation.PurgeDuration, 10 min) with room for the rest of the purge.
 var windowsActivatorExitWait = 7 * time.Minute
 
 // takeOverWindowsActivation retires a running update activation before uninstall removes what it manages, like
@@ -2803,14 +2807,99 @@ var windowsActivatorExitWait = 7 * time.Minute
 // health check. The stopped activator restarts the updater, and an updater that still finds the journal starts a
 // new activator, so the journal is retired once the activator exited and a recreated activator is taken over too.
 func takeOverWindowsActivation(ctx context.Context, layout service.Layout) error {
-	if err := removeWindowsActivatorService(ctx, layout); err != nil {
-		return err
+	if ctx == nil {
+		return ErrInvalidRequest
 	}
+	// One deadline for the whole takeover, so it fits the purge budget however often it repeats.
+	ctx, cancel := context.WithTimeout(ctx, windowsActivatorExitWait)
+	defer cancel()
 	// The journal path is updated's windowsActivationJournalPath (StateRoot is layout.UpdateStateRoot).
-	if err := os.Remove(filepath.Join(layout.UpdateStateRoot, "activation", "journal.json")); err != nil && !installNotExistOnly(err) {
+	journal := filepath.Join(layout.UpdateStateRoot, "activation", "journal.json")
+	// An updater that read the journal before it was retired can recreate the activator, and the activator's
+	// rollback can rewrite the journal and re-enable the updater: repeat until none of them came back.
+	for {
+		if err := disableWindowsUpdater(ctx, layout); err != nil {
+			return err
+		}
+		if err := removeWindowsActivatorService(ctx, layout); err != nil {
+			return err
+		}
+		if err := disableWindowsUpdater(ctx, layout); err != nil {
+			return err
+		}
+		if err := os.Remove(journal); err != nil && !installNotExistOnly(err) {
+			return err
+		}
+		if settled, err := windowsActivationRetired(layout, journal); err != nil || settled {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+}
+
+// windowsActivationRetired reports whether no activator is declared, the updater is disabled and stopped (or
+// gone) and the journal is absent.
+func windowsActivationRetired(layout service.Layout, journal string) (bool, error) {
+	if _, err := os.Lstat(journal); err == nil || !installNotExistOnly(err) {
+		return false, nil
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		return false, err
+	}
+	defer manager.Disconnect()
+	if activator, err := manager.OpenService("PaperboatUpdateActivator-" + layout.Instance); err == nil {
+		activator.Close()
+		return false, nil
+	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return false, err
+	}
+	updater, err := manager.OpenService("PaperboatUpdated-" + layout.Instance)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer updater.Close()
+	config, err := updater.Config()
+	if err != nil {
+		return false, err
+	}
+	status, err := updater.Query()
+	if err != nil {
+		return false, err
+	}
+	return config.StartType == mgr.StartDisabled && status.State == svc.Stopped, nil
+}
+
+// disableWindowsUpdater keeps SCM from starting the updater, then stops it. Purge deletes it afterwards.
+func disableWindowsUpdater(ctx context.Context, layout service.Layout) error {
+	name := "PaperboatUpdated-" + layout.Instance
+	manager, err := mgr.Connect()
+	if err != nil {
 		return err
 	}
-	return removeWindowsActivatorService(ctx, layout)
+	current, err := manager.OpenService(name)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return manager.Disconnect()
+	}
+	if err != nil {
+		return errors.Join(err, manager.Disconnect())
+	}
+	config, err := current.Config()
+	if err == nil && config.StartType != mgr.StartDisabled {
+		config.StartType = mgr.StartDisabled
+		if err = current.UpdateConfig(config); errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+			err = nil // purge already deleted it: SCM starts it no more
+		}
+	}
+	if err := errors.Join(err, current.Close(), manager.Disconnect()); err != nil {
+		return err
+	}
+	return stopWindowsServiceNames(ctx, []string{name})
 }
 
 // takeOverWindowsActivator deletes the activator's declaration first, so SCM can neither restart it (recovery
@@ -2843,7 +2932,6 @@ func takeOverWindowsActivator(ctx context.Context, name string) (resultErr error
 			resultErr = withCleanup("Windows installation cleanup failed", resultErr, windows.CloseHandle(process))
 		}
 	}()
-	deadline := time.Now().Add(windowsActivatorExitWait)
 	for {
 		status, err := current.Query()
 		if err != nil {
@@ -2851,7 +2939,8 @@ func takeOverWindowsActivator(ctx context.Context, name string) (resultErr error
 		}
 		if process == 0 && status.State != svc.Stopped && status.ProcessId != 0 {
 			opened, err := windows.OpenProcess(windows.SYNCHRONIZE, false, status.ProcessId)
-			if err != nil && !errors.Is(err, windows.ERROR_INVALID_PARAMETER) { // invalid: it already exited
+			// Invalid: it already exited. Denied: no handle, so the loop polls SCM instead.
+			if err != nil && !errors.Is(err, windows.ERROR_INVALID_PARAMETER) && !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 				return err
 			}
 			// The handle is the activator's only if SCM still reports that process afterwards (PID reuse).
@@ -2886,10 +2975,7 @@ func takeOverWindowsActivator(ctx context.Context, name string) (resultErr error
 		} else {
 			time.Sleep(100 * time.Millisecond)
 		}
-		if !time.Now().Before(deadline) {
-			return context.DeadlineExceeded
-		}
-		if err := ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil { // the takeover's deadline (windowsActivatorExitWait)
 			return err
 		}
 	}

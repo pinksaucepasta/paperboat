@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -56,7 +57,7 @@ func TestWindowsUninstallPlanIsProtectedBoundedAndHelperIsNonRecursive(t *testin
 	plan := windowsUninstallPlan{
 		Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{uint32(os.Getpid()) + 100000},
 		StatusPath: statusPath, InboxPaths: []string{filepath.Join(directory, "Paperboat Inbox")},
-		CreatedAt: now, ExpiresAt: now.Add(5 * time.Minute),
+		CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration),
 		OwnerSID: user.User.Sid.String(), OwnerProfile: profile, UserStatePaths: []string{filepath.Join(directory, "user-state")},
 	}
 	if err := writeProtectedWindowsUninstallJSON(planPath, plan); err != nil {
@@ -409,7 +410,7 @@ func TestRecoverExpiredWindowsUninstallHelpersRemovesOnlyValidatedInactiveRecord
 	}
 	now := time.Now().UTC().Add(-10 * time.Minute)
 	statusPath := filepath.Join(directory, "status.json")
-	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{4242}, StatusPath: statusPath, CreatedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
+	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{4242}, StatusPath: statusPath, CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration)}
 	if err := writeProtectedWindowsUninstallJSON(filepath.Join(directory, "plan.json"), plan); err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +452,7 @@ func TestRecoverExpiredWindowsUninstallHelpersRefusesActiveOrMalformedRecords(t 
 	}
 	now := time.Now().UTC().Add(-10 * time.Minute)
 	statusPath := filepath.Join(directory, "status.json")
-	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{4343}, StatusPath: statusPath, CreatedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
+	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{4343}, StatusPath: statusPath, CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration)}
 	if err := writeProtectedWindowsUninstallJSON(filepath.Join(directory, "plan.json"), plan); err != nil {
 		t.Fatal(err)
 	}

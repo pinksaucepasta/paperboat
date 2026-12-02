@@ -46,6 +46,9 @@ func prepareWindowsSSHWithinAttempts(ctx context.Context, attempts int, step fun
 
 var standaloneVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$`)
 
+// customVersionSlot is the versions\ slot WindowsPinnedSourcePath gives a custom build: custom-<sha256 of its bytes>.
+var customVersionSlot = regexp.MustCompile(`^custom-[0-9a-f]{64}$`)
+
 type windowsRuntimeServiceDefinition struct {
 	kind, executable, generation string
 	arguments                    []string
@@ -239,7 +242,7 @@ func windowsActivatorExecutableOwned(layout service.Layout, executable string) b
 		return false
 	}
 	parts := strings.Split(executable[len(prefix):], `\`)
-	return len(parts) == 2 && standaloneVersionPattern.MatchString(parts[0]) && strings.EqualFold(parts[1], "pb.exe")
+	return len(parts) == 2 && (standaloneVersionPattern.MatchString(parts[0]) || customVersionSlot.MatchString(parts[0])) && strings.EqualFold(parts[1], "pb.exe")
 }
 
 func windowsActivatorServiceOwned(layout service.Layout, executable string, arguments []string, account string) bool {

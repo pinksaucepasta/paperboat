@@ -226,7 +226,7 @@ func launchWindowsUninstallHelper(ctx context.Context, inboxPaths, userStatePath
 		return "", err
 	}
 	statusPath = filepath.Join(directory, "status.json")
-	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: reference, ProcessIDs: processIDs, StatusPath: statusPath, InboxPaths: append([]string(nil), inboxPaths...), OwnerSID: user.User.Sid.String(), OwnerProfile: profile, UserStatePaths: userStatePaths, CreatedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
+	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: reference, ProcessIDs: processIDs, StatusPath: statusPath, InboxPaths: append([]string(nil), inboxPaths...), OwnerSID: user.User.Sid.String(), OwnerProfile: profile, UserStatePaths: userStatePaths, CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration)}
 	keepDirectory := false
 	defer func() {
 		if !keepDirectory {
@@ -450,7 +450,7 @@ func readExpiredWindowsUninstallPlan(planPath, statusPath string) (windowsUninst
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return plan, windowsUninstallLocalFailure("", errors.New("invalid protected Windows uninstall plan"), err)
 	}
-	if plan.Schema != windowsUninstallPlanSchema || !supportref.Valid(plan.SupportReference) || len(plan.ProcessIDs) < 1 || len(plan.ProcessIDs) > 2 || !strings.EqualFold(plan.StatusPath, statusPath) || plan.CreatedAt.IsZero() || plan.ExpiresAt.Sub(plan.CreatedAt) != 5*time.Minute || !time.Now().UTC().After(plan.ExpiresAt) {
+	if plan.Schema != windowsUninstallPlanSchema || !supportref.Valid(plan.SupportReference) || len(plan.ProcessIDs) < 1 || len(plan.ProcessIDs) > 2 || !strings.EqualFold(plan.StatusPath, statusPath) || plan.CreatedAt.IsZero() || plan.ExpiresAt.Sub(plan.CreatedAt) != elevation.PurgeDuration || !time.Now().UTC().After(plan.ExpiresAt) {
 		return windowsUninstallPlan{}, errors.New("invalid prior Windows uninstall helper plan")
 	}
 	for _, processID := range plan.ProcessIDs {
@@ -665,7 +665,7 @@ func readWindowsUninstallPlan(ctx context.Context, planPath string) (windowsUnin
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return plan, windowsUninstallLocalFailure("", errors.New("invalid protected Windows uninstall plan"), err)
 	}
-	if plan.Schema != windowsUninstallPlanSchema || !supportref.Valid(plan.SupportReference) || len(plan.ProcessIDs) < 1 || len(plan.ProcessIDs) > 2 || !filepath.IsAbs(plan.StatusPath) || !strings.EqualFold(filepath.Dir(plan.StatusPath), filepath.Dir(planPath)) || !strings.EqualFold(filepath.Base(plan.StatusPath), "status.json") || plan.CreatedAt.IsZero() || plan.ExpiresAt.IsZero() || plan.ExpiresAt.Sub(plan.CreatedAt) != 5*time.Minute || time.Now().UTC().After(plan.ExpiresAt) {
+	if plan.Schema != windowsUninstallPlanSchema || !supportref.Valid(plan.SupportReference) || len(plan.ProcessIDs) < 1 || len(plan.ProcessIDs) > 2 || !filepath.IsAbs(plan.StatusPath) || !strings.EqualFold(filepath.Dir(plan.StatusPath), filepath.Dir(planPath)) || !strings.EqualFold(filepath.Base(plan.StatusPath), "status.json") || plan.CreatedAt.IsZero() || plan.ExpiresAt.IsZero() || plan.ExpiresAt.Sub(plan.CreatedAt) != elevation.PurgeDuration || time.Now().UTC().After(plan.ExpiresAt) {
 		return windowsUninstallPlan{}, errors.New("invalid protected Windows uninstall plan")
 	}
 	for _, processID := range plan.ProcessIDs {

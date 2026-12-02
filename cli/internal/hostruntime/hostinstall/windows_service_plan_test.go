@@ -338,7 +338,11 @@ func TestWindowsActivatorOwnershipAcceptsOnlyVersionedReleaseBinary(t *testing.T
 	if !windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate", "--instance", layout.Instance}, "LocalSystem") {
 		t.Fatalf("owned activator target rejected: %q", valid)
 	}
-	for _, invalid := range []string{layout.Binary, layout.BinaryRollback, layout.ReleasesRoot + `\versions\..\pb.exe`, layout.ReleasesRoot + `\versions\2026.08.28.1\other.exe`} {
+	// A custom build's slot from WindowsPinnedSourcePath.
+	if custom := layout.ReleasesRoot + `\versions\custom-` + strings.Repeat("0f", 32) + `\pb.exe`; !windowsActivatorExecutableOwned(layout, custom) {
+		t.Fatalf("custom build activator rejected: %q", custom)
+	}
+	for _, invalid := range []string{layout.Binary, layout.BinaryRollback, layout.ReleasesRoot + `\versions\..\pb.exe`, layout.ReleasesRoot + `\versions\2026.08.28.1\other.exe`, layout.ReleasesRoot + `\versions\custom-` + strings.Repeat("0F", 32) + `\pb.exe`, layout.ReleasesRoot + `\versions\custom-abc\pb.exe`, `C:\elsewhere\versions\custom-` + strings.Repeat("0f", 32) + `\pb.exe`} {
 		if windowsActivatorExecutableOwned(layout, invalid) {
 			t.Fatalf("unowned activator target accepted: %q", invalid)
 		}
