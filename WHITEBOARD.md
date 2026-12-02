@@ -295,6 +295,10 @@ list and revoke; a server API to pre-mint or cancel a `pbh` enrolment code (toda
 node, 15 min). Launch-day operator needs (operator management and MFA reset, session revoke, plan grants, server-node
 resume) are being built before launch.
 
+### Admin console after launch (user 2026-12-02)
+
+Heavy admin work after launch. Backlog from the OSS operator-console comparison: operator delete of a user or org (GDPR requests), feature flags, global search across accounts/teams/machines, coupons. Impersonation: not planned (E2E-encrypted product); if ever, read-only 'view as' with a required reason and a visible banner.
+
 ## Previews, tunnels and network
 
 ### Generic UDP support — later
