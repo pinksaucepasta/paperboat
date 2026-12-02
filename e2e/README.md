@@ -313,6 +313,15 @@ with git over HTTPS through the controller's own `gh auth git-credential` (no to
 makes) and used by git through a 0600 askpass script; the script prints only exit codes. Every pull revision needs `pb config approve`
 (review is mandatory on a pull machine), which the cell does from the creator.
 
+G-34 also wraps three recipe checks of `tools/device-smoke/recipe_checks.py` (run unchanged on the controller, one process, each receipt
+its own step): `recipe-lifecycle` (create, list, show, update, rotate, revoke), `recipe-apply:container` (one recipe file with every
+section applied once, not again after a daemon restart) and `recipe-install:container` (malformed PB_RECIPE, the one-liner pairs with
+no prompt, a rerun is a no-op, tags, reach). Ownership: **OWN** for those three: the smoke makes its own throwaway console account
+and fixture containers on `SMOKE_FIXTURE_HOST` and removes them (`fresh-account` in needs), so they use neither the cell's account
+nor its machines. They run last in the row and take `SMOKE_FIXTURE_PB` from the build under test. Not wrapped: `recipe-install:linux`
+(a real runner, installed and uninstalled), `recipe-install:macos`, `recipe-install:windows`, `recipe-apply:windows`; each would not fit
+the row's 3600 s bound next to the steps above.
+
 ## G-35: a recipe machine gets the vault value system-wide
 
 A creator machine of a throwaway account makes an ENV vault (`pb env init`, `pb env vault create`, `pb env set --value-stdin`) with one

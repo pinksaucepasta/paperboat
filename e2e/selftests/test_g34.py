@@ -12,6 +12,7 @@ from unittest import mock
 
 from e2e.core import config, meta, verdict as V
 from e2e.fixtures import github_fixture as gh
+from e2e.fixtures import smoke_g34
 from e2e.suites.golden import g34_private_config as g34
 
 PASSWORD = 'ghu_SECRETSECRETSECRET1234567890'
@@ -35,7 +36,7 @@ class Rows(unittest.TestCase):
         test = meta.load('G-34')
         self.assertEqual(test.id, 'G-34')
         self.assertEqual(tuple(test.platforms), ('linux',))
-        self.assertEqual(len(test.asserts), 4)
+        self.assertEqual(len(test.asserts), 7)  # the four private-repository asserts, then the three recipe smoke asserts
         self.assertEqual(set(test.breaks), {'change-not-pushed', 'other-repo-is-own'})
         self.assertIn('G-34', meta.IDS)
 
@@ -248,6 +249,55 @@ class GrantScript(unittest.TestCase):
                 if variable in line:
                     self.assertFalse(line.lstrip().startswith(('echo', 'printf')), line)
         self.assertEqual(subprocess.run(['bash', '-n'], input=text, text=True, capture_output=True).returncode, 0)
+
+
+class RecipeSmokeWrapper(unittest.TestCase):
+    """The recipe checks the row wraps: receipt mapping, the build they are given, the order and the timeout."""
+
+    def test_receipts_keep_the_last_json_line_of_each_check(self):
+        output = ('noise\n{"check": "recipe-lifecycle", "status": "FAIL"}\n'
+                  '{"check": "recipe-lifecycle", "status": "PASS"}\nnot json {\n{"status": "PASS"}\n')
+        self.assertEqual(smoke_g34.receipts(output), {'recipe-lifecycle': {'check': 'recipe-lifecycle', 'status': 'PASS'}})
+
+    def test_outcome_passes_only_a_PASS_receipt(self):
+        found = {'recipe-lifecycle': {'check': 'recipe-lifecycle', 'status': 'PASS'},
+                 'recipe-install:linux': {'check': 'recipe-install:linux', 'status': 'FAIL', 'detail': 'no machine'}}
+        self.assertEqual(smoke_g34.outcome(found, 'recipe-lifecycle')['status'], 'PASS')
+        with self.assertRaisesRegex(V.CheckFailed, 'recipe-install:linux FAIL: no machine'):
+            smoke_g34.outcome(found, 'recipe-install:linux')
+        with self.assertRaisesRegex(V.CheckFailed, 'printed no receipt'):
+            smoke_g34.outcome(found, 'recipe-apply:container')
+
+    def test_the_build_under_test_is_the_smoke_pb(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'pb-linux-amd64').write_bytes(b'pb')
+            with mock.patch.object(smoke_g34.build, 'manifest', return_value=Path(directory) / 'manifest.json'):
+                self.assertEqual(smoke_g34.environment()['SMOKE_FIXTURE_PB'], str(Path(directory) / 'pb-linux-amd64'))
+            with tempfile.TemporaryDirectory() as empty, \
+                    mock.patch.object(smoke_g34.build, 'manifest', return_value=Path(empty) / 'manifest.json'):
+                with self.assertRaisesRegex(V.SetupError, 'no linux/amd64 pb'):
+                    smoke_g34.environment()
+
+    def test_run_maps_the_smoke_output_and_redacts_it(self):
+        done = types.SimpleNamespace(returncode=1, stdout='{"check": "recipe-lifecycle", "status": "PASS"}\n',
+                                     stderr=f'leaked {PASSWORD}')
+        with mock.patch.object(smoke_g34.subprocess, 'run', return_value=done) as run, \
+                mock.patch.object(smoke_g34, 'environment', return_value={}):
+            code, found, tail = smoke_g34.run(FakeT())
+        self.assertEqual((code, sorted(found)), (1, ['recipe-lifecycle']))
+        self.assertNotIn(PASSWORD, tail)
+        self.assertEqual(run.call_args.args[0][-1], ','.join(smoke_g34.RECIPE_CHECKS))
+
+    def test_a_smoke_run_over_its_bound_is_a_setup_failure(self):
+        with mock.patch.object(smoke_g34.subprocess, 'run', side_effect=subprocess.TimeoutExpired('recipe_checks.py', 1)), \
+                mock.patch.object(smoke_g34, 'environment', return_value={}):
+            with self.assertRaisesRegex(V.SetupError, 'ran over'):
+                smoke_g34.run(FakeT())
+
+    def test_destructive_checks_run_last(self):
+        self.assertEqual(smoke_g34.RECIPE_CHECKS[-1], 'recipe-install:container')
+        self.assertEqual(smoke_g34.RECIPE_CHECKS[0], 'recipe-lifecycle')
+        self.assertLess(smoke_g34.SECONDS, meta.load('G-34').timeout)
 
 
 if __name__ == '__main__':

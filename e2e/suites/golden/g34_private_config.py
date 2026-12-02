@@ -10,7 +10,7 @@ import re
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import build, github_fixture as gh
+from e2e.fixtures import build, github_fixture as gh, smoke_g34
 from e2e.suites.golden import common
 
 SYNC_BOUND = 420  # pair + first pull (1 min worker poll) + review approval (30 s revalidation) + apply
@@ -48,8 +48,11 @@ def needs_review(state):
                  '`pb config status` shows the machine healthy (synced) after the pull',
                  'a commit pushed to the repository afterwards arrives on the machine',
                  'the repository credential the machine receives is read-only for the recipe\'s repository and cannot '
-                 'read another private repository of the same GitHub account'],
-        timeout=2400, needs=['account', 'devices:2', 'browser', 'github-fixture'],
+                 'read another private repository of the same GitHub account',
+                 'recipe-lifecycle: recipe create, list, show, rotate and revoke with a confirmation (the token is shown once)',
+                 'recipe-apply:container: one recipe file with every section (tags, reach, env, config, preview, tunnel) is applied once after pairing and not again after a daemon restart',
+                 'recipe-install:container: a malformed PB_RECIPE stops at once; the printed one-liner pairs with no prompt; a rerun is a no-op; tags at pairing; [reach] allow and refuse'],
+        timeout=3600, needs=['account', 'devices:2', 'browser', 'github-fixture', 'fresh-account'],
         breaks={'change-not-pushed': 'the second commit is never pushed to the repository',
                 'other-repo-is-own': 'the credential is also asked to read the recipe\'s own repository as "the other one"'})
 def run(t):
@@ -185,6 +188,14 @@ def run(t):
         t.check(result.get('other') not in (None, '0'),
                 f'the machine\'s credential READ another private repository of the account ({other}): {result}')
         t.equal(result.get('capability'), 'repository_contents_read', 'the grant capability')
+
+    # the recipe smoke checks make their own account and machines, so they run last: nothing after them needs this row's
+    with t.setup('the recipe smoke checks run on the controller (their own throwaway account and machines)'):
+        code, found, tail = smoke_g34.run(t)
+        t.log(f'recipe_checks.py exit={code}\n{tail}')
+    for check in smoke_g34.RECIPE_CHECKS:
+        with t.step(f'recipe smoke {check} passes', independent=True):
+            smoke_g34.outcome(found, check)
 
 
 def revoke_recipe(creator, recipe):
