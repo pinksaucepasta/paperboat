@@ -127,6 +127,21 @@ export default {
       ]
     },
     {
+      "id": "environment",
+      "name": "Environment variables",
+      "note": "End-to-end encrypted ENV delivered to your machines.",
+      "units": [
+        {
+          "id": "env",
+          "name": "Delivery",
+          "vantages": [
+            "@regions"
+          ],
+          "slowMs": 20000
+        }
+      ]
+    },
+    {
       "id": "console",
       "name": "Console",
       "note": "The web console.",
