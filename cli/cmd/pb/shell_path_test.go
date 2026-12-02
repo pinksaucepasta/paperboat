@@ -159,3 +159,21 @@ func TestNewLoginShellResolvesPB(t *testing.T) {
 		}
 	}
 }
+
+// bash -l reads ~/.bash_profile, else ~/.bash_login, else ~/.profile: the block goes into the one it reads.
+func TestShellPathPlanUsesTheLoginFileBashReads(t *testing.T) {
+	for _, tc := range []struct {
+		files []string
+		want  string
+	}{
+		{nil, ".profile"},
+		{[]string{".profile", ".bash_login"}, ".bash_login"},
+		{[]string{".bash_login", ".bash_profile"}, ".bash_profile"},
+	} {
+		home, _ := shellPathHome(t, tc.files...)
+		posix, _ := shellPathPlan(home, "darwin")
+		if got := posix[len(posix)-1]; got != filepath.Join(home, tc.want) {
+			t.Fatalf("files %v: login file %s, want %s", tc.files, got, tc.want)
+		}
+	}
+}

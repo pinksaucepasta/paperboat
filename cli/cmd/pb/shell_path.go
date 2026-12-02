@@ -26,7 +26,7 @@ const (
 )
 
 // shellPathPlan names the startup files to carry the block, for this OS. zsh: ~/.zshrc, and ~/.zprofile when it
-// exists. bash: ~/.bashrc on Linux, and the login file bash reads (~/.bash_profile when it exists, else ~/.profile).
+// exists. bash: ~/.bashrc on Linux, and the login file bash reads (~/.bash_profile, else ~/.bash_login, else ~/.profile).
 // fish: conf.d/paperboat.fish when fish is set up.
 func shellPathPlan(home, goos string) (posix []string, fish string) {
 	exists := func(path string) bool { _, err := os.Lstat(path); return err == nil }
@@ -37,11 +37,15 @@ func shellPathPlan(home, goos string) (posix []string, fish string) {
 	if goos == "linux" {
 		posix = append(posix, filepath.Join(home, ".bashrc"))
 	}
-	if exists(filepath.Join(home, ".bash_profile")) {
-		posix = append(posix, filepath.Join(home, ".bash_profile"))
-	} else {
-		posix = append(posix, filepath.Join(home, ".profile"))
+	// bash -l reads the first of these that exists and no other.
+	login := filepath.Join(home, ".profile")
+	for _, name := range []string{".bash_profile", ".bash_login"} {
+		if exists(filepath.Join(home, name)) {
+			login = filepath.Join(home, name)
+			break
+		}
 	}
+	posix = append(posix, login)
 	if exists(filepath.Join(home, ".config", "fish")) {
 		fish = filepath.Join(home, ".config", "fish", "conf.d", fishPathFile)
 	}
