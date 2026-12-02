@@ -5,7 +5,7 @@ from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import build
 from e2e.platforms.linux import manifest_version
-from e2e.suites.golden import common, lifecycle
+from e2e.suites.golden import common, daemon_start, lifecycle
 
 
 def short_host_name(hostname):
@@ -18,7 +18,8 @@ def short_host_name(hostname):
                  'pb login keeps the sign-in in the login keychain without blocking on a prompt',
                  'pb setup names the computer after its shortened host name (no domain part)',
                  'the paperboatd launchd job is loaded with a running process', 'pb service status says running',
-                 'pb doctor is healthy with every check passing', 'the account sees the machine Online'],
+                 'pb doctor is healthy with every check passing', 'the account sees the machine Online',
+                 'pb daemon start brings a stopped daemon back Online with hostd running, and run again says it already runs and leaves the same hostd process'],
         timeout=900, needs=['account', 'devices:1'],
         breaks={'service-stopped': 'the daemon service is stopped after setup'})
 def run(t):
@@ -73,3 +74,6 @@ def run(t):
     with t.step('Online in the account'):
         item = lifecycle.wait_online(t, account, device.name)
         t.equal(item.get('id'), device.machine_id, 'the listed machine is the one pb setup returned')
+
+    with t.step('pb daemon start starts the stopped daemon, and a second one changes nothing'):
+        daemon_start.check(t, account, device, device.name)
