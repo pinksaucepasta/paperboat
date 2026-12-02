@@ -22,13 +22,12 @@ x-hardened: &hardened
   logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
 
 services:
-  # The access canary controller (canary.py, every minute): the ring step set from this node's canary machine to the next one in the
+  # The access canary controller (canary.py and status_run.py, every minute): the ring step set from this node's canary machine to the next one in the
   # ring (README.md "Canary ring"), consecutive-failure alerts in /state/alerts.log. Same image as the status probe.
   canary:
     <<: *hardened
     image: pb-status-probe:local
     container_name: pb-canary
-    entrypoint: ["/opt/probe/run-every.sh", "60", "python3", "/opt/probe/canary.py"]
     user: "1000:1000"
     mem_limit: ${CANARY_MEM:-256m}
     cpus: 1

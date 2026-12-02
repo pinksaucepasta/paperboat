@@ -266,3 +266,4 @@ async function api() {
 }
 
 await { session, visit: visits, api }[job.action]()
+process.exit(0) // the pin mapper's listening socket would keep this process alive
