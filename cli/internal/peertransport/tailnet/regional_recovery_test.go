@@ -447,7 +447,7 @@ func TestRegionalRecoveryTriesRefusedRelaysAgainWithoutANewGrant(t *testing.T) {
 func TestRegionalRefusalKeepsAskingForAGrantAndRecordsAdmissionEvents(t *testing.T) {
 	a, r, engine := refusingRecovery(t)
 	recorder := diagnostics.NewMemoryRecorder()
-	r.recorder.Store(recorder) // as PrepareRegional does for a caller carrying one
+	r.authority.admission.recorder.Store(recorder) // as PrepareRegional does for a caller carrying one
 	ctx, cancel := context.WithCancel(t.Context())
 	go r.run(ctx)
 	defer func() { cancel(); <-r.done }()
@@ -541,5 +541,46 @@ func TestCarrierRefusalsShareTheAuthorityBackoff(t *testing.T) {
 	}
 	if asked != 1 {
 		t.Fatalf("50 refusals in a row asked for %d grants, want 1 until the backoff passes", asked)
+	}
+}
+
+// G-45 (run 20261202T142649Z): every relay refused the machine, then its own identity changed (the forced refusal
+// rotates and restores the key; a real machine re-registers on ErrSelfMismatch), and installLocked dropped the
+// recovery loop (authority.go installLocked -> dropLocked). The next dial built a new loop with a zero fence, so
+// when relays admitted the machine relay_admission_restored was never written. The announced denial belongs to the
+// Authority and survives a new loop.
+func TestAdmissionRestoredIsRecordedByTheRecoveryLoopThatReplacedTheDenyingOne(t *testing.T) {
+	a, r, _ := refusingRecovery(t)
+	recorder := diagnostics.NewMemoryRecorder()
+	r.authority.admission.recorder.Store(recorder)
+	codes := func() []string {
+		var out []string
+		for _, e := range recorder.Recent() {
+			if e.Category == "peer_transport" {
+				out = append(out, e.Code)
+			}
+		}
+		return out
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	go r.run(ctx)
+	for deadline := time.Now().Add(10 * time.Second); len(codes()) < 1 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	cancel() // the identity changed: dropLocked stops this loop
+	<-r.done
+	next := &regionalRecovery{
+		authority: a, control: newRegionalControl(a.private, time.Now), engine: &scriptedRegionalEngine{allow: true}, wake: make(chan struct{}, 1),
+		peerID: "machine_test", done: make(chan struct{}), ready: make(chan struct{}), inbox: make(chan regionalInbound, 64),
+	}
+	a.relay.mu.Lock()
+	a.relay.recovery = next
+	a.relay.mu.Unlock()
+	ctx, cancel = context.WithCancel(t.Context())
+	go next.run(ctx)
+	defer func() { cancel(); <-next.done }()
+	for deadline := time.Now().Add(15 * time.Second); len(codes()) < 2 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	if got := codes(); len(got) != 2 || got[0] != RelayAdmissionDeniedCode || got[1] != RelayAdmissionRestoredCode {
+		t.Fatalf("admission events = %v, want [%s %s]", got, RelayAdmissionDeniedCode, RelayAdmissionRestoredCode)
 	}
 }

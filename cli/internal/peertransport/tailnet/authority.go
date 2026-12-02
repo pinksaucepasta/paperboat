@@ -147,6 +147,7 @@ type Authority struct {
 	refreshUrgent chan struct{}
 	refreshNow    chan struct{}
 	refusals      refusalBackoff // fresh grants asked for after relay refusals (relay_refusal.go)
+	admission     relayAdmission // the announced relay admission state (relay_admission_events.go)
 	networkMoved  chan struct{}
 	relayProbe    chan struct{} // fired with networkMoved: the relay latency watcher probes at once (RelayProbeWake)
 	relayAnswered chan struct{}
