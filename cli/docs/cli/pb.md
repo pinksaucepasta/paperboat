@@ -106,6 +106,7 @@ pb [environment] [new] [flags]
 * [pb status](pb_status.md)	 - Show local Paperboat machine status
 * [pb switch](pb_switch.md)	 - Switch the active Personal or team workspace
 * [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb trust](pb_trust.md)	 - Set up browser HTTPS for local services (shows the certificate prompt again)
 * [pb tunnel](pb_tunnel.md)	 - Manage durable tunnels or start an ephemeral tunnel
 * [pb uninstall](pb_uninstall.md)	 - Completely remove Paperboat from this machine
 * [pb update](pb_update.md)	 - Update pb from the signed Paperboat release
