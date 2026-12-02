@@ -69,7 +69,10 @@ class Codes(unittest.TestCase):
     def test_the_sign_up_form_uses_it_and_still_waits_for_the_console(self):
         text = (MODULE.parent / 'authkit.mjs').read_text(encoding='utf-8')
         self.assertIn('submitCodes({ code: sixDigits(mail)', text)
-        self.assertIn('await page.waitForURL((url) => onConsole(origin, url)', text)  # the row's own assertion is unchanged
+        self.assertIn('await toConsole(origin, page)', text)  # the row's own assertion: the console, not the hosted pages
+        self.assertIn('while (!onConsole(origin, new URL(page.url())))', text)  # waits for the console, skipping the passkey page
+        self.assertIn('await skipPasskey(page)', text)
+        self.assertIn('/passkey\\/enroll/', text)
 
 
 if __name__ == '__main__':
