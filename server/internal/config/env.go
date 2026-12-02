@@ -494,6 +494,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_GITHUB_CLIENT_SECRET", &c.Secrets.GitHubClientSecret); err != nil {
 		return err
 	}
+	if err := setSecret("PAPERBOAT_GITHUB_APP_PRIVATE_KEY", &c.Secrets.GitHubAppPrivateKey); err != nil {
+		return err
+	}
 	if err := setSecret("PAPERBOAT_EDGE_CONTROL_CREDENTIAL", &c.Secrets.EdgeControlCredential); err != nil {
 		return err
 	}
