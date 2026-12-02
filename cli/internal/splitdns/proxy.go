@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"html"
 	"log"
 	"net"
 	"net/http"
@@ -40,6 +39,8 @@ type ProxyConfig struct {
 	// route yet (a service that just started): it may refresh the machine's services and returns once
 	// a route can have arrived, within ctx. Nil fails such a hello at once.
 	AwaitRoute func(ctx context.Context, hostname string) bool
+	// ConsoleURL is linked from the bare-domain page when no machine is known; only https URLs are used.
+	ConsoleURL string
 }
 
 // awaitRouteTimeout bounds how long a TLS hello waits for a just-started service's route.
@@ -63,6 +64,7 @@ type Proxy struct {
 	httpsTransports  map[string]*http.Transport // by SNI host, bounded by maxHTTPSTransports
 	issueCertificate func(context.Context, string) (tls.Certificate, error)
 	awaitRoute       func(context.Context, string) bool
+	consoleURL       string
 	httpListener     net.Listener
 	httpsListener    net.Listener
 	portServers      []*http.Server
@@ -107,6 +109,7 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 		httpsTransports:  make(map[string]*http.Transport),
 		issueCertificate: cfg.IssueCertificate,
 		awaitRoute:       cfg.AwaitRoute,
+		consoleURL:       cfg.ConsoleURL,
 	}
 	return p, nil
 }
@@ -231,38 +234,29 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No service is published on this port of the machine. Support reference: "+fault.SupportReference, http.StatusNotFound)
 		return
 	}
+	if host == p.domain && routeHost == host && (r.TLS == nil || strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), host)) {
+		// The bare local access domain lists this account's machines the gateway already routes.
+		if !localPageRequest(w, r) {
+			return
+		}
+		p.certCacheMu.RLock()
+		data := rootPageData(p.domain, p.consoleURL, p.machines)
+		p.certCacheMu.RUnlock()
+		writePage(w, r, data)
+		return
+	}
 	if (!found && !machine) || (r.TLS != nil && !strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), host)) {
 		http.Error(w, "Unknown or mismatched Paperboat browser host", http.StatusMisdirectedRequest)
 		return
 	}
 	if machine {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		if !localPageRequest(w, r) {
 			return
 		}
-		if r.URL.Path != "/" || r.URL.RawQuery != "" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.Method == http.MethodHead {
-			return
-		}
-		alias := strings.TrimSuffix(host, "."+p.domain)
-		_, _ = fmt.Fprintf(w, "<!doctype html><title>%s — Paperboat</title><h1>%s</h1><ul>", html.EscapeString(alias), html.EscapeString(alias))
-		for _, name := range services {
-			port, _, _ := strings.Cut(name, ".")
-			label := "Port " + port
-			if _, err := strconv.Atoi(port); err != nil {
-				label = port
-			}
-			_, _ = fmt.Fprintf(w, `<li><a href="https://%s/">%s</a></li>`, html.EscapeString(name), html.EscapeString(label))
-		}
-		_, _ = fmt.Fprint(w, "</ul>")
+		p.certCacheMu.RLock()
+		data := machinePageData(host, p.domain, services, p.routes)
+		p.certCacheMu.RUnlock()
+		writePage(w, r, data)
 		return
 	}
 	targetIP, targetPort := route.Address, route.Port
@@ -693,4 +687,18 @@ func (gatewayServerLog) Write(line []byte) (int, error) {
 		errorreport.CaptureGateway(context.Background(), errorreport.GatewayHandshake, "invalid_request", nil)
 	}
 	return len(line), nil
+}
+
+// localPageRequest admits GET or HEAD of / only for the local access pages.
+func localPageRequest(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return false
+	}
+	if r.URL.Path != "/" || r.URL.RawQuery != "" {
+		http.NotFound(w, r)
+		return false
+	}
+	return true
 }
