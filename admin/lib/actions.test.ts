@@ -51,6 +51,14 @@ test("the pbh install command carries the kind, host, region and a quote-safe la
   expect(installCommand("both", "h.example.test", "sin", "Bob's box")).toBe("sudo pbh install --both --endpoint-host h.example.test --region sin --name 'Bobs box'")
 })
 
+test("an edge or both gets the server's route domains and a relay does not", () => {
+  const flags = ["--preview-domain", "p.example.test", "--tunnel-domain", "t.example.test", "--runtime-domain", "r.example.test", "--browser-access"]
+  const tail = " --preview-domain p.example.test --tunnel-domain t.example.test --runtime-domain r.example.test --browser-access"
+  expect(installCommand("tunnel", "h.example.test", "sin", "", flags)).toBe("sudo pbh install --edge --endpoint-host h.example.test --region sin" + tail)
+  expect(installCommand("both", "h.example.test", "sin", "x", flags)).toBe("sudo pbh install --both --endpoint-host h.example.test --region sin --name 'x'" + tail)
+  expect(installCommand("relay", "h.example.test", "sin", "", flags)).toBe("sudo pbh install --relay --endpoint-host h.example.test --region sin")
+})
+
 test("the server-node enrol command names region, instance and host", () => {
   expect(enrollNodeCommand("hel", "slot-02", "s.example.test")).toBe("paperboat-server enroll-node -region hel -instance slot-02 -host s.example.test -config-out /etc/paperboat/node.json")
 })

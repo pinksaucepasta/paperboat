@@ -309,6 +309,15 @@ func validateClaim(c Config, r ClaimRequest) error {
 	if r.ClaimID == "" || len(r.ClaimID) > 100 || r.ScopeID == "" || len(r.ScopeID) > 100 || (r.ScopeType != "account" && r.ScopeType != "team" && r.ScopeType != "global") {
 		return errors.New("invalid claim identity or scope")
 	}
+	// A Paperboat-run edge cannot start without its route domains (edge config: "route base domain is invalid");
+	// the scope is only known here, so refuse the claim instead of leaving an edge that never starts.
+	if r.ScopeType == "global" {
+		for _, v := range c.Components {
+			if v.Capability == "tunnel" && (c.PreviewDomain == "" || c.TunnelDomain == "" || c.RuntimeDomain == "") {
+				return errors.New("this edge serves every account and needs --preview-domain, --tunnel-domain and --runtime-domain (and --browser-access) on pbh install; copy the command from the admin panel's Enrol a node")
+			}
+		}
+	}
 	if r.EndpointHost != "" && (!c.EndpointDetected || !endpointName.MatchString(r.EndpointHost)) {
 		return errors.New("the control plane may not name this installation's endpoint")
 	}

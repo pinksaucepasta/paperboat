@@ -295,6 +295,8 @@ list and revoke; a server API to pre-mint or cancel a `pbh` enrolment code (toda
 node, 15 min). Launch-day operator needs (operator management and MFA reset, session revoke, plan grants, server-node
 resume) are being built before launch.
 
+Node claim refused for missing route domains shows 503 'retry shortly' in admin and leaves a reservation row; surface the node's reason (signed Inspection field + server pre-check before reserve).
+
 ## Previews, tunnels and network
 
 ### Generic UDP support — later
