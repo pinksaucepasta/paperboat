@@ -740,6 +740,22 @@ exec within 30 s and a native terminal within 30 s, and the plain blip's recover
 runs in a transient system unit (`sudo systemd-run --uid`), outside the cut cgroups; it is built from the controller's HEAD on a build machine
 (`build.claim_builder`) and copied to the client. Linux machines with systemd units only.
 
+**macOS and Windows: SKIP, with the reasons (the row is `platforms=(LINUX,)`, so no cell of either is planned; this is not a pass).**
+The fence is shared code (`regional_recovery.go`, no OS tags), so the typed events would be the same; what is missing is an API-only cut that leaves
+the refusal helper reachable, and the wrapper to run the checks there.
+- *macOS*: the client cut is one pf rule `block drop out quick on ! lo0 proto { tcp udp } all user <uid>` (`network_drop.py:43`). pf matches a
+  user, not a program, so the helper, which must run as that user, is cut as well as pb: it could not reach the registration API to rotate the key.
+  Running it as root or another user does not help: it reads the CLI token from the user's login keychain (`cli_credential.py:21`, `security
+  find-generic-password`), which only that user's login session can open. An API-only rule (`to <API addresses>`) has the same problem. A
+  second pf rule that passes a different egid (`group`) for the helper, run with `sudo -u <user> -g <group>`, is an idea not tried here (the keychain
+  may still refuse a session without the login's security context).
+- *Windows*: the forced refusal already exists for a Windows client in `net_blip.py` (the firewall cuts pb.exe's traffic only, `device.cut_network` narrows it
+  to the API, `net-blip-refusal.exe` is not pb.exe) and runs through `windows_checks.py net-blip` against a device given by `SMOKE_WINDOWS_SSH`; it counts the
+  same typed events. This row cannot carry it: its checks run on the client with its python3, but a Windows client is driven from the controller by
+  `winhost.py` (`SMOKE_WINDOWS_SSH`, `PB_SMOKE_WINDOWS_PB`), `network_drop.py` cuts a Windows client only through a container peer (`SMOKE_PEER_CUT`,
+  `network_drop.py:186`) and `udp_blocked.py` has no Windows path. A Windows G-45 needs a controller-side wrapper that hands the cell's device to
+  `winhost`, plus that peer cut: a row of its own, not an extension of this one.
+
 Not wrapped: `rebind.py` and `relay_paths.py` need two containers behind a NAT lab on a shared Docker host (not a cell machine, and their
 cut touches that host's firewall and conntrack), so PL-02's NAT rebinding and PL-03's relay-only paths stay with tools/device-smoke. The
-mid-ssh cut of PL-01 is not in any of the three checks. Mac and Windows are not covered (their smoke runs are not wrapped).
+mid-ssh cut of PL-01 is not in any of the three checks. Mac and Windows: see the SKIP above.
