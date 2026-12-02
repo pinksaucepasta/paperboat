@@ -72,25 +72,29 @@ func TestBootstrapListenerPicksAFreePortPerUser(t *testing.T) {
 	if len(firstPorts) < 5 {
 		t.Fatalf("users share their first port: %v", firstPorts)
 	}
-	free, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	freeAddress := free.Addr().String()
-	if err := free.Close(); err != nil {
-		t.Fatal(err)
-	}
 	taken, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer taken.Close()
 	takenAddress := taken.Addr().String()
-	if got, err := chooseBootstrapLoopbackAddress([]string{freeAddress, takenAddress}); err != nil || got != freeAddress {
-		t.Fatalf("free first candidate: %q, %v", got, err)
-	}
-	if got, err := chooseBootstrapLoopbackAddress([]string{takenAddress, freeAddress}); err != nil || got != freeAddress {
-		t.Fatalf("taken first candidate was not probed past: %q, %v", got, err)
+	for _, order := range []string{"free first candidate", "taken first candidate was not probed past"} {
+		// A closed ephemeral port can be grabbed by another process before the probe;
+		// retry only when the host proves it took the port, never on a wrong choice.
+		for attempt := 0; ; attempt++ {
+			freeAddress := closedLoopbackAddress(t)
+			candidates := []string{freeAddress, takenAddress}
+			if order != "free first candidate" {
+				candidates = []string{takenAddress, freeAddress}
+			}
+			got, err := chooseBootstrapLoopbackAddress(candidates)
+			if err == nil && got == freeAddress {
+				break
+			}
+			if attempt == 4 || !addressHeldElsewhere(freeAddress) {
+				t.Fatalf("%s: %q, %v", order, got, err)
+			}
+		}
 	}
 	got, err := chooseBootstrapLoopbackAddress([]string{takenAddress})
 	if got != "" || err == nil || !strings.Contains(runtimeFailureMessage(err), "are in use") {
@@ -133,4 +137,26 @@ func TestBootstrapListenerSurvivesCredentialConsumptionAndMaterialRecovery(t *te
 			t.Fatalf("accepted invalid listener %q", invalid)
 		}
 	}
+}
+
+func closedLoopbackAddress(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return address
+}
+
+func addressHeldElsewhere(address string) bool {
+	listener, err := net.Listen("tcp4", address)
+	if err != nil {
+		return true
+	}
+	_ = listener.Close()
+	return false
 }
