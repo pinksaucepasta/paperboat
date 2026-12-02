@@ -1,6 +1,6 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-33, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-34, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -299,3 +299,16 @@ signed in when `account` is given. `session.run(script, args=None, env=None, tim
 `suites/golden/browser/<script>.mjs` and returns its JSON result; a failed assertion in the script
 (`fail(message)`) raises `CheckFailed`; screenshots and a HAR are pulled into the cell's evidence.
 `session.host` is the runner `Device`.
+
+## G-34: a recipe machine pulls the account's private GitHub config repository
+
+A throwaway account has no GitHub connection (connecting needs a person's GitHub sign-in), so G-34 uses the **operator account**,
+which has one: `SMOKE_OPERATOR_STATE` is copied to the cell's browser runner and mints a 1-day API token there (never shared with a
+second place), the creator machine signs in with it, and the cell revokes it. Settings (environment, else `~/.config/paperboat-dev/targets.json`
+smoke values): `E2E_GITHUB_CONFIG_REPO` / `SMOKE_CONFIG_REPO` (the connected repository; only its short name is used),
+`E2E_GITHUB_OTHER_REPO` / `SMOKE_OTHER_PRIVATE_REPO` (owner/name of another private repository of the same GitHub account),
+`E2E_GITHUB_CONFIG_SLUG` (owner/name when the owner is not that of the other repository), `E2E_GITHUB_FIXTURE_STATE`. The repository is edited
+with git over HTTPS through the controller's own `gh auth git-credential` (no token is read or printed); the cell writes one file
+`g34/<tag>.txt` and removes it in cleanup. The machine's own repository grant is asked for with its session (the call `pb config sync validate`
+makes) and used by git through a 0600 askpass script; the script prints only exit codes. Every pull revision needs `pb config approve`
+(review is mandatory on a pull machine), which the cell does from the creator.
