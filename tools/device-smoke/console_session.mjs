@@ -25,6 +25,9 @@ if (mode === "password") {
   await page.waitForSelector('input[type="password"]', { timeout: 30000 })
   await page.fill('input[type="password"]', readFileSync(passwordFile, "utf8").trim())
   await page.keyboard.press("Enter")
+  // AuthKit may offer passkey enrollment after the password (seen 2026-12-01); skip it.
+  await page.waitForURL(/passkey\/enroll/, { timeout: 10000 }).catch(() => {})
+  if (/passkey\/enroll/.test(page.url())) await page.getByText(/skip for now/i).first().click()
 } else if (mode === "sso") {
   const [user, fixture] = rest
   out = rest[2]
