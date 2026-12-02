@@ -1,15 +1,14 @@
 /**
  * Product analytics (PostHog), explicit events, no SDK, no autocapture, no replay, cookieless: PostHog's
  * standard `$pageview` and `$pageleave` (so its Web Analytics shows sessions, bounce, duration, entry and exit
- * pages, referrers, campaigns, browser, OS, device and country), `install_command_copied` and `signup_clicked`.
+ * pages, referrers, campaigns, browser, OS and device), `install_command_copied` and `signup_clicked`.
  * Every event carries `app: "site"`, the path only (no query string, no full address), the referrer's domain,
  * the page's utm_* values, and the coarse browser, OS and device class. Nothing is stored on or read from the
  * visitor's device: events use PostHog's cookieless mode (distinct_id "$posthog_cookieless" with $cookieless_mode,
  * as posthog-js sends them), and PostHog's server derives the visitor and session from a hash of the address,
- * browser and site with a salt that changes daily ("Cookieless server hash mode" must be on in the project, or
- * PostHog drops the events). So the same visitor on another day counts as new, and visitors sharing an address and
- * browser can merge. PostHog derives the country from the request address and discards the address (project
- * setting). The key and host are build settings (PUBLIC_POSTHOG_KEY, PUBLIC_POSTHOG_HOST); without them, or with
+ * browser and site with a salt that changes daily ("Cookieless tracking" must be on in the project's Web analytics
+ * settings, or PostHog drops the events). So the same visitor on another day counts as new, and visitors sharing an address and
+ * browser can merge. PostHog strips the address before enrichment, so there is no country either. The key and host are build settings (PUBLIC_POSTHOG_KEY, PUBLIC_POSTHOG_HOST); without them, or with
  * Do Not Track or Global Privacy Control, nothing is sent. Never an email, anything typed or any other page content.
  */
 import { browserRefuses } from "./notice"
