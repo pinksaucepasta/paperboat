@@ -102,7 +102,9 @@ class Receipts(unittest.TestCase):
 
 
 class Given(unittest.TestCase):
-    ENV = {'E2E_STRIPE_SANDBOX_HOST': 'sandbox.example.test', 'E2E_STRIPE_SANDBOX_KEY_FILE': '/keys/sandbox'}
+    ENV = {'E2E_STRIPE_SANDBOX_HOST': 'sandbox.example.test', 'E2E_STRIPE_SANDBOX_KEY_FILE': '/keys/sandbox',
+           'E2E_CONSOLE_ORIGIN': 'https://console.example.test', 'E2E_API_URL': 'https://api.example.test',
+           'SMOKE_PW_CHROMIUM': '/opt/chromium'}
 
     def test_the_smoke_gets_the_cells_host_build_results_and_the_sandbox_names_only(self):
         with mock.patch.dict(os.environ, self.ENV):
@@ -110,6 +112,8 @@ class Given(unittest.TestCase):
         self.assertEqual((env['SMOKE_FIXTURE_HOST'], env['SMOKE_FIXTURE_PB'], env['SMOKE_RESULTS_DIR']),
                          ('linuxpool-3', '/b/pb-linux-arm64', '/r/smoke'))
         self.assertEqual((env['SMOKE_STRIPE_SANDBOX_HOST'], env['SMOKE_STRIPE_SANDBOX_KEY_FILE']), ('sandbox.example.test', '/keys/sandbox'))
+        self.assertEqual((env['SMOKE_CONSOLE_ORIGIN'], env['SMOKE_OPERATOR_API'], env['SMOKE_PW_CHROMIUM']),
+                         ('https://console.example.test', 'https://api.example.test', '/opt/chromium'))
 
     def test_the_sabotage_points_the_key_at_a_file_that_does_not_exist(self):
         with mock.patch.dict(os.environ, self.ENV):
@@ -184,9 +188,9 @@ class Subprocess(unittest.TestCase):
         self.assertIn('RuntimeError', got.failure())
 
     def test_a_timeout_interrupts_the_smoke_so_it_cleans_up_and_is_a_failure(self):
-        got = self.runner.run('hang', 1)
+        got = self.runner.run('hang', 5)  # long enough for the fake to start on a loaded host, or SIGINT lands before its handler
         self.assertFalse(got.ok)
-        self.assertIn('no receipt within 1 s', got.failure())
+        self.assertIn('no receipt within 5 s', got.failure())
         self.assertEqual((self.results / 'fixture-checks' / 'cleaned').read_text(), 'yes')
 
     def test_after_stop_nothing_new_starts(self):

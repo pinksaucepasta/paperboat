@@ -95,7 +95,10 @@ def environment(host, binary, results, sabotage_key=False):
     """What the smoke is given: the cell's host and build; the Stripe sandbox settings by name (never the key); a results directory."""
     env = dict(os.environ, SMOKE_FIXTURE_HOST=str(host), SMOKE_FIXTURE_PB=str(binary), SMOKE_RESULTS_DIR=str(results),
                SMOKE_STRIPE_SANDBOX_HOST=config.setting(*HOST),
-               SMOKE_STRIPE_SANDBOX_KEY_FILE=config.setting(*KEY_FILE))
+               SMOKE_STRIPE_SANDBOX_KEY_FILE=config.setting(*KEY_FILE),
+               # the smoke reads these with ENV[...]: a missing one would be a FAIL receipt (KeyError), not a SETUP-FAIL
+               SMOKE_CONSOLE_ORIGIN=config.console_origin(), SMOKE_OPERATOR_API=config.api_url(),
+               SMOKE_PW_CHROMIUM=config.setting('SMOKE_PW_CHROMIUM', 'SMOKE_PW_CHROMIUM'))
     if sabotage_key:
         env['SMOKE_STRIPE_SANDBOX_KEY_FILE'] = str(Path(results) / 'no-such-sandbox-key')
     return env
