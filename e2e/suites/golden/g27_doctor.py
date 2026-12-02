@@ -4,7 +4,7 @@ import json
 import re
 import zipfile
 
-from e2e.core import platforms as P
+from e2e.core import config, platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import build, devices
 from e2e.suites.golden import common, lifecycle
@@ -19,13 +19,13 @@ SECRET_SHAPES = {
 STOPPED = re.compile(r'(?i)(service|daemon)[^.]*\b(not running|stopped|isn.t running)\b')
 
 
-@golden('G-27', title='doctor names cause and fix; bugreport uploads redacted; status, docs, support reachable',
+@golden('G-27', title='doctor names cause and fix; bugreport uploads redacted; console status answers, docs and support linked',
         platforms=P.HOSTS,
         asserts=['with the daemon stopped pb doctor says the Paperboat service is not running and how to fix it',
                  'pb doctor --repair brings it back: doctor clean and exec works',
                  'pb bugreport --upload records a bundle on the server and prints its support_ id',
                  'the bundle is private to the user and holds no token, key, credential, address or command output',
-                 'GET /v1/support/<id> says recorded', 'the console links to the status page, docs and support, all answering'],
+                 'GET /v1/support/<id> says recorded', 'the console\'s sidebar links Docs and Support to the configured docs URL and support address, and its status page link answers'],
         timeout=1200, needs=['account', 'devices:2', 'browser'],
         breaks={'upload-blocked': 'the bug report cannot reach the server'})
 def run(t):
@@ -116,8 +116,9 @@ def run(t):
             return True
         t.wait_until(recorded, 60, 'GET /v1/support/<id> says recorded', interval=5)
 
-    with t.step('status page, docs and support from the console'):
-        links = t.browser(account, 'console').run('console_help_links', timeout=300)
+    with t.step('docs and support linked in the console sidebar, status page answers'):
+        links = t.browser(account, 'console').run(
+            'console_help_links', args={'docsUrl': config.docs_url(), 'supportMailto': config.support_mailto()}, timeout=300)
         t.note('console_links', json.dumps(links.get('links', {})))
 
 

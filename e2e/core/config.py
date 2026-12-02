@@ -46,3 +46,13 @@ def install_url():
 
 def marketing_origin():
     return setting('E2E_MARKETING_ORIGIN', default=published('marketing_origin')).rstrip('/')
+
+
+def docs_url():
+    """The Docs link the console's sidebar must carry."""
+    return setting('E2E_DOCS_URL', default=published('docs_url')).rstrip('/')
+
+
+def support_mailto():
+    """The Support link the console's sidebar must carry: a mailto: address."""
+    return setting('E2E_SUPPORT_MAILTO', default=published('support_mailto'))
