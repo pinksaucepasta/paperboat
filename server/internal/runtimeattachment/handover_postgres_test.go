@@ -125,6 +125,8 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 	var next atomic.Value
 	next.Store("")
 	var mu sync.Mutex
+	// A sample and the private-access check below never overlap: a private preview has no public decision.
+	var privateWindow sync.RWMutex
 	var failures []string
 	var slowest time.Duration
 	stop := make(chan struct{})
@@ -139,9 +141,11 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 				return
 			case <-ticker.C:
 			}
+			privateWindow.RLock()
 			at, p, fresh := time.Now(), phase.Load(), next.Load().(string)
 			got, err := authorized()
 			took := time.Since(at)
+			privateWindow.RUnlock()
 			mu.Lock()
 			slowest = max(slowest, took)
 			for _, route := range []string{lease, tunnelRoute} {
@@ -190,7 +194,9 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 			carriers[d.SessionID] = d
 		}
 	}
+	privateWindow.Lock()
 	f.exec(t, `UPDATE preview_leases SET access_mode='private' WHERE id=$1`, lease)
+	time.Sleep(120 * time.Millisecond) // spans two sampler ticks, so a sample in this window would always fail
 	for _, session := range []string{old.Binding.SessionID, fresh.Binding.SessionID} {
 		d, ok := carriers[session]
 		if !ok || len(carriers) != 2 {
@@ -211,6 +217,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 		}
 	}
 	f.exec(t, `UPDATE preview_leases SET access_mode='public' WHERE id=$1`, lease)
+	privateWindow.Unlock()
 	// The new carrier is up at the edge.
 	serve(fresh, false)
 	step()
