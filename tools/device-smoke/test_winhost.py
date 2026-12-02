@@ -1475,7 +1475,7 @@ class FreePlanUnixPath(unittest.TestCase):
         import io
         import tempfile
         import free_plan
-        machines = machines if machines is not None else [{'alias': 't', 'state': 'online', 'permissions': ['terminal', 'exec']}]
+        machines = machines if machines is not None else [{'alias': 't', 'state': 'online', 'online': True, 'permissions': ['terminal', 'exec']}]
         codes = list(exec_codes)
 
         def run(*arguments):
@@ -1505,7 +1505,7 @@ class FreePlanUnixPath(unittest.TestCase):
                 ('plain Free', dict(plan=dict(self.plan, seats_bought=1))),
                 ('allowance', dict(plan=dict(self.plan, usage_bytes=5))),
                 ('online with terminal and exec', dict(machines=[])),
-                ('online with terminal and exec', dict(machines=[{'alias': 't', 'state': 'online', 'permissions': ['terminal']}])),
+                ('online with terminal and exec', dict(machines=[{'alias': 't', 'state': 'online', 'online': True, 'permissions': ['terminal']}])),
                 ('exec failed', dict(exec_codes=(1,))),
                 ('plan gate', dict(diagnostics='{"code": "Subscription_Required"}\n')),
                 ('plan gate', dict(diagnostics='{"http_status": "402"}\n'))):

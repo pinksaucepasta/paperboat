@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
 import stat
@@ -395,9 +396,20 @@ def worker_gone():
     return systemctl('is-enabled', UNIT).returncode != 0 or systemctl('is-active', UNIT).stdout.strip() != 'active'
 
 
+def resolve_alias(target):
+    """The machine's actual alias: its id, its alias, or alias-<N> (a taken name gets "-<N>"). Several matches: the online one.
+    Not exactly one: fail. A lookup error is raised, never swallowed."""
+    machines = pb_json('machine', 'list', '--all')['machines']
+    found = [m for m in machines if target in (m['id'], m['alias']) or re.fullmatch(re.escape(target) + r'-\d+', m['alias'])]
+    found = [m for m in found if m.get('online')] or found
+    if len(found) != 1:
+        raise RuntimeError('%r names %d machines of this account, want exactly one' % (target, len(found)))
+    return found[0]['alias']
+
+
 def main():
-    alias = sys.argv[1]
     use_platform_paths()
+    alias = resolve_alias(sys.argv[1])  # after use_platform_paths: on macOS pb lives in ~/.local/bin
     shutil.rmtree(ROOT, ignore_errors=True)  # a killed earlier run leaves its key and repositories
     ROOT.mkdir(parents=True)
     backup = MACHINE_FILE.read_text() if MACHINE_FILE.exists() else None

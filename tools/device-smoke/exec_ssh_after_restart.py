@@ -127,8 +127,14 @@ def main():
     parser.add_argument('--self', dest='own', help='this machine\'s alias (skips the machine list lookup: 128 machines take minutes on Windows)')
     args = parser.parse_args()
     binary = winhost.pb_path()
-    own = args.own or next(m['alias'] for m in invoke(binary, 'machine', 'list', '--all', '--json')['machines']
-                           if m['id'] == registration()['machine_id'])
+    if args.own:
+        own = args.own
+    else:
+        machine_id = registration()['machine_id']
+        aliases = [m['alias'] for m in invoke(binary, 'machine', 'list', '--all', '--json')['machines'] if m['id'] == machine_id]
+        if len(aliases) != 1:
+            raise RuntimeError('machine list has %d entries for this machine id %s; pass --self <alias>' % (len(aliases), machine_id))
+        own = aliases[0]
     if hasattr(binary, 'device'):  # a Windows client: every restart and leg run inside the device
         windows_legs(binary, own, args.peer)
         print('{"check": "exec-ssh-after-restart", "status": "PASS", "deadline_s": {"exec": %d, "ssh": %d}}' % (DEADLINE['exec'], DEADLINE['ssh']))

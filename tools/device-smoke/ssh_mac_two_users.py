@@ -50,10 +50,17 @@ def refused(env, alias):
     return rc != 0 and 'WHO' not in out, out.strip().splitlines()[-1][:160] if out.strip() else ''
 
 
-def machine_id(env, alias):
+def resolve(env, alias):
+    """(id, alias) of the one machine named alias or alias-<N> on env's account: online preferred, else exactly one."""
     rc, out = m.run(env, '%s --workspace personal machine list --all --json' % PB, 60)
-    data = json.loads(out[out.index('{'):])
-    return next(x['id'] for x in data['machines'] if x['alias'] == alias)
+    if rc:
+        raise RuntimeError('machine list on %s failed: %s' % (env, out.strip()[-160:]))
+    found = [x for x in json.loads(out[out.index('{'):])['machines'] if re.fullmatch(re.escape(alias) + r'(-\d+)?', x['alias'])]
+    if len(found) > 1:
+        found = [x for x in found if x['online']]
+    if len(found) != 1:
+        raise RuntimeError('%d machines match %s on %s, need exactly one online' % (len(found), alias, env))
+    return found[0]['id'], found[0]['alias']
 
 
 def revoke(env, mid):
@@ -66,9 +73,10 @@ def revoke(env, mid):
 def main():
     detail = {}
     try:
-        b_id = machine_id('B_CMD', B_ALIAS)
-        hold('A_CMD', 'A', A_ALIAS, A_USER)
-        hold('B_CMD', 'B', B_ALIAS, B_USER)
+        b_id, b_alias = resolve('B_CMD', B_ALIAS)
+        a_alias = resolve('A_CMD', A_ALIAS)[1]
+        hold('A_CMD', 'A', a_alias, A_USER)
+        hold('B_CMD', 'B', b_alias, B_USER)
         deadline = time.time() + 40
         while time.time() < deadline and not (landed_as('A_CMD', 'A') and landed_as('B_CMD', 'B')):
             time.sleep(2)
@@ -79,7 +87,7 @@ def main():
         users = {line.split()[1]: int(line.split()[0]) for line in ps.splitlines() if len(line.split()) == 2}
         detail['mac_sshd_sessions_by_user'] = users
         assert users.get(A_USER, 0) >= 1 and users.get(B_USER, 0) >= 1, 'the Mac must run one sshd session per user, owned by that user: %s' % users
-        for env, alias, name in (('A_CMD', B_ALIAS, 'A->B'), ('B_CMD', A_ALIAS, 'B->A')):
+        for env, alias, name in (('A_CMD', b_alias, 'A->B'), ('B_CMD', a_alias, 'B->A')):
             ok, line = refused(env, alias)
             detail['cross_' + name] = line
             assert ok, 'cross-account access was not refused (%s): %s' % (name, line)
@@ -90,9 +98,9 @@ def main():
         detail['b_session_ended_after_s'] = round(time.time() - t0, 1)
         assert detail['b_session_ended_after_s'] <= REVOKE_MAX + 5, 'B session outlived the revoke by %.1f s' % detail['b_session_ended_after_s']
         assert alive('A_CMD', 'A'), "A's held session ended when B was revoked"
-        rc, out = m.run('A_CMD', '%s ssh %s -- echo A-after-revoke 2>&1' % (PB, A_ALIAS), 90)
+        rc, out = m.run('A_CMD', '%s ssh %s -- echo A-after-revoke 2>&1' % (PB, a_alias), 90)
         assert 'A-after-revoke' in out, "a new A session failed after B's revoke: " + out[-160:]
-        ok, line = refused('B_CMD', B_ALIAS)
+        ok, line = refused('B_CMD', b_alias)
         detail['b_after_revoke'] = line
         assert ok, 'B was not refused after its machine was revoked'
         print(json.dumps({'check': 'ssh-mac-two-users', 'status': 'PASS', **detail}))

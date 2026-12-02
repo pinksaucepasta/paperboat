@@ -43,7 +43,7 @@ def reset_phase(password):
     # pending-environment explanation is not required of pair.
     listed = p.command_result(PB, 'env', 'list', '--json')
     try:
-        had_env = listed.returncode == 0 and bool(json.loads(listed.stdout).get('names'))
+        had_env = listed.returncode == 0 and bool(json.loads(listed.stdout)['data']['names'])
     except ValueError:
         had_env = False
     shutil.rmtree(STATE, ignore_errors=True)

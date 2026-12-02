@@ -16,6 +16,7 @@ from results_dir import results_dir
 import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -28,6 +29,27 @@ import xplat_fleet as fleet  # noqa: E402
 
 results = {}
 REASONS = ('reserved', 'invalid', 'not allowed', 'cannot', 'unsupported', 'unsafe', 'forbidden', 'illegal', 'refuse')
+
+
+def resolve_alias(name):
+    """The live alias of the machine called `name`: the alias equal to `name` or `name` plus "-<digits>"
+    (a fresh enrollment of a taken name lands as name-2, server/internal/machinealias Candidate). A bare
+    prefix never matches ("box" is not "boxer"); several matches resolve to the one online machine, else
+    fail. Lookup errors are never swallowed."""
+    try:
+        current = fleet.machines()
+    except Exception as error:
+        raise AssertionError('could not list machines to find %r: %s' % (name, error))
+    pattern = re.compile(r'^%s(-\d+)?$' % re.escape(name))
+    matches = [(alias, record) for alias, record in current.items() if pattern.match(alias or '')]
+    if len(matches) > 1:
+        online = [(alias, record) for alias, record in matches if record.get('online')]
+        if len(online) == 1:
+            matches = online
+    if len(matches) != 1:
+        raise AssertionError('expected exactly one machine matching %r, found %d: %s' % (
+            name, len(matches), ', '.join('%s (%s)' % (alias, record.get('id')) for alias, record in matches)))
+    return matches[0][0]
 
 PREFIX = r"""
 import os
@@ -145,7 +167,7 @@ def sender_dir(src):
 def one_name(src, dst, name, content, before):
     path = sender_dir(src) + ('\\' if src.os == 'windows' else '/') + name
     src.write(path, content)
-    done = src.pb('send', path, '--to', dst.alias, timeout=120)  # the human output reports where each file landed
+    done = src.pb('send', path, '--to', resolve_alias(dst.alias), timeout=120)  # the human output reports where each file landed
     message = (done.text + done.errtext).strip()
     if done.rc != 0:
         ok = name[:12].replace('"', '\\"') in message and any(r in message.lower() for r in REASONS) and 'could not finish the command' not in message  # X-14: names the file AND the reason
@@ -203,7 +225,8 @@ def t_batch(src, dst):
     try:
         blobs = [('xplat-b%02d.bin' % i, os.urandom(2048)) for i in range(11)]
         paths = [sent_file(src, n, d) for n, d in blobs]
-        done = src.pb('send', *paths[:10], '--to', dst.alias, timeout=300)
+        to = resolve_alias(dst.alias)
+        done = src.pb('send', *paths[:10], '--to', to, timeout=300)
         assert done.rc == 0, 'ten files were not sent: ' + (done.text + done.errtext)[-200:]
         missing = [n for n, d in blobs[:10] if not landed(dst, before, d)]
         assert not missing, 'files missing or different in the Inbox: %s' % missing
