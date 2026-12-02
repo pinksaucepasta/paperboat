@@ -145,6 +145,8 @@ class PinnedRelay(unittest.TestCase):
 
 
 class Nodes(unittest.TestCase):
+    BAD = [{"id": "a", "role": "relay", "host": "h/x", "tcp_port": 443}, {"id": "b", "role": "relay", "host": "h.example.test"},
+           {"id": "c", "role": "relay", "host": "h.example.test", "tcp_port": 70000}, {"id": "d", "role": "edge", "host": "u@h.example.test", "tcp_port": 443}, "junk", None]
     NODES = [{"id": "eu-1", "role": "relay", "host": "relay.node.example.test", "tcp_port": 443},
              {"id": "eu-1", "role": "edge", "host": "127.0.0.1", "tcp_port": 443},
              {"id": "x", "role": "database", "host": "h", "tcp_port": 1}]
@@ -175,10 +177,10 @@ class Nodes(unittest.TestCase):
 
         def fake(request, timeout):
             seen.update({k.lower(): v for k, v in request.header_items()})
-            return Answer(json.dumps({"nodes": self.NODES}).encode())
+            return Answer(json.dumps({"nodes": self.NODES + self.BAD}).encode())
         with patch.object(sr.urllib.request, "urlopen", side_effect=fake):
             got = sr.fetch_nodes(cfg, now=1700000000)
-        self.assertEqual([n["id"] for n in got], ["eu-1", "eu-1"])  # the unknown role is dropped
+        self.assertEqual([n["id"] for n in got], ["eu-1", "eu-1"])  # the unknown role and every malformed entry are dropped, the rest still checked
         want = hmac.new(b"secret", b"vantage-a\n1700000000000\nnodes", hashlib.sha256).hexdigest()
         self.assertEqual((seen["x-status-signature"], seen["x-status-ts"], seen["x-status-vantage"]), (want, "1700000000000", "vantage-a"))
         with patch.object(sr.urllib.request, "urlopen", side_effect=lambda r, timeout: Answer(b"not json")):

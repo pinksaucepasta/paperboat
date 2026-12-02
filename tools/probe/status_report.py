@@ -123,6 +123,16 @@ def one(check):
         return False, round((time.monotonic() - start) * 1000), str(error)[:150]
 
 
+NODE_HOST = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")  # a DNS name or IPv4 address, never a URL, path or credentials
+
+
+def well_formed_node(n):
+    """An inventory entry safe to build a check from: one bad entry is dropped, it never breaks this host's other checks."""
+    return (isinstance(n, dict) and n.get("role") in ("edge", "relay") and isinstance(n.get("id"), str) and 0 < len(n["id"]) <= 128
+            and isinstance(n.get("host"), str) and bool(NODE_HOST.match(n["host"]))
+            and isinstance(n.get("tcp_port"), int) and not isinstance(n["tcp_port"], bool) and 0 < n["tcp_port"] < 65536)
+
+
 def fetch_nodes(cfg, now=None):
     """The managed nodes the Worker lists, or [] when this host has no nodes_url or the answer is unusable (those units then go stale,
     which the page reads as delayed, never as green). Signed like a report: HMAC over '<vantage>\\n<ms timestamp>\\nnodes'."""
@@ -135,7 +145,7 @@ def fetch_nodes(cfg, now=None):
         request = urllib.request.Request(cfg["nodes_url"], headers={"x-status-vantage": cfg["vantage"], "x-status-ts": str(ts), "x-status-signature": sig, "user-agent": "paperboat-status-probe/1"})
         with urllib.request.urlopen(request, timeout=10) as res:
             nodes = json.load(res)["nodes"]
-        return [n for n in nodes if n["role"] in ("edge", "relay") and n["id"] and n["host"]][:500]
+        return [n for n in nodes if well_formed_node(n)][:500]
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"status node list unavailable: {error}", file=sys.stderr)
         return []

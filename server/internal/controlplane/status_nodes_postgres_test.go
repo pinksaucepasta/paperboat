@@ -77,6 +77,8 @@ VALUES($1,'default','1.0','epoch',$2,$2='ready',now(),$3,'domain',$4::text[],ARR
 	add("new", prefix+"eu", "registered", "global", "edge") // not ready yet
 	add("off", prefix+"off", "ready", "global", "edge")     // disabled region
 	add("mine", prefix+"eu", "ready", "account", "relay")   // self-hosted, not Paperboat's
+	add("noep", prefix+"eu", "ready", "global", "relay")    // no endpoint yet: nothing to check, and it must not break the list
+	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host=NULL, endpoint_tcp_port=NULL, endpoint_quic_port=NULL WHERE id=$1`, prefix+"noep")
 	if got, want := list(), []string{"both/edge", "both/relay", "down/relay"}; !slices.Equal(got, want) {
 		t.Fatalf("after enrolment: %v, want %v", got, want)
 	}

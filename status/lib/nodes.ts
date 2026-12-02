@@ -3,6 +3,7 @@ import type { Catalog, ComponentSpec, Env, StatusNode, UnitSpec } from "./types.
 const MAX_NODES = 200
 const ROLES = ["edge", "relay"]
 const short = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/ // a DNS name or an IPv4 address: never a URL, a path or credentials
 
 /** A unit id for one role of one node. The probe hosts build the same id (tools/probe/status_report.py node_checks). */
 export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">) => `${n.role}:${n.id}`
@@ -11,10 +12,12 @@ export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">) => `${n.role}:${n
 export function parseNodes(body: unknown): StatusNode[] | null {
   const list = (body as { data?: { nodes?: unknown } } | null)?.data?.nodes
   if (!Array.isArray(list) || list.length > MAX_NODES) return null
-  const out: StatusNode[] = []
+  const out: StatusNode[] = [], seen = new Set<string>()
   for (const n of list as Record<string, unknown>[]) {
     if (!n || !short(n.id, 128) || !ROLES.includes(n.role as string) || !short(n.region, 128) || !short(n.region_name, 128) || typeof n.site !== "string" || n.site.length > 128 ||
-        !short(n.host, 253) || typeof n.tcp_port !== "number" || !Number.isInteger(n.tcp_port) || n.tcp_port < 1 || n.tcp_port > 65535) return null
+        !short(n.host, 253) || !HOST.test(n.host) || typeof n.tcp_port !== "number" || !Number.isInteger(n.tcp_port) || n.tcp_port < 1 || n.tcp_port > 65535) return null
+    if (seen.has(`${n.role}:${n.id}`)) continue
+    seen.add(`${n.role}:${n.id}`)
     out.push({ id: n.id, role: n.role as StatusNode["role"], region: n.region, region_name: n.region_name, site: n.site, host: n.host, tcp_port: n.tcp_port })
   }
   return out

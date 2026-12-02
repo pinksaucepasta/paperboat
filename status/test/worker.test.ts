@@ -195,6 +195,8 @@ test("the Worker reads the inventory from the server; a malformed or failed answ
       assert.deepEqual((await stored()).map((n) => n.id), ["eu-1"])
     }
     assert.equal(parseNodes({ data: { nodes: [{ ...node("eu-1", "relay", "F"), tcp_port: 70000 }] } }), null)
+    for (const host of ["a/b", "h?x", "u@h", " h", "-h", "10.0.0.1:80", ""]) assert.equal(parseNodes({ data: { nodes: [{ ...node("eu-1", "relay", "F"), host }] } }), null, host)
+    assert.equal(parseNodes({ data: { nodes: [node("eu-1", "relay", "F"), node("eu-1", "relay", "F")] } })!.length, 1) // a repeated role is one unit
   } finally {
     globalThis.fetch = real
     await setNodes(NODES)
