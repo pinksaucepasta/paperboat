@@ -613,6 +613,25 @@ An in-process control server using the real control protocol and real `pb` binar
   still uploading, the client's later half-close counts as a hangup (`cli/internal/localapi/peer_hangup_unix.go:98`)
   and the last unread upload bytes can be lost. Pre-existing, Linux and macOS; found in review of 7303fd6df.
 
+### Host service on demand (Linux/macOS) — after launch (held 2026-12-02)
+
+The root `host-service` idles at ~24 MB Pss on every Linux/macOS machine even though keep-awake is off by default.
+- **Windows keeps it always on:** it also handles `activate_update` (hostservice/server_windows.go:239), managed-SSH
+  `reconcile_ssh_authorized_keys` (:254), diagnostics and the lid policy.
+- **Linux/macOS:** only `apply_availability` + `diagnostics` (hostservice/server.go). Readers of its socket: hostd's
+  availability client (availability/availability_unix.go:125), `pb daemon status` (daemoncmd/service_status_unix.go:16),
+  doctor (hostruntimecmd/doctor_unix.go:207,213,232). With no state file it starts with DesiredMode keep_awake until
+  hostd applies allow_sleep.
+- **Dead code to remove then:** `--listen-address` is parsed but unused on Unix (hostruntimecmd/host_service_unix.go:27).
+- **Design (path trigger):** hostd (unprivileged) can't start a root unit, and launchd socket activation needs cgo.
+  hostd creates a user-owned flag file in a persistent per-uid dir; systemd `.path` (PathExists) / launchd
+  `KeepAlive{PathState}` starts the service (also at boot offline). On allow_sleep the service restores sleep, removes
+  the flag and exits 0; hostd treats "no flag + no socket + allow_sleep" as observed; doctor/status treat an inactive
+  unit as healthy when the flag is absent.
+- **Touches:** unit/plist rendering (new .path unit, PathState), service/composition.go host component (no start or
+  probe at install; .path unit through update/rollback/uninstall), availability client, server exit on allow_sleep,
+  doctor, status, purge. Estimate 4–6 h plus device checks (fresh install, on/off, reboot, update, uninstall: no orphans).
+
 ## Stray planning files: open items by area (swept 30 Nov)
 
 Open items from `research/` and the repo-root planning files that were not yet on this list. Source file in brackets. Items marked "after the public-repo move" wait for that move (user decision).
