@@ -278,8 +278,8 @@ fi
 chmod 0755 "$product_file"
 installer_pb=$product_file
 
-# Linux without systemd (a container): pb install only places the binary and pb pair prints how to run
-# `pb daemon --foreground`. A reset would stop and remove a service this machine cannot have.
+# Linux without systemd (a container): pb install only places the binary, and pb pair (with a token) or pb login
+# starts `pb daemon --foreground` detached. A reset would stop and remove a service this machine cannot have.
 # pb_error_message prints the user-facing error.message (never a secret) of a failed `pb ... --json` result.
 pb_error_message() {
   if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
@@ -402,14 +402,9 @@ elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! 
   echo "Next: pair with a machine token (pb machine add, or the console):" >&2
   echo "  $target pair --enrollment-token-file <file>" >&2
   echo "or sign in from a terminal (for a container: docker exec -it <container> sh): $target login" >&2
-elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" = 0 ]; then
-  # Root without systemd (a container): there is no service for a browser sign-in to start, so waiting on it would
-  # only block until the link expires. The machine joins from the foreground daemon instead. Non-root continues into
-  # pb login below, which starts the user's own detached daemon (no systemd needed).
-  echo "Next: create a machine token with pb machine add (on a signed-in computer or the console), then run:" >&2
-  echo "  PAPERBOAT_ENROLLMENT_CREDENTIAL=<token> $target daemon --foreground" >&2
 elif [ "$join" = true ]; then
-  # No token: continue into the browser approval, which adds this computer to the account.
+  # No token: continue into the browser approval, which adds this computer to the account. Root without systemd (a
+  # container) starts pb daemon --foreground detached after the approval; a non-root user starts its own daemon.
   "$target" login
 else
   "$target" --version

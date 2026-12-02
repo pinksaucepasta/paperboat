@@ -59,10 +59,13 @@ func ForegroundDiagnosticsDirectory() string { return foregroundState + "/diagno
 // runtime user), so root CLI commands in the same container can find it.
 func ForegroundRuntimeRoot() string { return foregroundRuntime }
 
+// systemdRunDir exists only while systemd runs as init (sd_booted(3)); a variable for tests.
+var systemdRunDir = "/run/systemd/system"
+
 // NoSystemd reports a Linux machine that cannot run Paperboat as a service, typically a container. It is a
 // variable so tests choose the answer.
 var NoSystemd = func() bool {
-	_, err := os.Stat("/run/systemd/system")
+	_, err := os.Stat(systemdRunDir)
 	return err != nil
 }
 
@@ -113,6 +116,16 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		return foregroundExitConfig
 	}
 	userMode := os.Geteuid() != 0
+	if !userMode {
+		// One supervisor per machine: a second start (the installer's detached start, an entrypoint) is refused.
+		lock, held, _ := lockForeground()
+		if !held {
+			return fail(errors.New("pb daemon --foreground is already running on this machine"))
+		}
+		if lock != nil {
+			defer lock.Close()
+		}
+	}
 	if userMode {
 		// Started as a non-root user: run as that user with no privilege drop and state under its home, as
 		// tailscaled does unprivileged in a container. Root keeps the runtime-user drop below unchanged.
