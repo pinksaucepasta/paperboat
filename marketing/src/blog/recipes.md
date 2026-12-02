@@ -1,5 +1,5 @@
 ---
-title: "Recipes: how our test sandboxes turned into a product"
+title: "Setting up hundreds of sandboxes was hard, so we built recipes"
 description: Why we built recipes for our own test sandboxes, how a new machine sets itself up, and what a leaked token can reach.
 date: 2026-12-02
 ---
