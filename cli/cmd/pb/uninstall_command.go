@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -101,7 +102,12 @@ func uninstallCommand() *cobra.Command {
 			daemonStopConfirmed := false
 			runtimePurged := false
 			var removedByName []string
-			cleanupErr := performUninstallCleanupShowing(command.Context(), command.ErrOrStderr(), []uninstallCleanupStep{
+			// The steps' own lines go through the running step; the step lines themselves use the real stderr.
+			progress, stdout := command.ErrOrStderr(), command.OutOrStdout()
+			route := &stepOutput{}
+			command.SetOut(route.writer(stdout))
+			command.SetErr(route.writer(progress))
+			cleanupErr := performUninstallCleanupShowing(command.Context(), progress, route, []uninstallCleanupStep{
 				{name: "remove installed CLI manuals", run: func() error {
 					if homeErr != nil {
 						return homeErr
@@ -273,24 +279,63 @@ func uninstallStepLabel(name string) string {
 // a local recovery boundary: a stopped service, unavailable broker, or failed
 // network-shaped cleanup must never strand later-owned files or service state.
 func performUninstallCleanup(steps []uninstallCleanupStep) error {
-	return performUninstallCleanupShowing(context.Background(), nil, steps)
+	return performUninstallCleanupShowing(context.Background(), nil, nil, steps)
+}
+
+// stepOutput routes a step's own output through the live step: on a terminal each write clears the spinner line
+// first, the line prints, and the spinner redraws below it (no text glued onto the spinner line).
+type stepOutput struct {
+	mu   sync.Mutex
+	step *hostruntimecmd.Step
+}
+
+func (r *stepOutput) set(step *hostruntimecmd.Step) {
+	r.mu.Lock()
+	r.step = step
+	r.mu.Unlock()
+}
+
+func (r *stepOutput) writer(w io.Writer) io.Writer { return stepOutputWriter{r: r, w: w} }
+
+type stepOutputWriter struct {
+	r *stepOutput
+	w io.Writer
+}
+
+func (o stepOutputWriter) Write(p []byte) (int, error) {
+	o.r.mu.Lock()
+	step := o.r.step
+	o.r.mu.Unlock()
+	if step == nil {
+		return o.w.Write(p)
+	}
+	return step.Writer(o.w).Write(p)
 }
 
 // performUninstallCleanupShowing runs every step as a live step on progress (spinner, then [ok] or [failed]);
 // nil progress shows nothing.
-func performUninstallCleanupShowing(ctx context.Context, progress io.Writer, steps []uninstallCleanupStep) error {
+// route, when set, carries the steps' own output through the running step; progress must not go through it.
+func performUninstallCleanupShowing(ctx context.Context, progress io.Writer, route *stepOutput, steps []uninstallCleanupStep) error {
 	var result error
 	for _, step := range steps {
 		if step.run == nil {
 			result = errors.Join(result, uninstallStepFailure{name: step.name, err: errors.New("cleanup is unavailable")})
 			continue
 		}
-		end := func(bool) {}
+		var live *hostruntimecmd.Step
 		if progress != nil {
-			end = hostruntimecmd.StartStep(ctx, progress, uninstallStepLabel(step.name), step.privileged).End
+			live = hostruntimecmd.StartStep(ctx, progress, uninstallStepLabel(step.name), step.privileged)
+		}
+		if route != nil && live != nil {
+			route.set(live)
 		}
 		err := step.run()
-		end(err == nil)
+		if route != nil {
+			route.set(nil)
+		}
+		if live != nil {
+			live.End(err == nil)
+		}
 		if err != nil {
 			result = errors.Join(result, uninstallStepFailure{name: step.name, err: err})
 		}
