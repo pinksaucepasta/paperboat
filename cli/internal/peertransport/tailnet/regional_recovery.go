@@ -918,7 +918,9 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			if fence.deny(leaseGeneration, time.Now()) { // logged when the state begins, not at every sweep
 				diagnosticlog.TryWarn("every relay refused admission; they are tried again with backoff, at once on a network change or a new grant", "generation", leaseGeneration, "failures", fmt.Sprint(failures))
 			}
-			r.authority.admission.denied(leaseGeneration)
+			if ctx.Err() == nil { // a loop dropped mid-sweep must not overwrite its replacement's announcement
+				r.authority.admission.denied(leaseGeneration)
+			}
 			// A refusal answers the grant held: ask for a fresh one on the shared refusal backoff (relay_refusal.go).
 			r.authority.relayRefused("")
 			_ = r.engine.SetRelayRegions(nil)
@@ -940,7 +942,9 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			}
 			r.mu.Unlock()
 			fence.clear()
-			r.authority.admission.restored(leaseGeneration)
+			if ctx.Err() == nil {
+				r.authority.admission.restored(leaseGeneration)
+			}
 		}
 		if r.pair() == "" {
 			timer.Reset(regionalProbeDelay())
