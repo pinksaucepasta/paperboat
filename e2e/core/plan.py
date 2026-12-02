@@ -480,17 +480,26 @@ def simulate(cells, scenario, pools=None, spacing=None):
     return {'wall': max((item[0] for item in running), default=0), 'ramp': last_start, 'peak': peak}
 
 
+def first_costs(cells, count, table=None):
+    """The cost of each of the first `count` cells of a run (the order of runner.plan_grouped)."""
+    return [group_cost(cell, table) if isinstance(cell, Group) else own_cost(cell[0], cell[1], table) for cell in cells[:count]]
+
+
 def wave(cells, count, table=None):
-    """{pool name: hosts} the first `count` cells of a run (the order of runner.plan_grouped) hold at once: what
-    `e2e run --preclaim` claims before the first cell starts (fixtures/warm.py). A browser runner is a Linux host."""
+    """{pool name: hosts} the first `count` cells of a run hold at once: what `e2e run --preclaim` claims before the
+    first cell starts (fixtures/warm.py). A browser runner is a Linux host."""
     names = {'linux': 'linuxpool', 'macos': 'macpool', 'windows': 'winpool'}
     held = {}
-    for cell in cells[:count]:
-        cost = group_cost(cell, table) if isinstance(cell, Group) else own_cost(cell[0], cell[1], table)
+    for cost in first_costs(cells, count, table):
         for key, need in cost['hosts'].items():
             if key in names:
                 held[names[key]] = held.get(names[key], 0) + need
     return {name: math.ceil(need - 1e-9) for name, need in held.items()}
+
+
+def wants_browser(cells, count, table=None):
+    """Whether any of the first `count` cells opens a browser runner (`e2e run --preclaim` then prewarms Playwright)."""
+    return any(cost['hosts'].get('browser') for cost in first_costs(cells, count, table))
 
 
 def scenarios(jobs=JOBS, by=None):
