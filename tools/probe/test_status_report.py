@@ -184,8 +184,28 @@ class Nodes(unittest.TestCase):
         want = hmac.new(b"secret", b"vantage-a\n1700000000000\nnodes", hashlib.sha256).hexdigest()
         self.assertEqual((seen["x-status-signature"], seen["x-status-ts"], seen["x-status-vantage"]), (want, "1700000000000", "vantage-a"))
         with patch.object(sr.urllib.request, "urlopen", side_effect=lambda r, timeout: Answer(b"not json")):
-            self.assertEqual(sr.fetch_nodes(cfg), [])
+            self.assertEqual([n["id"] for n in sr.fetch_nodes(cfg)], ["eu-1", "eu-1"])  # the Worker's answer is unusable: the last good list, so the nodes stay probed
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")):
+            self.assertEqual(len(sr.fetch_nodes(cfg)), 2)
         self.assertEqual(sr.fetch_nodes({"vantage": "vantage-a"}), [])  # a host without nodes_url checks no nodes
+        cfg2 = {**cfg, "key_file": key.name + ".other"}
+        Path(cfg2["key_file"]).write_text("secret\n")
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")):
+            self.assertEqual(sr.fetch_nodes(cfg2), [])  # never had a list: nothing to check
+
+    def test_with_the_worker_down_the_known_nodes_are_still_checked_and_reported(self):
+        import hashlib, hmac
+        key = tempfile.NamedTemporaryFile("w", delete=False); key.write("secret\n"); key.close()
+        cfg = {"url": "https://status.example.test/api/probe", "nodes_url": "https://status.example.test/api/probe/nodes", "vantage": "vantage-a", "key_file": key.name,
+               "net_urls": ["http://a.test", "http://b.test"], "checks": [{"unit": "api_health", "kind": "http", "url": "http://x.test"}], "edge_check_url": "https://tunnel.example.test/"}
+        sr.write_cache(key.name + ".nodes.json", [n for n in self.NODES if n["role"] != "database"])
+        posted, ran = [], []
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")), patch.object(sr, "internet_ok", return_value=True), \
+                patch.object(sr, "run_checks", side_effect=lambda checks: ran.extend(c["unit"] for c in checks) or [{"unit": c["unit"], "ok": True, "ms": 1, "error": ""} for c in checks]), \
+                patch.object(sr, "post", side_effect=lambda cfg, results, net_ok: posted.append([r["unit"] for r in results])):
+            sr.report(cfg)
+        self.assertEqual(ran, ["api_health", "relay:eu-1", "edge:eu-1"])  # the fixed check and both node units, from the cached list
+        self.assertEqual(posted, [ran])
 
 
 class Reporting(unittest.TestCase):

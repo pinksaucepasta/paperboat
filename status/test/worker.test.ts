@@ -203,6 +203,27 @@ test("the Worker reads the inventory from the server; a malformed or failed answ
   }
 })
 
+test("the server being down changes nothing on the page: the stored node list stays listed, is evaluated and accepts probe results", async () => {
+  const real = globalThis.fetch
+  const units = async () => (await buildSnapshot(db, T0 + 50 * 60_000)).public.components.flatMap((c) => c.units.map((u) => u.id))
+  try {
+    const before = await units()
+    assert.ok(before.includes("relay:eu-1") && before.includes("edge:us-west-1"))
+    globalThis.fetch = (async () => { throw new Error("server unreachable") }) as typeof fetch
+    const e = { ...env(), STATUS_NODES_URL: "https://server.test/v1/operations/status/nodes", STATUS_NODES_TOKEN: "t" }
+    await tick(e, T0 + 50 * 60_000) // the cron: fetch fails, the stored list is kept, every unit is still decided
+    assert.deepEqual(await units(), before)
+    const now = T0 + 51 * 60_000
+    for (const v of ["vantage-a", "vantage-b"]) await saveReport(db, v, now, now, true, "test", report(v, ["relay:us-west-1"]))
+    const evidence = await evaluate(db, now)
+    assert.ok(evidence["relay:eu-1"].every((e) => e.view !== "stale")) // both vantage points' results for the stored node were accepted and counted
+    assert.ok(evidence["relay:us-west-1"].every((e) => e.view !== "stale"))
+  } finally {
+    globalThis.fetch = real
+    await setNodes(NODES)
+  }
+})
+
 test("a probe host fetches the node list with a signed request only", async () => {
   const ask = async (key: string, vantage = "vantage-a", ts = Date.now()) =>
     call(new Request("https://status.test/api/probe/nodes", { headers: { "x-status-vantage": vantage, "x-status-ts": String(ts), "x-status-signature": await sign(key, `${vantage}\n${ts}\nnodes`) } }), env())

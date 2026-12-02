@@ -134,10 +134,13 @@ def well_formed_node(n):
 
 
 def fetch_nodes(cfg, now=None):
-    """The managed nodes the Worker lists, or [] when this host has no nodes_url or the answer is unusable (those units then go stale,
-    which the page reads as delayed, never as green). Signed like a report: HMAC over '<vantage>\\n<ms timestamp>\\nnodes'."""
+    """The managed nodes the Worker lists. The last good list is kept in a file on this host (nodes_cache, default next to the key file)
+    and used when the Worker does not answer, so the nodes stay probed whatever is down: the page's own path never depends on the
+    server, and a node list that cannot be fetched is not a reason to stop checking the nodes already known. [] only when there has
+    never been a list. Signed like a report: HMAC over '<vantage>\\n<ms timestamp>\\nnodes'."""
     if not cfg.get("nodes_url"):
         return []
+    cache = cfg.get("nodes_cache") or cfg["key_file"] + ".nodes.json"
     ts = int((now if now is not None else time.time()) * 1000)
     try:
         key = open(cfg["key_file"]).read().strip()
@@ -145,10 +148,26 @@ def fetch_nodes(cfg, now=None):
         request = urllib.request.Request(cfg["nodes_url"], headers={"x-status-vantage": cfg["vantage"], "x-status-ts": str(ts), "x-status-signature": sig, "user-agent": "paperboat-status-probe/1"})
         with urllib.request.urlopen(request, timeout=10) as res:
             nodes = json.load(res)["nodes"]
-        return [n for n in nodes if well_formed_node(n)][:500]
+        good = [n for n in nodes if well_formed_node(n)][:500]
+        write_cache(cache, good)
+        return good
     except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"status node list unavailable: {error}", file=sys.stderr)
-        return []
+        print(f"status node list unavailable, using the last good list: {error}", file=sys.stderr)
+        try:
+            return [n for n in json.load(open(cache)) if well_formed_node(n)]
+        except (OSError, ValueError, TypeError):
+            return []
+
+
+def write_cache(path, nodes):
+    """Atomic: a reader sees the old list or the new one, never half of one. A cache that cannot be written never fails the checks."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w") as out:
+            json.dump(nodes, out)
+        os.replace(tmp, path)
+    except OSError as error:
+        print(f"status node list cache not written: {error}", file=sys.stderr)
 
 
 def node_checks(nodes, cfg):
