@@ -367,7 +367,7 @@ class Schedule(unittest.TestCase):
 
     def test_pool_sizes_come_from_the_pool_scripts(self):
         sizes = plan.pool_sizes()
-        self.assertEqual(sorted(sizes), ['browser', 'linux', 'macos', 'windows'])
+        self.assertEqual(sorted(sizes), ['browser', 'linux', 'macos', 'modal', 'windows'])
         self.assertTrue(all(isinstance(count, int) and count > 0 for count in sizes.values()), sizes)
 
 

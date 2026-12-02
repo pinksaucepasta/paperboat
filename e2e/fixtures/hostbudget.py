@@ -29,7 +29,7 @@ import threading
 import time
 
 from e2e.core import platforms as P, verdict as V
-from e2e.fixtures import blacksmith, pool, warm
+from e2e.fixtures import blacksmith, modal_host, pool, warm
 from e2e.platforms import guard
 
 LINUX = 'linuxpool'
@@ -71,6 +71,8 @@ def linux_need(test, platform):
     devices = sum(int(need.partition(':')[2]) for need in test.needs if need.startswith('devices:'))
     if platform in (P.MACOS, P.WINDOWS):
         devices = max(devices - 1, 0)
+    if platform in P.CONTAINERS and modal_host.enabled():
+        devices = 0  # each is a Modal sandbox (fixtures/modal_host.py)
     return devices + int(wants_browser(test))
 
 

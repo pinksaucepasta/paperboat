@@ -69,6 +69,8 @@ def main(argv=None):
                               help=f'cells of the {name} queue at once (any of these gives one more estimate)')
     planning.add_argument('--containers', action='store_true',
                           help='Linux rows marked box=... in plan.py run their machines as Docker containers on one host')
+    planning.add_argument('--modal', action='store_true',
+                          help='with --containers: the box cells\' machines are Modal sandboxes (one each, E2E_MODAL_SLOTS at once)')
     planning.add_argument('--box-density', type=int, default=0, help='containers per Linux host (default 4)')
     planning.add_argument('--runs', default='', help='run dirs with a results.json to take durations from (comma separated)')
     warming = commands.add_parser('warm', help='claim hosts as `run --preclaim` does, hold them, free them (no cells)')
@@ -134,6 +136,8 @@ def main(argv=None):
     if args.command == 'plan':
         select = (split(args.tests) or None, split(args.platforms) or None, args.copies)
         plans.BOX_DENSITY = args.box_density or plans.BOX_DENSITY
+        plans.MODAL = args.modal
+        args.containers = args.containers or args.modal
         plans.BROWSER_HOSTS = args.browser_hosts or plans.BROWSER_HOSTS
         limit = args.limit * 60
         groups, own = plans.group_cells(tests, *select, containers=args.containers, limit=limit)
