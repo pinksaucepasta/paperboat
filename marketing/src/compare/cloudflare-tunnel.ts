@@ -2,6 +2,7 @@ import type { Product } from "../compare-data"
 import { cells } from "./shared"
 
 const sources = {
+  dockerUpdate: "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/update-cloudflared/",
   tunnel: "https://developers.cloudflare.com/tunnel/",
   start: "https://developers.cloudflare.com/tunnel/get-started/",
   quick: "https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/",
@@ -172,6 +173,7 @@ export const cloudflare: Product = {
     private_network: ["Yes, through Cloudflare Mesh", "mesh"],
     private_names: ["Private hostnames through routes", "mesh"],
     no_client: ["Client needed, except browser SSH", "sshBrowser"],
+    containers: ["Yes for cloudflared, as a non-root user", "dockerUpdate"],
     setup_one_line: ["One install command per server", "start"],
     encryption_native: ["Encrypted to Cloudflare's network", "client"],
     encryption_public: ["Passes through Cloudflare, with WAF and CDN", "tunnel"],

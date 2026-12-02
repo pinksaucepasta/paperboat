@@ -2,6 +2,7 @@ import type { Product } from "../compare-data"
 import { cells } from "./shared"
 
 const sources = {
+  cli: "https://docs.pangolin.net/manage/clients/platforms/cli",
   home: "https://docs.pangolin.net",
   pricing: "https://pangolin.net/pricing",
   resources: "https://docs.pangolin.net/manage/resources/understanding-resources",
@@ -174,6 +175,7 @@ export const pangolin: Product = {
     private_network: ["Yes, clients reach hosts and whole ranges", "resources"],
     private_names: ["Yes, aliases and private HTTPS names", "privateHttp"],
     no_client: ["Public resources yes; private ones need a client", "resources"],
+    containers: ["Sites yes; the client needs NET_ADMIN and a TUN device", "cli"],
     setup_one_line: ["Provisioning keys bootstrap many sites", "provisioning"],
     encryption_native: ["WireGuard, peer-to-peer when possible", "nat"],
     encryption_public: ["TLS ends at Pangolin's reverse proxy", "http"],

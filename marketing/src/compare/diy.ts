@@ -48,6 +48,7 @@ const c = cells(sources, {
   private_network: ["ssh -L and -J, host by host", "ssh"],
   private_names: ["No; host and port by hand", "ssh"],
   no_client: ["Yes, plain ssh, with a reachable port", "ssh"],
+  containers: ["Yes, plain sshd, with a reachable port", "sshd"],
   setup_one_line: ["Your own scripts"],
   encryption_native: ["Yes, SSH, also through a jump host", "config"],
   encryption_public: ["Yours to set up, for example frp TLS", "frp"],

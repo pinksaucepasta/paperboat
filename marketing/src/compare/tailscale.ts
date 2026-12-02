@@ -3,6 +3,7 @@ import { cells } from "./shared"
 
 // Every claim below was read on these pages on 2026-12-02. "No" means the page describes no such feature.
 const sources = {
+  userspace: "https://tailscale.com/docs/concepts/userspace-networking",
   ssh: "https://tailscale.com/kb/1193/tailscale-ssh",
   console: "https://tailscale.com/kb/1216/tailscale-ssh-console",
   recorder: "https://tailscale.com/docs/features/tsrecorder",
@@ -170,6 +171,7 @@ export const tailscale: Product = {
     private_network: ["Yes, peer-to-peer, with subnet routers", "pricing"],
     private_names: ["An HTTPS name per device, through Serve", "serve"],
     no_client: ["No, each device runs the Tailscale app", "download"],
+    containers: ["Yes by default, but other apps need a proxy to reach peers", "userspace"],
     setup_one_line: ["Auth keys join devices; the rest is yours", "keys"],
     encryption_native: ["End to end with WireGuard", "ssh"],
     encryption_public: ["TLS ends on your device", "funnel"],

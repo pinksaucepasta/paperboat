@@ -3,6 +3,7 @@ import { cells } from "./shared"
 
 // Every claim below was read on these pages in December 2026.
 const sources = {
+  docker: "https://goteleport.com/docs/installation/single-machine/docker/",
   matrix: "https://goteleport.com/docs/feature-matrix/",
   tshRef: "https://goteleport.com/docs/reference/cli/tsh/",
   tshGuide: "https://goteleport.com/docs/connect-your-client/teleport-clients/tsh/",
@@ -162,6 +163,7 @@ export const teleport: Product = {
     private_network: ["VNet proxies TCP apps and SSH servers", "vnet"],
     private_names: ["Local DNS names through VNet", "vnet"],
     no_client: ["Web UI in a browser; otherwise tsh", "web"],
+    containers: ["Yes, the teleport and tbot images need none", "docker"],
     setup_one_line: ["An agent per server, joined with a token", "joinMethods"],
     encryption_native: ["End to end for SSH, unless proxy-recorded", "recording"],
     encryption_public: ["n/a"],

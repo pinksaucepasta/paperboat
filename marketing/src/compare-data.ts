@@ -36,6 +36,7 @@ export type RowId =
   | "private_network"
   | "private_names"
   | "no_client"
+  | "containers"
   | "setup_one_line"
   | "encryption_native"
   | "encryption_public"
@@ -142,6 +143,7 @@ export const sections: Section[] = [
       { id: "private_network", label: "Machines reach each other" },
       { id: "private_names", label: "A private HTTPS address for each port" },
       { id: "no_client", label: "No VPN client or network adapter" },
+      { id: "containers", label: "Runs in a container without extra privileges" },
     ],
   },
   {
@@ -243,6 +245,7 @@ export const paperboat = {
     private_network: ["Yes, encrypted end to end"],
     private_names: ["Yes, by port number or a name you choose"],
     no_client: ["Yes, works next to any VPN"],
+    containers: ["Yes, no TUN device or added capabilities"],
     setup_one_line: ["Yes, recipes: access, secrets, config, tunnels"],
     encryption_native: ["End to end; direct when possible"],
     encryption_public: ["TLS at Paperboat's edge, or passed through to you"],

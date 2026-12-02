@@ -2,6 +2,7 @@ import type { Product } from "../compare-data"
 import { cells } from "./shared"
 
 const sources = {
+  docker: "https://ngrok.com/docs/using-ngrok-with/docker",
   pricing: "https://ngrok.com/pricing",
   free: "https://ngrok.com/docs/pricing-limits/free-plan-limits",
   agent: "https://ngrok.com/docs/gateway/agent",
@@ -149,6 +150,7 @@ export const ngrok: Product = {
     private_network: ["Internal endpoints, routed through ngrok", "sshrdp"],
     private_names: ["No", "agent"],
     no_client: ["Yes, an agent dials out on port 443", "device"],
+    containers: ["Yes, the agent needs no extra privileges", "docker"],
     setup_one_line: ["Per machine: install, add an authtoken", "authtokens"],
     encryption_native: ["n/a"],
     encryption_public: ["TLS ends at ngrok; end-to-end TLS optional", "tls"],
