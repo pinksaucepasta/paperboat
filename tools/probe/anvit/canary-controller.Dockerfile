@@ -1,5 +1,5 @@
-# The status page probe of one vantage point (tools/probe/status_run.py, every minute): http/tuf/net checks plus the canary steps it
-# drives on its host's canary machine over ssh. Build context: the repository root. See compose.yaml for how it runs.
+# The node's access canary and status page probe in one container (tools/probe/canary.py, every minute): the ring steps from its canary
+# machine to the next one, the status checks of this vantage, alerts. Build context: the repository root. See compose.yaml.
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends python3 curl openssl openssh-client ca-certificates \
  && rm -rf /var/lib/apt/lists/*
@@ -10,4 +10,4 @@ COPY deploy/health_report.py /deploy/health_report.py
 # uid 1000 (the base image's `ubuntu`) is the pbt user of the canary machine: its relay file directory is mode 0700 for that uid only
 USER 1000:1000
 ENV HOME=/tmp
-ENTRYPOINT ["/opt/probe/run-every.sh", "60", "python3", "/opt/probe/status_run.py"]
+ENTRYPOINT ["/opt/probe/run-every.sh", "60", "python3", "/opt/probe/canary.py"]

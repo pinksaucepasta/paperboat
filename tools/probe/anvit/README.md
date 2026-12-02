@@ -1,75 +1,65 @@
-# Probes on the anvit host
+# Probes on a node host (anvit, eu-1, us-west-1)
 
-anvit is the India edge and relay node (`pbh`, region `mumbai`). It also hosts canary machine B and two probes, all in Docker:
+Every edge/relay node runs the same monitoring, all in Docker: the node's canary machine and one controller.
 
-| Container | What | Schedule |
+| Container | What | Limit |
 |---|---|---|
-| `pb-canary-b` | canary machine B (systemd container, `tools/probe/canary-setup.sh`) | always |
-| `pb-canary` | access canary controller (`canary.py`, same image as the status probe): the ring steps from B to the next machine, consecutive-failure alerts in `/state/alerts.log` | every minute |
-| `pb-status-probe` | status page vantage point B (`status_run.py`): http/tuf checks, relay checks, canary steps run on B | every minute |
-| `pb-browser-canary` | browser canary (`browser_canary.py`): Chromium and WebKit through every edge | every 5 minutes |
+| `pb-canary-b` / `pb-canary-eu` / `pb-canary-us` | the node's canary machine (systemd container, `tools/probe/canary-setup.sh`) | 512 MB |
+| `pb-canary` | access canary + status page probe of this vantage (`canary.py`, every minute): the ring steps to the next node's machine, the status checks, alerts | 256 MB |
+| `pb-browser-canary` | browser canary (`browser_canary.py`): Chromium and WebKit through the other edges, every 5 minutes; anvit and eu-1 only | 1 GB |
 
-The probes are non-root, read-only root filesystem, no capabilities, no docker socket, CPU and memory limited, restart
-unless stopped. They mount only their own files read-only: the status probe its config, signing key and ssh key, plus canary B's relay
-file; the browser canary its console login, ssh key and its own state directory. They reach B over ssh as `pbt` on the internal docker
-network `pb-probe` (key in `/etc/paperboat-probe`), not through the docker socket. B shares its signed relay file through the volume
-`pb-canary-b-relays` (read-only for the probe).
+Containers are non-root, read-only root filesystem, no capabilities, no docker socket, restart unless stopped, `oom_score_adj` 800 and
+`cpu_shares` 128 (the kernel kills monitoring before the pbh edge and relay), and mount only their own files read-only. They reach the canary
+machine over ssh as `pbt` on the docker network `pb-probe`, not through the docker socket. The machine shares its signed relay file through the
+volume `pb-canary-b-relays` (read-only for `pb-canary`; the volume has that name on every node).
 
 ## Host files
 
 ```
-/etc/paperboat-probe/status.json            status probe config (tools/probe/status_report.py; key_file /status/status.key,
-                                            relay_set_cmd 'cat /relays/peer-network-relays-v1-*.json', probe.env.RUN_B = the ssh prefix below)
-/etc/paperboat-probe/status.key             vantage signing key (mounted read-only at /status/status.key, inside the writable
-                                            /var/lib/paperboat-probe/status where status_report.py keeps <key_file>.nodes.json)
-/etc/paperboat-probe/canary.env             pb-canary: RUN_B (ssh prefix below, with canary.key), CANARY_B = this node's machine, CANARY_A = the next in the ring,
-                                            PROBE_STEPS, CANARY_ENV_NAME/VALUE (mode 0600)
-/etc/paperboat-probe/canary.key, canary.known_hosts   pb-canary's ssh key (uid 1000) and the canary machine's host key; same names on every node
-/etc/paperboat-probe/canary-b.key, canary-b-status.key, canary-b.known_hosts   ssh keys (browser canary uid 10001, status probe uid 1000) for pbt on B, B's host key (mode 0444)
-/etc/paperboat-probe/browser-canary.env     CANARY_TUNNEL_URL, CANARY_EDGES, BROWSER_CANARY_CONSOLE, BROWSER_CANARY_RUN
-/etc/paperboat-probe/browser-canary/{email,password}   the console account of the browser canary
-/var/lib/paperboat-probe/browser-canary     its state (history, console session, shots); ~/.local/state/paperboat-browser-canary
-                                            links here because the build host's canary collects the history from that path
+/etc/paperboat-probe/status.json     status config (tools/probe/status_report.py): vantage, key_file /status/status.key, url, alert_url, checks, steps
+                                     (probe.sh step -> status unit), relay_set_cmd 'cat /relays/peer-network-relays-v1-*.json'
+/etc/paperboat-probe/status.key      the vantage's signing key (mounted at /status/status.key inside the writable /var/lib/paperboat-probe/status,
+                                     where status_report.py keeps <key_file>.nodes.json)
+/etc/paperboat-probe/canary.env      pb-canary (mode 0600): RUN_B (ssh prefix below), CANARY_B = this node's machine, CANARY_A = the next in the ring,
+                                     PROBE_STEPS, CANARY_ENV_NAME/VALUE, and the per-node steps (see Canary ring)
+/etc/paperboat-probe/canary.key, canary.known_hosts   pb-canary's ssh key (uid 1000) for pbt on the canary machine, and its host key
+/etc/paperboat-probe/browser-canary.env, browser-canary/{email,password}, canary-b.key, canary-b.known_hosts   the browser canary (uid 10001)
+/var/lib/paperboat-probe/{canary,status,browser-canary}   state (alerts.log, alerts.spool, history, status.json)
 ```
-Files are mode 0400, owned by uid 1000 for the status probe (it must read the canary machine's relay file, which only uid 1000 can) and 10001 for the browser canary. RUN_B / BROWSER_CANARY_RUN is
-`ssh -i /config/canary-b.key -o BatchMode=yes -o UserKnownHostsFile=/config/canary-b.known_hosts -o StrictHostKeyChecking=yes pbt@pb-canary-b env HOME=/home/pbt XDG_RUNTIME_DIR=/run/user/1000`.
+Files are mode 0400, owned by uid 1000 for `pb-canary` (it must read the canary machine's relay file, which only uid 1000 can) and 10001 for the
+browser canary. RUN_B is `ssh -i /config/canary.key -o BatchMode=yes -o UserKnownHostsFile=/config/canary.known_hosts -o StrictHostKeyChecking=yes pbt@<canary container> env HOME=/home/pbt XDG_RUNTIME_DIR=/run/user/1000`.
 
 ## Run
 
 ```sh
 docker network create pb-probe
-CANARY_PROBE_KEY=/etc/paperboat-probe/canary-b.key.pub \
-CANARY_DOCKER_ARGS='--network pb-probe -v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network' \
-  tools/probe/canary-setup.sh ...                     # a new canary machine B; an existing one is moved with docker commit (below)
-COMPOSE_PROFILES=browser docker compose -f tools/probe/anvit/compose.yaml up -d --build   # no profile: the status probe only
+CANARY_PROBE_KEY=/etc/paperboat-probe/canary.key.pub \
+CANARY_DOCKER_ARGS='--network pb-probe -v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network --oom-score-adj 800 --cpu-shares 128' \
+  tools/probe/canary-setup.sh ...                     # a new canary machine; an existing one is moved with docker commit (below)
+COMPOSE_PROFILES=browser docker compose -f tools/probe/anvit/compose.yaml up -d --build   # no profile: pb-canary only (us-west-1)
 ```
-On a host that also runs the pbh edge and relay, monitoring must never endanger them: every monitoring container has a hard memory
-limit (`STATUS_PROBE_MEM`, `BROWSER_CANARY_MEM` override the defaults), `oom_score_adj: 800` and `cpu_shares: 128`; give canary machine B
-the same (`CANARY_DOCKER_ARGS='... --oom-score-adj 800 --cpu-shares 128'`). A host with little memory (us-west-1, 1.9 GB) runs no browser canary.
-`docker compose down` removes the containers but never `pb-canary-b` (it is not in this project: its identity lives in its filesystem).
+Monitoring must never endanger the edge and relay: hard memory limits (`CANARY_MEM`, `BROWSER_CANARY_MEM` override the defaults) and the priorities
+above; us-west-1 (1.9 GB) runs no browser canary. `docker compose down` never removes a canary machine (its identity lives in its filesystem).
 
-Moving the existing B: write the probe key into it (`CANARY_PROBE_KEY` step of canary-setup.sh), `docker stop pb-canary-b`,
-`docker commit pb-canary-b pb-canary-b:state`, `docker rename pb-canary-b pb-canary-b-old`, `docker run` the same flags as
-canary-setup.sh with `CANARY_DOCKER_ARGS` and the committed image; remove `-old` when the probes are green.
-
-The browser canary pins each link host to one edge without a container per job: Chromium by `--host-resolver-rules`, WebKit through a local SOCKS5 mapper
-(`BROWSER_CANARY_LOCAL=1`, `browser_canary.mjs launch`). Playwright reports the address reached (WebKit: the mapper reports its dial),
-so the "reached the pinned edge" check is unchanged.
-
-Not tested here: anvit's own edge. A request from anvit to its own public address gets a 503 from the edge (`preview_unserved
-stage=forward_failed at=forward_open`, the request never reaches another node) while the same request from any other host is 200, so
-the browser canary's `CANARY_EDGES` lists the other edges only; the India edge is covered by the build host's access canary and by
-the status page probes. Build contexts are the repository root (`.dockerignore` next to each Dockerfile keeps them small).
-
-Edge/relay nodes (eu-1, us-west-1) run the status probe with a small canary machine whose relay file it reads (volume `pb-canary-b-relays`, mounted at `/relays`; the machine is created with `CANARY_DOCKER_ARGS='-v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network --oom-score-adj 800 --cpu-shares 128'`), with `node.compose.yaml` as an override:
-`/etc/paperboat-probe/status.json` has `vantage: region:<server region id>`, `key_file`, `url`, `nodes_url`, `nodes_cache` (in the writable
-`/var/lib/paperboat-probe/status`), `edge_check_url`, `net_urls`, `relay_set_cmd` (`cat /relays/peer-network-relays-v1-*.json`) and no checks or steps (the Worker judges a node only from other regions' probes).
+Moving an existing machine: write the probe key into it (`CANARY_PROBE_KEY` step of canary-setup.sh), `docker stop`, `docker commit <machine> <machine>:state`,
+`docker rename <machine> <machine>-old`, `docker run` the same flags as canary-setup.sh with `CANARY_DOCKER_ARGS` and the committed image; remove `-old` when green.
 
 ## Canary ring
 
 Each node's canary machine tests the next, with the full set (exec, ssh, send, env, api_auth), so every region pair direction runs once a minute:
-anvit `canary-b` → eu `canary-eu` → us `canary-us` → `canary-b`. Nothing runs on the build host. Each node's `pb-canary` (`canary.py`) runs
-probe.sh's B-driven steps (`canary.env`): `CANARY_B` = its own machine, `CANARY_A` = the next one in the ring, `RUN_A=false`, `PROBE_STEPS` =
-`exec_b_to_a ssh_b_to_a send_b_to_a env_b_to_a api_auth_b` (`CANARY_ENV_NAME`/`CANARY_ENV_VALUE` hold the managed ENV fixture).
-A failing step names the pair in its error (`canary-eu -> canary-us: ...`). Every send removes the file it delivered from the receiver's Inbox.
-A new canary machine receives the ENV value only after a device that holds the vault is unlocked once (`pb env unlock --password-file`).
+anvit `canary-b` → eu `canary-eu` → us `canary-us` → `canary-b`. Nothing runs on the build host. `pb-canary` runs probe.sh's B-driven steps:
+`CANARY_B` = its own machine, `CANARY_A` = the next one in the ring, `RUN_A=false`, `PROBE_STEPS` = `exec_b_to_a ssh_b_to_a send_b_to_a env_b_to_a api_auth_b`
+(`CANARY_ENV_NAME`/`CANARY_ENV_VALUE` hold the managed ENV fixture). A failing step names the pair in its error (`canary-eu -> canary-us: ...`).
+Every send removes the file it delivered from the receiver's Inbox. A new canary machine receives the ENV value only after a device that holds the
+vault is unlocked once (`pb env unlock --password-file`).
+
+Alerts (red and recovery lines) go to `/state/alerts.log` and, through the spool `/state/alerts.spool`, to the status Worker (`alert_url`,
+signed with the vantage key); lines it did not take are sent again next run.
+
+## Browser canary
+
+It pins each link host to one edge without a container per job: Chromium by `--host-resolver-rules`, WebKit through a local SOCKS5 mapper
+(`BROWSER_CANARY_LOCAL=1`, `browser_canary.mjs launch`). Playwright reports the address reached (WebKit: the mapper reports its dial), so the
+"reached the pinned edge" check is unchanged. A node's own edge answers itself on eu-1 and us-west-1; anvit's own public address gets a 503
+(`preview_unserved stage=forward_failed at=forward_open`), so anvit's `CANARY_EDGES` lists the other edges only. Build contexts are the repository root
+(`.dockerignore` next to each Dockerfile keeps them small).

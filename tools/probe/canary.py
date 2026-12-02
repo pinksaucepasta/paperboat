@@ -23,7 +23,7 @@ failures set "browser_red", never "red": "red" is what the deploy gate (deploy/g
 result that is minutes old would refuse, or roll back, the very deploy that fixes it.
 The probe's environment (RUN_A, CANARY_A, ...) comes from the unit's EnvironmentFile.
 """
-import fcntl, json, os, subprocess, sys, time
+import fcntl, hashlib, json, os, re, subprocess, sys, time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -227,7 +227,54 @@ def write(path, text):  # atomic, so the status page and the deploy gate never r
     tmp.replace(path)
 
 
+SPOOL_MAX = 200
+SPOOL_POST = 20  # lines per post (the Worker's limit; its byte limit is 8192)
+
+
+def alert_line(text, at):
+    """One alert line for the status Worker: red or recovered, the step it names, one line of at most 300 characters."""
+    text = " ".join(text.split())[:300]
+    step = re.match(r"canary (?:RED|RECOVERED): ([\w.:>-]{1,64})", text)
+    return {"id": hashlib.sha256(f"{at}\n{text}".encode()).hexdigest()[:16], "kind": "recovered" if "RECOVERED" in text[:20] else "red",
+            "step": step.group(1) if step else "canary", "text": text, "at": at}
+
+
+def flush_alerts(messages=()):
+    """Queue this run's alert lines in the spool and post what is queued to the status Worker (alert_url in the status probe config,
+    signed with the vantage's key). A line leaves the spool when the Worker accepted or rejected it; any other answer keeps it for
+    the next run, at most SPOOL_MAX lines.
+    shortcut: the spool is not locked, so the hourly account run and a minute run that overlap could drop a queued line; upgrade when alerts must never be lost."""
+    try:
+        import status_report as report
+        cfg = report.load_config()
+        if not cfg or not cfg.get("alert_url"):
+            return
+        spool = STATE / "alerts.spool"
+        try:
+            queued = [json.loads(line) for line in spool.read_text().splitlines()]
+        except (OSError, ValueError):
+            queued = []
+        queued = (queued + [alert_line(m, now()) for m in messages])[-SPOOL_MAX:]
+        while queued:
+            batch = queued[:SPOOL_POST]
+            while len(json.dumps(batch)) > 7000 and len(batch) > 1:
+                batch = batch[:-1]
+            try:
+                accepted, rejected = report.post_alerts(cfg, batch)
+            except Exception as error:  # down, refused, rate limited or an unreadable answer: send the same lines again next run
+                print(f"alert post failed: {error}", file=sys.stderr)
+                break
+            done = set(accepted) | set(rejected)
+            queued = [q for q in queued if q["id"] not in done]
+            if not done & {b["id"] for b in batch}:
+                break
+        write(spool, "".join(json.dumps(q) + "\n" for q in queued))
+    except Exception as error:  # the alerts.log line is already written; delivery must never fail the run
+        print(f"alert delivery failed: {error}", file=sys.stderr)
+
+
 def send_alert(message):
+    flush_alerts([m for m in message.split("\n") if m])
     thread = os.environ.get("CANARY_ALERT_THREAD")
     if not thread:
         return
@@ -343,6 +390,7 @@ def main():
            "ok": all(s["ok"] for s in steps), "steps": steps,
            "group": "account" if "--account" in sys.argv[1:] else "access"}
     record(run, send_alert)
+    flush_alerts()  # lines the Worker did not take earlier
     if run["group"] == "access":
         status_report(run)
         collect_browser(send_alert)

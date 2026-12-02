@@ -304,5 +304,69 @@ class HealthPush(unittest.TestCase):
             self.assertIsNone(health_report.push("canary", {}))
 
 
+
+class AlertDelivery(unittest.TestCase):
+    """Alert lines go to the status Worker (alert_url) through a spool: taken or refused lines leave it, others are sent again."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        patcher = patch.object(canary, "STATE", Path(self.tmp.name))
+        patcher.start(); self.addCleanup(patcher.stop); self.addCleanup(self.tmp.cleanup)
+        self.cfg = {"vantage": "region:eu", "alert_url": "https://status.example.test/api/probe/alert", "key_file": "/nonexistent"}
+        import status_report
+        self.report = status_report
+        self.load = patch.object(status_report, "load_config", lambda: self.cfg)
+        self.load.start(); self.addCleanup(self.load.stop)
+
+    def spool(self):
+        path = canary.STATE / "alerts.spool"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_line_shape(self):
+        red = canary.alert_line("canary RED: exec_b_to_a failed 2 runs in a row (last 2026-12-02T11:00:00Z): canary-eu -> canary-us: boom\nsecond line", "2026-12-02T11:01:00Z")
+        self.assertEqual((red["kind"], red["step"]), ("red", "exec_b_to_a"))
+        self.assertNotIn("\n", red["text"])
+        self.assertRegex(red["id"], r"^[0-9a-f]{16}$")
+        back = canary.alert_line("canary RECOVERED: edge_5.78.221.54 passes again (x)", "2026-12-02T11:02:00Z")
+        self.assertEqual((back["kind"], back["step"]), ("recovered", "edge_5.78.221.54"))
+        self.assertEqual(canary.alert_line("canary can't post its report", "t")["step"], "canary")
+        self.assertEqual(len(canary.alert_line("canary RED: x " + "y" * 900, "t")["text"]), 300)
+
+    def test_accepted_and_rejected_lines_leave_the_spool(self):
+        posted = []
+        def post(cfg, lines):
+            posted.append([l["id"] for l in lines])
+            if len(posted) > 1:
+                raise OSError("down")
+            return [lines[0]["id"]], [lines[1]["id"]]
+        with patch.object(self.report, "post_alerts", post):
+            canary.flush_alerts(["canary RED: a failed 1 run (x)", "canary RED: b failed 1 run (x)", "canary RED: c failed 1 run (x)"])
+        self.assertEqual([s["step"] for s in self.spool()], ["c"])
+        self.assertEqual(len(posted[0]), 3)
+
+    def test_a_refused_post_keeps_the_same_lines_for_the_next_run(self):
+        def down(cfg, lines):
+            raise OSError("HTTP Error 429")
+        with patch.object(self.report, "post_alerts", down):
+            canary.flush_alerts(["canary RED: a failed 1 run (x)"])
+        first = self.spool()
+        self.assertEqual(len(first), 1)
+        seen = []
+        with patch.object(self.report, "post_alerts", lambda cfg, lines: (seen.append(lines) or ([l["id"] for l in lines], []))):
+            canary.flush_alerts()
+        self.assertEqual(seen[0], first)
+        self.assertEqual(self.spool(), [])
+
+    def test_the_spool_is_bounded_and_unconfigured_does_nothing(self):
+        def down(cfg, lines):
+            raise OSError("down")
+        with patch.object(self.report, "post_alerts", down):
+            canary.flush_alerts([f"canary RED: s{i} failed 1 run (x)" for i in range(canary.SPOOL_MAX + 5)])
+        self.assertEqual(len(self.spool()), canary.SPOOL_MAX)
+        self.cfg = {}
+        (canary.STATE / "alerts.spool").unlink()
+        canary.flush_alerts(["canary RED: z failed 1 run (x)"])
+        self.assertEqual(self.spool(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
