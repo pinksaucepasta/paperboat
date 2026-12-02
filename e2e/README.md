@@ -353,6 +353,8 @@ for each). The lifecycle runs last: it unassigns the machine and deletes the rep
 needs a team on the account; the row creates one through `teams.create` when the account has none. Wrappers: `e2e/fixtures/smoke_g22.py`
 (selftests `e2e/selftests/test_g22.py`). The SSH repository check needs sshd on the machine: a skipped SSH check is a FAIL.
 
+Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories, and the team default check buys a team in the Stripe sandbox (`teams.create`) when the account has none. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
+
 ## A golden run in shards
 
 Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...

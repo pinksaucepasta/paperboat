@@ -130,6 +130,8 @@ def apply(t, machine):
                                    'so nothing can be written'})
 def run(t):
     account = t.account()
+    session = t.browser(account, 'console')  # before the machine: on macOS and Windows that host is claimed last
+    session.prepare('chromium')  # console_github.mjs imports the pinned Playwright, which a driver run would install
     machine = common.single(t, account)
     with t.setup('git and a bare repository on the machine'):
         if machine.platform in PACKAGES:
@@ -215,7 +217,6 @@ def run(t):
         t.wait_until(healthy, SYNC_BOUND, 'config status healthy', interval=4)
 
     # the console check first: it changes nothing on the machine
-    session = t.browser(account, 'console')
     checks = []
     with t.step('console GitHub connect check runs to its end', independent=True):
         checks = smoke_g22.github_connect(t, session)
@@ -227,6 +228,7 @@ def run(t):
     with t.setup('the account has a team for the team default check'):
         if not common.pb_json(t, machine, 'team', 'list', '--json'):
             teams.create(t, account)
+    receipt = {}  # a failed smoke leaves no receipt: its checks then fail one by one, not as a NameError
     with t.step('config sync lifecycle smoke runs to its end'):
         directory = smokerun.stage(machine, 'config_sync_lifecycle')
         receipt = smokerun.run(t, machine, directory, 'config_sync_lifecycle', [machine.name],
