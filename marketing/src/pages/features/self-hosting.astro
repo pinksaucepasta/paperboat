@@ -1,6 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
+import Install from "../../components/Install.astro"
 import { selfhostInstallUrl } from "../../site"
 
 const faq = [
@@ -113,6 +114,7 @@ const commands: [string, string][] = [
 
   <Row id="setup-title" title="One line to set up" points={["Ubuntu 22.04 to 26.04, or Debian 12 or 13", "amd64 or arm64, with a public IP address", "Run the line again to upgrade in place"]}>
     <p>One install line on your server, then paste its address and code into the console. Docker is added if it's missing.</p>
+    <div class="setup-install"><Install selfhost /></div>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float steps">
@@ -130,6 +132,10 @@ const commands: [string, string][] = [
 </Feature>
 
 <style>
+  .setup-install {
+    margin-top: var(--s4);
+  }
+
   .hv {
     display: grid;
     gap: 20px;

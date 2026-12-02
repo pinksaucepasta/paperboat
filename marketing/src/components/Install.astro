@@ -1,6 +1,6 @@
 ---
 import Icon from "./Icon.astro"
-import { installCommand, sourceUrl, windowsInstallCommand } from "../site"
+import { installCommand, selfhostInstallUrl, sourceUrl, windowsInstallCommand } from "../site"
 /**
  * The install command, with its copy button inside the box; below it the platform switch and a link
  * to the script itself. No script: radio inputs pick the platform, so both commands share one box.
@@ -8,16 +8,29 @@ import { installCommand, sourceUrl, windowsInstallCommand } from "../site"
 interface Props {
   /** "light" on the sky and night sections (a white box), "dark" on a black panel; the default is a black box on the page. */
   tone?: "light" | "dark"
+  /** The self-host server's install line instead of pb's (Linux servers only). */
+  selfhost?: boolean
 }
-const { tone } = Astro.props
+const { tone, selfhost } = Astro.props
 const id = `os-${Math.random().toString(36).slice(2, 8)}`
-const commands = [
+const commands = selfhost
+  ? [
+      {
+        key: "unix",
+        label: "Linux server",
+        command: `curl -fsSL ${selfhostInstallUrl} | sh -s -- --both`,
+        shown: `curl -fsSL \\\n  ${selfhostInstallUrl} \\\n  | sh -s -- --both`,
+        prompt: "$",
+        script: `${sourceUrl}/blob/main/helper/deploy/install.sh`,
+      },
+    ]
+  : [
   { key: "unix", label: "macOS & Linux", command: installCommand, prompt: "$", script: `${sourceUrl}/blob/main/cli/tools/install.sh` },
   { key: "windows", label: "Windows", command: windowsInstallCommand, prompt: ">", script: `${sourceUrl}/blob/main/cli/tools/install.ps1` },
 ]
 ---
 
-<div class:list={["install", tone]}>
+<div class:list={["install", tone, { long: selfhost }]}>
   <input class="os-input" type="radio" name={id} id={`${id}-unix`} checked />
   <input class="os-input" type="radio" name={id} id={`${id}-windows`} data-windows-tab />
   <div class="boxes">
@@ -25,7 +38,7 @@ const commands = [
       commands.map((item) => (
         <div class:list={["box", `os-${item.key}`]}>
           <code class="command">
-            <span class="prompt">{item.prompt}</span> {item.command}
+            <span class="prompt">{item.prompt}</span> {"shown" in item ? item.shown : item.command}
           </code>
           <button class="copy" type="button" data-copy={item.command} data-os={item.key} aria-label={`Copy the ${item.label} install command`}>
             <Icon name="copy" size={18} class="when-idle" />
@@ -203,6 +216,14 @@ const commands = [
   /* The command scrolls inside its box; the fade says there is more before the copy button. */
   .command {
     mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  }
+
+  /* The self-host line is too long for one row: it wraps instead of scrolling out of sight. */
+  .long .command {
+    align-items: baseline;
+    padding: 14px 16px;
+    white-space: pre;
+    mask-image: none;
   }
 
   .prompt {
