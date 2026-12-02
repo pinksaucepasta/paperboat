@@ -1,34 +1,52 @@
 ---
 /**
- * The analytics notice: a small card in the corner that never blocks the page and only informs, with one OK.
- * Analytics is cookieless, so nothing needs consent (notice.ts says why and where a real choice would go). It
- * shows when this build has analytics and the browser does not refuse tracking, until dismissed.
+ * The analytics choice: a card in the corner that never blocks the page, with Reject and Accept side by side at
+ * the same size (notice.ts says what each means). It shows when this build has analytics, the browser does not
+ * refuse tracking and the visitor has not chosen; the footer's "Privacy choices" opens it again.
  */
 ---
 
-<section class="notice" aria-label="About analytics" data-notice hidden>
+<section class="notice" role="region" aria-labelledby="notice-title" data-notice hidden>
+  <div class="head">
+    <span class="icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <path d="M5 20V12M12 20V5M19 20v-9" />
+      </svg>
+    </span>
+    <h2 id="notice-title">We use analytics</h2>
+  </div>
   <p class="text">
-    <strong>No cookies here.</strong> We count visits with privacy-friendly analytics that store nothing on your device.
+    We'd like to keep a random ID in your browser so PostHog can count returning visits. No ads, and we never sell data.
     <a href="/legal/privacy/#analytics">Privacy Policy</a>
   </p>
-  <button type="button" class="button button-quiet" data-notice-ok>OK</button>
+  <div class="actions">
+    <button type="button" class="button button-quiet" data-choose="rejected">Reject</button>
+    <button type="button" class="button button-primary" data-choose="accepted">Accept</button>
+  </div>
 </section>
 
 <script>
-  import { browserRefuses, dismissNotice, noticeDismissed } from "../notice"
+  import { browserRefuses, choice, choose, type Choice } from "../notice"
   import { analyticsConfigured } from "../analytics"
 
   const notice = document.querySelector<HTMLElement>("[data-notice]")
-  if (notice && analyticsConfigured && !browserRefuses() && !noticeDismissed()) {
-    notice.hidden = false
-    const close = () => {
-      dismissNotice()
-      notice.hidden = true
+  if (notice && analyticsConfigured && !browserRefuses()) {
+    const open = () => {
+      notice.hidden = false
+      notice.querySelector<HTMLElement>("[data-choose]")?.focus({ preventScroll: true })
     }
-    notice.querySelector("[data-notice-ok]")?.addEventListener("click", close)
-    notice.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") close()
-    })
+    notice.hidden = choice() !== null
+    for (const button of notice.querySelectorAll<HTMLButtonElement>("[data-choose]")) {
+      button.addEventListener("click", () => {
+        choose(button.dataset.choose as Choice)
+        notice.hidden = true
+      })
+    }
+    for (const opener of document.querySelectorAll("[data-privacy-choices]")) {
+      opener.addEventListener("click", open)
+    }
+  } else {
+    for (const opener of document.querySelectorAll<HTMLElement>("[data-privacy-choices]")) opener.closest("li")?.remove()
   }
 </script>
 
@@ -36,51 +54,92 @@
   .notice {
     position: fixed;
     z-index: 60;
-    left: var(--s4);
-    bottom: var(--s4);
-    width: min(400px, calc(100% - 2 * var(--s4)));
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--s3);
-    padding: var(--s3) var(--s3) var(--s3) var(--s4);
-    border-radius: 12px;
+    left: var(--s5);
+    bottom: var(--s5);
+    width: min(360px, calc(100% - 2 * var(--s4)));
+    padding: 20px;
+    border-radius: var(--radius-lg);
     background: var(--paper);
     box-shadow:
       0 0 0 0.5px var(--rule),
-      0 12px 32px rgb(0 20 60 / 0.16);
+      0 1px 2px rgb(0 20 60 / 0.06),
+      0 16px 40px rgb(0 20 60 / 0.16);
   }
 
   .notice[hidden] {
     display: none;
   }
 
-  .text strong {
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--cobalt) 10%, var(--paper));
+    color: var(--cobalt);
+  }
+
+  h2 {
+    font-size: var(--text-ui);
     font-weight: 600;
+    line-height: var(--leading-tight);
     color: var(--ink);
   }
 
   .text {
+    margin-top: 10px;
     font-size: var(--text-small);
     line-height: 1.5;
     color: var(--fog);
   }
 
-  .text a {
-    color: var(--ink);
-    text-decoration: underline;
-    text-underline-offset: 2px;
+  .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--s2);
+    margin-top: var(--s4);
   }
 
+  .actions .button {
+    min-height: 34px;
+    font-size: var(--text-small);
+  }
+
+  .text a {
+    font-size: var(--text-small);
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--rule);
+    text-underline-offset: 3px;
+  }
+
+  .text a:hover {
+    text-decoration-color: currentColor;
+  }
 
   .notice :focus-visible {
     outline: 2px solid var(--cobalt);
     outline-offset: 2px;
   }
 
+  @media (max-width: 520px) {
+    .notice {
+      left: var(--s4);
+      bottom: var(--s4);
+      width: calc(100% - 2 * var(--s4));
+    }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     .notice:not([hidden]) {
-      animation: notice-in 0.2s ease-out;
+      animation: notice-in 0.25s ease-out;
     }
   }
 

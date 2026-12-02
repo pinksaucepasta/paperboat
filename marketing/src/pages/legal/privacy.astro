@@ -84,10 +84,16 @@ const held = [
     <h2>Analytics and cookies</h2>
     <div class="prose">
       <p>
-        We count page views and a few actions with PostHog, cookieless: nothing is stored on or read from your device for it. PostHog tells
-        visits apart with a hash of your network address and browser that changes every day, and discards the address. No session recording,
-        no ad trackers, no profile of you. Do Not Track and Global Privacy Control turn it off. The website sets no cookies; it only remembers
-        in your browser that you closed the analytics notice. The console uses only strictly necessary cookies and
+        We count page views and a few actions with PostHog. The website asks first, with Accept and Reject side by side; you can change your
+        choice any time under Privacy choices at the bottom of every page. If you accept, it keeps two random IDs in your browser's local
+        storage: one for you as a visitor, and one for the current visit, renewed after 30 minutes without activity. They are not cookies and
+        hold nothing about you, and PostHog works out your approximate country and city from your network address, then discards the
+        address. Until you accept, or if you reject, nothing is stored on or read from your device for analytics: PostHog counts the visit
+        with a hash of your network address and browser that changes every day, and discards the address. Rejecting deletes the IDs. No
+        session recording, no ad trackers, no selling of data. Do Not Track and Global Privacy Control turn analytics off entirely. Legal
+        basis: your consent for the IDs (ePrivacy Directive art. 5(3), GDPR Art. 6(1)(a)); our legitimate interest in understanding how the
+        website is used for the counts without them (GDPR Art. 6(1)(f)). The website sets no cookies; it remembers your choice in your
+        browser. The console uses only strictly necessary cookies and
         browser storage, for sign-in, security, preferences and short-lived access to shared terminals and protected previews.
       </p>
     </div>

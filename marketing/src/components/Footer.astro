@@ -61,6 +61,7 @@ import { boatPath, socials } from "../site"
               </li>
             ))
           }
+          <li><button type="button" data-privacy-choices>Privacy choices</button></li>
         </ul>
       </nav>
     </div>
@@ -156,7 +157,8 @@ import { boatPath, socials } from "../site"
   }
 
   .links a:hover,
-  .legal a:hover {
+  .legal a:hover,
+  .legal button:hover {
     color: #fff;
   }
 
@@ -179,7 +181,16 @@ import { boatPath, socials } from "../site"
     gap: var(--s5);
   }
 
-  .legal a {
+  .legal button {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .legal a,
+  .legal button {
     display: inline-flex;
     align-items: center;
     min-height: 32px;
