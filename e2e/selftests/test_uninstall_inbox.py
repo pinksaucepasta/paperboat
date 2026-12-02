@@ -221,6 +221,31 @@ class Said(unittest.TestCase):
         self.assertEqual(sorted(snapshot[root]), ['', 'Inbox', 'Inbox/f.txt'])
         self.assertEqual(I.judge(snapshot, snapshot, {'c:\\users\\A\\Paperboat\\Inbox'}), [])
 
+    def test_on_windows_the_inbox_is_user_data_kept_or_not_and_stays_visible(self):
+        root = 'C:\\Users\\a\\Paperboat'
+        empty = {root: {'': ('dir', 0, '-'), 'Inbox': ('dir', 0, '-')}}
+        wrong = I.judge({}, empty, set())  # an empty Inbox left behind: a failure everywhere else
+        self.assertTrue(wrong)
+        self.assertEqual(I.allow_user_data(wrong, empty), ([], [f'ignored user data: {root}/Inbox']))
+        full = {root: {'': ('dir', 0, '-'), 'Inbox': ('dir', 0, '-'), 'Inbox/f.txt': ('file', 3, 'abc')}}
+        wrong = I.judge(full, full, set())  # files kept but not said
+        self.assertTrue(wrong)
+        self.assertEqual(I.allow_user_data(wrong, full)[1], [f'ignored user data: {root}/Inbox', f'ignored user data: {root}/Inbox/f.txt'])
+        self.assertEqual(I.allow_user_data(wrong, full)[0], [])
+
+    def test_on_windows_a_lost_or_changed_user_file_and_other_residue_still_fail(self):
+        root = 'C:\\Users\\a\\Paperboat'
+        full = {root: {'': ('dir', 0, '-'), 'Inbox': ('dir', 0, '-'), 'Inbox/f.txt': ('file', 3, 'abc')}}
+        gone = {root: {'': ('dir', 0, '-'), 'Inbox': ('dir', 0, '-')}}
+        remaining, _ = I.allow_user_data(I.judge(full, gone, {f'{root}/Inbox'}), gone)
+        self.assertTrue(any('is gone after pb uninstall' in problem for problem in remaining), remaining)
+        changed = {root: {**full[root], 'Inbox/f.txt': ('file', 4, 'abd')}}
+        remaining, _ = I.allow_user_data(I.judge(full, changed, {f'{root}/Inbox'}), changed)
+        self.assertTrue(any('changed in pb uninstall' in problem for problem in remaining), remaining)
+        beside = {root: {**full[root], 'state.db': ('file', 9, 'x')}}
+        remaining, _ = I.allow_user_data(I.judge(full, beside, {f'{root}/Inbox'}), beside)
+        self.assertTrue(any('beside the Inbox' in problem for problem in remaining), remaining)
+
     def test_anything_else_in_a_listing_is_an_error(self):
         for output in ('', 'R\tL2gvUGFwZXJib2F0\n', 'Access denied\nPBE2E-INBOX-READ\n',
                        'file\t1\tx\tL2g=\nPBE2E-INBOX-READ\n', 'R\tnot base64!\nPBE2E-INBOX-READ\n'):

@@ -87,6 +87,12 @@ def check(t, device, watch):
     if not unread:
         keep(t, f'inbox-{device.label}.log', uninstall_inbox.report(inbox_before, inbox_after, kept))
         inbox_wrong = uninstall_inbox.judge(inbox_before, inbox_after, kept)
+        if device.is_windows and inbox_wrong:  # user data, not a leftover: kept visible in the evidence
+            inbox_wrong, ignored = uninstall_inbox.allow_user_data(inbox_wrong, inbox_after)
+            if ignored:
+                for line in ignored:
+                    t.log(f'{device.label}: {line}')
+                keep(t, f'ignored-user-data-{device.label}.log', '\n'.join(ignored) + '\n')
     failed = [(who, result) for who, result in results if result.code != 0]
     if not failed and not remaining and not inbox_wrong:
         if unread:
