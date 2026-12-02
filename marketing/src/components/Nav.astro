@@ -36,6 +36,7 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
 
   <div class="menu" id="nav-menu" hidden>
     <div class="wrap menu-inner">
+      <a class="menu-item menu-all-top" href="/features/"><span class="menu-name">All features</span></a>
       {
         featureGroups.map((group) => (
           <div class="menu-group">
@@ -248,6 +249,11 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     margin-top: var(--s5);
   }
 
+  /* Phones get "All features" first in the menu; wide screens keep it under the side column. */
+  .menu-all-top {
+    font-weight: 500;
+  }
+
   .menu-all {
     display: none;
     font-size: var(--text-ui);
@@ -263,7 +269,8 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     }
 
     .nav-burger,
-    .menu-top {
+    .menu-top,
+    .menu-all-top {
       display: none;
     }
 
