@@ -1,20 +1,28 @@
 // The disposable inbox (mail.tm, an address this test setup creates and alone can read) and the AuthKit sign-up form,
 // shared by fresh_account.mjs and console_invite_mail.mjs. Nothing secret is printed.
 
-// mail.tm answers 429 when several runs share this address: wait as it asks (Retry-After, else 5 s) and retry, at most 8 times
-export const mailtm = async (path, token, body) => {
-  for (let attempt = 0; ; attempt++) {
-    const r = await fetch("https://api.mail.tm" + path, {
-      method: body ? "POST" : "GET",
-      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: body && JSON.stringify(body),
-    })
-    if (r.status === 429 && attempt < 8) {
-      await new Promise((resolve) => setTimeout(resolve, Math.min(30, Number(r.headers.get("retry-after")) || 5) * 1000))
-      continue
+// mail.tm is a third party: 429 (several runs share this address), 5xx and network errors are retried, at most 5 tries
+// (4 waits of Retry-After, else 2^n s, capped 30 s, plus up to 1 s jitter: about 35 s without Retry-After). `sleep` is for tests.
+export const mailtm = async (path, token, body, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))) => {
+  const what = `mail.tm ${path.replace(/\/messages\/.*/, "/messages/<id>")}`
+  for (let attempt = 1; ; attempt++) {
+    let r, failure
+    try {
+      r = await fetch("https://api.mail.tm" + path, {
+        method: body ? "POST" : "GET",
+        headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: body && JSON.stringify(body),
+      })
+      if (r.ok) return r.json()
+      failure = `HTTP ${r.status}`
+      if (r.status !== 429 && r.status < 500) throw new Error(`${what}: ${failure}`)
+    } catch (error) {
+      if (r && r.status !== 429 && r.status < 500) throw error // a refusal that retrying cannot change
+      failure = failure ?? error.message
     }
-    if (!r.ok) throw new Error(`mail.tm ${path.replace(/\/messages\/.*/, "/messages/<id>")}: HTTP ${r.status}`)
-    return r.json()
+    if (attempt >= 5) throw new Error(`${what}: ${failure}`)
+    const asked = Number(r?.headers.get("retry-after"))
+    await sleep(Math.min(30, asked || 2 ** attempt) * 1000 + Math.random() * 1000)
   }
 }
 
