@@ -228,7 +228,11 @@ record() { # record ID STATUS SECONDS DETAIL
   [ "$status" = PASS ] || [ "$status" = SKIP ] || [ "$status" = "NOT RUN" ] || FAILED=1
   printf '%-28s %-5s %6ss  %s\n' "$id" "$status" "$secs" "${detail:0:150}"
   # copy the devices' logs before the next check changes them
-  [ "$status" != FAIL ] || [ -z "${SMOKE_ON_FAIL:-}" ] || timeout 900 "$SMOKE_ON_FAIL" fail "$id" </dev/null >/dev/null 2>&1 || true
+  [ "$status" != FAIL ] || [ -z "${SMOKE_ON_FAIL:-}" ] || timeout 900 "$SMOKE_ON_FAIL" fail "$id" </dev/null >"$(diag_file "onfail-$id")" 2>&1 || true
+}
+# diag_file NAME: a private file in results/diagnostics for one check's full output (kept, never printed or shared)
+diag_file() {
+  (umask 077; mkdir -p "$RESULTS_DIR/diagnostics" && chmod 0700 "$RESULTS_DIR/diagnostics") && echo "$RESULTS_DIR/diagnostics/$RUN_ID.$1.log"
 }
 # Preserve the actual failure without exposing command output in shared receipts.
 record_command_failure() {
@@ -268,10 +272,10 @@ check_device() { # doctor + version on the device itself
   local d=$1 t0 out
   t0=$(now); out=$(pb_on "$d" --version 2>&1)
   if has_version "$EXPECT_VERSION" <<<"$out"; then record "version:$d" PASS $(( $(now)-t0 ))
-  else record "version:$d" FAIL $(( $(now)-t0 )) "$(tr '\n' ' ' <<<"$out" | tail -c 200)"; fi
+  else record_command_failure "version:$d" $(( $(now)-t0 )) "$out"; fi
   t0=$(now); out=$(pb_on "$d" doctor 2>&1)
   if grep -q "Paperboat is healthy" <<<"$out"; then record "doctor:$d" PASS $(( $(now)-t0 ))
-  else record "doctor:$d" FAIL $(( $(now)-t0 )) "$(grep -m3 -E '^(✗|!)|offline|→' <<<"$out" | tr '\n' ' ')"; fi
+  else record_command_failure "doctor:$d" $(( $(now)-t0 )) "$out"; fi
   [ "$d" != "$WINDOWS_TARGET" ] && ! skipped inventory && check_inventory "$d"
   return 0
 }
@@ -286,7 +290,7 @@ check_inventory() {
   on "$d" "mkdir -p /tmp/$RUN_ID && cat > /tmp/$RUN_ID/install_inventory_check.sh" < "$HERE/install_inventory_check.sh" >/dev/null
   out=$(printf '%s\n' "$pass" | on "$d" "PB_SUDO_STDIN=$stdin_flag sh /tmp/$RUN_ID/install_inventory_check.sh; echo rc=\$?" 2>&1); status=$?
   if command_ok "$status" "$out" && grep -q '"ok":true' <<<"$out"; then record "inventory:$d" PASS $(( $(now)-t0 ))
-  else record "inventory:$d" FAIL $(( $(now)-t0 )) "$(grep -o '"remaining":\[[^]]*\]' <<<"$out" | head -c 400)"; fi
+  else record_command_failure "inventory:$d" $(( $(now)-t0 )) "$out"; fi
 }
 
 remote_echo_cmd() { # command that prints $2 on target $1
@@ -330,7 +334,7 @@ collect() { # collect ID TAG EXPECT-MARKER : waits for the background job
     if on "$CLIENT" "test -f /tmp/$RUN_ID/$tag.end"; then completed=1; break; fi
     sleep 15
   done
-  [ "$completed" = 1 ] || { record "$id" FAIL "$((minimum+300))" "job did not finish before deadline"; return; }
+  [ "$completed" = 1 ] || { record_command_failure "$id" "$((minimum+300))" "job did not finish before deadline: $(on "$CLIENT" "cat /tmp/$RUN_ID/$tag.out" 2>&1)"; return; }
   out=$(on "$CLIENT" "cat /tmp/$RUN_ID/$tag.out; echo; echo dur=\$(( \$(cat /tmp/$RUN_ID/$tag.end 2>/dev/null || date +%s) - \$(cat /tmp/$RUN_ID/$tag.start) ))" 2>&1)
   status=$?
   local dur; dur=$(grep -oE 'dur=[0-9]+' <<<"$out" | cut -d= -f2)
@@ -437,7 +441,7 @@ test_terminal() { # test_terminal TARGET [ID-PREFIX]
   t0=$(now)
   out=$(on "$CLIENT" "python3 /tmp/$RUN_ID/term.py $PB_LINUX $t smoke-$marker $(printf '%q' "$line") $marker-42" 2>&1); status=$?
   if [ "$status" = 0 ] && marker_present "$out" TERMINAL_OK; then record "$prefix:$t" PASS $(( $(now)-t0 ))
-  else record "$prefix:$t" FAIL $(( $(now)-t0 )) "terminal or transport failed; output withheld"; fi
+  else record_command_failure "$prefix:$t" $(( $(now)-t0 )) "$out"; fi
   cleanup_terminal "$t" "smoke-$marker" "cleanup-$prefix"
 }
 
@@ -465,7 +469,7 @@ test_preview() { # on a Unix device: serve a marker on loopback, publish, fetch 
   status=$?
   id=$(python3 "$HERE/preview_receipt.py" id <<<"$out" 2>/dev/null)
   url=$(python3 "$HERE/preview_receipt.py" endpoint <<<"$out" 2>/dev/null)
-  if [ "$status" != 0 ] || [ -z "$id" ] || [ -z "$url" ]; then record "preview:$d" FAIL $(( $(now)-t0 )) "preview creation failed or returned no canonical resource; output withheld"
+  if [ "$status" != 0 ] || [ -z "$id" ] || [ -z "$url" ]; then record_command_failure "preview:$d" $(( $(now)-t0 )) "$out"
   else
     local body=""
     for _ in $(seq 1 12); do body=$(curl -fsS --max-time 10 "$url" 2>/dev/null) && grep -q "$marker" <<<"$body" && break; sleep 5; done
@@ -473,12 +477,12 @@ test_preview() { # on a Unix device: serve a marker on loopback, publish, fetch 
     else record "preview:$d" FAIL $(( $(now)-t0 )) "URL did not serve marker"; fi
   fi
   if [ -n "$id" ]; then
-    stopped=$(pb_on "$d" preview stop "$id" --json 2>/dev/null)
+    stopped=$(pb_on "$d" preview stop "$id" --json 2>"$(diag_file "preview-stop-$id")")
     status=$?
     if [ "$status" = 0 ] && python3 "$HERE/preview_receipt.py" stopped "$id" <<<"$stopped" >/dev/null 2>&1; then
       record "cleanup-preview:$d" PASS $(( $(now)-t0 ))
     else
-      record "cleanup-preview:$d" FAIL $(( $(now)-t0 )) "exact preview stop was not acknowledged; output withheld"
+      record_command_failure "cleanup-preview:$d" $(( $(now)-t0 )) "$stopped"
     fi
   else
     record "cleanup-preview:$d" FAIL $(( $(now)-t0 )) "could not identify the created preview for cleanup"
@@ -542,7 +546,7 @@ update_target() { # update TARGET with the build in UPDATE_DIR while work is liv
   esac
   local ver; ver=$(pb_on "$t" --version 2>&1)
   if has_version "$UPDATE_VERSION" <<<"$ver"; then record "update:$t" PASS $(( $(now)-t0 ))
-  else record "update:$t" FAIL $(( $(now)-t0 )) "$(tr '\n' ' ' <<<"$out" | tail -c 200)"; fi
+  else record_command_failure "update:$t" $(( $(now)-t0 )) "$out$ver"; fi
   if [ "$terminal_ready" = 1 ]; then
     on "$CLIENT" "touch /tmp/$RUN_ID/upd-term-$t.resume" >/dev/null
     collect "during-update-terminal:$t" "upd-term-$t" TERMINAL_OK
@@ -1009,7 +1013,7 @@ test_carrier_throughput() {
     if grep -q -- '--- PASS: TestQUICCarrierStreamHoldsTheBudgetAtRealRTT' <<<"$out"; then
       record "$id" PASS $(( $(now)-t0 ))
     else
-      record "$id" FAIL $(( $(now)-t0 )) "$(grep -E 'one QUIC stream|connection [0-9]|SKIP|FAIL' <<<"$out" | tail -n 4 | tr '\n' ' ' | tail -c 300)"
+      record_command_failure "$id" $(( $(now)-t0 )) "$out"
     fi
   done
 }
@@ -1187,7 +1191,7 @@ test_update_window() {
     fi
     out=$(device_py "$device" update_window_hold.py --scenario $scenario --installed "$(printf %q "$SMOKE_RELEASE_OLD")" --latest "$(printf %q "$SMOKE_RELEASE_NEW")" --wait-latest "${SMOKE_UPDATE_WINDOW_WAIT:-3600}" 2>&1); status=$?
     # a missed row freezes the updater: wake it whatever happened to the row (killed by a timeout included)
-    [ "$scenario" != missed ] || device_py "$device" update_window_hold.py --scenario wake --installed - --latest - >/dev/null 2>&1 || true
+    [ "$scenario" != missed ] || device_py "$device" update_window_hold.py --scenario wake --installed - --latest - >"$(diag_file "wake-$device")" 2>&1 || true
     if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["check"]=="update-window-"+sys.argv[2] and r["status"]=="PASS" and r["samples"];assert sys.argv[2]!="hold" or r["stayed_on"]==r["installed"];assert sys.argv[2]!="missed" or r["samples"][-1]["version"]==r["latest"]' "$out" "$scenario" 2>/dev/null; then
       record "$id" PASS $(( $(now)-t0 )) "$(python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);print(("official %s stayed put to 1 min before the %s window through an updater restart and a failed pb update --from; custom after a same-version --from, also past the window" % (r["installed"], r["window"])) if "stayed_on" in r else ("asleep across the %s window; %s installed %d s after waking" % (r["window"], r["latest"], r["seconds_to_catch_up"])))' "$out")"
     else
@@ -1259,7 +1263,7 @@ test_uninstall_fresh() {
   skipped "$id" && return
   [ -n "${SMOKE_FRESH_HOST:-}" ] && [ -n "${SMOKE_FRESH_BINARY:-}" ] || return 0
   t0=$(now)
-  out=$(python3 "$HERE/uninstall_fresh.py" "$SMOKE_FRESH_HOST" "$SMOKE_FRESH_BINARY" $flag 2>/dev/null); status=$?
+  out=$(python3 "$HERE/uninstall_fresh.py" "$SMOKE_FRESH_HOST" "$SMOKE_FRESH_BINARY" $flag 2>"$(diag_file "uninstall-fresh-$id")"); status=$?
   if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["status"]=="PASS" and not r["leftovers"]' "$out" 2>/dev/null; then
     record "$id" PASS $(( $(now)-t0 )) "fresh container: uninstall left nothing${flag:+ but the planted foreign files}, reinstall healthy"
   else
