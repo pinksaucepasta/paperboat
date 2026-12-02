@@ -21,13 +21,18 @@ func (a *Authority) startRelayProbe(ctx context.Context) (stop func()) {
 	probe, stop := context.WithCancel(ctx)
 	go func() {
 		if a.awaitRelayAnswer(probe) {
-			select {
-			case a.relayAnswered <- struct{}{}:
-			default:
-			}
+			a.relayAnswer()
 		}
 	}()
 	return stop
+}
+
+// relayAnswer tells Run a relay answered: a failing renewal retries once now, keeping its failure count.
+func (a *Authority) relayAnswer() {
+	select {
+	case a.relayAnswered <- struct{}{}:
+	default:
+	}
 }
 
 // awaitRelayAnswer sends a STUN binding request to every relay of the last candidate set (stale ones too: only the

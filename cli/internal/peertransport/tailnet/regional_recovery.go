@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
@@ -210,7 +211,7 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 	if r.engine == nil {
 		r.engine = engine
 		r.peerID, r.peerAt = peerID, time.Now()
-		lifetime, cancel := context.WithCancel(context.Background())
+		lifetime, cancel := context.WithCancel(regionalLifetime(ctx))
 		r.cancel = cancel
 		a.recoveryWorkers.Add(1)
 		go func() { defer safego.Report(); defer a.recoveryWorkers.Done(); r.run(lifetime) }()
@@ -274,6 +275,11 @@ const regionalProvisionalBound = 30 * time.Second
 // relay grant and exact application peer scope remain the authorization
 // boundary; this only chooses a current DERP rendezvous while the recovery
 // worker continues looking for an acknowledged common route.
+// regionalLifetime is the recovery loop's context: not ended by the caller's, carrying its diagnostics recorder.
+func regionalLifetime(ctx context.Context) context.Context {
+	return diagnostics.WithRecorder(context.Background(), diagnostics.FromContext(ctx))
+}
+
 func (r *regionalRecovery) prepareProvisional(ctx context.Context, peerID string) error {
 	nodes, peers, _, err := r.snapshot()
 	if err != nil {
@@ -911,11 +917,14 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				diagnosticlog.TryWarn("every relay refused admission; they are tried again with backoff, at once on a network change or a new grant", "generation", leaseGeneration, "failures", fmt.Sprint(failures))
 				recordRelayAdmission(ctx, RelayAdmissionDeniedCode, "warning", leaseGeneration)
 			}
-			if fence.renew(leaseGeneration) {
+			if fence.renew(leaseGeneration, time.Now()) {
 				// A refusal answers the grant held (a relay fence above its generation after a peer or key change):
-				// ask for a fresh one now instead of waiting for the idle renewal. Once per generation, so a revoked
-				// endpoint, which gets no newer one, does not loop (fleet outage 2026-11-12: 1.5 h unreachable).
+				// ask for a fresh one now instead of waiting for the idle renewal. A refusal is also a relay answer,
+				// so a renewal failing on its backoff retries now (G-45: the request was dropped while the API was
+				// back but the failure backoff ran). Spaced by renew's backoff, so a revoked endpoint, which gets no
+				// newer grant, asks at most about once a minute (fleet outage 2026-11-12: 1.5 h unreachable).
 				r.authority.RequestRefresh()
+				r.authority.relayAnswer()
 			}
 			_ = r.engine.SetRelayRegions(nil)
 			r.mu.Lock()
@@ -1036,12 +1045,19 @@ type deniedFence struct {
 	failures   int
 	next       time.Time
 	since      time.Time
-	renewed    uint64 // the generation a fresh grant was last asked for
+	renewed    uint64    // the generation a fresh grant was last asked for
+	renewals   int       // fresh grants asked for under renewed
+	renewAt    time.Time // when the next one may be asked for under renewed
 }
 
 const (
 	deniedBackoffBase = 500 * time.Millisecond
 	deniedBackoffCap  = 5 * time.Second
+	// A refused machine asks for a fresh grant on this backoff while its generation stays: Tailscale's map poll
+	// retries on a 30 s capped backoff until control answers (control/controlclient/auto.go mapRoutine), and the
+	// renewal's own failure backoff caps at a minute (refreshRetryDelay).
+	deniedRenewBase = 2 * time.Second
+	deniedRenewCap  = time.Minute
 )
 
 // holds is whether the relays refused for generation stay unprobed at now.
@@ -1060,12 +1076,16 @@ func (f *deniedFence) deny(lease uint64, now time.Time) bool {
 	return began
 }
 
-// renew reports whether a refused sweep under lease should ask for a fresh grant: once per generation.
-func (f *deniedFence) renew(lease uint64) bool {
-	if f.renewed == lease {
+// renew reports whether a refused sweep under lease should ask for a fresh grant: at once for a new generation,
+// then on a jittered backoff until a grant of a newer generation arrives or a relay prepares (clear).
+func (f *deniedFence) renew(lease uint64, now time.Time) bool {
+	if f.renewed != lease {
+		f.renewed, f.renewals = lease, 0
+	} else if now.Before(f.renewAt) {
 		return false
 	}
-	f.renewed = lease
+	f.renewals++
+	f.renewAt = now.Add(backoff.Retry(f.renewals, deniedRenewBase, deniedRenewCap))
 	return true
 }
 
