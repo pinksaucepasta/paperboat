@@ -5,6 +5,8 @@ The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is t
 The soft-launch gate tests, G-01..G-35 and G-52, and nothing else. The spec is the golden table (id, steps, pass
 
 The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-35, G-40 and G-44, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -553,3 +555,14 @@ On Linux and macOS the checks and the files they import are copied to the client
 installed pb and read its `machine-registration.json`); on Windows they run on the controller and reach pb.exe over ssh as the smoke suite does.
 macOS and Windows run both directions with a Linux peer; the long command runs in the first direction only. Not wrapped: the output, stdin
 and 50+10 repeated-exec checks of `exec_lifecycle.py` (F4-01, F4-06 stay with G-12 and the smoke suite).
+
+## G-44: shell completion
+
+    python3 -m e2e run --tests G-44 --platforms linux --copies 1
+
+Wraps `tools/device-smoke/completion_lifecycle.py <target>` the same way: the four scripts (`pb completion bash|zsh|fish|powershell`)
+generate, the platform's shell accepts its own (bash registers `pb`; zsh and fish are syntax-checked when installed; PowerShell on the
+Windows device completes `pb ex`), `pb __complete ''` offers the main commands and the machine's name follows `exec`, `connect`, `ssh`,
+`ping` and `machine revoke`. Both directions on macOS and Windows. The names come from the client's own daemon, so the step first waits (up to
+2 min) until `pb __complete exec ''` offers the target; a Linux client needs `bash-completion` installed (the check loads it before sourcing the
+bash script), else the cell stops in setup naming the package. Sabotage `daemon-stopped` stops the client's daemon, so no names are offered.
