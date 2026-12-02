@@ -437,6 +437,8 @@ controller they run as subprocesses. A step passes on exit 0, no `FAIL` line or 
 | team commands and the refusals of one account alone | `team_commands.py` | the owner's machine, on a team the cell buys (as G-23) |
 | invite/accept/decline/cancel, role, remove, leave, transfer ownership | `teammate_login.py`, `team_lifecycle.py --roles` | the owner's machine; the second account is a profile signed in with its 1-day token |
 | roles, SSO/SCIM status and commands, audit search and export, HTTPS and S3 streaming | `team_business.py --identity-commands` | the controller, against two machines of the smoke team's owner |
+| share/grant/approval/attach/transfer of a team machine with two accounts (not its suspension section: it writes the server database) | `team_two_account.py` | the controller, against the owner's machine and a fifth machine of the second account |
+| two OS users on one host, two accounts, one machine name | `multi_account_host.sh` | the controller, driving docker containers on the owner's machine; the second account is the `teammate_login.py` profile |
 | team billing: seats, invoices, cancel, yearly, top-up, refund, failed renewal | `billing_checks.py` through `fixture_checks.py <name>` | the controller (two chains, beside the rest of the row) |
 
 SSO sign-in and Require SSO: `sso_windows.py` needs a Windows device and a controller browser, so the same sequence runs on a Linux device
@@ -456,4 +458,4 @@ turns Require SSO off on the smoke team and removes the staged scripts. The bill
 They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST`, node and Chromium on the controller, so the row is an operator row (one cell at a time).
 Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
 Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
-owner's two machines are paired through `devices.provision`. `pb reset`, the re-pair and the revoke run last. Classification: LAST.
+owner's two machines are paired through `devices.provision`. The team-machine transfer and removal, `pb reset`, the re-pair and the revoke run last. The row needs five Linux machines (`devices:5`). Classification: LAST.

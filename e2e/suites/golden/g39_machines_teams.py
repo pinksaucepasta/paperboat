@@ -13,12 +13,15 @@ it reports becomes one step.
              audit log search and export, audit streaming to an HTTPS receiver and to an S3 store (versitygw in a container
              on the cell's own host). Runs beside the other parts. Then SSO sign-in and Require SSO: sso_windows.py drives a
              Windows device, so its sequence runs on a Linux device (fixtures/identity.py).
+  two accounts  team_two_account.py (share/grant/approval/attach/transfer; its `suspension` section writes the server database,
+             which a cell never has, so it is skipped) and multi_account_host.sh (two OS users on one host, two accounts, one
+             machine name) on the owner's host with the second account's profile and a fifth machine of that account.
   billing    billing_checks.py through fixture_checks.py: a team's seats, invoices, cancel, yearly plan, top-up, the
              sandbox purchase with its refund and a failed renewal. They make their own accounts and need the Stripe
              sandbox settings, so a run without them is SETUP-FAIL."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import devices, identity, smoke_g39, teams
+from e2e.fixtures import build, devices, identity, smoke_g39, team_hosts_g39, teams
 from e2e.suites.golden import common
 
 PEER_CHECKS = ('rename', 'availability', 'capabilities', 'settings')
@@ -98,12 +101,14 @@ def leave_smoke_team_as_found(t, owner_device, team):
                  'pair keeps the old one; a revoked machine is gone and refused',
                  'the team commands list, show, invite, cancel and refuse what one account alone cannot do; with a second '
                  'account roles, remove, leave and transfer ownership work and leave the team as it was',
+                 'with two accounts a machine is shared, granted, approved and attached to a team, transferred to the team and '
+                 'removed; two OS users of one host with two accounts reach their own machine of the same name and not the other\'s',
                  'SSO sign-in works for the SSO user, and Require SSO refuses a non-SSO member until exempt or switched off',
                  'SCIM status, setup and group-role mapping; audit log search and export; the audit stream reaches an HTTPS '
                  'receiver and an S3 store',
                  "a team's seats, invoices, cancel, yearly plan, top-up, purchase refund and failed renewal behave as billing_checks.py asserts",
                  'no smoke fixture is left changed: Require SSO off, nobody exempt'],
-        timeout=3600, needs=['account:2', 'team', 'devices:4'], operator=True,
+        timeout=3600, needs=['account:2', 'team', 'devices:5'], operator=True,
         breaks={'foreign-team': 'team_commands.py is pointed at the smoke team, which the cell\'s owner does not own',
                 'sso-not-enforced': 'Require SSO is never turned on before the member is expected to be refused',
                 'store-down': 'the audit stream is pointed at an S3 store nothing runs'})
@@ -112,6 +117,7 @@ def run(t):
     member = t.account('member')
     machine = t.machine(owner, 'machine')
     peer = t.machine(owner, 'peer')
+    member_machine = t.machine(member, 'member-machine')
     biz = t.device('biz')  # the smoke owner's machines: all hosts are claimed before any fixture is read
     biz_peer = t.device('biz-peer')
     foreign, store_down, not_enforced = t.broken('foreign-team'), t.broken('store-down'), t.broken('sso-not-enforced')
@@ -119,6 +125,7 @@ def run(t):
     with t.setup('pb login on the owner\'s machines'):
         common.sign_in(t, machine, owner)
         common.sign_in(t, peer, owner)
+        common.sign_in(t, member_machine, member)
     with t.setup('a paid team with the second account in it'):
         team = teams.create_with_member(t, owner, member)
     with t.setup('the smoke fixtures: paid team, operator, member and SSO user sessions, Stripe sandbox'):
@@ -146,12 +153,20 @@ def run(t):
         done = smoke_g39.run(t, machine, 'team_commands.py', '--team', smoke_team if foreign else team.id, limit=900)
         smoke_g39.expect(t, done, 'team_commands.py', check='team-commands')
 
+    profile = []
+
+    def teammate_profile():
+        """The second account's profile on the owner's machine (teammate_login.py with its 1-day token), made once."""
+        if not profile:
+            token = smoke_g39.mint_token(t, member, t.unique('g39mate'))
+            t.cleanup(lambda: machine.sh('rm -rf "$HOME/.local/state/paperboat/device-smoke/teammate"', timeout=60),
+                      'the teammate profile of the second account')
+            login = smoke_g39.run(t, machine, 'teammate_login.py', team.id, input=token + '\n', limit=300)
+            t.check(login.code == 0, f'teammate_login.py exit {login.code}: {login.detail()}')
+            profile.append(True)
+
     with t.step('team roles, remove, leave and transfer ownership with a second account', independent=True):
-        token = smoke_g39.mint_token(t, member, t.unique('g39mate'))
-        t.cleanup(lambda: machine.sh('rm -rf "$HOME/.local/state/paperboat/device-smoke/teammate"', timeout=60),
-                  'the teammate profile of the second account')
-        login = smoke_g39.run(t, machine, 'teammate_login.py', team.id, input=token + '\n', limit=300)
-        t.check(login.code == 0, f'teammate_login.py exit {login.code}: {login.detail()}')
+        teammate_profile()
         done = smoke_g39.run(t, machine, 'team_lifecycle.py', '--roles', '--team', team.id, limit=1500)
         smoke_g39.expect(t, done, 'team_lifecycle.py --roles', check='team-roles')
 
@@ -183,7 +198,29 @@ def run(t):
         t.equal((status.get('sso') or {}).get('required'), False, 'Require SSO on the smoke team')
         t.check(not (status.get('sso') or {}).get('exempt'), f'members are still exempt: {status.get("sso")}')
 
-    # destructive steps last: the peer is reset and re-paired, then revoked
+    # destructive steps last: the second account's machine joins the team and is removed, a second user on a host,
+    # then the peer is reset and re-paired, then revoked
+    with t.step('team machines with two accounts: share, grant, approval, resources, transfer to the team and back',
+                independent=True):
+        member_home = member_machine.sh('printf %s "$HOME"').ok().stdout.strip()
+        member_uid = member_machine.sh('id -u').ok().stdout.strip()
+        done = smoke_g39.controller(t, 'team_two_account.py', *team_hosts_g39.two_account_arguments(
+            team.id, machine, machine.machine_id, team_hosts_g39.member_prefix(member_machine, member_uid),
+            member_machine.machine_id, f'{member_home}/.local/bin/pb'), limit=1800)
+        rows = team_hosts_g39.results(done.output)
+        t.check(rows, f'team_two_account.py printed no result row: exit {done.code} {done.detail()}')
+        bad = [f'{name}: {detail}' for verdict, name, detail in rows if verdict != 'PASS']
+        t.check(done.code == 0 and not bad, f'team_two_account.py exit {done.code}: ' + '; '.join(bad[:4]))
+
+    with t.step('two accounts on one host: each reaches its own machine of the same name through the one gateway',
+                independent=True):
+        teammate_profile()
+        owner_home = machine.sh('printf %s "$HOME"').ok().stdout.strip()
+        done = smoke_g39.controller(t, 'multi_account_host.sh', *team_hosts_g39.multi_account_arguments(
+            machine.host.alias, machine.binary_for_host(build.manifest()), team_hosts_g39.second_account_pb(owner_home)),
+            limit=1500)
+        smoke_g39.expect(t, done, 'multi_account_host.sh', check='multi-account-host')
+
     with t.step('pb reset then pb pair replaces the machine record; a failed pair keeps the old one', independent=True):
         first = smoke_g39.run(t, peer, 'reset_lifecycle.py', 'reset', input='\n', limit=900)
         t.check(first.code == 0, f'reset_lifecycle.py reset exit {first.code}: {first.detail()}')
