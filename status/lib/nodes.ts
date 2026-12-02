@@ -5,6 +5,8 @@ const ROLES = ["edge", "relay"]
 const short = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/ // a DNS name or an IPv4 address: never a URL, a path or credentials
 
+const REGION = /^[a-z][a-z0-9_-]{0,62}$/ // the server's operator_regions id: a region compared exactly (own-region exclusion) must be the canonical spelling
+
 /** A unit id for one role of one node. The probe hosts build the same id (tools/probe/status_report.py node_checks). */
 export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">) => `${n.role}:${n.id}`
 
@@ -17,7 +19,7 @@ export function parseNodes(body: unknown): StatusNode[] | null {
   if (!Array.isArray(list) || list.length > MAX_NODES) return null
   const out: StatusNode[] = [], seen = new Set<string>()
   for (const n of list as Record<string, unknown>[]) {
-    if (!n || !short(n.id, 128) || !ROLES.includes(n.role as string) || !short(n.region, 128) || !short(n.region_name, 128) || typeof n.site !== "string" || n.site.length > 128 ||
+    if (!n || !short(n.id, 128) || !ROLES.includes(n.role as string) || !short(n.region, 63) || !REGION.test(n.region) || !short(n.region_name, 128) || typeof n.site !== "string" || n.site.length > 128 ||
         !short(n.host, 253) || !HOST.test(n.host) || typeof n.tcp_port !== "number" || !Number.isInteger(n.tcp_port) || n.tcp_port < 1 || n.tcp_port > 65535) return null
     if (seen.has(`${n.role}:${n.id}`)) continue
     seen.add(`${n.role}:${n.id}`)
