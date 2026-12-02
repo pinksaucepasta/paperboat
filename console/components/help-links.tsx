@@ -9,7 +9,7 @@ export function HelpLinks() {
   const { docsHref, supportHref } = helpLinks(process.env.NEXT_PUBLIC_PAPERBOAT_DOCS_URL, process.env.NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL)
   if (!docsHref && !supportHref) return null
   return (
-    <SidebarMenu className="mb-1">
+    <SidebarMenu>
       {docsHref && (
         <SidebarMenuItem>
           <SidebarMenuButton render={<a href={docsHref} target="_blank" rel="noopener noreferrer" />}>
