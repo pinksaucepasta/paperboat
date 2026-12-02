@@ -8,7 +8,7 @@ import types
 from e2e.core import config, platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import build, devices
-from e2e.suites.golden import common, g13_ssh, lifecycle, sshsetup
+from e2e.suites.golden import common, daemon_start, g13_ssh, lifecycle, sshsetup
 
 SIZE = 1 << 20
 USER = 'pbuser'
@@ -58,6 +58,8 @@ def not_run(t, part, why):
                  'pb ssh from another machine into the stock container returns output and exit code 37, through the '
                  'sshd pb daemon --foreground sets up; after docker restart it does so with the host identity trusted '
                  'before',
+                 'pb daemon start in the stock container, without systemd, starts the daemon detached and the machine comes '
+                 'back Online; run again it says the daemon already runs and leaves the same hostd process',
                  'non-root: an ordinary user can install (the published installer, without a terminal, names pb login); '
                  'pb login run by that user, approved in the browser, alone makes the account list the machine Online; '
                  'pb exec and pb ssh work from the user to another machine, and from that machine to the user\'s, as '
@@ -190,6 +192,11 @@ def root(t, account, peer, box):
             t.check(box.exists(arrived) and box.sha256(arrived) == digest, 'the received file did not survive the restart')
     else:
         not_run(t, 'root_file_after_restart', 'no file was received to look for after the restart')
+
+    if restarted.passed:
+        # last of the root part: it stops the foreground daemon the harness started and leaves a detached one
+        with t.step('pb daemon start (no systemd) starts the daemon detached, and a second one changes nothing', independent=True):
+            daemon_start.check(t, account, box, name)
 
 
 def uid_of(box, path):
