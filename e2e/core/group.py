@@ -1,6 +1,6 @@
 """Grouped mode: one cell per platform and copy runs many rows on one shared fixture (`e2e run --grouped`).
 
-    python3 -m e2e group <platform> <copy> --rows G-10,G-11,G-09 --run-id ID --run-dir DIR --directory CELLDIR
+    python3 -m e2e group <name> <platform> <copy> --rows G-10,G-11,G-09 --run-id ID --run-dir DIR --directory CELLDIR
 
 The cell signs up one throwaway account, claims every host its rows need together once (Linux hosts first, a Mac or
 Windows host last), shares one browser runner per account, pairs a machine to an account when the first row asks for
@@ -10,7 +10,7 @@ transcript, cleanups and verdict, and takes its account, machines, team and brow
 
 Every row ends with its own result.json under <run dir>/<id>/<platform>/<copy>/, as a cell of its own would. What
 belongs to no row (the shared fixture's setup, its cleanup, the leftovers check of every host) is the cell's own record,
-`CELL`, under <run dir>/GROUP/<platform>/<copy>/.
+`CELL-<name>`, under <run dir>/GROUP-<name>/<platform>/<copy>/.
 
 A row that leaves the shared fixture unusable (a machine that does not come back, an account whose session is gone) is
 not blamed on the rows after it: they are SETUP-FAIL and name the row and the cause.
@@ -30,9 +30,16 @@ from e2e.core.cell import CellTimeout, _watchdog
 from e2e.core.context import T
 from e2e.fixtures import durations
 
-CELL_ID = 'CELL'
-GROUP_DIR = 'GROUP'
 HEAL_SECONDS = 150  # a machine a row left stopped has this long to be online again
+
+
+def cell_id(name):
+    """The record id of a group's own end (fixture setup, cleanup, leftovers), beside its rows' records."""
+    return f'CELL-{name}'
+
+
+def group_dir(name):
+    return f'GROUP-{name}'
 
 
 def setups(tests, platform):
@@ -56,7 +63,7 @@ def lease_term(test, platform, data=None):
     return test.timeout if p95 is None else min(test.timeout, int(1.5 * p95) + durations.ADDED_SINCE_MEASURED.get(test.id, 0))
 
 
-def group_test(tests, platform, data=None):
+def group_test(tests, platform, data=None, name='group'):
     """The Test the cell's own T carries: the union of its rows' needs, for the claims (lease, Linux hosts)."""
     wanted = setups(tests, platform)
     needs = (['account', 'browser'] if wanted['account'] else [])
@@ -64,7 +71,7 @@ def group_test(tests, platform, data=None):
     if count:
         needs.append(f'devices:{count}')
     return meta.Test(
-        id=GROUP_DIR, title='shared fixture of a grouped cell', platforms=(platform,),
+        id=group_dir(name), title='shared fixture of a grouped cell', platforms=(platform,),
         asserts=('the shared fixture is set up and cleaned',), timeout=sum(test.timeout for test in tests),
         needs=tuple(needs), breaks={}, operator=any(test.operator for test in tests), module=__name__, body=None,
         lease_term=sum(lease_term(test, platform, data) for test in tests))
@@ -315,7 +322,7 @@ def run_row(shared, alarm, test, directory, run_id, copy, broken):
     outcome, reason = row.judge(error)
     record = row.record = {'id': test.id, 'platform': base.platform, 'copy': copy, 'run': run_id, 'verdict': outcome,
                            'sabotage': row._broken, 'step': row.steps[0] if row.steps else '', 'reason': reason,
-                           'failed_steps': row.failed_steps, 'group': f'{GROUP_DIR}/{base.platform}/{copy}'}
+                           'failed_steps': row.failed_steps, 'group': f'{base.test.id}/{base.platform}/{copy}'}
     row.write(record, False)
     why = base.lost_runner(failed_at) if outcome == V.FAIL else None
     if why:
@@ -338,16 +345,16 @@ def run_row(shared, alarm, test, directory, run_id, copy, broken):
     return record
 
 
-def run_group(platform, copy, run_id, run_dir, directory, ids, broken=None):
+def run_group(name, platform, copy, run_id, run_dir, directory, ids, broken=None):
     """The cell process. -> exit code (the worst verdict of its rows and of the cell's own record)."""
     ids = plan.check_order(ids)
     tests = [meta.load(test_id) for test_id in ids]
-    base = T(group_test(tests, platform, _measured()), platform, run_id, copy, Path(directory))
+    base = T(group_test(tests, platform, _measured(), name), platform, run_id, copy, Path(directory))
     base.clock_epoch, base.timeout_now = 0, 0
     shared, alarm = Shared(base, tests), Alarm()
     stop = threading.Event()
     threading.Thread(target=_watchdog, args=(base, stop), daemon=True).start()
-    cell = base.record = {'id': CELL_ID, 'platform': platform, 'copy': copy, 'run': run_id, 'verdict': V.PASS,
+    cell = base.record = {'id': cell_id(name), 'group': name, 'platform': platform, 'copy': copy, 'run': run_id, 'verdict': V.PASS,
                           'sabotage': '', 'step': '', 'reason': '', 'failed_steps': [], 'rows': ids}
     base._write(cell)
     records, error = [], None

@@ -58,9 +58,13 @@ def main(argv=None):
     planning.add_argument('--tests', default='')
     planning.add_argument('--platforms', default='')
     planning.add_argument('--copies', type=int, default=3)
-    planning.add_argument('--jobs', type=int, default=8)
+    planning.add_argument('--jobs', default='8,12', help='comma separated: the wall time is estimated for each, that many cells at once')
+    for name in ('linux', 'macos', 'windows', 'web', 'containers'):
+        planning.add_argument(f'--jobs-{name}', type=int, default=0,
+                              help=f'cells of the {name} queue at once (any of these gives one more estimate)')
     planning.add_argument('--runs', default='', help='run dirs with a results.json to take durations from (comma separated)')
     grouped = commands.add_parser('group')
+    grouped.add_argument('name')
     grouped.add_argument('platform')
     grouped.add_argument('copy', type=int)
     grouped.add_argument('--rows', required=True)
@@ -81,7 +85,7 @@ def main(argv=None):
         return run_cell(args.test_id, args.platform, args.copy, args.run_id, args.directory, args.broken)
     if args.command == 'group':
         from e2e.core import group
-        return group.run_group(args.platform, args.copy, args.run_id, args.run_dir, args.directory, split(args.rows),
+        return group.run_group(args.name, args.platform, args.copy, args.run_id, args.run_dir, args.directory, split(args.rows),
                                dict(pair.split(':', 1) for pair in split(args.broken)))
     if args.command == 'report':
         if not args.more:
@@ -106,7 +110,9 @@ def main(argv=None):
 
     if args.command == 'plan':
         groups, own = plans.group_cells(tests, split(args.tests) or None, split(args.platforms) or None, args.copies)
-        print(plans.render(groups, own, args.jobs, split(args.runs) or None))
+        by = {name: getattr(args, f'jobs_{name}') for name in ('linux', 'macos', 'windows', 'web', 'containers')
+              if getattr(args, f'jobs_{name}')}
+        print(plans.render(groups, own, tuple(int(n) for n in split(args.jobs)), split(args.runs) or None, by or None))
         return 0
     broken = dict(pair.split(':', 1) for pair in split(args.broken))
     os.environ['E2E_CONTAINER_INSTALL'] = args.container_install

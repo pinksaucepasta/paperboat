@@ -75,12 +75,12 @@ class World(unittest.TestCase):
 
     def row(self, test_id, body, kind=plan.SHARED, order=0, **kwargs):
         self.rows[test_id] = fake_test(test_id, body, **kwargs)
-        plan.ROWS[test_id] = plan.Row(kind, 'a fake row for the selftest', order)
+        plan.ROWS[test_id] = plan.Row(kind, 'a fake row for the selftest', order, 'g')
         self.addCleanup(plan.ROWS.pop, test_id, None)
 
     def go(self, ids, platform=P.LINUX, broken=None):
-        cell = self.directory / 'GROUP' / platform / '1'
-        code = group.run_group(platform, 1, 'run', self.directory, cell, ids, broken)
+        cell = self.directory / group.group_dir('g') / platform / '1'
+        code = group.run_group('g', platform, 1, 'run', self.directory, cell, ids, broken)
         read = lambda path: json.loads((path / 'result.json').read_text())
         return code, {test_id: read(group.row_directory(self.directory, test_id, platform, 1)) for test_id in ids}, read(cell)
 
@@ -105,7 +105,7 @@ class SharedFixture(World):
         self.assertEqual([event[0] for event in self.events].count('provision'), 1, 'one pairing for the cell')
         self.assertEqual(len({(id(a), id(m)) for a, m, _ in seen}), 1, 'the same account and machine in every row')
         self.assertEqual((code, cell['verdict']), (V.EXIT[V.FAIL], V.PASS))
-        self.assertEqual(rows['G-90']['group'], 'GROUP/linux/1')
+        self.assertEqual(rows['G-90']['group'], 'GROUP-g/linux/1')
 
     def test_a_row_has_its_own_transcript_notes_and_cleanups(self):
         cleaned = []
@@ -259,14 +259,16 @@ class Order(World):
 
 
 class Plan(unittest.TestCase):
-    def test_own_rows_and_container_rows_are_cells_of_their_own(self):
+    def test_own_rows_and_container_rows_are_cells_of_their_own_and_each_group_is_a_cell(self):
         tests = {'G-90': fake_test('G-90', None), 'G-91': fake_test('G-91', None),
-                 'G-92': fake_test('G-92', None, platforms=(P.LINUX, P.DEBIAN))}
-        with mock.patch.dict(plan.ROWS, {'G-90': plan.Row(plan.SHARED, 'x' * 12), 'G-91': plan.Row(plan.OWN, 'x' * 12),
-                                         'G-92': plan.Row(plan.SHARED, 'x' * 12)}):
+                 'G-92': fake_test('G-92', None, platforms=(P.LINUX, P.DEBIAN)), 'G-93': fake_test('G-93', None)}
+        rows = {'G-90': plan.Row(plan.SHARED, 'x' * 12, 0, 'a'), 'G-91': plan.Row(plan.OWN, 'x' * 12),
+                'G-92': plan.Row(plan.SHARED, 'x' * 12, 0, 'b'), 'G-93': plan.Row(plan.LAST, 'x' * 12, 5, 'a')}
+        with mock.patch.dict(plan.ROWS, rows):
             groups, own = plan.group_cells(tests, None, None, 2)
-        self.assertEqual([(g.platform, g.copy, g.ids) for g in groups],
-                         [(P.LINUX, 1, ['G-90', 'G-92']), (P.LINUX, 2, ['G-90', 'G-92'])])
+        self.assertEqual([(g.name, g.platform, g.copy, g.ids) for g in groups],
+                         [('a', P.LINUX, 1, ['G-90', 'G-93']), ('b', P.LINUX, 1, ['G-92']),
+                          ('a', P.LINUX, 2, ['G-90', 'G-93']), ('b', P.LINUX, 2, ['G-92'])])
         self.assertEqual(sorted((t.id, p, c) for t, p, c in own),
                          [('G-91', P.LINUX, 1), ('G-91', P.LINUX, 2), ('G-92', P.DEBIAN, 1), ('G-92', P.DEBIAN, 2)])
 
@@ -286,11 +288,14 @@ class Plan(unittest.TestCase):
     def test_the_estimate_counts_what_grouping_saves(self):
         tests = meta.collect()
         groups, own = plan.group_cells(tests, ['G-10', 'G-11', 'G-14'], [P.LINUX], 3)
-        result = plan.estimate(groups, own, 8, roots=[])
-        self.assertEqual((result['today']['cells'], result['grouped']['cells']), (9, 3))
+        result = plan.estimate(groups, own, (8, 12), roots=[])
+        self.assertEqual((result['today']['cells'], result['grouped']['cells']), (9, 6), 'presence and pair, x3')
         self.assertLess(result['grouped']['installs'], result['today']['installs'])
         self.assertLess(result['grouped']['accounts'], result['today']['accounts'])
-        self.assertIn('est. wall', plan.render(groups, own, 8, roots=[]))
+        text = plan.render(groups, own, (8, 12), roots=[])
+        self.assertIn('wall, 8 jobs', text)
+        self.assertIn('wall, 12 jobs', text)
+        self.assertIn('longest cell', text)
 
     def test_measured_takes_the_median_of_pass_cells_and_never_a_setup_fail(self):
         directory = Path(tempfile.mkdtemp())
@@ -298,6 +303,40 @@ class Plan(unittest.TestCase):
                 for s, v in ((100, 'PASS'), (300, 'PASS'), (900, 'FAIL'), (5000, 'SETUP-FAIL'))]
         (directory / 'results.json').write_text(json.dumps(rows))
         self.assertEqual(plan.measured([directory])[('G-10', 'linux')][0], 200)
+
+
+class Schedule(unittest.TestCase):
+    def cell(self, seconds, jobs='linux', hosts=None, accounts=1):
+        return {'seconds': seconds, 'jobs': jobs, 'hosts': hosts if hosts is not None else {'linux': 1}, 'accounts': accounts}
+
+    def test_sign_ups_are_spaced_so_the_last_cell_waits_for_its_turn(self):
+        cells = [self.cell(600) for _ in range(5)]
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 99}, spacing=8)
+        self.assertEqual(run['ramp'], 4 * 8, 'the fifth sign-up starts 32 s after the first')
+        self.assertEqual(run['wall'], 4 * 8 + 600)
+
+    def test_a_platform_job_limit_queues_its_cells_and_no_other(self):
+        cells = [self.cell(600, 'windows'), self.cell(600, 'windows'), self.cell(600, 'linux')]
+        run = plan.simulate(cells, {'by': {'windows': 1}}, pools={'linux': 9}, spacing=0)
+        self.assertEqual(run['wall'], 1200, 'the second Windows cell waits for the first; the Linux one does not')
+
+    def test_a_pool_that_is_full_holds_the_next_cell_back(self):
+        cells = [self.cell(600, hosts={'linux': 3}), self.cell(600, hosts={'linux': 3}), self.cell(100, hosts={'linux': 1})]
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 4}, spacing=0)
+        self.assertEqual(run['wall'], 1200, '3 + 3 hosts do not fit 4: the second waits')
+
+    def test_a_cell_over_an_hour_is_listed_with_its_reason(self):
+        own = [(fake_test('G-90', None), P.LINUX, 1)]
+        cells = [{'seconds': 4000, 'why': 'one long row'}]
+        with mock.patch.dict(plan.ROWS, {'G-90': plan.Row(plan.OWN, 'one long row')}):
+            found = plan.over_limit([], own, cells)
+        self.assertEqual([(label, round(minutes), why) for label, minutes, why in found],
+                         [('G-90 linux #1', 67, 'one row, not split: one long row')])
+
+    def test_pool_sizes_come_from_the_pool_scripts(self):
+        sizes = plan.pool_sizes()
+        self.assertEqual(sorted(sizes), ['linux', 'macos', 'windows'])
+        self.assertTrue(all(isinstance(count, int) and count > 0 for count in sizes.values()), sizes)
 
 
 class Launch(unittest.TestCase):
@@ -309,9 +348,9 @@ class Launch(unittest.TestCase):
             where.mkdir(parents=True)
             (where / 'result.json').write_text(json.dumps({'id': test_id, 'platform': P.LINUX, 'copy': 1,
                                                            'verdict': verdict, 'reason': ''}))
-        cell = directory / 'GROUP' / P.LINUX / '1'
+        cell = directory / group.group_dir('g') / P.LINUX / '1'
         cell.mkdir(parents=True)
-        (cell / 'result.json').write_text(json.dumps({'id': 'CELL', 'platform': P.LINUX, 'copy': 1, 'verdict': 'PROVISIONAL',
+        (cell / 'result.json').write_text(json.dumps({'id': 'CELL-g', 'platform': P.LINUX, 'copy': 1, 'verdict': 'PROVISIONAL',
                                                       'provisional_verdict': V.PASS, 'reason': ''}))
 
         class Process:
@@ -322,9 +361,9 @@ class Launch(unittest.TestCase):
         with mock.patch.object(runner.subprocess, 'Popen', lambda *a, **k: Process()), \
                 mock.patch('e2e.fixtures.netblock.recover', lambda *a: []), mock.patch('e2e.fixtures.blacksmith.sweep', lambda *a: []), \
                 mock.patch('e2e.fixtures.macsudo.sweep', lambda *a: None):
-            records = runner.launch_group(directory, 'run', plan.Group(P.LINUX, 1, tuple(tests)), {}, lambda text: None)
+            records = runner.launch_group(directory, 'run', plan.Group('g', P.LINUX, 1, tuple(tests)), {}, lambda text: None)
         self.assertEqual([(r['id'], r['verdict']) for r in records],
-                         [('G-90', V.PASS), ('G-91', V.FAIL), ('G-92', V.SETUP_FAIL), ('CELL', V.FAIL)])
+                         [('G-90', V.PASS), ('G-91', V.FAIL), ('G-92', V.SETUP_FAIL), ('CELL-g', V.FAIL)])
         self.assertIn('wrote no result', records[2]['step'])
         self.assertIn('never finished its cleanup', records[3]['reason'])
 

@@ -53,7 +53,7 @@ def plan_grouped(tests, ids=None, platforms=None, copies=3, data=None):
     them. Every group cell is one process; every row of it still gets a record."""
     groups, own = plans.group_cells(tests, ids, platforms, copies)
     table = plans.measured()
-    groups.sort(key=lambda group: (-plans.group_cost(group, table, None)['seconds'], group.platform, group.copy))
+    groups.sort(key=lambda group: (-plans.group_cost(group, table, None)['seconds'], group.name, group.platform, group.copy))
     return groups + (longest_first(own, data) if own else [])
 
 
@@ -111,12 +111,12 @@ def launch_group(run_dir, run_id, group, broken, announce):
     """One grouped cell (core/group.py) in its own process. -> the records of its rows and of the cell itself: a row
     that wrote no result, because the process died first, is SETUP-FAIL, as any cell without one."""
     from e2e.core import group as G
-    directory = Path(run_dir) / G.GROUP_DIR / group.platform / str(group.copy)
+    directory = Path(run_dir) / G.group_dir(group.name) / group.platform / str(group.copy)
     directory.mkdir(parents=True, exist_ok=True)
-    argv = [sys.executable, '-m', 'e2e', 'group', group.platform, str(group.copy), '--rows', ','.join(group.ids),
+    argv = [sys.executable, '-m', 'e2e', 'group', group.name, group.platform, str(group.copy), '--rows', ','.join(group.ids),
             '--run-id', run_id, '--run-dir', str(run_dir), '--directory', str(directory),
             '--break', ','.join(f'{key}:{name}' for key, name in (broken or {}).items() if key in group.ids)]
-    announce(f'start group {group.platform} #{group.copy}: {" ".join(group.ids)}')
+    announce(f'start group {group.name} {group.platform} #{group.copy}: {" ".join(group.ids)}')
     budget = QUEUE_WAIT + RUNNER_WAIT + SETUP_BUDGET + sum(test.timeout for test in group.tests) + CLEANUP_GRACE
     with open(directory / 'process.log', 'wb') as output:
         process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -139,7 +139,7 @@ def launch_group(run_dir, run_id, group, broken, announce):
     # the exit code is the worst verdict of all rows: it says nothing about one row that wrote its own final result
     records = [read_result(G.row_directory(run_dir, test.id, group.platform, group.copy), test, group.platform,
                            group.copy, 0, False) for test in group.tests]
-    cell = meta.Test(G.CELL_ID, '', (group.platform,), (), 0, (), {}, False, __name__, None)
+    cell = meta.Test(G.cell_id(group.name), '', (group.platform,), (), 0, (), {}, False, __name__, None)
     records.append(read_result(directory, cell, group.platform, group.copy, 0, hung))
     cell_record = records[-1]
     if left:
