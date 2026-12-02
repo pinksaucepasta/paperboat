@@ -1,10 +1,13 @@
 ---
 import UseCase from "../../layouts/UseCase.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 import { installerBase, previewDomain } from "../../site"
 
 const faq = [
+  {
+    q: "How many sandboxes can one recipe start?",
+    a: "As many as your plan's machines allow, hundreds on a paid plan. Cap a recipe with <code>max_machines</code> if you want a lower ceiling.",
+  },
   {
     q: "What can an agent's token do?",
     a: "Only what you put in it: which machines, which actions, for how long. Ask <code>pb policy explain</code> before you hand it over.",
@@ -19,54 +22,547 @@ const faq = [
   },
   {
     q: "How does an agent learn the commands?",
-    a: "<code>pb COMMAND --help --json</code> describes any command in a form a model can read, and most commands take <code>--json</code>.",
+    a: "<code>pb COMMAND --help --json</code> describes any command in a form a program can read, and most commands take <code>--json</code>.",
   },
+]
+
+// The hero's fleet: a few starting, the rest online.
+const fleet = Array.from({ length: 40 }, (_, i) => ({ name: `agent-${String(i + 1).padStart(3, "0")}`, starting: [7, 19, 33, 38].includes(i) }))
+const env = ["OPENAI_API_KEY", "GITHUB_TOKEN", "DATABASE_URL", "SENTRY_DSN"]
+const log = [
+  ["10:02", "agent-031", "exec · build-01", "allowed"],
+  ["10:02", "agent-031", "preview · 3000", "allowed"],
+  ["10:03", "agent-031", "exec · db-prod", "denied"],
+  ["10:03", "ana", "revoke · agent-031", "done"],
 ]
 ---
 
 <UseCase
   slug="ai-agents"
   name="AI agents"
-  title="Remote machines for AI coding agents | Paperboat"
-  description="Keep coding agents running on your other machines, with scoped, expiring access and secrets they never see."
-  headline="Let your agents work on any machine"
+  title="Sandboxes for AI coding agents | Paperboat"
+  description="One recipe starts hundreds of preconfigured sandboxes for your agents, with scoped tokens, secrets at run time and previews."
+  headline="Ready-made sandboxes for your agents"
+  tint="#dfe7ff"
+  closing="Give your agents somewhere to work"
   faq={faq}
   related={["recipes", "env", "exec", "previews"]}
 >
   <p slot="lede">One recipe can start hundreds of preconfigured sandboxes, all with the ENV, config and previews you chose.</p>
-  <Term slot="aside" lines={["$ pb connect gpu-box", "ana@gpu-box:~/repo$ claude", "# close the laptop; the agent keeps going", "$ pb connect gpu-box"]} />
 
-  <Beat id="recipe-title" title="One line gives an agent its own machine">
-    <p>Put one line in a sandbox template or a CI job. The machine pairs, loads its secrets and opens a preview, set up the way the recipe says.</p>
-    <Term
-      slot="visual"
-      title="agent-3"
-      lines={["# in your sandbox or CI job", "$ curl -fsSL \\", `    ${installerBase} \\`, "    | PB_RECIPE=$TOKEN sh", "✓ Paired as agent-3", "✓ Secrets loaded from agent-env", "✓ Preview live for 2 hours"]}
-    />
-  </Beat>
+  <div slot="visual" class="fleet">
+    <div class="fleet-term dark">
+      <div class="bar d-mono">sandbox template</div>
+<pre><span class="dim"># the same line in every sandbox</span>
+$ curl -fsSL {installerBase} \
+    | PB_RECIPE=$TOKEN sh
+<span class="ok">✓</span> Paired as agent-040
+<span class="ok">✓</span> Secrets loaded from agent-env
+<span class="ok">✓</span> Config applied
+<span class="ok">✓</span> Preview live for 2 hours</pre>
+    </div>
+    <div class="fleet-grid">
+      <div class="fleet-head">
+        <b>Recipe agents</b>
+        <span class="d-mono"><i class="dot on"></i>36 online <i class="dot wait"></i>4 starting</span>
+      </div>
+      <ul class="tiles">
+        {
+          fleet.map((m) => (
+            <li class:list={{ starting: m.starting }}>
+              <i class="dot" />
+              <span class="d-mono">{m.name}</span>
+            </li>
+          ))
+        }
+      </ul>
+      <div class="fleet-foot d-mono">Same ENV, config and preview on every one</div>
+    </div>
+  </div>
 
-  <Beat id="secrets-title" title="Secrets that never touch the image" flip>
-    <p>Keep API keys in a vault. Sandboxes get them when they start, and a command gets them only while it runs.</p>
-    <Term slot="visual" lines={["$ pb env vault create agent-env", "$ pb env set API_KEY --vault agent-env", "# on the sandbox", "$ pb env run -- npm test"]} />
-  </Beat>
+  <section class="wrap uc-block" aria-labelledby="how-title">
+    <div class="d-head">
+      <h2 class="d-title" id="how-title">From one recipe to a fleet.</h2>
+      <p>Write the setup once. Every sandbox that starts with it joins your account the same way, and leaves when it goes away.</p>
+    </div>
 
-  <Beat id="token-title" title="A token that does one job">
-    <p>Tag the machines an agent may use and give it a token for those machines and actions that expires in a week. SSH works with no keys to copy.</p>
-    <Term slot="visual" lines={["$ pb api-token create agent --expires 7d \\", "    --scope-file agent-scope.json", "$ pb ssh build-01"]} />
-  </Beat>
+    <div class="rows">
+      <Row id="recipe-title" n={1} title="One line, any number of sandboxes" points={["Paired, tagged and named on first boot", "ENV, config and previews from the recipe", "Cap a recipe with <code>max_machines</code>"]}>
+        <p>Put the line in a sandbox template, a CI job or a Dockerfile. Start one machine or hundreds; each is set up exactly the same.</p>
+        <Fragment slot="stage">
+          <div class="back d-float recipe">
+            <div class="bar d-mono light">agents.jsonc</div>
+<pre class="policy">{"{"}
+  <span class="key">"tags"</span>: ["agents"],
+  <span class="key">"env"</span>: {"{"} <span class="key">"vaults"</span>: ["agent-env"] {"}"},
+  <span class="key">"preview"</span>: [{"{"} <span class="key">"port"</span>: 3000, <span class="key">"ttl"</span>: "2h" {"}"}],
+  <span class="key">"max_machines"</span>: 500,
+  <span class="key">"remove_after_offline"</span>: "30m"
+{"}"}</pre>
+          </div>
+          <div class="front d-float">
+            <div class="fhead"><b>Recipe · agents</b><span>active</span></div>
+            <ul class="kv">
+              <li><span>Machines</span><code>128 of 500</code></li>
+              <li><span>Tags</span><code>agents</code></li>
+              <li><span>Secrets</span><code>agent-env</code></li>
+              <li><span>Offline machines</span><code>removed after 30m</code></li>
+            </ul>
+          </div>
+        </Fragment>
+      </Row>
 
-  <Beat id="exec-title" title="Commands a model can't get wrong" flip>
-    <p>Arguments arrive exactly as written, the exit code is the real one, and <code>--json</code> turns it all into events a program can read.</p>
-    <Term slot="visual" lines={["$ pb exec build-01 -- make test", "ok   128 tests passed", "$ echo $?", "0"]} />
-  </Beat>
+      <Row id="secrets-title" n={2} title="Secrets at run time, never in the image" flip points={["Encrypted on your device, ciphertext on our servers", "Each command gets the values only while it runs", "Nothing to paste into a prompt"]}>
+        <p>Keep API keys in a vault. Sandboxes receive them encrypted to their own key when they start, and a command sees them only while it runs.</p>
+        <Fragment slot="stage">
+          <div class="back d-float">
+            <div class="fhead"><b>ENV · agent-env</b><span>4 values</span></div>
+            <ul class="vault">
+              {
+                env.map((name) => (
+                  <li>
+                    <code>{name}</code>
+                    <span class="sealed d-mono">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                      encrypted
+                    </span>
+                  </li>
+                ))
+              }
+            </ul>
+          </div>
+          <div class="front dark">
+            <div class="bar d-mono">agent-031</div>
+<pre>$ pb env run -- npm test
+<span class="dim"># values exist only in this process</span>
+<span class="ok">✓</span> 214 tests passed</pre>
+          </div>
+        </Fragment>
+      </Row>
 
-  <Beat id="preview-title" title="See what it built">
-    <p>The agent puts its dev server on a link, and you open it from your phone. Every request is kept.</p>
-    <Term slot="visual" lines={["$ pb preview 3000", "Preview ready", `https://quiet-river-lantern-4821.${previewDomain}`]} />
-  </Beat>
+      <Row id="token-title" n={3} title="A token that does one job" points={["Only the machines you tag", "Only the actions you name", "Expires on its own, after 90 days by default"]}>
+        <p>Give an agent a token for the machines and actions it needs, for a week. It loses access the moment you revoke it or its creator leaves.</p>
+        <Fragment slot="stage">
+          <div class="back dark">
+            <div class="bar d-mono">laptop</div>
+<pre>$ pb api-token create agent --expires 7d \
+    --scope-file agent-scope.json
+<span class="ok">✓</span> Token agent created
+<span class="dim"># shown once, stored only as a hash</span></pre>
+          </div>
+          <div class="front d-float">
+            <div class="fhead"><b>API token · agent</b><span>scoped</span></div>
+            <ul class="kv">
+              <li><span>Machines</span><code>tag:agents</code></li>
+              <li><span>Actions</span><code>exec, preview</code></li>
+              <li><span>Your laptop</span><code class="no">no access</code></li>
+              <li><span>Expires</span><code class="warn">in 7 days</code></li>
+            </ul>
+          </div>
+        </Fragment>
+      </Row>
 
-  <Beat id="watch-title" title="Watch it, or cut it off" flip>
-    <p>Record its terminal and replay every step later. If something looks wrong, revoke the machine and it is disconnected at once.</p>
-    <Term slot="visual" lines={["$ pb recordings start", "$ pb machine revoke agent-3"]} />
-  </Beat>
+      <Row id="exec-title" n={4} title="Commands a program can't get wrong" flip points={["Arguments arrive exactly as written", "The real exit code, every time", "<code>--json</code> for events a program can read"]}>
+        <p>No shell quoting to guess and no output to scrape. An agent runs a command on any sandbox and gets back what actually happened.</p>
+        <Fragment slot="stage">
+          <div class="solo">
+            <div class="dark exec">
+              <div class="bar d-mono">agent-031 → build-01</div>
+<pre>$ pb exec build-01 -- make test
+ok   128 tests passed
+$ echo $?
+0
+$ pb exec build-01 -- make lint
+lint: 2 problems
+$ echo $?
+<span class="bad">2</span></pre>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="preview-title" n={5} title="See what it built" points={["A link for the dev server, from any device", "Every request kept for you to inspect", "Gone when the sandbox goes"]}>
+        <p>The agent puts its dev server on a link, and you open it from your phone while it keeps working.</p>
+        <Fragment slot="stage">
+          <div class="back d-float">
+            <div class="browser">
+              <i></i><i></i><i></i>
+              <span class="url d-mono">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                quiet-river-4821.{previewDomain}
+              </span>
+            </div>
+            <div class="app">
+              <div class="app-nav"><b>Checkout</b><span></span><span></span></div>
+              <div class="app-hero"><span></span><span></span><em>Pay now</em></div>
+            </div>
+          </div>
+          <div class="front d-float">
+            <div class="fhead"><b>Requests</b><span>agent-031 · 3000</span></div>
+            <ul class="log d-mono">
+              <li><span class="good">200</span><span class="what">GET /checkout</span><span class="time">41 ms</span></li>
+              <li><span class="good">200</span><span class="what">POST /api/cart</span><span class="time">88 ms</span></li>
+              <li><span class="bad">500</span><span class="what">POST /api/pay</span><span class="time">12 ms</span></li>
+            </ul>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="watch-title" n={6} title="Watch it, or cut it off" flip points={["Every action in the audit log, with the token that did it", "Record its terminal and replay every step", "Revoke a sandbox and it is disconnected"]}>
+        <p>See what each agent did and whether it was allowed. If something looks wrong, revoke the machine and its access ends.</p>
+        <Fragment slot="stage">
+          <div class="solo">
+            <div class="d-float">
+              <div class="fhead"><b>Activity</b><span>token agent</span></div>
+              <ul class="log d-mono">
+                {
+                  log.map(([time, who, what, verdict]) => (
+                    <li>
+                      <span class="time">{time}</span>
+                      <span class="who wide">{who}</span>
+                      <span class="what">{what}</span>
+                      <span class={verdict === "denied" ? "bad" : "good"}>{verdict}</span>
+                    </li>
+                  ))
+                }
+              </ul>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
+    </div>
+  </section>
+
+  <section class="wrap uc-block" aria-labelledby="reach-title">
+    <div class="d-head">
+      <h2 class="d-title" id="reach-title">What an agent can reach.</h2>
+      <p>Nothing by default. Everything it gets, you named, and you can take it back.</p>
+    </div>
+    <div class="reach">
+      <div class="reach-col">
+        <h3>It can</h3>
+        <ul>
+          <li>Use the machines tagged for it</li>
+          <li>Run the actions its token names</li>
+          <li>Read the ENV values the recipe gives it, inside one command</li>
+          <li>Open previews of what it built</li>
+        </ul>
+      </div>
+      <div class="reach-col reach-no">
+        <h3>It can't</h3>
+        <ul>
+          <li>Touch your laptop or any machine you didn't tag</li>
+          <li>Read your other vaults or your personal keys</li>
+          <li>Keep working after its token expires or you revoke it</li>
+          <li>Hide what it did from the audit log</li>
+        </ul>
+      </div>
+    </div>
+    <a class="d-link sec-link" href="/security/">How Paperboat keeps machines and secrets safe →</a>
+  </section>
 </UseCase>
+
+<style>
+  /* Hero: the recipe's line on the left, the fleet it starts on the right. */
+  .fleet {
+    display: grid;
+    gap: var(--s2);
+    padding: var(--s2);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+
+  @media (min-width: 900px) {
+    .fleet {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    }
+  }
+
+  .fleet-term {
+    border-radius: 10px;
+    background: #0e0f11;
+    color: #d9dbe0;
+    overflow: hidden;
+  }
+
+  .fleet-term .bar {
+    padding: 10px 14px;
+    border-bottom: 1px solid #222428;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .fleet-term pre {
+    padding: 18px 18px 22px;
+    font-size: var(--text-small);
+    line-height: 1.9;
+    overflow: hidden;
+  }
+
+  .fleet-term .dim {
+    color: #7d8088;
+  }
+
+  .fleet-term .ok {
+    color: #6fd49a;
+  }
+
+  .fleet-grid {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  .fleet-head,
+  .fleet-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--s3);
+    padding: 12px 16px;
+    font-size: var(--text-small);
+  }
+
+  .fleet-head {
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .fleet-head span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .fleet-foot {
+    margin-top: auto;
+    border-top: 1px solid var(--rule);
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 6px;
+    padding: 12px;
+  }
+
+  .tiles li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 8px;
+    border: 1px solid #efefec;
+    border-radius: 6px;
+    background: #fcfcfb;
+    font-size: var(--text-tiny);
+    color: #3d4047;
+  }
+
+  .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #22a06b;
+  }
+
+  .starting .dot,
+  .dot.wait {
+    background: #e0a526;
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  .dot.on {
+    margin-left: 6px;
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .starting .dot,
+    .dot.wait {
+      animation: none;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .tiles li:nth-child(n + 13) {
+      display: none;
+    }
+  }
+
+  .rows {
+    display: grid;
+    gap: clamp(64px, 8vw, 112px);
+    margin-top: clamp(48px, 6vw, 72px);
+  }
+
+  .back.recipe {
+    width: 72%;
+  }
+
+  @media (max-width: 620px) {
+    .back.recipe {
+      width: auto;
+    }
+  }
+
+  .vault {
+    padding: 4px 16px 10px;
+    font-size: var(--text-tiny);
+  }
+
+  .vault li {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--surface);
+  }
+
+  .vault li:last-child {
+    border: 0;
+  }
+
+  .sealed {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #1f8a4c;
+  }
+
+  .no {
+    color: #b42318 !important;
+  }
+
+  .exec pre {
+    font-size: var(--text-small);
+  }
+
+  .exec .bad {
+    color: #ff8a80;
+  }
+
+  .who.wide {
+    width: 72px;
+  }
+
+  .app {
+    padding: 14px;
+  }
+
+  .app-nav {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: var(--text-small);
+  }
+
+  .app-nav span {
+    width: 40px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--surface-strong);
+  }
+
+  .app-nav b {
+    margin-right: auto;
+  }
+
+  .app-hero {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+    padding: 16px;
+    border-radius: 8px;
+    background: var(--surface);
+  }
+
+  .app-hero span {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--surface-strong);
+  }
+
+  .app-hero span + span {
+    width: 60%;
+  }
+
+  .app-hero em {
+    justify-self: start;
+    margin-top: 6px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--cobalt);
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #fff;
+  }
+
+  .reach {
+    display: grid;
+    gap: 1px;
+    margin-top: var(--s6);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--rule);
+    overflow: hidden;
+  }
+
+  @media (min-width: 760px) {
+    .reach {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .reach-col {
+    padding: var(--s6);
+    background: var(--paper);
+  }
+
+  .reach-no {
+    background: var(--ground);
+  }
+
+  .reach h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--text-card);
+    letter-spacing: -0.02em;
+  }
+
+  .reach ul {
+    display: grid;
+    gap: var(--s3);
+    margin-top: var(--s4);
+    color: var(--fog);
+    line-height: 1.5;
+  }
+
+  .reach li {
+    padding-left: 22px;
+    background: no-repeat left 0.45em / 12px 12px;
+  }
+
+  .reach-col:not(.reach-no) li {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d52eb' stroke-width='3'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  }
+
+  .reach-no li {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9ca3' stroke-width='3'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
+  }
+
+  .sec-link {
+    display: inline-block;
+    margin-top: var(--s5);
+  }
+</style>

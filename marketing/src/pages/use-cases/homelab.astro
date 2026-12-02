@@ -1,16 +1,7 @@
 ---
 import UseCase from "../../layouts/UseCase.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
-import Addresses from "../../components/Addresses.astro"
+import Row from "../../components/Row.astro"
 import { localDomain, plans } from "../../site"
-
-const addresses: [string, string][] = [
-  [`grafana.homelab.${localDomain}`, "Grafana"],
-  [`jellyfin.${localDomain}`, "Jellyfin, by a short name"],
-  [`8123.homelab.${localDomain}`, "Home Assistant"],
-  [`homelab.${localDomain}`, "Everything it serves"],
-]
 
 const faq = [
   {
@@ -34,6 +25,14 @@ const faq = [
     a: "Linux and Windows on x86-64 and ARM64, and macOS on Apple Silicon.",
   },
 ]
+
+const apps: [string, string, string][] = [
+  [`jellyfin.${localDomain}`, "Jellyfin", "#7b5cff"],
+  [`grafana.homelab.${localDomain}`, "Grafana", "#f2994a"],
+  [`8123.homelab.${localDomain}`, "Home Assistant", "#2d9cdb"],
+  [`photos.homelab.${localDomain}`, "Immich", "#27ae60"],
+]
+const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`
 ---
 
 <UseCase
@@ -42,40 +41,516 @@ const faq = [
   title="Reach your home lab from anywhere | Paperboat"
   description="Open every app at home by a short name, share one on your own domain, and sync your config. No port forwarding."
   headline="Your home lab, from anywhere"
+  tint="#dff3e6"
+  closing="Bring your home lab with you"
   faq={faq}
   related={["private-access", "tunnels", "files", "self-hosting"]}
   compare={["tailscale", "cloudflare-tunnel", "pangolin"]}
 >
   <p slot="lede">Install Paperboat on the server at home and on your laptop. Every app on it opens by a short name, wherever you are.</p>
-  <Addresses slot="aside" rows={addresses} />
 
-  <Beat id="names-title" title="Short names for every app">
-    <p>Name an app once and it opens at <code>jellyfin.{localDomain}</code> on all your machines, with real HTTPS. Only you can reach it.</p>
-    <Term slot="visual" lines={["$ pb port name set jellyfin 8096 \\", "    --machine homelab --top-level", `# https://jellyfin.${localDomain}`]} />
-  </Beat>
+  <div slot="visual" class="map">
+    <div class="device left">
+      <span class="dev-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="11" rx="2" /><path d="M1 19h22" /></svg>
+      </span>
+      <div><b>laptop</b><span class="d-mono">café Wi-Fi</span></div>
+    </div>
+    <div class="link l1 d-mono"><span>direct · encrypted</span></div>
 
-  <Beat id="router-title" title="Leave the router alone" flip>
-    <p>No port forwarding, no dynamic DNS, nothing open on the internet. It works behind any NAT, including your ISP's.</p>
-    <Term slot="visual" lines={["$ pb ssh homelab", "ana@homelab:~$ docker ps", "CONTAINER   IMAGE        STATUS", "a41f        jellyfin     Up 3 days"]} />
-  </Beat>
+    <div class="server d-float">
+      <div class="server-head">
+        <span class="dev-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>
+        </span>
+        <div><b>homelab</b><span class="d-mono">behind CGNAT · no open ports</span></div>
+        <i class="on" aria-hidden="true"></i>
+      </div>
+      <ul class="apps">
+        {
+          apps.map(([host, name, color]) => (
+            <li>
+              <span class="app-dot" style={`background:${color}`} />
+              <span class="app-name">{name}</span>
+              <code class="d-mono">
+                <Fragment set:html={lock} />
+                {host}
+              </code>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
 
-  <Beat id="public-title" title="Share one app on your own domain">
-    <p>Your blog or a photo album for the family gets a permanent HTTPS address on your domain, even when your home IP changes.</p>
-    <Term slot="visual" lines={["$ pb domain add example.com", "$ pb domain verify example.com", "$ pb tunnel create photos --port 2342 \\", "    --domain photos.example.com"]} />
-  </Beat>
+    <div class="link l2 d-mono"><span>relay · still encrypted</span></div>
+    <div class="device right">
+      <span class="dev-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" /></svg>
+      </span>
+      <div><b>phone</b><span class="d-mono">5G</span></div>
+    </div>
+  </div>
 
-  <Beat id="config-title" title="The same config on every machine" flip>
-    <p>Keep your dotfiles in a Git repository. Config sync puts them on every machine and keeps them in step.</p>
-    <Term slot="visual" lines={["$ pb config repository connect \\", "    git@github.com:ana/dotfiles.git", "$ pb config status", "homelab   in sync", "laptop    in sync"]} />
-  </Beat>
+  <section class="wrap uc-block" aria-labelledby="how-title">
+    <div class="d-head">
+      <h2 class="d-title" id="how-title">Your server, wherever you are.</h2>
+      <p>Nothing to open on the router, nothing to expose. Make one app public only when you choose to.</p>
+    </div>
 
-  <Beat id="files-title" title="Files in, terminal from any browser">
-    <p>Send a file to the server from any of your machines. No laptop with you? Open its terminal in the console from any browser.</p>
-    <Term slot="visual" lines={["$ pb send movie.mkv --to homelab", "✓ movie.mkv delivered to homelab"]} />
-  </Beat>
+    <div class="rows">
+      <Row id="names-title" n={1} title="Short names for every app" points={["Real HTTPS, no certificate warnings", "Only your own devices can reach them", "Encrypted end to end"]}>
+        <p>Name an app once and it opens at <code>jellyfin.{localDomain}</code> on all your machines.</p>
+        <Fragment slot="stage">
+          <div class="back dark">
+            <div class="bar d-mono">laptop</div>
+<pre>$ pb port name set jellyfin 8096 \
+    --machine homelab --top-level
+<span class="dim"># https://jellyfin.{localDomain}</span></pre>
+          </div>
+          <div class="front d-float">
+            <div class="browser">
+              <i></i><i></i><i></i>
+              <span class="url d-mono"><Fragment set:html={lock} />jellyfin.{localDomain}</span>
+            </div>
+            <div class="media">
+              <span style="background:linear-gradient(135deg,#7b5cff,#c084fc)"></span>
+              <span style="background:linear-gradient(135deg,#2d9cdb,#56ccf2)"></span>
+              <span style="background:linear-gradient(135deg,#f2994a,#f2c94c)"></span>
+              <span style="background:linear-gradient(135deg,#27ae60,#6fcf97)"></span>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
 
-  <Beat id="selfhost-title" title="Run your own relay and edge" flip>
-    <p>Put a relay and a tunnel server on a small VPS. Your traffic goes through servers you run, and none of it is counted.</p>
-    <Term slot="visual" lines={["$ pb relay list", "home-relay   yours    12 ms", "eu-central   hosted   31 ms"]} />
-  </Beat>
+      <Row id="router-title" n={2} title="Leave the router alone" flip points={["No port forwarding, no dynamic DNS", "Works behind any NAT, including your ISP's", "Direct when it can, relayed when it can't"]}>
+        <p>Both machines connect outward, so nothing at home is open to the internet.</p>
+        <Fragment slot="stage">
+          <div class="back d-float">
+            <div class="fhead"><b>Router</b><span>192.168.1.1</span></div>
+            <ul class="kv">
+              <li><span>Port forwards</span><code>none</code></li>
+              <li><span>Dynamic DNS</span><code>none</code></li>
+              <li><span>Public IP</span><code>not needed</code></li>
+            </ul>
+          </div>
+          <div class="front dark">
+            <div class="bar d-mono">laptop → homelab</div>
+<pre>$ pb ssh homelab
+ana@homelab:~$ docker ps --format '&#123;&#123;.Names&#125;&#125;'
+jellyfin
+grafana</pre>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="public-title" n={3} title="Share one app on your own domain" points={["A permanent HTTPS address on your domain", "Keeps working when your home IP changes", "Your family opens it with nothing to install"]}>
+        <p>Your blog or a photo album for the family gets its own address. Only the apps you publish are public.</p>
+        <Fragment slot="stage">
+          <div class="back dark">
+            <div class="bar d-mono">homelab</div>
+<pre>$ pb domain add example.com
+$ pb domain verify example.com
+$ pb tunnel create photos --port 2342 \
+    --domain photos.example.com</pre>
+          </div>
+          <div class="front d-float narrow">
+            <div class="browser">
+              <i></i><i></i><i></i>
+              <span class="url d-mono"><Fragment set:html={lock} />photos.example.com</span>
+            </div>
+            <div class="album">
+              <b>Summer 2026</b>
+              <div class="tiles">
+                <span style="background:linear-gradient(135deg,#f6d365,#fda085)"></span>
+                <span style="background:linear-gradient(135deg,#84fab0,#8fd3f4)"></span>
+                <span style="background:linear-gradient(135deg,#a1c4fd,#c2e9fb)"></span>
+                <span style="background:linear-gradient(135deg,#fbc2eb,#a6c1ee)"></span>
+                <span style="background:linear-gradient(135deg,#fddb92,#d1fdff)"></span>
+                <span style="background:linear-gradient(135deg,#c1dfc4,#deecdd)"></span>
+              </div>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="config-title" n={4} title="The same config on every machine" flip points={["Your dotfiles from your own Git repository", "Kept in step on every machine", "Add a machine and it gets the same files"]}>
+        <p>Keep your dotfiles in a Git repository. Config sync puts them on every machine and keeps them in step.</p>
+        <Fragment slot="stage">
+          <div class="back dark">
+            <div class="bar d-mono">laptop</div>
+<pre>$ pb config repository connect \
+    git@github.com:ana/dotfiles.git
+$ pb config status</pre>
+          </div>
+          <div class="front d-float">
+            <div class="fhead"><b>Config sync</b><span>ana/dotfiles</span></div>
+            <ul class="kv">
+              <li><span>homelab</span><code class="in">in sync</code></li>
+              <li><span>laptop</span><code class="in">in sync</code></li>
+              <li><span>pi-garage</span><code class="in">in sync</code></li>
+            </ul>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="files-title" n={5} title="Files in, terminal from any browser" points={["Send a file to any of your machines", "Open a terminal in the console from any browser", "The browser terminal is encrypted end to end too"]}>
+        <p>Send a file to the server from any of your machines. No laptop with you? Open its terminal in the console.</p>
+        <Fragment slot="stage">
+          <div class="back dark">
+            <div class="bar d-mono">laptop</div>
+<pre>$ pb send movie.mkv --to homelab
+<span class="ok">✓</span> movie.mkv delivered to homelab</pre>
+          </div>
+          <div class="front d-float">
+            <div class="browser">
+              <i></i><i></i><i></i>
+              <span class="url d-mono"><Fragment set:html={lock} />console · homelab</span>
+            </div>
+            <div class="console-term d-mono">
+              <span>ana@homelab:~$ ls ~/inbox</span>
+              <span>movie.mkv</span>
+              <span>ana@homelab:~$ <i></i></span>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="selfhost-title" n={6} title="Run your own relay and edge" flip points={["A relay and tunnel server on a small VPS", "Your traffic goes through servers you run", "None of it is counted"]}>
+        <p>Install the relay and the edge on a server you own with <code>pbh</code>, and Paperboat's own servers leave your traffic path.</p>
+        <Fragment slot="stage">
+          <div class="solo">
+            <div class="d-float">
+              <div class="fhead"><b>Relays</b><span>pb relay list</span></div>
+              <ul class="log d-mono">
+                <li><span class="what">home-relay</span><span class="tag yours">yours</span><span class="time">12 ms</span></li>
+                <li><span class="what">eu-central</span><span class="tag">hosted</span><span class="time">31 ms</span></li>
+                <li><span class="what">us-east</span><span class="tag">hosted</span><span class="time">96 ms</span></li>
+              </ul>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
+    </div>
+  </section>
+
+  <section class="wrap uc-block" aria-labelledby="choice-title">
+    <div class="d-head">
+      <h2 class="d-title" id="choice-title">Private by default. Public when you say so.</h2>
+      <p>Two ways to open an app, with different trade-offs. We tell you which is which.</p>
+    </div>
+    <div class="choice">
+      <div class="choice-col">
+        <span class="pill private">Private</span>
+        <h3>Short names</h3>
+        <ul>
+          <li>Only your own devices can open them</li>
+          <li>Encrypted end to end, including the HTTPS names</li>
+          <li>We can't read the traffic</li>
+        </ul>
+      </div>
+      <div class="choice-col">
+        <span class="pill public">Public</span>
+        <h3>Tunnels and your domain</h3>
+        <ul>
+          <li>Anyone with the link can open them</li>
+          <li>HTTPS ends at our edge, which reads each request and passes it to your server</li>
+          <li>Run your own edge to keep it on servers you control</li>
+        </ul>
+      </div>
+    </div>
+    <a class="d-link sec-link" href="/security/">Who can read what →</a>
+  </section>
 </UseCase>
+
+<style>
+  /* Hero: the server at home in the middle, the devices that reach it on each side. */
+  .map {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 2fr) minmax(0, 0.7fr) minmax(0, 1fr);
+    align-items: center;
+    padding: clamp(32px, 5vw, 64px) clamp(16px, 3vw, 40px);
+    border-radius: 12px;
+    background:
+      radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.9), transparent 60%),
+      var(--surface);
+  }
+
+  .device {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--paper);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.06);
+    font-size: var(--text-small);
+  }
+
+  .device div,
+  .server-head div {
+    display: grid;
+  }
+
+  .device span.d-mono,
+  .server-head span.d-mono {
+    font-size: var(--text-tiny);
+    color: #9a9ca3;
+  }
+
+  .dev-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: #dff3e6;
+    color: #1f6b3e;
+  }
+
+  .link {
+    position: relative;
+    height: 1px;
+    background: #1f8a4c;
+  }
+
+  .link.l2 {
+    background: none;
+    border-top: 1px dashed #9a9ca3;
+  }
+
+  .link span {
+    position: absolute;
+    left: 50%;
+    top: -26px;
+    transform: translateX(-50%);
+    font-size: var(--text-tiny);
+    color: #1f6b3e;
+    white-space: nowrap;
+  }
+
+  .link.l2 span {
+    top: -27px;
+    color: #8a8d94;
+  }
+
+  .server {
+    font-size: var(--text-small);
+  }
+
+  .server-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .on {
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: #22a06b;
+    box-shadow: 0 0 0 4px #dff3e6;
+  }
+
+  .apps {
+    padding: 6px 16px 10px;
+  }
+
+  .apps li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--surface);
+  }
+
+  .apps li:last-child {
+    border: 0;
+  }
+
+  .app-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
+  .app-name {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .apps code {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--text-tiny);
+    color: #3d4047;
+  }
+
+  .apps code :global(svg),
+  .url :global(svg) {
+    color: #1f8a4c;
+  }
+
+  @media (max-width: 900px) {
+    .map {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--s5);
+    }
+
+    .link {
+      display: none;
+    }
+
+    .apps code {
+      display: none;
+    }
+  }
+
+  .rows {
+    display: grid;
+    gap: clamp(64px, 8vw, 112px);
+    margin-top: clamp(48px, 6vw, 72px);
+  }
+
+  .media {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    padding: 14px;
+  }
+
+  .media span {
+    aspect-ratio: 2 / 3;
+    border-radius: 6px;
+  }
+
+  .front.narrow {
+    width: 40%;
+  }
+
+  @media (max-width: 620px) {
+    .front.narrow {
+      width: auto;
+    }
+  }
+
+  .album {
+    padding: 14px;
+    font-size: var(--text-small);
+  }
+
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .tiles span {
+    aspect-ratio: 1;
+    border-radius: 5px;
+  }
+
+  .in {
+    color: #1f8a4c !important;
+  }
+
+  .console-term {
+    display: grid;
+    gap: 4px;
+    padding: 14px;
+    background: #0e0f11;
+    font-size: var(--text-tiny);
+    color: #d9dbe0;
+  }
+
+  .console-term i {
+    display: inline-block;
+    width: 6px;
+    height: 12px;
+    vertical-align: -2px;
+    background: #d9dbe0;
+  }
+
+  .tag {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--fog);
+  }
+
+  .tag.yours {
+    background: #dff3e6;
+    color: #1f6b3e;
+  }
+
+  .choice {
+    display: grid;
+    gap: var(--s4);
+    margin-top: var(--s6);
+  }
+
+  @media (min-width: 760px) {
+    .choice {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .choice-col {
+    padding: var(--s6);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
+  .pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: var(--text-tiny);
+    font-weight: 500;
+  }
+
+  .pill.private {
+    background: #dff3e6;
+    color: #1f6b3e;
+  }
+
+  .pill.public {
+    background: #fff1e6;
+    color: #9a5b00;
+  }
+
+  .choice h3 {
+    margin-top: var(--s4);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--text-card);
+    letter-spacing: -0.02em;
+  }
+
+  .choice ul {
+    display: grid;
+    gap: var(--s3);
+    margin-top: var(--s4);
+    color: var(--fog);
+    line-height: 1.5;
+  }
+
+  .choice li::before {
+    content: "·";
+    margin-right: 8px;
+    color: #9a9ca3;
+  }
+
+  .sec-link {
+    display: inline-block;
+    margin-top: var(--s5);
+  }
+</style>

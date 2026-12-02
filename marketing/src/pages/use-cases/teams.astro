@@ -1,13 +1,16 @@
 ---
 import UseCase from "../../layouts/UseCase.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 import { addonPrices, installerBase, plans } from "../../site"
 
 const faq = [
   {
     q: "Do we need the Team plan to work together?",
     a: `Sharing a live terminal or a preview link works on every plan. Team, at ${plans[2].price} a seat a month, adds lasting access to each other's machines, roles and an exportable audit log. Single sign-on and directory sync are add-ons at any team size: ${addonPrices}.`,
+  },
+  {
+    q: "What happens when someone leaves?",
+    a: "Remove them in the console or in your directory. Their machines are told at once, so open terminals and SSH sessions usually end within about 3 seconds, and API tokens they created stop working.",
   },
   {
     q: "Who owns a machine a member brings?",
@@ -22,52 +25,566 @@ const faq = [
     a: "No. One seat is the minimum, billed monthly or yearly by card, and you can cancel in the console.",
   },
 ]
+
+// The hero's access grid: who may do what on which machines.
+const machines = ["tag:prod", "tag:staging", "db-1", "tag:ci"]
+const people: [string, string, string[]][] = [
+  ["ana", "admin", ["terminal · exec", "terminal · exec", "terminal", "exec"]],
+  ["raj", "group:ops", ["terminal · exec", "terminal · exec", "", "exec"]],
+  ["maya", "group:dev", ["", "terminal · exec", "", "exec"]],
+  ["li", "contractor", ["", "preview", "", ""]],
+]
+const activity = [
+  ["09:14", "maya", "exec · db-1", "denied"],
+  ["09:11", "raj", "terminal · prod-2", "allowed"],
+  ["09:06", "ana", "env set · acme", "allowed"],
+  ["09:02", "ci-runner-12", "paired · recipe ci", "allowed"],
+]
+const ends = [
+  ["0 s", "You remove them", "In the console, or in your directory with SCIM."],
+  ["~3 s", "Their sessions end", "Machines hear about it at once. Open terminals and SSH sessions close, and their API tokens stop working."],
+  ["≤ 12 h", "Nothing is left over", "A machine that was offline catches up when it returns, and every network grant expires within 12 hours anyway."],
+]
 ---
 
 <UseCase
   slug="teams"
   name="Teams"
   title="Shared machines for teams | Paperboat"
-  description="Give teammates exactly the access they need, as rules anyone can read. Every session is logged."
+  description="Give teammates exactly the access they need, as rules anyone can read. Every action is logged."
   headline="Shared machines for your team"
+  tint="#e7e2ff"
+  closing="Bring your team aboard"
   faq={faq}
   related={["teams", "recipes", "env", "recordings"]}
   compare={["teleport", "tailscale", "netbird"]}
 >
   <p slot="lede">Stop passing keys around. Give each person what they need on each machine, and take it back in one step.</p>
-  <Term slot="aside" lines={["$ pb team invite acme maya@acme.com \\", "    --generation 7", "# Maya installs Paperboat and signs in", "maya@laptop:~$ pb ssh staging"]} />
 
-  <Beat id="rules-title" title="Rules anyone can read">
-    <p>Put people in groups and machines under tags, then allow each group what it needs. Roles decide who manages the team.</p>
-    <Term slot="visual" title="policy.json" lines={['{', '  "src": ["group:ops"],', '  "dst": ["tag:prod"],', '  "allow": ["terminal", "exec"]', '}']} />
-  </Beat>
+  <div slot="visual" class="access">
+    <div class="grid-card">
+      <div class="grid-head">
+        <b>Access · acme</b>
+        <span class="d-mono">from policy.json</span>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden">Person</span></th>
+              {machines.map((m) => <th scope="col" class="d-mono">{m}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {
+              people.map(([who, role, cells]) => (
+                <tr>
+                  <th scope="row">
+                    <span class="avatar">{who[0]}</span>
+                    <span class="who">
+                      {who}
+                      <small class="d-mono">{role}</small>
+                    </span>
+                  </th>
+                  {cells.map((cell) => (
+                    <td>{cell ? <span class="allow d-mono">{cell}</span> : <span class="none">no access</span>}</td>
+                  ))}
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="side">
+      <div class="d-float">
+        <div class="bar-l d-mono">Members · acme</div>
+        <ul class="members">
+          <li><span>ana</span><code class="d-mono">owner</code></li>
+          <li><span>raj</span><code class="d-mono">admin · ops</code></li>
+          <li><span>maya</span><code class="d-mono">member · dev</code></li>
+          <li><span>li</span><code class="d-mono">member · contractor</code></li>
+        </ul>
+      </div>
+      <div class="d-float toast">
+        <span class="toast-icon" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        </span>
+        <div>
+          <b>sam removed from acme</b>
+          <p>2 terminals and 1 SSH session ended</p>
+        </div>
+      </div>
+    </div>
+  </div>
 
-  <Beat id="night-title" title="Fix it together at 2 a.m." flip>
-    <p>Share your terminal. A colleague watches, then types, in the same shell. Record it, and keep a copy in the team's own S3 bucket.</p>
-    <Term slot="visual" lines={["$ pb session share S12 --team acme --all", "$ pb recordings start"]} />
-  </Beat>
+  <section class="wrap uc-block" aria-labelledby="how-title">
+    <div class="d-head">
+      <h2 class="d-title" id="how-title">One team, many machines.</h2>
+      <p>Rules say who reaches what. Everything else, from secrets to recordings, follows them.</p>
+    </div>
 
-  <Beat id="secrets-title" title="One place for team secrets">
-    <p>The API key lives in the team's ENV. Deploy scripts get it, and nobody pastes it into chat.</p>
-    <Term slot="visual" lines={["$ pb env set STRIPE_KEY --team acme", "$ pb env run -- ./deploy.sh"]} />
-  </Beat>
+    <div class="rows">
+      <Row id="rules-title" n={1} title="Rules anyone can read" points={["Groups of people, tags of machines", "Joining a team grants nothing by itself", "Every action checked by the server and again by the machine"]}>
+        <p>Put people in groups and machines under tags, then allow each group what it needs. Roles decide who manages the team.</p>
+        <Fragment slot="stage">
+          <div class="back d-float">
+            <div class="bar d-mono light">policy.json</div>
+<pre class="policy">{"{"}
+  <span class="key">"src"</span>:   ["group:ops"],
+  <span class="key">"dst"</span>:   ["tag:prod"],
+  <span class="key">"allow"</span>: ["terminal", "exec"]
+{"}"},
+{"{"}
+  <span class="key">"src"</span>:   ["group:dev"],
+  <span class="key">"dst"</span>:   ["tag:staging"],
+  <span class="key">"allow"</span>: ["terminal", "exec", "files"]
+{"}"}</pre>
+          </div>
+          <div class="front d-float">
+            <div class="fhead"><b>Who can reach prod-2</b><span>tag:prod</span></div>
+            <ul class="kv">
+              <li><span>ana · admin</span><code>terminal, exec</code></li>
+              <li><span>raj · group:ops</span><code>terminal, exec</code></li>
+              <li><span>maya · group:dev</span><code class="no">no access</code></li>
+            </ul>
+          </div>
+        </Fragment>
+      </Row>
 
-  <Beat id="recipe-title" title="New machines and CI runners, ready at once" flip>
-    <p>One line in a setup script or a CI job joins the machine to the team with its tags, secrets and config. Runners that go away are removed by themselves.</p>
-    <Term
-      slot="visual"
-      title="ci-runner-12"
-      lines={["# in your CI job", "$ curl -fsSL \\", `    ${installerBase} \\`, "    | PB_RECIPE=$TOKEN sh", "✓ Paired as ci-runner-12 in acme", "✓ Secrets loaded from ci-env"]}
-    />
-  </Beat>
+      <Row id="night-title" n={2} title="Fix it together at 2 a.m." flip points={["Share a live terminal with the team", "Watch first, then type in the same shell", "Recordings encrypted on the machine, kept in your own S3 bucket"]}>
+        <p>Share your terminal. A colleague watches, then types, in the same shell. Record it and replay every step in the morning.</p>
+        <Fragment slot="stage">
+          <div class="solo">
+            <div class="dark shared shared-term">
+              <div class="bar d-mono shared-bar">
+                <span>raj@prod-2 · shared with acme</span>
+                <span class="people">
+                  <i class="rec">● REC</i>
+                  <i class="face a">r</i><i class="face b">a</i>
+                </span>
+              </div>
+<pre>raj@prod-2:~$ systemctl status api
+<span class="err">● api.service failed</span>
+raj@prod-2:~$ journalctl -u api -n 2
+<span class="dim">disk full: /var/lib/api</span>
+<span class="dim"># ana is typing</span>
+ana@prod-2:~$ du -sh /var/lib/api/cache<span class="caret"></span></pre>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
 
-  <Beat id="audit-title" title="Every action in the log">
-    <p>See who did what, on which machine, and whether it was allowed. Export it for your auditors.</p>
-    <Term slot="visual" lines={["$ pb team activity acme --since 1h", "09:14  maya  exec      db       denied", "$ pb team activity export acme \\", "    --since 30d --format csv"]} />
-  </Beat>
+      <Row id="secrets-title" n={3} title="One place for team secrets" points={["Encrypted on your device, ciphertext on our servers", "Deploy scripts get values only while they run", "Nobody pastes a key into chat again"]}>
+        <p>The payment key lives in the team's ENV. Machines the rules allow receive it encrypted to their own key.</p>
+        <Fragment slot="stage">
+          <div class="back d-float">
+            <div class="fhead"><b>Team ENV · acme</b><span>4 values</span></div>
+            <ul class="kv">
+              <li><span><code>STRIPE_KEY</code></span><code class="sealed">encrypted</code></li>
+              <li><span><code>DATABASE_URL</code></span><code class="sealed">encrypted</code></li>
+              <li><span><code>SENTRY_DSN</code></span><code class="sealed">encrypted</code></li>
+              <li><span>Readable by</span><code>tag:prod, tag:ci</code></li>
+            </ul>
+          </div>
+          <div class="front dark">
+            <div class="bar d-mono">deploy@prod-2</div>
+<pre>$ pb env run -- ./deploy.sh
+<span class="ok">✓</span> Deployed api v214</pre>
+          </div>
+        </Fragment>
+      </Row>
 
-  <Beat id="sso-title" title="Sign in with your company" flip>
-    <p>Single sign-on and directory sync as add-ons at any team size: {addonPrices}. Map directory groups to roles. Remove someone and their sessions end at once.</p>
-    <Term slot="visual" lines={["$ pb team scim map acme engineering member", "$ pb team sso enforce acme on"]} />
-  </Beat>
+      <Row id="ssh-title" n={4} title="SSH with no keys to hand out" flip points={["A short-lived certificate for each session", "Valid for 12 hours, bound to the machine", "Revoked when the person leaves"]}>
+        <p>Plain <code>ssh</code>, <code>scp</code> and <code>rsync</code> work, with no keys to copy, rotate or forget on a laptop.</p>
+        <Fragment slot="stage">
+          <div class="back dark">
+            <div class="bar d-mono">maya@laptop</div>
+<pre>$ pb ssh staging
+maya@staging:~$ git pull
+Already up to date.</pre>
+          </div>
+          <div class="front d-float">
+            <div class="fhead"><b>Certificate</b><span>maya → staging</span></div>
+            <ul class="kv">
+              <li><span>Valid for</span><code>12 hours</code></li>
+              <li><span>Principal</span><code>pb:staging</code></li>
+              <li><span>Private key</span><code>never left the laptop</code></li>
+              <li><span>Revocable</span><code>yes, by key id</code></li>
+            </ul>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="recipe-title" n={5} title="New machines and CI runners, ready at once" points={["Joins the team with its tags, secrets and config", "Runners that go away are removed by themselves", "One recipe for every runner"]}>
+        <p>One line in a setup script or a CI job joins the machine to the team, set up the way the recipe says.</p>
+        <Fragment slot="stage">
+          <div class="solo">
+            <div class="dark">
+              <div class="bar d-mono">ci-runner-12</div>
+<pre><span class="dim"># in your CI job</span>
+$ curl -fsSL {installerBase} \
+    | PB_RECIPE=$TOKEN sh
+<span class="ok">✓</span> Paired as ci-runner-12 in acme
+<span class="ok">✓</span> Tagged ci
+<span class="ok">✓</span> Secrets loaded from ci-env</pre>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="audit-title" n={6} title="Every action in the log" flip points={["Who, what, which machine, allowed or denied", "Never terminal or file contents", "Export it for your auditors"]}>
+        <p>See who did what on which machine, and whether it was allowed. Stream it to your own tools or export it as CSV.</p>
+        <Fragment slot="stage">
+          <div class="solo">
+            <div class="d-float">
+              <div class="fhead"><b>Team activity</b><span>acme · last hour</span></div>
+              <ul class="log d-mono">
+                {
+                  activity.map(([time, who, what, verdict]) => (
+                    <li>
+                      <span class="time">{time}</span>
+                      <span class="who wide">{who}</span>
+                      <span class="what">{what}</span>
+                      <span class={verdict === "denied" ? "bad" : "good"}>{verdict}</span>
+                    </li>
+                  ))
+                }
+              </ul>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
+    </div>
+  </section>
+
+  <section class="wrap uc-block" aria-labelledby="leave-title">
+    <div class="d-head">
+      <h2 class="d-title" id="leave-title">When someone leaves.</h2>
+      <p>Sign-in through your company with single sign-on and directory sync, add-ons at any team size: {addonPrices}.</p>
+    </div>
+    <ol class="ends">
+      {
+        ends.map(([when, title, line]) => (
+          <li>
+            <span class="when d-mono">{when}</span>
+            <b>{title}</b>
+            <p>{line}</p>
+          </li>
+        ))
+      }
+    </ol>
+    <a class="d-link sec-link" href="/security/">How access and revocation work →</a>
+  </section>
 </UseCase>
+
+<style>
+  /* Hero: the access grid, with the rule behind it and a removal as it happens. */
+  .access {
+    display: grid;
+    gap: var(--s2);
+    padding: var(--s2);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+
+  @media (min-width: 960px) {
+    .access {
+      grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+    }
+  }
+
+  .grid-card {
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  .grid-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--rule);
+    font-size: var(--text-small);
+  }
+
+  .grid-head span {
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .scroll {
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    min-width: 560px;
+    border-collapse: collapse;
+    font-size: var(--text-small);
+  }
+
+  thead th {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--rule);
+    font-weight: 500;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+    text-align: left;
+  }
+
+  tbody th,
+  tbody td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--surface);
+    text-align: left;
+  }
+
+  tbody tr:last-child > * {
+    border: 0;
+  }
+
+  tbody th {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 500;
+  }
+
+  .avatar {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #e7e2ff;
+    font-size: var(--text-tiny);
+    text-transform: uppercase;
+    color: #4b3bb5;
+  }
+
+  .who {
+    display: grid;
+  }
+
+  .who small {
+    font-weight: 400;
+    font-size: var(--text-tiny);
+    color: #9a9ca3;
+  }
+
+  .allow {
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #eaf6ee;
+    font-size: var(--text-tiny);
+    color: #1f6b3e;
+    white-space: nowrap;
+  }
+
+  .none {
+    font-size: var(--text-tiny);
+    color: #b9bbc0;
+  }
+
+  .side {
+    display: grid;
+    gap: var(--s2);
+    align-content: start;
+  }
+
+  .bar-l {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule);
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .members {
+    padding: 4px 16px 8px;
+    font-size: var(--text-small);
+  }
+
+  .members li {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--surface);
+  }
+
+  .members li:last-child {
+    border: 0;
+  }
+
+  .members code {
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .toast {
+    display: flex;
+    gap: 12px;
+    padding: 14px 16px;
+    font-size: var(--text-small);
+  }
+
+  .toast-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #eaf6ee;
+    color: #1f8a4c;
+  }
+
+  .toast p {
+    margin-top: 2px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .rows {
+    display: grid;
+    gap: clamp(64px, 8vw, 112px);
+    margin-top: clamp(48px, 6vw, 72px);
+  }
+
+  .no {
+    color: #b42318 !important;
+  }
+
+  .sealed {
+    color: #1f8a4c !important;
+  }
+
+  .shared pre {
+    font-size: var(--text-small);
+  }
+
+  .shared-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .people {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .people i {
+    font-style: normal;
+  }
+
+  .rec {
+    margin-right: 6px;
+    color: #ff8a80;
+    font-size: var(--text-tiny);
+    letter-spacing: 0.06em;
+  }
+
+  .face {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    font-size: var(--text-tiny);
+    color: #fff;
+  }
+
+  .face.a {
+    background: #4b6bfb;
+  }
+
+  .face.b {
+    margin-left: -10px;
+    background: #9b5de5;
+    box-shadow: 0 0 0 2px #0e0f11;
+  }
+
+  .err {
+    color: #ff8a80;
+  }
+
+  .caret {
+    display: inline-block;
+    width: 7px;
+    height: 13px;
+    margin-left: 2px;
+    vertical-align: -2px;
+    background: #9b5de5;
+    animation: blink 1s steps(1) infinite;
+  }
+
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .caret {
+      animation: none;
+    }
+  }
+
+  .who.wide {
+    width: 92px;
+  }
+
+  .ends {
+    display: grid;
+    gap: 1px;
+    margin-top: var(--s6);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--rule);
+    overflow: hidden;
+  }
+
+  @media (min-width: 860px) {
+    .ends {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .ends li {
+    padding: var(--s6);
+    background: var(--paper);
+  }
+
+  .when {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #e7e2ff;
+    font-size: var(--text-tiny);
+    color: #4b3bb5;
+  }
+
+  .ends b {
+    display: block;
+    margin-top: var(--s4);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--text-card);
+    letter-spacing: -0.02em;
+  }
+
+  .ends p {
+    margin-top: var(--s2);
+    line-height: 1.55;
+    color: var(--fog);
+  }
+
+  .sec-link {
+    display: inline-block;
+    margin-top: var(--s5);
+  }
+</style>

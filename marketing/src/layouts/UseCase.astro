@@ -1,10 +1,12 @@
 ---
-/** A use-case page's frame: breadcrumb and data, then the page's own story, questions and next steps. */
+/**
+ * A use-case page in the home page's style: a tinted hero with the page's own picture (slot
+ * "visual"), the page's story, then questions, related features and the night-sky ending.
+ */
 import Page from "./Page.astro"
-import Head from "../components/Head.astro"
 import Faq, { type Question } from "../components/Faq.astro"
 import Related from "../components/Related.astro"
-import Closing from "../components/Closing.astro"
+import NightEnd from "../components/NightEnd.astro"
 import { breadcrumbSchema, faqSchema } from "../schema"
 interface Props {
   slug: string
@@ -15,18 +17,120 @@ interface Props {
   faq: Question[]
   related: string[]
   compare?: string[]
+  /** The hero's wash, as a CSS color: each audience has its own. */
+  tint: string
+  closing?: string
 }
-const { slug, name, title, description, headline, faq, related, compare = [] } = Astro.props
+const { slug, name, title, description, headline, faq, related, compare = [], tint, closing } = Astro.props
 const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [name, `/use-cases/${slug}/`]]), faqSchema(faq)]
 ---
 
 <Page title={title} description={description} schema={schema}>
-  <Head title={headline} eyebrow={name} actions>
-    <slot name="lede" />
-    <slot name="aside" slot="aside" />
-  </Head>
-  <slot />
-  <Faq items={faq} />
-  <Related features={related} compare={compare} />
-  <Closing />
+  <div class="d-page uc-page" style={`--tint:${tint}`}>
+    <section class="hero">
+      <div class="wrap hero-text">
+        <a class="crumb" href="/features/"><span class="crumb-tag">Paperboat for</span>{name}</a>
+        <h1 class="hero-title">{headline}</h1>
+        <div class="hero-lede"><slot name="lede" /></div>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#get-started">Get started free</a>
+          <a class="button button-quiet" href="/docs/">Read the docs</a>
+        </div>
+      </div>
+      <div class="wrap">
+        <div class="hero-frame"><slot name="visual" /></div>
+      </div>
+    </section>
+
+    <slot />
+
+    <Faq items={faq} display />
+    <Related features={related} compare={compare} />
+    <NightEnd title={closing} />
+  </div>
 </Page>
+
+<style>
+  .hero {
+    padding-top: clamp(56px, 7vw, 96px);
+    background:
+      radial-gradient(70% 55% at 50% 0%, var(--tint), transparent 70%),
+      linear-gradient(to bottom, color-mix(in srgb, var(--tint) 35%, var(--ground)), var(--ground) 520px);
+  }
+
+  .hero-text {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 14px 5px 5px;
+    border: 1px solid rgb(255 255 255 / 0.8);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.6);
+    box-shadow: 0 8px 24px rgb(0 30 80 / 0.06);
+    font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .crumb-tag {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--ink);
+    font-size: var(--text-small);
+    color: #fff;
+  }
+
+  .hero-title {
+    max-width: 20ch;
+    margin-top: 28px;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .hero-lede {
+    max-width: 34em;
+    margin-top: 22px;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: #3d4047;
+    text-wrap: balance;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s3);
+    margin-top: var(--s6);
+  }
+
+  /* The picture: a white frame that floats over the end of the wash. */
+  .hero-frame {
+    margin-top: clamp(48px, 6vw, 72px);
+    padding: var(--s2);
+    border: 1px solid var(--rule);
+    border-radius: 18px;
+    background: var(--paper);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 40px 80px -40px rgb(0 30 80 / 0.25);
+  }
+
+  /* The page's sections, in the home page's rhythm. */
+  .uc-page :global(.uc-block) {
+    padding-top: clamp(72px, 9vw, 120px);
+  }
+
+  .uc-page :global(.uc-block + .section) {
+    margin-top: clamp(72px, 9vw, 120px);
+  }
+</style>
