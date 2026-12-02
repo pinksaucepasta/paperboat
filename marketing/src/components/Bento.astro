@@ -1,10 +1,16 @@
 ---
-/** Four product moments on a three-column grid: terminals, private access, previews and recipes. */
+/** Product moments on a three-column grid: terminals, private access, previews, recipes, and a full-width strip on where it runs. */
 import { installerBase, localDomain, previewDomain } from "../site"
 const addresses = [`3000.studio.${localDomain}`, `grafana.homelab.${localDomain}`, `jellyfin.${localDomain}`, `studio.${localDomain}`]
 const requests = [
   ["GET", "/", "200"],
   ["GET", "/api/session", "200"],
+]
+const fits = [
+  ["Next to your VPN", "Your company VPN, Tailscale or WireGuard keep running."],
+  ["No network adapter", "No routes or DNS settings changed."],
+  ["Inside containers", "No TUN device, no extra Docker flags."],
+  ["Its own address", "staging is 127.100.0.7 on your laptop, any port."],
 ]
 const checks = [
   ["Paired as ", "sandbox-7"],
@@ -82,6 +88,19 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       </ul>
     </div>
   </article>
+
+  <article class="d-card full">
+    <div class="head">
+      <div>
+        <h3>Works where a VPN can't.</h3>
+        <p>Paperboat's network runs inside <code>pb</code>, not in your operating system. So it runs next to the VPN you have, and inside containers that allow nothing extra.</p>
+      </div>
+      <a class="d-link" href="/features/private-access/">Private access →</a>
+    </div>
+    <ul class="art water fit-art">
+      {fits.map(([title, text]) => <li class="glass"><b>{title}</b><span>{text}</span></li>)}
+    </ul>
+  </article>
 </div>
 
 <style>
@@ -98,6 +117,10 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
 
   .wide {
     grid-column: span 2;
+  }
+
+  .full {
+    grid-column: 1 / -1;
   }
 
   .head {
@@ -354,6 +377,27 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
   .tick {
     color: #22a35a;
     font-weight: 600;
+  }
+
+  .fit-art {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--s3);
+    padding: 28px;
+  }
+
+  .fit-art li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 16px 18px;
+    font-size: var(--text-small);
+  }
+
+  .fit-art span {
+    color: var(--fog);
+    line-height: 1.5;
   }
 
   @media (max-width: 900px) {

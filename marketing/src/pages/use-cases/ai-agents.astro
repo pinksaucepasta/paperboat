@@ -112,7 +112,24 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="secrets-title" title="Secrets at run time, never in the image" flip points={["Encrypted on your device, ciphertext on our servers", "Each command gets the values only while it runs", "Nothing to paste into a prompt"]}>
+      <Row id="sandbox-title" title="Runs inside any sandbox" flip points={["No network adapter, no <code>/dev/net/tun</code>", "No <code>--privileged</code>, no <code>--cap-add</code>", "Docker, sandbox platforms and CI runners"]}>
+        <p>Paperboat's network runs inside <code>pb</code>, not in the kernel. Put the recipe's install line in your Dockerfile or the container's start command, and the container needs nothing else.</p>
+        <Fragment slot="stage">
+          <div class="solo">
+            <div class="d-float">
+              <div class="fhead"><b>agent-041</b><span>a plain container</span></div>
+              <ul class="kv">
+                <li><span>Network adapter</span><code>none added</code></li>
+                <li><span>/dev/net/tun</span><code>not needed</code></li>
+                <li><span>Extra capabilities</span><code>none</code></li>
+                <li><span>Reachable from your laptop</span><code>yes</code></li>
+              </ul>
+            </div>
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="secrets-title" title="Secrets at run time, never in the image" points={["Encrypted on your device, ciphertext on our servers", "Each command gets the values only while it runs", "Nothing to paste into a prompt"]}>
         <p>Keep API keys in a vault. Sandboxes receive them encrypted to their own key when they start, and a command sees them only while it runs.</p>
         <Fragment slot="stage">
           <div class="back d-float">
@@ -140,7 +157,7 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="token-title" title="A token that does one job" points={["Only the machines you tag", "Only the actions you name", "Expires on its own, after 90 days by default"]}>
+      <Row id="token-title" title="A token that does one job" flip points={["Only the machines you tag", "Only the actions you name", "Expires on its own, after 90 days by default"]}>
         <p>Give an agent a token for the machines and actions it needs, for a week. It loses access the moment you revoke it or its creator leaves.</p>
         <Fragment slot="stage">
           <div class="back dark">
@@ -162,7 +179,7 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="exec-title" title="Commands a program can't get wrong" flip points={["Arguments arrive exactly as written", "The real exit code, every time", "<code>--json</code> for events a program can read"]}>
+      <Row id="exec-title" title="Commands a program can't get wrong" points={["Arguments arrive exactly as written", "The real exit code, every time", "<code>--json</code> for events a program can read"]}>
         <p>No shell quoting to guess and no output to scrape. An agent runs a command on any sandbox and gets back what actually happened.</p>
         <Fragment slot="stage">
           <div class="solo">
@@ -181,7 +198,7 @@ $ echo $?
         </Fragment>
       </Row>
 
-      <Row id="preview-title" title="See what it built" points={["A link for the dev server, from any device", "Every request kept for you to inspect", "Gone when the sandbox goes"]}>
+      <Row id="preview-title" title="See what it built" flip points={["A link for the dev server, from any device", "Every request kept for you to inspect", "Gone when the sandbox goes"]}>
         <p>The agent puts its dev server on a link, and you open it from your phone while it keeps working.</p>
         <Fragment slot="stage">
           <div class="back d-float">
@@ -208,7 +225,7 @@ $ echo $?
         </Fragment>
       </Row>
 
-      <Row id="watch-title" title="Watch it, or cut it off" flip points={["Every action in the audit log, with the token that did it", "Record its terminal and replay every step", "Revoke a sandbox and it is disconnected"]}>
+      <Row id="watch-title" title="Watch it, or cut it off" points={["Every action in the audit log, with the token that did it", "Record its terminal and replay every step", "Revoke a sandbox and it is disconnected"]}>
         <p>See what each agent did and whether it was allowed. If something looks wrong, revoke the machine and its access ends.</p>
         <Fragment slot="stage">
           <div class="solo">
