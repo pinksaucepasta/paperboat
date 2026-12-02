@@ -95,6 +95,7 @@ ROWS = {
     'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed'),
     'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host'),
     'G-39': own('buys its own team, signs a second account in, enrolls containers and changes the smoke\'s paid team (Require SSO): its README says OWN'),
+    'G-45': own('cuts the network of its two machines (the client for a 5 minute blip and a refused-relay window, the target for UDP): its README says OWN'),
 }
 
 

@@ -7,10 +7,13 @@ import ast
 import base64
 import io
 import json
+import os
 import shlex
+import subprocess
 import tarfile
 
 from e2e.core import config, verdict as V
+from e2e.fixtures import build, pool
 
 DIAGNOSTIC = 'paperboat-f1-error-'  # the smoke's owner-only failure files (pairing_lifecycle.command_diagnostic)
 
@@ -35,12 +38,60 @@ def closure(*scripts):
     return sorted(seen)
 
 
-def stage(device, *scripts):
-    """Copy the checks and what they import to `device`; returns the directory they run in."""
+HELPER = 'net-blip-refusal'
+CUT_SCRIPT = ('host_cut.sh', config.DEVICE_SMOKE / 'host_cut.sh')  # network_drop.py runs it next to itself: not python, so not in closure()
+GOARCH = {'x86_64': 'amd64', 'aarch64': 'arm64'}
+
+
+def build_helper(device):
+    """cli/tools/net-blip-refusal of the controller's HEAD built static for `device` (net_blip.py's forced relay refusal) on a build
+    machine that builds (build.claim_builder, as the golden build: the controller does not build), cached by commit and architecture.
+    -> the file's path on the controller."""
+    machine = device.sh('uname -m', timeout=60).ok().stdout.strip()
+    if machine not in GOARCH:
+        raise V.SetupError(f'no net-blip-refusal build for {machine!r}')
+    commit = build.git('rev-parse', 'HEAD').stdout.strip()
+    out = build.CACHE / f'{HELPER}-{commit[:12]}-{GOARCH[machine]}'
+    if out.exists():
+        return out
+    claim, host = build.claim_builder(commit, f'e2e {HELPER} build {commit[:12]}')
+    remote = f'e2e-{HELPER}-{os.getpid()}'
+    try:
+        source = subprocess.run(['git', '-C', str(config.REPO), 'archive', commit, 'cli', 'shared', 'relay'], capture_output=True, timeout=300)
+        if source.returncode:
+            raise V.SetupError(f'cannot export {commit[:12]}: {source.stderr[-300:]}')
+        host.run(f'rm -rf {remote} && mkdir -p {remote}', timeout=90)
+        script = (f'set -e; cd {remote}; tar -x; ' + build.GO_PATH + build.OWN_GO_CACHE + 'cd cli; '
+                  f'GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH={GOARCH[machine]} go build -trimpath -o ../{HELPER} ./tools/{HELPER}')
+        done = host.run(script, input=source.stdout, timeout=build.BUILD_SECONDS)
+        if done.code:
+            raise V.SetupError(f'cannot build {HELPER} on {host.alias} (exit {done.code}): {done.stderr[-800:]}')
+        partial = out.with_suffix('.part')
+        build.CACHE.mkdir(parents=True, exist_ok=True)
+        fetched = subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', f'{host.alias}:{remote}/{HELPER}', str(partial)],
+                                 capture_output=True, text=True, timeout=300)
+        if fetched.returncode:
+            raise V.SetupError(f'cannot fetch {HELPER} from {host.alias}: {fetched.stderr[-300:]}')
+        partial.chmod(0o755)
+        partial.replace(out)
+        return out
+    finally:
+        host.run(f'rm -rf {remote}', timeout=120)
+        pool.free_quietly(claim, build.say)
+
+
+def stage(device, *scripts, files=()):
+    """Copy the checks and what they import to `device`, and `files` ((name, controller path) pairs, executable); returns the
+    directory they run in."""
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode='w:gz') as archive:
         for name in closure(*scripts):
             archive.add(config.DEVICE_SMOKE / f'{name}.py', arcname=f'{name}.py')
+        for name, path in files:
+            info = archive.gettarinfo(str(path), arcname=name)
+            info.mode = 0o755
+            with open(path, 'rb') as handle:
+                archive.addfile(info, handle)
     directory = f'{device.workdir}/smoke'  # an f-string: this runs in setup, which must survive fake devices
     device.sh(f'mkdir -p {shlex.quote(directory)} && base64 -d | tar -xzf - -C {shlex.quote(directory)}',
               input=base64.b64encode(packed.getvalue()), timeout=180).ok()

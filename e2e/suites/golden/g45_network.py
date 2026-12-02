@@ -8,6 +8,8 @@ The client runs the checks; the cuts are made on the client (network_drop, net_b
 Not wrapped: rebind.py and relay_paths.py need two containers behind a NAT lab on a shared Docker host, not a cell machine, so
 they are left to tools/device-smoke. PL-03's `pb doctor`/`status` relay + region + why is not asserted here.
 """
+import json
+
 from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import smoke_g45
@@ -17,26 +19,24 @@ DROP_SECONDS = 30  # PL-01: the network is down for 30 s while the terminal hold
 BLIP_SECONDS = 300  # F21-48: a 5 minute blip; the check's own bound is 30 s after it returns
 RECOVER_SECONDS = 30  # the bound for exec and the native terminal after the network returns
 UDP_SECONDS = 90  # the check's own recovery bound for the TCP fallback
-REFUSAL_SKIP = ('SKIP: the relay refusal fence (diagnosticlog.TryWarn at cli/internal/peertransport/tailnet/regional_recovery.go, '
-                'which net_blip.fence_events counts as a diagnostics event) is entered only when every relay refuses admission, '
-                'and a plain blip never makes them refuse. net_blip.py forces that only from a Windows device (--refusal-helper), '
-                'so on Linux there is nothing to log by design.')
 SCRIPTS = ('network_drop', 'net_blip', 'udp_blocked')
 
 
 @golden('G-45', title='network drop, a 5 minute blip and UDP blocked: the work resumes or fails with one clear error',
         platforms=(P.LINUX,),
         asserts=['a held terminal keeps its shell through a 30 s network drop: the same shell, and every typed line arrives exactly once',
-                 'during a 5 minute network blip exec to the machine fails and `pb doctor` is not healthy; both work again within 30 s of the network returning, and a native terminal attaches within the same 30 s',
+                 'during a 5 minute network blip exec to the machine fails and `pb doctor` is not healthy; both work again within 30 s of the network returning, a native terminal attaches within the same 30 s, and the daemon records the recovery as a `peer_stream_opened` diagnostics event (stream_open, outcome success) written after the network returned',
+                 'when every relay refuses this machine after a 5 minute blip (forced: the endpoint key is rotated through the registration API while only the API is blocked), the refusal fence is recorded as a diagnostics event (the `TryWarn` at `regional_recovery.go:911`), and exec and a native terminal recover within 30 s',
                  'with UDP blocked on the target (outbound except DNS and 443), `pb exec` still works over TCP within 90 s, the block is removed, and the enrolled identity is unchanged'],
         timeout=2700, needs=['account', 'devices:2'],
-        breaks={'no-drop': 'the terminal is not dropped at all (a zero-second drop), so the check finds no connection failure',
+        breaks={'no-refusal': 'the forced relay refusal is not made (a plain blip), so the relays never refuse and no refusal fence is entered',
+                'no-drop': 'the terminal is not dropped at all (a zero-second drop), so the check finds no connection failure',
                 'target-offline': 'the target is taken offline (every Paperboat service stopped) before the first check'})
 def run(t):
     account = t.account()
     (client, target), = common.pairs(t, account)
-    with t.setup('copy the smoke checks to the client machine'):
-        directory = smoke_g45.stage(client, *SCRIPTS)
+    with t.setup('build the relay refusal helper and copy it and the smoke checks to the client machine'):
+        directory = smoke_g45.stage(client, *SCRIPTS, files=[(smoke_g45.HELPER, smoke_g45.build_helper(client)), smoke_g45.CUT_SCRIPT])
     if t.broken('target-offline'):
         target.go_offline()
     drop = 0 if t.broken('no-drop') else DROP_SECONDS
@@ -45,6 +45,7 @@ def run(t):
     def check(script, args, name, seconds):
         found = smoke_g45.run(client, directory, script, [target.name, *args], name, seconds)
         receipts[name] = found
+        t.log(f'{name} receipt: {json.dumps(found)}')  # the measured seconds and events, kept in the transcript
         return found
 
     with t.step(f'a held terminal survives a {DROP_SECONDS} s network drop (mid-terminal)', independent=True):
@@ -56,8 +57,11 @@ def run(t):
     with t.step(f'exec works over TCP with UDP blocked on the target (within {UDP_SECONDS} s)', independent=True):
         found = check('udp_blocked', [], 'udp-blocked', UDP_SECONDS + 300)
         udp_asserts(t, found)
-    t.note('relay_refusal_fence', REFUSAL_SKIP)
-    t.log(REFUSAL_SKIP)
+    refusal = [] if t.broken('no-refusal') else ['--refusal-helper', f'{directory}/{smoke_g45.HELPER}']
+    with t.step(f'every relay refuses this machine after a {BLIP_SECONDS} s blip: the refusal fence is entered, and exec and a terminal recover',
+                independent=True):
+        found = check('net_blip', ['--down-seconds', BLIP_SECONDS, *refusal], 'net-blip', BLIP_SECONDS + 900)
+        refusal_asserts(t, found)
 
 
 def drop_asserts(t, found):
@@ -73,8 +77,20 @@ def blip_asserts(t, found):
             f'exec works again within {RECOVER_SECONDS} s of the network returning (took {found.get("exec_after_s")!r} s)')
     t.check(found.get('terminal_after_s') is not None and found['terminal_after_s'] <= RECOVER_SECONDS,
             f'a native terminal attaches within {RECOVER_SECONDS} s of the network returning (took {found.get("terminal_after_s")!r} s)')
+    t.check((found.get('peer_streams_after') or 0) > 0,
+            f'the daemon recorded the recovery: stream_open/peer_stream_opened (cli/internal/localdaemon/peer_stream.go:172) '
+            f'{found.get("peer_streams_after") or 0} time(s) after the network returned; exec took {found.get("exec_after_s")!r} s, '
+            f'the terminal {found.get("terminal_after_s")!r} s')
 
 
 def udp_asserts(t, found):
     t.equal(found.get('block_removed'), True, 'the UDP block was removed from the target')
     t.equal(found.get('enrollment_unchanged'), True, 'the enrolled identity is unchanged')
+
+
+def refusal_asserts(t, found):
+    t.equal(found.get('forced_refusal'), True, 'the relay refusal was forced (the helper rotated the endpoint key while only the API was blocked)')
+    t.check((found.get('refused_fence_entries') or 0) > 0,
+            f'every relay refused admission: the diagnostics event of the TryWarn at cli/internal/peertransport/tailnet/regional_recovery.go:911 was recorded (refused_fence_entries={found.get("refused_fence_entries") or 0}; '
+            f'category logging, source_file regional_recovery.go, severity warning)')
+    blip_asserts(t, found)
