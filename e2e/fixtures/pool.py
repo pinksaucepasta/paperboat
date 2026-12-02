@@ -24,6 +24,7 @@ import time
 from typing import NamedTuple
 
 from e2e.core import platforms as P, verdict as V
+from e2e.fixtures import modal_host
 from e2e.platforms import guard
 from e2e.platforms.ssh import SshHost
 
@@ -159,8 +160,8 @@ def require_lease(host, name, need, log=lambda text: None):
     """SetupError unless the runner's GitHub job provably covers `need` seconds. The runner's own answer wins over
     the dispatch note; a runner whose lease cannot be established at all is not used. A static host is our own
     machine: no job ends it (None)."""
-    if name in static_hosts():
-        log(f'{name} is a static host: no lease end, needed {need}s')
+    if name in static_hosts() or modal_host.is_modal(name):
+        log(f'{name} is a static host or a Modal sandbox (its own timeout covers the cell): no lease end, needed {need}s')
         return None
     pool_name = name.rpartition('-')[0]
     noted, probed = lease_left(name), runner_lease_left(host, pool_name)

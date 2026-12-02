@@ -19,10 +19,12 @@ import subprocess
 from e2e.core import verdict as V
 
 POOL_RUNNER = re.compile(r'(?:linux|mac|win)pool-[0-9]+')
+MODAL_SANDBOX = re.compile(r'modal-[a-z0-9]{8,26}')  # a sandbox of our own Modal app (fixtures/modal_host.py)
+MODAL_ADDRESS = '.modal.host'
 OWN_PREFIX = 'az-'
 LANE_HOST = re.compile(r'(?:pbvm|hermes|apple|oracle|anvit)', re.IGNORECASE)  # matched at the start of a host name
 DESTRUCTIVE = ('uninstall', 'purge', 'cleanup')
-RULE = 'only pool runners and az-* test machines may be golden devices'
+RULE = 'only pool runners, Modal sandboxes of our app and az-* test machines may be golden devices'
 
 
 def refuse(machine, why):
@@ -63,8 +65,14 @@ def require_golden(name, alias):
         if alias != name:
             refuse(name, 'a pool runner is reached only under its own name')
         return
+    if MODAL_SANDBOX.fullmatch(name):  # throwaway by construction: only its own alias, only a Modal tunnel address
+        if alias != name:
+            refuse(name, 'a Modal sandbox is reached only under its own name')
+        if not configured_hostname(alias).endswith(MODAL_ADDRESS):
+            refuse(name, f'its ssh alias does not lead to a {MODAL_ADDRESS} address (is `Include modal.d/*.conf` the first line of ~/.ssh/config?)')
+        return
     if not name.startswith(OWN_PREFIX):
-        refuse(name, 'it is neither a pool runner nor an az-* machine')
+        refuse(name, 'it is neither a pool runner, a Modal sandbox nor an az-* machine')
     refuse_lane_alias(alias)
     hostname = configured_hostname(alias)
     if LANE_HOST.match(_short(hostname)):
@@ -76,7 +84,7 @@ def require_wipeable(host):
     our own machines has said that it is one."""
     name = getattr(host, 'claimed_as', None)
     require_golden(name, getattr(host, 'alias', None))
-    if POOL_RUNNER.fullmatch(name) or getattr(host, 'identity_confirmed', False) is True:
+    if POOL_RUNNER.fullmatch(name) or MODAL_SANDBOX.fullmatch(name) or getattr(host, 'identity_confirmed', False) is True:
         return
     answer = host.run('hostname', timeout=40)
     lines = answer.stdout.strip().splitlines()

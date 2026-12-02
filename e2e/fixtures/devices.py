@@ -6,7 +6,7 @@ import secrets
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import blacksmith, build, durations, hostbudget, hostmark, netblock, pool, removal_logs, uninstall
+from e2e.fixtures import blacksmith, build, durations, hostbudget, hostmark, modal_host, netblock, pool, removal_logs, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -123,7 +123,14 @@ def acquire(t, role, platform, among=None, unused=False):
     slots = [claim for claim in reserved if isinstance(claim, hostbudget.Slot)]
     hosts = [claim for claim in reserved if claim not in slots]
     wanted = next(iter(slots if role == 'browser' and slots else hosts), None)
-    if linux and wanted and among is None:
+    if platform in P.CONTAINERS and modal_host.enabled():
+        claim = modal_host.take(t, platform, need, purpose)  # a sandbox of its own: no pool host, nothing shared
+        try:
+            device = prepare(claim.name)
+        except BaseException:
+            claim.release()
+            raise
+    elif linux and wanted and among is None:
         claim = wanted
         reserved.remove(claim)
         shared = isinstance(claim, hostbudget.Slot)
