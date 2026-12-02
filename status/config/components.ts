@@ -1,10 +1,13 @@
 // The status page's components: which units each has and which vantage points report them. Plain TypeScript so every bundler reads it.
+// "@regions" is every probe host: vantage-b (mumbai, below) and a region:<id> for each other region the server lists (lib/nodes.ts expands it).
+// vantage-a (oracle) is being retired and only keeps the page fresh while the node probes start: delete its line from "vantages" once region:eu and region:us have reported for 10 minutes.
 export default {
   "vantages": [
     "vantage-a",
     "vantage-b",
     "cloudflare"
   ],
+  "regions": { "vantage-b": "mumbai" },
   "components": [
     {
       "id": "api",
@@ -15,8 +18,7 @@ export default {
           "id": "api_health",
           "name": "Service ready",
           "vantages": [
-            "vantage-a",
-            "vantage-b",
+            "@regions",
             "cloudflare"
           ],
           "slowMs": 3000
@@ -25,8 +27,7 @@ export default {
           "id": "api_read",
           "name": "Public read",
           "vantages": [
-            "vantage-a",
-            "vantage-b",
+            "@regions",
             "cloudflare"
           ],
           "slowMs": 3000
@@ -35,10 +36,17 @@ export default {
           "id": "api_auth",
           "name": "Signed-in read",
           "vantages": [
-            "vantage-a",
-            "vantage-b"
+            "@regions"
           ],
           "slowMs": 8000
+        },
+        {
+          "id": "api_signin",
+          "name": "Sign-in start",
+          "vantages": [
+            "@regions"
+          ],
+          "slowMs": 3000
         }
       ]
     },
@@ -51,8 +59,7 @@ export default {
           "id": "exec",
           "name": "Exec",
           "vantages": [
-            "vantage-a",
-            "vantage-b"
+            "@regions"
           ],
           "slowMs": 15000
         },
@@ -60,8 +67,7 @@ export default {
           "id": "ssh",
           "name": "SSH",
           "vantages": [
-            "vantage-a",
-            "vantage-b"
+            "@regions"
           ],
           "slowMs": 15000
         }
@@ -71,58 +77,37 @@ export default {
       "id": "relays",
       "name": "Relays",
       "note": "Only used when machines can't connect directly.",
-      "units": [
-        {
-          "id": "relay_india_1",
-          "name": "India \u00b7 relay 1",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
-          "slowMs": 3000
-        },
-        {
-          "id": "relay_india_2",
-          "name": "India \u00b7 relay 2",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
-          "slowMs": 3000
-        }
-      ]
+      "units": [],
+      "nodes": { "role": "relay", "vantages": ["@regions"], "slowMs": 3000 }
     },
     {
       "id": "edges",
       "name": "Edges",
-      "note": "Previews, tunnels and the browser terminal.",
+      "note": "Public ingress for previews and tunnels.",
       "units": [
-        {
-          "id": "edge_india_1",
-          "name": "India \u00b7 edge 1",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
-          "slowMs": 5000
-        },
-        {
-          "id": "edge_india_2",
-          "name": "India \u00b7 edge 2",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
-          "slowMs": 5000
-        },
         {
           "id": "previews",
           "name": "Previews",
           "vantages": [
-            "vantage-a",
-            "vantage-b"
+            "@regions"
           ],
           "slowMs": 15000
+        }
+      ],
+      "nodes": { "role": "edge", "vantages": ["@regions"], "slowMs": 5000 }
+    },
+    {
+      "id": "tunnels",
+      "name": "Tunnels",
+      "note": "Public HTTP tunnels to your machines.",
+      "units": [
+        {
+          "id": "tunnel_url",
+          "name": "Public tunnel",
+          "vantages": [
+            "@regions"
+          ],
+          "slowMs": 8000
         }
       ]
     },
@@ -135,8 +120,22 @@ export default {
           "id": "send",
           "name": "Send",
           "vantages": [
-            "vantage-a",
-            "vantage-b"
+            "@regions"
+          ],
+          "slowMs": 20000
+        }
+      ]
+    },
+    {
+      "id": "environment",
+      "name": "Environment variables",
+      "note": "End-to-end encrypted ENV delivered to your machines.",
+      "units": [
+        {
+          "id": "env",
+          "name": "Delivery",
+          "vantages": [
+            "@regions"
           ],
           "slowMs": 20000
         }
@@ -151,8 +150,7 @@ export default {
           "id": "console_load",
           "name": "Page load",
           "vantages": [
-            "vantage-a",
-            "vantage-b",
+            "@regions",
             "cloudflare"
           ],
           "slowMs": 5000
@@ -168,8 +166,7 @@ export default {
           "id": "release_meta",
           "name": "Release metadata",
           "vantages": [
-            "vantage-a",
-            "vantage-b",
+            "@regions",
             "cloudflare"
           ],
           "slowMs": 5000
@@ -185,8 +182,7 @@ export default {
           "id": "website_home",
           "name": "Home page",
           "vantages": [
-            "vantage-a",
-            "vantage-b",
+            "@regions",
             "cloudflare"
           ],
           "slowMs": 5000

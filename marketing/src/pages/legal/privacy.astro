@@ -1,7 +1,7 @@
 ---
 import Legal from "../../layouts/Legal.astro"
 import Fact from "../../components/Fact.astro"
-import { auditRetention } from "../../site"
+import { auditRetention, freeActivityRetention } from "../../site"
 
 const sections: [string, string][] = [
   ["who", "Who we are"],
@@ -13,6 +13,7 @@ const sections: [string, string][] = [
   ["retention", "Retention"],
   ["deletion", "Deleting your account"],
   ["rights", "Your rights"],
+  ["children", "Children"],
   ["transfers", "Where data is processed"],
   ["security", "Breaches"],
   ["changes", "Changes"],
@@ -26,7 +27,7 @@ const held = [
   ["Audit events", "Who did what, to what, from where", "Show you and your team what happened", "Contract; legitimate interest"],
   ["ENV", "Variable names and recipients; values only as ciphertext", "Deliver values to your machines", "Contract"],
   ["Usage", "Bytes through our relays and edges", "Limits, fair use, billing", "Contract"],
-  ["Billing", "Plan, seats, Stripe ids; never card numbers", "Charge and meet tax law", "Contract; legal obligation"],
+  ["Billing", "Plan, seats, Stripe ids; card data stays with Stripe", "Charge and meet tax law", "Contract; legal obligation"],
   ["Error reports", "Crash and failure reports sent by default (see below)", "Find and fix failures", "Legitimate interest"],
   ["Support", "Bundles you send with pb bugreport, with secrets removed", "Fix your problem", "Legitimate interest"],
   ["Abuse reports", "Reported address, reason, details, optional email; no network address", "Stop abuse", "Legitimate interest"],
@@ -55,7 +56,7 @@ const held = [
         <a href="/security/">Security</a>.
       </p>
       <p>
-        Public previews and tunnels are the exception: HTTPS ends at our edge, which reads each request to route it. We do not keep request or
+        Public previews and tunnels are the exception: HTTPS ends at our edge, which reads each request to route it. We do not store request or
         response bodies.
       </p>
       <p>We do not sell personal data, show ads, or train AI on your data.</p>
@@ -83,9 +84,11 @@ const held = [
     <h2>Analytics and cookies</h2>
     <div class="prose">
       <p>
-        We count page views and a few actions with PostHog. No cookies, no session recording, no ad trackers; the network address is discarded.
-        Do Not Track and Global Privacy Control turn it off. The website sets no cookies. The console sets only cookies it needs: sign-in,
-        request protection, sign-in return, workspace, time zone, and short-lived access to shared terminals and protected previews.
+        We count page views and a few actions with PostHog, cookieless: nothing is stored on or read from your device for it. PostHog tells
+        visits apart with a hash of your network address and browser that changes every day, and discards the address. No session recording,
+        no ad trackers, no profile of you. Do Not Track and Global Privacy Control turn it off. The website sets no cookies; it only remembers
+        in your browser that you closed the analytics notice. The console uses only strictly necessary cookies and
+        browser storage, for sign-in, security, preferences and short-lived access to shared terminals and protected previews.
       </p>
     </div>
   </section>
@@ -94,12 +97,13 @@ const held = [
     <h2>Automatic error reports</h2>
     <div class="prose">
       <p>
-        By default, the Paperboat app (pb, on your machines) sends crash and error reports, and anonymous failure counts, to our self-hosted
-        error tracker. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
+        By default, the Paperboat app (pb, on your machines) sends crash and error reports, and anonymous failure counts, to Sentry
+        (Functional Software, Inc.), our error-tracking provider, which stores them in its EU region in Frankfurt, Germany. As a backup, they
+        can go instead to our own error tracker, which we run on our server in Helsinki, Finland. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
         trace, and failure counts by reason. A report can include the machine's Paperboat ID, which we can link to your account.
       </p>
       <p>
-        Automatic error reports include IP addresses, as our server logs do; those logs are kept about 7 days.
+        Automatic error reports include the IP address they are sent from. Our server logs hold IP addresses too; those are kept about 7 days.
         Reports never contain your account email, hostname, file contents, keys, tokens, or the traffic of your previews and
         tunnels. Secrets are removed before anything is sent.
       </p>
@@ -108,7 +112,7 @@ const held = [
         is best-effort without reports. Reports you choose to send with <code>pb bugreport</code> are separate and go only when you run it.
       </p>
       <p>
-        Legal basis: our legitimate interest in finding and fixing failures (GDPR Art. 6(1)(f)). We keep reports for 90 days, then delete them.
+        Legal basis: our legitimate interest in finding and fixing failures (GDPR Art. 6(1)(f)). We keep reports for up to 90 days, then delete them.
       </p>
     </div>
   </section>
@@ -117,8 +121,9 @@ const held = [
     <h2>Sharing</h2>
     <div class="prose">
       <p>
-        We share data only with the providers on the <a href="/legal/subprocessors/">Subprocessors</a> page, and with authorities when the
-        law requires. We tell the affected customer first unless the law forbids it. In a team, owners and admins see members, machines and audit
+        We share data only with the providers on the <a href="/legal/subprocessors/">Subprocessors</a> page; with professional advisers, such
+        as lawyers and accountants, under confidentiality; with a buyer or successor in a merger, acquisition or sale of the service; and with
+        authorities when the law requires. Where the law allows, we tell the affected customer. In a team, owners and admins see members, machines and audit
         events.
       </p>
     </div>
@@ -129,13 +134,15 @@ const held = [
     <div class="prose">
       <ul>
         <li>Account, team and machine data: until the account is deleted.</li>
-        <li>Deleted teams: removed 30 days after deletion, except billing records the law requires us to keep.</li>
-        <li>Audit events: {auditRetention[0]} on Free, {auditRetention[1]} on Pro, {auditRetention[2]} on Team.</li>
-        <li>Ended sessions, stopped previews and tunnels: 30 days. Edge refusals and tunnel logs: 7 days.</li>
-        <li>Recordings index: 90 days. Team recordings: 60 days by default.</li>
-        <li>Abuse reports: 180 days. Stripe events: 30 days. Invoices: as tax law requires.</li>
-        <li>Automatic error reports: 90 days, then deleted.</li>
+        <li>Deleted teams: removed after a grace period of about 30 days, except billing records the law requires us to keep.</li>
+        <li>Audit events: {freeActivityRetention} on Free (its activity page), {auditRetention[1]} on Pro, {auditRetention[2]} on Team.</li>
+        <li>Team recordings in the team's own bucket follow that bucket's settings.</li>
+        <li>Automatic error reports: up to 90 days, then deleted.</li>
       </ul>
+      <p>
+        Other records, such as sessions, connection logs and abuse reports, are kept only as long as needed to run, secure and troubleshoot the
+        service and prevent abuse, then deleted automatically. Billing and tax records are kept as the law requires.
+      </p>
     </div>
   </section>
 
@@ -143,8 +150,9 @@ const held = [
     <h2>Deleting your account</h2>
     <div class="prose">
       <p>
-        Delete your account in the console; <code>pb account delete</code> prints the link. Your email, name, identities, keys, certificates
-        and ENV data are erased at once. Sign-out and subscription cancellation follow within minutes. We keep an anonymous placeholder,
+        Delete your account in the console; <code>pb account delete</code> prints the link. Erasing your email, name, identities, keys,
+        certificates and ENV data starts at once, followed by sign-out and subscription cancellation. Copies in backups are removed as the
+        backups rotate out. We keep an anonymous placeholder,
         billing records tax law requires, and team audit events without your name. An account that owns a team with other members cannot be
         deleted until the team is handed over.
       </p>
@@ -156,7 +164,24 @@ const held = [
     <div class="prose">
       <p>
         You can ask for a copy of your data, correct it, delete it, export it, or object to or restrict its use. Most of this is in the
-        console; otherwise email <Fact name="privacyEmail" />. We answer within one month. We do not sell or share personal information for advertising.
+        console; otherwise email <Fact name="privacyEmail" />. We answer within one month. You can also complain to your data protection authority.
+      </p>
+      <p>
+        If your data is in a team's workspace or reached us through a team's public link, contact that team: it decides about that data.
+      </p>
+      <p>
+        If you live in a US state with a privacy law, you have the right to know, correct and delete your personal information. We do not sell
+        or share it for advertising, and we never treat you differently for using your rights.
+      </p>
+    </div>
+  </section>
+
+  <section id="children">
+    <h2>Children</h2>
+    <div class="prose">
+      <p>
+        Paperboat is not for anyone under 16, and we do not knowingly collect their data. If you think a child has given us data, email
+        <Fact name="privacyEmail" /> and we delete it.
       </p>
     </div>
   </section>
@@ -173,14 +198,18 @@ const held = [
   <section id="security">
     <h2>Breaches</h2>
     <div class="prose">
-      <p>If a breach puts your data at risk, we tell you and, where required, the authorities, within 72 hours.</p>
+      <p>
+        We notify without undue delay and, where feasible, within 72 hours of confirming a personal data breach: you when the law requires
+        it, and the authorities where required. Unsuccessful attempts that don't compromise personal data, such as failed sign-ins, port
+        scans or denial of service, are not breaches.
+      </p>
     </div>
   </section>
 
   <section id="changes">
     <h2>Changes</h2>
     <div class="prose">
-      <p>We email you before a change that affects you takes effect. Paperboat is not for anyone under 16.</p>
+      <p>We email you before a change that affects you takes effect.</p>
     </div>
   </section>
 </Legal>

@@ -1,10 +1,13 @@
 ---
-/** A use-case page's frame: breadcrumb and data, then the page's own story, questions and next steps. */
+/**
+ * A use-case page in the home page's style: the tinted hero (PageHero) with the page's own picture,
+ * the page's story, then questions, related features and the night-sky ending.
+ */
 import Page from "./Page.astro"
-import Head from "../components/Head.astro"
 import Faq, { type Question } from "../components/Faq.astro"
 import Related from "../components/Related.astro"
-import Closing from "../components/Closing.astro"
+import NightEnd from "../components/NightEnd.astro"
+import PageHero from "../components/PageHero.astro"
 import { breadcrumbSchema, faqSchema } from "../schema"
 interface Props {
   slug: string
@@ -15,18 +18,36 @@ interface Props {
   faq: Question[]
   related: string[]
   compare?: string[]
+  /** The hero's wash, as a CSS color: each audience has its own. */
+  tint: string
+  closing?: string
 }
-const { slug, name, title, description, headline, faq, related, compare = [] } = Astro.props
-const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [name, `/use-cases/${slug}/`]]), faqSchema(faq)]
+const { slug, name, title, description, headline, faq, related, compare = [], tint, closing } = Astro.props
+const schema = [breadcrumbSchema(Astro.site, [["Use cases", "/use-cases/"], [name, `/use-cases/${slug}/`]]), faqSchema(faq)]
 ---
 
 <Page title={title} description={description} schema={schema}>
-  <Head title={headline} eyebrow={name} actions>
-    <slot name="lede" />
-    <slot name="aside" slot="aside" />
-  </Head>
-  <slot />
-  <Faq items={faq} />
-  <Related features={related} compare={compare} />
-  <Closing />
+  <div class="d-page uc-page">
+    <PageHero title={headline} tint={tint}>
+      <slot name="lede" slot="lede" />
+      <slot name="visual" slot="visual" />
+    </PageHero>
+
+    <slot />
+
+    <Faq items={faq} display />
+    <Related features={related} compare={compare} />
+    <NightEnd title={closing} />
+  </div>
 </Page>
+
+<style>
+  /* The page's sections, in the home page's rhythm. */
+  .uc-page :global(.uc-block) {
+    padding-top: clamp(72px, 9vw, 120px);
+  }
+
+  .uc-page :global(.uc-block + .section) {
+    margin-top: clamp(72px, 9vw, 120px);
+  }
+</style>

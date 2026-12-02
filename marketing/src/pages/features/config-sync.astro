@@ -1,7 +1,6 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 
 const faq = [
   {
@@ -18,53 +17,272 @@ const faq = [
   },
   {
     q: "What if a file differs between macOS and Linux?",
-    a: "Give each operating system its own path in the sync file, or give one machine its own rule. Paperboat never guesses a path.",
+    a: "Give each operating system its own path in the sync file, or give one machine a path of its own. Paperboat never guesses a path.",
   },
   {
     q: "Can a team share defaults?",
-    a: "Yes. A team sets a default repository, and each member chooses per machine whether to follow it.",
+    a: "Yes. A team sets a default repository, and each member chooses whether to follow it. A machine with its own repository keeps it.",
   },
+]
+
+const uses = [
+  { title: "A new laptop, set up", text: "Connect your repository and the new machine gets your shell, editor and tool settings like the others." },
+  { title: "Servers that feel like home", text: "Your prompt, aliases and editor setup on the boxes you work on, not only on your laptop." },
+  { title: "Mac and Linux side by side", text: "One path on macOS, another on Linux, and one machine with a path of its own." },
+  { title: "A team's starting point", text: "A team sets a default repository. Each member chooses whether to follow it." },
+]
+
+const commands: [string, string][] = [
+  ["pb config repository connect https://github.com/ana/dotfiles.git", "Connect the repository your config lives in"],
+  ["pb config sync apply", "Review the changes for this machine, then apply them"],
+  ["pb config status", "See which machines are in sync"],
+  ["pb config conflict show laptop .zshrc", "See a file that changed in both places"],
+  ["pb config conflict resolve laptop .zshrc --keep repository", "Keep one side"],
+  ["pb config sync schema", "Print the sync file's schema, for you or an agent"],
 ]
 ---
 
 <Feature
   slug="config-sync"
   title="Sync dotfiles across machines | Paperboat"
-  description="Keep the same dotfiles and settings on every machine, from a Git repository you own. You approve every change."
+  description="Keep the same dotfiles and settings on every machine, from a Git repository you own. By default, you approve each change."
   headline="The same setup on every machine"
   faq={faq}
   related={["env", "recipes", "terminal"]}
+  uses={uses}
+  commands={commands}
 >
-  <p slot="lede">Your shell, editor and tool settings, the same on every machine. They come from a Git repository you own, and nothing changes until you say so.</p>
-  <Term slot="aside" lines={["$ pb config repository connect \\", "    git@github.com:ana/dotfiles.git", "$ pb config sync apply", "~/.zshrc            update", "~/.config/nvim/     add", "# review the changes, then confirm"]} />
+  <p slot="lede">Your shell, editor and tool settings, the same on every machine. They come from a Git repository you own, and by default nothing changes until you say so.</p>
 
-  <Beat id="approve-title" title="You approve every change">
-    <p>See what will change on a machine before it does. Nothing is overwritten behind your back.</p>
-    <Term slot="visual" lines={["$ pb config status", "studio    in sync", "gpu-box   1 change waiting", "laptop    1 conflict"]} />
-  </Beat>
+  <div slot="visual" class="stage hv">
+    <div class="d-float repo">
+      <div class="fhead"><b>ana/dotfiles</b><span class="d-mono">main</span></div>
+      <ul class="files d-mono">
+        <li><span class="dir">.config/nvim/</span><em>3 days ago</em></li>
+        <li><span>.zshrc</span><em>today</em></li>
+        <li><span>.gitconfig</span><em>last week</em></li>
+        <li><span>starship.toml</span><em>last month</em></li>
+        <li><span>.tmux.conf</span><em>last month</em></li>
+      </ul>
+    </div>
+    <div class="d-float machines">
+      <div class="fhead"><b>Machines</b><span>following main</span></div>
+      <ul>
+        <li><i class="ok-dot"></i>studio<em class="good">in sync</em></li>
+        <li><i class="ok-dot"></i>MacBook<em class="good">in sync</em></li>
+        <li><i class="wait-dot"></i>gpu-box<em class="wait">1 change waiting</em></li>
+        <li><i class="bad-dot"></i>laptop<em class="bad">1 conflict</em></li>
+      </ul>
+    </div>
+  </div>
 
-  <Beat id="conflict-title" title="Conflicts, named plainly" flip>
-    <p>When a file changed on the machine and in the repository, Paperboat names the file; edit it if you like and keep the version you want.</p>
-    <Term slot="visual" lines={["$ pb config conflict show laptop .zshrc", "$ pb config conflict resolve laptop .zshrc \\", "    --keep repository"]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">Your repository</h3>
-          <p>Plain files in Git, with their history, wherever you keep your code.</p>
-        </div>
-        <div>
-          <h3 class="h3">Per system, per machine</h3>
-          <p>One path on macOS, another on Linux, and one machine that does its own thing.</p>
-        </div>
-        <div>
-          <h3 class="h3">Secrets left out</h3>
-          <p>Keys, credentials and .env files are never synced, whatever the rules say.</p>
+  <Row id="approve-title" title="See each change before it lands" points={["See the change on a machine before it happens", "Nothing is overwritten behind your back", "Plain files in Git, with their history"]}>
+    <p>Push a new alias to your repository. By default each machine shows you what will change and waits for your yes.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float diff">
+          <div class="fhead"><b class="d-mono">~/.zshrc</b><span>gpu-box · 1 change</span></div>
+<pre class="d-mono"><span class="ctx">export EDITOR=nvim</span>
+<span class="del">- alias k=kubectl</span>
+<span class="add">+ alias k="kubectl --context prod"</span>
+<span class="add">+ alias gs="git status -sb"</span>
+<span class="ctx">eval "$(starship init zsh)"</span></pre>
+          <p class="foot">Waiting for your yes</p>
         </div>
       </div>
-    </div>
-  </section>
+    </Fragment>
+  </Row>
+
+  <Row id="conflict-title" title="Conflicts, named plainly" flip points={["Shown when a file changed on the machine and in the repository", "Edit the file if you like", "Keep the version you want"]}>
+    <p>You tweaked a file on the laptop while the repository moved on. Paperboat names the file and waits until you choose which version stays.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float diff">
+          <div class="fhead"><b class="d-mono">~/.zshrc</b><span>laptop · 1 conflict</span></div>
+<pre class="d-mono"><span class="ctx">$ pb config conflict show laptop .zshrc</span>
+changed on laptop and in the repository
+<span class="ctx">$ pb config conflict resolve laptop .zshrc \</span>
+<span class="ctx">    --keep repository</span></pre>
+          <p class="foot">Nothing changes until you choose</p>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="paths-title" title="One file, the right place on each system" points={["Give each operating system its own path", "Give one machine a path of its own", "Paperboat never guesses a path"]}>
+    <p>VS Code keeps its settings in a different folder on macOS and Linux. Say where once and every machine gets the file in the right place.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float map">
+          <div class="fhead"><b class="d-mono">vscode/settings.json</b><span>in Git</span></div>
+          <ul>
+            <li><em>macOS</em><code class="d-mono">~/Library/Application Support/Code/User/settings.json</code></li>
+            <li><em>Linux</em><code class="d-mono">~/.config/Code/User/settings.json</code></li>
+            <li><em>gpu-box</em><code class="d-mono">~/work/.vscode/settings.json</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="secrets-title" title="Secrets stay out" flip points={["Credentials and .env files are always left out", "So are SSH keys and Paperboat's own state", "Whatever the rules say"]}>
+    <p>
+      A sync rule can't sweep a key into Git by accident. Keep secrets in <a href="/features/env/">ENV</a> instead.
+    </p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float never">
+          <div class="fhead"><b>Never synced</b><span>always left out</span></div>
+          <ul class="d-mono">
+            <li><span>~/.ssh/id_ed25519</span><em>SSH key</em></li>
+            <li><span>~/projects/api/.env</span><em>.env file</em></li>
+            <li><span>~/.aws/credentials</span><em>credentials</em></li>
+            <li><span>Paperboat state</span><em>its own</em></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+
+  .files,
+  .machines ul,
+  .map ul,
+  .never ul {
+    padding: 4px 16px 8px;
+  }
+
+  .files li,
+  .machines li,
+  .map li,
+  .never li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+  }
+
+  .files li:last-child,
+  .machines li:last-child,
+  .map li:last-child,
+  .never li:last-child {
+    border: 0;
+  }
+
+  .files em,
+  .machines em,
+  .never em {
+    margin-left: auto;
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .files .dir {
+    color: var(--cobalt);
+  }
+
+  .machines i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .ok-dot {
+    background: #1f8a4c;
+  }
+
+  .wait-dot {
+    background: #d97706;
+  }
+
+  .bad-dot {
+    background: #b42318;
+  }
+
+  .machines em.good {
+    color: #1f8a4c;
+  }
+
+  .machines em.wait {
+    color: #b45309;
+  }
+
+  .machines em.bad {
+    color: #b42318;
+  }
+
+  .diff pre {
+    color: var(--ink);
+  }
+
+  .del {
+    display: inline-block;
+    width: calc(100% + 32px);
+    margin-inline: -16px;
+    padding-inline: 16px;
+    background: #fdecec;
+    color: #b42318;
+  }
+
+  .add {
+    display: inline-block;
+    width: calc(100% + 32px);
+    margin-inline: -16px;
+    padding-inline: 16px;
+    background: #e6f6ec;
+    color: #1f7a45;
+  }
+
+  .ctx {
+    color: #8a8d94;
+  }
+
+  .foot {
+    padding: 10px 16px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .map li {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .map em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .map code {
+    padding: 0;
+    background: none;
+    font-size: var(--text-tiny);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .never li span {
+    color: #8a8d94;
+    text-decoration: line-through;
+  }
+</style>

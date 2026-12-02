@@ -1,0 +1,30 @@
+---
+/** The use cases' own index: each case's tab from the home page, so /use-cases/ (the breadcrumbs' parent) is a page. */
+import Page from "../../layouts/Page.astro"
+import PageHero from "../../components/PageHero.astro"
+import UseCases from "../../components/UseCases.astro"
+import NightEnd from "../../components/NightEnd.astro"
+import { breadcrumbSchema } from "../../schema"
+---
+
+<Page
+  title="Use cases: AI agents, teams and home labs | Paperboat"
+  description="How people use Paperboat: sandboxes for AI agents, shared machines for teams, and a home lab you reach from anywhere."
+  schema={[breadcrumbSchema(Astro.site, [["Use cases", "/use-cases/"]])]}
+>
+  <div class="d-page">
+  <PageHero title="How people use Paperboat" tint="#e3e9fb">
+    <p slot="lede">Sandboxes for AI agents, shared machines for teams, and a home lab you reach from anywhere. Each has its own page.</p>
+  </PageHero>
+  <section class="wrap uc-block" aria-label="Use cases">
+    <UseCases />
+  </section>
+  <NightEnd />
+  </div>
+</Page>
+
+<style>
+  .uc-block {
+    padding-block: clamp(56px, 7vw, 96px);
+  }
+</style>

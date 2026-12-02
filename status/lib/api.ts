@@ -1,5 +1,7 @@
+import { listAlerts, postAlerts, type Answer } from "./alerts.ts"
 import { esc, mailEnabled, sendConfirmation, sendIncident } from "./mail.ts"
-import { verifyProbe } from "./probe.ts"
+import { loadNodes } from "./nodes.ts"
+import { verifyNodesRequest, verifyProbe } from "./probe.ts"
 import { feed } from "./rss.ts"
 import { fanout, subscribeWebhook, unsubscribeWebhook } from "./webhook.ts"
 import { FRESH_MS } from "./decide.ts"
@@ -16,11 +18,14 @@ const page = (text: string) => new Response(`<!doctype html><meta charset=utf-8>
 // Both sides are SHA-256 digests, so the comparison is over equal lengths and does not stop at the first difference.
 const same = (a: Uint8Array, b: Uint8Array) => a.reduce((diff, x, i) => diff | (x ^ b[i]), 0) === 0
 
-async function adminAuthorized(env: Env, request: Request) {
+async function bearerIs(token: string, request: Request) {
+  if (!token || !(request.headers.get("authorization") ?? "").startsWith("Bearer ")) return false
   const given = (request.headers.get("authorization") ?? "").replace(/^Bearer /, "")
-  const [a, b] = await Promise.all([given, env.ADMIN_TOKEN].map((s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))))
+  const [a, b] = await Promise.all([given, token].map((s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))))
   return same(new Uint8Array(a), new Uint8Array(b))
 }
+const adminAuthorized = (env: Env, request: Request) => bearerIs(env.ADMIN_TOKEN, request)
+const answer = (a: Answer) => { const r = json(a.body, a.status); if (a.retryAfter) r.headers.set("retry-after", String(a.retryAfter)); return r }
 
 async function incidentRow(db: D1Database, id: string): Promise<Incident | null> {
   const row = await db.prepare("SELECT * FROM incidents WHERE id = ?").bind(id).first<Omit<Incident, "components" | "updates"> & { components: string }>()
@@ -156,6 +161,15 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
     if (admitted === "rate") return fail(429, "too many reports")
     await saveReport(env.DB, parsed.vantage, now, parsed.probeTs, parsed.netOk, parsed.build, parsed.results)
     return json({ ok: true })
+  }
+  if (path === "/api/probe/nodes" && request.method === "GET") {
+    const who = await verifyNodesRequest(env, request, now)
+    return typeof who === "string" ? fail(401, who) : json({ nodes: await loadNodes(env.DB) })
+  }
+  if (path === "/api/probe/alert" && request.method === "POST") return answer(await postAlerts(env, request, await request.text(), now))
+  if (path === "/api/alerts" && request.method === "GET") {
+    if (!env.ALERTS_TOKEN) return fail(404, "not found") // absent without its own token, never open by default
+    return (await bearerIs(env.ALERTS_TOKEN, request)) ? answer(await listAlerts(env, url)) : fail(401, "unauthorized")
   }
   if (path === "/api/subscribe" && request.method === "POST") return subscribe(request, env, now)
   if (path === "/api/webhook/subscribe" && request.method === "POST") {

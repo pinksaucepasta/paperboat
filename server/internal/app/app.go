@@ -842,6 +842,8 @@ func New(opts Options) (*App, error) {
 		MintKeys:                 mintKeys,
 		EdgeControl:              edgeControlHandler,
 		EdgeControlAdmin:         edgeControlService,
+		StatusNodesToken:         opts.Config.Secrets.StatusNodesToken,
+		HealthReportToken:        opts.Config.Secrets.HealthReportToken,
 		Enrollment:               enrollmentService,
 		ConfigAssignments:        configAssignmentService,
 		ConfigCredentials:        configCredentialService,

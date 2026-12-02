@@ -1,43 +1,102 @@
 ---
 import Page from "../layouts/Page.astro"
-import Head from "../components/Head.astro"
 import { features } from "../features"
 ---
 
 <Page title="Page not found | Paperboat" description="There is no page at this address. Here are the pages people usually look for on the Paperboat site." noindex>
-  <Head title="Page not found">
-    <p>The link may be old, or the address mistyped. These are the pages people usually want.</p>
-    <div class="actions" slot="actions">
-      <a class="button button-primary" href="/">Home</a>
-      <a class="button button-quiet" href="/docs/">Quickstart</a>
-      <a class="button button-quiet" href="/pricing/">Pricing</a>
-    </div>
-  </Head>
-  <section class="section list">
-    <div class="wrap">
-      <ul class="links">
-        {features.map((item) => <li><a class="link" href={`/features/${item.slug}/`}>{item.name}</a></li>)}
-        <li><a class="link" href="/compare/">Comparisons</a></li>
-        <li><a class="link" href="/security/">Security</a></li>
-      </ul>
-    </div>
-  </section>
+  <div class="d-page">
+    <section class="lost">
+      <div class="wrap inner">
+        <p class="code d-mono">404</p>
+        <h1>This page drifted away</h1>
+        <p class="lede">The link may be old, or the address mistyped.</p>
+        <div class="actions">
+          <a class="button button-primary" href="/">Home</a>
+          <a class="button button-quiet" href="/features/">All features</a>
+        </div>
+        <ul class="links">
+          {
+            features.map((item) => (
+              <li>
+                <a href={`/features/${item.slug}/`}>{item.name}</a>
+              </li>
+            ))
+          }
+          <li><a href="/pricing/">Pricing</a></li>
+          <li><a href="/compare/">Compare</a></li>
+          <li><a href="/security/">Security</a></li>
+        </ul>
+      </div>
+    </section>
+  </div>
 </Page>
 
 <style>
-  .list {
-    padding-top: 0;
+  .lost {
+    padding: clamp(80px, 12vw, 160px) 0 clamp(96px, 12vw, 160px);
+    background:
+      radial-gradient(70% 55% at 50% 0%, #e3e9fb, transparent 70%),
+      linear-gradient(to bottom, color-mix(in srgb, #e3e9fb 35%, var(--ground)), var(--ground) 520px);
+  }
+
+  .inner {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .code {
+    font-size: var(--text-small);
+    letter-spacing: 0.08em;
+    color: var(--cobalt);
+  }
+
+  h1 {
+    margin-top: var(--s3);
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .lede {
+    margin-top: 22px;
+    font-size: var(--text-lede);
+    color: #3d4047;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s3);
+    margin-top: var(--s6);
   }
 
   .links {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--s2) var(--s5);
+    justify-content: center;
+    gap: 4px var(--s4);
+    max-width: 720px;
+    margin-top: clamp(48px, 6vw, 72px);
+    padding-top: var(--s5);
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-ui);
   }
 
   .links a {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: 36px;
+    color: var(--fog);
+    transition: color 0.12s;
+  }
+
+  .links a:hover {
+    color: var(--ink);
   }
 </style>

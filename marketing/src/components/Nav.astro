@@ -1,11 +1,23 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import Icon from "./Icon.astro"
+import { posts } from "../blog"
+import { boatPath } from "../site"
 import { consoleUrl } from "../site"
 import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
 const here = Astro.url.pathname
 const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
+type Group = { title: string; items: { href: string; name: string; line: string }[] }
+const group = (title: string): Group => ({
+  title,
+  items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
+})
+const [work, online, setup] = featureGroups.map(group)
+const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
+// The short "Put things online" column goes last, with the newest blog post under it.
+const [latest] = await posts()
+const menuColumns = [work, setup, online]
 ---
 
 <header class="nav" data-nav>
@@ -25,8 +37,8 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
       }
     </nav>
     <div class="nav-actions">
-      <a class="nav-link wide-only" href={consoleUrl}>Sign in</a>
-      <a class="button button-primary nav-cta" href="/#install">Install</a>
+      <a class="button button-primary nav-cta signed-out" href={consoleUrl}>Get started</a>
+      <a class="button button-primary nav-cta signed-in" href={consoleUrl}>Console</a>
       <button type="button" class="nav-burger" aria-expanded="false" aria-controls="nav-menu" aria-label="Menu" data-menu-button>
         <Icon name="list" size={22} class="when-closed" />
         <Icon name="x" size={22} class="when-open" />
@@ -35,58 +47,82 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
   </div>
 
   <div class="menu" id="nav-menu" hidden>
-    <div class="wrap menu-inner">
+    <div class="menu-inner">
       {
-        featureGroups.map((group) => (
+        menuColumns.map((group, index) => (
           <div class="menu-group">
-            <p class="menu-title">{group}</p>
+            <p class="menu-title d-mono">{group.title}</p>
             <ul>
-              {features
-                .filter((item) => item.group === group)
-                .map((item) => (
-                  <li>
-                    <a class="menu-item" href={`/features/${item.slug}/`}>
-                      <span class="menu-name">{item.name}</span>
-                      <span class="menu-line">{item.line}</span>
-                    </a>
-                  </li>
-                ))}
+              {group.items.map((item) => (
+                <li>
+                  <a class="menu-item" href={item.href}>
+                    <span class="menu-name">{item.name}</span>
+                    <span class="menu-line">{item.line}</span>
+                  </a>
+                </li>
+              ))}
             </ul>
+            {index === menuColumns.length - 1 && (
+              <a class="spot" href={`/blog/${latest.id}/`}>
+                <span class="spot-art" aria-hidden="true">
+                  <svg viewBox="0 0 600 360"><path fill-rule="evenodd" fill="currentColor" d={boatPath} /></svg>
+                </span>
+                <span class="spot-text">
+                  <span class="spot-tag d-mono">From the blog</span>
+                  <span class="menu-name">{latest.data.title}</span>
+                  <span class="menu-line">{latest.data.description}</span>
+                </span>
+              </a>
+            )}
           </div>
         ))
       }
-      <div class="menu-group menu-side">
-        <p class="menu-title">Use cases</p>
-        <ul>
+      <ul class="menu-top">
+        {
+          topLinks.map((link) => (
+            <li>
+              <a class="menu-item" href={link.href}>
+                <span class="menu-name">{link.label}</span>
+              </a>
+            </li>
+          ))
+        }
+        <li>
+          <a class="menu-item signed-out" href={consoleUrl}><span class="menu-name">Get started</span></a>
+          <a class="menu-item signed-in" href={consoleUrl}><span class="menu-name">Console</span></a>
+        </li>
+      </ul>
+      <div class="menu-foot">
+        <div class="foot-head">
+          <p class="menu-title d-mono">Use cases</p>
+          <a class="all" href="/features/">All features <Icon name="arrow-right" size={14} /></a>
+        </div>
+        <ul class="cases">
           {
-            useCases.map((item) => (
+            cases.map((item) => (
               <li>
-                <a class="menu-item" href={`/use-cases/${item.slug}/`}>
+                <a class="menu-item" href={item.href}>
                   <span class="menu-name">{item.name}</span>
+                  <span class="menu-line">{item.line}</span>
                 </a>
               </li>
             ))
           }
         </ul>
-        <ul class="menu-top">
-          {
-            topLinks.map((link) => (
-              <li>
-                <a class="menu-item" href={link.href}>
-                  <span class="menu-name">{link.label}</span>
-                </a>
-              </li>
-            ))
-          }
-          <li>
-            <a class="menu-item" href={consoleUrl}><span class="menu-name">Sign in</span></a>
-          </li>
-        </ul>
-        <a class="menu-all link" href="/features/">All features</a>
       </div>
     </div>
   </div>
 </header>
+
+<script is:inline define:vars={{ consoleUrl }}>
+  // Ask the console (same site, so its session cookie goes along) whether the visitor is signed in; tailscale.com's self/external design.
+  fetch(new URL("/api/self/external", consoleUrl), { credentials: "include", signal: AbortSignal.timeout(3000) })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => {
+      if (body && body.signed_in === true) document.documentElement.dataset.signedIn = ""
+    })
+    .catch(() => {})
+</script>
 
 <script>
   // The menu opens on a press, never on hover: Escape, a press outside or moving focus away closes it.
@@ -95,6 +131,7 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
   const buttons = [...nav.querySelectorAll<HTMLButtonElement>("[data-menu-button]")]
   const set = (open: boolean) => {
     menu.hidden = !open
+    nav.toggleAttribute("data-open", open)
     buttons.forEach((button) => button.setAttribute("aria-expanded", String(open)))
   }
   buttons.forEach((button) => button.addEventListener("click", () => set(menu.hidden)))
@@ -120,7 +157,7 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     background: rgb(255 255 255 / 0.9);
     backdrop-filter: saturate(1.6) blur(14px);
     -webkit-backdrop-filter: saturate(1.6) blur(14px);
-    box-shadow: 0 1px 0 var(--rule);
+    box-shadow: 0 0.5px 0 var(--rule);
   }
 
   .nav-inner {
@@ -168,6 +205,11 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     gap: var(--s2);
   }
 
+  :global(:root[data-signed-in]) .signed-out,
+  :global(:root:not([data-signed-in])) .signed-in {
+    display: none;
+  }
+
   .nav-cta {
     min-height: 36px;
     padding-inline: 14px;
@@ -196,35 +238,54 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     display: block;
   }
 
+  /* Open, the bar turns solid so it and the menu read as one panel. */
+  .nav[data-open] {
+    background: var(--paper);
+  }
+
+  /* Phones: a full-width sheet under the bar. Wide screens: a floating card (below). */
   .menu {
     position: absolute;
     inset: var(--header) 0 auto 0;
     max-height: calc(100dvh - var(--header));
     overflow-y: auto;
     background: var(--paper);
-    box-shadow: 0 1px 0 var(--rule), 0 32px 48px -32px rgb(15 61 216 / 0.25);
+    box-shadow: 0 0.5px 0 var(--rule);
   }
 
   .menu-inner {
     display: grid;
-    gap: var(--s6);
-    padding-block: var(--s5) var(--s6);
+    gap: var(--s5);
+    padding: var(--s5) var(--gutter, 20px) 0;
   }
 
   .menu-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin-bottom: var(--s2);
-    font-size: var(--text-small);
-    color: var(--fog);
+    font-size: var(--text-tiny);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8a8d94;
+  }
+
+  .menu-title::after {
+    content: "";
+    flex: 1;
+    height: 0.5px;
+    background: var(--rule);
   }
 
   .menu-item {
     display: grid;
     gap: 2px;
-    padding: var(--s2) var(--s3);
+    padding: 10px var(--s3);
     margin-inline: calc(var(--s3) * -1);
-    border-radius: 8px;
+    border-radius: 10px;
     min-height: 44px;
     align-content: center;
+    transition: background 0.12s;
   }
 
   .menu-item:hover {
@@ -244,13 +305,48 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     color: var(--fog);
   }
 
-  .menu-top {
-    margin-top: var(--s5);
+  .spot {
+    display: none;
   }
 
-  .menu-all {
-    display: none;
+  .menu-foot {
+    order: 1;
+    display: grid;
+    gap: var(--s2);
+  }
+
+  .menu-top {
+    order: 2;
+    padding-bottom: var(--s5);
+  }
+
+  .foot-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
+  }
+
+  .foot-head .menu-title {
+    flex: 1;
+    margin: 0;
+  }
+
+  .all {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
     font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .all :global(svg) {
+    transition: transform 0.15s ease;
+  }
+
+  .all:hover :global(svg) {
+    transform: translateX(3px);
   }
 
   @media (min-width: 960px) {
@@ -271,19 +367,98 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
       gap: var(--s3);
     }
 
+    .menu {
+      inset: calc(var(--header) - 6px) auto auto 50%;
+      width: min(1080px, calc(100% - 48px));
+      max-height: calc(100dvh - var(--header) - 16px);
+      transform: translateX(-50%);
+      border: 0.5px solid var(--rule);
+      border-radius: 16px;
+      box-shadow:
+        0 1px 2px rgb(10 20 50 / 0.04),
+        0 24px 64px -16px rgb(10 20 50 / 0.22);
+      animation: menu-in 0.16s ease-out;
+    }
+
+    @keyframes menu-in {
+      from {
+        opacity: 0;
+        transform: translate(-50%, -6px);
+      }
+    }
+
     .menu-inner {
-      grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 0.6fr);
-      gap: var(--s7);
-      padding-block: var(--s6) var(--s7);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0 var(--s6);
+      padding: 28px 28px 0;
     }
 
     .menu-line {
       display: block;
     }
 
-    .menu-all {
-      display: inline-block;
-      margin-top: var(--s5);
+    .spot {
+      display: block;
+      margin-top: var(--s4);
+      border: 0.5px solid var(--rule);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--surface);
+      transition: border-color 0.12s;
+    }
+
+    .spot:hover {
+      border-color: color-mix(in srgb, var(--ink) 25%, transparent);
+    }
+
+    /* The app icon: the white boat on the logo's blue gradient. */
+    .spot-art {
+      display: grid;
+      place-items: center;
+      height: 112px;
+      background: linear-gradient(to bottom, #4275f8, #1d52eb 55%, #0f3dd8);
+      color: #fff;
+    }
+
+    .spot-art svg {
+      width: 64px;
+      filter: drop-shadow(0 2px 4px rgb(0 0 40 / 0.25));
+    }
+
+    .spot-text {
+      display: grid;
+      gap: 2px;
+      padding: 14px 16px 16px;
+    }
+
+    .spot-tag {
+      font-size: var(--text-tiny);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cobalt);
+    }
+
+    .menu-foot {
+      grid-column: 1 / -1;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-items: start;
+      gap: 0 var(--s6);
+      margin: var(--s5) -28px 0;
+      padding: 16px 28px 18px;
+      border-top: 0.5px solid var(--rule);
+      background: var(--surface);
+    }
+
+    .foot-head {
+      grid-column: 1 / -1;
+    }
+
+    .cases {
+      display: contents;
+    }
+
+    .cases .menu-item:hover {
+      background: var(--paper);
     }
   }
 </style>

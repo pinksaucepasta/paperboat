@@ -98,10 +98,14 @@ ROWS = {
     'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row'),
     'G-42': own('signs a throwaway account up and deletes it; the shared account is only read'),
     'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package'),
+    'G-45': own('cuts the network of its two machines (the client for a 5 minute blip and a refused-relay window, the target for UDP): its README says OWN'),
     'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers'),
+    'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row'),
+    'G-48': own('plan limits on a throwaway account of its own: refuses oversized transfers and bursts that block sign-in from the host network for about a minute; free_plan.py refuses an account that bought seats'),
     'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host'),
     'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell'),
     'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup'),
+    'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes'),
 }
 
 
@@ -175,6 +179,10 @@ def check_order(ids):
 # holds 4 device containers: a pb daemon with a shell is about 150 MB and a few percent of one CPU, a stock image 100 MB on
 # disk; the headroom is for the build copy, docker itself and a row's transfers. E2E_BOX_DENSITY or `plan --box-density`.
 BOX_DENSITY = int(os.environ.get('E2E_BOX_DENSITY') or 4)
+# `plan --modal`: a box cell's machines are Modal sandboxes (fixtures/modal_host.py), one each, not containers on a pool
+# host. The workspace's concurrent-container limit is their pool: 100 on Modal's Starter plan (modal.com/pricing).
+MODAL = False
+MODAL_SLOTS = int(os.environ.get('E2E_MODAL_SLOTS') or 100)
 
 GROUPED = P.HOSTS + (P.WEB,)  # the platforms a group cell exists for; a container row is always a cell of its own
 
@@ -351,7 +359,9 @@ def hosts_of(test, platform, box=False):
     from e2e.fixtures import hostbudget
     browser = int(hostbudget.wants_browser(test)) / hostbudget.browser_slots()
     devices = hostbudget.linux_need(test, platform) - int(hostbudget.wants_browser(test))
-    pools = {'linux': (box_hosts(devices) if box else devices) + browser, 'browser': browser}
+    pools = {'linux': (0 if box and MODAL else box_hosts(devices) if box else devices) + browser, 'browser': browser}
+    if box and MODAL and devices:
+        pools['modal'] = devices
     if platform in (P.MACOS, P.WINDOWS) and any(need.startswith('devices:') for need in test.needs):
         pools[platform] = 1
     return {name: count for name, count in pools.items() if count}
@@ -395,8 +405,11 @@ def group_cost(group, table=None, data=None):
     wanted = G.setups(group.tests, group.platform)
     machines = sum(wanted['devices'].values())
     share = int(wanted['account']) / hostbudget.browser_slots()
-    linux = (box_hosts(machines) if group.box else machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)) + share
+    linux = (0 if group.box and MODAL else box_hosts(machines) if group.box
+             else machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)) + share
     hosts = {'linux': linux, 'browser': share}
+    if group.box and MODAL and machines:
+        hosts['modal'] = machines
     if group.platform in (P.MACOS, P.WINDOWS) and machines:
         hosts[group.platform] = 1
     return {'seconds': fixture + steps + cleanup, 'fixture': fixture, 'steps': steps, 'setup': fixture,
@@ -417,7 +430,7 @@ def pool_sizes():
     pool can hold, not what is up now. Nothing about which hosts exist is read or printed."""
     import re
     from e2e.core import config
-    sizes = dict(POOL_DEFAULT, browser=BROWSER_HOSTS)
+    sizes = dict(POOL_DEFAULT, browser=BROWSER_HOSTS, modal=MODAL_SLOTS)
     for pool, (name, pattern) in POOL_SCRIPTS.items():
         try:
             found = re.search(pattern, (config.DEVICE_SMOKE / name).read_text(), re.MULTILINE)

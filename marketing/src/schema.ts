@@ -27,7 +27,7 @@ export const softwareSchema = (site: URL | undefined, description: string) => ({
   "@type": "SoftwareApplication",
   name: "Paperboat",
   applicationCategory: "DeveloperApplication",
-  operatingSystem: "Linux, macOS",
+  operatingSystem: "Linux, macOS, Windows",
   description,
   url: new URL("/", site).href,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },

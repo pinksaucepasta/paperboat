@@ -285,7 +285,7 @@ class HealthPush(unittest.TestCase):
     def test_unconfigured_push_never_alerts(self):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("PAPERBOAT_HEALTH_REPORT_URL", None)
-            os.environ.pop("PAPERBOAT_HEALTH_REPORT_OPERATOR_FILE", None)
+            os.environ.pop("PAPERBOAT_HEALTH_REPORT_TOKEN_FILE", None)
             for _ in range(4):
                 canary.record(run([OK], 0), self.sent.append)
         self.assertEqual(self.sent, [])
@@ -294,7 +294,7 @@ class HealthPush(unittest.TestCase):
         sys.path.insert(0, str(Path(canary.__file__).resolve().parents[2] / "deploy"))
         import health_report
         env = {"PAPERBOAT_HEALTH_REPORT_URL": "https://example.invalid",
-               "PAPERBOAT_HEALTH_REPORT_OPERATOR_FILE": str(Path(self.dir.name) / "missing-credentials")}
+               "PAPERBOAT_HEALTH_REPORT_TOKEN_FILE": str(Path(self.dir.name) / "missing-credentials")}
         with patch.dict(os.environ, env), patch("sys.stderr"):
             error = health_report.push("canary", {})
         self.assertIsInstance(error, str)

@@ -39,7 +39,7 @@ const html = lines.map((text) => `<span class="ln">${render(text)}</span>`).join
     border-radius: 12px;
     background: #16171a;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 0.06),
+      0 0 0 0.5px rgb(0 0 0 / 0.06),
       0 24px 48px -28px rgb(20 20 20 / 0.35);
     overflow: hidden;
   }
@@ -50,7 +50,7 @@ const html = lines.map((text) => `<span class="ln">${render(text)}</span>`).join
     gap: 6px;
     height: 36px;
     padding-inline: 14px;
-    border-bottom: 1px solid rgb(255 255 255 / 0.06);
+    border-bottom: 0.5px solid rgb(255 255 255 / 0.06);
   }
 
   .term-bar i {

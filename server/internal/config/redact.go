@@ -22,6 +22,12 @@ func (c Config) RedactedJSON() string {
 	if redacted.Secrets.BackupReportToken != "" {
 		redacted.Secrets.BackupReportToken = "[redacted]"
 	}
+	if redacted.Secrets.StatusNodesToken != "" {
+		redacted.Secrets.StatusNodesToken = "[redacted]"
+	}
+	if redacted.Secrets.HealthReportToken != "" {
+		redacted.Secrets.HealthReportToken = "[redacted]"
+	}
 	if redacted.Database.DSN != "" {
 		redacted.Database.DSN = "[redacted]"
 	}

@@ -1,0 +1,93 @@
+---
+/**
+ * The analytics notice: a small card in the corner that never blocks the page and only informs, with one OK.
+ * Analytics is cookieless, so nothing needs consent (notice.ts says why and where a real choice would go). It
+ * shows when this build has analytics and the browser does not refuse tracking, until dismissed.
+ */
+---
+
+<section class="notice" aria-label="About analytics" data-notice hidden>
+  <p class="text">
+    <strong>No cookies here.</strong> We count visits with privacy-friendly analytics that store nothing on your device.
+    <a href="/legal/privacy/#analytics">Privacy Policy</a>
+  </p>
+  <button type="button" class="button button-quiet" data-notice-ok>OK</button>
+</section>
+
+<script>
+  import { browserRefuses, dismissNotice, noticeDismissed } from "../notice"
+  import { analyticsConfigured } from "../analytics"
+
+  const notice = document.querySelector<HTMLElement>("[data-notice]")
+  if (notice && analyticsConfigured && !browserRefuses() && !noticeDismissed()) {
+    notice.hidden = false
+    const close = () => {
+      dismissNotice()
+      notice.hidden = true
+    }
+    notice.querySelector("[data-notice-ok]")?.addEventListener("click", close)
+    notice.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close()
+    })
+  }
+</script>
+
+<style>
+  .notice {
+    position: fixed;
+    z-index: 60;
+    left: var(--s4);
+    bottom: var(--s4);
+    width: min(400px, calc(100% - 2 * var(--s4)));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--s3);
+    padding: var(--s3) var(--s3) var(--s3) var(--s4);
+    border-radius: 12px;
+    background: var(--paper);
+    box-shadow:
+      0 0 0 0.5px var(--rule),
+      0 12px 32px rgb(0 20 60 / 0.16);
+  }
+
+  .notice[hidden] {
+    display: none;
+  }
+
+  .text strong {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .text {
+    font-size: var(--text-small);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  .text a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+
+  .notice :focus-visible {
+    outline: 2px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .notice:not([hidden]) {
+      animation: notice-in 0.2s ease-out;
+    }
+  }
+
+  @keyframes notice-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+</style>

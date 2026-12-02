@@ -1,6 +1,7 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import { footerColumns, legalLinks } from "../nav"
+import { boatPath, socials } from "../site"
 ---
 
 <footer class="footer">
@@ -8,12 +9,29 @@ import { footerColumns, legalLinks } from "../nav"
     <div class="footer-brand">
       <Lockup />
       <p>Use every machine like it's right in front of you.</p>
+      <ul class="socials">
+        {
+          socials.map((social) => (
+            <li>
+              {social.href ? (
+                <a href={social.href} aria-label={social.label} rel="me noopener">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d={social.path} /></svg>
+                </a>
+              ) : (
+                <span title={`${social.label}, soon`}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d={social.path} /></svg>
+                </span>
+              )}
+            </li>
+          ))
+        }
+      </ul>
     </div>
     {
       footerColumns.map((column) => (
         <nav aria-label={column.title}>
           <h2 class="column-title">{column.title}</h2>
-          <ul>
+          <ul class="links">
             {column.links.map((link) => (
               <li>
                 <a href={link.href}>{link.label}</a>
@@ -26,26 +44,44 @@ import { footerColumns, legalLinks } from "../nav"
   </div>
   <div class="wrap">
     <div class="footer-base">
-    <p>© 2026 Paperboat</p>
-    <nav aria-label="Legal">
-      <ul class="legal">
-        {
-          legalLinks.map((link) => (
-            <li>
-              <a href={link.href}>{link.label}</a>
-            </li>
-          ))
-        }
-      </ul>
-    </nav>
+      <div class="lane">
+        <span class="sail" aria-hidden="true">
+          <svg viewBox="0 0 600 360">
+            <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
+          </svg>
+        </span>
+      </div>
+      <p>© 2026 Paperboat</p>
+      <nav aria-label="Legal">
+        <ul class="legal">
+          {
+            legalLinks.map((link) => (
+              <li>
+                <a href={link.href}>{link.label}</a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
     </div>
   </div>
 </footer>
 
 <style>
+  /* The night sky of the closing section carries on to the bottom of the page. */
   .footer {
+    overflow: hidden;
     padding-block: clamp(56px, 7vw, 88px) var(--s6);
-    border-top: 1px solid var(--rule);
+    background: #010106;
+    color: rgb(255 255 255 / 0.6);
+  }
+
+  .footer :global(.lockup-name) {
+    color: #fff;
+  }
+
+  .footer :global(.lockup-mark) {
+    color: #7d9bff;
   }
 
   .footer-inner {
@@ -64,7 +100,35 @@ import { footerColumns, legalLinks } from "../nav"
   .footer-brand p {
     max-width: 32ch;
     font-size: var(--text-ui);
-    color: var(--fog);
+  }
+
+  .socials {
+    display: flex;
+    gap: 6px;
+    margin-top: var(--s2);
+  }
+
+  .socials a,
+  .socials span {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0.5px solid rgb(255 255 255 / 0.14);
+    border-radius: 9px;
+    color: rgb(255 255 255 / 0.7);
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .socials span {
+    opacity: 0.5;
+  }
+
+  .socials a:hover {
+    color: #fff;
+    border-color: rgb(255 255 255 / 0.35);
   }
 
   .column-title {
@@ -72,27 +136,28 @@ import { footerColumns, legalLinks } from "../nav"
     font-family: var(--font-sans);
     font-size: var(--text-small);
     font-weight: 500;
-    color: var(--ink);
+    color: #fff;
   }
 
-  ul {
+  .links {
     display: grid;
     gap: 2px;
   }
 
   /* Each link is a full-height row, so a thumb can hit it. */
-  ul a {
+  .links a {
     display: flex;
     align-items: center;
     min-height: 32px;
     font-size: var(--text-ui);
-    color: var(--fog);
+    color: rgb(255 255 255 / 0.6);
     white-space: nowrap;
     transition: color 0.15s ease;
   }
 
-  ul a:hover {
-    color: var(--ink);
+  .links a:hover,
+  .legal a:hover {
+    color: #fff;
   }
 
   .footer-base {
@@ -103,9 +168,9 @@ import { footerColumns, legalLinks } from "../nav"
     gap: var(--s3) var(--s6);
     margin-top: clamp(48px, 6vw, 72px);
     padding-top: var(--s5);
-    border-top: 1px solid var(--rule);
+    border-top: 0.5px solid rgb(255 255 255 / 0.12);
     font-size: var(--text-small);
-    color: var(--fog);
+    color: rgb(255 255 255 / 0.45);
   }
 
   .legal {
@@ -115,8 +180,44 @@ import { footerColumns, legalLinks } from "../nav"
   }
 
   .legal a {
+    display: inline-flex;
+    align-items: center;
     min-height: 32px;
     font-size: var(--text-small);
+    color: rgb(255 255 255 / 0.45);
+    transition: color 0.15s ease;
+  }
+
+  /* The boat sails slowly along the line above the copyright, off the right edge and back in from the left. */
+  .footer-base {
+    position: relative;
+  }
+
+  .lane {
+    position: absolute;
+    top: -22.5px;
+    left: 0;
+    right: 0;
+    height: 22px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .sail {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 24px;
+    height: 14px;
+    color: #7d9bff;
+    transform-origin: 25% 90%;
+    will-change: transform;
+  }
+
+  .sail svg {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
 
   @media (min-width: 720px) {
@@ -134,8 +235,65 @@ import { footerColumns, legalLinks } from "../nav"
       grid-column: auto;
     }
 
-    ul a {
+    .links a {
       min-height: 28px;
     }
   }
 </style>
+
+<script>
+  // Copies the console's brand bar (console/components/brand-bar.tsx): a pointer coming close opens the throttle, so
+  // the boat can't be touched; the bow lifts with speed and acceleration, then it eases back to its slow drift.
+  const drift = 90 // s to cross the lane at rest
+  const boost = 700 // px/s the boat speeds up by when a pointer comes close, fading out
+  const boostFade = 1100 // ms for the boost to fade to 37%
+  const scare = 64 // px: how close a pointer may get before the boat runs
+  const speedLag = 160 // ms: the hull takes time to pick up speed
+  const topSpeed = 700
+  const maxTilt = 8 // degrees of bow lift at top speed
+  const throttleTilt = 5 // extra degrees while accelerating
+  const fullThrottle = 2000 // px/s²
+  const brakeShare = 0.3
+  const tiltLag = 90 // ms
+
+  const boat = document.querySelector<HTMLElement>(".footer-base .sail")
+  if (boat && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const lane = boat.parentElement!
+    let x = -24
+    let v = 0
+    let extra = 0
+    let tilt = 0
+    let last = 0
+    let frame = 0
+    const tick = (now: number) => {
+      const dt = Math.min(100, last ? now - last : 16)
+      last = now
+      const width = lane.clientWidth
+      extra *= Math.exp(-dt / boostFade)
+      const target = (width + 24) / drift + extra
+      const before = v
+      v += (target - v) * (1 - Math.exp(-dt / speedLag))
+      const throttle = Math.max(-1, Math.min(1, ((v - before) / dt) * 1000 / fullThrottle))
+      const want = -maxTilt * Math.min(1, v / topSpeed) ** 1.2 - throttleTilt * (throttle < 0 ? throttle * brakeShare : throttle)
+      tilt += (want - tilt) * (1 - Math.exp(-dt / tiltLag))
+      x += (v * dt) / 1000
+      if (x > width) x = -24
+      boat.style.transform = `translateX(${x.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg)`
+      frame = requestAnimationFrame(tick)
+    }
+    // A mouse coming near, or a finger landing near it, sends it off; it never stacks past one boost.
+    const near = (event: PointerEvent) => {
+      const box = boat.getBoundingClientRect()
+      if (Math.hypot(event.clientX - (box.left + box.width / 2), event.clientY - (box.top + box.height / 2)) < scare) extra = boost
+    }
+    const footer = boat.closest("footer")!
+    footer.addEventListener("pointermove", near)
+    footer.addEventListener("pointerdown", near)
+    // Only animate while the footer is on screen.
+    new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(frame)
+      last = 0
+      if (entry.isIntersecting) frame = requestAnimationFrame(tick)
+    }).observe(lane)
+  }
+</script>

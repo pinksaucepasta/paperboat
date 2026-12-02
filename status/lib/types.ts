@@ -1,4 +1,4 @@
-import type { Evidence, State } from "./decide.ts"
+import type { Evidence, UnitState } from "./decide.ts"
 import type { UptimeDay } from "./uptime.ts"
 export type { UptimeDay }
 
@@ -18,15 +18,26 @@ export interface Env {
   MAIL_ENDPOINT?: string
   MAIL_KEY?: string
   MAIL_FROM?: string
+  /** var and secret: the server's managed node inventory (components of the relays and edges) and its bearer token */
+  STATUS_NODES_URL?: string
+  STATUS_NODES_TOKEN?: string
+  /** secret: where canary alert mail goes (the account owner); alert mail is off without it. Sender and provider are the MAIL_* settings above */
+  ALERT_MAIL_TO?: string
+  /** secret: bearer token of the read-only alert log (GET /api/alerts); the route is absent without it */
+  ALERTS_TOKEN?: string
   /** var: the page's origin (the API is same-origin): confirm, unsubscribe and feed links */
   PUBLIC_ORIGIN?: string
 }
 
 export interface UnitSpec { id: string; name?: string; vantages: string[]; slowMs: number }
-export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[] }
-export interface Catalog { vantages: string[]; components: ComponentSpec[] }
+/** `nodes`: one unit per managed node of that role, from the server's inventory (lib/nodes.ts), after the fixed `units`. */
+export interface NodeUnits { role: "edge" | "relay"; vantages: string[]; slowMs: number }
+export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[]; nodes?: NodeUnits }
+export interface StatusNode { id: string; role: "edge" | "relay"; region: string; region_name: string; site: string; host: string; tcp_port: number }
+/** `regions`: the server region a probe host sits in, for the fixed vantage points that sit on a managed node (vantage-b). Others are `region:<id>`, see lib/nodes.ts. */
+export interface Catalog { vantages: string[]; regions?: Record<string, string>; components: ComponentSpec[] }
 
-export type Shown = State | "maintenance"
+export type Shown = UnitState | "maintenance"
 export interface Incident {
   id: string; title: string; status: string; components: string[]
   created: number; updated: number; resolved: number | null
@@ -35,7 +46,7 @@ export interface Incident {
 export interface Maintenance { id: string; title: string; body: string; components: string[]; starts: number; ends: number }
 export interface PublicComponent {
   id: string; name: string; note: string; state: Shown; since: number
-  units: { id: string; name: string; state: State }[]
+  units: { id: string; name: string; state: UnitState }[]
   days: UptimeDay[]; uptime: number | null
 }
 export interface Snapshot {

@@ -1,0 +1,109 @@
+---
+/**
+ * One job on a use-case page: a heading, a sentence or two and up to four short points,
+ * beside the page's own picture of it on the grey stage (slot "stage"). `flip` swaps the sides on
+ * wide screens, so consecutive rows alternate.
+ */
+interface Props {
+  id: string
+  title: string
+  points?: string[]
+  flip?: boolean
+}
+const { id, title, points = [], flip = false } = Astro.props
+---
+
+<article class:list={["row", { flip }]} aria-labelledby={id}>
+  <div class="row-text">
+    <h3 id={id}>{title}</h3>
+    <div class="body"><slot /></div>
+    {
+      points.length > 0 && (
+        <ul>
+          {points.map((point) => (
+            <li>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
+              <span set:html={point} />
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </div>
+  <div class="stage"><slot name="stage" /></div>
+</article>
+
+<style>
+  .row {
+    display: grid;
+    gap: var(--s5);
+    align-items: center;
+  }
+
+  @media (min-width: 900px) {
+    .row {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      column-gap: var(--s8);
+    }
+
+    .flip {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+
+    .flip .stage {
+      order: -1;
+    }
+  }
+
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: calc(var(--text-h3) * 1.4);
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .body {
+    margin-top: var(--s4);
+    max-width: 42ch;
+    font-size: var(--text-body);
+    line-height: 1.6;
+    color: var(--fog);
+  }
+
+  ul {
+    display: grid;
+    gap: 10px;
+    margin-top: var(--s5);
+    font-size: var(--text-ui);
+    color: var(--text);
+  }
+
+  li {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+  }
+
+  li svg {
+    flex: none;
+    position: relative;
+    top: 2px;
+    color: var(--cobalt);
+  }
+
+  .stage {
+    min-height: 400px;
+  }
+
+  /* Phones stack the stage's pieces (global.css), so it is only as tall as they are. */
+  @media (max-width: 620px) {
+    .stage {
+      min-height: 0;
+    }
+  }
+</style>

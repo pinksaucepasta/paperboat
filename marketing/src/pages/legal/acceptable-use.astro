@@ -1,7 +1,6 @@
 ---
 import Legal from "../../layouts/Legal.astro"
 import Fact from "../../components/Fact.astro"
-import { fairUse, withBytes } from "../../legal-data"
 import { abuseMailbox } from "../../site"
 
 const sections: [string, string][] = [
@@ -28,6 +27,8 @@ const sections: [string, string][] = [
         <li><strong>Gaming the free plan:</strong> multiple accounts to get more limits, sharing one account between people, or automated sign-ups.</li>
         <li><strong>Using us as a CDN or file host:</strong> previews and tunnels are for apps and APIs on your machines, not for serving large downloads, media streams or public files at volume.</li>
         <li><strong>Attacking Paperboat:</strong> accessing what is not yours, getting around limits, blocks or billing, overloading our servers, or reselling the hosted service. Report vulnerabilities privately (<a href="/security/#report">Security</a>).</li>
+        <li><strong>Deceptive hostnames:</strong> preview or tunnel hostnames that deceive users or impersonate another person, brand or service.</li>
+        <li><strong>Anything else unlawful</strong>, or anything that breaks the rules of the providers we run on.</li>
       </ul>
     </div>
   </section>
@@ -35,34 +36,22 @@ const sections: [string, string][] = [
   <section id="fair-use">
     <h2>Fair use</h2>
     <div class="prose">
-      <p>Traffic through our edges and relays has a monthly amount at full speed, then a slower rate until the month resets. Nothing is cut off.</p>
-    </div>
-    <div class="scroll">
-      <table class="facts">
-        <thead><tr><th scope="col">Traffic</th><th scope="col">Free</th><th scope="col">Pro and Team (per seat)</th></tr></thead>
-        <tbody>
-          <tr>
-            <th scope="row">Edge and relay together (previews, tunnels, relayed connections)</th>
-            <td>{fairUse.free.allowance} a month, then {withBytes(fairUse.free.slow)}</td>
-            <td>{fairUse.paid.allowance} a month, then {withBytes(fairUse.paid.slow)}</td>
-          </tr>
-          <tr>
-            <th scope="row">Direct, or your own relays and edges</th>
-            <td>Unlimited</td>
-            <td>Unlimited</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="prose">
-      <p>Before the allowance is used, relays run at up to {withBytes(fairUse.relaySpeed.free)} on Free and {withBytes(fairUse.relaySpeed.paid)} on Pro and Team. Typing and output in browser terminals do not count toward the allowance and are limited to {fairUse.terminalSpeed} per workspace. Files uploaded from the console (Files page or a browser terminal) count like any other traffic. Paid plans can <a href="/pricing/">add bandwidth</a>. Traffic that harms the service for others may be slowed further.</p>
+      <p>
+        Allowances and speeds for traffic through our edges and relays are on the <a href="/pricing/">Pricing page</a>. Passing an allowance
+        normally slows hosted traffic rather than stopping it. Direct traffic, and traffic through relays and edges you host yourself, is not
+        counted. Paid plans can add bandwidth. Traffic that harms the service may be throttled or blocked under
+        <a href="#enforcement">Enforcement</a>.
+      </p>
     </div>
   </section>
 
   <section id="enforcement">
     <h2>Enforcement</h2>
     <div class="prose">
-      <p>We use the smallest step that stops the harm. For serious or ongoing harm we act first and tell you after.</p>
+      <p>
+        We may act with or without notice; where practical and safe, we tell you and you can appeal. We have no general obligation to
+        monitor or prescreen traffic, machines or links.
+      </p>
       <ol>
         <li><strong>Block</strong> the preview, tunnel or hostname, and email its owner.</li>
         <li><strong>Suspend</strong> the account or team: sessions, tokens and public links stop.</li>

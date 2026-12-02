@@ -285,8 +285,8 @@ def send_alert(message):
 
 
 def push_health(source, payload):
-    """Latest state for the admin panel, through the operator API as an operations operator (deploy/health_report.py:
-    PAPERBOAT_HEALTH_REPORT_URL and PAPERBOAT_HEALTH_REPORT_OPERATOR_FILE, both optional). Best effort: the panel shows
+    """Latest state for the admin panel, with the write-only health report token (deploy/health_report.py:
+    PAPERBOAT_HEALTH_REPORT_URL and PAPERBOAT_HEALTH_REPORT_TOKEN_FILE, both optional). Best effort: the panel shows
     a report that stopped arriving as stale, so a failed push must not fail the run. Returns None when the report
     arrived (or none is configured), else the error text, which record() alerts on after repeated failures."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy"))

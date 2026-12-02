@@ -6,14 +6,15 @@ const sections: [string, string][] = [
   ["list", "Current list"],
   ["changes", "Changes"],
 ]
-// [provider, purpose, data] (confirmed 2026-11-19). Self-hosted GlitchTip runs on our own server and is not a subprocessor.
+// [provider, purpose, data] (confirmed 2026-12-02).
 const providers = [
-  ["Hetzner Online GmbH", "Hosting: control plane, relays, edges, diagnostics", "Data the service holds; relayed ciphertext; public link requests in transit"],
+  ["Hetzner Online GmbH", "Hosting: control plane, relays, edges, diagnostics, our backup error tracker", "Data the service holds; relayed ciphertext; public link requests in transit"],
   ["PlanetScale, Inc.", "Database", "Data the service stores"],
   ["WorkOS, Inc.", "Sign-in and single sign-on", "Email, name, sign-in identifiers"],
-  ["Stripe, Inc.", "Payments and tax", "Billing details and payment card"],
+  ["Stripe, Inc.", "Payments and tax", "Billing details and card data (card data stays with Stripe)"],
   ["Resend, Inc.", "Service email", "Recipient address and message"],
   ["PostHog, Inc.", "Product analytics", "Pseudonymous usage events"],
+  ["Functional Software, Inc. (Sentry), EU data region (Germany)", "Error and crash reports from the pb app", "App version, OS, error type, stack trace, the machine's Paperboat ID, IP address"],
   ["Cloudflare, Inc.", "Website, status page, and DNS for certificates", "Website visits; domain names"],
   ["GitHub, Inc.", "pb downloads", "Network address of downloaders"],
 ]
@@ -44,7 +45,8 @@ const providers = [
     <h2>Changes</h2>
     <div class="prose">
       <p>
-        We update this page 30 days before a new provider starts and email paid workspace owners. Objections go to <Fact name="privacyEmail" />.
+        We update this page 30 days before a new provider starts and email workspace owners. You may object on reasonable data-protection
+        grounds to <Fact name="privacyEmail" />.
       </p>
     </div>
   </section>

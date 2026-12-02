@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from e2e.core import context, meta, platforms as P, verdict as V
-from e2e.fixtures import hostbudget, pool
+from e2e.fixtures import controller_pb, hostbudget, pool
 from e2e.fixtures.browser import BrowserHost as RealBrowserHost  # before any fake of it
 from e2e.selftests import test_mac_last as fake
 
@@ -63,7 +63,10 @@ class DeclaredNeed(unittest.TestCase):
         placed = mock.patch.dict('os.environ', {
             'E2E_G32_EU_HOSTS': 'linuxpool-1,linuxpool-2', 'E2E_G32_US_HOSTS': 'linuxpool-3',
             'E2E_G32_EU_NODE': 'eu.node.example.test', 'E2E_G32_US_NODE': 'us.node.example.test',
-            'E2E_G32_EU_REGION': 'eu', 'E2E_NETBLOCK_STATE': str(world.directory / 'netblocks')})
+            'E2E_G32_EU_REGION': 'eu',
+            # fixtures a pool host or CI runner has no smoke config for (oracle has it, which hid this)
+            'E2E_GITHUB_CONFIG_REPO': 'owner/config.example.test',
+            'E2E_GITHUB_OTHER_REPO': 'owner/other.example.test', 'E2E_GITHUB_FIXTURE_STATE': str(world.directory / 'state.json'), 'E2E_NETBLOCK_STATE': str(world.directory / 'netblocks')})
         placed.start()
         self.addCleanup(placed.stop)
         patches = world.row_fakes() + [
@@ -73,6 +76,9 @@ class DeclaredNeed(unittest.TestCase):
             # a whole body reaches code the fakes do not cover: nothing of it may start a real process (ssh, copies)
             mock.patch.object(subprocess, 'run', side_effect=OSError('selftest: no processes')),
             mock.patch.object(subprocess, 'Popen', side_effect=OSError('selftest: no processes')),
+            # Client copies the build's pb binary: with build.manifest() a mock, open(<mock>) reads int(mock) == 1 and
+            # its `with` closes the real stdout (the interpreter then exits 120 and later prints fail with EBADF)
+            mock.patch.object(controller_pb, 'Client'),
             mock.patch.object(hostbudget, 'linux_need', NEED if budget else lambda test, platform: 0)]
         for patch in patches:
             patch.start()
@@ -96,6 +102,7 @@ class DeclaredNeed(unittest.TestCase):
             with self.subTest(row=test.id, platform=platform):
                 # without the budget: what the body itself asks for, one claim at a time
                 takes, stopped, _ = self.whole_row(test, platform, budget=False)
+                os.fstat(1)  # a row body that closes stdout (an fd taken from a mock) would raise here
                 wanted = NEED(test, platform) + hostbudget.placed_need(test)
                 self.assertEqual(len(linux(takes)), wanted, f'claimed {takes}; body ended: {stopped!r}')
                 # no cell holds two Macs or two Windows hosts, so those need no budget of their own

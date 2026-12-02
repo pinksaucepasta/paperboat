@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import unittest
+import unittest.mock
 from unittest.mock import MagicMock, patch
 
 import net_blip
@@ -65,7 +66,7 @@ class NetBlipTests(unittest.TestCase):
         with patch.object(net_blip, 'time', clock), patch.object(net_blip, 'doctor_report', lambda: ('', [])):
             self.assertIsNone(net_blip.doctor_flip(clock.now, 180)[1])
 
-    def row(self, device, proof_error=None, flips_at=150, unix_proof=None):
+    def row(self, device, proof_error=None, flips_at=150, unix_proof=None, streams=2):
         clock, events = Clock(), []
         cut = MagicMock()
         cut.release.side_effect = lambda: events.append('release')
@@ -91,6 +92,7 @@ class NetBlipTests(unittest.TestCase):
                 patch.object(net_blip, 'exec_ok', lambda target, timeout=25: 'release' in events or not any(e.startswith('cut') for e in events)), \
                 patch.object(net_blip, 'doctor_report', self.doctor(clock, flips_at)), \
                 patch.object(net_blip, 'attach', lambda target, name: clock.now), \
+                patch.object(net_blip, 'peer_streams_since', lambda moment: streams), \
                 patch.object(net_blip, 'cleanup'), patch.object(sys, 'argv', ['net_blip.py', 'peer-1']), \
                 contextlib.redirect_stdout(out):
             code = net_blip.main()
@@ -123,6 +125,39 @@ class NetBlipTests(unittest.TestCase):
         self.assertEqual((1, 'FAIL', None), (code, report['status'], report['cut']), report)
         self.assertIn('not cut', report['error'])
         self.assertEqual(1, events.count('release'))  # already lifted: not lifted a second time
+
+    def test_a_blip_without_a_peer_stream_opened_after_the_network_returned_fails_the_row(self):
+        code, report, _ = self.row(None, streams=0)
+        self.assertEqual((1, 'FAIL', 0), (code, report['status'], report['peer_streams_after']), report)
+        code, report, _ = self.row(None)
+        self.assertEqual((0, 2), (code, report['peer_streams_after']), report)
+
+    def test_only_successful_peer_stream_events_count(self):
+        events = [{'category': 'stream_open', 'code': 'peer_stream_opened', 'fields': {'outcome': 'success'}},
+                  {'category': 'stream_open', 'code': 'peer_stream_opened', 'fields': {'outcome': 'failed'}},
+                  {'category': 'peer_stream', 'code': 'upgraded'}]
+        with patch.object(net_blip, 'events_since', return_value=events) as read:
+            self.assertEqual(1, net_blip.peer_streams_since('t'))
+        read.assert_called_once_with('t', 'peer_stream_opened')
+
+    def test_the_refusal_fence_is_counted_from_the_regional_recovery_log_events(self):
+        def event(severity, source='regional_recovery.go', category='logging'):
+            return {'at': 't', 'category': category, 'code': 'unclassified_log', 'severity': severity, 'fields': {'source_file': source, 'source_line': '911'}}
+        events = [event('warning'), event('warning'), event('info'), event('warning', source='relay.go'), event('warning', category='peer_connect')]
+        with patch.object(net_blip, 'events_since', return_value=events) as read:
+            found = net_blip.fence_events('2026-01-01T00:00:00Z')
+        self.assertEqual((2, 1), (found['entered'], found['cleared']))
+        read.assert_called_once_with('2026-01-01T00:00:00Z', 'regional_recovery.go')
+        with patch.object(net_blip, 'events_since', return_value=[]):
+            self.assertEqual((0, 0), tuple(net_blip.fence_events('x')[k] for k in ('entered', 'cleared')))
+
+    def test_events_older_than_the_cut_are_not_counted(self):
+        old = json.dumps({'at': '2025-12-31T23:59:59Z', 'code': 'a'})
+        new = json.dumps({'at': '2026-01-01T00:00:01Z', 'code': 'b'})
+        with patch.object(net_blip.network_drop, 'DEVICE', None), patch.object(net_blip.glob, 'glob', return_value=['f']), \
+                patch('builtins.open', unittest.mock.mock_open(read_data=old + '\n' + new + '\n')):
+            found = net_blip.events_since('2026-01-01T00:00:00Z')
+        self.assertEqual(['b'], [event['code'] for event in found])
 
     def test_a_terminal_that_answers_after_30_seconds_fails_the_row(self):
         clock = Clock()

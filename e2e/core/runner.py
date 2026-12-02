@@ -61,7 +61,7 @@ def cell_directory(run_dir, test, platform, copy):
     return Path(run_dir) / test.id / platform / str(copy)
 
 
-def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announce):
+def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announce, extra_env=None):
     directory = cell_directory(run_dir, test, platform, copy)
     directory.mkdir(parents=True, exist_ok=True)
     argv = [sys.executable, '-m', 'e2e', 'cell', test.id, platform, str(copy),
@@ -74,7 +74,7 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
         with open(directory / 'process.log', 'wb') as output:
             process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT,
                                        stdin=subprocess.DEVNULL, start_new_session=True,
-                                       env=dict(os.environ, E2E_RUN_DIR=str(run_dir)))
+                                       env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {})))
             hung = False
             try:
                 process.wait(QUEUE_WAIT + RUNNER_WAIT + SETUP_BUDGET + test.timeout + CLEANUP_GRACE)
@@ -107,7 +107,7 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
     return record
 
 
-def launch_group(run_dir, run_id, group, broken, announce):
+def launch_group(run_dir, run_id, group, broken, announce, extra_env=None):
     """One grouped cell (core/group.py) in its own process. -> the records of its rows and of the cell itself: a row
     that wrote no result, because the process died first, is SETUP-FAIL, as any cell without one."""
     from e2e.core import group as G
@@ -120,7 +120,8 @@ def launch_group(run_dir, run_id, group, broken, announce):
     budget = QUEUE_WAIT + RUNNER_WAIT + SETUP_BUDGET + sum(test.timeout for test in group.tests) + CLEANUP_GRACE
     with open(directory / 'process.log', 'wb') as output:
         process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                   start_new_session=True, env=dict(os.environ, E2E_RUN_DIR=str(run_dir)))
+                                   start_new_session=True,
+                                   env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {})))
         hung = False
         try:
             process.wait(budget)
@@ -221,9 +222,15 @@ def read_result(directory, test, platform, copy, code, hung):
     return record
 
 
-def run(run_dir, run_id, cells, jobs, broken=None, announce=print):
+def needs_broken(cell):
+    return any('broken-candidate' in test.needs for test in (cell.tests if isinstance(cell, plans.Group) else (cell[0],)))
+
+
+def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None):
     """broken: {test_id: sabotage name}. Returns the records; results.json and report.md are rewritten as they come.
-    A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`)."""
+    A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`).
+    broken_env: () -> env, called (it waits for the background build) only before a cell that needs the broken candidates
+    starts; those cells go last, so no slot idles while they build."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     operator_lock, write_lock, records = threading.Lock(), threading.Lock(), []
@@ -238,10 +245,18 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print):
     pool = futures.ThreadPoolExecutor(max_workers=jobs)
 
     def start(cell):
+        extra = {}
+        if broken_env and needs_broken(cell):
+            try:
+                extra = broken_env()
+            except V.SetupError as problem:  # the cell starts without them and fails by itself
+                say(f'broken update candidates: {problem}')
         if isinstance(cell, plans.Group):
-            return launch_group(run_dir, run_id, cell, broken, say)
+            return launch_group(run_dir, run_id, cell, broken, say, extra)
         test, platform, copy = cell
-        return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say)]
+        return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say, extra)]
+    if broken_env:
+        cells = sorted(cells, key=needs_broken)  # stable: False first
     try:
         waiting = [pool.submit(start, cell) for cell in cells]
         planned = sum(len(cell.tests) + 1 if isinstance(cell, plans.Group) else 1 for cell in cells)

@@ -13,6 +13,7 @@ import (
 
 func TestActualTLSGlobalClaimExportsManagedRuntimeAndReappliesOnRestart(t *testing.T) {
 	dir, secret, client, server := testInstallation(t, true)
+	setDomains(t, dir, "p.example.test", "t.example.test", "r.example.test")
 	claim := testClaim(true)
 	claim.ScopeType, claim.ScopeID = "global", "global-native"
 	status, _ := post(t, client, server.URL+"/v1/selfhost/claim", secret, claim)
@@ -134,5 +135,34 @@ func TestPreviousReleaseInstallationKeepsBrowserAccessAndItsOrigin(t *testing.T)
 	var deployment map[string]any
 	if err := json.Unmarshal(body, &deployment); err != nil || deployment["browser_access_enabled"] != true || deployment["browser_login_origin"] != "https://console.example.test" {
 		t.Fatalf("deployment = %v, %v", deployment, err)
+	}
+}
+
+func setDomains(t *testing.T, dir, preview, tunnel, runtime string) {
+	t.Helper()
+	state, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Config.PreviewDomain, state.Config.TunnelDomain, state.Config.RuntimeDomain = preview, tunnel, runtime
+	if err := save(dir, state); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGlobalEdgeClaimNeedsRouteDomainsAndCustomerEdgeDoesNot(t *testing.T) {
+	const d = "d.example.test"
+	for _, tc := range []struct {
+		scope                    string
+		preview, tunnel, runtime string
+		want                     int
+	}{{"global", "", d, d, 400}, {"global", d, "", d, 400}, {"global", d, d, "", 400}, {"global", d, d, d, 200}, {"account", "", "", "", 200}} {
+		dir, secret, client, server := testInstallation(t, true)
+		setDomains(t, dir, tc.preview, tc.tunnel, tc.runtime)
+		claim := testClaim(true)
+		claim.ScopeType, claim.ScopeID = tc.scope, "scope-1"
+		if status, body := post(t, client, server.URL+"/v1/selfhost/claim", secret, claim); status != tc.want {
+			t.Fatalf("%+v: status=%d %s", tc, status, body)
+		}
 	}
 }

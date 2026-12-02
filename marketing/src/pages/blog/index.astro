@@ -1,0 +1,93 @@
+---
+import Page from "../../layouts/Page.astro"
+import NightEnd from "../../components/NightEnd.astro"
+import Head from "../../components/Head.astro"
+import { postDate, posts } from "../../blog"
+import { breadcrumbSchema } from "../../schema"
+const all = await posts()
+---
+
+<Page
+  title="Blog: news from the Paperboat team"
+  description="News, releases and how Paperboat works, from the people who build it. New posts land here first."
+  schema={[breadcrumbSchema(Astro.site, [["Blog", "/blog/"]])]}
+>
+  <Head title="Blog">
+    <p>News, releases and how Paperboat works, from the people who build it.</p>
+  </Head>
+  <div class="wrap list">
+    <ol>
+      {
+        all.map((post) => (
+          <li>
+            <a href={`/blog/${post.id}/`}>
+              <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
+              <span class="text">
+                <span class="title">{post.data.title}</span>
+                <span class="description">{post.data.description}</span>
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+  <NightEnd />
+</Page>
+
+<style>
+  .list {
+    padding-bottom: var(--section);
+  }
+
+  ol {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  li {
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  a {
+    display: grid;
+    gap: 6px var(--s6);
+    padding-block: var(--s5);
+  }
+
+  @media (min-width: 760px) {
+    a {
+      grid-template-columns: 200px minmax(0, 1fr);
+      align-items: baseline;
+    }
+  }
+
+  time {
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .text {
+    display: grid;
+    gap: 6px;
+    max-width: 680px;
+  }
+
+  .title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-card);
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    transition: color 0.12s;
+  }
+
+  a:hover .title {
+    color: var(--cobalt);
+  }
+
+  .description {
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--fog);
+  }
+</style>

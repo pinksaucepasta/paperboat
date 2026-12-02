@@ -13,6 +13,8 @@ whose e-mail is a throwaway account of this harness (final-<10 hex>@), exactly o
   recover       EMAIL INVOICE   a good card, then the invoice is paid
   refund        EMAIL CENTS     refunds the one paid charge of exactly CENTS
   cleanup       EMAIL PM...     detaches the payment methods renewal-fail / recover attached
+  cancel-team   EMAIL TEAM      cancels at once (DELETE, no proration) the one live subscription of the team TEAM, whose
+                                customer is the throwaway owner's (metadata workspace_id team:TEAM, a golden gp-<hex>@ owner too)
 Prints one JSON line (ids, statuses, amounts, times); exit 1 with {"error": ...} when a fence or a Stripe call fails.
 """
 import json
@@ -24,6 +26,8 @@ import urllib.parse
 import urllib.request
 
 THROWAWAY = re.compile(r'final-[0-9a-f]{10}@[A-Za-z0-9.-]+')
+TEAM_OWNER = re.compile(r'(final-[0-9a-f]{10}|gp-[0-9a-f]{6,40})@[A-Za-z0-9.-]+')
+TEAM_ID = re.compile(r'[a-z0-9][a-z0-9-]{1,62}')
 TEST_KEY = re.compile(r'(sk|rk)_test_[A-Za-z0-9]+')
 API = 'https://api.stripe.com'
 
@@ -72,6 +76,27 @@ def throwaway_customer(call, email, now=None):
     if customer.get('livemode') is not False or customer.get('email') != email or customer.get('created', 0) < (now or time.time()) - 6 * 3600:
         raise Refused('the customer is not a fresh test-mode one: nothing was done')
     return customer
+
+
+def team_customer(call, email, team, now=None):
+    """The team's own Stripe customer: test mode, made in the last six hours, the throwaway owner's address."""
+    if not TEAM_OWNER.fullmatch(email) or not TEAM_ID.fullmatch(team):
+        raise Refused('only a throwaway team of this harness may be touched')
+    found = [c for c in call('GET', '/v1/customers', {'email': email, 'limit': 10})[1]['data']
+             if (c.get('metadata') or {}).get('workspace_id') == 'team:' + team]
+    if len(found) != 1:
+        raise Refused('expected exactly one Stripe customer for the team, found %d' % len(found))
+    customer = found[0]
+    if (customer.get('livemode') is not False or str(customer.get('email', '')).lower() != email.lower()
+            or customer.get('created', 0) < (now or time.time()) - 6 * 3600):
+        raise Refused('the customer is not a fresh test-mode one: nothing was done')
+    return customer
+
+
+def cancel_now(call, customer):
+    sub = subscription(call, customer)
+    ended = call('DELETE', '/v1/subscriptions/' + sub['id'])[1]
+    return {'subscription': sub['id'], 'status': ended.get('status'), 'canceled_at': ended.get('canceled_at')}
 
 
 def subscription(call, customer):
@@ -201,6 +226,9 @@ def main(argv):
             raise Refused(__doc__)
         path, action, email, rest = argv[0], argv[1], argv[2], argv[3:]
         call = client(read_key(path))
+        if action == 'cancel-team':
+            print(json.dumps(cancel_now(call, team_customer(call, email, rest[0]))))
+            return 0
         customer = throwaway_customer(call, email)
         if action == 'renewal-fail':
             out = renewal_fail(call, customer)

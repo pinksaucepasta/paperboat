@@ -8,6 +8,9 @@
 #   host_cut.sh SSH_HOST UID add addresses IP...  their packets to and from those addresses
 #   host_cut.sh SSH_HOST UID remove
 #
+# PB_CUT_REPLACE=1 makes `add` replace a cut already in place in one nft transaction (no moment without a cut), e.g. the whole
+# cut narrowed to the API address; the replaced cut's counters are not reported.
+#
 # The units are the system units paperboat-*uUID* and the user's paperboatd.service, matched by cgroup in one nftables
 # table (`inet pbcut`), added and removed atomically; a root timer on the host removes it after PB_CUT_FAILSAFE
 # seconds (900) whatever happens to the controller. `remove` prints `sent=N ... dropped=M`: sent counts packets of
@@ -88,7 +91,7 @@ check)
   ;;
 add)
   ready
-  ! nft list table inet pbcut >/dev/null 2>&1 || { echo "a cut is already in place (table inet pbcut)" >&2; exit 1; }
+  [ -n "${PB_CUT_REPLACE:-}" ] || ! nft list table inet pbcut >/dev/null 2>&1 || { echo "a cut is already in place (table inet pbcut)" >&2; exit 1; }
   rules() { # rules CHAIN-DIRECTION VERDICT
     local dir=$1 verdict=$2 group inode level match ip family side
     while read -r group inode; do
@@ -110,6 +113,7 @@ add)
   systemd-run --quiet --collect --unit=pbcut-failsafe --on-active="$PB_CUT_FAILSAFE" --timer-property=AccuracySec=1s /usr/sbin/nft delete table inet pbcut ||
     { echo "the failsafe timer could not be set: not cut" >&2; exit 1; }
   {
+    [ -z "${PB_CUT_REPLACE:-}" ] || echo "delete table inet pbcut"
     echo "table inet pbcut {"
     echo "chain out { type filter hook output priority 0;"; rules out drop; echo "}"
     if [ "$mode" != server ]; then echo "chain in { type filter hook input priority 0;"; rules in drop; echo "}"; fi
@@ -135,7 +139,7 @@ REMOTE
 )
 # line 1 of stdin is the password (or empty), the rest the script: the wrapper takes the line before sudo sees anything,
 # so a sudo that asks for nothing can never hand it to bash as a command
-run="env PB_CUT_FAILSAFE=$failsafe PB_CUT_ALSO=$(printf %q "$also") bash -c \"\$script\" host_cut $uid $action $mode $*"
+run="env PB_CUT_FAILSAFE=$failsafe PB_CUT_REPLACE=${PB_CUT_REPLACE:-} PB_CUT_ALSO=$(printf %q "$also") bash -c \"\$script\" host_cut $uid $action $mode $*"
 wrapper="IFS= read -r pw; script=\$(cat); if sudo -n true 2>/dev/null; then exec sudo -n $run; fi; printf '%s\\n' \"\$pw\" | sudo -S -k -p '' $run"
 if [ "$host" = local ]; then runner=(bash -c "$wrapper"); else runner=(ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" "bash -c $(printf '%q' "$wrapper")"); fi
 { printf '%s\n' "$password"; printf '%s\n' "$script"; } | "${runner[@]}"

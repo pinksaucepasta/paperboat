@@ -2,6 +2,8 @@
 
 The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is the golden table (id, steps, pass
 
+The soft-launch gate tests, G-01..G-35 and G-48, and nothing else. The spec is the golden table (id, steps, pass
+
 The soft-launch gate tests, G-01..G-35 and G-52, and nothing else. The spec is the golden table (id, steps, pass
 
 The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is the golden table (id, steps, pass
@@ -191,8 +193,14 @@ else a pool runner as usual. They run live pb installs, so they are build-only: 
 every device, peer, browser and cleanup, and a build there touches only its own `~/e2e-build-<sha>[-sabotage]-<pid>`
 and its own Go cache `~/.cache/e2e-go-build` (never the host's shared one).
 
-One build per run, from current `origin/main` (`fixtures/build.py`, built on a pool runner or such a build host with
-`tools/device-smoke/build_devices.py`; the SHA is recorded in every result as `build_sha`). Every platform runs
+One build per run for current `origin/main` (`fixtures/build.py`; the SHA is recorded in every result as `build_sha`).
+By default (`E2E_BUILD_SOURCE` unset or `release`) it is the **published release** (Latest) of that commit, nothing is
+compiled: `build.from_release` downloads the four binaries and `SHA256SUMS`/`SHA256SUMS.sig` from the installer's own
+release URL (`<release_origin>/<E2E_RELEASE_REPO>/releases/download/<tag>/`, origin from `published.json` or
+`E2E_RELEASE_ORIGIN`), checks the signature with the key in `cli/tools/install.sh` and every binary against the signed
+sums, and caches it as `~/e2e-builds/<sha>/<tag>/` (manifest `source: release`). It is SETUP-FAIL, naming the files, when
+a file under `cli/` or `shared/` differs between the release and the commit. `E2E_BUILD_SOURCE=compile` builds the
+commit on a pool runner or such a build host with `tools/device-smoke/build_devices.py` instead. Every platform runs
 that build. In containers the same binary is copied into the stock image and used as a user would right after
 installing: `pb daemon --foreground` with the one-shot token.
 
@@ -303,6 +311,8 @@ need `broken-candidate` makes `run` also build them (`E2E_G25_VARIANT=<hostd-exi
 runs one alone; each is built, locked and cached under its own name; `fixtures/broken_candidate.py`: one local commit on the builder on
 top of the commit under test, built by `build_devices.py`), cached apart under `~/e2e-builds/<sha>/sabotage-*` with a
 manifest every other path refuses, exported as `E2E_BUILD_BROKEN`, never published, copied only to that row's machine.
+They are always compiled, in the background right after the build under test is known: every cell that does not need them
+starts at once, G-25 cells are started last and only when they are built (`build.broken_env`).
 The installed pb runs the update and its rollback, so the whole row judges the latest published release.
 `E2E_G25_ROLLBACK_ONLY=build` installs the build under test instead (published or not) and runs only the rollback
 step; its result carries the note `g25_mode` and is no proof of updating from a release.
@@ -404,6 +414,50 @@ last 720 h (30 days); the server's login lifetime is 30 days, rotated when under
 about 6 minutes, but the console session does not depend on it. A rotation by another user of the same state can invalidate the saved
 cookie: `valid()` then fails and the next cell makes a fresh state (about 2 minutes, one runner).
 
+## G-22: config sync, with the device smoke's lifecycle and the console's GitHub refusals
+
+The row's own steps (init, apply, one two-sided conflict, resolve, in sync) run first on the cell's machine. Then two existing
+checks run unchanged: `tools/device-smoke/console_github.mjs` on the browser runner with the account's signed-in state (GitHub
+shows not connected, Connect GitHub starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
+`/github/connect` link and a forged `/github/callback` code are refused, nothing connects), one step per PASS/FAIL line; and
+`tools/device-smoke/config_sync_lifecycle.py` on the machine, one step per F11-01..04 check (the smoke's own receipt says PASS
+for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Its team default check
+needs a team on the account; the row creates one through `teams.create` when the account has none. Wrappers: `e2e/fixtures/smoke_g22.py`
+(selftests `e2e/selftests/test_g22.py`). The SSH repository check needs sshd on the machine: a skipped SSH check is a FAIL.
+
+Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories, and the team default check buys a team in the Stripe sandbox (`teams.create`) when the account has none. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
+
+## G-48: Free plan and size limits, and the sign-in rate limit
+
+PL-10, PL-11, PL-13, PL-14, PL-17 and PL-18 (W3-MAP Part A). On one paired Linux machine of a throwaway Free account:
+`tools/device-smoke/free_plan.py` runs as-is (PL-10, through `fixtures/smokerun.py`); a public TCP tunnel is refused with
+the Pro wording (PL-11); a 129-byte ENV name and a 256 KiB + 1 byte ENV value are refused, while a small value still sets
+(PL-13); a 4.9 MiB config file syncs from a local bare repository and a 5 MiB + 1 byte file does not (PL-14); `pb preview
+--ttl 25h` is refused naming the 24 h maximum, and `--ttl 2m` closes on time with its URL stopped (PL-18). Every refusal
+asserts a non-zero exit, that nothing was created, and that no raw Go error appears in the output.
+
+PL-17 runs last: 15 GETs of `/v1/auth/workos/state` from the machine's network must include a 429 `rate_limited` with a
+Retry-After of at least 1 second. That burst blocks sign-in from the host's network for a minute, so the row pauses for it
+before cleanup. The client's own handling of Retry-After is not asserted: no sign-in path in the code shows one.
+
+Class: OWN (its own account and machine), with the sign-in burst last. free_plan.py refuses an account that bought seats, so the row cannot share an account with a row that buys a team; the burst blocks sign-in from the host's network for a minute. The ENV vault is set up (`pb env init` and `unlock`) before the ENV step, so the refusals are the limits and not a missing vault. Cell time: about 15-20 min (sync wait up to 7 min, two 5 min preview waits only on failure, 65 s pause).
+
+Not verified live yet: the exact text of the ENV and config refusals (the row checks non-zero exit, no leak and nothing
+created), and the config sync's first pull (it waits for automatic pull and fails loudly if a review is required first).
+
+## G-47: daemon restart, host reboot and sleep/wake
+
+Runs on every claimed host and owns its two machines (OWN: it reboots them, so no other row shares them). Three wrapped smoke
+checks (tools/device-smoke, copied to the claimed machines by `e2e/fixtures/smoke_g47.py`, or run on the controller for Windows):
+`exec_ssh_after_restart.py` (exec and ssh to self and peer, each from its own cold daemon: 5 s and 10 s) for every direction;
+`tunnel_reboot.py` on the Windows host (a public tunnel and the machine survive `shutdown /r`; it reboots the Windows host itself,
+so its VM and test-host settings come from the smoke configuration, `SMOKE_WINDOWS_SSH` and `PB_SMOKE_WINDOWS_PB` are taken from
+the claimed device); and a plain reboot of the Linux or macOS host (`sudo -n systemctl reboot` or `sudo -n shutdown -r now`, then
+the boot id must change, the host answers within 6 min, `pb doctor` is healthy within 4 min and exec works again). The reboot is
+sent only to a host this cell claimed. Sleep/wake (PL-08) is recorded as `SKIP` in the result notes with its reason, never PASS:
+the claimed hosts cannot be put to sleep and woken from the controller. Sabotage switches: `target-offline` (the peer is stopped
+before the restart checks) and `reboot-skipped` (no reboot is sent, so the boot id never changes).
+
 ## G-42: accounts: console pages, sign-up, +tag alias refused, deletion
 
 A throwaway account of the row's own signs up through the console (`fresh_account.mjs signup`) and lands signed in. Its address with a
@@ -434,6 +488,67 @@ Rows that land after a golden started run as later shards against the same build
 ended, `python3 -m e2e report <first run dir> <later shard dirs...> [--out DIR]` writes one report of every cell (results.json + report.md,
 default `<first>/combined`), naming the shards; shards of different builds, or one without results (still running), are refused.
 Leftover checks run in every cell as always, so they are in the combined report too.
+
+## G-31: a recording opened from a machine tab, and the team recording smokes
+
+The browser part is as before: a console terminal on the cell's Linux host is recorded after the vault is created, and the machine's
+Recordings tab and `/recordings/<id>` play it the same way (locked, a wrong password refused, then the recorded output).
+
+After that the row makes a paid team with a member (`teams.create_with_member`, Stripe sandbox), shares the host with it, granting the
+terminal to all members (the share is ended in cleanup), and wraps two tools/device-smoke scripts unchanged, in this order:
+
+1. `recordings_key_rotation.py` (first: it needs a team with no recording key; afterwards the key is valid again): replace, reset, a
+   member replaying. It runs on the controller under its own pb client (below) and reaches the member by ssh. A recording starts only
+   in the web terminal, so its `--console-start-cmd` is `console_start_bridge.py`, the files conversation `fixture_checks.py` uses;
+   the row answers each request with the browser driver `browser/g31_record_start.mjs` (opens `/terminals/<session>` in the owner's
+   session, unlocks the vault when asked, clicks Start recording, waits for the REC chip; a refusal is the failed answer).
+2. `recordings_lifecycle.py` once per phase (`--only manual`, `second`, `rule`, `long`), each phase a golden step, also on the
+   controller. `e2e/fixtures/controller_pb.py` copies the build's Linux binary into a temporary HOME, signs it in to the account (the
+   approval link is a registered secret) and, in cleanup, logs it out and removes the HOME with the vault password file.
+   `e2e/fixtures/recordings_smoke.py` maps a phase to a step: a crash, a non-zero exit, no receipt, a status other than PASS or a
+   phase missing from the receipt fails it. `rule` changes the team's record policy and the smoke restores it itself.
+3.Classification: LAST in its cell (it buys a team; the team's key is replaced and reset by design). Bound: 30 min (the team bucket
+and plan loss moved to G-57 to keep it there).
+
+lftests: `e2e/selftests/test_g31.py` (receipt mapping with failing cases, argv and environment of each phase, hang and non-zero
+handling, approval-link parsing, registration) and `test_g31k.py` (receipt mapping, settings, the console-start bridge answers, claim
+order, member vault, G-57's first key). Live runs were not done from this worktree.
+
+## G-57: team bucket and plan loss
+
+Its own throwaway account and paid team (`teams.create`, Stripe sandbox, as G-31 buys one), a Linux host shared with it, the owner's
+vault initialised and unlocked on the host, and a controller pb client. The team's recording key is made by one console recording
+(`e2e/fixtures/first_recording_key.py` through `smoke_g31k.run_local` and the console-start bridge; it must report generation 1,
+else a setup failure). Then two steps, in this order:
+
+1. `team_bucket_lifecycle.py` (on the owner's machine from its staged copy, `e2e/fixtures/smoke_g31k.py`): the bucket's
+   refusals, a saved bucket, an archived recording that replays from the bucket, `pb team bucket remove`. Its S3 store is the public
+   S3 fixture (`e2e/fixtures/s3_fixture.py`): this run's own versitygw, bucket, port and random root keys on one fixed host, at
+   `https://<name>:<port>` with a Let's Encrypt certificate that lego issues and renews on the controller by DNS-01 through
+   `/v1/test-fixtures/dns` (which also keeps the name's A record on the host). Parallel copies share the host by port: each gateway
+   holds a `flock` on one of ports 9440-9449 (open inbound on the host), so ten copies at most; an eleventh is a setup failure.
+   Cleanup stops the gateway and removes its data and key files.
+
+Settings: `E2E_S3_FIXTURE_HOST` (ssh alias of the fixed host), `E2E_S3_FIXTURE_NAME` (a name under the test zone),
+`E2E_S3_FIXTURE_LEGO` (path to the lego binary), `E2E_FIXTURES_TOKEN_FILE` (the fixtures endpoint's token, a path, never printed),
+optional `E2E_FIXTURES_URL` (default `<api>/v1/test-fixtures`) and `E2E_S3_FIXTURE_STATE` (certificate and record ids, default
+`~/.config/paperboat-dev/s3-fixture`). Each also reads `smoke.SMOKE_<same suffix>`. A missing one is a setup failure naming it.
+
+2. `recordings_planloss.py --plan-stays-lost` (F25-03, LAST: it ends the team's plan; `e2e/fixtures/planloss_g31.py`): once the
+   smoke has a recording running and prints `armed`, the team's Stripe sandbox subscription is cancelled at once (DELETE, no
+   proration) by `stripe_sandbox.py cancel-team` on the billing rows' key host (`SMOKE_STRIPE_SANDBOX_HOST` /
+   `SMOKE_STRIPE_SANDBOX_KEY_FILE`; only the path is passed). The smoke waits up to 5 min for the webhook to end the plan
+   (`team_plan_required`) and requires a new start refused; the recording is then read with the read-only SQL tool: kept (ended, a
+   segment or more) and ended at the loss. Sabotage `cancel-not-sent` skips the cancel and must fail. Cleanup is unchanged: deleting
+   the owner deletes the team, and account deletion skips a subscription already cancelled.
+
+Classification: LAST in its cell (it buys a team and ends its plan). Bound: 45 min = measured worst case (team purchase 5-8, archive wait up to 25 because a machine told "no bucket"
+asks again after 10 min, plan loss up to 8, about 38) plus margin; set from the measured time after the first live run.
+
+Selftests: `test_g31pl.py` (the Stripe cancel fences, the receipt and recording-row verdicts, the step with a mocked smoke, the
+sabotage) and `test_g31k.py` (G-57 registration, step order, claims first, first key).
+
+
 
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
@@ -602,3 +717,33 @@ API addresses; the shared server, edges and relays are never stopped, drained or
 Not run, and recorded in `result.json` notes: `ssh_control_outage.sh` (enrols its containers from a signed-in operator CLI and cleans up as the
 operator) and a server redeploy (would restart the real server). Linux does not run `control_outage.py revoke` (the drill revokes `r`; a second
 fresh `r` would be a second setup). Class: **OWN** (a network cut on its hosts).
+
+## G-45: network drop, a 5 minute blip and UDP blocked (Linux)
+
+Wraps three existing device-smoke checks, run as they are on the client machine of the cell's own pair (`e2e/fixtures/smoke_g45.py`),
+against the cell's own throwaway account and two Linux machines. The cuts happen only on those machines: the client (`network_drop.py`
+with `--drop-seconds 30`, a held terminal: same shell, every line once; `net_blip.py` with `--down-seconds 300`: exec and a native terminal
+back within 30 s, `pb doctor` not healthy while down, and the daemon's own record of the recovery: a `peer_stream_opened` diagnostics event
+(category `stream_open`, outcome `success`, written by `cli/internal/localdaemon/peer_stream.go:172` when a peer stream opens) dated after the
+network returned; none can open while it is down. The step message and the transcript carry the measured seconds) and the target (`udp_blocked.py`: outbound UDP blocked except DNS and 443, exec must
+still work over TCP within 90 s). The row is OWN: it cuts networks, so it owns its two machines.
+
+**Forced relay refusal (the last step).** A plain blip never makes every relay refuse, so `net_blip.py --refusal-helper` forces it: while the
+whole-client cut holds, `cli/tools/net-blip-refusal` rotates and restores the client CLI's own endpoint key through the registration API (the
+relay floor rises, the daemon's cached grants are refused), then the cut is narrowed in one nft transaction (`host_cut.sh`, `PB_CUT_REPLACE=1`) to the
+API addresses only, so the daemon cannot fetch a fresh grant. The API stays blocked until the diagnostics event of the `TryWarn` at `cli/internal/peertransport/tailnet/regional_recovery.go:911` (category
+`logging`, `source_file` regional_recovery.go, severity warning: a diagnosticlog event keeps only its source) is read from the daemon's diagnostics;
+it is released, and the step needs exec within 30 s and a native terminal within 30 s, and the plain blip's recovery event as well. The event of the
+`TryInfo` at `:933` ("relays accept this machine again", severity info) is measured (`refused_fence_clears`) but **not asserted** on Linux: in the live
+run 20261202T104915Z (two Linux machines, direct path) exec and the terminal recovered in 20.7 s and 23.6 s, but no `:933` event was written in the
+following 80 s, because a refused sweep asks for a fresh grant once per generation (`regional_recovery.go:914`), while the API was still blocked.
+A Windows run still needs it (`net_blip.py` strict mode).
+The typed `relay_admission_denied`/`relay_admission_restored` events beside them (`relay_admission_events.go`) are **not written**: the recovery loop
+runs on `context.Background()` (`regional_recovery.go:213`), which carries no recorder, so they are not asserted. On Linux the helper
+runs in a transient system unit (`sudo systemd-run --uid`), outside the cut cgroups; it is built from the controller's HEAD on a build machine
+(`build.claim_builder`) and copied to the client. Linux machines with systemd units only. **macOS is not covered**: its cut is a pf rule by user,
+which would also cut the helper, and the CLI token is in the login keychain. Windows keeps its own path (`windows_checks.py`).
+
+Not wrapped: `rebind.py` and `relay_paths.py` need two containers behind a NAT lab on a shared Docker host (not a cell machine, and their
+cut touches that host's firewall and conntrack), so PL-02's NAT rebinding and PL-03's relay-only paths stay with tools/device-smoke. The
+mid-ssh cut of PL-01 is not in any of the three checks. Mac and Windows are not covered (their smoke runs are not wrapped).

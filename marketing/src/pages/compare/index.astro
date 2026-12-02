@@ -1,8 +1,7 @@
 ---
 import Page from "../../layouts/Page.astro"
-import Head from "../../components/Head.astro"
 import CompareTable from "../../components/CompareTable.astro"
-import Closing from "../../components/Closing.astro"
+import NightEnd from "../../components/NightEnd.astro"
 import { checked, defaultPicks, products } from "../../compare-data"
 import { breadcrumbSchema } from "../../schema"
 
@@ -13,9 +12,9 @@ import { breadcrumbSchema } from "../../schema"
   description="See what changes when you move to Paperboat from Tailscale, ngrok, Cloudflare Tunnel, Teleport and more."
   schema={[breadcrumbSchema(Astro.site, [["Compare", "/compare/"]])]}
 >
-  <Head title="Coming from another tool?">
-    <p>Most people arrive with a VPN, a tunnel tool or a bastion host. Here's what you keep, what you gain, and how to move over.</p>
-  </Head>
+  <section class="wrap c-head">
+    <h1 class="c-title">Coming from another tool?</h1>
+  </section>
 
   <section class="section list-section" aria-labelledby="pages-title">
     <div class="wrap">
@@ -37,18 +36,41 @@ import { breadcrumbSchema } from "../../schema"
 
   <section class="section section-tint compare-tint" aria-labelledby="table-title">
     <div class="wrap">
-      <header class="section-head">
-        <h2 class="h2" id="table-title">Side by side</h2>
-        <p class="lede">Pick up to two tools to see beside Paperboat. Every answer about them links to its source, checked {checked}.</p>
-      </header>
+      <h2 class="d-title s-title" id="table-title">Side by side</h2>
       <CompareTable products={products} picked={defaultPicks} picker />
+      <p class="checked">Pick up to two tools. Every answer about them links to its source, checked {checked}.</p>
     </div>
   </section>
 
-  <Closing />
+  <NightEnd />
 </Page>
 
 <style>
+  .c-head {
+    padding-block: clamp(64px, 8vw, 104px) clamp(40px, 5vw, 56px);
+    text-align: center;
+  }
+
+  .c-title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .s-title {
+    margin-bottom: var(--s6);
+  }
+
+  .checked {
+    margin-top: var(--s4);
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
   .list-section {
     padding-top: 0;
   }
@@ -56,14 +78,14 @@ import { breadcrumbSchema } from "../../schema"
   .pages {
     display: grid;
     gap: 0 var(--s7);
-    border-top: 1px solid var(--rule);
+    border-top: 0.5px solid var(--rule);
   }
 
   .pages a {
     display: grid;
     gap: 2px;
     padding-block: var(--s4);
-    border-bottom: 1px solid var(--rule);
+    border-bottom: 0.5px solid var(--rule);
   }
 
   .page-name {

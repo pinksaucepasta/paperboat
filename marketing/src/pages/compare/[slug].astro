@@ -1,11 +1,14 @@
 ---
+/**
+ * One comparison, in the order Tailscale, NetBird and Pangolin use: the verdict, who should pick
+ * which, the rows that matter at a glance, what Paperboat adds, what the other product does better,
+ * pricing, how to move over, then every row side by side. Prose and tables only; at most one
+ * command, in "Moving over".
+ */
 import Page from "../../layouts/Page.astro"
-import Head from "../../components/Head.astro"
-import Term from "../../components/Term.astro"
-import Icon from "../../components/Icon.astro"
-import CompareTable from "../../components/CompareTable.astro"
 import Faq from "../../components/Faq.astro"
-import Closing from "../../components/Closing.astro"
+import NightEnd from "../../components/NightEnd.astro"
+import CompareTable from "../../components/CompareTable.astro"
 import { checked, paperboat, products } from "../../compare-data"
 import { breadcrumbSchema, faqSchema } from "../../schema"
 
@@ -15,230 +18,496 @@ export function getStaticPaths() {
 const { product } = Astro.props
 const title = `Paperboat vs ${product.label}`
 const others = products.filter((item) => item.slug !== product.slug)
+const host = (url: string) => new URL(url).hostname.replace(/^www\./, "")
 const schema = [
   breadcrumbSchema(Astro.site, [["Compare", "/compare/"], [product.label, `/compare/${product.slug}/`]]),
   faqSchema(product.faq),
 ]
 ---
 
-<Page
-  title={`${title}: differences and pricing`}
-  description={`What changes when you move from ${product.label} to Paperboat, and what each costs, with sources.`}
-  schema={schema}
->
-  <Head title={product.headline} eyebrow={title} eyebrowHref="/compare/" actions>
-    <p>{product.summary}</p>
-    <div class="gains" slot="aside">
-      <h2 class="gains-title">What you get with Paperboat</h2>
-      <ul>
+<Page title={`${title}: differences and pricing`} description={product.description} schema={schema}>
+  <div class="d-page">
+    <section class="wrap c-head">
+      <h1 class="c-title">{title}</h1>
+      <p class="c-verdict">{product.verdict}</p>
+    </section>
+
+    <section class="wrap" aria-label="Which to pick">
+      <div class="picks">
+        <div class="pick">
+          <h2>Pick {product.label} if</h2>
+          <ul>{product.pickThem.map((line) => <li>{line}</li>)}</ul>
+        </div>
+        <div class="pick pick-us">
+          <h2>Pick Paperboat if</h2>
+          <ul>{product.pickUs.map((line) => <li>{line}</li>)}</ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="glance-title">
+      <h2 class="d-title s-title" id="glance-title">At a glance</h2>
+      <div class="frame scroll">
+        <table class="glance">
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden">What</span></th>
+              <th scope="col">{product.label}</th>
+              <th scope="col">Paperboat</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              product.glance.map((row) => (
+                <tr>
+                  <th scope="row">{row.label}</th>
+                  <td>
+                    {row.them.text}
+                    {row.them.source && (
+                      <a class="src" href={row.them.source} rel="noopener" aria-label={`Source: ${host(row.them.source)}`}>
+                        ↗
+                      </a>
+                    )}
+                  </td>
+                  <td class="us">{row.us}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="gains-title">
+      <h2 class="d-title s-title" id="gains-title">What Paperboat adds</h2>
+      <ul class="cells">
         {
-          product.gains.map((gain) => (
-            <li>
-              <Icon name="check" size={16} class="gain-icon" />
-              {gain}
+          product.gains.map((point) => (
+            <li class="cell">
+              <b>{point.title}</b>
+              <p>{point.body}</p>
             </li>
           ))
         }
       </ul>
-    </div>
-  </Head>
+    </section>
 
-  <section class="section section-tint" aria-labelledby="differences-title">
-    <div class="wrap">
-      <h2 class="h2 differences-title" id="differences-title">What changes when you move</h2>
-      <div class="differences">
+    <section class="wrap block" aria-labelledby="wins-title">
+      <h2 class="d-title s-title" id="wins-title">Where {product.label} is stronger</h2>
+      <ul class="cells cells-quiet">
         {
-          product.differences.map((difference) => (
-            <article class="difference">
-              <div class="stack">
-                <h3 class="h3">{difference.title}</h3>
-                <div class="prose">
-                  {difference.body.map((paragraph) => (
-                    <p>{paragraph}</p>
-                  ))}
-                </div>
-              </div>
-              {(difference.them || difference.us) && (
-                <div class="stack">
-                  {difference.them && <Term lines={difference.them.split("\n")} title={product.label} />}
-                  {difference.us && <Term lines={difference.us.split("\n")} title="Paperboat" />}
-                </div>
-              )}
-            </article>
+          product.theyWin.map((point) => (
+            <li class="cell">
+              <b>{point.title}</b>
+              <p>
+                {point.body}
+                {point.source && (
+                  <a class="src" href={point.source} rel="noopener" aria-label={`Source: ${host(point.source)}`}>
+                    ↗
+                  </a>
+                )}
+              </p>
+            </li>
           ))
         }
-      </div>
-    </div>
-  </section>
-
-  <section class="section" aria-labelledby="table-title">
-    <div class="wrap">
-      <header class="section-head">
-        <h2 class="h2" id="table-title">Feature by feature</h2>
-        <p class="lede">
-          Every answer about {product.label} links to its source, checked {checked}.
-          <a href={`/compare/?vs=${product.slug}`}>Add a second tool</a>
-        </p>
-      </header>
-      <CompareTable products={[product]} picked={[product.slug]} />
-    </div>
-  </section>
-
-  <section class="section section-tint" aria-labelledby="pricing-title">
-    <div class="wrap">
-      <h2 class="h2 differences-title" id="pricing-title">Pricing</h2>
-      <div class="cols cols-even">
-        <div class="stack">
-          <h3 class="h3">{product.label}</h3>
-          <ul class="lines">{product.pricing.lines.map((line) => <li>{line}</li>)}</ul>
-          <p class="small">
-            <a class="link" href={product.pricing.source} rel="noopener">{product.pricing.source.replace(/^https:\/\//, "")}</a>, {checked}
-          </p>
-        </div>
-        <div class="stack">
-          <h3 class="h3">Paperboat</h3>
-          <ul class="lines">{paperboat.pricing.map((line) => <li>{line}</li>)}</ul>
-          <p class="small"><a class="link" href="/pricing/">Paperboat pricing in full</a></p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" aria-labelledby="switching-title">
-    <div class="wrap cols">
-      <h2 class="h2" id="switching-title">Moving to Paperboat</h2>
-      <ol class="steps">{product.switching.map((step) => <li>{step}</li>)}</ol>
-    </div>
-  </section>
-
-  <Faq items={product.faq} />
-
-  <section class="section section-tint" aria-labelledby="others-title">
-    <div class="wrap cols">
-      <h2 class="h2" id="others-title">Other comparisons</h2>
-      <ul class="others">
-        {others.map((item) => <li><a class="link" href={`/compare/${item.slug}/`}>Paperboat vs {item.label}</a></li>)}
       </ul>
-    </div>
-  </section>
+      {
+        product.together && (
+          <div class="together">
+            <b>Using both</b>
+            <p>{product.together}</p>
+          </div>
+        )
+      }
+    </section>
 
-  <Closing />
+    <section class="wrap block" aria-labelledby="pricing-title">
+      <h2 class="d-title s-title" id="pricing-title">Pricing</h2>
+      <div class="prices">
+        <div class="price-col">
+          <h3>{product.label}</h3>
+          <ul>{product.pricing.lines.map((line) => <li>{line}</li>)}</ul>
+          <a class="price-src" href={product.pricing.source} rel="noopener">{host(product.pricing.source)} ↗</a>
+        </div>
+        <div class="price-col">
+          <h3>Paperboat</h3>
+          <ul>{paperboat.pricing.map((line) => <li>{line}</li>)}</ul>
+          <a class="price-src" href="/pricing/">Paperboat pricing →</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="moving-title">
+      <h2 class="d-title s-title" id="moving-title">Moving over</h2>
+      <ol class="steps">
+        {
+          product.switching.map((step) => (
+            <li>
+              <p>{step.text}</p>
+              {step.code && <pre class="d-mono"><code>{step.code}</code></pre>}
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+
+    <section class="wrap block" aria-labelledby="table-title">
+      <h2 class="d-title s-title" id="table-title">Every feature, side by side</h2>
+      <CompareTable products={[product]} picked={[product.slug]} />
+      <p class="checked">Every answer about {product.label} links to its source, checked {checked}.</p>
+    </section>
+
+    <div class="faq-block">
+      <Faq items={product.faq} title="Questions" display />
+    </div>
+
+    <section class="wrap others-block" aria-labelledby="others-title">
+      <h2 class="d-title s-title" id="others-title">Other comparisons</h2>
+      <ul class="cells others">
+        {
+          others.map((item) => (
+            <li>
+              <a class="cell" href={`/compare/${item.slug}/`}>
+                <b>Paperboat vs {item.label}</b>
+                <p>{item.tagline}</p>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <NightEnd />
+  </div>
 </Page>
 
 <style>
-  .gains {
+  .c-head {
     display: grid;
-    gap: var(--s4);
-    padding: clamp(24px, 3vw, 36px);
-    border-radius: var(--radius-lg);
-    background: var(--paper);
-    box-shadow:
-      0 0 0 1px var(--rule),
-      0 24px 48px -32px rgb(20 20 20 / 0.18);
-  }
-
-  .gains-title {
-    font-size: var(--text-ui);
-    font-weight: 500;
-    color: var(--fog);
-  }
-
-  .gains ul {
-    display: grid;
-    border-top: 1px solid var(--rule);
-  }
-
-  .gains li {
-    display: flex;
-    gap: var(--s3);
-    align-items: baseline;
-    padding-block: var(--s4);
-    border-bottom: 1px solid var(--rule);
-    font-size: var(--text-body);
-    color: var(--ink);
-  }
-
-  .gains li :global(.gain-icon) {
-    flex-shrink: 0;
-    position: relative;
-    top: 2px;
-    color: var(--cobalt);
-  }
-
-  .lines {
-    display: grid;
-    font-size: var(--text-ui);
-    line-height: 1.5;
-    color: var(--text);
-    border-top: 1px solid var(--rule);
-  }
-
-  .lines li {
-    padding-block: var(--s3);
-    border-bottom: 1px solid var(--rule);
-  }
-
-  .differences-title {
-    margin-bottom: clamp(32px, 4vw, 56px);
-  }
-
-  .differences {
-    display: grid;
-    border-top: 1px solid var(--rule);
-  }
-
-  .difference {
-    display: grid;
+    justify-items: center;
     gap: var(--s5);
-    padding-block: var(--s6);
-    border-bottom: 1px solid var(--rule);
+    padding-block: clamp(64px, 8vw, 104px) clamp(40px, 5vw, 56px);
+    text-align: center;
   }
 
-  @media (min-width: 900px) {
-    .difference {
-      grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
-      column-gap: var(--s8);
-      align-items: start;
+  .c-title {
+    max-width: 15em;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  /* em, not px: the lede font is fluid, so the width follows it. */
+  .c-verdict {
+    max-width: 36em;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: balance;
+  }
+
+  .block {
+    padding-top: clamp(72px, 9vw, 112px);
+  }
+
+  .s-title {
+    margin-bottom: var(--s6);
+  }
+
+  /* Who should pick which: two cards, Paperboat's in the brand blue as on the plan cards. */
+  .picks {
+    display: grid;
+    gap: 14px;
+  }
+
+  @media (min-width: 800px) {
+    .picks {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
-  /* A real sequence, so it is numbered. */
+  .pick {
+    padding: var(--s6);
+    border-radius: 12px;
+    background: var(--paper);
+    box-shadow: 0 0 0 0.5px var(--rule);
+  }
+
+  .pick h2 {
+    font-size: var(--text-body);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .pick ul {
+    display: grid;
+    margin-top: var(--s4);
+  }
+
+  .pick li {
+    padding-block: 10px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+
+  .pick-us {
+    background: var(--cobalt);
+    box-shadow: 0 30px 60px -30px rgb(15 61 216 / 0.6);
+  }
+
+  .pick-us h2,
+  .pick-us li {
+    color: #fff;
+  }
+
+  .pick-us li {
+    border-color: rgb(255 255 255 / 0.22);
+  }
+
+  /* At a glance: one hairline table in a frame. */
+  .frame {
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
+  .glance {
+    width: 100%;
+    min-width: 640px;
+    border-collapse: collapse;
+    font-size: var(--text-ui);
+    line-height: 1.5;
+  }
+
+  .glance th,
+  .glance td {
+    padding: 14px var(--s5);
+    border-bottom: 0.5px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .glance thead th {
+    padding-block: 18px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .glance tbody th {
+    width: 24%;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .glance td {
+    width: 38%;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+
+  .glance td.us {
+    color: var(--ink);
+  }
+
+  .glance tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .src {
+    margin-left: 4px;
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .src:hover {
+    color: var(--cobalt);
+  }
+
+  /* Points: the home page's hairline cells. */
+  /* Flex, not grid: the last row's cells stretch, so there is never an empty box. */
+  .cells {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5px;
+    background: var(--rule);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  /* Every cell in a row is as tall as the tallest one: the li stretches, and a link inside it fills it. */
+  .cells > li {
+    flex: 1 1 300px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .cell {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: var(--s5);
+    background: var(--paper);
+  }
+
+  .cells-quiet .cell {
+    background: var(--ground);
+  }
+
+  .cell b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .cell p {
+    margin-top: var(--s2);
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: pretty;
+  }
+
+  a.cell {
+    transition: background 0.15s;
+  }
+
+  a.cell:hover {
+    background: #fbfbfa;
+  }
+
+  .together {
+    margin-top: 14px;
+    padding: var(--s5);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--cobalt) 5%, var(--paper));
+  }
+
+  .together b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .together p {
+    margin-top: var(--s2);
+    max-width: 60em;
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--text);
+  }
+
+  /* Pricing: two columns in one frame. */
+  .prices {
+    display: grid;
+    gap: 0.5px;
+    background: var(--rule);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  @media (min-width: 800px) {
+    .prices {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .price-col {
+    display: flex;
+    flex-direction: column;
+    padding: var(--s6);
+    background: var(--paper);
+  }
+
+  .price-col h3 {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .price-col ul {
+    display: grid;
+    margin-top: var(--s4);
+  }
+
+  .price-col li {
+    padding-block: 10px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: var(--text);
+  }
+
+  .price-src {
+    margin-top: auto;
+    padding-top: var(--s4);
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .price-src:hover {
+    color: var(--cobalt);
+  }
+
+  /* Moving over: a real sequence, numbered. */
   .steps {
     counter-reset: step;
     display: grid;
-    border-top: 1px solid var(--rule);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    overflow: hidden;
   }
 
   .steps li {
     counter-increment: step;
     display: grid;
-    grid-template-columns: 2em 1fr;
-    padding-block: var(--s4);
-    border-bottom: 1px solid var(--rule);
+    grid-template-columns: 2.5em minmax(0, 1fr);
+    row-gap: var(--s3);
+    padding: var(--s4) var(--s5);
+    font-size: var(--text-ui);
+    line-height: 1.55;
     color: var(--text);
+  }
+
+  .steps li + li {
+    border-top: 0.5px solid var(--rule);
   }
 
   .steps li::before {
     content: counter(step);
+    font-family: var(--font-mono);
     color: var(--cobalt);
-    font-weight: 500;
   }
 
-  .others {
-    display: grid;
-    gap: 0 var(--s6);
-    font-size: var(--text-ui);
+  .steps pre {
+    grid-column: 2;
+    overflow-x: auto;
+    padding: var(--s3) var(--s4);
+    border-radius: 9px;
+    background: #f4f5f8;
+    font-size: var(--text-code);
+    color: var(--ink);
   }
 
-  .others a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
+  .checked {
+    margin-top: var(--s4);
+    font-size: var(--text-small);
+    color: var(--fog);
   }
 
-  @media (min-width: 640px) {
-    .others {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  .faq-block {
+    padding-top: clamp(40px, 5vw, 64px);
   }
+
+  .others-block {
+    padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
 </style>

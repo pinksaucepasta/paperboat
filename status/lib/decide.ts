@@ -6,6 +6,8 @@
 // Probe hosts that lose their own internet send no results (rule 2), so their series simply goes stale.
 
 export type State = "operational" | "degraded" | "major" | "delayed"
+/** "new": a unit the page has not decided yet (a node just enrolled): collecting data, shown on its own row, never "delayed" (store.ts NEW_MS). */
+export type UnitState = State | "new"
 
 export const FRESH_MS = 180_000 // a vantage point with no result newer than this does not count (rule 5)
 export const WINDOW_MS = 600_000 // results older than this are not "in a row" any more

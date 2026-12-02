@@ -45,6 +45,11 @@ def install_url():
     return setting('E2E_INSTALL_URL', default=published('install_url'))
 
 
+def release_origin():
+    """Where the installer downloads releases from (`<origin>/<owner>/<repo>/releases/download/<tag>/<asset>`)."""
+    return setting('E2E_RELEASE_ORIGIN', default=published('release_origin')).rstrip('/')
+
+
 def marketing_origin():
     return setting('E2E_MARKETING_ORIGIN', default=published('marketing_origin')).rstrip('/')
 

@@ -57,7 +57,7 @@ pool_bs_gh() { # LABEL ARGS...: gh against this repository; a dispatch names the
   local label=$1
   shift
   if [ "$1 ${2:-}" = 'workflow run' ]; then
-    local ref; ref=$(cd "$HERE" && POOL_GH= pool_ref) || return 1
+    local ref; ref=$(cd "$HERE" && POOL_GH= POOL_REF_GH=gh pool_ref) || return 1
     set -- "$@" -f "runner=$label" --ref "$ref"
   fi
   (cd "$HERE" && gh "$@")

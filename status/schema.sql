@@ -30,3 +30,9 @@ CREATE TABLE IF NOT EXISTS webhooks (
 CREATE TABLE IF NOT EXISTS webhook_queue (
   id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS webhook_queue_next ON webhook_queue (next_at);
+-- alerts: canary alert and recovery lines posted by the node probes (signed like a report), kept bounded (newest 1000, 30 days) for the pull endpoint;
+-- (vantage, id) is the dedup key: a line is stored and mailed once however often it is posted. mailed = 1 once its mail was handed to the provider.
+CREATE TABLE IF NOT EXISTS alerts (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, vantage TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, step TEXT NOT NULL, text TEXT NOT NULL,
+  at TEXT NOT NULL, received INTEGER NOT NULL, mailed INTEGER NOT NULL DEFAULT 0, UNIQUE (vantage, id));
+CREATE INDEX IF NOT EXISTS alerts_received ON alerts (vantage, received);

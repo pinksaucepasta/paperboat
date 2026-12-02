@@ -1,16 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
-import Addresses from "../../components/Addresses.astro"
+import Row from "../../components/Row.astro"
 import { localDomain } from "../../site"
-
-const addresses: [string, string][] = [
-  [`3000.studio.${localDomain}`, "Port 3000 on studio"],
-  [`grafana.homelab.${localDomain}`, "A port you named"],
-  [`jellyfin.${localDomain}`, "A short name of its own"],
-  [`studio.${localDomain}`, "Everything studio serves"],
-]
 
 const faq = [
   {
@@ -31,8 +22,23 @@ const faq = [
   },
   {
     q: "What about databases and other TCP services?",
-    a: "Each machine also has its own local address. Point any client at it, on any port: psql, redis-cli, a game client.",
+    a: "Each machine also has its own address on your computer, like <code>127.100.0.7</code>. Point any client at it, on any port you may reach. <code>pb resolve staging</code> shows it.",
   },
+]
+
+const uses = [
+  { title: "Your dev server, elsewhere", text: "The app running on your desktop, opened from the laptop on the sofa, with real HTTPS." },
+  { title: "Home lab apps", text: "Grafana and Jellyfin by name, from anywhere, without opening your router." },
+  { title: "Staging admin pages", text: "The admin page that should never face the internet, for you and the teammates a rule allows." },
+  { title: "Databases", text: "psql, redis-cli or a GUI client against a server somewhere else, as if it ran here." },
+]
+
+const commands: [string, string][] = [
+  ["pb resolve studio", "Show studio's private addresses"],
+  ["pb port name set jellyfin 8096 --machine homelab", "Give a port a name"],
+  ["pb port name set jellyfin 8096 --machine homelab --top-level", "A short name of its own"],
+  ["pb access machine staging --port 5432 --listen 127.0.0.1:5432", "Reach a TCP port on a local address"],
+  ["pb port front-desk homelab 443 https", "Send unknown names to the proxy on 443"],
 ]
 ---
 
@@ -43,59 +49,290 @@ const faq = [
   headline="Every port, its own private address"
   faq={faq}
   related={["previews", "ssh", "teams"]}
-  compare={["tailscale", "netbird", "zerotier"]}
+  compare={["tailscale", "netbird", "pangolin"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">
     The dev server on your desktop, Grafana on the box at home, the admin page on staging. Open any of them by name, with real HTTPS, from any of
     your machines.
   </p>
-  <Addresses slot="aside" rows={addresses} />
 
-  <Beat id="names-title" title="Give a port a name">
-    <p>
-      Name a port once and the name works on every computer you and your team use. Want it shorter? Give it a name of its own:
-      <code>jellyfin.{localDomain}</code> opens the same app as <code>jellyfin.homelab.{localDomain}</code>.
-    </p>
-    <Term
-      slot="visual"
-      lines={[
-        "$ pb port name set jellyfin 8096 \\",
-        "    --machine homelab",
-        `# https://jellyfin.homelab.${localDomain}`,
-        "$ pb port name set jellyfin 8096 \\",
-        "    --machine homelab --top-level",
-        `# https://jellyfin.${localDomain}`,
-      ]}
-    />
-  </Beat>
-
-  <Beat id="proxy-title" title="Apps behind Coolify too" flip>
-    <p>Running Coolify, Traefik or Caddy? Give each app a name under your machine and it opens like any other.</p>
-    <Term slot="visual" title="Coolify, app settings" lines={[`Domain  https://jellyfin.homelab.${localDomain}`]} />
-  </Beat>
-
-  <Beat id="tcp-title" title="Databases as if they were local">
-    <p>Anything that speaks TCP works too: a database, Redis, SSH. Every machine gets a private address, the same on all your devices, so you connect to it directly with no extra command.</p>
-    <Term slot="visual" lines={["$ pb resolve staging", "Alias:    staging", "IP:       127.100.0.7", "$ psql -h 127.100.0.7 app", "app=>", "# For a fixed localhost port:", "$ pb access machine staging --port 5432 \\", "    --listen 127.0.0.1:5432", "$ psql -h 127.0.0.1 app", "app=>"]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">Real HTTPS</h3>
-          <p>Your browser trusts the certificate, so cookies, logins and service workers behave.</p>
-        </div>
-        <div>
-          <h3 class="h3">Nothing published</h3>
-          <p>No port opens on the internet. The traffic is encrypted between your two machines.</p>
-        </div>
-        <div>
-          <h3 class="h3">Works next to your VPN</h3>
-          <p>No network adapter and no DNS change, so it never gets in the way of anything else.</p>
+  <div slot="visual" class="stage hv">
+    <div class="d-float win">
+      <div class="browser">
+        <i></i><i></i><i></i>
+        <span class="url">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+          grafana.homelab.{localDomain}
+        </span>
+      </div>
+      <div class="chart">
+        <p>homelab · CPU, last 6 hours</p>
+        <div class="bars" aria-hidden="true">
+          <span style="height:34%"></span><span style="height:42%"></span><span style="height:38%"></span><span style="height:55%"></span><span style="height:48%"></span><span style="height:61%"></span><span style="height:44%"></span><span style="height:70%"></span><span class="hot" style="height:86%"></span><span style="height:58%"></span><span style="height:46%"></span><span style="height:40%"></span>
         </div>
       </div>
     </div>
-  </section>
+    <ul class="d-float addrs">
+      <li><code class="d-mono">3000.studio.{localDomain}</code><span>Port 3000 on studio</span></li>
+      <li class="sel"><code class="d-mono">grafana.homelab.{localDomain}</code><span>A port you named</span></li>
+      <li><code class="d-mono">jellyfin.{localDomain}</code><span>A short name of its own</span></li>
+      <li><code class="d-mono">studio.{localDomain}</code><span>Everything studio serves</span></li>
+    </ul>
+  </div>
+
+  <Row id="names-title" title="Give a port a name" points={["The name works on every computer you and your team use", "Real HTTPS your browser trusts", "Cookies, logins and service workers behave"]}>
+    <p>Port 8096 on homelab is hard to remember. Jellyfin isn't. Want it shorter still? Give it a name of its own.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <ol class="ladder">
+          <li class="d-float"><span class="d-mono tag">port</span><code class="d-mono">homelab : 8096</code></li>
+          <li class="d-float"><span class="d-mono tag">named</span><code class="d-mono">jellyfin.homelab.{localDomain}</code></li>
+          <li class="d-float on"><span class="d-mono tag">short</span><code class="d-mono">jellyfin.{localDomain}</code></li>
+        </ol>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="proxy-title" title="Apps behind Coolify too" flip points={["Coolify, Traefik or Caddy", "Unknown names go to the machine's proxy on port 80", "The proxy picks the app, as it always does"]}>
+    <p>Running a reverse proxy? Give each app a name under your machine, and it opens like any other.</p>
+    <Fragment slot="stage">
+      <div class="back d-float">
+        <div class="fhead"><b>jellyfin</b><span>in Coolify</span></div>
+        <ul class="kv">
+          <li><span>Domain</span><code>https://jellyfin.homelab.{localDomain}</code></li>
+          <li><span>Port</span><code>8096</code></li>
+        </ul>
+      </div>
+      <div class="front d-float flow">
+        <p><code class="d-mono">jellyfin.homelab.{localDomain}</code></p>
+        <p class="step">→ homelab, port 80</p>
+        <p class="step">→ Coolify's proxy</p>
+        <p class="step good">→ jellyfin, port 8096</p>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="tcp-title" title="Databases as if they were local" points={["Anything that speaks TCP: Postgres, Redis, SSH", "Every machine has its own 127.100.x.y address", "Your client never knows the server is elsewhere"]}>
+    <p>Each of your machines gets its own address on your laptop. Postgres on staging is 127.100.0.7, port 5432. Use the client you already have.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="dark">
+          <div class="bar d-mono">laptop</div>
+<pre class="d-mono">$ psql -h 127.100.0.7 app
+app=&gt; select count(*) from users;
+ count
+-------
+  4128
+app=&gt;</pre>
+        </div>
+        <p class="caption">Connected to Postgres on staging, port 5432</p>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="who-title" title="Nothing published" flip points={["No port opens on the internet", "Encrypted between your two machines", "Only the people and ports a rule allows"]}>
+    <p>Only you can open these addresses, from your own machines. A teammate can too if a rule gives them that machine and those ports.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float reach">
+          <div class="fhead"><b>grafana.homelab.{localDomain}</b><span>who can open it</span></div>
+          <ul>
+            <li><i class="good">✓</i>You, on your machines</li>
+            <li><i class="good">✓</i>raj, by a rule for homelab</li>
+            <li class="no"><i>✕</i>Anyone else on the internet</li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="vpn-title" title="Runs next to your VPN" points={["No network adapter, no routes, no DNS settings changed", `Names under ${localDomain} point at your own computer`, "Works inside containers and sandboxes too"]}>
+    <p>Paperboat's network runs inside <code>pb</code>, not in your operating system. Your company VPN, Tailscale or WireGuard stay as they are, because there is nothing to clash with.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float reach">
+          <div class="fhead"><b>Your laptop</b><span>with Paperboat running</span></div>
+          <ul>
+            <li><i class="good">✓</i>Your VPN keeps working</li>
+            <li><i class="good">✓</i>No new network adapter</li>
+            <li><i class="good">✓</i>Routes and DNS settings unchanged</li>
+            <li><i class="good">✓</i>staging answers on 127.100.0.7</li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+
+  .addrs {
+    padding: 6px;
+    font-size: var(--text-small);
+  }
+
+  .addrs li {
+    display: grid;
+    gap: 2px;
+    padding: 9px 12px;
+    border-radius: 7px;
+  }
+
+  .addrs code {
+    font-size: var(--text-tiny);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .addrs span {
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .addrs .sel {
+    background: #eef2ff;
+  }
+
+  .addrs .sel code {
+    color: var(--cobalt);
+  }
+
+  .ladder {
+    display: grid;
+    gap: 12px;
+  }
+
+  .ladder li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+  }
+
+  .ladder li:nth-child(2) {
+    margin-left: 6%;
+  }
+
+  .ladder li:nth-child(3) {
+    margin-left: 12%;
+  }
+
+  .ladder code {
+    font-size: var(--text-small);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .ladder .on {
+    border-color: var(--cobalt);
+    box-shadow: 0 0 0 0.5px var(--cobalt), 0 12px 32px rgb(0 0 0 / 0.07);
+  }
+
+  .ladder .on code {
+    color: var(--cobalt);
+  }
+
+  .tag {
+    flex: none;
+    width: 52px;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .back.d-float {
+    font-size: var(--text-small);
+  }
+
+  .back .kv code {
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+
+  .front.flow {
+    width: 46%;
+    padding: 14px 16px;
+    font-size: var(--text-small);
+  }
+
+  .flow code {
+    font-size: var(--text-tiny);
+    color: var(--cobalt);
+  }
+
+  .flow .step {
+    margin-top: 6px;
+    color: var(--fog);
+  }
+
+  .flow .step.good,
+  .good {
+    color: #1f8a4c;
+  }
+
+  .solo .dark pre {
+    font-size: var(--text-small);
+  }
+
+  .caption {
+    margin-top: 12px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+    text-align: center;
+  }
+
+  .reach {
+    font-size: var(--text-small);
+  }
+
+  .reach .fhead b {
+    overflow-wrap: anywhere;
+  }
+
+  .reach ul {
+    padding: 4px 16px 8px;
+  }
+
+  .reach li {
+    display: flex;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  .reach li:last-child {
+    border: 0;
+  }
+
+  .reach i {
+    font-style: normal;
+  }
+
+  .reach .no {
+    color: #b42318;
+  }
+
+  @media (max-width: 620px) {
+    .front.flow {
+      width: auto;
+    }
+
+    .ladder li:nth-child(n) {
+      margin-left: 0;
+    }
+  }
+</style>

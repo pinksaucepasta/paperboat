@@ -1,24 +1,38 @@
 import catalogData from "../config/components.ts"
-import { decideComponent, decideUnit, WINDOW_MS, type Evidence, type Sample, type Series, type State } from "./decide.ts"
+import { decideComponent, decideUnit, WINDOW_MS, type Evidence, type Sample, type Series, type State, type UnitState } from "./decide.ts"
 import type { Catalog, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
+import { loadNodes, withNodes } from "./nodes.ts"
 import { uptimePercent } from "./uptime.ts"
 
+/** The fixed part of the catalog (core services and the vantage points). Relay and edge units come from the server's inventory: use loadCatalog. */
 export const catalog = catalogData as Catalog
-const UNITS = new Map(catalog.components.flatMap((c) => c.units.map((u) => [u.id, { c, u }] as const)))
-export const unitKnown = (id: string) => UNITS.has(id)
+/** The catalog as of now: the fixed components plus a unit per managed node the server lists (lib/nodes.ts). */
+export async function loadCatalog(db: D1Database): Promise<Catalog> {
+  return withNodes(catalog, await loadNodes(db))
+}
+export const unitIds = (cat: Catalog) => new Set(cat.components.flatMap((c) => c.units.map((u) => u.id)))
 
 const DAY = 86_400_000
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 export const minute = (ms: number) => Math.floor(ms / 60_000) * 60_000
 export const HISTORY_DAYS = 90
+export const ALERT_KEEP = 1000, ALERT_KEEP_MS = 30 * DAY // the alert log (lib/alerts.ts): newest rows and age
+/** How long a unit with no decision yet may show as "new / collecting data" before it is "delayed": a node that no probe ever reports must still show up. */
+export const NEW_MS = 30 * 60_000
 
 export type Reported = Record<string, [number, number, string?]> // unit -> [ok 0/1, ms, error]
 
-/** One row per vantage point and minute. ts is the receipt time unrounded (freshness is judged on it); bucket only dedupes the minute. */
+/**
+ * One row per vantage point and minute. ts is the receipt time unrounded (freshness is judged on it); bucket only dedupes the minute.
+ * Two posts of one vantage in the same minute (a node's checks and its canary steps) are merged, the later result of a unit wins.
+ */
 export async function saveReport(db: D1Database, vantage: string, now: number, probeTs: number, netOk: boolean, build: string, results: Reported) {
+  const same = netOk ? await db.prepare("SELECT results FROM reports WHERE vantage = ? AND bucket = ? AND net_ok = 1").bind(vantage, minute(now)).first<{ results: string }>() : null
+  let merged = results
+  try { if (same) merged = { ...JSON.parse(same.results), ...results } } catch { /* an unreadable earlier row is replaced by this post */ }
   await db
     .prepare("INSERT OR REPLACE INTO reports (vantage, bucket, ts, probe_ts, net_ok, build, results) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(vantage, minute(now), now, probeTs, netOk ? 1 : 0, build.slice(0, 40), netOk ? JSON.stringify(results) : "{}")
+    .bind(vantage, minute(now), now, probeTs, netOk ? 1 : 0, build.slice(0, 40), netOk ? JSON.stringify(merged) : "{}")
     .run()
 }
 
@@ -43,8 +57,11 @@ interface Row { vantage: string; ts: number; results: string }
  * freshness is judged on.
  */
 export async function evaluate(db: D1Database, now: number): Promise<Record<string, Evidence[]>> {
+  const cat = await loadCatalog(db)
   const rows = (await db.prepare("SELECT vantage, ts, results FROM reports WHERE net_ok = 1 AND ts >= ? ORDER BY ts").bind(now - WINDOW_MS).all<Row>()).results
-  const prev = new Map((await db.prepare("SELECT unit, state FROM unit_state").all<{ unit: string; state: string }>()).results.map((r) => [r.unit, r.state as State]))
+  const prevRows = (await db.prepare("SELECT unit, state, since FROM unit_state").all<{ unit: string; state: string; since: number }>()).results
+  const prev = new Map(prevRows.map((r) => [r.unit, r.state as UnitState]))
+  const since = new Map(prevRows.map((r) => [r.unit, r.since]))
   const thisMinute = minute(now)
   // The minute is claimed in one conditional write, so two overlapping runs (or a cron retry) count the uptime once between them.
   await db.prepare("INSERT OR IGNORE INTO kv (k, v) VALUES ('uptime_minute', '0')").run()
@@ -55,10 +72,10 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
   const writes: D1PreparedStatement[] = []
   const evidence: Record<string, Evidence[]> = {}
   const day = dayOf(now)
-  const setState = (key: string, state: State) =>
+  const setState = (key: string, state: UnitState) =>
     db.prepare("INSERT INTO unit_state (unit, state, since) VALUES (?, ?, ?) ON CONFLICT(unit) DO UPDATE SET state = excluded.state, since = excluded.since").bind(key, state, now)
-  for (const comp of catalog.components) {
-    const states: State[] = []
+  for (const comp of cat.components) {
+    const states: UnitState[] = []
     for (const unit of comp.units) {
       const series: Series[] = unit.vantages.map((vantage) => ({
         vantage,
@@ -67,22 +84,30 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
           return hit ? [{ ts: r.ts, ok: hit[0] === 1, ms: hit[1] }] : []
         }),
       }))
-      const old = prev.get(unit.id) ?? "delayed" // a unit never seen before is not green until it has passed (rule 3)
-      const d = decideUnit(old, now, series, unit.slowMs)
+      const old = prev.get(unit.id)
+      const d = decideUnit(old === undefined || old === "new" ? "delayed" : old, now, series, unit.slowMs) // a unit never seen before is not green until it has passed (rule 3)
       evidence[unit.id] = d.evidence
-      states.push(d.state)
-      if (!prev.has(unit.id) || old !== d.state) writes.push(setState(unit.id, d.state))
+      // Until its first real decision (and for at most NEW_MS) a unit with nothing to say yet is "new", not "delayed": it must not turn the whole page "Status data delayed".
+      const fresh = d.state === "delayed" && (old === undefined || (old === "new" && now - (since.get(unit.id) ?? now) < NEW_MS))
+      const unitState: UnitState = fresh ? "new" : d.state
+      states.push(unitState)
+      if (old === undefined || old !== unitState) writes.push(setState(unit.id, unitState))
     }
-    const state = decideComponent(states)
+    // New units say nothing about the component; a component of only new units is itself new.
+    const decided = states.filter((s): s is State => s !== "new")
+    const state: UnitState = decided.length === 0 && states.length > 0 ? "new" : decideComponent(decided)
     if (prev.get(`comp:${comp.id}`) !== state) writes.push(setState(`comp:${comp.id}`, state))
-    if (claimed && !(await inMaintenance(db, comp.id, now))) {
+    if (claimed && state !== "new" && !(await inMaintenance(db, comp.id, now))) { // collecting data is neither up nor down
       const col = { operational: "up", degraded: "degraded", major: "down", delayed: "delayed" }[state]
       writes.push(db.prepare(`INSERT INTO uptime_day (component, day, ${col}) VALUES (?, ?, 1) ON CONFLICT(component, day) DO UPDATE SET ${col} = ${col} + 1`).bind(comp.id, day))
     }
   }
+  const live = unitIds(cat) // a node that left the inventory takes its unit state with it
+  for (const unit of prev.keys()) if (/^(edge|relay):/.test(unit) && !live.has(unit)) writes.push(db.prepare("DELETE FROM unit_state WHERE unit = ?").bind(unit))
   const put = (k: string, v: string) => db.prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v)
   writes.push(db.prepare("DELETE FROM reports WHERE ts < ?").bind(now - 3_600_000))
   writes.push(put("evidence", JSON.stringify(evidence)), put("evaluated_at", String(now)))
+  writes.push(db.prepare("DELETE FROM alerts WHERE received < ? OR seq < (SELECT seq FROM alerts ORDER BY seq DESC LIMIT 1 OFFSET ?)").bind(now - ALERT_KEEP_MS, ALERT_KEEP - 1)) // the alert log stays bounded
   writes.push(db.prepare("DELETE FROM uptime_day WHERE day < ?").bind(dayOf(now - (HISTORY_DAYS + 10) * DAY)))
   writes.push(db.prepare("DELETE FROM kv WHERE (k LIKE 'sub:%' AND k < ?) OR (k LIKE 'idem:%' AND CAST(json_extract(v, '$.ts') AS INTEGER) < ?)").bind(`sub:${dayOf(now - 7 * DAY)}`, now - 86_400_000))
   await db.batch(writes)
@@ -100,8 +125,9 @@ async function inMaintenance(db: D1Database, component: string, now: number) {
  */
 export async function buildSnapshot(db: D1Database, now: number, built = Date.now()): Promise<Snapshot> {
   const since = now - HISTORY_DAYS * DAY
+  const cat = await loadCatalog(db)
   const [states, days, incidents, updates, maint, evid, heart, subs, evaluated] = await Promise.all([
-    db.prepare("SELECT unit, state, since FROM unit_state").all<{ unit: string; state: State; since: number }>(),
+    db.prepare("SELECT unit, state, since FROM unit_state").all<{ unit: string; state: UnitState; since: number }>(),
     db.prepare("SELECT component, day, up, degraded, down, delayed FROM uptime_day WHERE day >= ? ORDER BY day").bind(dayOf(since)).all<UptimeDay & { component: string }>(),
     db.prepare("SELECT * FROM incidents WHERE resolved IS NULL OR resolved >= ? ORDER BY created DESC LIMIT 200").bind(since).all<{ id: string; title: string; status: string; components: string; created: number; updated: number; resolved: number | null }>(),
     db.prepare("SELECT incident_id, status, body, ts FROM incident_updates WHERE ts >= ? ORDER BY ts DESC").bind(since).all<{ incident_id: string; status: string; body: string; ts: number }>(),
@@ -114,14 +140,14 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const state = new Map(states.results.map((r) => [r.unit, r]))
   const maintenance: Maintenance[] = maint.results.map((m) => ({ ...m, components: JSON.parse(m.components) }))
   const active = (id: string) => maintenance.some((m) => m.starts <= now && m.ends > now && m.components.includes(id))
-  const components = catalog.components.map((c) => {
+  const components = cat.components.map((c) => {
     const mine = days.results.filter((d) => d.component === c.id).map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
     const comp = state.get(`comp:${c.id}`)
     return {
       id: c.id, name: c.name, note: c.note,
       state: active(c.id) ? ("maintenance" as const) : (comp?.state ?? "delayed"),
       since: comp?.since ?? now,
-      units: c.units.map((u) => ({ id: u.id, name: u.name ?? u.id, state: state.get(u.id)?.state ?? ("delayed" as State) })),
+      units: c.units.map((u) => ({ id: u.id, name: u.name ?? u.id, state: state.get(u.id)?.state ?? ("delayed" as UnitState) })),
       days: mine, uptime: uptimePercent(mine),
     }
   })
@@ -136,7 +162,7 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
     },
     admin: {
       evidence: evid ? JSON.parse(evid.v) : {},
-      vantages: catalog.vantages.map((v) => {
+      vantages: cat.vantages.map((v) => {
         const h = heart.results.find((r) => r.vantage === v)
         return { vantage: v, last: h?.last ?? null, net_ok: h ? h.net_ok === 1 : null, build: h?.build ?? "" }
       }),
