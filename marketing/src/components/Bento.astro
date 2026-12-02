@@ -123,6 +123,10 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
     grid-column: 1 / -1;
   }
 
+  .full .head > div {
+    max-width: 760px;
+  }
+
   .head {
     display: flex;
     flex-wrap: wrap;
@@ -382,7 +386,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
   .fit-art {
     min-height: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s3);
     padding: 28px;
   }
@@ -413,6 +417,10 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
 
     .wide {
       grid-column: auto;
+    }
+
+    .fit-art {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .term-art {
