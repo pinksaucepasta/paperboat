@@ -55,22 +55,15 @@ def listing(team, machine=None):
     return pb_json(*args)['recordings']
 
 
-def matches_target(name, machine_id, target):
-    """A machine name may carry a suffix (e.g. "-2") when the name was taken: match by prefix or by id."""
-    return machine_id == target or name == target or name.startswith(target)
-
-
-def resolve_target_alias(team, target):
-    """The machine's actual alias for a policy dst: a derived name may carry a suffix when taken."""
-    try:
-        machines = pb_json('--workspace', os.environ['PB_SMOKE_WORKSPACE'], 'machine', 'list', '--all')['machines']
-    except Exception:
-        return target
-    match = next((m for m in machines
-                  if matches_target(m.get('alias', ''), m.get('id', ''), target)), None)
-    if match and match.get('alias'):
-        return match['alias']
-    return target
+def resolve_target(target):
+    """The one machine a target names: its id, its alias, or alias-<N> (a taken name gets "-<N>", machinealias.Candidate).
+    Several matches: the online one. Not exactly one: fail. A lookup error is raised, never swallowed."""
+    machines = pb_json('--workspace', os.environ['PB_SMOKE_WORKSPACE'], 'machine', 'list', '--all')['machines']
+    found = [m for m in machines if target in (m['id'], m['alias']) or re.fullmatch(re.escape(target) + r'-\d+', m['alias'])]
+    found = [m for m in found if m.get('online')] or found
+    if len(found) != 1:
+        raise RuntimeError('%r names %d machines of %s, want exactly one' % (target, len(found), os.environ['PB_SMOKE_WORKSPACE']))
+    return found[0]
 
 
 def unlock(password_file):
@@ -85,7 +78,7 @@ def unlock(password_file):
 def target_is_windows(target):
     """A team machine is not in the personal list windows_target.is_windows reads, so ask the team's."""
     machines = pb_json('--workspace', os.environ['PB_SMOKE_WORKSPACE'], 'machine', 'list', '--all')['machines']
-    match = next((m for m in machines if matches_target(m.get('alias', ''), m.get('id', ''), target)), None)
+    match = next((m for m in machines if target in (m['id'], m['alias'])), None)
     return bool(match) and str(match.get('platform', '')).lower().startswith('windows')
 
 
@@ -152,10 +145,8 @@ def recording_control(action, session_id):
 
 
 def new_recording(team, target, before):
-    return wait_for('the recording to be listed', lambda: next(
-        (r for r in listing(team)
-         if r['id'] not in before and matches_target(r['machine_name'], r['machine_id'], target)),
-        None), timeout=180, interval=3)
+    return wait_for('the recording to be listed',
+                    lambda: next((r for r in listing(team) if r['id'] not in before and r['machine_name'] == target), None), timeout=180, interval=3)
 
 
 def finished(team, recording_id):
@@ -299,8 +290,7 @@ def phase_rule(team, target, directory, replay=True):
     if original.returncode:
         raise RuntimeError('pb policy get failed')
     document = json.loads(original.stdout)
-    dst = 'machine:' + resolve_target_alias(team, target)
-    document['rules'] = [*document['rules'], {'src': ['role:admin'], 'dst': [dst], 'allow': ['record']}]
+    document['rules'] = [*document['rules'], {'src': ['role:admin'], 'dst': ['machine:' + target], 'allow': ['record']}]
     path = directory / 'policy-rule.json'
     path.write_text(json.dumps(document))
     restore = directory / 'policy-original.json'
@@ -326,7 +316,7 @@ def phase_rule(team, target, directory, replay=True):
         try:
             other.say('NORULE')
             time.sleep(20)  # a start would be reported to the server within this
-            if {r['id'] for r in listing(team) if matches_target(r['machine_name'], r['machine_id'], target)} - known:
+            if {r['id'] for r in listing(team) if r['machine_name'] == target} - known:
                 raise RuntimeError('a session attached after the rule was removed was recorded')
         finally:
             other.end()
@@ -356,6 +346,7 @@ def main():
     args = parser.parse_args()
     os.environ['PB_SMOKE_WORKSPACE'] = args.team
     unlock(args.vault_password_file)
+    args.target = resolve_target(args.target)['alias']  # every later step then uses the machine's actual alias
     if command_result(PB, 'recordings', '--help', timeout=60).returncode:
         raise RuntimeError('pb recordings --help failed')
     phases = args.only.split(',')
