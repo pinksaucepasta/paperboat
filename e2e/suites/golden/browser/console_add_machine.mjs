@@ -1,5 +1,5 @@
 // G-08: the console's Add machine dialog hands out the one-shot token inside its install command.
-// args {shell: "posix" | "powershell"}. Returns {token}; the caller registers it as a secret, it is never logged.
+// args {shell: "posix" | "powershell", takenName?}. Returns {token}; with takenName (a name another machine has) {problem, hint, command}; the caller registers it as a secret, it is never logged.
 import { drive, fail, see } from "./lib.mjs"
 
 await drive(async (h) => {
@@ -17,6 +17,15 @@ await drive(async (h) => {
     .getByText(shell === "powershell" ? "Windows" : "macOS and Linux")
   await see(page, choice, "the operating system choice")
   await choice.first().click()
+  if (h.args.takenName) {
+    // the name field is checked live against the workspace's machines: the error shows and the command is withheld
+    h.step("type a name another machine already has")
+    await dialog.locator("#machine-name").fill(h.args.takenName)
+    const problem = dialog.getByText(/already exists in .*Choose another name\./)
+    await see(page, problem, "the live name-taken error")
+    const text = await dialog.first().innerText()
+    return { problem: (await problem.first().innerText()).trim(), hint: text.includes("Fix the name to get the command."), command: /PB_TOKEN/.test(text) }
+  }
   h.step("read the command with the one-shot token")
   const pattern = shell === "powershell" ? /\$env:PB_TOKEN\s*=\s*'([^']+)'/ : /PB_TOKEN='([^']+)'/
   const end = Date.now() + 60000

@@ -1,9 +1,10 @@
 """G-08: a one-shot enrollment token pairs one machine under the given name, and only once."""
+import json
 import re
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import build
+from e2e.fixtures import build, product_checks
 from e2e.suites.golden import lifecycle
 
 REFUSAL = re.compile(r'(?i)already (been )?(used|claimed)')
@@ -13,7 +14,12 @@ REFUSAL = re.compile(r'(?i)already (been )?(used|claimed)')
         asserts=['the console Add machine dialog shows a command with a one-shot token', 'pb pair --enrollment-token-file (containers: PAPERBOAT_ENROLLMENT_CREDENTIAL with pb daemon --foreground) '
                  'pairs with a token from Add machine', 'the account sees exactly that machine Online under the given name',
                  'the same token on a second machine is refused with a message that says it was already used, within 5 min, '
-                 'and adds no machine'],
+                 'and adds no machine',
+                 'the Add machine dialog refuses a name another machine has while it is typed (no command, the error names it)',
+                 'without a token pb login prints the browser approval link and enrolls nothing',
+                 'a typed machine name that is taken is refused, saying it is already in the account and naming the fix '
+                 '(pb pair --name or pb machine revoke); containers: the one-paste pair (pb pair --enrollment-token-file) '
+                 'of a machine whose host name is taken enrolls it under the next free suffix (<name>-<n>) with its daemon running'],
         timeout=900, needs=['account', 'devices:2', 'browser'],
         breaks={'token-spent': 'another machine uses the token before this one pairs'})
 def run(t):
@@ -61,3 +67,37 @@ def run(t):
                 f'the refusal does not say the token was already used: {reused.output[-1500:]!r}')
         names = [m.get('alias') for m in account.machines()]
         t.equal(sorted(names), [name], 'machines of the account after the refusal')
+
+    with t.step('Console: Add machine refuses a taken name as it is typed', independent=True):
+        shown = console.run('console_add_machine', args={'shell': shell, 'takenName': name}, timeout=240)
+        t.check(not product_checks.dialog_problems(shown, name), '; '.join(product_checks.dialog_problems(shown, name)))
+
+    with t.step('without a token pb login prints the approval link and enrolls nothing', independent=True):
+        before = {m.get('id') for m in account.machines()}
+        process = second.spawn_pb('login', '--no-browser', '--json')
+        link = t.secret(json.loads(process.expect(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")', 90)[1]))
+        process.kill()
+        problems = product_checks.approval_link_problems(link)
+        t.check(not problems, '; '.join(problems))
+        t.equal(product_checks.added_machines(account, before), [], 'machines enrolled by an unapproved pb login')
+
+    with t.step('a taken machine name: typed is refused naming the fix, host-derived gets the next suffix', independent=True):
+        before = {m.get('id') for m in account.machines()}
+        fresh = t.secret(account.enrollment_token())
+        if second.os == 'container':
+            second.set_hostname(name)  # a clone of the image: its host name is the target's name
+            done = product_checks.one_paste_pair(second, fresh)
+            t.equal(done.code, 0, f'one-paste pair of a machine whose host name is taken ({done.output[-1500:]})')
+            added = product_checks.added_machines(account, before)
+            t.equal(len(added), 1, f'machines added by the one-paste pair: {[m.get("alias") for m in added]}')
+            created = added[0]
+            t.cleanup(lambda: account.api('DELETE', f'/machines/{created["id"]}'), f'remove machine {created.get("alias")}')
+            problems = product_checks.suffix_problems(name, created.get('alias'))
+            t.check(not problems, '; '.join(problems))
+            lifecycle.wait_online(t, account, created['alias'])
+            lifecycle.hostd_up(t, second)
+        else:
+            refused = second.pair(name, fresh)  # --name is a typed name: the target holds it
+            problems = product_checks.name_refusal_problems(refused.code, refused.output)
+            t.check(not problems, '; '.join(problems))
+            t.equal(product_checks.added_machines(account, before), [], 'machines added by the refused pair')

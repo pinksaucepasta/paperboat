@@ -1,0 +1,83 @@
+"""What the product says in the places the 2026-12 fixes changed, as pure judges the golden rows call inside a step.
+Each takes what a command or page printed and returns the problems (an empty list is a pass); the row decides how to fail.
+Product wording read from integ/launch-batch: cli/internal/hostruntimecmd/main.go (machineNameTakenMessage),
+console/lib/enrollment.ts (nameTakenProblem), cli/cmd/pb/install_trust.go, cli/internal/localdaemon/inventory.go,
+cli/internal/daemoncmd/daemon_start.go, cli/internal/splitdns/pages.go."""
+import json
+import re
+import secrets
+
+NAME_TAKEN = re.compile(r'(?i)already in your account')
+NAME_FIX = re.compile(r'pb pair --name|pb machine revoke')
+DIALOG_TAKEN = re.compile(r'(?i)^A machine named (\S+) already exists in .+\. Choose another name\.$')
+
+
+def name_refusal_problems(code, output):
+    """A typed machine name that is taken is refused, saying so and naming a fix."""
+    problems = []
+    if code == 0:
+        problems.append('pairing under a taken name succeeded')
+    if code == 124:
+        problems.append('the taken name was neither accepted nor refused in time')
+    if not NAME_TAKEN.search(output):
+        problems.append(f'the refusal does not say the name is already in the account: {output[-600:]!r}')
+    if not NAME_FIX.search(output):
+        problems.append(f'the refusal names no fix (pb pair --name <name> or pb machine revoke <name>): {output[-600:]!r}')
+    return problems
+
+
+def suffix_problems(taken, alias):
+    """A hostname-derived name that is taken becomes `<name>-<n>`, never the taken name and never a failure."""
+    if alias == taken:
+        return [f'the new machine took the taken name {taken!r}']
+    if not re.fullmatch(re.escape(taken) + r'-\d+', alias or ''):
+        return [f'the derived name {alias!r} is not {taken}-<n>']
+    return []
+
+
+def dialog_problems(shown, taken):
+    """Add machine's name field, live: the error names the taken name, the command is withheld (console_add_machine.mjs)."""
+    found = DIALOG_TAKEN.match((shown.get('problem') or '').strip())
+    problems = []
+    if not found or found[1].lower() != taken.lower():
+        problems.append(f'no live "already exists" error for {taken!r}: {shown.get("problem")!r}')
+    if shown.get('command'):
+        problems.append('the dialog still shows an install command for a taken name')
+    if not shown.get('hint'):
+        problems.append('the dialog does not say "Fix the name to get the command."')
+    return problems
+
+
+def approval_link_problems(link):
+    """Without a token pb login prints the browser approval link (an https address with a code to approve)."""
+    if not re.match(r'https://[^/\s]+/\S+', link or ''):
+        return [f'pb login printed no https approval link: {link!r}']
+    return []
+
+
+def added_machines(account, before_ids):
+    """The machines the account lists now that it did not list in `before_ids`."""
+    return [m for m in account.machines() if m.get('id') not in before_ids]
+
+
+def one_paste_pair(device, token, timeout=330):
+    """What the installer's one-paste does when it is given a token (cli/tools/install.sh: `pb pair --enrollment-token-file
+    FILE`, no --name): the token file is private and removed afterwards. -> Result of pb pair."""
+    path = f'/root/.pbe2e-onepaste-{secrets.token_hex(4)}'
+    device.sh(f'umask 077; cat > {path}', input=token, timeout=60).ok()
+    try:
+        return device.pb('pair', '--enrollment-token-file', path, '--json', timeout=timeout)
+    finally:
+        device.sh(f'rm -f {path}', timeout=30)
+
+
+def json_in(text):
+    """The last JSON object in a command's output, or {}."""
+    for line in reversed((text or '').strip().splitlines()):
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            return value
+    return {}
