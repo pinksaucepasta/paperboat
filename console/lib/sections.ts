@@ -53,9 +53,9 @@ export const sections = {
 export const navigationGroups: { label?: string; items: Section[] }[] = [
   { items: [machinesSection] },
   { label: "Connect", items: [sections.terminals, sections.previews, sections.tunnels, sections.files] },
-  { label: "Configure", items: [sections.access, sections.recipes, sections.environment, sections.config, sections.network] },
+  { label: "Configure", items: [sections.recipes, sections.environment, sections.config, sections.network] },
   { label: "Monitor", items: [sections.usage, sections.activity] },
-  { label: "Workspace", items: [sections.team, sections.apiTokens, sections.billing] },
+  { label: "Workspace", items: [sections.team, sections.access, sections.apiTokens, sections.billing] },
 ]
 
 /** Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page. */

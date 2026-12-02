@@ -384,7 +384,7 @@ Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …
 experimental visual editor; commit 75c21a7d05 removed both pages by mistake and they were restored
 2026-12-02). Nothing was removed from the server or CLI side.
 
-- **Access** (Configure group): Policy file (server validation as you type, Format, Review changes before
+- **Access** (Workspace group): Policy file (server validation as you type, Format, Review changes before
   Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
   Config sync tab (0c7351ed97).
 - **Recipes** (Configure group, top-level `/recipes`, not under Settings): list, show, new and edit as a file

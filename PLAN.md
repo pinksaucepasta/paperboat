@@ -819,7 +819,7 @@ deciding rule path.
 
 #### Console (maintainer paths, done by maintainer)
 
-Configure → **Access** (`/access`; restored 2026-12-02 after the whole page was removed by mistake on
+Workspace → **Access** (`/access`; restored 2026-12-02 after the whole page was removed by mistake on
 2026-11-21; only the experimental visual Rules table was meant to go, and it stays removed). Opens on
 the policy file, like Tailscale's ACL file editor:
 - **Policy file:** code editor with schema completion, inline errors at the exact path,
