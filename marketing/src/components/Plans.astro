@@ -13,7 +13,7 @@ const rows: [string, (i: number) => string][] = [
   ["Public TCP addresses", (i) => publicTcp[i].replace(" per seat", "/seat")],
   ["Console terminals", (i) => plans[i].browserTerminals],
   // Free has no audit log, only the activity page in the console.
-  ["Audit log", (i) => (i === 0 ? "–" : auditRetention[i])],
+  ["Audit log", (i) => auditRetention[i]],
 ]
 const extras = [
   ["Every feature", "Self-hosted relays and edges"],
