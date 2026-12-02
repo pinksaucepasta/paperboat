@@ -12,8 +12,11 @@ from e2e.core import config
 BROWSER = config.REPO / 'e2e' / 'suites' / 'golden' / 'browser'
 SCRIPT = BROWSER / 'console_help_links.mjs'
 HELPERS = BROWSER / 'helplinks.mjs'
-DOCS = 'https://docs.paperboat.cloud'
-MAIL = 'mailto:support@mail.paperboat.cloud'
+# the configured targets, never typed here (tools/check_domains.py): every variant below is derived from them
+DOCS = config.docs_url()
+MAIL = config.support_mailto()
+DOCS_HOST = DOCS.split('://', 1)[1].split('/')[0]
+MAIL_USER, MAIL_HOST = MAIL[len('mailto:'):].split('@', 1)
 
 
 def judge(links, docs=DOCS, support=MAIL):
@@ -42,8 +45,7 @@ class HelpLinks(unittest.TestCase):
         self.assertIn('response.status() === 200', text)
 
     def test_the_configured_targets_come_from_the_harness(self):
-        self.assertEqual(config.docs_url(), DOCS)
-        self.assertEqual(config.support_mailto(), MAIL)
+        self.assertTrue(DOCS.startswith('https://') and MAIL.startswith('mailto:') and '@' in MAIL, (DOCS, MAIL))
 
     def test_the_script_and_helpers_are_valid_javascript(self):
         if not shutil.which('node'):
@@ -58,17 +60,17 @@ class HelpLinks(unittest.TestCase):
         self.assertEqual(judge(ok), [])
         # a trailing slash, host case and a mailto's query or case are the same target
         self.assertEqual(judge([{'label': 'Documentation', 'href': DOCS + '/'},
-                                {'label': 'Support', 'href': 'mailto:Support@Mail.Paperboat.cloud?subject=hi'}]), [])
+                                {'label': 'Support', 'href': f'mailto:{MAIL_USER.title()}@{MAIL_HOST.upper()}?subject=hi'}]), [])
         self.assertEqual(judge([{'label': 'Docs', 'href': DOCS}]), ['no Support link in the sidebar'])
         self.assertEqual(judge([{'label': 'Support', 'href': MAIL}]), ['no Docs link in the sidebar'])
         self.assertEqual(judge([]), ['no Docs link in the sidebar', 'no Support link in the sidebar'])
-        wrong = judge([{'label': 'Docs', 'href': 'https://docs.paperboat.cloud/other'},
-                       {'label': 'Support', 'href': 'mailto:help@mail.paperboat.cloud'}])
+        wrong = judge([{'label': 'Docs', 'href': DOCS + '/other'},
+                       {'label': 'Support', 'href': f'mailto:other-{MAIL_USER}@{MAIL_HOST}'}])
         self.assertEqual(len(wrong), 2)
-        self.assertIn('the Docs link points at https://docs.paperboat.cloud/other', wrong[0])
-        self.assertIn('the Support link points at mailto:help@mail.paperboat.cloud', wrong[1])
+        self.assertIn(f'the Docs link points at {DOCS}/other', wrong[0])
+        self.assertIn(f'the Support link points at mailto:other-{MAIL_USER}@{MAIL_HOST}', wrong[1])
         # a Support link that is a web page is not the configured mailto
-        self.assertEqual(len(judge([{'label': 'Docs', 'href': DOCS}, {'label': 'Support', 'href': 'https://paperboat.cloud/support'}])), 1)
+        self.assertEqual(len(judge([{'label': 'Docs', 'href': DOCS}, {'label': 'Support', 'href': f'https://{DOCS_HOST}/support'}])), 1)
 
 
 if __name__ == '__main__':
