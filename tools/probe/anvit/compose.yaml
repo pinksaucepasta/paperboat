@@ -1,12 +1,12 @@
 # The probes that run on a node host (edge and relay; anvit hosts canary machine B): pb-canary (access canary + status page probe of
-# this vantage point) and, where there is memory for it, the browser canary controller. Everything is a container: non-root, read-only root filesystem, no capabilities, no
+# this vantage point) the browser canary controller and the hourly account probe. Everything is a container: non-root, read-only root filesystem, no capabilities, no
 # docker socket, CPU and memory limits, restart unless stopped. Each mounts only its own config and key files, read-only.
 #
 # Host layout (README.md): /etc/paperboat-probe (config and keys, mode 0400, owned by the uid of the container that reads them), /var/lib/paperboat-probe/browser-canary
 # (the browser canary's state; the access canary on the build host collects its history from ~/.local/state/paperboat-browser-canary,
 # a symlink to it). Canary machine B (container pb-canary-b, tools/probe/canary-setup.sh with CANARY_DOCKER_ARGS) is on the
 # external network pb-probe and shares its relay file through the external volume pb-canary-b-relays.
-#   COMPOSE_PROFILES=browser docker compose -f tools/probe/anvit/compose.yaml up -d --build   (without the profile: pb-canary only)
+#   docker compose -f tools/probe/anvit/compose.yaml up -d --build
 name: pb-probe
 
 x-hardened: &hardened
@@ -72,12 +72,11 @@ services:
     build: {context: ../../.., dockerfile: tools/probe/anvit/browser-canary.Dockerfile}
     image: pb-browser-canary:local
     container_name: pb-browser-canary
-    profiles: [browser]   # not on a host too small for it (us-west-1): COMPOSE_PROFILES=browser enables it
-    mem_limit: ${BROWSER_CANARY_MEM:-1g}
+    mem_limit: ${BROWSER_CANARY_MEM:-300m}   # one headless Chromium run peaks near 300 MB including reclaimable page cache; at this limit it ran with no OOM kill (us-west-1)
     cpus: 2
     pids_limit: 1024
-    shm_size: 1g
-    tmpfs: ["/tmp:size=512m"]
+    shm_size: 256m
+    tmpfs: ["/tmp:size=256m"]
     env_file: /etc/paperboat-probe/browser-canary.env
     environment: {STATUS_PROBE_CONFIG: /config/status.json}   # its alerts go to the status Worker (alert_url), like pb-canary's
     volumes:

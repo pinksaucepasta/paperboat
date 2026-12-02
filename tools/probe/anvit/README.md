@@ -8,7 +8,7 @@ Every edge/relay node runs the same monitoring, all in Docker: the node's canary
 | `pb-canary` | access canary + status page probe of this vantage (`canary.py`, every minute): the ring steps to the next node's machine, the status checks, alerts | 256 MB |
 | `pb-pair-<node>` | the pair machine of the account probe (systemd container, `TOKEN_CMD=` empty: the probe enrolls and revokes `canary-pair-*` machines on it) | 512 MB |
 | `pb-account-canary` | account probe (`canary.py --account`, same image as the browser canary): in this node's hour of a three-hour rotation (`ACCOUNT_SLOT` 0/1/2 anvit/eu/us) a WorkOS sign-in, enroll, device login, revoke, sign-out | 768 MB |
-| `pb-browser-canary` | browser canary (`browser_canary.py`): headless Chromium (one engine) through the other edges, every 5 minutes; anvit and eu-1 only | 1 GB |
+| `pb-browser-canary` | browser canary (`browser_canary.py`): headless Chromium (one engine) through the other nodes' edges, every 5 minutes | 300 MB |
 
 Containers are non-root, read-only root filesystem, no capabilities, no docker socket, restart unless stopped, `oom_score_adj` 800 and
 `cpu_shares` 128 (the kernel kills monitoring before the pbh edge and relay), and mount only their own files read-only. They reach the canary
@@ -37,10 +37,10 @@ docker network create pb-probe
 CANARY_PROBE_KEY=/etc/paperboat-probe/canary.key.pub \
 CANARY_DOCKER_ARGS='--network pb-probe -v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network --oom-score-adj 800 --cpu-shares 128' \
   tools/probe/canary-setup.sh ...                     # a new canary machine; an existing one is moved with docker commit (below)
-COMPOSE_PROFILES=browser docker compose -f tools/probe/anvit/compose.yaml up -d --build   # no profile: pb-canary only (us-west-1)
+docker compose -f tools/probe/anvit/compose.yaml up -d --build
 ```
-Monitoring must never endanger the edge and relay: hard memory limits (`CANARY_MEM`, `BROWSER_CANARY_MEM` override the defaults) and the priorities
-above; us-west-1 (1.9 GB) runs no browser canary. `docker compose down` never removes a canary machine (its identity lives in its filesystem).
+Monitoring must never endanger the edge and relay: hard memory limits (`CANARY_MEM`, `BROWSER_CANARY_MEM`, `ACCOUNT_CANARY_MEM` override the defaults) and the priorities
+above, the same on every node. `docker compose down` never removes a canary machine (its identity lives in its filesystem).
 
 Moving an existing machine: write the probe key into it (`CANARY_PROBE_KEY` step of canary-setup.sh), `docker stop`, `docker commit <machine> <machine>:state`,
 `docker rename <machine> <machine>-old`, `docker run` the same flags as canary-setup.sh with `CANARY_DOCKER_ARGS` and the committed image; remove `-old` when green.
@@ -62,7 +62,7 @@ signed with the vantage key); lines it did not take are sent again next run.
 ## Browser canary
 
 One engine, Playwright's headless Chromium (chromium-headless-shell): it is there to catch a broken deploy, the E2E suite covers browser
-compatibility. It pins each link host to one edge without a container per job by `--host-resolver-rules` (`BROWSER_CANARY_LOCAL=1`,
+compatibility. Measured on anvit over 22 runs: cgroup memory.peak 307 MB for chromium-headless-shell against 604 MB for WebKit alone (same checks, both passed every run); at a 300 MB limit it passed 3 of 3 runs on us-west-1 without an OOM kill (page cache is reclaimed), so the limit is the same on all three nodes. It pins each link host to one edge without a container per job by `--host-resolver-rules` (`BROWSER_CANARY_LOCAL=1`,
 `browser_canary.mjs launch`); Playwright reports the address reached, so the "reached the pinned edge" check is unchanged. A node's own edge answers itself on eu-1 and us-west-1; anvit's own public address gets a 503
 (`preview_unserved stage=forward_failed at=forward_open`), so anvit's `CANARY_EDGES` lists the other edges only. Build contexts are the repository root
 (`.dockerignore` next to each Dockerfile keeps them small).
