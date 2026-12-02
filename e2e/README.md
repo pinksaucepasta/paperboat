@@ -342,6 +342,19 @@ The row now needs `account:2, team, devices:4` (creator, target, a machine to re
 three-OS fleet (xplat_fleet.py) and a shared vault password in the operator's home, which a cell does not have.
 Breaks: `scopes-wrong-target`, `vault-wrong-password`.
 
+## G-47: daemon restart, host reboot and sleep/wake
+
+Runs on every claimed host and owns its two machines (OWN: it reboots them, so no other row shares them). Three wrapped smoke
+checks (tools/device-smoke, copied to the claimed machines by `e2e/fixtures/smoke_g47.py`, or run on the controller for Windows):
+`exec_ssh_after_restart.py` (exec and ssh to self and peer, each from its own cold daemon: 5 s and 10 s) for every direction;
+`tunnel_reboot.py` on the Windows host (a public tunnel and the machine survive `shutdown /r`; it reboots the Windows host itself,
+so its VM and test-host settings come from the smoke configuration, `SMOKE_WINDOWS_SSH` and `PB_SMOKE_WINDOWS_PB` are taken from
+the claimed device); and a plain reboot of the Linux or macOS host (`sudo -n systemctl reboot` or `sudo -n shutdown -r now`, then
+the boot id must change, the host answers within 8 min, `pb doctor` is healthy within 5 min and exec works again). The reboot is
+sent only to a host this cell claimed. Sleep/wake (PL-08) is recorded as `SKIP` in the result notes with its reason, never PASS:
+the claimed hosts cannot be put to sleep and woken from the controller. Sabotage switches: `target-offline` (the peer is stopped
+before the restart checks) and `reboot-skipped` (no reboot is sent, so the boot id never changes).
+
 ## A golden run in shards
 
 Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...
