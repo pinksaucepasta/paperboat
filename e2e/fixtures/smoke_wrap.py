@@ -77,11 +77,20 @@ def run_python(device, directory, script, args, env=None, timeout=900):
 
 
 def ensure_image(t, host):
-    """The container image the shell checks start machines from (tools/device-smoke/test-systemd.Dockerfile), built once."""
+    """The container image the shell checks start machines from (tools/device-smoke/test-systemd.Dockerfile), built once.
+    Cleanup removes the checks' leftover containers and staged builds, and the image only when this call built it."""
     docker = os.environ.get('SMOKE_CT_DOCKER', 'sudo -n docker')
     dockerfile = (config.DEVICE_SMOKE / 'test-systemd.Dockerfile').read_bytes()
-    host.run(f'{docker} image inspect {IMAGE} >/dev/null 2>&1 || {docker} build -q -t {IMAGE} - >/dev/null',
-             input=dockerfile, timeout=900).ok()
+    answer = host.run(f'{docker} image inspect {IMAGE} >/dev/null 2>&1 && echo PRESENT || '
+                      f'{{ {docker} build -q -t {IMAGE} - >/dev/null && echo BUILT; }}', input=dockerfile, timeout=900).ok()
+    built = 'BUILT' in answer.stdout
+    if built:  # registered first: cleanups run last-in first-out, so the containers go before their image
+        t.cleanup(lambda: host.run(f'{docker} rmi {IMAGE}', timeout=120), f'the {IMAGE} image this cell built')
+    # a check that timed out never reached its own finish(): its containers and staged build stay on the host
+    t.cleanup(lambda: host.run(f'ids=$({docker} ps -aq --filter name=test-s); [ -z "$ids" ] || {docker} rm -f $ids; '
+                               'rm -f /tmp/test-s*-pb /tmp/.pb-stage-*', timeout=300),
+              'the ssh checks\' containers and staged builds')
+    return built
 
 
 def run_shell(script, alias, binary, extra=(), timeout=1500):

@@ -29,13 +29,17 @@ def local_binary(t, client):
 
 
 def python_check(t, client, tree, script, args, check, env=None):
-    found, result = wrap.run_python(client, tree, script, args, env=env)
+    # a target taken offline makes these hang: fail a step long before the row's own timeout
+    found, result = wrap.run_python(client, tree, script, args, env=env, timeout=300 if t.broken('target-offline') else 900)
     wrap.judge(t, found, result.output)
     t.equal(found['check'], check, f'{script} receipt check id')
 
 
 def shell_check(t, client, script, check, expected=(), extra=()):
-    found, output = wrap.run_shell(script, client.host.alias, local_binary(t, client), extra=extra)
+    try:
+        found, output = wrap.run_shell(script, client.host.alias, local_binary(t, client), extra=extra)
+    except wrap.subprocess.TimeoutExpired as late:
+        raise V.CheckFailed(f'{script} did not finish in {late.timeout:.0f} s; its containers are removed in cleanup') from late
     wrap.judge(t, found, output, expected)
     t.equal(found['check'], check, f'{script} receipt check id')
 
@@ -44,9 +48,9 @@ def shell_check(t, client, script, check, expected=(), extra=()):
         platforms=(P.LINUX,),
         asserts=['a terminal session keeps its shell: renamed, closed and deleted by its exact id, and a reattach replays '
                  'the output (session_lifecycle.py manage, replay)',
-                 'the owner of a paid team shares the live session with all members as viewer and as interactive, sees '
-                 'the participants and the shared catalog, and unsharing leaves no active grant while the terminal '
-                 'survives (session_sharing_lifecycle.py)',
+                 'the owner of a paid team (owner only) shares the live session into it with an all-members grant, as '
+                 'viewer and as interactive, sees the participants and the shared catalog, and unsharing leaves no '
+                 'active grant while the terminal survives; no member joins (session_sharing_lifecycle.py)',
                  '`pb ssh doctor` reports a ready setup and names the missing OpenSSH client with the fix '
                  '(ssh_doctor_lifecycle.py)',
                  'ssh -L reaches the target, the agent is forwarded, and no X11 display is set, plain and through pb '

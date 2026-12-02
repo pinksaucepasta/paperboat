@@ -14,6 +14,10 @@ PASS = json.dumps({'check': 'ssh-forwarding', 'status': 'PASS', 'machine_ids': [
                    'domain=x RESULT ok:[ ' + ' '.join(g37.FORWARDING) + ' ] fail:[ ]'})
 
 
+def receipt_of():
+    return wrap.receipt(PASS)
+
+
 class Checker:
     def check(self, condition, message):
         if not condition:
@@ -93,14 +97,43 @@ class Wiring(unittest.TestCase):
         self.assertEqual(found['check'], 'ssh-forwarding')
         self.assertEqual(calls, ["cd /tmp/tree && PB_SMOKE_ALLOW_REAL_HOME=1 python3 session_lifecycle.py target-1 --check manage"])
 
-    def test_the_image_is_built_only_when_missing(self):
-        commands = []
-        host = SimpleNamespace(run=lambda command, **kw: commands.append((command, kw['input'])) or SimpleNamespace(ok=lambda: None))
-        wrap.ensure_image(None, host)
-        command, dockerfile = commands[0]
-        self.assertIn('image inspect test-systemd', command)
-        self.assertIn('|| sudo -n docker build', command)
-        self.assertIn(b'systemd', dockerfile)
+    def test_the_image_is_built_only_when_missing_and_removed_only_when_built(self):
+        for stdout, cleanups in (('BUILT\n', 2), ('PRESENT\n', 1)):
+            commands, registered = [], []
+            host = SimpleNamespace(run=lambda command, **kw: commands.append((command, kw.get('input'))) or
+                                   SimpleNamespace(stdout=stdout, ok=lambda: SimpleNamespace(stdout=stdout)))
+            t = SimpleNamespace(cleanup=lambda action, what: registered.append((what, action)))
+            self.assertEqual(wrap.ensure_image(t, host), stdout.startswith('BUILT'))
+            command, dockerfile = commands[0]
+            self.assertIn('image inspect test-systemd', command)
+            self.assertIn('build -q -t test-systemd', command)
+            self.assertIn(b'systemd', dockerfile)
+            self.assertEqual(len(registered), cleanups)
+            for _, action in registered:
+                action()
+            removed = [c for c, _ in commands[1:]]
+            self.assertEqual(any('rmi test-systemd' in c for c in removed), cleanups == 2)
+            self.assertTrue(any('rm -f $ids' in c and '/tmp/.pb-stage-*' in c for c in removed))
+            if cleanups == 2:  # the image is registered first, so it goes after the containers
+                self.assertIn('image', registered[0][0])
+
+    def test_a_timed_out_shell_check_fails_the_step_instead_of_crashing(self):
+        def late(*a, **k):
+            raise wrap.subprocess.TimeoutExpired('bash', 1500)
+        client = SimpleNamespace(host=SimpleNamespace(alias='h'), BINARIES={}, sh=lambda *a, **k: None)
+        with mock.patch.object(g37, 'local_binary', lambda t, c: Path('/b')), mock.patch.object(wrap, 'run_shell', late):
+            with self.assertRaisesRegex(V.CheckFailed, 'did not finish'):
+                g37.shell_check(Checker(), client, 'ssh_refusals.sh', 'ssh-refusals')
+
+    def test_python_checks_are_capped_when_the_target_is_offline(self):
+        seen = []
+        client = object()
+        broken = Checker()
+        broken.broken = lambda name: name == 'target-offline'
+        with mock.patch.object(wrap, 'run_python', lambda *a, **k: seen.append(k['timeout']) or (receipt_of(), SimpleNamespace(output=''))):
+            g37.python_check(broken, client, '/d', 's.py', [], 'ssh-forwarding')
+            g37.python_check(Checker(), client, '/d', 's.py', [], 'ssh-forwarding')
+        self.assertEqual(seen, [300, 900])
 
     def test_the_build_comes_from_the_manifest_directory_and_the_sabotage_names_a_missing_file(self):
         client = SimpleNamespace(BINARIES={'Linux x86_64': 'pb-linux-amd64'},
