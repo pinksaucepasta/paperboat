@@ -6,6 +6,15 @@ import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
 const here = Astro.url.pathname
 const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
+type Group = { title: string; items: { href: string; name: string; line: string }[] }
+const group = (title: string): Group => ({
+  title,
+  items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
+})
+const [work, online, setup] = featureGroups.map(group)
+const cases: Group = { title: "Use cases", items: useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` })) }
+// Three columns of about the same height: the short "Put things online" group shares one with the use cases.
+const menuColumns = [[work], [online, cases], [setup]]
 ---
 
 <header class="nav" data-nav>
@@ -36,55 +45,44 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
 
   <div class="menu" id="nav-menu" hidden>
     <div class="wrap menu-inner">
-      <a class="menu-item menu-all-top" href="/features/"><span class="menu-name">All features</span></a>
       {
-        featureGroups.map((group) => (
-          <div class="menu-group">
-            <p class="menu-title">{group}</p>
-            <ul>
-              {features
-                .filter((item) => item.group === group)
-                .map((item) => (
-                  <li>
-                    <a class="menu-item" href={`/features/${item.slug}/`}>
-                      <span class="menu-name">{item.name}</span>
-                      <span class="menu-line">{item.line}</span>
-                    </a>
-                  </li>
-                ))}
-            </ul>
+        menuColumns.map((column) => (
+          <div class="menu-col">
+            {column.map((group) => (
+              <div class:list={["menu-group", { cases: group === cases }]}>
+                <p class="menu-title">{group.title}</p>
+                <ul>
+                  {group.items.map((item) => (
+                    <li>
+                      <a class="menu-item" href={item.href}>
+                        <span class="menu-name">{item.name}</span>
+                        <span class="menu-line">{item.line}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         ))
       }
-      <div class="menu-group menu-side">
-        <p class="menu-title">Use cases</p>
-        <ul>
-          {
-            useCases.map((item) => (
-              <li>
-                <a class="menu-item" href={`/use-cases/${item.slug}/`}>
-                  <span class="menu-name">{item.name}</span>
-                </a>
-              </li>
-            ))
-          }
-        </ul>
-        <ul class="menu-top">
-          {
-            topLinks.map((link) => (
-              <li>
-                <a class="menu-item" href={link.href}>
-                  <span class="menu-name">{link.label}</span>
-                </a>
-              </li>
-            ))
-          }
-          <li>
-            <a class="menu-item signed-out" href={consoleUrl}><span class="menu-name">Get started</span></a>
-            <a class="menu-item signed-in" href={consoleUrl}><span class="menu-name">Console</span></a>
-          </li>
-        </ul>
-        <a class="menu-all link" href="/features/">All features</a>
+      <ul class="menu-top">
+        {
+          topLinks.map((link) => (
+            <li>
+              <a class="menu-item" href={link.href}>
+                <span class="menu-name">{link.label}</span>
+              </a>
+            </li>
+          ))
+        }
+        <li>
+          <a class="menu-item signed-out" href={consoleUrl}><span class="menu-name">Get started</span></a>
+          <a class="menu-item signed-in" href={consoleUrl}><span class="menu-name">Console</span></a>
+        </li>
+      </ul>
+      <div class="menu-foot">
+        <a href="/features/">All features <Icon name="arrow-right" size={14} /></a>
       </div>
     </div>
   </div>
@@ -107,6 +105,7 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
   const buttons = [...nav.querySelectorAll<HTMLButtonElement>("[data-menu-button]")]
   const set = (open: boolean) => {
     menu.hidden = !open
+    nav.toggleAttribute("data-open", open)
     buttons.forEach((button) => button.setAttribute("aria-expanded", String(open)))
   }
   buttons.forEach((button) => button.addEventListener("click", () => set(menu.hidden)))
@@ -213,19 +212,44 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     display: block;
   }
 
+  /* Open, the bar turns solid so it and the menu read as one panel. */
+  .nav[data-open] {
+    background: var(--paper);
+  }
+
   .menu {
     position: absolute;
     inset: var(--header) 0 auto 0;
     max-height: calc(100dvh - var(--header));
     overflow-y: auto;
     background: var(--paper);
-    box-shadow: 0 0.5px 0 var(--rule), 0 32px 48px -32px rgb(15 61 216 / 0.25);
+    border-top: 0.5px solid var(--rule);
+    box-shadow:
+      0 0.5px 0 var(--rule),
+      0 28px 56px -24px rgb(10 20 50 / 0.28);
   }
 
   .menu-inner {
     display: grid;
     gap: var(--s6);
-    padding-block: var(--s5) var(--s6);
+    padding-block: var(--s5) 0;
+  }
+
+  /* Phones list the groups in one run, use cases after the features. */
+  .menu-col {
+    display: contents;
+  }
+
+  .cases {
+    order: 1;
+  }
+
+  .menu-top {
+    order: 2;
+  }
+
+  .menu-foot {
+    order: 3;
   }
 
   .menu-title {
@@ -261,18 +285,28 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     color: var(--fog);
   }
 
-  .menu-top {
-    margin-top: var(--s5);
+  .menu-foot {
+    display: flex;
+    padding-block: var(--s4);
+    border-top: 0.5px solid var(--rule);
   }
 
-  /* Phones get "All features" first in the menu; wide screens keep it under the side column. */
-  .menu-all-top {
-    font-weight: 500;
-  }
-
-  .menu-all {
-    display: none;
+  .menu-foot a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
     font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .menu-foot a :global(svg) {
+    transition: transform 0.15s ease;
+  }
+
+  .menu-foot a:hover :global(svg) {
+    transform: translateX(3px);
   }
 
   @media (min-width: 960px) {
@@ -285,8 +319,7 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     }
 
     .nav-burger,
-    .menu-top,
-    .menu-all-top {
+    .menu-top {
       display: none;
     }
 
@@ -295,18 +328,24 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     }
 
     .menu-inner {
-      grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 0.6fr);
-      gap: var(--s7);
-      padding-block: var(--s6) var(--s7);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      column-gap: var(--s7);
+      row-gap: var(--s6);
+      padding-block: var(--s6) 0;
+    }
+
+    .menu-col {
+      display: grid;
+      align-content: start;
+      gap: var(--s6);
+    }
+
+    .menu-foot {
+      grid-column: 1 / -1;
     }
 
     .menu-line {
       display: block;
-    }
-
-    .menu-all {
-      display: inline-block;
-      margin-top: var(--s5);
     }
   }
 </style>
