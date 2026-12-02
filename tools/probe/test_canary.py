@@ -36,6 +36,28 @@ class Parse(unittest.TestCase):
         self.assertEqual(canary.parse('{"step":"x","ok":"true"}', 0)[0]["step"], "probe")
 
 
+class BrowserSteps(unittest.TestCase):
+    """The status page's Previews unit is fed by the browser run's browser_status_preview step (the node config's `steps` maps it)."""
+    def state(self, started, steps):
+        d = tempfile.mkdtemp()
+        Path(d, "status.json").write_text(json.dumps({"browser_last": {"started": started, "steps": steps}}))
+        return Path(d)
+
+    def test_fresh_run_steps_are_returned_and_old_or_missing_ones_are_not(self):
+        steps = [{"step": "browser_status_preview", "ok": True, "seconds": 0}, {"step": "x", "ok": "no"}]
+        at = canary.datetime(2026, 12, 2, 15, 0, 0, tzinfo=canary.timezone.utc).timestamp()
+        with patch.object(canary, "STATE", self.state("2026-12-02T15:00:00Z", steps)):
+            self.assertEqual([s["step"] for s in canary.fresh_browser_steps(at + 60)], ["browser_status_preview"])
+            self.assertEqual(canary.fresh_browser_steps(at + canary.BROWSER_STALE + 1), [])
+        with patch.object(canary, "STATE", Path(tempfile.mkdtemp())):
+            self.assertEqual(canary.fresh_browser_steps(at), [])
+
+    def test_the_mapped_browser_step_becomes_a_previews_result(self):
+        import status_report as sr
+        out = sr.step_results([{"step": "browser_status_preview", "ok": False, "seconds": 0, "error": "not Live"}], {"browser_status_preview": "previews"})
+        self.assertEqual(out, [{"unit": "previews", "ok": False, "ms": 0, "error": "not Live"}])
+
+
 class Account(unittest.TestCase):
     def test_account_step_alerts_on_its_first_failure_others_on_the_second(self):
         step_run = lambda step, ok: {"started": "t", "finished": "t", "ok": ok, "steps": [{"step": step, "ok": ok}]}
