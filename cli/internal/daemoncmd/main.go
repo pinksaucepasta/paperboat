@@ -77,8 +77,23 @@ func NewCommand() *cobra.Command {
 	root.PersistentFlags().String("config", "", "configuration file")
 	root.PersistentFlags().String("server", "", "Paperboat server URL")
 	root.Flags().Bool("foreground", false, "run the Paperboat service in the foreground as a container's main command (Linux)")
+	root.Use = "daemon [--foreground [-- command...]]"
+	root.Args = commandArgs(func(command *cobra.Command, args []string) error {
+		if foreground, _ := command.Flags().GetBool("foreground"); foreground && command.ArgsLenAtDash() == 0 {
+			return nil
+		}
+		return cobra.NoArgs(command, args)
+	})
 	localDaemon := root.RunE
 	root.RunE = func(command *cobra.Command, args []string) error {
+		if foreground, _ := command.Flags().GetBool("foreground"); foreground && len(args) > 0 {
+			// pb daemon --foreground -- <command…>: the container's app runs as a child with the recipe ENV.
+			code := foregroundWithChild(command, args)
+			if code != 0 {
+				return exitCodeError{code: code}
+			}
+			return nil
+		}
 		if foreground, _ := command.Flags().GetBool("foreground"); foreground {
 			if code := hostruntimecmd.RunForeground(command.Context(), command.OutOrStdout(), command.ErrOrStderr()); code != 0 {
 				return exitCodeError{code: code}
@@ -107,6 +122,41 @@ func NewCommand() *cobra.Command {
 		root.AddCommand(platformUpdateProbeCommand())
 	}
 	return root
+}
+
+func foregroundWithChild(command *cobra.Command, argv []string) int {
+	configPath, _ := command.Flags().GetString("config")
+	keyPath := configPath
+	if keyPath == "" {
+		keyPath, _ = config.DefaultPath()
+	}
+	env := systemenv.Host(goruntime.GOOS)
+	run := pbRunner(configPath)
+	return foregroundChild{
+		argv: argv,
+		service: func(ctx context.Context) int {
+			return hostruntimecmd.RunForeground(ctx, command.OutOrStdout(), command.ErrOrStderr())
+		},
+		values: waitRecipeValues(keyPath, env, run),
+		// In a container the recipe loop may not run: rewrite the values on a timer (pb removes them if
+		// the recipe declines).
+		refresh: func(ctx context.Context) {
+			ticker := time.NewTicker(recipeEnvRefreshInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if _, isRecipe, _ := recipekey.Load(keyPath); isRecipe {
+						_, _ = run(ctx, "env", "hook", "--install", "--system")
+					}
+				}
+			}
+		},
+		stderr:  command.ErrOrStderr(),
+		signals: foregroundSignals,
+	}.run(command.Context())
 }
 
 type exitCodeError struct{ code int }
@@ -479,9 +529,7 @@ func localDaemonCommand() *cobra.Command {
 					go refreshRecipe(ctx, steps, applier, cfg.Path(), fetchRecipe, reportRecipe, recipeEvents.Changed())
 					go func() {
 						defer safego.Report()
-						if err := serveRecipeEnvironment(ctx, systemenv.Host(goruntime.GOOS), pbRunner(cfg.Path())); err != nil {
-							diagnosticlog.TryWarn("recipe ENV socket unavailable", "error", err)
-						}
+						refreshRecipeEnvironment(ctx, applier, recipeEnvRefreshInterval)
 					}()
 				}
 				teamShared := &teamSharedMachines{}

@@ -66,12 +66,14 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 
 	ran = nil
-	if _, err := a.apply(context.Background(), 1, r); err != nil || len(ran) != 0 {
+	// Only the machine-wide ENV is rewritten (vault values change without a new revision).
+	if _, err := a.apply(context.Background(), 1, r); err != nil || strings.Join(ran, "\n") != "env hook --install --system" {
 		t.Fatalf("re-apply ran %v (%v)", ran, err)
 	}
 
+	ran = nil
 	r.Preview = nil
-	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "preview stop calm-summer-beach --json" {
+	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "preview stop calm-summer-beach --json\nenv hook --install --system" {
 		t.Fatalf("removed preview: ran %v (%v)", ran, err)
 	}
 }

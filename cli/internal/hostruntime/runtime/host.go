@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"sort"
 	"sync"
 	"time"
@@ -52,6 +53,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -758,10 +760,22 @@ func managedEnvironmentForLaunch(source envinject.EnvironmentSource) func(contex
 		// caller is told once through the launch notices.
 		if err != nil && ctx.Err() == nil && envinject.Undeliverable(err) {
 			envinject.NoteLaunch(ctx, envinject.LaunchNoticeFor(err))
-			return nil, nil
+			return machineRecipeEnvironment(nil), nil
 		}
-		return values, err
+		if err != nil {
+			return values, err
+		}
+		return machineRecipeEnvironment(values), nil
 	}
+}
+
+// machineRecipeValues are a recipe machine's vault values (the machine-wide record); empty elsewhere.
+var machineRecipeValues = func() []string { return systemenv.Host(goruntime.GOOS).Values() }
+
+// machineRecipeEnvironment adds the recipe's values to a pb exec/ssh launch under names the workspace
+// ENV does not set, whatever the shell's startup files do.
+func machineRecipeEnvironment(values []string) []string {
+	return systemenv.AddMissing(values, machineRecipeValues())
 }
 
 // OpenSSHStreams is the number of managed SSH connections this host bridges itself.

@@ -232,6 +232,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if !noSystemdPairingStartsUserDaemon() {
 			// Root, or pb daemon --foreground enrolling as its runtime user: the supervisor runs the machine.
 			fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so no service was installed.")
+			fmt.Fprintln(stderr, "Run Paperboat as the container's main command, with your app after --: pb daemon --foreground -- <command> (the app, pb exec, pb ssh and shells get the recipe ENV).")
 			return nil
 		}
 		// A non-root user (a container started with --user): Paperboat runs as this user's own daemon, started

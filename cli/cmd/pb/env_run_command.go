@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
 
@@ -95,9 +98,74 @@ func runWithEnvironment(command *cobra.Command, args, values []string) error {
 	return err
 }
 
-// loadEnvironmentForRun resolves the logged-in account and active workspace
-// and asks the runtime through the same path as the shell hook.
+// envRunRecipeWait bounds how long `pb env run` on a recipe machine waits for a daemon started moments
+// before (`pb daemon --foreground &` then `pb env run -- npm start`) to load the recipe's values.
+const envRunRecipeWait = 30 * time.Second
+
+// loadEnvironmentForRun is the account's ENV plus, on a recipe machine, the recipe's values.
 func loadEnvironmentForRun(command *cobra.Command) ([]string, error) {
+	values, err := loadAccountEnvironmentForRun(command)
+	if !recipeMachineHere(command) {
+		return values, err
+	}
+	machine := waitMachineRecipeValues(command.Context(), envHookSystemEnv(), envRunRecipeWait, 500*time.Millisecond, command.ErrOrStderr())
+	if err != nil {
+		if len(machine) > 0 { // a container's root has no login of its own: the recipe's values are its ENV
+			return machine, nil
+		}
+		return nil, err
+	}
+	return systemenv.AddMissing(values, machine), nil
+}
+
+// recipeMachineHere: this machine was (or is being) paired from a recipe.
+func recipeMachineHere(command *cobra.Command) bool {
+	if strings.TrimSpace(os.Getenv("PB_RECIPE")) != "" {
+		return true
+	}
+	if _, err := envHookSystemEnv().ReadRecord(); err == nil {
+		return true
+	}
+	path := configPathFlag(command)
+	if path == "" {
+		path, _ = config.DefaultPath()
+	}
+	_, err := os.Lstat(recipekey.Path(path))
+	return err == nil
+}
+
+// waitMachineRecipeValues returns the machine-wide recipe values, waiting up to budget for the daemon
+// to write them, with one progress line and the elapsed time.
+func waitMachineRecipeValues(ctx context.Context, env systemenv.Env, budget, interval time.Duration, progress io.Writer) []string {
+	if _, err := env.ReadRecord(); err == nil {
+		return env.Values()
+	}
+	start := time.Now()
+	fmt.Fprint(progress, "Waiting for the Paperboat daemon to load the recipe ENV")
+	defer func() { fmt.Fprintf(progress, " (%ds)\n", int(time.Since(start).Round(time.Second).Seconds())) }()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	timeout := time.NewTimer(budget)
+	defer timeout.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-timeout.C:
+			fmt.Fprint(progress, ": not ready, running without it")
+			return nil
+		case <-ticker.C:
+			fmt.Fprint(progress, ".")
+			if _, err := env.ReadRecord(); err == nil {
+				return env.Values()
+			}
+		}
+	}
+}
+
+// loadAccountEnvironmentForRun resolves the logged-in account and active workspace
+// and asks the runtime through the same path as the shell hook.
+func loadAccountEnvironmentForRun(command *cobra.Command) ([]string, error) {
 	fail := func(reason string) error {
 		return &envCommandFailure{message: "Paperboat ENV not loaded: " + reason + "; the command did not run."}
 	}

@@ -1,204 +1,115 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
-	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
 
-func systemHookTestEnv(t *testing.T, goos string, files map[string]string, dirs ...string) systemenv.Env {
+func machineEnvTestEnv(t *testing.T) systemenv.Env {
 	t.Helper()
-	root, err := os.MkdirTemp("", "pbsys") // short: the socket path must fit sun_path
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	for _, d := range dirs {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, body := range files {
-		path := filepath.Join(root, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return systemenv.Env{GOOS: goos, Root: root, Getenv: func(name string) string {
-		switch name {
-		case "WINDIR", "ProgramFiles", "ProgramData":
-			return filepath.Join(root, name)
-		}
-		return ""
-	}, Exists: func(path string) bool { _, err := os.Stat(path); return err == nil }}
-}
-
-func readTestFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-// Every system startup file gets the hook line once, guarded by the pb path test; uninstall takes
-// exactly those lines out again, removes the files only the hook owns and leaves nothing behind.
-func TestSystemEnvHookInstallAndRemoveLinux(t *testing.T) {
-	const bashrc = "# distro bashrc\n[ -z \"$PS1\" ] && return\nPS1='$ '\n"
-	const zshenv = "export ZDOTDIR_SET=1\n"
-	env := systemHookTestEnv(t, "linux", map[string]string{"etc/bash.bashrc": bashrc, "etc/zsh/zshenv": zshenv}, "etc/fish")
-	pb := "/usr/local/bin/pb"
-	for i := 0; i < 2; i++ { // installing again changes nothing
-		written, err := installSystemEnvironmentHook(env, pb)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(written) != 4 {
-			t.Fatalf("written %v", written)
-		}
-	}
-	profile := readTestFile(t, filepath.Join(env.Root, "etc/profile.d/paperboat-env.sh"))
-	if !strings.Contains(profile, "[ -x '/usr/local/bin/pb' ] && eval") || !strings.HasSuffix(profile, envHookMarker+"\n") {
-		t.Fatalf("profile.d file %q", profile)
-	}
-	bash := readTestFile(t, filepath.Join(env.Root, "etc/bash.bashrc"))
-	if !strings.HasPrefix(bash, "[ -x '/usr/local/bin/pb' ]") || !strings.HasSuffix(bash, bashrc) || strings.Count(bash, envHookMarker) != 1 {
-		t.Fatalf("bash.bashrc %q: the hook goes first, once, before the early return", bash)
-	}
-	if z := readTestFile(t, filepath.Join(env.Root, "etc/zsh/zshenv")); !strings.HasPrefix(z, zshenv) || !strings.Contains(z, "--emit zsh") {
-		t.Fatalf("zshenv %q", z)
-	}
-	if f := readTestFile(t, filepath.Join(env.Root, "etc/fish/conf.d/paperboat-env.fish")); !strings.Contains(f, "test -x '/usr/local/bin/pb'; and") {
-		t.Fatalf("fish %q", f)
-	}
-	info, err := os.Stat(env.RecordPath())
-	if err != nil || info.Mode().Perm() != 0o644 {
-		t.Fatalf("machine record %v %v: every user must read it", info, err)
-	}
-	if left := systemEnvHookLeftovers(env); len(left) != 5 {
-		t.Fatalf("installed state %v", left)
-	}
-
-	removed, err := removeSystemEnvironmentHook(env)
-	if err != nil || len(removed) != 4 {
-		t.Fatalf("removed %v %v", removed, err)
-	}
-	if got := readTestFile(t, filepath.Join(env.Root, "etc/bash.bashrc")); got != bashrc {
-		t.Fatalf("bash.bashrc after uninstall %q", got)
-	}
-	if got := readTestFile(t, filepath.Join(env.Root, "etc/zsh/zshenv")); got != zshenv {
-		t.Fatalf("zshenv after uninstall %q", got)
-	}
-	for _, owned := range []string{"etc/profile.d/paperboat-env.sh", "etc/fish/conf.d/paperboat-env.fish"} {
-		if _, err := os.Stat(filepath.Join(env.Root, owned)); !os.IsNotExist(err) {
-			t.Fatalf("%s left: %v", owned, err)
-		}
-	}
-	if left := systemEnvHookLeftovers(env); len(left) != 0 {
-		t.Fatalf("uninstall leftovers %v", left)
-	}
-	if removed, err := removeSystemEnvironmentHook(env); err != nil || len(removed) != 0 {
-		t.Fatalf("second uninstall %v %v", removed, err)
-	}
-}
-
-func TestSystemEnvHookWindowsProfiles(t *testing.T) {
-	env := systemHookTestEnv(t, "windows", nil, "ProgramFiles/PowerShell/7")
-	written, err := installSystemEnvironmentHook(env, `C:\Program Files\Paperboat\pb.exe`)
-	if err != nil || len(written) != 2 {
-		t.Fatalf("written %v %v", written, err)
-	}
-	for _, path := range written {
-		if body := readTestFile(t, path); !strings.Contains(body, "Test-Path -LiteralPath 'C:\\Program Files\\Paperboat\\pb.exe'") {
-			t.Fatalf("%s: %q", path, body)
-		}
-	}
-	if _, err := removeSystemEnvironmentHook(env); err != nil {
-		t.Fatal(err)
-	}
-	if left := systemEnvHookLeftovers(env); len(left) != 0 {
-		t.Fatalf("leftovers %v", left)
-	}
-}
-
-// A user without a hook of their own gets the values from the daemon's socket, and nothing at all
-// (quietly) when the machine-wide hook is not installed.
-func TestSystemEnvHookLoadsFromDaemonSocket(t *testing.T) {
-	env := systemHookTestEnv(t, "linux", nil)
-	if r := loadSystemEnvironmentHook(context.Background(), env); !r.quiet {
-		t.Fatalf("no record: %+v", r)
-	}
-	if _, err := installSystemEnvironmentHook(env, "/usr/local/bin/pb"); err != nil {
-		t.Fatal(err)
-	}
-	if r := loadSystemEnvironmentHook(context.Background(), env); r.reason == "" {
-		t.Fatalf("daemon down: %+v", r)
-	}
-	if err := os.MkdirAll(filepath.Dir(env.SocketPath()), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("unix", env.SocketPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string][]string{"values": {"API_KEY=a'b", "bad name=x", "NUL=a\x00b"}})
-	})}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { _ = server.Close() })
-	r := loadSystemEnvironmentHook(context.Background(), env)
-	if r.reason != "" || r.quiet || len(r.values) != 1 || r.values[0] != "API_KEY=a'b" {
-		t.Fatalf("result %+v", r)
-	}
-}
-
-// A user with their own hook who cannot read the recipe key keeps their own values and gets the
-// recipe's from the daemon socket; with the socket down they still keep their own values.
-func TestRecipeValuesFallBackToSocketWhenKeyUnreadable(t *testing.T) {
-	env := systemHookTestEnv(t, "linux", nil)
-	oldEnv, oldVault := envHookSystemEnv, recipeVaultEnvironment
-	t.Cleanup(func() { envHookSystemEnv, recipeVaultEnvironment = oldEnv, oldVault })
+	root := t.TempDir()
+	env := systemenv.Env{GOOS: "linux", Root: root, Getenv: func(string) string { return "" }, Exists: func(path string) bool { _, err := os.Stat(path); return err == nil }}
+	old := envHookSystemEnv
 	envHookSystemEnv = func() systemenv.Env { return env }
+	t.Cleanup(func() { envHookSystemEnv = old })
+	return env
+}
+
+// Question 1: a user with their own hook who cannot read the recipe key keeps their own values and
+// gets the recipe's from the machine-wide record; before it exists, their own values still load.
+func TestRecipeValuesFallBackToMachineRecordWhenKeyUnreadable(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	oldVault := recipeVaultEnvironment
+	t.Cleanup(func() { recipeVaultEnvironment = oldVault })
 	recipeVaultEnvironment = func(context.Context, *cobra.Command) ([]string, error) {
 		return nil, &fs.PathError{Op: "open", Path: "/root/.config/paperboat/recipe-key.json", Err: fs.ErrPermission}
 	}
 	own := []string{"OWN=1", "API_KEY=mine"}
 	if got, err := withRecipeVaultValues(context.Background(), nil, own); err != nil || strings.Join(got, ",") != "OWN=1,API_KEY=mine" {
-		t.Fatalf("no system hook: %v %v", got, err)
+		t.Fatalf("no machine record: %v %v (the key error must not break the hook)", got, err)
 	}
-	if _, err := installSystemEnvironmentHook(env, "/usr/local/bin/pb"); err != nil {
+	if _, err := env.Install(map[string]string{"API_KEY": "recipe", "DB_URL": "x"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := withRecipeVaultValues(context.Background(), nil, own); err != nil || len(got) != 2 {
-		t.Fatalf("socket down: %v %v", got, err)
-	}
-	if err := os.MkdirAll(filepath.Dir(env.SocketPath()), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("unix", env.SocketPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string][]string{"values": {"API_KEY=recipe", "DB_URL=x"}})
-	})}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { _ = server.Close() })
 	got, err := withRecipeVaultValues(context.Background(), nil, own)
 	if err != nil || strings.Join(got, ",") != "OWN=1,API_KEY=mine,DB_URL=x" {
-		t.Fatalf("with socket: %v %v (own values win, recipe adds the rest)", got, err)
+		t.Fatalf("with record: %v %v (own values win, the recipe adds the rest)", got, err)
+	}
+}
+
+// Question 2: a machine not paired from a recipe has no machine-wide record, so the hook and pb
+// exec/ssh add nothing.
+func TestNonRecipeMachineAddsNothing(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	if v := env.Values(); len(v) != 0 {
+		t.Fatalf("values %v", v)
+	}
+	oldVault := recipeVaultEnvironment
+	t.Cleanup(func() { recipeVaultEnvironment = oldVault })
+	recipeVaultEnvironment = func(context.Context, *cobra.Command) ([]string, error) { return nil, nil }
+	if got, err := withRecipeVaultValues(context.Background(), nil, []string{"OWN=1"}); err != nil || strings.Join(got, ",") != "OWN=1" {
+		t.Fatalf("got %v %v", got, err)
+	}
+	if left := env.Leftovers(); len(left) != 0 {
+		t.Fatalf("files %v", left)
+	}
+}
+
+func TestRecipeWantsMachineEnv(t *testing.T) {
+	for _, tc := range []struct {
+		spec string
+		want bool
+	}{
+		{`{"env":{"vaults":["ci"]}}`, true}, // shell defaults to true
+		{`{"env":{"vaults":["ci"],"shell":true}}`, true},
+		{`{"env":{"vaults":["ci"],"shell":false}}`, false},
+		{`{}`, false},
+	} {
+		if got := recipeWantsMachineEnv(json.RawMessage(tc.spec)); got != tc.want {
+			t.Fatalf("%s: %v", tc.spec, got)
+		}
+	}
+}
+
+// `pb daemon --foreground &` then `pb env run -- npm start`: env run waits for the daemon to write the
+// values, shows progress, and gives up after its budget.
+func TestEnvRunWaitsForMachineRecipeValues(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		_, _ = env.Install(map[string]string{"API_KEY": "late"}, nil)
+	}()
+	var progress bytes.Buffer
+	got := waitMachineRecipeValues(context.Background(), env, 5*time.Second, 50*time.Millisecond, &progress)
+	if strings.Join(got, ",") != "API_KEY=late" || !strings.Contains(progress.String(), "Waiting for the Paperboat daemon") {
+		t.Fatalf("got %v, progress %q", got, progress.String())
+	}
+
+	empty := machineEnvTestEnv(t)
+	progress.Reset()
+	start := time.Now()
+	if got := waitMachineRecipeValues(context.Background(), empty, 200*time.Millisecond, 50*time.Millisecond, &progress); len(got) != 0 || time.Since(start) > 3*time.Second || !strings.Contains(progress.String(), "not ready") {
+		t.Fatalf("budget: %v %q", got, progress.String())
+	}
+	// A recipe that declines records it: no wait at all.
+	if _, err := empty.Decline(nil); err != nil {
+		t.Fatal(err)
+	}
+	progress.Reset()
+	if got := waitMachineRecipeValues(context.Background(), empty, 5*time.Second, 50*time.Millisecond, &progress); len(got) != 0 || progress.Len() != 0 {
+		t.Fatalf("declined: %v %q", got, progress.String())
+	}
+	if _, err := os.Stat(filepath.Join(empty.Root, "etc/profile.d/paperboat-env.sh")); !os.IsNotExist(err) {
+		t.Fatalf("declined wrote exports: %v", err)
 	}
 }

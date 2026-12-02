@@ -226,16 +226,16 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 		}
 		note("config", err)
 	}
-	// A recipe with ENV loads it in every shell of every user unless it sets "env": {"shell": false}.
-	wantHook := r.Env != nil && r.Env.Shell
-	if wantHook && !state.SystemHook {
-		_, err := a.run(ctx, "env", "hook", "--install", "--system")
-		state.SystemHook = err == nil
+	// A recipe with ENV puts it machine-wide unless it sets "env": {"shell": false}. Every apply runs
+	// pb, which reads the values and the opt-out from the recipe itself: it rewrites the ENV, or removes
+	// it and records that there is none (so `pb env run` does not wait for it).
+	if _, err := a.run(ctx, "env", "hook", "--install", "--system"); err != nil {
 		note("env", err)
-	} else if !wantHook && state.SystemHook {
-		_, err := a.run(ctx, "env", "hook", "--uninstall", "--system")
-		state.SystemHook = err != nil
-		note("env", err)
+	} else {
+		state.SystemHook = r.Env != nil && r.Env.Shell
+		if r.Env != nil {
+			note("env", nil)
+		}
 	}
 	state.Revision = revision
 	return sections, errors.Join(append(failed, a.save(state))...)

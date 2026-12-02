@@ -53,7 +53,7 @@ func addEnvironmentHookCommand(root *cobra.Command) {
 		Short: "Load ENV in plain ssh and VS Code shells through a shell startup hook",
 		Long: "Without flags, print the hook line for a shell. --install adds that line to the shell's startup file " +
 			"(~/.bashrc, ~/.zshenv, ~/.config/fish/config.fish or, on Windows, the PowerShell profile.ps1 of Windows PowerShell and PowerShell 7; cmd.exe has no hook, use `pb env run -- <command>`) for the account logged in here and the active workspace, and defines a pb shell function so `pb env load` loads ENV into the current shell; " +
-			"--uninstall removes it. VS Code Remote-SSH: after installing, run \"Remote-SSH: Kill VS Code Server on Host\" and reconnect. A machine paired from a recipe with ENV gets the machine-wide hook (--install --system) in every user's bash, sh, zsh, fish and PowerShell automatically, unless the recipe sets \"env\": {\"shell\": false}; services and systemd units start no shell, so run them as `pb env run -- <command>`.",
+			"--uninstall removes it. VS Code Remote-SSH: after installing, run \"Remote-SSH: Kill VS Code Server on Host\" and reconnect. A machine paired from a recipe with ENV gets the values machine-wide automatically, unless the recipe sets \"env\": {\"shell\": false}: every shell (/etc/profile.d, the system bashrc, zshenv, fish), ssh, login and cron sessions (/etc/environment), services (systemd DefaultEnvironment, launchctl setenv, the Windows machine environment) and pb exec/ssh. Running services see new or changed values after they restart; nothing is restarted for you. In a container, run the app as pb daemon --foreground -- <command> so it starts with the values.",
 		Args: commandArgs(cobra.MaximumNArgs(1)),
 		RunE: runEnvironmentHook,
 		// --emit runs at every shell start: it skips the root pre-run, whose
@@ -68,11 +68,9 @@ func addEnvironmentHookCommand(root *cobra.Command) {
 	hook.Flags().Bool("install", false, "add the hook line to the shell startup file and record the account and workspace")
 	hook.Flags().Bool("uninstall", false, "remove the hook line from every shell startup file and forget the recorded choice")
 	hook.Flags().Bool("status", false, "show whether the hook is installed and whose ENV it loads")
-	hook.Flags().Bool("system", false, "with --install or --uninstall: the machine-wide hook every user's shells read (needs root or an administrator; recipe machines get it automatically)")
+	hook.Flags().Bool("system", false, "with --install or --uninstall: this machine's recipe ENV in every shell, session and service (needs root or an administrator; recipe machines get it automatically)")
 	hook.Flags().String("emit", "", "")
 	_ = hook.Flags().MarkHidden("emit")
-	hook.Flags().Bool("recipe-values", false, "")
-	_ = hook.Flags().MarkHidden("recipe-values")
 	root.AddCommand(hook)
 }
 
@@ -86,9 +84,6 @@ func runEnvironmentHook(command *cobra.Command, args []string) error {
 	status, _ := command.Flags().GetBool("status")
 	if install && uninstall || status && (install || uninstall) {
 		return localArgumentError("use only one of --install, --uninstall and --status")
-	}
-	if values, _ := command.Flags().GetBool("recipe-values"); values {
-		return printRecipeValues(command)
 	}
 	if system, _ := command.Flags().GetBool("system"); system {
 		if !install && !uninstall {
@@ -402,7 +397,7 @@ func environmentHookStatus(command *cobra.Command) error {
 			}
 		}
 	}
-	if _, err := fmt.Fprintln(out, systemEnvironmentHookStatus(command.Context(), envHookSystemEnv())); err != nil {
+	if _, err := fmt.Fprintln(out, systemEnvironmentHookStatus(envHookSystemEnv())); err != nil {
 		return err
 	}
 	if len(installed) == 0 {
