@@ -1,5 +1,6 @@
 import { esc, mailEnabled, sendConfirmation, sendIncident } from "./mail.ts"
-import { verifyProbe } from "./probe.ts"
+import { loadNodes } from "./nodes.ts"
+import { verifyNodesRequest, verifyProbe } from "./probe.ts"
 import { feed } from "./rss.ts"
 import { fanout, subscribeWebhook, unsubscribeWebhook } from "./webhook.ts"
 import { FRESH_MS } from "./decide.ts"
@@ -156,6 +157,10 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
     if (admitted === "rate") return fail(429, "too many reports")
     await saveReport(env.DB, parsed.vantage, now, parsed.probeTs, parsed.netOk, parsed.build, parsed.results)
     return json({ ok: true })
+  }
+  if (path === "/api/probe/nodes" && request.method === "GET") {
+    const who = await verifyNodesRequest(env, request, now)
+    return typeof who === "string" ? fail(401, who) : json({ nodes: await loadNodes(env.DB) })
   }
   if (path === "/api/subscribe" && request.method === "POST") return subscribe(request, env, now)
   if (path === "/api/webhook/subscribe" && request.method === "POST") {

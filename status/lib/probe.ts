@@ -1,5 +1,5 @@
 import type { Env } from "./types.ts"
-import { catalog, unitKnown, type Reported } from "./store.ts"
+import { catalog, loadCatalog, unitIds, type Reported } from "./store.ts"
 
 const SKEW_MS = 120_000
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16))
@@ -24,13 +24,27 @@ export async function verifyProbe(env: Env, request: Request, body: string, now:
   const sig = request.headers.get("x-status-signature") ?? ""
   if (!/^[0-9a-f]{64}$/.test(sig) || !(await crypto.subtle.verify("HMAC", key, hex(sig), new TextEncoder().encode(`${vantage}\n${data.ts}\n${body}`)))) return "bad signature"
   const results: Reported = {}
+  const known = unitIds(await loadCatalog(env.DB))
   if (data.net_ok === true && Array.isArray(data.results)) {
-    for (const r of data.results.slice(0, 200)) {
-      if (r && typeof r.unit === "string" && unitKnown(r.unit) && typeof r.ok === "boolean")
+    for (const r of data.results.slice(0, 500)) {
+      if (r && typeof r.unit === "string" && known.has(r.unit) && typeof r.ok === "boolean")
         results[r.unit] = [r.ok ? 1 : 0, Math.max(0, Math.round(Number(r.ms) || 0)), typeof r.error === "string" ? r.error.slice(0, 160) : undefined]
     }
   }
   return { vantage, probeTs: data.ts, netOk: data.net_ok === true, build: typeof data.build === "string" ? data.build : "", results }
+}
+
+/** A probe host asks which managed nodes to check: the same signature as a report, over `<vantage>\n<timestamp>\nnodes`, in headers. Returns the vantage name or an error. */
+export async function verifyNodesRequest(env: Env, request: Request, now: number): Promise<{ vantage: string } | string> {
+  const vantage = request.headers.get("x-status-vantage") ?? "", ts = Number(request.headers.get("x-status-ts"))
+  let keys: Record<string, string>
+  try { keys = JSON.parse(env.PROBE_KEYS) } catch { return "bad request" }
+  if (!catalog.vantages.includes(vantage) || !keys[vantage]) return "unknown vantage"
+  if (!Number.isFinite(ts) || Math.abs(now - ts) > SKEW_MS) return "stale timestamp"
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(keys[vantage]), { name: "HMAC", hash: "SHA-256" }, false, ["verify"])
+  const sig = request.headers.get("x-status-signature") ?? ""
+  if (!/^[0-9a-f]{64}$/.test(sig) || !(await crypto.subtle.verify("HMAC", key, hex(sig), new TextEncoder().encode(`${vantage}\n${ts}\nnodes`)))) return "bad signature"
+  return { vantage }
 }
 
 const MAX_BODY = 65_536
@@ -58,7 +72,8 @@ export async function cloudflareReport(env: Env): Promise<Parsed> {
   if (netOk) {
     let checks: { unit: string; url: string; expect?: string; redirect?: boolean }[] = []
     try { checks = JSON.parse(env.CHECKS ?? "[]") } catch { /* a malformed CHECKS secret means this vantage reports nothing; the other vantage points still decide */ }
-    await Promise.all(checks.filter((c) => unitKnown(c.unit)).map(async (c) => {
+    const known = unitIds(await loadCatalog(env.DB))
+    await Promise.all(checks.filter((c) => known.has(c.unit)).map(async (c) => {
       const start = Date.now()
       try {
         const res = await fetch(c.url, { signal: AbortSignal.timeout(10_000), redirect: "manual" })

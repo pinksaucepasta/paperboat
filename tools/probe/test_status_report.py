@@ -144,6 +144,78 @@ class PinnedRelay(unittest.TestCase):
         self.assertFalse(sr.cert_valid_now("127.0.0.1", self.server.server_port, now=4102444800 + 10 * 365 * 86400))
 
 
+class Nodes(unittest.TestCase):
+    BAD = [{"id": "a", "role": "relay", "host": "h/x", "tcp_port": 443}, {"id": "b", "role": "relay", "host": "h.example.test"},
+           {"id": "c", "role": "relay", "host": "h.example.test", "tcp_port": 70000}, {"id": "d", "role": "edge", "host": "u@h.example.test", "tcp_port": 443}, "junk", None]
+    NODES = [{"id": "eu-1", "role": "relay", "host": "relay.node.example.test", "tcp_port": 443},
+             {"id": "eu-1", "role": "edge", "host": "127.0.0.1", "tcp_port": 443},
+             {"id": "x", "role": "database", "host": "h", "tcp_port": 1}]
+
+    def test_each_managed_node_role_becomes_the_unit_the_worker_names(self):
+        cfg = {"edge_check_url": "https://tunnel.example.test/", "edge_expect": "hello"}
+        got = sr.node_checks([n for n in self.NODES if n["role"] != "database"], cfg)
+        self.assertEqual([(c["unit"], c["kind"]) for c in got], [("relay:eu-1", "relay"), ("edge:eu-1", "http")])
+        self.assertEqual(got[0]["url"], "https://relay.node.example.test:443/")
+        self.assertEqual(sr.node_checks(self.NODES, {}), [c for c in got if c["kind"] == "relay"])  # no tunnel URL: no edge check, never a wrong one
+
+    def test_an_edge_is_asked_at_its_own_address(self):
+        r = sr.run_checks([{"unit": "edge:e", "kind": "http", "url": "http://nothing.invalid/", "connect_host": "no-such-host.invalid"}])[0]
+        self.assertFalse(r["ok"])
+        self.assertIn("dns for no-such-host.invalid", r["error"])
+
+    def test_the_node_list_request_is_signed_and_a_bad_answer_is_an_empty_list(self):
+        import hashlib, hmac
+        key = tempfile.NamedTemporaryFile("w", delete=False); key.write("secret\n"); key.close()
+        cfg = {"nodes_url": "https://status.example.test/api/probe/nodes", "vantage": "vantage-a", "key_file": key.name}
+        seen = {}
+
+        class Answer:
+            def __init__(self, body): self.body = body
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return self.body
+
+        def fake(request, timeout):
+            seen.update({k.lower(): v for k, v in request.header_items()})
+            return Answer(json.dumps({"nodes": self.NODES + self.BAD}).encode())
+        with patch.object(sr.urllib.request, "urlopen", side_effect=fake):
+            got = sr.fetch_nodes(cfg, now=1700000000)
+        self.assertEqual([n["id"] for n in got], ["eu-1", "eu-1"])  # the unknown role and every malformed entry are dropped, the rest still checked
+        want = hmac.new(b"secret", b"vantage-a\n1700000000000\nnodes", hashlib.sha256).hexdigest()
+        self.assertEqual((seen["x-status-signature"], seen["x-status-ts"], seen["x-status-vantage"]), (want, "1700000000000", "vantage-a"))
+        with patch.object(sr.urllib.request, "urlopen", side_effect=lambda r, timeout: Answer(b"not json")):
+            self.assertEqual([n["id"] for n in sr.fetch_nodes(cfg)], ["eu-1", "eu-1"])  # the Worker's answer is unusable: the last good list, so the nodes stay probed
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")):
+            self.assertEqual(len(sr.fetch_nodes(cfg)), 2)
+        for junk in (b'{"nodes": {}}', b'{"nodes": "unavailable"}', b'{"nodes": null}'):  # not a list: the cached list stays
+            with patch.object(sr.urllib.request, "urlopen", side_effect=lambda r, timeout, junk=junk: Answer(junk)):
+                self.assertEqual(len(sr.fetch_nodes(cfg)), 2)
+        with patch.object(sr.urllib.request, "urlopen", side_effect=lambda r, timeout: Answer(b'{"nodes": []}')):
+            self.assertEqual(sr.fetch_nodes(cfg), [])  # an empty list from the Worker is real: the removed nodes are not probed any more
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")):
+            self.assertEqual(sr.fetch_nodes(cfg), [])
+        sr.write_cache(key.name + ".nodes.json", self.NODES[:2])
+        self.assertEqual(sr.fetch_nodes({"vantage": "vantage-a"}), [])  # a host without nodes_url checks no nodes
+        cfg2 = {**cfg, "key_file": key.name + ".other"}
+        Path(cfg2["key_file"]).write_text("secret\n")
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")):
+            self.assertEqual(sr.fetch_nodes(cfg2), [])  # never had a list: nothing to check
+
+    def test_with_the_worker_down_the_known_nodes_are_still_checked_and_reported(self):
+        import hashlib, hmac
+        key = tempfile.NamedTemporaryFile("w", delete=False); key.write("secret\n"); key.close()
+        cfg = {"url": "https://status.example.test/api/probe", "nodes_url": "https://status.example.test/api/probe/nodes", "vantage": "vantage-a", "key_file": key.name,
+               "net_urls": ["http://a.test", "http://b.test"], "checks": [{"unit": "api_health", "kind": "http", "url": "http://x.test"}], "edge_check_url": "https://tunnel.example.test/"}
+        sr.write_cache(key.name + ".nodes.json", [n for n in self.NODES if n["role"] != "database"])
+        posted, ran = [], []
+        with patch.object(sr.urllib.request, "urlopen", side_effect=OSError("worker down")), patch.object(sr, "internet_ok", return_value=True), \
+                patch.object(sr, "run_checks", side_effect=lambda checks: ran.extend(c["unit"] for c in checks) or [{"unit": c["unit"], "ok": True, "ms": 1, "error": ""} for c in checks]), \
+                patch.object(sr, "post", side_effect=lambda cfg, results, net_ok: posted.append([r["unit"] for r in results])):
+            sr.report(cfg)
+        self.assertEqual(ran, ["api_health", "relay:eu-1", "edge:eu-1"])  # the fixed check and both node units, from the cached list
+        self.assertEqual(posted, [ran])
+
+
 class Reporting(unittest.TestCase):
     def cfg(self):
         key = tempfile.NamedTemporaryFile("w", delete=False); key.write("secret\n"); key.close()

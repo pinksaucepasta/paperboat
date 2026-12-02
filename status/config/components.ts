@@ -39,6 +39,15 @@ export default {
             "vantage-b"
           ],
           "slowMs": 8000
+        },
+        {
+          "id": "api_signin",
+          "name": "Sign-in start",
+          "vantages": [
+            "vantage-a",
+            "vantage-b"
+          ],
+          "slowMs": 3000
         }
       ]
     },
@@ -71,50 +80,14 @@ export default {
       "id": "relays",
       "name": "Relays",
       "note": "Only used when machines can't connect directly.",
-      "units": [
-        {
-          "id": "relay_india_1",
-          "name": "India \u00b7 relay 1",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
-          "slowMs": 3000
-        },
-        {
-          "id": "relay_india_2",
-          "name": "India \u00b7 relay 2",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
-          "slowMs": 3000
-        }
-      ]
+      "units": [],
+      "nodes": { "role": "relay", "vantages": ["vantage-a", "vantage-b"], "slowMs": 3000 }
     },
     {
       "id": "edges",
       "name": "Edges",
-      "note": "Previews, tunnels and the browser terminal.",
+      "note": "Public ingress for previews and tunnels.",
       "units": [
-        {
-          "id": "edge_india_1",
-          "name": "India \u00b7 edge 1",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
-          "slowMs": 5000
-        },
-        {
-          "id": "edge_india_2",
-          "name": "India \u00b7 edge 2",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
-          "slowMs": 5000
-        },
         {
           "id": "previews",
           "name": "Previews",
@@ -123,6 +96,23 @@ export default {
             "vantage-b"
           ],
           "slowMs": 15000
+        }
+      ],
+      "nodes": { "role": "edge", "vantages": ["vantage-a", "vantage-b"], "slowMs": 5000 }
+    },
+    {
+      "id": "tunnels",
+      "name": "Tunnels",
+      "note": "Public HTTP tunnels to your machines.",
+      "units": [
+        {
+          "id": "tunnel_url",
+          "name": "Public tunnel",
+          "vantages": [
+            "vantage-a",
+            "vantage-b"
+          ],
+          "slowMs": 8000
         }
       ]
     },

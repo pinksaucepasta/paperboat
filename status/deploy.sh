@@ -4,8 +4,10 @@
 # git (see the private runbook); this script is for the first deploy, for secrets/vars changes, and as the fallback when that is not connected.
 # Inputs, all outside the repo, mode 0600, in ~/.config/paperboat-status (override with STATUS_CONFIG_DIR):
 #   cloudflare.env  CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
-#   deploy.env      STATUS_HOST (the page's hostname), NET_CHECK_URL (the cron vantage's own-internet URL), MAIL_ENDPOINT, MAIL_FROM
+#   deploy.env      STATUS_HOST (the page's hostname), NET_CHECK_URL (the cron vantage's own-internet URL), MAIL_ENDPOINT, MAIL_FROM,
+#                   STATUS_NODES_URL (the server's /v1/operations/status/nodes: the relay and edge components)
 #   probe-<vantage>.key  one signing key per probe host      admin.token  the admin panel's bearer token
+#   nodes.token     the server's PAPERBOAT_STATUS_NODES_TOKEN (the relay and edge components come from the server's managed nodes)
 #   checks.json     the cron's own checks [{unit,url,expect?,redirect?}]      mail.key  mail provider key (optional)
 # usage: status/deploy.sh
 set -euo pipefail
@@ -22,7 +24,8 @@ wr d1 execute paperboat-status --remote --file schema.sql >/dev/null
 (cd "$here/.." && bun install --frozen-lockfile >/dev/null) && (cd "$here" && bun run build >/dev/null)
 
 mail=(); [ ! -f "$cfg/mail.key" ] || mail=(--var "MAIL_ENDPOINT:$MAIL_ENDPOINT" --var "MAIL_FROM:$MAIL_FROM")
-wr deploy --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} >/dev/null
+nodes=(); [ ! -f "$cfg/nodes.token" ] || nodes=(--var "STATUS_NODES_URL:${STATUS_NODES_URL:?STATUS_NODES_URL is needed with nodes.token}")
+wr deploy --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} >/dev/null
 
 # Secrets in one bulk call from a private temp file; nothing is echoed.
 tmp=$(umask 077; mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -34,6 +37,8 @@ keys = {os.path.basename(p)[6:-4]: open(p).read().strip() for p in glob.glob(f"{
 out = {"PROBE_KEYS": json.dumps(keys), "ADMIN_TOKEN": read("admin.token"), "CHECKS": read("checks.json")}
 if os.path.exists(f"{cfg}/mail.key"):
     out["MAIL_KEY"] = read("mail.key")
+if os.path.exists(f"{cfg}/nodes.token"):
+    out["STATUS_NODES_TOKEN"] = read("nodes.token")
 print(json.dumps(out))
 PY
 wr secret bulk "$tmp/secrets.json" >/dev/null

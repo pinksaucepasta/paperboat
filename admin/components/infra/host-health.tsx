@@ -18,8 +18,8 @@ export function HostHealth() {
   const now = useNow()
   if (q.error) return <ErrorBlock what="host health" error={q.error} retry={() => q.refetch()} />
   if (!q.data) return <Skeleton className="h-48 w-full" />
-  const hosts = pick<HostsPayload>(q.data.reports, "hosts")
-  const canary = pick<CanaryPayload>(q.data.reports, "canary")
+  const hosts = pick(q.data.reports, "hosts")
+  const canary = pick(q.data.reports, "canary")
   const alerts = openAlerts(q.data.reports, now)
   return (
     <div className="flex flex-col gap-8" data-host-health data-open-alerts={alerts.length}>
@@ -78,7 +78,7 @@ export function HostHealth() {
         ) : (
           <div className="flex flex-col gap-2 text-sm" data-canary-red={canary.payload.red}>
             <StatusBadge state={canary.payload.red ? "failed" : "ready"} />
-            {canary.payload.last && <p className="text-muted-foreground">Last run <Time iso={canary.payload.last.finished} relative />: {canary.payload.last.ok ? "all steps passed" : "failed"}.</p>}
+            {canary.payload.last && <p className="text-muted-foreground">Last run {canary.payload.last.finished && <Time iso={canary.payload.last.finished} relative />}: {canary.payload.last.ok ? "all steps passed" : "failed"}.</p>}
             {Object.entries(canary.payload.failing).map(([step, runs]) => (
               <p key={step}><span className="font-medium">{step}</span> failed {runs} runs in a row{canary.payload.red_since && <> (red since <Time iso={canary.payload.red_since} relative />)</>}.</p>
             ))}

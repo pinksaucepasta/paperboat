@@ -8,14 +8,15 @@ import { getPlatformProxy } from "wrangler"
 import { handle } from "../lib/api.ts"
 import { BACKOFF_MS, MAX_ABANDONED, deliverDue, validUrl } from "../lib/webhook.ts"
 import { tick } from "../lib/tick.ts"
-import { sign } from "../lib/probe.ts"
-import { admitProbe, buildSnapshot, catalog, evaluate, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
+import { sign, verifyProbe } from "../lib/probe.ts"
+import { admitProbe, buildSnapshot, catalog, evaluate, loadCatalog, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
+import { parseNodes, refreshNodes } from "../lib/nodes.ts"
 import { uptimeBar, uptimePercent } from "../lib/uptime.ts"
-import type { Env } from "../lib/types.ts"
+import type { Env, StatusNode } from "../lib/types.ts"
 
 let db: D1Database
 let dispose: () => Promise<void>
-const env = () => ({ DB: db, PROBE_KEYS: JSON.stringify({ vantage-a: "k-oracle", vantage-b: "k-anvit" }), ADMIN_TOKEN: "admin-secret" }) as Env
+const env = () => ({ DB: db, PROBE_KEYS: JSON.stringify({ "vantage-a": "k-oracle", "vantage-b": "k-anvit" }), ADMIN_TOKEN: "admin-secret" }) as Env
 const ctx = { waitUntil() {} }
 const call = (request: unknown, e: Env, c = ctx) => handle(request as Request, e, c)
 const T0 = minute(Date.UTC(2026, 10, 18, 12, 0, 0))
@@ -25,10 +26,18 @@ before(async () => {
   db = p.env.DB
   dispose = p.dispose
   for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(stmt).run()
+  await setNodes(NODES)
 })
 after(async () => dispose?.())
 
-const allUnits = catalog.components.flatMap((c) => c.units)
+const node = (id: string, role: StatusNode["role"], region_name: string, site = ""): StatusNode => ({ id, role, region: id, region_name, site, host: `${id}.node.example.test`, tcp_port: 443 })
+const NODES = [node("eu-1", "relay", "Frankfurt"), node("us-west-1", "relay", "Oregon", "pdx"), node("eu-1", "edge", "Frankfurt"), node("us-west-1", "edge", "Oregon", "pdx")]
+let allUnits = catalog.components.flatMap((c) => c.units)
+/** The server's managed node inventory as the Worker last stored it (lib/nodes.ts refreshNodes), and the units that follow from it. */
+async function setNodes(nodes: StatusNode[]) {
+  await db.prepare("INSERT INTO kv (k, v) VALUES ('nodes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(nodes)).run()
+  allUnits = (await loadCatalog(db)).components.flatMap((c) => c.units)
+}
 /** every unit healthy except `bad` */
 const report = (vantage: string, bad: string[] = [], ms = 100): Reported =>
   Object.fromEntries(allUnits.filter((u) => u.vantages.includes(vantage)).map((u) => [u.id, [bad.includes(u.id) ? 0 : 1, ms] as [number, number]]))
@@ -47,7 +56,7 @@ test("healthy for five minutes is operational everywhere", async () => {
 })
 
 test("one relay down on two vantages for three minutes: only the relays component, degraded (the other relay is fine); then recovery after five passes", async () => {
-  const bad = { vantage-a: ["relay_india_1"], vantage-b: ["relay_india_1"] }
+  const bad = { "vantage-a": ["relay:eu-1"], "vantage-b": ["relay:eu-1"] }
   let cs = await minuteOf(5, bad)
   cs = await minuteOf(6, bad)
   assert.equal(state(cs, "relays"), "operational") // two failures are not enough
@@ -62,11 +71,11 @@ test("one relay down on two vantages for three minutes: only the relays componen
 })
 
 test("both relays down on two vantages is major; one vantage down alone is not", async () => {
-  let cs = await minuteOf(13, { vantage-a: ["relay_india_1", "relay_india_2"] })
-  cs = await minuteOf(14, { vantage-a: ["relay_india_1", "relay_india_2"] })
-  cs = await minuteOf(15, { vantage-a: ["relay_india_1", "relay_india_2"] })
+  let cs = await minuteOf(13, { "vantage-a": ["relay:eu-1", "relay:us-west-1"] })
+  cs = await minuteOf(14, { "vantage-a": ["relay:eu-1", "relay:us-west-1"] })
+  cs = await minuteOf(15, { "vantage-a": ["relay:eu-1", "relay:us-west-1"] })
   assert.equal(state(cs, "relays"), "operational")
-  const both = { vantage-a: ["relay_india_1", "relay_india_2"], vantage-b: ["relay_india_1", "relay_india_2"] }
+  const both = { "vantage-a": ["relay:eu-1", "relay:us-west-1"], "vantage-b": ["relay:eu-1", "relay:us-west-1"] }
   for (let i = 16; i < 19; i++) cs = await minuteOf(i, both)
   assert.equal(state(cs, "relays"), "major")
   for (let i = 19; i < 24; i++) cs = await minuteOf(i)
@@ -150,6 +159,82 @@ test("subscribe is off without mail configured and never errors the page", async
   assert.equal(res.status, 503)
 })
 
+test("components follow the server's node inventory: an enrolled node appears, a removed one disappears, names come from region and label", async () => {
+  const names = async () => {
+    const comps = (await buildSnapshot(db, T0 + 40 * 60_000)).public.components
+    return Object.fromEntries(["relays", "edges"].map((id) => [id, comps.find((c) => c.id === id)!.units.map((u) => `${u.id}=${u.name}`)]))
+  }
+  assert.deepEqual((await names()).relays, ["relay:eu-1=Frankfurt · eu-1", "relay:us-west-1=Oregon · pdx"])
+  await setNodes([...NODES, node("ap-1", "relay", "Singapore", "sin")]) // enrolled in the panel
+  assert.deepEqual((await names()).relays.at(-1), "relay:ap-1=Singapore · sin")
+  assert.equal((await names()).edges.length, 1 + 2) // previews + two edge nodes
+  // a probe may report the new unit now, and an unknown one is dropped
+  const body = JSON.stringify({ vantage: "vantage-a", ts: Date.now(), net_ok: true, build: "t", results: [{ unit: "relay:ap-1", ok: true, ms: 5 }, { unit: "relay:gone", ok: true, ms: 5 }] })
+  const parsed = await verifyProbe(env(), new Request("https://status.test/api/probe", { method: "POST", headers: { "x-status-signature": await sign("k-oracle", `vantage-a\n${JSON.parse(body).ts}\n${body}`) }, body }), body, Date.now())
+  assert.deepEqual(Object.keys((parsed as { results: Reported }).results), ["relay:ap-1"])
+  await setNodes(NODES.filter((n) => n.id !== "us-west-1")) // removed in the panel
+  await evaluate(db, T0 + 41 * 60_000)
+  assert.deepEqual((await names()).relays, ["relay:eu-1=Frankfurt · eu-1"])
+  assert.equal(await db.prepare("SELECT 1 AS x FROM unit_state WHERE unit = 'relay:us-west-1'").first(), null)
+  await setNodes(NODES)
+})
+
+test("the Worker reads the inventory from the server; a malformed or failed answer keeps the last list", async () => {
+  const good = { data: { nodes: [node("eu-1", "relay", "Frankfurt")] } }
+  const real = globalThis.fetch
+  const answer = (res: Response | Error) => { globalThis.fetch = (async () => { if (res instanceof Error) throw res; return res }) as typeof fetch }
+  const stored = async () => JSON.parse((await db.prepare("SELECT v FROM kv WHERE k = 'nodes'").first<{ v: string }>())!.v) as StatusNode[]
+  try {
+    const e = { ...env(), STATUS_NODES_URL: "https://server.test/v1/operations/status/nodes", STATUS_NODES_TOKEN: "t" }
+    answer(Response.json(good))
+    await refreshNodes(e)
+    assert.deepEqual((await stored()).map((n) => n.id), ["eu-1"])
+    for (const bad of [Response.json({ data: { nodes: [{ id: "x", role: "db" }] } }), new Response("nope", { status: 503 }), new Error("offline")]) {
+      answer(bad)
+      await refreshNodes(e)
+      assert.deepEqual((await stored()).map((n) => n.id), ["eu-1"])
+    }
+    assert.equal(parseNodes({ data: { nodes: [{ ...node("eu-1", "relay", "F"), tcp_port: 70000 }] } }), null)
+    for (const host of ["a/b", "h?x", "u@h", " h", "-h", "10.0.0.1:80", ""]) assert.equal(parseNodes({ data: { nodes: [{ ...node("eu-1", "relay", "F"), host }] } }), null, host)
+    assert.equal(parseNodes({ data: { nodes: [node("eu-1", "relay", "F"), node("eu-1", "relay", "F")] } })!.length, 1) // a repeated role is one unit
+  } finally {
+    globalThis.fetch = real
+    await setNodes(NODES)
+  }
+})
+
+test("the server being down changes nothing on the page: the stored node list stays listed, is evaluated and accepts probe results", async () => {
+  const real = globalThis.fetch
+  const units = async () => (await buildSnapshot(db, T0 + 50 * 60_000)).public.components.flatMap((c) => c.units.map((u) => u.id))
+  try {
+    const before = await units()
+    assert.ok(before.includes("relay:eu-1") && before.includes("edge:us-west-1"))
+    globalThis.fetch = (async () => { throw new Error("server unreachable") }) as typeof fetch
+    const e = { ...env(), STATUS_NODES_URL: "https://server.test/v1/operations/status/nodes", STATUS_NODES_TOKEN: "t" }
+    await tick(e, T0 + 50 * 60_000) // the cron: fetch fails, the stored list is kept, every unit is still decided
+    assert.deepEqual(await units(), before)
+    const now = T0 + 51 * 60_000
+    for (const v of ["vantage-a", "vantage-b"]) await saveReport(db, v, now, now, true, "test", report(v, ["relay:us-west-1"]))
+    const evidence = await evaluate(db, now)
+    assert.ok(evidence["relay:eu-1"].every((e) => e.view !== "stale")) // both vantage points' results for the stored node were accepted and counted
+    assert.ok(evidence["relay:us-west-1"].every((e) => e.view !== "stale"))
+  } finally {
+    globalThis.fetch = real
+    await setNodes(NODES)
+  }
+})
+
+test("a probe host fetches the node list with a signed request only", async () => {
+  const ask = async (key: string, vantage = "vantage-a", ts = Date.now()) =>
+    call(new Request("https://status.test/api/probe/nodes", { headers: { "x-status-vantage": vantage, "x-status-ts": String(ts), "x-status-signature": await sign(key, `${vantage}\n${ts}\nnodes`) } }), env())
+  const ok = await ask("k-oracle")
+  assert.equal(ok.status, 200)
+  assert.equal(((await ok.json()) as { nodes: StatusNode[] }).nodes.length, NODES.length)
+  assert.equal((await ask("wrong")).status, 401)
+  assert.equal((await ask("k-oracle", "vantage-a", Date.now() - 600_000)).status, 401)
+  assert.equal((await ask("k-oracle", "nobody")).status, 401)
+})
+
 test("catalog: unit ids are unique and every unit's vantages are declared", () => {
   const ids = allUnits.map((u) => u.id)
   assert.equal(new Set(ids).size, ids.length)
@@ -159,6 +244,7 @@ test("catalog: unit ids are unique and every unit's vantages are declared", () =
 test("an admin write refreshes incident text but never makes old decisions look fresh", async () => {
   const old = Date.now() - 600_000
   await evaluate(db, old)
+  await db.prepare("DELETE FROM kv WHERE k = 'uptime_minute'").run() // the real clock must not claim the minute for the fixed-date tests that follow
   await buildSnapshot(db, old)
   const r = await admin("/api/admin/incidents", { title: "Noted", body: "Looking.", components: ["api"] })
   assert.equal(r.status, 201)
