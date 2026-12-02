@@ -888,6 +888,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 					return
 				}
 				prepared.Add(1)
+				r.authority.relayAdmitted(n.NodeID) // it connected and answered under this grant
 				failureMu.Lock()
 				delete(refusedAt, n.NodeID)
 				failureMu.Unlock()

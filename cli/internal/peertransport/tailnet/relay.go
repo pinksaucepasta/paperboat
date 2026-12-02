@@ -523,8 +523,13 @@ func (a *Authority) verifyRelayGrantsLocked(node RegionalNode, cert *x509.Certif
 func (a *Authority) relayCredential(node RegionalNode, renewing bool) func(context.Context) (string, error) {
 	return func(context.Context) (string, error) {
 		token, err := a.relayToken(node, renewing)
-		// On the node's refusal backoff: a relay withheld from every grant was otherwise asked for on every dial.
-		if (errors.Is(err, ErrRelayGrantExpired) || errors.Is(err, errRelayNotCurrent)) && a.refusals.due(node.NodeID, time.Now()) {
+		// On the node's own missing-grant backoff (apart from its refusals, which a delivered message resets): a relay
+		// withheld from every grant was otherwise asked for on every dial and every 1 s authority poll.
+		source := missingGrantSource + node.NodeID
+		switch {
+		case err == nil:
+			a.refusals.reset(source)
+		case (errors.Is(err, ErrRelayGrantExpired) || errors.Is(err, errRelayNotCurrent)) && a.refusals.due(source, time.Now()):
 			a.RequestRefresh()
 		}
 		return token, err
