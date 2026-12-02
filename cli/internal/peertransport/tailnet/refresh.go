@@ -607,7 +607,7 @@ func regionalRenewalAfter(nodes []RegionalNode, now time.Time) time.Duration {
 			earliest = observed
 		}
 	}
-	return max(earliest.Add(regionalObservationMaxAge-regionalRenewBefore).Sub(now), regionalMinimumRenewal)
+	return max(earliest.Add(peernetwork.RegionalObservationMaxAge-regionalRenewBefore).Sub(now), regionalMinimumRenewal)
 }
 
 // refreshRetryDelay is the wait after the failures-th consecutive failed refresh: one second,

@@ -121,14 +121,6 @@ func (a *Authority) RegionalNodes(now time.Time) ([]RegionalNode, error) {
 	return nodes, nil
 }
 
-// regionalObservationMaxAge is how old a signed health or capacity observation may be, when the candidate set was
-// signed, for its node to be selected. A set is the control plane's statement as of IssuedAt and stays usable until
-// it expires (relaylimits.MaxGrantLifetime): with Paperboat unreachable no fresher statement arrives, and an
-// endpoint that dropped its relay carrier (a restart, a network change) still has to open a new one through the
-// last known relays (offline until revoked). Judged against the present, every relayed path ended 15 s into an outage.
-// A relay that failed since is not selected by the next renewal, which only lists relays that heartbeat.
-const regionalObservationMaxAge = 15 * time.Second
-
 func eligible(c *RegionalCandidates, role, transport string, regions map[string]bool, now time.Time) ([]RegionalNode, Redundancy, error) {
 	if c == nil || c.ExpiresAt <= now.Unix() {
 		return nil, RedundancyNone, ErrRegionalAuthority
@@ -145,7 +137,7 @@ func eligible(c *RegionalCandidates, role, transport string, regions map[string]
 	out := make([]RegionalNode, 0, len(c.Nodes))
 	seen := map[string]bool{}
 	for _, n := range c.Nodes {
-		if !peernetwork.ValidID(n.NodeID) || !peernetwork.ValidID(n.ProcessEpoch) || !peernetwork.ValidID(n.Region) || !peernetwork.ValidID(n.FailureDomain) || seen[n.NodeID] || n.NodeGeneration == 0 || n.State != "ready" || n.ObservedAt > future || at.Unix()-n.ObservedAt > int64(regionalObservationMaxAge/time.Second) || n.ExpiresAt <= at.Unix() || n.CapacityObservedAt > future || at.Unix()-n.CapacityObservedAt > int64(regionalObservationMaxAge/time.Second) || n.DrainDeadline != nil {
+		if !peernetwork.ValidID(n.NodeID) || !peernetwork.ValidID(n.ProcessEpoch) || !peernetwork.ValidID(n.Region) || !peernetwork.ValidID(n.FailureDomain) || seen[n.NodeID] || n.NodeGeneration == 0 || n.State != "ready" || n.ObservedAt > future || at.Unix()-n.ObservedAt > int64(peernetwork.RegionalObservationMaxAge/time.Second) || n.ExpiresAt <= at.Unix() || n.CapacityObservedAt > future || at.Unix()-n.CapacityObservedAt > int64(peernetwork.RegionalObservationMaxAge/time.Second) || n.DrainDeadline != nil {
 			continue
 		}
 		if len(regions) > 0 && !regions[n.Region] || !contains(n.Roles, role) || !contains(n.Transports, transport) || !validEndpointHost(n.EndpointHost) || (n.EndpointTCPPort == 0 && n.EndpointQUICPort == 0) {

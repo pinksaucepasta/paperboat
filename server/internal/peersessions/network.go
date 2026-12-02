@@ -775,10 +775,23 @@ func (s *NetworkService) signConfiguration(ctx context.Context, in NetworkConfig
 	}
 	result := NetworkConfigResult{Configuration: token, CandidateSet: candidates, RelayGrants: relayGrants}
 	digest := answerDigest(claims, nodes, in.HomeRelay)
-	if result.ConfigurationDelta = s.sent.answer(in.EndpointID, in.BaseGeneration, token, claims, digest, now); result.ConfigurationDelta != nil {
+	if result.ConfigurationDelta = s.sent.answer(in.EndpointID, in.BaseGeneration, token, claims, digest, earliestObservation(nodes), now); result.ConfigurationDelta != nil {
 		result.Configuration = ""
 	}
 	return result, nil
+}
+
+// earliestObservation is the oldest health or capacity observation among nodes, zero when there are none.
+func earliestObservation(nodes []relayNodeRow) time.Time {
+	var earliest time.Time
+	for _, n := range nodes {
+		for _, at := range []time.Time{n.observed, n.capacityAt} {
+			if earliest.IsZero() || at.Before(earliest) {
+				earliest = at
+			}
+		}
+	}
+	return earliest
 }
 
 func personalNetworkScopeID(self, peer networkBinding) string {

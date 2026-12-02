@@ -23,6 +23,14 @@ const (
 	HostingSelfHosted = "self_hosted"
 )
 
+// RegionalObservationMaxAge is how old a signed health or capacity observation may be, when the candidate set was
+// signed, for its node to be selected. A set is the control plane's statement as of IssuedAt and stays usable until
+// it expires (relaylimits.MaxGrantLifetime): with Paperboat unreachable no fresher statement arrives, and an
+// endpoint that dropped its relay carrier (a restart, a network change) still has to open a new one through the
+// last known relays (offline until revoked). Judged against the present, every relayed path ended 15 s into an outage.
+// A relay that failed since is not selected by the next renewal, which only lists relays that heartbeat.
+const RegionalObservationMaxAge = 15 * time.Second
+
 // RegionalNode is one relay of a regional candidate set.
 type RegionalNode struct {
 	TLSSPKISHA256  string   `json:"tls_spki_sha256,omitempty"`

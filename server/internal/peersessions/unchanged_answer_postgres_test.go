@@ -15,6 +15,16 @@ type countingSigner struct {
 	n *atomic.Int64
 }
 
+type grantSigner struct {
+	meshTestSigner
+	generations *[]uint64
+}
+
+func (g grantSigner) SignRelayGrant(grant peernetwork.RelayGrant) (string, error) {
+	*g.generations = append(*g.generations, grant.Generation)
+	return "grant", nil
+}
+
 func (c countingSigner) SignNetworkConfiguration(claims peernetwork.Configuration) (string, error) {
 	c.n.Add(1)
 	return c.meshTestSigner.SignNetworkConfiguration(claims)
@@ -101,5 +111,83 @@ func TestAccountWideInvalidationSignsOnlyChangedEndpointsOnPostgres(t *testing.T
 	}
 	if again, bumpedAgain, unchanged := round("repeat after the change", true); again != 0 || bumpedAgain != 0 || unchanged != machines {
 		t.Fatalf("a repeat signed %d, bumped %d, answered %d unchanged", again, bumpedAgain, unchanged)
+	}
+}
+
+// An unchanged answer kept a relay candidate set whose observations had aged out, so the client, which renews as its
+// observations age (tailnet regionalRenewalAfter), renewed every 4 s (pbvm4 2026-12-02). A renewal whose last answer's
+// observations are half RegionalObservationMaxAge old is now re-signed with fresh ones; a younger one stays unchanged.
+func TestRenewalWithAgedRelayObservationsIsResignedOnPostgres(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	store := openMeshTestStore(t, ctx)
+	account := "aged_obs_user_" + fmt.Sprint(time.Now().UnixNano())
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, account); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, account)
+	})
+	seedMeshMachines(t, ctx, store, account, 0, 1)
+	var grants []uint64
+	service, err := NewNetworkService(store, grantSigner{generations: &grants}, "https://issuer.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Now().UTC().Truncate(time.Second)
+	service.now = func() time.Time { return clock }
+	relay := func(observed time.Time) { // the relay row the server reads now, last observed at observed
+		service.nodes.entries = map[string]relayNodeEntry{account: {at: clock, rows: []relayNodeRow{{id: "relay_1", processEpoch: "epoch_1", region: "eu", failureDomain: "eu_a",
+			host: "relay.example.test", state: "ready", nodeGeneration: 1, roles: []byte(`["relay"]`), transports: []byte(`["derp_quic"]`), tcpPort: 443, quicPort: 443,
+			observed: observed, expires: observed.Add(time.Minute), capacityAt: observed, relay: true}}}}
+	}
+	endpoint := account + "_m_0"
+	renew := func(n int, base uint64) NetworkConfigResult {
+		t.Helper()
+		r, err := service.configuration(ctx, NetworkConfigRequest{OperationID: fmt.Sprintf("aged_%s_%d", account, n), UserID: account, EndpointID: endpoint, BaseGeneration: base, Authority: AuthorityUntilRevoked}, &configTrace{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	signedAt := clock
+	relay(signedAt)
+	first := renew(0, 0)
+	held := peernetwork.ConfigurationGeneration(first.Configuration)
+	if first.CandidateSet == "" || held == 0 {
+		t.Fatal("first answer has no configuration or candidate set")
+	}
+	clock = clock.Add(peernetwork.RegionalObservationMaxAge/2 - time.Second)
+	relay(signedAt) // the same row: no heartbeat since
+	if r := renew(1, held); !r.Unchanged {
+		t.Fatalf("a renewal with young observations got %+v, want unchanged", r)
+	}
+	clock = clock.Add(time.Second)
+	relay(clock) // a heartbeat since
+	r := renew(2, held)
+	if r.Unchanged || r.CandidateSet == "" {
+		t.Fatalf("a renewal with observations %v old was not re-signed: unchanged %v", peernetwork.RegionalObservationMaxAge/2, r.Unchanged)
+	}
+	if got := service.sent.sent[endpoint].observed; !got.Equal(clock) {
+		t.Fatalf("re-signed answer records observations from %v, want %v", got, clock)
+	}
+
+	// A relay fence (G-45, 2026-12-02: "fence (generation 17, held 20)") raises relay_revocation_generation above
+	// every grant held; the renewal after it must carry grants at or above that floor, never Unchanged.
+	if held = peernetwork.ConfigurationGeneration(r.Configuration); r.ConfigurationDelta != nil {
+		held = r.ConfigurationDelta.Configuration.Generation
+	}
+	var floor uint64
+	if err := store.SQL().QueryRowContext(ctx, `UPDATE paperboat.peer_network_identities SET relay_revocation_generation=config_generation+1, config_generation=config_generation+1 WHERE user_id=$1 AND endpoint_id=$2 RETURNING relay_revocation_generation`, account, endpoint).Scan(&floor); err != nil {
+		t.Fatal(err)
+	}
+	grants = nil
+	if r := renew(3, held); r.Unchanged || len(r.RelayGrants) == 0 || len(grants) == 0 {
+		t.Fatalf("the renewal after a relay fence got unchanged %v, %d grants", r.Unchanged, len(r.RelayGrants))
+	}
+	for _, g := range grants {
+		if g < floor {
+			t.Fatalf("a grant after the fence has generation %d, below the fence floor %d", g, floor)
+		}
 	}
 }
