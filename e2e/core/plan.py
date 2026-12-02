@@ -454,15 +454,20 @@ def signup_spacing():
 def simulate(cells, scenario, pools=None, spacing=None):
     """Wall time of running `cells` the way the runner does: longest first, a cell starts when its platform's job limit
     (scenario['by'], and scenario['total'] over all), the hosts of every pool it holds (`pools`) and the sign-in ramp
-    allow. The ramp: sign-ups start `spacing` seconds apart (accounts.SIGNUP_SPACING), so a cell whose sign-up is the
-    n-th cannot start before n x spacing; that is what keeps the sign-in routes under their 30/min limit.
+    allow. The ramp is per egress address, as accounts._space_out paces it: each host of a pool is its own address, so a
+    pool of k hosts takes k sign-ups per `spacing` seconds (accounts.SIGNUP_SPACING) and the n-th sign-up of a platform
+    cannot start before (n // k) x spacing; hosts shared behind one address are a smaller `pools` entry. A platform
+    without a pool entry is one address.
     -> {'wall', 'ramp' (when the last cell started), 'peak' {pool: most held at once}}."""
     pools = pool_sizes() if pools is None else pools
     spacing = signup_spacing() if spacing is None else spacing
-    running, tokens, peak, last_start = [], 0, {}, 0.0
+    running, tokens, peak, last_start = [], {}, {}, 0.0
     for cell in sorted(cells, key=lambda c: -c['seconds']):
-        start = tokens * spacing
-        tokens += cell['accounts']
+        taken = tokens.get(cell['jobs'], 0)
+        # shortcut: containers are counted as one address per sandbox (modal) or per Linux host, whatever their density; upgrade when measured
+        addresses = pools.get(cell['jobs']) or pools.get('modal' if MODAL else 'linux', 1)
+        start = (taken // max(1, int(addresses))) * spacing
+        tokens[cell['jobs']] = taken + cell['accounts']
         while True:
             live = [item for item in running if item[0] > start]
             busy = (scenario.get('total') and len(live) >= scenario['total']) or \
@@ -626,9 +631,9 @@ def render(groups, own, jobs=JOBS, roots=None, by=None, containers=False):
     first = result['labels'][0]
     name, seconds, ramp, wall_s = limiting(result, first)
     spacing = signup_spacing()
-    lines.append(f'sign-up ramp: {spacing:.0f} s between sign-ups (30/min sign-in limit, ~2 requests each): '
-                 f'today {today["accounts"]} sign-ups = {today["accounts"] * spacing / 60:.0f} min, '
-                 f'grouped {grouped["accounts"]} = {grouped["accounts"] * spacing / 60:.0f} min before the last cell can start.')
+    lines.append(f'sign-up pacing: {spacing:.0f} s between sign-ups from one egress address (30/min sign-in limit, ~2 requests '
+                 f'each); every pool host is its own address, so {grouped["accounts"]} sign-ups only delay a cell start by '
+                 f'(sign-ups of its platform / hosts of its pool) x {spacing:.0f} s.')
     lines.append(f'LIMIT: the pool with the largest bound is {name} ({seconds / 60:.0f} min); the plan runs {wall_s / 60:.0f} min '
                  f'with the last cell starting at {ramp / 60:.0f}; longest cell {grouped["longest"] / 60:.0f} min; '
                  f'peak held: ' + ', '.join(f'{pool} {count:g}' for pool, count in sorted(grouped['runs'][first]['peak'].items())))

@@ -310,10 +310,22 @@ class Schedule(unittest.TestCase):
         return {'seconds': seconds, 'jobs': jobs, 'hosts': hosts if hosts is not None else {'linux': 1}, 'accounts': accounts}
 
     def test_sign_ups_are_spaced_so_the_last_cell_waits_for_its_turn(self):
-        cells = [self.cell(600) for _ in range(5)]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 99}, spacing=8)
-        self.assertEqual(run['ramp'], 4 * 8, 'the fifth sign-up starts 32 s after the first')
+        cells = [self.cell(600, hosts={}) for _ in range(5)]
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1}, spacing=8)
+        self.assertEqual(run['ramp'], 4 * 8, 'one egress address: the fifth sign-up starts 32 s after the first')
         self.assertEqual(run['wall'], 4 * 8 + 600)
+
+    def test_sign_ups_are_spaced_per_egress_address_not_globally(self):
+        cells = [self.cell(600, hosts={}) for _ in range(5)]
+        self.assertEqual(plan.simulate(cells, {'total': 99}, pools={'linux': 80}, spacing=8)['ramp'], 0,
+                         'five hosts are five addresses: nobody waits')
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 2}, spacing=8)
+        self.assertEqual(run['ramp'], 2 * 8, 'two addresses take two sign-ups per spacing: the fifth starts at 16 s')
+
+    def test_a_platform_ramp_does_not_wait_for_another_platforms_sign_ups(self):
+        cells = [self.cell(600, 'windows', {}) for _ in range(3)] + [self.cell(600, hosts={}) for _ in range(3)]
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 3, 'windows': 1}, spacing=8)
+        self.assertEqual(run['ramp'], 2 * 8, 'Windows: third sign-up on one address waits 16 s; Linux: three addresses wait 0')
 
     def test_a_platform_job_limit_queues_its_cells_and_no_other(self):
         cells = [self.cell(600, 'windows'), self.cell(600, 'windows'), self.cell(600, 'linux')]
