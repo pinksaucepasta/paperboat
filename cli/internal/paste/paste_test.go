@@ -725,7 +725,11 @@ func TestUncertainDestinationWriteIsRecoveredByWorker(t *testing.T) {
 func TestFatalDestinationWriteIsReportedAsynchronously(t *testing.T) {
 	want := errors.New("fatal destination")
 	i := New(fatalWriter{err: want}, fixedUploader{"/vm/x.png"}, defaultLimits(), WithPartialFlushDelay(time.Hour))
-	if _, err := i.Write([]byte("input")); err != nil {
+	// The worker owns the destination write, so it may already have failed by
+	// the time Write returns; Write then reports the same fatal error
+	// synchronously (see Write's done checks). Either way the error must also
+	// be published on Errors(), which is what this test asserts.
+	if _, err := i.Write([]byte("input")); err != nil && !errors.Is(err, want) {
 		t.Fatal(err)
 	}
 	select {
