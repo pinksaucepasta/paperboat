@@ -84,7 +84,7 @@ func uninstallRoots(state string) ([]ownedRoot, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !cert.IsCA || cert.CheckSignatureFrom(cert) != nil || !cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || cert.PermittedDNSDomains[0] != "."+suffix {
+		if !cert.IsCA || cert.CheckSignatureFrom(cert) != nil || !cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || !splitdns.CAConstraintMatches(cert.PermittedDNSDomains[0], suffix) {
 			return nil, errors.New("retained certificate is not an owned constrained root")
 		}
 		if cert.Subject.CommonName != "Paperboat Local Root CA" || len(cert.Subject.Organization) != 1 || cert.Subject.Organization[0] != "Paperboat Local Development CA" {

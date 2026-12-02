@@ -39,8 +39,9 @@ type ProxyConfig struct {
 	// route yet (a service that just started): it may refresh the machine's services and returns once
 	// a route can have arrived, within ctx. Nil fails such a hello at once.
 	AwaitRoute func(ctx context.Context, hostname string) bool
-	// ConsoleURL is linked from the bare-domain page when no machine is known; only https URLs are used.
-	ConsoleURL string
+	// ConsoleURL returns the console address linked from the bare-domain page when no machine is known;
+	// only https URLs are used. Nil leaves the page without a link.
+	ConsoleURL func(context.Context) string
 }
 
 // awaitRouteTimeout bounds how long a TLS hello waits for a just-started service's route.
@@ -64,7 +65,7 @@ type Proxy struct {
 	httpsTransports  map[string]*http.Transport // by SNI host, bounded by maxHTTPSTransports
 	issueCertificate func(context.Context, string) (tls.Certificate, error)
 	awaitRoute       func(context.Context, string) bool
-	consoleURL       string
+	consoleURL       func(context.Context) string
 	httpListener     net.Listener
 	httpsListener    net.Listener
 	portServers      []*http.Server
@@ -239,8 +240,17 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !localPageRequest(w, r) {
 			return
 		}
+		consoleURL := ""
 		p.certCacheMu.RLock()
-		data := rootPageData(p.domain, p.consoleURL, p.machines)
+		known := len(p.machines) > 0
+		p.certCacheMu.RUnlock()
+		if !known && p.consoleURL != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			consoleURL = p.consoleURL(ctx)
+			cancel()
+		}
+		p.certCacheMu.RLock()
+		data := rootPageData(p.domain, consoleURL, p.machines, p.routes)
 		p.certCacheMu.RUnlock()
 		writePage(w, r, data)
 		return
@@ -392,7 +402,7 @@ func (p *Proxy) routedName(name string) (permitted, machine bool) {
 		permitted = false
 	}
 	_, machine = p.machines[name]
-	return permitted, machine
+	return permitted, machine || name == p.domain // the bare domain serves the local access page
 }
 
 // knownMachinePort reports whether name is <port>.<machine> for a machine this gateway routes.

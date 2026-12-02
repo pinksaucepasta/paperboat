@@ -111,3 +111,43 @@ func TestCertificateWaitCancelsWithoutBlockingRegistry(t *testing.T) {
 	}
 	g.mu.Unlock()
 }
+
+func TestCertificateForTheBareDomainNeedsOnlyTheOwnedGateway(t *testing.T) {
+	g, owner := certificateGuard(t)
+	bundle, err := g.certificate(t.Context(), owner, "owner", "local.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.X509KeyPair(bundle.CertificatePEM, bundle.PrivateKeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaf.VerifyHostname("local.example.test") != nil || len(leaf.DNSNames) != 1 {
+		t.Fatalf("bare-domain leaf names %v", leaf.DNSNames)
+	}
+	rootBlock, _ := pem.Decode(bundle.RootCAPEM)
+	root, err := x509.ParseCertificate(rootBlock.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "local.example.test"}); err != nil {
+		t.Fatalf("bare-domain leaf does not chain: %v", err)
+	}
+	foreign := &certificateConnection{identity: "other"}
+	if _, err := g.certificate(t.Context(), foreign, "other", "local.example.test"); err == nil {
+		t.Fatal("a connection without the gateway got the bare-domain certificate")
+	}
+	if _, err := g.certificate(t.Context(), owner, "owner", "example.test"); err == nil {
+		t.Fatal("a name above the domain was issued")
+	}
+	g.leases["gateway"].port = 80
+	if _, err := g.certificate(t.Context(), owner, "owner", "local.example.test"); err == nil {
+		t.Fatal("the bare-domain certificate outlived the gateway")
+	}
+}

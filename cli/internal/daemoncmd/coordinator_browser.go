@@ -73,7 +73,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	state := &browserGatewayState{}
 	state.set(routes, byAddress, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
-	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{DeniedHosts: denied, Domain: c.localDomain(), Routes: routes, IssueCertificate: func(certCtx context.Context, hostname string) (tls.Certificate, error) {
+	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), Routes: routes, IssueCertificate: func(certCtx context.Context, hostname string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
 		defer cancel()
 		if life != nil {
@@ -82,6 +82,9 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		current, _, deniedNow := state.get()
 		if deniedNow[hostname] {
 			return tls.Certificate{}, errors.New("configured browser alias destination is unavailable")
+		}
+		if hostname == c.localDomain() { // the bare-domain page: no machine or port behind it
+			return c.issueBrowserCertificate(certCtx, client, hostname, "", 0)
 		}
 		route, ok := browserRouteForHostDomain(current, hostname, c.localDomain())
 		if !ok {
@@ -396,7 +399,7 @@ func (c *Coordinator) issueBrowserCertificate(ctx context.Context, client guarde
 		return tls.Certificate{}, errors.New("invalid local certificate issuer")
 	}
 	root, err := x509.ParseCertificate(rootBlock.Bytes)
-	if err != nil || !root.IsCA || !root.PermittedDNSDomainsCritical || len(root.PermittedDNSDomains) != 1 || root.PermittedDNSDomains[0] != "."+c.localDomain() {
+	if err != nil || !root.IsCA || !root.PermittedDNSDomainsCritical || len(root.PermittedDNSDomains) != 1 || !splitdns.CAConstraintMatches(root.PermittedDNSDomains[0], c.localDomain()) {
 		return tls.Certificate{}, errors.New("local certificate issuer must be namespace constrained")
 	}
 	cert, err := tls.X509KeyPair(bundle.CertificatePEM, bundle.PrivateKeyPEM)

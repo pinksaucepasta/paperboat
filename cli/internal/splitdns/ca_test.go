@@ -169,7 +169,7 @@ func TestLoadOrCreateConstrainedCARejectsWrongOrUnconstrainedRoot(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ca.caCert.PermittedDNSDomainsCritical || len(ca.caCert.PermittedDNSDomains) != 1 || ca.caCert.PermittedDNSDomains[0] != ".local.example.test" {
+	if !ca.caCert.PermittedDNSDomainsCritical || len(ca.caCert.PermittedDNSDomains) != 1 || ca.caCert.PermittedDNSDomains[0] != testBrowserDomain {
 		t.Fatalf("constraints=%v critical=%v", ca.caCert.PermittedDNSDomains, ca.caCert.PermittedDNSDomainsCritical)
 	}
 	if _, err := LoadOrCreateConstrainedCA(dir, "devbox"); err == nil {
@@ -210,5 +210,51 @@ func TestIssuedLeafUsesAP256Key(t *testing.T) {
 	}
 	if leaf.KeyUsage != x509.KeyUsageDigitalSignature || leaf.CheckSignatureFrom(ca.caCert) != nil {
 		t.Fatalf("leaf key usage %v or signature is wrong", leaf.KeyUsage)
+	}
+}
+
+func TestDomainConstrainedCAIssuesTheBareDomainOnly(t *testing.T) {
+	ca, err := LoadOrCreateConstrainedCA(t.TempDir(), testBrowserDomain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafPEM, _, err := ca.IssueCertificate([]string{testBrowserDomain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(leafPEM)
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.caCert)
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: testBrowserDomain}); err != nil {
+		t.Fatalf("bare-domain leaf does not verify: %v", err)
+	}
+	subPEM, _, err := ca.IssueCertificate([]string{"*.laptop." + testBrowserDomain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subBlock, _ := pem.Decode(subPEM)
+	sub, err := x509.ParseCertificate(subBlock.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sub.Verify(x509.VerifyOptions{Roots: roots, DNSName: "3000.laptop." + testBrowserDomain}); err != nil {
+		t.Fatalf("port leaf does not verify against the domain-constrained CA: %v", err)
+	}
+	for _, outside := range []string{"example.test", "evil" + testBrowserDomain, "x.example.test"} {
+		if _, _, err := ca.IssueCertificate([]string{outside}); err == nil {
+			t.Fatalf("issued %q outside the namespace", outside)
+		}
+	}
+	// An older CA constrained to names beneath the domain (".<domain>") cannot cover the domain itself.
+	ca.caCert.PermittedDNSDomains = []string{"." + testBrowserDomain}
+	if _, _, err := ca.IssueCertificate([]string{testBrowserDomain}); err == nil {
+		t.Fatal("a subdomain-only CA issued the bare domain")
+	}
+	if !CAConstraintMatches(testBrowserDomain, testBrowserDomain) || !CAConstraintMatches("."+testBrowserDomain, testBrowserDomain) || CAConstraintMatches("example.test", testBrowserDomain) || CAConstraintMatches("", "") {
+		t.Fatal("CAConstraintMatches is wrong")
 	}
 }

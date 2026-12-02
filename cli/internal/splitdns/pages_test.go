@@ -26,7 +26,7 @@ func pageTestProxy(t *testing.T, consoleURL string) *Proxy {
 		"jellyfin.laptop." + testBrowserDomain: {Address: address, Port: 8080},
 		"22.homelab." + testBrowserDomain:      {Address: netip.MustParseAddr("127.100.0.3"), Port: 22},
 	}
-	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: routes, ConsoleURL: consoleURL,
+	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: routes, ConsoleURL: func(context.Context) string { return consoleURL },
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
 			return nil, errors.New("no dial in page tests")
 		}})
@@ -71,7 +71,7 @@ func assertPageSecurity(t *testing.T, recorder *httptest.ResponseRecorder) strin
 		t.Fatalf("CSP %q does not admit the served style block", csp)
 	}
 	lower := strings.ToLower(body)
-	for _, banned := range []string{"<script", " on", "javascript:", "http://", "//fonts", "<link", "<img", "url("} {
+	for _, banned := range []string{"<script", " on", "javascript:", "http://", "//fonts", "<link", "<img", "url(h", "url(/", "url('", `url("`} {
 		if banned == " on" {
 			if regexp.MustCompile(`<[^>]*\son[a-z]+=`).MatchString(lower) {
 				t.Fatalf("page has an inline event handler: %s", body)
@@ -121,7 +121,7 @@ func TestMachinePageListsPortsWithNamesAndStrictCSP(t *testing.T) {
 
 func TestRootPageListsKnownMachines(t *testing.T) {
 	body := assertPageSecurity(t, getPage(t, pageTestProxy(t, "https://console.example.test/machines"), testBrowserDomain))
-	for _, want := range []string{"Paperboat local access", `href="https://laptop.` + testBrowserDomain + `/"`, `href="https://homelab.` + testBrowserDomain + `/"`, "2 open ports", "1 open port"} {
+	for _, want := range []string{"<details>", "Local access", `href="https://3000.laptop.` + testBrowserDomain + `/"`, "jellyfin", `href="https://laptop.` + testBrowserDomain + `/"`, `href="https://homelab.` + testBrowserDomain + `/"`, "2 open ports", "1 open port"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("root page lacks %q:\n%s", want, body)
 		}
@@ -160,11 +160,11 @@ func TestPagesEmptyStates(t *testing.T) {
 	if !strings.Contains(machine, "No open ports on laptop yet. Start a server and it appears here.") {
 		t.Fatalf("machine empty state missing:\n%s", machine)
 	}
-	root := renderPage(t, rootPageData(testBrowserDomain, "https://console.example.test/", nil), "root")
+	root := renderPage(t, rootPageData(testBrowserDomain, "https://console.example.test/", nil, nil), "root")
 	if !strings.Contains(root, `<a href="https://console.example.test/">Open the Paperboat console</a>`) {
 		t.Fatalf("root empty state lacks the console link:\n%s", root)
 	}
-	plain := renderPage(t, rootPageData(testBrowserDomain, "", nil), "root-no-console")
+	plain := renderPage(t, rootPageData(testBrowserDomain, "", nil, nil), "root-no-console")
 	if strings.Contains(plain, "<a ") || !strings.Contains(plain, "Add one from the Paperboat console.") {
 		t.Fatalf("root empty state without console:\n%s", plain)
 	}
@@ -174,7 +174,7 @@ func TestPagesEscapeHostileNames(t *testing.T) {
 	hostile := `<script>alert(1)</script>"><img src=x onerror=alert(2)>`
 	data := pageData{Title: hostile, Machine: true, Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, URL: hostURL("3000.laptop." + testBrowserDomain)}}}
 	machine := renderPage(t, data, "machine")
-	root := renderPage(t, pageData{Title: hostile, Machines: []pageMachine{{Label: hostile, Ports: hostile, Host: hostile, URL: hostURL("laptop." + testBrowserDomain)}}}, "root")
+	root := renderPage(t, pageData{Title: hostile, Machines: []pageMachine{{Label: hostile, Count: hostile, Host: hostile, URL: hostURL("laptop." + testBrowserDomain), Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, URL: hostURL("3000.laptop." + testBrowserDomain)}}}}}, "root")
 	for _, body := range []string{machine, root} {
 		if strings.Contains(body, "<script>") || strings.Contains(body, "<img") || !strings.Contains(body, "&lt;script&gt;") {
 			t.Fatalf("hostile name not escaped:\n%s", body)
@@ -189,7 +189,53 @@ func TestPagesEscapeHostileNames(t *testing.T) {
 			t.Fatalf("safeConsoleURL(%q) = %q", bad, got)
 		}
 	}
-	if bytes.Contains([]byte(renderPage(t, rootPageData(testBrowserDomain, "javascript:alert(1)", nil), "js-console")), []byte("javascript")) {
+	if bytes.Contains([]byte(renderPage(t, rootPageData(testBrowserDomain, "javascript:alert(1)", nil, nil), "js-console")), []byte("javascript")) {
 		t.Fatal("javascript console URL rendered")
+	}
+}
+
+// TestRenderPageFixtures writes sample pages under a real zone for screenshots:
+// PB_PAGE_FIXTURE_DIR=dir PB_PAGE_FIXTURE_DOMAIN=<zone> go test -run TestRenderPageFixtures.
+func TestRenderPageFixtures(t *testing.T) {
+	dir, domain := os.Getenv("PB_PAGE_FIXTURE_DIR"), os.Getenv("PB_PAGE_FIXTURE_DOMAIN")
+	if dir == "" || domain == "" {
+		t.Skip("set PB_PAGE_FIXTURE_DIR and PB_PAGE_FIXTURE_DOMAIN to render screenshot fixtures")
+	}
+	laptop, homelab := netip.MustParseAddr("127.100.0.2"), netip.MustParseAddr("127.100.0.3")
+	routes := map[string]BrowserRoute{
+		"3000.laptop." + domain: {Address: laptop, Port: 3000}, "5173.laptop." + domain: {Address: laptop, Port: 5173},
+		"8080.laptop." + domain: {Address: laptop, Port: 8080}, "api.laptop." + domain: {Address: laptop, Port: 8080},
+		"web.laptop." + domain: {Address: laptop, Port: 3000}, "8096.homelab." + domain: {Address: homelab, Port: 8096},
+		"jellyfin.homelab." + domain: {Address: homelab, Port: 8096}, "443.homelab." + domain: {Address: homelab, Port: 443, HTTPS: true},
+	}
+	proxy, err := NewProxy(ProxyConfig{Domain: domain, Routes: routes, DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("none") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, host := range map[string]string{"machine.html": "laptop." + domain, "root.html": domain} {
+		recorder := getPage(t, proxy, host)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s: %d", name, recorder.Code)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), recorder.Body.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, data := range map[string]pageData{"machine-empty.html": machinePageData("laptop."+domain, domain, nil, nil), "root-empty.html": rootPageData(domain, "https://console.example.test/", nil, nil)} {
+		recorder := httptest.NewRecorder()
+		writePage(recorder, httptest.NewRequest(http.MethodGet, "http://"+domain+"/", nil), data)
+		if err := os.WriteFile(filepath.Join(dir, name), recorder.Body.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestProxyAdmitsTheBareDomainForTLS(t *testing.T) {
+	proxy := pageTestProxy(t, "")
+	if _, page := proxy.routedName(testBrowserDomain); !page {
+		t.Fatal("the bare domain is not admitted for a certificate")
+	}
+	if permitted, page := proxy.routedName("x" + testBrowserDomain); permitted || page {
+		t.Fatal("a look-alike of the bare domain was admitted")
 	}
 }
