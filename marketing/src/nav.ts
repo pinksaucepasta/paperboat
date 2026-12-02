@@ -1,12 +1,11 @@
 import { consoleUrl, sourceUrl, statusUrl } from "./site"
 import { compares } from "./compare-data"
-import { features, useCases } from "./features"
+import { useCases } from "./features"
 import { legalPages } from "./legal-data"
 
 /** The site's navigation, in one place: the header and the footer both read it. */
 export type NavLink = { href: string; label: string }
 
-export const featureLinks: NavLink[] = features.map((item) => ({ href: `/features/${item.slug}/`, label: item.name }))
 export const useCaseLinks: NavLink[] = useCases.map((item) => ({ href: `/use-cases/${item.slug}/`, label: item.name }))
 export const compareLinks: NavLink[] = compares.map((item) => ({ href: `/compare/${item.slug}/`, label: item.label }))
 
@@ -16,6 +15,7 @@ export const topLinks: NavLink[] = [
   { href: "/pricing/", label: "Pricing" },
   { href: "/security/", label: "Security" },
   { href: "/docs/", label: "Docs" },
+  { href: "/blog/", label: "Blog" },
 ]
 
 /** The comparisons the footer lists by name; the rest are one click away on /compare. */
@@ -29,12 +29,11 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
       { href: "/pricing/", label: "Pricing" },
       { href: "/security/", label: "Security" },
       { href: "/docs/", label: "Docs" },
-      { href: sourceUrl, label: "Source code" },
-      { href: consoleUrl, label: "Sign in" },
-      ...(statusUrl ? [{ href: "/status/", label: "Status" }] : []),
+  { href: "/blog/", label: "Blog" },
+      { href: consoleUrl, label: "Console" },
     ],
   },
-  { title: "Features", links: featureLinks },
+  { title: "Use cases", links: useCaseLinks },
   {
     title: "Compare",
     links: [
@@ -42,11 +41,15 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
       { href: "/compare/", label: "All comparisons" },
     ],
   },
-  { title: "Use cases", links: useCaseLinks },
+  {
+    title: "Resources",
+    links: [
+      ...(statusUrl ? [{ href: "/status/", label: "Status" }] : []),
+      { href: sourceUrl, label: "Source code" },
+      { href: "/report-abuse/", label: "Report abuse" },
+    ],
+  },
 ]
 
 /** The legal pages, in the footer's bottom row. */
-export const legalLinks: NavLink[] = [
-  ...legalPages.map((page) => ({ href: `/legal/${page.slug}/`, label: page.short })),
-  { href: "/report-abuse/", label: "Report abuse" },
-]
+export const legalLinks: NavLink[] = legalPages.map((page) => ({ href: `/legal/${page.slug}/`, label: page.short }))

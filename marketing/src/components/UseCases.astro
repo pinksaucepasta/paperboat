@@ -1,0 +1,306 @@
+---
+/**
+ * "Built for how you work": three use cases behind tabs, each a short list and a mockup. No script:
+ * radio inputs pick the tab, as in Install and Plans. On a phone the two mockups stack.
+ */
+import { installerBase, localDomain } from "../site"
+const id = `uc-${Math.random().toString(36).slice(2, 8)}`
+const cases = [
+  {
+    key: "agents",
+    tab: "AI agents",
+    title: "Ready-made sandboxes for your agents.",
+    text: "One recipe can start hundreds of preconfigured sandboxes, all with the ENV, config and previews you chose.",
+    rows: [
+      ["Recipes", "hundreds of identical sandboxes"],
+      ["Scoped tokens", "only the machines and actions you allow"],
+      ["ENV", "secrets at run time, not in the image"],
+      ["Remote commands", "pb exec, built for agents"],
+    ],
+    href: "/use-cases/ai-agents/",
+    more: "Paperboat for AI agents",
+  },
+  {
+    key: "teams",
+    tab: "Teams",
+    title: "Shared machines for your team.",
+    text: "Stop passing keys around. Give each person what they need on each machine, and take it back in one step.",
+    rows: [
+      ["Teams and access", "groups, tags and rules"],
+      ["Team ENV", "one place for team secrets"],
+      ["Shared terminals", "recorded to your own S3"],
+      ["Activity log", "every action, exportable"],
+    ],
+    href: "/use-cases/teams/",
+    more: "Paperboat for teams",
+  },
+  {
+    key: "lab",
+    tab: "Home lab",
+    title: "Your home lab, from anywhere.",
+    text: "Install Paperboat on the server at home and on your laptop. Every app on it opens by a short name, wherever you are.",
+    rows: [
+      ["Private access", "short names for every app"],
+      ["Tunnels and domains", "one app on your own domain"],
+      ["Config sync", "same dotfiles everywhere"],
+      ["Self-hosting", "your own relay and edge"],
+    ],
+    href: "/use-cases/homelab/",
+    more: "Paperboat for home labs",
+  },
+]
+const bars = [30, 42, 38, 55, 48, 62, 58, 70, 66, 82, 76, 60, 52, 64]
+const sites = [
+  [`jellyfin.${localDomain}`, "Jellyfin"],
+  [`8123.homelab.${localDomain}`, "Home Assistant"],
+  ["photos.example.com", "Public, your domain"],
+]
+const activity = [
+  ["09:14", "maya", "exec · db", "denied"],
+  ["09:11", "raj", "terminal · prod-1", "allowed"],
+  ["09:02", "ana", "env set · acme", "allowed"],
+]
+---
+
+<div class="uc">
+  {cases.map((item, i) => <input class="uc-input" type="radio" name={id} id={`${id}-${item.key}`} checked={i === 0} />)}
+  <div class="d-head">
+    <h2 class="d-title">Built for how you work.</h2>
+    <div class="tabs" role="group" aria-label="Use case">
+      {cases.map((item) => <label for={`${id}-${item.key}`}>{item.tab}</label>)}
+    </div>
+  </div>
+
+  <div class="d-card panels">
+    {
+      cases.map((item) => (
+        <div class={`uc-panel p-${item.key}`}>
+          <div class="text">
+            <h3>{item.title}</h3>
+            <p>{item.text}</p>
+            <dl>
+              {item.rows.map(([name, line]) => (
+                <div>
+                  <dt>{name}</dt>
+                  <dd>{line}</dd>
+                </div>
+              ))}
+            </dl>
+            <a class="d-link" href={item.href}>{item.more} →</a>
+          </div>
+          <div class="stage">
+            {item.key === "agents" && (
+              <>
+                <div class="back dark">
+                  <div class="bar d-mono">agent-3</div>
+<pre><span class="dim"># in your sandbox or CI job</span>
+$ curl -fsSL {installerBase} \
+    | PB_RECIPE=$TOKEN sh
+<span class="ok">✓</span> Paired as agent-3
+<span class="ok">✓</span> Secrets loaded from agent-env
+$ pb exec build-01 -- make test
+ok   128 tests passed</pre>
+                </div>
+                <div class="front d-float">
+                  <div class="fhead"><b>API token · agent</b><span>scoped</span></div>
+                  <ul class="kv">
+                    <li><span>Machines</span><code>tag:agents</code></li>
+                    <li><span>Actions</span><code>exec, preview</code></li>
+                    <li><span>Secrets</span><code>agent-env, at run time</code></li>
+                    <li><span>Expires</span><code class="warn">in 7 days</code></li>
+                  </ul>
+                </div>
+              </>
+            )}
+            {item.key === "teams" && (
+              <>
+                <div class="back d-float">
+                  <div class="bar d-mono light">policy.json</div>
+<pre class="policy">{"{"}
+  <span class="key">"src"</span>:   ["group:ops"],
+  <span class="key">"dst"</span>:   ["tag:prod"],
+  <span class="key">"allow"</span>: ["terminal", "exec"]
+{"}"}</pre>
+                </div>
+                <div class="front d-float">
+                  <div class="fhead"><b>Team activity</b><span>acme</span></div>
+                  <ul class="log d-mono">
+                    {activity.map(([time, who, what, verdict]) => (
+                      <li>
+                        <span class="time">{time}</span>
+                        <span class="who">{who}</span>
+                        <span class="what">{what}</span>
+                        <span class={verdict === "denied" ? "bad" : "good"}>{verdict}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </>
+            )}
+            {item.key === "lab" && (
+              <>
+                <div class="back d-float">
+                  <div class="browser">
+                    <i></i><i></i><i></i>
+                    <span class="url d-mono">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+                      grafana.homelab.{localDomain}
+                    </span>
+                  </div>
+                  <div class="chart">
+                    <p>homelab · CPU</p>
+                    <div class="bars" aria-hidden="true">
+                      {bars.map((h, n) => <span class:list={{ hot: n === 9 || n === 10 }} style={`height:${h}%`} />)}
+                    </div>
+                  </div>
+                </div>
+                <div class="front sites">
+                  {sites.map(([host, name]) => (
+                    <div class="d-float site"><code>{host}</code><span>{name}</span></div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  .uc-input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .tabs {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 7px;
+    background: var(--surface-strong);
+  }
+
+  .tabs label {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: var(--text-code);
+    color: #50545c;
+    cursor: pointer;
+  }
+
+  .uc-input:nth-of-type(1):checked ~ .d-head label:nth-child(1),
+  .uc-input:nth-of-type(2):checked ~ .d-head label:nth-child(2),
+  .uc-input:nth-of-type(3):checked ~ .d-head label:nth-child(3) {
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  }
+
+  .uc-input:focus-visible ~ .d-head .tabs {
+    outline: 2px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  /* The three panels share one cell, so switching never moves the page. */
+  .panels {
+    display: grid;
+    margin-top: var(--s6);
+  }
+
+  .uc-panel {
+    grid-area: 1 / 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.25s ease;
+  }
+
+  .uc-input:nth-of-type(1):checked ~ .panels .p-agents,
+  .uc-input:nth-of-type(2):checked ~ .panels .p-teams,
+  .uc-input:nth-of-type(3):checked ~ .panels .p-lab {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  /* One card holds the panel: the text sits straight in it, the picture is the grey stage beside it. */
+  .text {
+    padding: var(--s6) 28px;
+    container-type: inline-size;
+  }
+
+  @media (min-width: 900px) {
+    .uc-panel {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    }
+  }
+
+  .text p {
+    margin-top: var(--s3);
+    color: var(--fog);
+    line-height: 1.6;
+  }
+
+  dl {
+    margin: var(--s5) 0 0;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-ui);
+  }
+
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--s4);
+    padding: 11px 0;
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  dt {
+    flex: none;
+  }
+
+  dd {
+    margin: 0;
+    color: #8a8d94;
+    text-align: right;
+  }
+
+  /* A column too narrow for name and line side by side stacks them. */
+  @container (max-width: 440px) {
+    dl div {
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    dd {
+      text-align: left;
+    }
+  }
+
+  .text .d-link {
+    display: inline-block;
+    margin-top: 20px;
+  }
+
+  @media (max-width: 620px) {
+    .tabs {
+      display: flex;
+      width: 100%;
+    }
+
+    .tabs label {
+      flex: 1;
+      justify-content: center;
+      padding-inline: var(--s2);
+    }
+
+    .text {
+      padding: var(--s5) var(--s4);
+    }
+  }
+</style>

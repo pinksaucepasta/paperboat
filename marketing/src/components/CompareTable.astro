@@ -168,7 +168,7 @@ const empty = (text: string) => text === "n/a" || text === "No"
     background: color-mix(in srgb, var(--ground) 94%, transparent);
     backdrop-filter: saturate(1.6) blur(14px);
     -webkit-backdrop-filter: saturate(1.6) blur(14px);
-    box-shadow: 0 1px 0 var(--rule);
+    box-shadow: 0 0.5px 0 var(--rule);
     overflow: hidden;
   }
 
@@ -270,7 +270,7 @@ const empty = (text: string) => text === "n/a" || text === "No"
 
   .row {
     padding-block: 14px;
-    border-top: 1px solid var(--rule);
+    border-top: 0.5px solid var(--rule);
     font-size: var(--text-ui);
     line-height: 1.45;
   }
@@ -311,7 +311,7 @@ const empty = (text: string) => text === "n/a" || text === "No"
     gap: 16px;
     margin-top: 64px;
     padding-top: 24px;
-    border-top: 1px solid var(--rule);
+    border-top: 0.5px solid var(--rule);
     font-size: var(--text-small);
     color: var(--fog);
   }

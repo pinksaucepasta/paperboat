@@ -1,465 +1,378 @@
 ---
-import { Image } from "astro:assets"
 import Page from "../layouts/Page.astro"
-import machines from "../assets/console/machines.png"
-import terminals from "../assets/console/terminals.png"
-import previews from "../assets/console/previews.png"
 import Install from "../components/Install.astro"
-import Icon from "../components/Icon.astro"
 import Plans from "../components/Plans.astro"
-import Closing from "../components/Closing.astro"
-import FeatureIndex from "../components/FeatureIndex.astro"
-import Addresses from "../components/Addresses.astro"
-import Term from "../components/Term.astro"
-import HeroUses from "../components/HeroUses.astro"
+import UseCases from "../components/UseCases.astro"
+import Bento from "../components/Bento.astro"
+import Encrypted from "../components/Encrypted.astro"
+import FeatureCells from "../components/FeatureCells.astro"
+import NightEnd from "../components/NightEnd.astro"
 import { softwareSchema } from "../schema"
 import { features } from "../features"
-import { compares } from "../compare-data"
-import { installerBase, localDomain, previewDomain } from "../site"
+import { boatPath } from "../site"
 
 const description =
   "Persistent terminals, keyless SSH, public previews and encrypted secrets for all your machines. Free for personal use."
 
-const addresses: [string, string][] = [
-  [`3000.studio.${localDomain}`, "The dev server on studio"],
-  [`grafana.homelab.${localDomain}`, "Grafana, by name"],
-  [`jellyfin.${localDomain}`, "Jellyfin, by a short name"],
-  [`studio.${localDomain}`, "Everything studio serves"],
+// The four comparisons the home page shows, with what Paperboat adds to each.
+const versus = [
+  { slug: "tailscale", name: "Tailscale", mark: "T", tint: "#e8edff", line: "Reach your machines, then work on them: terminals, files, secrets and previews.", adds: ["Terminals", "Files", "ENV", "Previews"] },
+  { slug: "ngrok", name: "ngrok", mark: "n", tint: "#eaf6ee", line: "Public links like ngrok, plus terminals, SSH and files on the same machines.", adds: ["Terminals", "SSH", "Files"] },
+  { slug: "cloudflare-tunnel", name: "Cloudflare Tunnel", mark: "C", tint: "#fff1e6", line: "Put a service online on your own domain, with no DNS to move.", adds: ["Own domain", "No DNS move"] },
+  { slug: "teleport", name: "Teleport", mark: "T", tint: "#f1ebff", line: "Keyless SSH and recorded sessions, with no cluster to run.", adds: ["Keyless SSH", "Recordings", "No cluster"] },
 ]
-
-const recipe = [
-  "# in your sandbox template",
-  "$ curl -fsSL \\",
-  `    ${installerBase} \\`,
-  "    | PB_RECIPE=$TOKEN sh",
-  "✓ Paired as sandbox-7",
-  "✓ Secrets loaded from sandbox-env",
-  `✓ Preview live for 2 hours`,
-]
-
-const versus = compares.filter((item) => ["tailscale", "ngrok", "cloudflare-tunnel", "teleport"].includes(item.slug))
 ---
 
 <Page
   title="Paperboat | Use every machine like it's right in front of you"
   description={description}
   schema={[softwareSchema(Astro.site, description)]}
+  preloadImage="/hero-sky.webp"
 >
-  <section class="hero">
-    <div class="wrap hero-grid">
-      <div>
-        <h1 class="h1 hero-title">Use every machine like it's right in front of you</h1>
+  <div class="home">
+    <section class="hero">
+      <div class="hero-inner">
+        <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span><span>Recipes: set up <span class="announce-long">a hundred </span>machines in one command</span><span aria-hidden="true">→</span></a>
+        <h1 class="hero-title">Use every machine like it's right in front of you</h1>
         <p class="hero-lede">
           Paperboat connects your computers so you can run terminals, share files, create tunnels, and sync secrets and config across them.
         </p>
-        <div id="install" class="hero-actions">
-          <Install />
+        <div id="install" class="glass">
+          <Install tone="light" />
         </div>
       </div>
-      <HeroUses />
-    </div>
-    <figure class="hero-shot">
-      <Image
-        src={machines}
-        alt="The Paperboat console: seven machines, six online, with their addresses, what each is running and this month's bandwidth."
-        widths={[1376, 2752]}
-        sizes="1376px"
-        format="png"
-        loading="eager"
-      />
-    </figure>
-  </section>
+    </section>
 
-  <section class="section" aria-label="Why Paperboat">
-    <div class="wrap">
-      <ul class="three">
-        <li>
-          <h2 class="h3">Nothing to open</h2>
-          <p>No port forwarding, no public IP, no VPN. Your machines find each other from any network.</p>
-        </li>
-        <li>
-          <h2 class="h3">Encrypted end to end</h2>
-          <p>Terminals, files and secrets are encrypted between your own machines. We can't read them.</p>
-        </li>
-        <li>
-          <h2 class="h3">One install, every system</h2>
-          <p>The same Paperboat on Linux, macOS and Windows. Install it, sign in, and the machine is there.</p>
-        </li>
-      </ul>
-    </div>
-  </section>
+    <section class="wrap block uc-block" aria-label="Use cases">
+      <UseCases />
+    </section>
 
-  <section class="section section-rule" aria-labelledby="terminal-title">
-    <div class="wrap">
-      <header class="split-head">
-        <h2 class="h2" id="terminal-title">Close the laptop. Keep the shell.</h2>
-        <div class="split-side">
-          <p>Your terminals run on the machine, not on your laptop. Come back hours later, from any computer, and pick up where you left off.</p>
-          <a class="more" href="/features/terminal/">Terminals <span aria-hidden="true">→</span></a>
-        </div>
-      </header>
-      <figure class="shot">
-        <Image src={terminals} alt="The console's Terminals page: four open terminals on studio, gpu-box and staging, one in use." widths={[1136, 2272]} sizes="1136px" format="png" />
-      </figure>
-    </div>
-  </section>
+    <section id="features" class="wrap block" aria-label="Highlights">
+      <Bento />
+    </section>
 
-  <section class="section section-rule" aria-labelledby="private-title">
-    <div class="wrap pair">
-      <div class="pair-text">
-        <h2 class="h2" id="private-title">Every port gets its own address</h2>
-        <p>
-          Open the dev server on your desktop, or Grafana on the box at home, by name. Real HTTPS, and only you can reach it.
-        </p>
-        <a class="more" href="/features/private-access/">Private access <span aria-hidden="true">→</span></a>
+    <section id="security" class="wrap block sec-block" aria-labelledby="security-title">
+      <Encrypted />
+    </section>
+
+    <section class="wrap block" aria-labelledby="all-title">
+      <div class="d-head">
+        <h2 class="d-title" id="all-title">Everything in one install</h2>
+        <p>{features.length} features on Linux, macOS and Windows, in order of how often you'll reach for them.</p>
       </div>
-      <Addresses rows={addresses} />
-    </div>
-  </section>
+      <FeatureCells />
+    </section>
 
-  <section class="section section-rule" aria-labelledby="preview-title">
-    <div class="wrap">
-      <header class="split-head">
-        <h2 class="h2" id="preview-title">Share what you're building</h2>
-        <div class="split-side">
-          <p>One command puts localhost on a public link like <code>quiet-river-4821.{previewDomain}</code>. Every request is kept, so you can see and replay it.</p>
-          <a class="more" href="/features/previews/">Previews <span aria-hidden="true">→</span></a>
+    <section id="pricing" class="wrap block" aria-labelledby="price-title">
+      <div class="d-head price-head">
+        <div>
+          <h2 class="d-title price-title" id="price-title">Free for personal use</h2>
+          <p class="price-lede">Every feature is free, and nothing is ever cut off. Pay for more bandwidth, or for a team.</p>
         </div>
-      </header>
-      <figure class="shot">
-        <Image src={previews} alt="The console's Previews page: three live previews on macbook, studio and staging, one visible only to its owner." widths={[1136, 2272]} sizes="1136px" format="png" />
-      </figure>
-    </div>
-  </section>
-
-  <section class="section section-rule" aria-labelledby="recipe-title">
-    <div class="wrap pair pair-flip">
-      <div class="pair-text">
-        <h2 class="h2" id="recipe-title">Every new machine, ready from the start</h2>
-        <p>
-          Spin up one sandbox or a hundred, for development, agents, pull request reviews or tests. Each joins set up your way, and you can reach
-          it from the first second.
-        </p>
-        <a class="more" href="/features/recipes/">Recipes <span aria-hidden="true">→</span></a>
       </div>
-      <Term lines={recipe} title="sandbox-7" />
-    </div>
-  </section>
-
-  <section class="section section-rule" aria-labelledby="all-title">
-    <div class="wrap">
-      <header class="split-head">
-        <h2 class="h2" id="all-title">Everything in one install</h2>
-        <div class="split-side">
-          <p>{features.length} features on Linux, macOS and Windows, and every one of them is on the free plan.</p>
-          <a class="more" href="/features/">All features <span aria-hidden="true">→</span></a>
-        </div>
-      </header>
-      <FeatureIndex />
-    </div>
-  </section>
-
-  <section class="section section-rule" aria-labelledby="price-title">
-    <div class="wrap">
-      <header class="split-head">
-        <h2 class="h2" id="price-title">Free for personal use</h2>
-        <div class="split-side">
-          <p>Every feature is free for personal use, and nothing is ever cut off. Pay for more bandwidth, or for a team.</p>
-          <a class="more" href="/pricing/">Pricing <span aria-hidden="true">→</span></a>
-        </div>
-      </header>
       <Plans />
-    </div>
-  </section>
+    </section>
 
-  <section class="section section-rule" aria-labelledby="versus-title">
-    <div class="wrap">
-      <header class="split-head">
-        <h2 class="h2" id="versus-title">Coming from another tool?</h2>
-        <div class="split-side">
-          <p>See what you keep, what you gain, and how to move over.</p>
-          <a class="more" href="/compare/">All comparisons <span aria-hidden="true">→</span></a>
-        </div>
-      </header>
+    <section id="compare" class="wrap block versus-block" aria-labelledby="versus-title">
+      <div class="versus-head">
+        <h2 class="d-title price-title" id="versus-title">Coming from another tool?</h2>
+        <p>See what you keep, what you gain, and how to move over.</p>
+        <a class="button button-primary all" href="/compare/">All comparisons <span aria-hidden="true">→</span></a>
+        <p class="also">Also: <a href="/compare/netbird/">vs NetBird</a></p>
+      </div>
       <ul class="versus">
         {
           versus.map((item) => (
             <li>
-              <a href={`/compare/${item.slug}/`}>
-                <span class="versus-name">Paperboat vs {item.label}</span>
-                <span class="versus-line">{item.tagline}</span>
-                <Icon name="arrow-right" size={16} class="versus-arrow" />
+              <a class="vs" href={`/compare/${item.slug}/`}>
+                <span class="marks">
+                  <span class="mark brand"><svg viewBox="0 0 600 360" width="18" height="11" fill="#fff" aria-hidden="true"><path fill-rule="evenodd" d={boatPath}></path></svg></span>
+                  <span class="d-mono vs-label">VS</span>
+                  <span class="mark" style={`background:${item.tint}`}>{item.mark}</span>
+                  <span class="out" aria-hidden="true">↗</span>
+                </span>
+                <span class="vs-name">Paperboat vs {item.name}</span>
+                <span class="vs-line">{item.line}</span>
+                <span class="chips">{item.adds.map((add) => <span>+ {add}</span>)}</span>
               </a>
             </li>
           ))
         }
       </ul>
-    </div>
-  </section>
+    </section>
 
-  <Closing />
+    <NightEnd />
+  </div>
 </Page>
 
 <style>
-  .pair {
-    display: grid;
-    gap: var(--s7);
-    align-items: center;
-  }
-
-  .pair-text {
-    display: grid;
-    gap: var(--s4);
-    justify-items: start;
-  }
-
-  .pair-text .h2 {
-    max-width: 16ch;
-  }
-
-  .pair-text p {
-    max-width: 44ch;
-    font-size: var(--text-lede);
-    line-height: 1.5;
-    color: var(--fog);
-  }
-
-  @media (min-width: 960px) {
-    .pair {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-      column-gap: var(--s8);
-    }
-
-    .pair-flip > :first-child {
-      order: 1;
-    }
-  }
-
+  /* The sky: pixel-art grass, water and clouds. */
   .hero {
-    padding-top: clamp(56px, 8vw, 112px);
+    padding: clamp(64px, 8vw, 104px) var(--gutter) clamp(72px, 8vw, 112px);
+    text-align: center;
+    color: var(--ink);
+    background: url("/hero-sky.webp") center 42% / cover no-repeat #4f9be6;
+  }
+
+  .hero-inner {
+    max-width: 960px;
+    margin-inline: auto;
   }
 
   .hero-title {
-    max-width: 16ch;
-  }
-
-  .hero-lede {
-    max-width: 48rem;
-    margin-top: var(--s5);
-    font-size: var(--text-lede);
-    line-height: 1.5;
-    color: var(--fog);
+    max-width: 820px;
+    margin-inline: auto;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
     text-wrap: balance;
   }
 
-  .hero-actions {
-    margin-top: var(--s7);
-  }
-
-  .hero-grid {
-    display: grid;
-    gap: var(--s7);
-  }
-
-  @media (min-width: 960px) {
-    .hero-grid {
-      grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-      column-gap: var(--s7);
-    }
-
-    /* The cards start level with the headline's capitals, not its line box (Figtree: 0.173em). */
-    .hero-grid :global(.uses) {
-      margin-top: calc(var(--text-h1) * 0.173);
-    }
-  }
-
-  /*
-   * Shown at the size it was captured (1376 px) so the console's text stays sharp: it starts on the
-   * text's left edge and runs off the right side of the screen.
-   */
-  .hero {
-    overflow-x: clip;
-  }
-
-  .hero-shot {
-    width: 1376px;
-    max-width: none;
-    margin: clamp(56px, 7vw, 88px) 0 0 max(var(--gutter), calc((100% - var(--max)) / 2));
-    border-radius: 12px;
-    overflow: hidden;
-    background: var(--paper);
-    box-shadow:
-      0 0 0 1px rgb(20 20 20 / 0.08),
-      0 1px 2px rgb(20 20 20 / 0.04),
-      0 32px 64px -32px rgb(20 20 20 / 0.18);
-  }
-
-  .hero-shot :global(img) {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-
-  /* A phone shows the console's left part at a readable size instead of the whole page shrunk. */
-  @media (max-width: 639px) {
-    .hero-shot {
-      height: 340px;
-    }
-
-    .hero-shot :global(img) {
-      width: 900px;
-      max-width: none;
-    }
-  }
-
-  .three {
-    display: grid;
-    gap: var(--s6);
-  }
-
-  .three li {
-    display: grid;
-    gap: var(--s3);
-    align-content: start;
-  }
-
-  .three p {
-    max-width: 38ch;
-    color: var(--fog);
-  }
-
-  @media (min-width: 900px) {
-    .three {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0;
-    }
-
-    .three li {
-      padding-inline: var(--s6);
-      border-left: 1px solid var(--rule);
-    }
-
-    .three li:first-child {
-      padding-left: 0;
-      border-left: 0;
-    }
-  }
-
-  /* A section's opening: the heading on the left, one short paragraph and a link on the right. */
-  .split-head {
-    display: grid;
-    gap: var(--s4) var(--s8);
-    margin-bottom: clamp(40px, 5vw, 64px);
-  }
-
-  .split-head .h2 {
-    max-width: 20ch;
-  }
-
-  .split-side {
-    display: grid;
-    gap: var(--s4);
-    align-content: start;
-    justify-items: start;
-  }
-
-  .split-side p {
-    max-width: 54ch;
-    font-size: var(--text-body);
-    color: var(--fog);
-  }
-
-  @media (min-width: 900px) {
-    .split-head {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      align-items: end;
-    }
-  }
-
-  .more {
+  /* The announcement above the title: a glass pill like the install box, lighter. */
+  .announce {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 10px;
+    max-width: 100%;
+    margin-bottom: 28px;
+    padding: 5px 14px 5px 5px;
+    border: 0.5px solid rgb(255 255 255 / 0.5);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.25);
+    backdrop-filter: blur(16px) saturate(1.3);
+    box-shadow: 0 8px 24px rgb(0 30 80 / 0.1);
     font-size: var(--text-ui);
     font-weight: 500;
     color: var(--ink);
+    white-space: nowrap;
+    transition: background 0.15s;
   }
 
-  .more span {
-    transition: transform 0.15s ease;
+  .announce:hover {
+    background: rgb(255 255 255 / 0.45);
   }
 
-  .more:hover span {
-    transform: translateX(3px);
+  .announce-tag {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--cobalt);
+    font-size: var(--text-small);
+    color: #fff;
   }
 
-  .shot {
-    width: fit-content;
+  /* On a phone the long line doesn't fit, so the words "a hundred" go. */
+  @media (max-width: 520px) {
+    .announce {
+      font-size: var(--text-small);
+    }
+
+    .announce-long {
+      display: none;
+    }
+  }
+
+  .hero-title {
+    text-shadow: 0 0 40px rgb(255 255 255 / 0.45);
+  }
+
+  .hero-lede {
+    /* em, not px: the lede font is fluid, so the width scales with it and the
+       text stays on two lines on laptop widths. */
+    max-width: 36em;
+    text-wrap: balance;
+    margin: 22px auto 0;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: #1f2733;
+    text-shadow: 0 0 24px rgb(255 255 255 / 0.6);
+  }
+
+  .glass {
+    display: inline-block;
+    /* A little wider than its content so the full curl command shows. */
+    width: 384px;
     max-width: 100%;
-    border-radius: 12px;
-    overflow: hidden;
-    background: var(--paper);
-    box-shadow:
-      0 0 0 1px rgb(20 20 20 / 0.08),
-      0 24px 48px -32px rgb(20 20 20 / 0.18);
+    margin-top: 36px;
+    border: 0.5px solid rgb(255 255 255 / 0.75);
+    border-radius: 9px;
+    background: rgb(255 255 255 / 0.55);
+    backdrop-filter: blur(16px) saturate(1.3);
+    box-shadow: 0 18px 50px rgb(0 30 80 / 0.22);
+    text-align: left;
   }
 
-  .shot :global(img) {
-    display: block;
-    width: 1136px;
-    max-width: 100%;
-    height: auto;
+  .glass :global(.install) {
+    width: min(560px, 100%);
+    gap: 0;
+  }
+
+  .block {
+    padding-top: clamp(56px, 7vw, 96px);
+  }
+
+  .uc-block {
+    padding-top: clamp(64px, 8vw, 96px);
+    padding-bottom: 0;
+  }
+
+  .sec-block {
+    padding-top: clamp(72px, 9vw, 112px);
+  }
+
+  .price-head > div {
+    max-width: 520px;
+  }
+
+  .price-title {
+    font-size: var(--text-h2);
+    line-height: 1.06;
+  }
+
+  .price-lede {
+    margin-top: 14px;
+    font-size: var(--text-body);
+    color: #61646b;
+  }
+
+  .price-head {
+    margin-bottom: var(--s6);
+  }
+
+  .versus-block {
+    padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
+  .versus-block {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 56px;
+    align-items: flex-start;
+  }
+
+  .versus-head {
+    flex: 1 1 280px;
+    max-width: 340px;
+    padding-top: var(--s2);
+  }
+
+  .versus-head p {
+    margin-top: 14px;
+    line-height: 1.55;
+    color: var(--fog);
+  }
+
+  .versus-head .all {
+    margin-top: var(--s5);
+  }
+
+  .versus-head .also {
+    margin-top: 14px;
+    font-size: var(--text-small);
+    color: #9a9ca3;
+  }
+
+  .also a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .versus {
-    border-top: 1px solid var(--rule);
-  }
-
-  .versus a {
+    flex: 999 1 560px;
+    min-width: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--s5);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5px;
+    background: var(--rule);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .vs {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 26px;
+    background: var(--paper);
+    transition: background 0.15s;
+  }
+
+  .vs:hover {
+    background: #fbfbfa;
+  }
+
+  .marks {
+    display: flex;
     align-items: center;
-    padding: var(--s5) var(--s2);
-    border-bottom: 1px solid var(--rule);
+    gap: 10px;
   }
 
-  .versus-name {
-    white-space: nowrap;
-    font-weight: 500;
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    font-weight: 600;
+    font-size: var(--text-code);
     color: var(--ink);
   }
 
-  .versus-line {
-    grid-column: 1;
+  .mark.brand {
+    background: var(--cobalt);
+  }
+
+  .vs-label {
+    font-size: var(--text-tiny);
+    color: #9a9ca3;
+  }
+
+  .out {
+    margin-left: auto;
+    color: #9a9ca3;
+  }
+
+  .vs-name {
+    margin-top: 18px;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--text-card);
+    letter-spacing: -0.025em;
+    color: var(--ink);
+  }
+
+  .vs-line {
+    margin-top: var(--s2);
     font-size: var(--text-ui);
+    line-height: 1.55;
     color: var(--fog);
   }
 
-  .versus a :global(.versus-arrow) {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    color: var(--fog);
-    transition: transform 0.15s ease;
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 32px;
   }
 
-  .versus a:hover :global(.versus-arrow) {
-    color: var(--ink);
-    transform: translateX(3px);
+  .chips span {
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #f4f4f1;
+    font-size: var(--text-tiny);
+    color: #3d4047;
   }
 
-  @media (min-width: 760px) {
-    .versus a {
-      grid-template-columns: 290px minmax(0, 1fr) auto;
+  @media (max-width: 620px) {
+    .versus {
+      grid-template-columns: minmax(0, 1fr);
     }
 
-    .versus-line {
-      grid-column: 2;
-    }
-
-    .versus a :global(.versus-arrow) {
-      grid-column: 3;
-      grid-row: 1;
+    .versus-head {
+      max-width: none;
     }
   }
 </style>

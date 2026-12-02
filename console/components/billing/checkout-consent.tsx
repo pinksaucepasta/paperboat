@@ -5,8 +5,9 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
 
 /**
- * The consent every purchase needs before it reaches Stripe (marketing /legal/refunds): no refunds, and an
- * express request to start during the EU/UK 14-day withdrawal period (Directive 2011/83/EU art. 7(3), 14(3)).
+ * The consent every purchase needs before it reaches Stripe (marketing /legal/refunds): the plan renews until
+ * cancelled, payments are not refunded except where the law requires it, and the service starts at once (an
+ * EU/UK consumer who withdraws within 14 days pays for the service up to then).
  * The server owns the wording and its version (client configuration `purchase_consent`); `terms` is the version
  * the buyer ticked, sent with the purchase, or null while unticked.
  */

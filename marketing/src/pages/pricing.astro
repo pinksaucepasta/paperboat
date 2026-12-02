@@ -1,20 +1,19 @@
 ---
 import Page from "../layouts/Page.astro"
-import Head from "../components/Head.astro"
 import Faq from "../components/Faq.astro"
-import Closing from "../components/Closing.astro"
+import NightEnd from "../components/NightEnd.astro"
 import Icon from "../components/Icon.astro"
 import Plans from "../components/Plans.astro"
-import { plans, speeds, topUp } from "../site"
-import { faq, featureGroups, planNames } from "../pricing-data"
+import { plans, topUp, addons } from "../site"
+import { faq, featureGroups } from "../pricing-data"
 import { breadcrumbSchema, faqSchema } from "../schema"
 
-const speedRows = [
-  [`Our edges and relays, combined`, `${plans[0].bandwidth}/mo, then ${speeds.after[0]}`, `${plans[1].bandwidth}/mo, then ${speeds.after[1]}`],
-  ["Relay speed while the allowance lasts", speeds.relay[0], speeds.relay[1]],
-  ["Browser terminals", "Never slowed", "Never slowed"],
-  ["Your own edges and relays", "Unlimited", "Unlimited"],
-  ["Direct traffic between your machines", "Unlimited", "Unlimited"],
+// Add-ons as cells of one hairline grid, like the home page's feature grid.
+const addOns = [
+  { tag: "PRO · TEAM", tone: "work", name: "Extra bandwidth", price: `${topUp.price} per ${topUp.size}`, line: "As often as you like. On a team it's shared." },
+  { tag: "TEAM", tone: "setup", name: "Single sign-on", price: `$${addons.sso}/mo`, line: "SAML or OIDC, on a team of any size." },
+  { tag: "TEAM", tone: "setup", name: "Directory sync", price: `$${addons.scim}/mo`, line: `SCIM. With single sign-on, both are $${addons.both}/mo.` },
+  { tag: "EVERY PLAN", tone: "online", name: "Your own relays and edges", price: "$0", line: "Run your own relay and tunnel server. Their traffic is free.", href: "/features/self-hosting/" },
 ]
 ---
 
@@ -23,64 +22,47 @@ const speedRows = [
   description="Every feature is free for personal use. Pro is $8 a month; Team is $15 a seat with roles, audit log and SSO."
   schema={[breadcrumbSchema(Astro.site, [["Pricing", "/pricing/"]]), faqSchema(faq)]}
 >
-  <Head title="Free for personal use" eyebrow="Pricing">
-    <p>Every feature is on every plan, and nothing is ever cut off. Pro adds more bandwidth, and Team adds people.</p>
-  </Head>
+  <div class="d-page">
+    <section class="wrap p-head">
+      <h1 class="p-title">Plans for developers, homelabs and teams</h1>
+    </section>
 
-  <section class="section plans-section" aria-label="Plans">
-    <div class="wrap">
+    <section class="wrap" aria-labelledby="plans-title">
+      <h2 class="visually-hidden" id="plans-title">Plans</h2>
       <Plans />
-    </div>
-  </section>
+    </section>
 
-  <section class="section section-tint" aria-labelledby="bandwidth-title">
-    <div class="wrap">
-      <header class="section-head">
-        <h2 class="h2" id="bandwidth-title">Never cut off</h2>
-        <p class="lede">
-          Traffic through our servers never stops. When you use your plan's bandwidth, it's slowed until the month resets. Through
-          <a href="/features/self-hosting/">your own relays and edges</a>, it's never counted.
-        </p>
-      </header>
-      <div class="scroll">
-        <table class="facts speeds">
-          <thead><tr><th scope="col"><span class="visually-hidden">Traffic</span></th><th scope="col">Free</th><th scope="col">Pro and Team</th></tr></thead>
-          <tbody>
-            {speedRows.map(([what, free, paid]) => <tr><th scope="row">{what}</th><td>{free}</td><td>{paid}</td></tr>)}
-          </tbody>
-        </table>
+    <section class="wrap block" aria-labelledby="addons-title">
+      <div class="d-head">
+        <h2 class="d-title" id="addons-title">Add-ons</h2>
       </div>
-      <div class="cols cols-3 rules">
-        <div class="stack">
-          <h3 class="h3">Need more?</h3>
-          <p class="rule-text">On Pro and Team, add {topUp.size} for {topUp.price}, as often as you like.</p>
-        </div>
-        <div class="stack">
-          <h3 class="h3">On a team</h3>
-          <p class="rule-text">Every seat brings {plans[1].bandwidth} a month. Bandwidth you add is shared by the whole team.</p>
-        </div>
-        <div class="stack">
-          <h3 class="h3">Always told</h3>
-          <p class="rule-text"><code>pb</code> and the console show how much bandwidth is left, and where to add more.</p>
-        </div>
+      <div class="cells">
+        {
+          addOns.map((item) => {
+            const Tag = item.href ? "a" : "div"
+            return (
+              <Tag class="cell" href={item.href}>
+                <span class={`tag d-mono ${item.tone}`}>{item.tag}</span>
+                <b>{item.name}</b>
+                <span class="price d-mono">{item.price}</span>
+                <span class="line">{item.line}</span>
+              </Tag>
+            )
+          })
+        }
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section class="section" aria-labelledby="table-title">
-    <div class="wrap">
-      <header class="section-head">
-        <h2 class="h2" id="table-title">Every feature by plan</h2>
-        <p class="lede">
-          Not sure which tool you need at all? <a href="/compare/">Compare Paperboat</a> with Tailscale, ngrok, Cloudflare Tunnel and others.
-        </p>
-      </header>
-      <div class="scroll" tabindex="0" role="region" aria-labelledby="table-title">
-        <table class="facts table">
+    <section class="wrap block" aria-labelledby="table-title">
+      <div class="d-head">
+        <h2 class="d-title" id="table-title">Compare plans</h2>
+      </div>
+      <div class="table-frame scroll" tabindex="0" role="region" aria-labelledby="table-title">
+        <table class="table">
           <thead>
             <tr>
               <th scope="col"><span class="visually-hidden">Feature</span></th>
-              {planNames.map((name) => <th scope="col">{name}</th>)}
+              {plans.map((plan) => <th scope="col">{plan.name}</th>)}
             </tr>
           </thead>
           {
@@ -88,7 +70,7 @@ const speedRows = [
               <tbody>
                 <tr class="group">
                   <th scope="colgroup" colspan="4">
-                    {group.title}
+                    <span class="d-mono">{group.title.toUpperCase()}</span>
                   </th>
                 </tr>
                 {group.rows.map((row) => (
@@ -98,7 +80,7 @@ const speedRows = [
                       <td>
                         {cell === true ? (
                           <>
-                            <Icon name="check" size={18} class="yes" />
+                            <Icon name="check" size={16} class="yes" />
                             <span class="visually-hidden">Included</span>
                           </>
                         ) : cell === false ? (
@@ -118,69 +100,193 @@ const speedRows = [
           }
         </table>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <Faq items={faq} title="Pricing questions" />
-  <Closing />
+    <div class="faq-block">
+      <Faq items={faq} title="Pricing questions" display />
+    </div>
+
+    <NightEnd />
+  </div>
 </Page>
 
 <style>
-  .speeds {
-    min-width: 560px;
+  .p-head {
+    padding-block: clamp(64px, 8vw, 104px) clamp(40px, 5vw, 56px);
+    text-align: center;
   }
 
-  .speeds tbody th {
-    width: 40%;
+  .p-title {
+    max-width: 15em;
+    margin-inline: auto;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
   }
 
-  .plans-section {
-    padding-top: 0;
+  .block {
+    padding-top: clamp(72px, 9vw, 112px);
   }
 
-  .rules {
-    margin-top: var(--s7);
-  }
-
-  .rule-text {
-    font-size: var(--text-ui);
-    line-height: 1.55;
-    color: var(--fog);
+  .d-head > p {
     text-wrap: pretty;
   }
 
+  .inline {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .inline:hover {
+    color: var(--cobalt);
+  }
+
+  /* Add-ons: one hairline grid, the home page's feature cells. */
+  .cells {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.5px;
+    margin-top: var(--s7);
+    background: var(--rule);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .cell {
+    display: flex;
+    flex-direction: column;
+    padding: var(--s5);
+    background: var(--paper);
+  }
+
+  a.cell {
+    transition: background 0.15s;
+  }
+
+  a.cell:hover {
+    background: #fbfbfa;
+  }
+
+  .tag {
+    font-size: var(--text-tiny);
+    letter-spacing: 0.05em;
+  }
+
+  .work {
+    color: var(--cobalt);
+  }
+
+  .online {
+    color: #b45309;
+  }
+
+  .setup {
+    color: #127a45;
+  }
+
+  .cell b {
+    margin-top: 18px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .price {
+    margin-top: var(--s1);
+    font-size: var(--text-code);
+    color: var(--ink);
+  }
+
+  .line {
+    margin-top: var(--s1);
+    font-size: var(--text-code);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  /* Compare plans: hairline rows, mono group labels. */
+  .table-frame {
+    margin-top: var(--s7);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
   .table {
-    min-width: 640px;
+    width: 100%;
+    min-width: 680px;
+    border-collapse: collapse;
+    font-size: var(--text-ui);
+    line-height: 1.5;
+  }
+
+  .table th,
+  .table td {
+    padding: 12px var(--s5);
+    border-bottom: 0.5px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
   }
 
   .table thead th {
-    font-size: var(--text-ui);
-    font-weight: 500;
+    padding-block: 18px;
+    font-weight: 600;
     color: var(--ink);
   }
 
   .table tbody th {
-    width: 46%;
+    width: auto;
     font-weight: 400;
     color: var(--text);
   }
 
   .table .group th {
-    padding-top: var(--s6);
-    font-weight: 500;
-    color: var(--ink);
-    border-bottom-color: var(--ink);
+    padding-block: 22px 10px;
+    font-size: var(--text-tiny);
+    letter-spacing: 0.05em;
+    font-weight: 400;
+    color: var(--fog);
   }
 
+  /* Values stay on one line; the feature column takes the wrapping. */
   .table td {
     color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .table tbody:last-child tr:last-child > * {
+    border-bottom: 0;
   }
 
   .table :global(.yes) {
-    color: var(--good);
+    color: var(--cobalt);
   }
 
   .no {
-    color: var(--fog);
+    color: #b9bbc0;
+  }
+
+  .faq-block {
+    padding-top: clamp(40px, 5vw, 64px);
+  }
+
+  .faq-block :global(.section) {
+    padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
+  @media (max-width: 900px) {
+    .cells {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 620px) {
+    .cells {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

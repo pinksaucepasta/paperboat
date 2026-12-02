@@ -1,7 +1,6 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Beat from "../../components/Beat.astro"
-import Term from "../../components/Term.astro"
+import Row from "../../components/Row.astro"
 import { tunnelDomain, publicTcp } from "../../site"
 
 const faq = [
@@ -11,7 +10,7 @@ const faq = [
   },
   {
     q: "Does the address ever change?",
-    a: `No. A tunnel's address under ${tunnelDomain} is made when you create it and stays with that tunnel until you delete it.`,
+    a: `Not by itself. A tunnel's address under ${tunnelDomain} is made when you create it and stays until you change it with <code>pb tunnel address</code> or delete the tunnel.`,
   },
   {
     q: "Can I put a database or another TCP service online?",
@@ -19,12 +18,27 @@ const faq = [
   },
   {
     q: "Can I limit who reaches a tunnel?",
-    a: "Yes. A tunnel created with <code>--private</code> or <code>--team</code> answers only you or your teammates, from their own signed-in machines.",
+    a: "Yes. A tunnel created with <code>--private</code> or <code>--team</code> answers only you, or the teammates you give access to, once they sign in.",
   },
   {
     q: "Where does HTTPS end?",
     a: "At the tunnel server, which then sends the request to your machine over an encrypted connection. With a <code>tls</code> route your app keeps its own certificate and the bytes pass through unread. You can also run the tunnel server yourself.",
   },
+]
+
+const uses = [
+  { title: "A side project on your domain", text: "api.example.com, served from the box under your desk, with a certificate that renews itself." },
+  { title: "A webhook that stays put", text: "Give a payment provider an address once. It still works after every reboot." },
+  { title: "A home service", text: "Put one app from your home server online, and keep the rest of the network closed." },
+  { title: "Several apps, one name", text: "Send /api to one app and the rest of the site to another, under the same address." },
+]
+
+const commands: [string, string][] = [
+  ["pb tunnel create api --port 8080", "Create a tunnel with a permanent address"],
+  ["pb domain add dev.acme.com", "Add your own domain"],
+  ["pb domain verify dev.acme.com", "Check its DNS and get its certificate"],
+  ["pb tunnel domain add api api.dev.acme.com --route default", "Serve the tunnel on a name of yours"],
+  ["pb tunnel status api", "See whether it's healthy, and why not"],
 ]
 ---
 
@@ -36,42 +50,261 @@ const faq = [
   faq={faq}
   related={["previews", "self-hosting", "teams"]}
   compare={["cloudflare-tunnel", "ngrok"]}
+  uses={uses}
+  commands={commands}
 >
   <p slot="lede">Give a service on your machine a public address that stays. It comes back by itself after a reboot, on our domain or your own.</p>
-  <Term slot="aside" lines={["$ pb tunnel create api --port 8080", "✓ Created tunnel api", `https://calm-summer-beach-3476.${tunnelDomain}`]} />
 
-  <Beat id="domain-title" title="On your own domain">
-    <p>Add your domain once and every tunnel can use it. Certificates are issued and renewed for you, on every plan.</p>
-    <Term slot="visual" lines={["$ pb domain add dev.acme.com", "$ pb domain verify dev.acme.com", "$ pb tunnel domain add api \\", "    api.dev.acme.com --route web"]} />
-  </Beat>
-
-  <Beat id="routes-title" title="Many apps, one tunnel" flip>
-    <p>Send each path or name to a different app. Put a database online on a TCP port, or keep a route private to your machines.</p>
-    <Term slot="visual" lines={["$ pb tunnel route add api --name web \\", "    --to http://localhost:3000 --path /", "$ pb tunnel route add api --name db \\", "    --to localhost:5432 --protocol tcp"]} />
-  </Beat>
-
-  <Beat id="status-title" title="Tells you what's wrong">
-    <p>When your app stops answering, the tunnel says why, and what to run to fix it.</p>
-    <Term slot="visual" lines={["$ pb tunnel status api", "origin_refused: nothing is listening", "on the app's port.", "Start the app on the route's port."]} />
-  </Beat>
-
-  <section class="section section-rule" aria-labelledby="details-title">
-    <div class="wrap">
-      <h2 class="visually-hidden" id="details-title">Details</h2>
-      <div class="points points-3">
-        <div>
-          <h3 class="h3">Every protocol you need</h3>
-          <p>HTTP/1.1, HTTP/2, HTTP/3, WebSocket, raw TCP and TLS pass-through.</p>
-        </div>
-        <div>
-          <h3 class="h3">Pause without deleting</h3>
-          <p>Take a tunnel offline for a while and bring it back on the same address.</p>
-        </div>
-        <div>
-          <h3 class="h3">Your own tunnel server</h3>
-          <p><a href="/features/self-hosting/">Run the edge yourself</a> and the traffic never touches ours.</p>
-        </div>
+  <div slot="visual" class="stage hv">
+    <div class="path">
+      <div class="d-float node">
+        <span class="ic visit" aria-hidden="true">◎</span>
+        <div><b>Visitors</b><em class="d-mono">api.dev.acme.com</em></div>
+      </div>
+      <span class="wire" aria-hidden="true"><i>HTTPS</i></span>
+      <div class="d-float node">
+        <span class="ic edge" aria-hidden="true">◇</span>
+        <div><b>Tunnel server</b><em>certificate renewed for you</em></div>
+      </div>
+      <span class="wire" aria-hidden="true"><i>encrypted</i></span>
+      <div class="d-float node">
+        <span class="ic mach" aria-hidden="true">▣</span>
+        <div><b>studio</b><em class="d-mono">localhost:8080</em></div>
       </div>
     </div>
-  </section>
+    <div class="d-float card">
+      <div class="fhead"><b>api</b><span class="live">● live</span></div>
+      <ul class="kv">
+        <li><span>Address</span><code>api.dev.acme.com</code></li>
+        <li><span>Since</span><code>March 3</code></li>
+        <li><span>After a reboot</span><code>back by itself</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <Row id="domain-title" title="On your own domain" points={["Certificates issued and renewed for you", "On every plan, Free included", `Or a permanent address under ${tunnelDomain}`]}>
+    <p>Add your domain once and every tunnel can use it. Nothing to renew by hand.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>Domains</b><span>2</span></div>
+          <ul class="doms">
+            <li><div><b class="d-mono">dev.acme.com</b><em>api.dev.acme.com, www.dev.acme.com</em></div><code class="ok-pill">verified</code></li>
+            <li><div><b class="d-mono">acme.net</b><em>status.acme.net</em></div><code class="ok-pill">verified</code></li>
+          </ul>
+          <div class="note"><span class="ok-dot" aria-hidden="true"></span>Certificates renew on their own</div>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="routes-title" title="Many apps, one tunnel" flip points={["Route by path or by name", `Raw TCP on a public port, ${publicTcp[1]} on Pro`, "Private routes only your machines reach"]}>
+    <p>Send each path or name to a different app. Put a database online on a TCP port, or keep a route private to your machines.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>Routes · api</b><span>3</span></div>
+          <ul class="routes">
+            <li><code class="d-mono">/</code><span class="to">→</span><code class="d-mono">localhost:3000</code><em>http</em></li>
+            <li><code class="d-mono">/api</code><span class="to">→</span><code class="d-mono">localhost:8080</code><em>http</em></li>
+            <li><code class="d-mono">:41532</code><span class="to">→</span><code class="d-mono">localhost:5432</code><em>tcp</em></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="status-title" title="Tells you what's wrong" points={["The reason, in plain words", "What to do about it", "Pause a tunnel and bring it back on the same address"]}>
+    <p>When your app stops answering, the tunnel says why, and what to run to fix it.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>api</b><span class="warn-t">● app not answering</span></div>
+          <div class="why">
+            <code class="d-mono">origin_refused</code>
+            <p>Nothing is listening on the app's port.</p>
+            <p class="fix">Start the app on the route's port.</p>
+          </div>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
+
+<style>
+  .hv {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: 28px;
+    min-height: 0;
+  }
+
+  @media (min-width: 860px) {
+    .hv {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      justify-items: center;
+    }
+  }
+
+  .path {
+    display: grid;
+    gap: 0;
+    justify-items: start;
+  }
+
+  .node {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    width: min(100%, 340px);
+    padding: 12px 14px;
+    font-size: var(--text-small);
+  }
+
+  .node div,
+  .doms div {
+    display: grid;
+    min-width: 0;
+  }
+
+  .node em,
+  .doms em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .wire {
+    position: relative;
+    height: 34px;
+    margin-left: 28px;
+    border-left: 0.5px dashed #b9bcc4;
+  }
+
+  .wire i {
+    position: absolute;
+    left: 12px;
+    top: 8px;
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .ic {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+
+  .visit,
+  .edge {
+    background: var(--surface);
+    color: #6b6e76;
+  }
+
+  .mach {
+    background: var(--surface);
+    color: var(--cobalt);
+  }
+
+  .card {
+    width: 100%;
+    max-width: 380px;
+    font-size: var(--text-small);
+  }
+
+  .live {
+    color: #1f8a4c !important;
+  }
+
+  .doms li,
+  .routes li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+  }
+
+  .doms li:first-child,
+  .routes li:first-child {
+    border: 0;
+  }
+
+  .doms div {
+    flex: 1;
+  }
+
+  .ok-pill {
+    font-size: var(--text-tiny);
+    color: #127a45;
+  }
+
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .ok-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #1f8a4c;
+  }
+
+  .routes code {
+    font-size: var(--text-tiny);
+  }
+
+  .routes code:first-child {
+    min-width: 52px;
+  }
+
+  .to {
+    color: #9a9ca3;
+  }
+
+  .routes em {
+    margin-left: auto;
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
+  }
+
+  .warn-t {
+    color: #b45309 !important;
+  }
+
+  .why {
+    display: grid;
+    gap: 6px;
+    padding: 16px;
+    font-size: var(--text-small);
+  }
+
+  .why code {
+    font-size: var(--text-tiny);
+    color: #b45309;
+  }
+
+  .why p {
+    color: var(--fog);
+  }
+
+  .why .fix {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 0.5px solid var(--rule);
+    color: var(--ink);
+  }
+</style>

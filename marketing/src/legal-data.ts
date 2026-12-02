@@ -1,4 +1,4 @@
-import { abuseMailbox, plans, speeds } from "./site"
+import { abuseMailbox } from "./site"
 
 /**
  * The legal pages, and the facts only the company can supply. Every `TODO-USER` value below must be filled in
@@ -7,7 +7,7 @@ import { abuseMailbox, plans, speeds } from "./site"
 export type Legal = { slug: string; title: string; short: string; updated: string }
 
 /** Date the current text of each page was written (ISO). Change it whenever the page's meaning changes. */
-const updated = "2026-11-19"
+const updated = "2026-12-02"
 
 export const legalPages: Legal[] = [
   { slug: "terms", title: "Terms of Service", short: "Terms", updated },
@@ -44,16 +44,3 @@ export const company = {
 
 /** True while any company fact is still missing: the pages are then drafts. */
 export const legalDraft = Object.values(company).some((value) => value.startsWith("TODO-USER"))
-
-/** Fair use for the legal pages, from the plans and speeds in site.ts: edge and relay share one monthly allowance (per seat on Team). */
-export const fairUse = {
-  free: { allowance: plans[0].bandwidth, slow: speeds.after[0] },
-  paid: { allowance: plans[1].bandwidth, slow: speeds.after[1] },
-  relaySpeed: { free: speeds.relay[0], paid: speeds.relay[1] },
-  /** Typing and output in browser terminals do not count toward the allowance and are capped at this speed per workspace; console uploads count (user decision 2026-11-19). */
-  terminalSpeed: "10 Mbit/s",
-}
-
-const inBytes: Record<string, string> = { "512 kbit/s": "about 64 KB/s", "1 Mbit/s": "about 125 KB/s", "10 Mbit/s": "about 1.25 MB/s", "100 Mbit/s": "about 12.5 MB/s" }
-/** "512 kbit/s (about 64 KB/s)": a speed with its bytes figure, for readers who think in file sizes. */
-export const withBytes = (speed: string) => (inBytes[speed] ? `${speed} (${inBytes[speed]})` : speed)

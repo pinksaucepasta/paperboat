@@ -2,7 +2,7 @@
  * What the pricing page compares (user pricing decisions 2026-10-22). Free and Pro have everything
  * for personal use and differ only in bandwidth, which comes from `plans` in site.ts; Team adds people.
  */
-import { auditRetention, bandwidthCell, plans, publicTcp, speeds, addonPrices, addons, topUp } from "./site"
+import { auditRetention, plans, publicTcp, speeds, addonPrices, addons, topUp } from "./site"
 
 const limitCells = (key: "machines" | "publications" | "browserTerminals"): [PlanCell, PlanCell, PlanCell] => [
   plans[0][key],
@@ -16,14 +16,13 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
   {
     title: "Limits",
     rows: [
-      { feature: `Edge and relay bandwidth, combined`, cells: [bandwidthCell(0), bandwidthCell(1), bandwidthCell(2)] },
-      { feature: "Relay speed while the allowance lasts", cells: [speeds.relay[0], speeds.relay[1], speeds.relay[2]] },
-      { feature: "Browser terminals", cells: ["Never slowed", "Never slowed", "Never slowed"] },
+      { feature: "Hosted bandwidth", cells: [`${plans[0].bandwidth}/mo`, `${plans[1].bandwidth}/mo`, `${plans[2].bandwidth.replace(" a seat", "/seat")}/mo`] },
+      { feature: "Relay speed", cells: [speeds.relay[0], speeds.relay[1], speeds.relay[2]] },
       { feature: "Your own edges and relays", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: "Direct traffic between your machines", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: "Machines", cells: limitCells("machines") },
       { feature: "Previews and tunnels running at once", cells: limitCells("publications") },
-      { feature: "Public raw-TCP tunnel addresses", cells: [publicTcp[0], publicTcp[1], publicTcp[2].replace(" per seat", "/seat")] },
+      { feature: "Public raw-TCP tunnel addresses", cells: [publicTcp[0], publicTcp[1], publicTcp[2]] },
       { feature: "Terminals open in the web console at once", cells: limitCells("browserTerminals") },
       { feature: "Terminals from the pb command", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: `Extra bandwidth, ${topUp.price} per ${topUp.size}`, cells: [false, true, true] },
@@ -56,11 +55,12 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
     rows: [
       { feature: "Share a live terminal or a preview link", cells: [true, true, true] },
       { feature: "Tags, policy file and API tokens", cells: [true, true, true] },
-      { feature: "Audit log kept for", cells: [auditRetention[0], auditRetention[1], auditRetention[2]] },
+      // Free has no audit log, only the activity page in the console.
+      { feature: "Audit log kept for", cells: [false, auditRetention[1], auditRetention[2]] },
       { feature: "Team members with lasting access to shared machines", cells: [false, false, true] },
       { feature: "Roles: owner, admin, billing, auditor, member", cells: [false, false, true] },
-      { feature: "Single sign-on (SAML, OIDC) and directory sync (SCIM), as add-ons", cells: [false, false, addonPrices] },
-      { feature: "Audit log export and streaming", cells: [false, false, true] },
+      { feature: "Single sign-on (SAML, OIDC) and directory sync (SCIM), as add-ons", cells: [false, false, "From $" + addons.sso + "/mo"] },
+      { feature: "Audit log export (CSV, JSON) and streaming to your SIEM or S3", cells: [false, false, true] },
       { feature: "Session recordings archived to your own S3 bucket, with recording by rule", cells: [false, false, true] },
       { feature: "Invoices and receipts", cells: [false, true, true] },
     ],

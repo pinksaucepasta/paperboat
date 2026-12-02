@@ -1,13 +1,14 @@
 ---
 /**
- * A feature page's frame: the search title and data, the breadcrumb, then the page's own sections,
- * its questions, what it goes with, and the install line. Everything between is the page's own.
+ * A feature page in the home page's style: the tinted hero (PageHero) with the page's own picture,
+ * what people use the feature for, how it works (the page's own Rows), the few commands that matter,
+ * then questions, related features and the night-sky ending. The wash follows the feature's group.
  */
 import Page from "./Page.astro"
-import Head from "../components/Head.astro"
 import Faq, { type Question } from "../components/Faq.astro"
 import Related from "../components/Related.astro"
-import Closing from "../components/Closing.astro"
+import NightEnd from "../components/NightEnd.astro"
+import PageHero from "../components/PageHero.astro"
 import { feature } from "../features"
 import { breadcrumbSchema, faqSchema } from "../schema"
 interface Props {
@@ -20,20 +21,162 @@ interface Props {
   faq: Question[]
   related?: string[]
   compare?: string[]
+  /** What people do with it: three or four short scenes. */
+  uses: { title: string; text: string }[]
+  /** The commands that matter, each with what it does. Every one is checked against the CLI. */
+  commands: [string, string][]
+  /** The heading over the page's rows. */
+  how?: string
 }
-const { slug, title, description, headline, faq, related = [], compare = [] } = Astro.props
+const { slug, title, description, headline, faq, related = [], compare = [], uses, commands, how = "How it works." } = Astro.props
 const item = feature(slug)
-const trail: [string, string][] = [["Features", "/features/"]]
-const schema = [breadcrumbSchema(Astro.site, [...trail, [item.name, `/features/${slug}/`]]), faqSchema(faq)]
+const tints = { "Work on your machines": "#e3e9fb", "Put things online": "#fcebdc", "Set up and share": "#dff1e6" }
+const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [item.name, `/features/${slug}/`]]), faqSchema(faq)]
 ---
 
 <Page title={title} description={description} schema={schema}>
-  <Head title={headline} eyebrow={item.name} eyebrowHref="/features/" actions>
-    <slot name="lede" />
-    <slot name="aside" slot="aside" />
-  </Head>
-  <slot />
-  <Faq items={faq} />
-  <Related features={related} compare={compare} />
-  <Closing />
+  <div class="d-page f-page">
+    <PageHero title={headline} tint={tints[item.group]}>
+      <slot name="lede" slot="lede" />
+      <slot name="visual" slot="visual" />
+    </PageHero>
+
+    <section class="wrap f-block" aria-labelledby="uses-title">
+      <div class="d-head">
+        <h2 class="d-title" id="uses-title">What people use it for.</h2>
+      </div>
+      <ul class="uses">
+        {
+          uses.map((use) => (
+            <li>
+              <h3>{use.title}</h3>
+              <p set:html={use.text} />
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="wrap f-block" aria-labelledby="how-title">
+      <div class="d-head">
+        <h2 class="d-title" id="how-title">{how}</h2>
+      </div>
+      <div class="rows"><slot /></div>
+    </section>
+
+    <section class="wrap f-block" aria-labelledby="cli-title">
+      <div class="d-head">
+        <h2 class="d-title" id="cli-title">From the command line.</h2>
+        <p>The commands you'll reach for most:</p>
+      </div>
+      <dl class="sheet d-float">
+        {
+          commands.map(([command, what]) => (
+            <div>
+              <dt>
+                <code class="d-mono">{command}</code>
+              </dt>
+              <dd>{what}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </section>
+
+    <div class="f-block">
+      <Faq items={faq} display />
+    </div>
+    <Related features={related} compare={compare} />
+    <NightEnd />
+  </div>
 </Page>
+
+<style>
+  .f-block {
+    padding-top: clamp(72px, 9vw, 120px);
+  }
+
+  .rows {
+    display: grid;
+    gap: clamp(64px, 8vw, 112px);
+    margin-top: clamp(48px, 6vw, 72px);
+  }
+
+  .uses {
+    display: grid;
+    gap: var(--s5) var(--s6);
+    margin-top: clamp(32px, 4vw, 48px);
+  }
+
+  @media (min-width: 720px) {
+    .uses {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1080px) {
+    .uses {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .uses li {
+    padding-top: var(--s4);
+    border-top: 0.5px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  }
+
+  .uses h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-card);
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .uses p {
+    margin-top: var(--s2);
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--fog);
+  }
+
+  .uses p :global(a) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--rule);
+    text-underline-offset: 3px;
+  }
+
+  .sheet {
+    margin-top: clamp(32px, 4vw, 48px);
+  }
+
+  .sheet div {
+    display: grid;
+    gap: 4px var(--s5);
+    padding: 14px 20px;
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .sheet div:first-child {
+    border-top: 0;
+  }
+
+  @media (min-width: 760px) {
+    .sheet div {
+      grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+      align-items: baseline;
+    }
+  }
+
+  .sheet code {
+    font-size: var(--text-small);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .sheet dd {
+    font-size: var(--text-ui);
+    color: var(--fog);
+  }
+</style>

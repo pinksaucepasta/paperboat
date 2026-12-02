@@ -1,0 +1,87 @@
+---
+/**
+ * The top of a redesigned inner page: a wash in the page's own colour, the h1, a sentence or two,
+ * the two buttons, and the page's own picture in a white frame (slot "visual") or, unframed, the default slot.
+ */
+interface Props {
+  title: string
+  /** The wash, as a CSS colour. */
+  tint: string
+  /** A small picture: the frame stays about as wide as the text above it. */
+  narrow?: boolean
+}
+const { title, tint, narrow = false } = Astro.props
+---
+
+<section class="hero" style={`--tint:${tint}`}>
+  <div class="wrap hero-text">
+    <h1 class="hero-title">{title}</h1>
+    <div class="hero-lede"><slot name="lede" /></div>
+    <div class="hero-actions">
+      <a class="button button-primary" href="#get-started">Get started free</a>
+      <a class="button button-quiet" href="/docs/">Read the docs</a>
+    </div>
+  </div>
+  <div class="wrap">
+    {Astro.slots.has("visual") && <div class:list={["hero-frame", { narrow }]}><slot name="visual" /></div>}
+    <slot />
+  </div>
+</section>
+
+<style>
+  .hero {
+    padding-top: clamp(56px, 7vw, 96px);
+    background:
+      radial-gradient(70% 55% at 50% 0%, var(--tint), transparent 70%),
+      linear-gradient(to bottom, color-mix(in srgb, var(--tint) 35%, var(--ground)), var(--ground) 520px);
+  }
+
+  .hero-text {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .hero-title {
+    max-width: 20ch;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .hero-lede {
+    max-width: 34em;
+    margin-top: 22px;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: #3d4047;
+    text-wrap: balance;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s3);
+    margin-top: var(--s6);
+  }
+
+  /* The picture: a white frame that floats over the end of the wash. */
+  .hero-frame {
+    margin-top: clamp(48px, 6vw, 72px);
+    padding: var(--s2);
+    border: 0.5px solid var(--rule);
+    border-radius: 18px;
+    background: var(--paper);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 40px 80px -40px rgb(0 30 80 / 0.25);
+  }
+
+  .narrow {
+    max-width: 760px;
+    margin-inline: auto;
+  }
+</style>

@@ -23,7 +23,7 @@ const kinds: Addon[] = ["sso", "scim", "sso_scim"]
 
 /** The checkout consent of the Refund Policy (marketing legal/refunds, "Checkout consent"). */
 const consentText =
-  "Start the service now. I agree to the Terms of Service and the Refund Policy: the plan renews automatically until I cancel, cancelling stops the next renewal, and payments are not refunded. I ask for the service to start during the 14-day withdrawal period and understand that if I withdraw, I pay for the service up to that point."
+  "Start the service now. I agree to the Terms of Service and the Refund Policy: the plan renews automatically until I cancel, cancelling stops the next renewal, and payments are not refunded except where the law requires it. I ask for the service to start during the 14-day withdrawal period and understand that if I withdraw, I pay for the service up to that point."
 
 /** Why the add-on cannot be changed right now, when it cannot. */
 function blocked(billing: BillingWorkspace, date: (iso: string) => string): string | undefined {
