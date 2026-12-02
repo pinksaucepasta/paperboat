@@ -63,14 +63,14 @@ const legend: Record<Wire, string> = {
 
 <style>
   .test-list {
-    border-top: 1px solid var(--rule);
+    border-top: 0.5px solid var(--rule);
   }
 
   .lane {
     display: grid;
     gap: var(--s4);
     padding-block: var(--s5);
-    border-bottom: 1px solid var(--rule);
+    border-bottom: 0.5px solid var(--rule);
   }
 
   .lane-name {
@@ -101,12 +101,12 @@ const legend: Record<Wire, string> = {
     line-height: 1.3;
     color: var(--ink);
     background: var(--paper);
-    box-shadow: 0 0 0 1px var(--rule);
+    box-shadow: 0 0 0 0.5px var(--rule);
   }
 
   .node-ours {
     background: var(--hull);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--cobalt) 30%, transparent);
+    box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--cobalt) 30%, transparent);
     color: var(--deep);
   }
 

@@ -218,7 +218,7 @@ button code {
   gap: var(--s2);
   align-content: start;
   padding-top: var(--s4);
-  border-top: 1px solid var(--rule);
+  border-top: 0.5px solid var(--rule);
 }
 
 .points p {
@@ -287,7 +287,7 @@ button code {
 .button-quiet {
   background: var(--paper);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--rule);
+  box-shadow: inset 0 0 0 0.5px var(--rule);
 }
 
 .button-quiet:hover {
@@ -298,7 +298,7 @@ button code {
 .panel {
   border-radius: var(--radius-lg);
   background: var(--paper);
-  box-shadow: 0 0 0 1px var(--rule);
+  box-shadow: 0 0 0 0.5px var(--rule);
 }
 
 /* A short label that never breaks. */
@@ -322,7 +322,7 @@ button code {
 .facts th,
 .facts td {
   padding: var(--s3) var(--s4) var(--s3) 0;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 0.5px solid var(--rule);
   vertical-align: top;
 }
 
@@ -357,7 +357,7 @@ button code {
     display: grid;
     gap: 2px;
     padding-block: var(--s3);
-    border-bottom: 1px solid var(--rule);
+    border-bottom: 0.5px solid var(--rule);
   }
 
   .facts:not(.table) tbody tr:has(> :nth-child(2):last-child) > * {
@@ -457,7 +457,7 @@ footer {
 
 .d-card {
   background: var(--paper);
-  border: 1px solid var(--rule);
+  border: 0.5px solid var(--rule);
   border-radius: var(--radius-lg);
   padding: var(--s2);
 }
@@ -500,7 +500,7 @@ footer {
 
 .d-float {
   background: var(--paper);
-  border: 1px solid var(--rule);
+  border: 0.5px solid var(--rule);
   border-radius: 9px;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.07);
   overflow: hidden;
@@ -520,7 +520,7 @@ footer {
   min-height: 380px;
   border-radius: 9px;
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px #ebebe7;
+  box-shadow: inset 0 0 0 0.5px #ebebe7;
   overflow: hidden;
 }
 
@@ -549,7 +549,7 @@ footer {
 
 .stage .bar {
   padding: 10px 14px;
-  border-bottom: 1px solid #222428;
+  border-bottom: 0.5px solid #222428;
   font-size: var(--text-tiny);
   color: #8a8d94;
 }
@@ -587,7 +587,7 @@ footer {
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 0.5px solid var(--rule);
 }
 
 .stage .fhead b {
@@ -632,7 +632,7 @@ footer {
   display: flex;
   gap: 10px;
   padding: 7px 0;
-  border-bottom: 1px solid var(--surface);
+  border-bottom: 0.5px solid var(--surface);
 }
 
 .stage .log li:last-child {
@@ -664,7 +664,7 @@ footer {
   align-items: center;
   gap: var(--s2);
   padding: 9px 12px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 0.5px solid var(--rule);
   background: var(--ground);
 }
 
@@ -683,7 +683,7 @@ footer {
   min-width: 0;
   margin-left: 6px;
   padding: 3px 8px;
-  border: 1px solid var(--rule);
+  border: 0.5px solid var(--rule);
   border-radius: 6px;
   background: var(--paper);
   font-size: var(--text-tiny);

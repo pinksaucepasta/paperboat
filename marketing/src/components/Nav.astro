@@ -121,7 +121,7 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     background: rgb(255 255 255 / 0.9);
     backdrop-filter: saturate(1.6) blur(14px);
     -webkit-backdrop-filter: saturate(1.6) blur(14px);
-    box-shadow: 0 1px 0 var(--rule);
+    box-shadow: 0 0.5px 0 var(--rule);
   }
 
   .nav-inner {
@@ -203,7 +203,7 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     max-height: calc(100dvh - var(--header));
     overflow-y: auto;
     background: var(--paper);
-    box-shadow: 0 1px 0 var(--rule), 0 32px 48px -32px rgb(15 61 216 / 0.25);
+    box-shadow: 0 0.5px 0 var(--rule), 0 32px 48px -32px rgb(15 61 216 / 0.25);
   }
 
   .menu-inner {
