@@ -64,6 +64,26 @@ def support_mailto():
     return setting('E2E_SUPPORT_MAILTO', default=published('support_mailto'))
 
 
+def mail():
+    """The disposable inbox's environment for a browser runner: {} (mail.tm) unless E2E_MAIL_URL is set, then our Mailpit:
+    E2E_MAIL_URL (the origin of its API; its host is the address domain unless E2E_MAIL_DOMAIN says otherwise) and the
+    basic-auth user and password from the lines `user=` / `password=` of the 0600 file E2E_MAIL_CRED. They travel to the
+    runner on the driver's stdin, never in argv."""
+    url = setting('E2E_MAIL_URL', 'SMOKE_MAIL_URL', default='')
+    if not url:
+        return {}
+    path = Path(setting('E2E_MAIL_CRED', 'SMOKE_MAIL_CRED')).expanduser()
+    try:
+        lines = dict(line.split('=', 1) for line in path.read_text().splitlines() if '=' in line)
+    except OSError:
+        raise V.SetupError('cannot read the file E2E_MAIL_CRED names') from None
+    if not lines.get('user') or not lines.get('password'):
+        raise V.SetupError('E2E_MAIL_CRED needs the lines user= and password=')
+    found = {'E2E_MAIL_URL': url, 'E2E_MAIL_USER': lines['user'], 'E2E_MAIL_PASSWORD': lines['password']}
+    domain = setting('E2E_MAIL_DOMAIN', default='')
+    return {**found, **({'E2E_MAIL_DOMAIN': domain} if domain else {})}
+
+
 def github_fixture_state():
     """The controller's console session of the GitHub-connected fixture account (the operator account): a Playwright
     storage-state file. Only ever read here; a copy goes to the cell's browser runner to mint a short-lived token."""

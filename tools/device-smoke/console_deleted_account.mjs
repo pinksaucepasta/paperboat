@@ -2,7 +2,7 @@
 // again as a new account without any of the old one's machines; that account is deleted by the caller (state.json).
 // usage: ORIGIN=... STATE=<DIR/state.json> [PW_MODULE=...] node console_deleted_account.mjs DIR
 import { chmodSync, readFileSync, writeFileSync } from "node:fs"
-import { mailtm, signUpForm, waitMessage } from "./console_signup.mjs"
+import { listMessages, signUpForm, waitMessage } from "./console_signup.mjs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN
@@ -16,7 +16,7 @@ const log = (ok, step, detail = "") => {
 const seen = new Set()
 const mail = await waitMessage(account.mailToken, seen, (m) => /delet/i.test(m.subject ?? ""), 300000)
 log(Boolean(mail), "the account deletion confirmation email arrives", mail ? mail.subject : "no such message in 5 minutes")
-for (const message of (await mailtm("/messages", account.mailToken))["hydra:member"] ?? []) seen.add(message.id)
+for (const message of await listMessages(account.mailToken)) seen.add(message.id)
 
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 const context = await browser.newContext()

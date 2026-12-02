@@ -346,6 +346,14 @@ signed in when `account` is given. `session.run(script, args=None, env=None, tim
 (`fail(message)`) raises `CheckFailed`; screenshots and a HAR are pulled into the cell's evidence.
 `session.host` is the runner `Device`.
 
+## The disposable inbox (sign-up codes, sign-in codes)
+
+Browser drivers read sign-up and sign-in codes from a throwaway inbox. With `E2E_MAIL_URL` / `SMOKE_MAIL_URL` set it is our own
+Mailpit (any address at the domain lands in it; the domain is the URL's host, or `E2E_MAIL_DOMAIN`); unset, it is mail.tm. The
+basic-auth user and password are the `user=` / `password=` lines of the 0600 file `E2E_MAIL_CRED` / `SMOKE_MAIL_CRED` on the
+controller; they reach the runner on the driver's stdin as `E2E_MAIL_*` environment of node, never in argv, and are registered secrets.
+A message is deleted from Mailpit once the driver has read it (retention is bounded server side as well). Selftest: `test_mailpit.py`.
+
 ## G-34: a recipe machine pulls the account's private GitHub config repository
 
 A throwaway account has no GitHub connection (connecting needs a person's GitHub sign-in), so G-34 uses the **operator account**,

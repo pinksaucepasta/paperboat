@@ -4,11 +4,11 @@
 // address, which goes to the controller in the result so it can be registered as a secret before anything is logged.
 import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
-import { mailtm, newInbox, waitMessage } from "./console_signup.mjs"
+import { listMessages, newInbox, readMessage, waitMessage } from "./console_signup.mjs"
 import { CheckFailed, HarnessError, fail, scrub, textOf, until, where, writePrivate } from "./lib.mjs"
 import { INVALID, newestUnused, submitCodes } from "./codes.mjs"
 
-export { mailtm, waitMessage }
+export { listMessages, readMessage, waitMessage }
 
 export const readIdentity = (file) => JSON.parse(readFileSync(file, "utf8"))
 export const saveIdentity = (file, identity) => writePrivate(file, JSON.stringify(identity))
@@ -16,8 +16,7 @@ export const saveIdentity = (file, identity) => writePrivate(file, JSON.stringif
 /** Health check before a sign-up: the mail service answers for this very inbox. */
 async function healthy(identity) {
   try {
-    const list = await mailtm("/messages", identity.mailToken)
-    if (!Array.isArray(list?.["hydra:member"])) throw new Error("the message list is missing")
+    await listMessages(identity.mailToken)
   } catch (error) {
     throw new HarnessError(`the disposable mail service failed its health check: ${scrub(error.message)}`)
   }
@@ -152,8 +151,8 @@ async function signUpForm(page, file, identity, seen, resend) {
     const end = Date.now() + 60000
     while (Date.now() < end) {
       const messages = []
-      for (const summary of (await mailtm("/messages", identity.mailToken))["hydra:member"] ?? []) {
-        const message = await mailtm(`/messages/${summary.id}`, identity.mailToken)
+      for (const summary of await listMessages(identity.mailToken)) {
+        const message = await readMessage(identity.mailToken, summary.id)
         messages.push({ createdAt: message.createdAt ?? summary.createdAt, code: sixDigits(message) })
       }
       const code = newestUnused(messages, submitted)
@@ -234,7 +233,7 @@ export async function verified(origin, page, file, identity) {
 export async function signIn(origin, page, identity, { timeout = 240000 } = {}) {
   const seen = new Set()
   try {
-    for (const message of (await mailtm("/messages", identity.mailToken))["hydra:member"] ?? []) seen.add(message.id)
+    for (const message of await listMessages(identity.mailToken)) seen.add(message.id)
   } catch (error) {
     throw new HarnessError(`the disposable mail service failed: ${scrub(error.message)}`)
   }

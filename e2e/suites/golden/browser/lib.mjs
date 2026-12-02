@@ -87,6 +87,7 @@ class Harness {
   constructor(input, playwright) {
     Object.assign(this, { input, playwright, args: input.args ?? {}, env: input.env ?? {}, origin: input.origin, out: input.out })
     this.engine = this.env.E2E_ENGINE || "chromium"
+    for (const [key, value] of Object.entries(this.env)) if (key.startsWith("E2E_MAIL_")) process.env[key] = value // the inbox (console_signup.mjs) reads these
     this.browsers = new Map()
     this.contexts = []
     this.serverErrors = [] // every response >= 500 any page of this run received

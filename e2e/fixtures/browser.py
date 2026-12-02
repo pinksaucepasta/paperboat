@@ -216,7 +216,11 @@ class BrowserHost:
         """Run drivers/<script>.mjs. -> its result dict; CheckFailed or SetupError otherwise."""
         if not re.fullmatch(r'[a-z0-9_]+', script) or not (DRIVERS / f'{script}.mjs').is_file():
             raise V.SetupError(f'no browser driver suites/golden/browser/{script}.mjs')
-        env = {str(key): str(value) for key, value in (env or {}).items()}
+        mail = config.mail()
+        for key in ('E2E_MAIL_USER', 'E2E_MAIL_PASSWORD'):
+            if key in mail:
+                self.t.secret(mail[key])
+        env = {str(key): str(value) for key, value in {**mail, **(env or {})}.items()}
         self.engine(env.get('E2E_ENGINE', 'chromium'))
         out = out or f'{self.root}/out/{script}-{self.number()}'
         if not self._home:

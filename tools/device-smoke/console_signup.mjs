@@ -1,19 +1,20 @@
-// The disposable inbox (mail.tm, an address this test setup creates and alone can read) and the AuthKit sign-up form,
-// shared by fresh_account.mjs and console_invite_mail.mjs. Nothing secret is printed.
+// The disposable inbox and the AuthKit sign-up form, shared by fresh_account.mjs and console_invite_mail.mjs.
+// The inbox is our own Mailpit when E2E_MAIL_URL is set (E2E_MAIL_USER/E2E_MAIL_PASSWORD: HTTP basic auth, read from the
+// environment only; E2E_MAIL_DOMAIN, else the URL's host, is the address domain; any address there lands in it), else mail.tm.
+// Nothing secret is printed. A message is {id, text, subject, html, createdAt}; an inbox is identified by its `mailToken`
+// (mail.tm: a bearer token; Mailpit: the address itself, so a stored identity keeps its shape).
 
-// mail.tm is a third party: 429 (several runs share this address), 5xx and network errors are retried, at most 5 tries
-// (4 waits of Retry-After, else 2^n s, capped 30 s, plus up to 1 s jitter: about 35 s without Retry-After). `sleep` is for tests.
-export const mailtm = async (path, token, body, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))) => {
-  const what = `mail.tm ${path.replace(/\/messages\/.*/, "/messages/<id>")}`
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Both services are third parties to a run: 429 (several runs share an address), 5xx and network errors are retried, at
+// most 5 tries (4 waits of Retry-After, else 2^n s, capped 30 s, plus up to 1 s jitter: about 35 s without Retry-After).
+// `sleep` is for tests.
+async function request(what, url, init, sleep) {
   for (let attempt = 1; ; attempt++) {
     let r, failure
     try {
-      r = await fetch("https://api.mail.tm" + path, {
-        method: body ? "POST" : "GET",
-        headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-        body: body && JSON.stringify(body),
-      })
-      if (r.ok) return r.json()
+      r = await fetch(url, init)
+      if (r.ok) return r.status === 204 ? null : r.json()
       failure = `HTTP ${r.status}`
       if (r.status !== 429 && r.status < 500) throw new Error(`${what}: ${failure}`)
     } catch (error) {
@@ -26,27 +27,84 @@ export const mailtm = async (path, token, body, sleep = (ms) => new Promise((res
   }
 }
 
-/** A new inbox: {email, password (for the console account), mailToken}. The caller keeps it in a mode-600 file. */
-export async function newInbox(prefix, random) {
-  const domain = (await mailtm("/domains"))["hydra:member"][0].domain
-  const email = `${prefix}-${random(5).toString("hex")}@${domain}`
-  const password = random(12).toString("hex") + "Aa1!"
-  await mailtm("/accounts", null, { address: email, password })
-  return { email, password, mailToken: (await mailtm("/token", null, { address: email, password })).token }
+export const mailtm = (path, token, body, sleep = pause) =>
+  request(`mail.tm ${path.replace(/\/messages\/.*/, "/messages/<id>")}`, "https://api.mail.tm" + path, {
+    method: body ? "POST" : "GET",
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body && JSON.stringify(body),
+  }, sleep)
+
+const mailpitConfig = () => {
+  const url = process.env.E2E_MAIL_URL
+  if (!url) return null
+  const { E2E_MAIL_USER: user, E2E_MAIL_PASSWORD: password } = process.env
+  if (!user || !password) throw new Error("E2E_MAIL_URL is set but E2E_MAIL_USER / E2E_MAIL_PASSWORD are not")
+  return { origin: new URL(url).origin, domain: process.env.E2E_MAIL_DOMAIN || new URL(url).hostname, auth: "Basic " + Buffer.from(`${user}:${password}`).toString("base64") }
 }
 
-/** The first message not in `seen` that `wanted` accepts (called with the full message), within `ms`; it is added to `seen`. */
+const mailpit = (path, { method = "GET", body } = {}, sleep = pause) => {
+  const c = mailpitConfig()
+  const what = `mailpit ${method} ${path.split("?")[0].replace(/\/message\/.*/, "/message/<id>")}`
+  return request(what, c.origin + path, { method, headers: { authorization: c.auth, "content-type": "application/json" }, body: body && JSON.stringify(body) }, sleep)
+}
+
+const mailtmInbox = {
+  every: 4000,
+  async create(prefix, random) {
+    const domain = (await mailtm("/domains"))["hydra:member"][0].domain
+    const email = `${prefix}-${random(5).toString("hex")}@${domain}`
+    const password = random(12).toString("hex") + "Aa1!"
+    await mailtm("/accounts", null, { address: email, password })
+    return { email, password, mailToken: (await mailtm("/token", null, { address: email, password })).token }
+  },
+  async list(token) {
+    return ((await mailtm("/messages", token))["hydra:member"] ?? []).map((m) => ({ id: m.id, createdAt: m.createdAt }))
+  },
+  read: (token, id) => mailtm(`/messages/${id}`, token),
+  drop: async () => {},
+}
+
+const mailpitInbox = {
+  every: 2000,
+  async create(prefix, random) {
+    const email = `${prefix}-${random(5).toString("hex")}@${mailpitConfig().domain}` // no account to create
+    return { email, password: random(12).toString("hex") + "Aa1!", mailToken: email }
+  },
+  async list(address) {
+    const found = await mailpit(`/api/v1/search?query=${encodeURIComponent(`to:${address}`)}`)
+    return (found.messages ?? []).map((m) => ({ id: m.ID, createdAt: m.Created }))
+  },
+  async read(address, id) {
+    const m = await mailpit(`/api/v1/message/${encodeURIComponent(id)}`)
+    return { id: m.ID, text: m.Text, subject: m.Subject, html: m.HTML, createdAt: m.Created }
+  },
+  // retention is bounded server side: a failed delete must not fail a sign-up
+  drop: (address, id) => mailpit("/api/v1/messages", { method: "DELETE", body: { IDs: [id] } }).catch(() => {}),
+}
+
+const inbox = () => (process.env.E2E_MAIL_URL ? mailpitInbox : mailtmInbox)
+
+/** A new inbox: {email, password (for the console account), mailToken}. The caller keeps it in a mode-600 file. */
+export const newInbox = (prefix, random) => inbox().create(prefix, random)
+/** The messages of an inbox: [{id, createdAt}]. */
+export const listMessages = (mailToken) => inbox().list(mailToken)
+/** One message in full: {id, text, subject, html, createdAt}. */
+export const readMessage = (mailToken, id) => inbox().read(mailToken, id)
+
+/** The first message not in `seen` that `wanted` accepts (called with the full message), within `ms`; it is added to
+ * `seen` and, in Mailpit, deleted. */
 export async function waitMessage(mailToken, seen, wanted, ms = 180000) {
   const end = Date.now() + ms
   while (Date.now() < end) {
-    for (const summary of (await mailtm("/messages", mailToken))["hydra:member"] ?? []) {
+    for (const summary of await listMessages(mailToken)) {
       if (seen.has(summary.id)) continue
-      const message = await mailtm(`/messages/${summary.id}`, mailToken)
+      const message = await readMessage(mailToken, summary.id)
       if (!wanted(message)) continue
       seen.add(summary.id)
+      await inbox().drop(mailToken, summary.id)
       return message
     }
-    await new Promise((resolve) => setTimeout(resolve, 4000))
+    await pause(inbox().every)
   }
   return null
 }
