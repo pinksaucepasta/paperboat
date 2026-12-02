@@ -2,7 +2,7 @@
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import Icon from "./Icon.astro"
 import { footerColumns, legalLinks } from "../nav"
-import { socials } from "../site"
+import { boatPath, socials } from "../site"
 ---
 
 <footer class="footer">
@@ -59,14 +59,14 @@ import { socials } from "../site"
       </nav>
     </div>
   </div>
-  <svg class="mark" viewBox="0 0 1000 160" aria-hidden="true">
+  <svg class="mark" viewBox="0 0 600 300" aria-hidden="true">
     <defs>
       <linearGradient id="footer-mark-fade" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#7d9bff" stop-opacity="0.3" />
+        <stop offset="0" stop-color="#7d9bff" stop-opacity="0.28" />
         <stop offset="1" stop-color="#7d9bff" stop-opacity="0" />
       </linearGradient>
     </defs>
-    <text x="500" y="180" font-size="186" text-anchor="middle" fill="url(#footer-mark-fade)">paperboat</text>
+    <path fill-rule="evenodd" fill="url(#footer-mark-fade)" d={boatPath}></path>
   </svg>
 </footer>
 
@@ -191,15 +191,11 @@ import { socials } from "../site"
     transition: color 0.15s ease;
   }
 
-  /* The wordmark across the bottom edge, as wide as the page and fading into the dark. */
+  /* The boat, large and fading, sitting on the bottom edge of the page. */
   .mark {
     display: block;
-    width: min(100%, 1280px);
-    margin: clamp(24px, 4vw, 48px) auto 0;
-    font-family: var(--font-brand);
-    font-weight: 600;
-    letter-spacing: -0.06em;
-    user-select: none;
+    width: min(50%, 420px);
+    margin: clamp(32px, 5vw, 64px) auto 0;
   }
 
   @media (min-width: 720px) {
