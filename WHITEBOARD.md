@@ -473,6 +473,10 @@ Design each when it is picked up; earlier F24 design notes are in git history (W
 
 ## Engineering and held items
 
+### Config sync: optional per-file encryption — after launch (user decision 2026-12-02)
+
+Config repos stay plain files that users can edit and push by hand (chezmoi/yadm style). Later, let a user mark individual files to be encrypted (age) so they are only readable on their own machines. Secrets belong in the env vault, not config sync. Also clean up the stale `.paperboat/format.json` `paperboat-chezmoi-age` markers left in old config repos from the October design.
+
 ### Batched integration queue — after launch (user decision 2026-11-12)
 
 Consider a bors-style queue that tests an actual combined batch once and bisects failed
