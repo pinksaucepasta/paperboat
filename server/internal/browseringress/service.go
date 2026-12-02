@@ -87,7 +87,8 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 	}
 	if err != nil {
 		if err == pgx.ErrNoRows || err == wire.ErrIngressDenied {
-			return d, refused(ctx, a, "no_edge_decision")
+			refused(ctx, a, "no_edge_decision")
+			return d, ErrNoEdgeDecision
 		}
 		return d, failed(ctx, a, "edge_decision", err)
 	}
@@ -244,6 +245,10 @@ func failed(ctx context.Context, a browseraccess.Authorization, step string, err
 	slog.WarnContext(ctx, "browser ingress failed", "step", step, "resource_kind", a.ResourceKind, "resource_id", a.ResourceID, "route_id", a.RouteID, "cause", err.Error())
 	return err
 }
+
+// ErrNoEdgeDecision means the grant checked out, but the edge's route has no current decision to stand on (a carrier
+// moving, an edge not yet assigned). The visitor is not refused; the edge answers a retryable 503.
+var ErrNoEdgeDecision = errors.New("browser ingress: no current edge decision for the route")
 
 // refused logs which check refused a browser ingress decision (no credentials), then answers the
 // ordinary denial; the edge cannot tell the steps apart, operators can.

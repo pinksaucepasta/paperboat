@@ -46,6 +46,9 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 409, "ambiguous_team_access", "More than one team grants access to this resource. Use a resource with one team grant until team selection is available.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAccessDenied):
 		writeError(w, r, 403, "forbidden", "This account cannot open this address.")
+	case expectedHTTPErrorOnly(err, browseringress.ErrNoEdgeDecision):
+		w.Header().Set("Retry-After", "1")
+		writeError(w, r, 503, "edge_decision_unavailable", "This edge has no current route decision. Retry after one second.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrNotAuthorized, connectorprotocol.ErrIngressDenied):
 		writeError(w, r, 404, "not_found", "Resource not found.")
 	default:
@@ -317,6 +320,9 @@ func (h *BrowserAccessHandlers) MachineRequest(w http.ResponseWriter, r *http.Re
 		return
 	}
 	current, err := h.Ingress.Resolve(r.Context(), a, d.EdgeNodeID, d.EdgeProcessEpoch)
+	if errors.Is(err, browseringress.ErrNoEdgeDecision) {
+		err = connectorprotocol.ErrIngressDenied // an open stream whose decision is gone is revoked, not retried
+	}
 	if err != nil {
 		browserAccessError(w, r, err)
 		return

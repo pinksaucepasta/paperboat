@@ -164,7 +164,7 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	session, err := b.Authority.Redeem(ctx, transaction, nonce, r.PostForm.Get("handoff"), host, r.Header.Get("Origin"))
 	clearBrowserHandoff(w)
-	if errors.Is(err, control.ErrBrowserDenied) && b.NavigationGated != nil && b.NavigationGated(host) {
+	if notListed(err) && b.NavigationGated != nil && b.NavigationGated(host) {
 		// A signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
 		b.switchAccountPage(r.Context(), w, host, http.StatusForbidden, freeNotListedMessage)
 		return
@@ -459,7 +459,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	}
 	// A Free plan public link is no secret (APIs and webhooks reach it), so a signed-in visitor who is not on its list
 	// is told why instead of the 404 a private name gets.
-	if errors.Is(err, control.ErrBrowserDenied) && !machine && r.Context().Value(navigationGateKey{}) != nil && browserNavigation(r) {
+	if notListed(err) && !machine && r.Context().Value(navigationGateKey{}) != nil && browserNavigation(r) {
 		b.switchAccountPage(r.Context(), w, m.Host, http.StatusForbidden, freeNotListedMessage)
 		return r, func() {}, false
 	}
@@ -534,4 +534,11 @@ func browserResourceID(rule route.RouteRule) string {
 		return rule.ResourceID
 	}
 	return rule.TunnelID
+}
+
+// notListed: control said this signed-in account may not open the address (403). A missing resource or decision (404)
+// is never shown as "you are not on the list" (prod 2026-12-02: an owner saw it while the route's carrier moved).
+func notListed(err error) bool {
+	var failure *control.RequestFailure
+	return errors.Is(err, control.ErrBrowserDenied) && errors.As(err, &failure) && failure.Status == http.StatusForbidden
 }

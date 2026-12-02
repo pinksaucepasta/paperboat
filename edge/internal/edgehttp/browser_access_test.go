@@ -35,8 +35,8 @@ func (a *browserAuthorityTest) Redeem(_ context.Context, tx, state, handoff, hos
 	if origin != testLoginOrigin {
 		return control.BrowserSession{}, control.ErrControlUnavailable
 	}
-	if handoff == "bah_denied" {
-		return control.BrowserSession{}, control.ErrBrowserDenied
+	if handoff == "bah_denied" { // control's answer for an account the resource does not admit
+		return control.BrowserSession{}, &control.RequestFailure{Status: http.StatusForbidden, Err: control.ErrBrowserDenied}
 	}
 	if tx != "bat_test" || state != "nonce" || handoff != "bah_test" || host != "app.example.test" {
 		return control.BrowserSession{}, control.ErrBrowserDenied
@@ -308,6 +308,15 @@ func TestBrowserCallbackDeniedOnAFreePublicLinkSaysTheRule(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != 403 || !strings.Contains(body, "free plan") || strings.Contains(body, notFoundMessage) || !strings.Contains(body, "switch=1&amp;transaction_id=bat_test") {
 		t.Fatalf("status=%d body=%s", w.Code, body)
+	} // A transaction control does not know (404) is not a refusal of this account: never the free-plan rule.
+	r = httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_other&handoff=bah_test"))
+	r.Header.Set("Origin", "https://login.example.test")
+	r.Header.Set("Cookie", "__Host-pb-handoff=bat_other.nonce")
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w = httptest.NewRecorder()
+	b.callback(w, r)
+	if body = w.Body.String(); w.Code == 403 || strings.Contains(body, "free plan") {
+		t.Fatalf("unknown transaction: status=%d body=%s", w.Code, body)
 	}
 }
 

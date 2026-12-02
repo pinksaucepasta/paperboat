@@ -204,10 +204,21 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	if !cleared {
 		t.Fatalf("ended session cookie was not dropped: %v", got.Header().Values("Set-Cookie"))
 	}
-	// A signed-in stranger is told the free-plan rule, not "Page not found".
-	authority.failure = control.ErrBrowserDenied
+	// A signed-in stranger (control's 403) is told the free-plan rule, not "Page not found".
+	authority.failure = &control.RequestFailure{Status: http.StatusForbidden, Err: control.ErrBrowserDenied}
 	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "free plan") || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
 		t.Fatalf("stranger: %d calls %d body %q", got.Code, calls, got.Body.String())
+	}
+	// 2026-12-02 14:30:16Z: control found no decision for the owner's route (404) and the owner was told the free-plan
+	// rule. Only control's 403 means "not on the list"; a 404 is not found, and control's 503 (no current edge
+	// decision) is a retryable 503.
+	authority.failure = &control.RequestFailure{Status: http.StatusNotFound, Err: control.ErrBrowserDenied}
+	if got := navigate(); got.Code == http.StatusForbidden || strings.Contains(got.Body.String(), "free plan") || calls != 0 {
+		t.Fatalf("missing resource shown as not listed: %d body %q", got.Code, got.Body.String())
+	}
+	authority.failure = &control.RequestFailure{Status: http.StatusServiceUnavailable, Err: control.ErrControlUnavailable}
+	if got := navigate(); got.Code != http.StatusServiceUnavailable || strings.Contains(got.Body.String(), "free plan") || calls != 0 {
+		t.Fatalf("no edge decision: %d body %q", got.Code, got.Body.String())
 	}
 	authority.failure = nil
 	if got := navigate(); got.Code != http.StatusOK || calls != 1 {

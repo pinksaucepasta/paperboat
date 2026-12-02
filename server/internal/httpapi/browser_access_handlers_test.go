@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 )
@@ -52,6 +53,7 @@ func TestBrowserAccessClassificationPreservesMixedOperationalFailure(t *testing.
 		{"ambiguous", browseraccess.ErrAmbiguousTeamAccess, 409, "ambiguous_team_access"},
 		{"unauthorized", browseraccess.ErrNotAuthorized, 404, "not_found"},
 		{"access denied", browseraccess.ErrAccessDenied, 403, "forbidden"},
+		{"no edge decision", browseringress.ErrNoEdgeDecision, 503, "edge_decision_unavailable"},
 		{"capacity", lazyaccess.ErrCapacity, 429, "activation_limit"},
 		{"activation timeout", &lazyaccess.ActivationError{Code: "activation_timeout"}, 504, "activation_timeout"},
 	} {
@@ -86,7 +88,7 @@ func TestBrowserAccessClassificationPreservesMixedOperationalFailure(t *testing.
 			if strings.Contains(response.Body.String()+logs.String(), privateCanary) {
 				t.Fatal("private error text reached the response or logs")
 			}
-			if test.status == http.StatusServiceUnavailable {
+			if test.code == "authorization_unavailable" {
 				var event map[string]any
 				if err := json.Unmarshal(logs.Bytes(), &event); err != nil {
 					t.Fatalf("want exactly one structured fault event: %v; logs=%q", err, logs.String())
