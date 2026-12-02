@@ -67,7 +67,7 @@ ondemand() {
   done
   [ -n "$pick" ] || die "no free slot for a Blacksmith runner: $ONDEMAND_SLOTS are all in use (runner board)"
   ssh-keygen -q -R "[127.0.0.1]:$((PORT_BASE + pick))" -f "$KNOWN" >/dev/null 2>&1 || true
-  HERE="$HERE" timeout 60 bash -c "$(declare -f pool_bs_gh); pool_bs_gh \"\$@\"" _ "$BLACKSMITH_LABEL" \
+  HERE="$HERE" timeout 60 bash -c "$(declare -f pool_bs_gh pool_ref pool_gh pool_off); pool_bs_gh \"\$@\"" _ "$BLACKSMITH_LABEL" \
     workflow run "$POOL.yml" -f slots="$pick" -f hours="$hours" >/dev/null || die "GitHub did not take the workflow dispatch"
   echo "$OWNER" > "$CLAIMS/$pick"
   pool_lease_note "$pick" "$hours"

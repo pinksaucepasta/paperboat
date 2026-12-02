@@ -62,10 +62,23 @@ pool_gh() {
     echo "$POOL: the runner account of ${POOL_GH:-linuxpool-gh} is switched off (${POOL_GH:-linuxpool-gh}.off): nothing is asked of it" >&2
     return 1
   fi
+  if [ "$1 ${2:-}" = 'workflow run' ]; then local ref; ref=$(pool_ref) || return 1; set -- "$@" --ref "$ref"; fi
   if [ -n "${POOL_GH:-}" ]; then # a named runner repository: never fall back to the checkout's own repository
     [ -s "$conf.repo" ] || { echo "$POOL: no $conf.repo" >&2; return 1; }
     if [ -s "$conf.token" ]; then GH_REPO=$(cat "$conf.repo") GH_TOKEN=$(cat "$conf.token") gh "$@"; else GH_REPO=$(cat "$conf.repo") gh "$@"; fi
     return
   fi
   if [ -s "$conf.repo" ] && [ -s "$conf.token" ]; then GH_REPO=$(cat "$conf.repo") GH_TOKEN=$(cat "$conf.token") gh "$@"; else gh "$@"; fi
+}
+
+# The branch a workflow dispatch runs on. Without --ref, gh asks GraphQL for the default branch, and GraphQL's 5,000 points an
+# hour are shared by every gh user on this machine; REST gives the same answer, cached for a day per runner repository.
+# POOL_DEFAULT_BRANCH overrides it.
+pool_ref() {
+  [ -z "${POOL_DEFAULT_BRANCH:-}" ] || { echo "$POOL_DEFAULT_BRANCH"; return; }
+  local f=$HOME/.cache/paperboat-dev/default-branch-${POOL_GH:-own} b
+  if [ -s "$f" ] && [ -z "$(find "$f" -mmin +1440)" ]; then cat "$f"; return; fi
+  b=$(pool_gh api 'repos/{owner}/{repo}' --jq .default_branch) && [[ $b =~ ^[A-Za-z0-9._/-]+$ ]] ||
+    { echo "cannot read the default branch of the runner repository (gh api repos/{owner}/{repo}); set POOL_DEFAULT_BRANCH" >&2; return 1; }
+  mkdir -p "$(dirname "$f")" && echo "$b" > "$f" && echo "$b"
 }

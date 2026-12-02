@@ -130,7 +130,7 @@ start() {
     for n in "${free[@]}"; do [ "$n" -lt "${span%-*}" ] || [ "$n" -gt "${span#*-}" ] || batch+=("$n"); done
     [ ${#batch[@]} -gt 0 ] || continue
     # bounded: a hung GitHub call must not hold the start lock forever
-    HERE="$HERE" POOL=macpool timeout 60 bash -c "$(declare -f pool_off pool_gh pool_range_gh); pool_range_gh \"\$@\"" _ "$key" workflow run macpool.yml -f slots="$(IFS=,; echo "${batch[*]}")" -f hours="$hours" >/dev/null ||
+    HERE="$HERE" POOL=macpool timeout 60 bash -c "$(declare -f pool_off pool_gh pool_ref pool_range_gh); pool_range_gh \"\$@\"" _ "$key" workflow run macpool.yml -f slots="$(IFS=,; echo "${batch[*]}")" -f hours="$hours" >/dev/null ||
       die "GitHub did not take the workflow dispatch for slots ${batch[*]} within 60 s (or it failed); already started: ${started[*]:-none}. gh run list --workflow macpool.yml"
     # Dated at the lease's end, so the age check above keeps the slot for its owner until then (stop and release remove it).
     for n in "${batch[@]}"; do echo "$OWNER" > "$CLAIMS/$n"; touch -d "+$hours hours" "$CLAIMS/$n"; pool_lease_note "$n" "$hours"; done

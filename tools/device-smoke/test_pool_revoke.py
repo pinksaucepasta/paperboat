@@ -23,6 +23,7 @@ cat > /dev/null 2>&1 || true
 # gh stub: STUB_QUEUE_REPO is the repository (GH_REPO) with a queued macpool run whose job is STUB_QUEUE_JOB.
 GH = '''#!/bin/bash
 echo "gh $*" >> "$STUB_LOG"
+case "$*" in "api repos/{owner}/{repo} "*) echo main; exit 0 ;; esac
 [ -n "${STUB_QUEUE_REPO:-}" ] && [ "${GH_REPO:-}" = "$STUB_QUEUE_REPO" ] || exit 0
 case "$*" in
   "run list"*queued*) echo 77 ;;
@@ -171,7 +172,7 @@ class PoolRevokeTest(unittest.TestCase):
         done = self.env.run('linuxpool', 'start', '1', '1', up='127.0.0.1:22401 \n127.0.0.1:22402 ')
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(any(c.startswith('cleanup --pool linuxpool --slot 3 ') for c in self.env.calls()), self.env.calls())
-        self.assertTrue(any(c.startswith('gh workflow run linuxpool.yml') for c in self.env.calls()))
+        self.assertTrue(any(c.startswith('gh workflow run linuxpool.yml') and '--ref main' in c for c in self.env.calls()), self.env.calls())
 
     def test_linux_slots_up_to_sixty_are_listed_and_have_their_own_ssh_include(self):
         done = self.env.run('linuxpool', 'list', up='127.0.0.1:22431 \n127.0.0.1:22460 \n127.0.0.1:22461 ')

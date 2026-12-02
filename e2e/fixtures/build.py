@@ -410,8 +410,9 @@ def latest_release():
 
 def release_before(latest):
     """The published release a user would be updating from: the newest one older than `latest`."""
-    done = subprocess.run(['gh', 'release', 'list', '--repo', RELEASE_REPO, '--limit', '30', '--exclude-drafts',
-                           '--exclude-pre-releases', '--json', 'tagName', '-q', '.[].tagName'],
+    # REST: `gh release list` pages through GraphQL, which every gh user on the machine shares (5,000 points an hour)
+    done = subprocess.run(['gh', 'api', f'repos/{RELEASE_REPO}/releases?per_page=30', '--jq',
+                           '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name'],
                           capture_output=True, text=True, timeout=90, check=False, stdin=subprocess.DEVNULL)
     tags = done.stdout.split()
     key = lambda tag: tuple(int(part) for part in tag.split('.') if part.isdigit())

@@ -56,7 +56,10 @@ pool_keep_say() {
 pool_bs_gh() { # LABEL ARGS...: gh against this repository; a dispatch names the Blacksmith runner
   local label=$1
   shift
-  [ "$1 ${2:-}" != 'workflow run' ] || set -- "$@" -f "runner=$label"
+  if [ "$1 ${2:-}" = 'workflow run' ]; then
+    local ref; ref=$(cd "$HERE" && POOL_GH= pool_ref) || return 1
+    set -- "$@" -f "runner=$label" --ref "$ref"
+  fi
   (cd "$HERE" && gh "$@")
 }
 

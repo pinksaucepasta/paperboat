@@ -43,6 +43,8 @@ die() { echo "winpool: $*" >&2; exit 1; }
 # that owner's own job limit, so they leave the main repository's slots to CI and releases. Without it: this repository.
 win_gh() {
   local conf=$HOME/.config/paperboat-dev/winpool-gh
+  # a dispatch names its branch: without --ref gh asks GraphQL for the default branch (POOL_DEFAULT_BRANCH overrides, REST otherwise)
+  if [ "$1 ${2:-}" = 'workflow run' ]; then set -- "$@" --ref "${POOL_DEFAULT_BRANCH:-$(win_gh api 'repos/{owner}/{repo}' --jq .default_branch)}"; fi
   [ -s "$conf.repo" ] || { gh "$@"; return; }
   if [ -s "$conf.token" ]; then GH_REPO=$(cat "$conf.repo") GH_TOKEN=$(cat "$conf.token") gh "$@"; else GH_REPO=$(cat "$conf.repo") gh "$@"; fi
 }
