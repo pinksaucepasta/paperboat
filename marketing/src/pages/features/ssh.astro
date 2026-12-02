@@ -6,7 +6,7 @@ import { localDomain } from "../../site"
 const faq = [
   {
     q: "Do I still need SSH keys?",
-    a: "Not to manage. Paperboat creates and rotates the key it uses and installs it on the machines you may reach. You never edit authorized_keys or send a public key to a colleague.",
+    a: "Not to manage. Your key stays in your computer's keychain, and Paperboat signs short-lived certificates that the machines you may reach accept. You never edit authorized_keys or send a public key to a colleague.",
   },
   {
     q: "Does VS Code Remote-SSH work?",
@@ -18,11 +18,7 @@ const faq = [
   },
   {
     q: "What do I see when something is wrong?",
-    a: "The reason in plain words: no access, machine offline, SSH not set up, or sshd refusing. <code>pb ssh doctor studio</code> checks each step for you.",
-  },
-  {
-    q: "How fast does it connect?",
-    a: "Between two machines that have talked before, a shell is ready in under a second.",
+    a: "The reason in plain words and what to do next. <code>pb ssh doctor studio</code> checks each step and names the first one that fails.",
   },
 ]
 
@@ -87,35 +83,28 @@ const commands: [string, string][] = [
     <p>Anything that reads your SSH config connects like it would to any other server. Nothing new to learn.</p>
     <Fragment slot="stage">
       <div class="solo">
-        <div class="fan">
-          <ul class="apps">
-            <li class="d-float">VS Code</li>
-            <li class="d-float">Cursor</li>
-            <li class="d-float">Zed</li>
-            <li class="d-float">git</li>
-            <li class="d-float">rsync</li>
-            <li class="d-float">sftp</li>
+        <div class="d-float uses-host">
+          <div class="fhead"><b class="d-mono">studio.{localDomain}</b><span>from your SSH config</span></div>
+          <ul class="kv">
+            <li><span>VS Code</span><code>Remote-SSH: studio.{localDomain}</code></li>
+            <li><span>git</span><code>git clone studio.{localDomain}:app</code></li>
+            <li><span>rsync</span><code>rsync -a site/ studio.{localDomain}:/srv/</code></li>
+            <li><span>sftp</span><code>sftp studio.{localDomain}</code></li>
           </ul>
-          <div class="arrow" aria-hidden="true">→</div>
-          <div class="d-float host">
-            <p class="d-mono label">Host</p>
-            <b class="d-mono">studio.{localDomain}</b>
-            <p class="sub">sshd on studio, never on a public address</p>
-          </div>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="keys-title" title="No keys to manage" flip points={["Paperboat creates and rotates the key", "Installed only on machines you may reach", "Host keys checked before anything is sent"]}>
-    <p>You never edit authorized_keys or paste a public key into chat. The key follows your access, not the other way round.</p>
+  <Row id="keys-title" title="No keys to manage" flip points={["Your key stays in your keychain", "Short-lived certificates, renewed for you", "Host keys checked before anything is sent"]}>
+    <p>You never edit authorized_keys or paste a public key into chat. Access comes from certificates that follow your permissions.</p>
     <Fragment slot="stage">
       <div class="back d-float">
         <div class="fhead"><b>Your SSH key</b><span>managed</span></div>
         <ul class="kv">
-          <li><span>Created by</span><code>Paperboat</code></li>
-          <li><span>Rotated</span><code>automatically</code></li>
-          <li><span>Installed on</span><code>studio, gpu-box, staging</code></li>
+          <li><span>Key kept in</span><code>your keychain</code></li>
+          <li><span>Certificate</span><code>renewed for you</code></li>
+          <li><span>Accepted on</span><code>studio, gpu-box, staging</code></li>
         </ul>
       </div>
       <div class="front d-float gone">
@@ -129,7 +118,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="access-title" title="Access you can take back" points={["Give one person SSH to one machine", "Remove it, and their open sessions end", "Every session's start and end in the audit log"]}>
+  <Row id="access-title" title="Access you can take back" points={["Give one person SSH to one machine", "Remove it, and their open sessions are cut", "Every session's start and end in the audit log"]}>
     <p>A contractor needs staging for a week. Give it, then take it back in one step, with nothing left behind.</p>
     <Fragment slot="stage">
       <div class="back d-float">
@@ -147,19 +136,19 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="doctor-title" title="When it fails, you know why" flip points={["No access, machine offline, SSH not set up, or sshd refusing", "Said in plain words", "<code>pb ssh doctor</code> checks each step for you"]}>
-    <p>No more staring at "Connection refused". Each step is checked, and the one that failed is named.</p>
+  <Row id="doctor-title" title="When it fails, you know why" flip points={["The reason, in plain words", "What to do next", "<code>pb ssh doctor</code> checks each step for you"]}>
+    <p>No more staring at "Connection refused". Paperboat says which step failed and how to fix it.</p>
     <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float checks">
-          <div class="fhead"><b>Checking studio</b><span>4 steps</span></div>
-          <ul>
-            <li><i class="good">✓</i>You may reach studio</li>
-            <li><i class="good">✓</i>studio is online</li>
-            <li><i class="good">✓</i>SSH is set up on studio</li>
-            <li class="bad-row"><i class="bad">✕</i>sshd is refusing connections<span>start sshd on studio</span></li>
-          </ul>
-        </div>
+      <div class="back dark">
+        <div class="bar d-mono">Without Paperboat</div>
+<pre class="d-mono">$ ssh studio
+<span class="dim">ssh: connect to host studio port 22:
+Connection refused</span></pre>
+      </div>
+      <div class="front d-float verdict">
+        <p class="d-mono label">pb ssh doctor studio</p>
+        <b>SSH does not answer</b>
+        <p>Start sshd or Remote Login on studio, then try again.</p>
       </div>
     </Fragment>
   </Row>
@@ -184,6 +173,11 @@ const commands: [string, string][] = [
     display: flex;
     justify-content: space-between;
     gap: 12px;
+  }
+
+  .ed-bar span:last-child {
+    flex: none;
+    white-space: nowrap;
   }
 
   .ed-bar span:first-child {
@@ -256,44 +250,14 @@ const commands: [string, string][] = [
     color: var(--cobalt);
   }
 
-  .fan {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr);
-    gap: 18px;
-    align-items: center;
-  }
-
-  .apps {
-    display: grid;
-    gap: 8px;
-  }
-
-  .apps li {
-    padding: 7px 14px;
+  .uses-host {
     font-size: var(--text-small);
   }
 
-  .arrow {
-    color: #9a9ca3;
-  }
-
-  .host {
-    padding: 16px;
-  }
-
-  .host b {
-    display: block;
-    margin-top: 4px;
-    font-size: var(--text-small);
-    font-weight: 500;
-    color: var(--cobalt);
-    overflow-wrap: anywhere;
-  }
-
-  .sub {
-    margin-top: 6px;
-    font-size: var(--text-tiny);
-    color: var(--fog);
+  .uses-host .kv code {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .back.d-float {
@@ -375,65 +339,34 @@ const commands: [string, string][] = [
     color: var(--fog);
   }
 
-  .checks {
-    font-size: var(--text-small);
+  .front.verdict {
+    width: 50%;
+    padding: 14px 16px;
   }
 
-  .checks ul {
-    padding: 4px 16px 8px;
+  .verdict b {
+    display: block;
+    margin-top: 6px;
+    color: #b42318;
   }
 
-  .checks li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    padding: 10px 0;
-    border-bottom: 0.5px solid var(--rule);
-  }
-
-  .checks li:last-child {
-    border: 0;
-  }
-
-  .checks i {
-    font-style: normal;
-  }
-
-  .checks li span {
-    flex-basis: 100%;
-    padding-left: 24px;
-    font-size: var(--text-tiny);
+  .verdict p:last-child {
+    margin-top: 2px;
     color: var(--fog);
   }
 
-  .bad-row {
-    color: #b42318;
-  }
-
-  .good {
-    color: #1f8a4c;
-  }
-
-  .bad {
-    color: #b42318;
-  }
-
   @media (max-width: 620px) {
-    .front.toast {
+    .front.toast,
+    .front.verdict {
       width: auto;
     }
 
-    .fan {
+    .ed-body {
       grid-template-columns: 1fr;
     }
 
-    .apps {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .arrow {
-      transform: rotate(90deg);
-      justify-self: center;
+    .tree {
+      display: none;
     }
   }
 </style>

@@ -6,7 +6,7 @@ import { selfhostInstallUrl } from "../../site"
 const faq = [
   {
     q: "What do I need?",
-    a: "A Linux server with a public IP address: Ubuntu 22.04 or 24.04, or Debian 12, on amd64 or arm64. The install line adds Docker if it is missing.",
+    a: "A Linux server with a public IP address: Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13, on amd64 or arm64. The install line adds Docker if it is missing.",
   },
   {
     q: "Why run my own relay?",
@@ -35,8 +35,8 @@ const uses = [
 
 const commands: [string, string][] = [
   [`curl -fsSL ${selfhostInstallUrl} | sh -s -- --both`, "Install a relay and a tunnel server, or upgrade them"],
-  ["pbh selfhost code", "Get the code to paste into the console"],
-  ["pbh status", "Check that both are running"],
+  ["pbh selfhost code", "Get the address and code to paste into the console"],
+  ["pbh doctor", "Check the server when something looks wrong"],
   ["pb relay list", "See your relays next to ours"],
 ]
 ---
@@ -84,7 +84,7 @@ const commands: [string, string][] = [
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead"><b>Relays</b><span>nearest first</span></div>
+          <div class="fhead"><b>Relays</b><span>for your machines</span></div>
           <ul class="relays">
             <li><span class="ic own" aria-hidden="true">◇</span><div><b>home-relay</b><em>yours</em></div><code class="d-mono">12 ms</code></li>
             <li><span class="ic hosted" aria-hidden="true">◇</span><div><b>eu-central</b><em>hosted by Paperboat</em></div><code class="d-mono">31 ms</code></li>
@@ -95,7 +95,7 @@ const commands: [string, string][] = [
   </Row>
 
   <Row id="edge-title" title="Your tunnel server" flip points={["Visitors' HTTPS ends on a box you run", "On your own domain", "No limit on public TCP addresses"]}>
-    <p>Visitors to your previews and tunnels connect to your server, on your domain. Their traffic never touches ours.</p>
+    <p>Visitors to your previews and tunnels connect to your server, on your domain. Their HTTPS never touches our servers.</p>
     <Fragment slot="stage">
       <div class="back d-float">
         <div class="browser"><i></i><i></i><i></i><span class="url"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>api.dev.acme.com</span></div>
@@ -111,14 +111,20 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="setup-title" title="Five minutes to set up" points={["Ubuntu 22.04 or 24.04, or Debian 12", "amd64 or arm64, with a public IP address", "Run the line again to upgrade in place"]}>
-    <p>One install line on your server, then paste a code into the console. Docker is added if it's missing.</p>
+  <Row id="setup-title" title="One line to set up" points={["Ubuntu 22.04 to 26.04, or Debian 12 or 13", "amd64 or arm64, with a public IP address", "Run the line again to upgrade in place"]}>
+    <p>One install line on your server, then paste its address and code into the console. Docker is added if it's missing.</p>
     <Fragment slot="stage">
-      <ol class="solo steps">
-        <li class="d-float"><span class="n">1</span><div><b>On your server</b><code class="d-mono">curl … | sh -s -- --both</code></div></li>
-        <li class="d-float"><span class="n">2</span><div><b>Get the code</b><code class="d-mono">pbh selfhost code</code></div></li>
-        <li class="d-float"><span class="n">3</span><div><b>Paste it into the console</b><em>and your server is in use</em></div><span class="done">✓</span></li>
-      </ol>
+      <div class="solo">
+        <div class="d-float steps">
+          <div class="fhead"><b>Setting up edge-1</b><span>your server</span></div>
+          <ul>
+            <li><span>On the server</span><code class="d-mono">curl … | sh -s -- --both</code></li>
+            <li><span>Then</span><code class="d-mono">pbh selfhost code</code></li>
+            <li><span>In the console</span><em>Network → Add self-hosted node</em></li>
+            <li class="in-use"><span>Done</span><em>Your machines and visitors use it</em></li>
+          </ul>
+        </div>
+      </div>
     </Fragment>
   </Row>
 </Feature>
@@ -209,24 +215,16 @@ const commands: [string, string][] = [
     border-radius: 8px;
   }
 
-  .mach {
-    background: #e7edff;
-    color: var(--cobalt);
-  }
-
-  .own {
-    background: #e2f4ea;
-    color: #127a45;
-  }
-
-  .hosted {
+  .mach,
+  .hosted,
+  .visit {
     background: var(--surface);
     color: #8a8d94;
   }
 
-  .visit {
-    background: #fff1e3;
-    color: #b45309;
+  .own {
+    background: #e7edff;
+    color: var(--cobalt);
   }
 
   .card {
@@ -289,42 +287,38 @@ const commands: [string, string][] = [
   }
 
   .steps {
-    gap: 12px;
+    font-size: var(--text-small);
+  }
+
+  .steps ul {
+    padding: 4px 16px 8px;
   }
 
   .steps li {
     display: flex;
-    gap: 14px;
-    align-items: center;
-    padding: 14px 16px;
-    font-size: var(--text-small);
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 0.5px solid var(--rule);
   }
 
-  .steps div {
-    flex: 1;
-    display: grid;
-    gap: 2px;
+  .steps li:last-child {
+    border: 0;
+  }
+
+  .steps li > span {
+    color: var(--fog);
   }
 
   .steps code,
   .steps em {
     font-style: normal;
     font-size: var(--text-tiny);
-    color: var(--fog);
+    color: var(--ink);
+    text-align: right;
   }
 
-  .n {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    background: var(--surface);
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .done {
+  .steps .in-use em {
     color: #1f8a4c;
   }
 

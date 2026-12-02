@@ -14,7 +14,7 @@ const faq = [
   },
   {
     q: "What happens when someone leaves?",
-    a: "Remove them, or let directory sync do it. Their open sessions end at once and their team API tokens stop working.",
+    a: "Remove them, or let directory sync do it. Their team access ends at once and their team API tokens stop working.",
   },
   {
     q: "Which identity providers work for single sign-on?",
@@ -34,14 +34,14 @@ const uses = [
   { title: "A contractor for a month", text: "A terminal on one staging machine, nothing else. Take it back in one step when the job is done." },
   { title: "CI and agents", text: "An API token that can run commands on machines tagged ci, and do nothing more." },
   { title: "An audit", text: "Who did what to which machine, and whether it was allowed. Export it for whoever asks." },
-  { title: "Someone leaves", text: "Remove them, or let directory sync do it. Their open sessions end at once." },
+  { title: "Someone leaves", text: "Remove them, or let directory sync do it. Their access to your machines ends at once." },
 ]
 
 const commands: [string, string][] = [
-  ["pb policy explain --src user:maya --dst machine:db --action exec", "Ask why someone can or can't do something"],
-  ["pb policy explain --dst machine:db", "See who can do what on a machine"],
+  ["pb policy explain --src user:maya@acme.com --dst machine:db --action exec", "Ask why someone can or can't do something"],
+  ["pb policy explain --dst machine:db --action terminal", "See who can open a terminal on a machine"],
   ["pb team invite acme maya@acme.com --generation 7", "Invite someone to the team"],
-  ["pb team role acme maya@acme.com auditor --generation 8", "Change their role"],
+  ["pb team role acme maya auditor --generation 8", "Change their role"],
   ["pb team activity acme --since 1h", "Read the last hour of the activity log"],
 ]
 
@@ -76,7 +76,7 @@ const permissions: [string, boolean][] = [
         {permissions.map(([name, on]) => (
           <li>
             <span>{name}</span>
-            <i class:list={["switch", { on }]} aria-label={on ? "allowed" : "not allowed"}></i>
+            <em class:list={{ on }}>{on ? "allowed" : "no"}</em>
           </li>
         ))}
       </ul>
@@ -84,11 +84,11 @@ const permissions: [string, boolean][] = [
     <div class="hv-side">
       <div class="d-float why">
         <p class="d-mono q">Can maya run commands on db?</p>
-        <p class="no-answer"><b>Denied</b> No rule allows it.</p>
+        <p class="no-answer"><b>Denied.</b> No rule matches.</p>
       </div>
       <div class="d-float why">
         <p class="d-mono q">Can maya open a terminal on staging-2?</p>
-        <p class="yes-answer"><b>Allowed</b> group:dev on tag:staging</p>
+        <p class="yes-answer"><b>Allowed</b> by group:dev on tag:staging</p>
       </div>
     </div>
   </div>
@@ -112,14 +112,17 @@ const permissions: [string, boolean][] = [
   <Row id="roles-title" title="Roles for everyone" flip points={["Owners, admins, billing, auditors and members", "Each sees what their job needs", "And nothing more"]}>
     <p>The person who pays and the person who checks the log each get a role that fits their job.</p>
     <Fragment slot="stage">
-      <div class="roles">
-        {[["ana", "Owner"], ["raj", "Admin"], ["li", "Billing"], ["sam", "Auditor"], ["maya", "Member"], ["tom", "Member"]].map(([who, role], i) => (
-          <div class="d-float role">
-            <i class={`face f${i % 3}`}>{who[0]}</i>
-            <b>{who}</b>
-            <span>{role}</span>
-          </div>
-        ))}
+      <div class="solo">
+        <div class="d-float roles">
+          <div class="fhead"><b>People · acme</b><span>6</span></div>
+          <ul class="kv">
+            <li><span>ana</span><code>owner</code></li>
+            <li><span>raj</span><code>admin</code></li>
+            <li><span>li</span><code>billing</code></li>
+            <li><span>sam</span><code>auditor</code></li>
+            <li><span>maya, tom</span><code>member</code></li>
+          </ul>
+        </div>
       </div>
     </Fragment>
   </Row>
@@ -143,7 +146,7 @@ const permissions: [string, boolean][] = [
   </Row>
 
   <Row id="sso-title" title="Sign-in from your identity provider" flip points={["Any SAML or OpenID Connect provider", "Okta, Microsoft Entra ID, Google Workspace", `Add-ons on a team of any size: ${addonPrices}`]}>
-    <p>People sign in with the company account they already have. With directory sync, removing someone there removes them here: their sessions end and their team API tokens stop working.</p>
+    <p>People sign in with the company account they already have. With directory sync, removing someone there removes them here: their access ends and their team API tokens stop working.</p>
     <Fragment slot="stage">
       <div class="flow">
         <div class="d-float idp">
@@ -161,7 +164,7 @@ const permissions: [string, boolean][] = [
           <div class="fhead"><b>sam left the company</b></div>
           <ul class="kv">
             <li><span>Removed from acme</span><code class="good">done</code></li>
-            <li><span>Open sessions</span><code class="good">ended</code></li>
+            <li><span>Access to machines</span><code class="good">ended</code></li>
             <li><span>Team API tokens</span><code class="good">stopped</code></li>
           </ul>
         </div>
@@ -201,32 +204,14 @@ const permissions: [string, boolean][] = [
     font-size: var(--text-small);
   }
 
-  .switch {
-    position: relative;
-    width: 28px;
-    height: 16px;
-    border-radius: 99px;
-    background: #dcdcd8;
+  .perms em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #9a9ca3;
   }
 
-  .switch::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
-  }
-
-  .switch.on {
-    background: var(--cobalt);
-  }
-
-  .switch.on::after {
-    left: 14px;
+  .perms em.on {
+    color: var(--cobalt);
   }
 
   .hv-side {
@@ -249,21 +234,16 @@ const permissions: [string, boolean][] = [
   }
 
   .why b {
-    margin-right: 8px;
-    padding: 2px 8px;
-    border-radius: 99px;
+    margin-right: 4px;
     font-weight: 500;
-    font-size: var(--text-tiny);
   }
 
   .no-answer b {
-    background: #fdecec;
     color: #b42318;
   }
 
   .yes-answer b {
-    background: #e2f4ea;
-    color: #127a45;
+    color: #1f8a4c;
   }
 
   .rulebook ol {
@@ -290,66 +270,14 @@ const permissions: [string, boolean][] = [
   }
 
   .rulebook em {
-    padding: 2px 9px;
-    border-radius: 99px;
     font-style: normal;
     font-family: var(--font-mono);
     font-size: var(--text-tiny);
-  }
-
-  .rulebook .g {
-    background: #e7edff;
-    color: var(--cobalt);
-  }
-
-  .rulebook .t {
-    background: #e2f4ea;
-    color: #127a45;
+    color: var(--ink);
   }
 
   .roles {
-    position: absolute;
-    inset: 32px;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    align-content: center;
-  }
-
-  .role {
-    display: grid;
-    justify-items: center;
-    gap: 4px;
-    padding: 18px 12px;
     font-size: var(--text-small);
-  }
-
-  .role span {
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .face {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    margin-bottom: 4px;
-    border-radius: 50%;
-    font-style: normal;
-    color: #fff;
-  }
-
-  .f0 {
-    background: #1d52eb;
-  }
-
-  .f1 {
-    background: #b45309;
-  }
-
-  .f2 {
-    background: #127a45;
   }
 
   .log .who {
@@ -389,13 +317,8 @@ const permissions: [string, boolean][] = [
   }
 
   @media (max-width: 620px) {
-    .roles,
     .flow {
       position: static;
-    }
-
-    .roles {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .flow {

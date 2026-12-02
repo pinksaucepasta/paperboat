@@ -12,7 +12,7 @@ const faq = [
   },
   {
     q: "How long does a preview last?",
-    a: "Until you press Ctrl+C, or for the time you give with <code>--ttl 2h</code>. In the background it lasts up to 24 hours. For an address that stays, turn it into a <a href=\"/features/tunnels/\">tunnel</a>: press <kbd>t</kbd> while it runs.",
+    a: "Until you press Ctrl+C, or for the time you give with <code>--ttl</code>, up to 24 hours. For an address that stays, press <kbd>t</kbd> while it runs to turn it into a <a href=\"/features/tunnels/\">tunnel</a>.",
   },
   {
     q: "Do WebSockets and HTTP/3 work?",
@@ -24,11 +24,11 @@ const faq = [
   },
   {
     q: "How many previews can I run?",
-    a: "10 previews and tunnels at once on Free, 100 on Pro, and no limit on Team.",
+    a: "10 previews and tunnels at once on Free, 100 on Pro and up to 10,000 on Team.",
   },
   {
     q: "Where are inspected requests kept?",
-    a: "On your own machine. The console reads them from there over an encrypted connection.",
+    a: "On your own machine, once you turn capture on. The console reads them from there over an encrypted connection.",
   },
 ]
 
@@ -36,14 +36,14 @@ const uses = [
   { title: "Show a client", text: "Send a link to the work in progress. They open it on their own laptop, no deploy needed." },
   { title: "Webhooks in development", text: "Point a payment or Git webhook at the link, watch each request arrive and send it again." },
   { title: "Your phone, real HTTPS", text: "Open the dev server on a real phone, with a certificate the browser trusts." },
-  { title: "A build folder", text: "Put ./dist online as it is. No server to start." },
+  { title: "A private demo", text: "Keep the link to yourself and the teammates you choose. They sign in before it opens." },
 ]
 
 const commands: [string, string][] = [
   ["pb preview 3000", "Share port 3000 with anyone who has the link"],
   ["pb preview 3000 --private", "Only you can open it"],
-  ["pb preview 3000 --team", "You and your teammates"],
-  ["pb preview ./dist", "Share a folder of static files"],
+  ["pb preview 3000 --team", "Only teammates you give access to"],
+  ["pb preview https://127.0.0.1:8443", "Share a server that already speaks HTTPS"],
   ["pb preview unix:///tmp/app.sock", "Share a Unix socket"],
 ]
 ---
@@ -51,7 +51,7 @@ const commands: [string, string][] = [
 <Feature
   slug="previews"
   title="Share localhost over HTTPS | Paperboat"
-  description="Give localhost a public HTTPS link in one command, with an inspector to see and replay every request."
+  description="Give localhost a public HTTPS link in one command, with an inspector to see and replay its requests."
   headline="Put localhost on a public link"
   faq={faq}
   related={["tunnels", "private-access", "self-hosting"]}
@@ -83,8 +83,8 @@ const commands: [string, string][] = [
     </div>
   </div>
 
-  <Row id="see-title" title="See every request" points={["Kept on your own machine", "Every header, as it arrived", "Send one again while you fix the bug"]}>
-    <p>Every request that reaches your app is kept on your machine. Look inside one, or send it again after your change.</p>
+  <Row id="see-title" title="See every request" points={["Captured on your own machine", "Every header, as it arrived", "Send one again while you fix the bug"]}>
+    <p>Turn on capture and each request that reaches your app is kept on your machine. Look inside one, or send it again after your change.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
@@ -94,30 +94,35 @@ const commands: [string, string][] = [
             <li><span>user-agent</span><code>Mozilla/5.0 (iPhone)</code></li>
             <li><span>origin</span><code>https://acme.com</code></li>
           </ul>
-          <div class="replay"><span>Fixed it?</span><span class="btn">↻ Replay</span></div>
+          <div class="replay"><span>Sent again after the fix</span><span class="good d-mono">200</span></div>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="who-title" title="Public, private or team" flip points={["Anyone with the link, by default", "Only you, from your signed-in machines", "Your team, from theirs"]}>
+  <Row id="who-title" title="Public, private or team" flip points={["Anyone with the link, by default", "Only you, once you sign in", "Teammates you give access to"]}>
     <p>Decide who can open it when you start it. A private preview never answers a stranger.</p>
     <Fragment slot="stage">
-      <div class="solo who-list">
-        <div class="d-float who-card"><span class="ic pub" aria-hidden="true">◎</span><div><b>Anyone with the link</b><em>for a client or a webhook</em></div></div>
-        <div class="d-float who-card"><span class="ic me" aria-hidden="true">●</span><div><b>Only you</b><em>signed in on your own machines</em></div></div>
-        <div class="d-float who-card"><span class="ic team" aria-hidden="true">◍</span><div><b>Team acme</b><em>your teammates, on theirs</em></div></div>
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b class="d-mono">pb preview 3000</b><span>who can open it</span></div>
+          <ul class="kv access">
+            <li><span>Anyone with the link</span><code>default</code></li>
+            <li><span>Only you, signed in</span><code>--private</code></li>
+            <li><span>Teammates you choose</span><code>--team</code></li>
+          </ul>
+        </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="what-title" title="A port, a folder or a socket" points={["Live before your app has started", "HTTP/2, HTTP/3 and WebSocket", "Ends with Ctrl+C or after the time you set"]}>
-    <p>Share a running app, a folder of static files from a build, or a Unix socket. Each gets the same kind of link.</p>
+  <Row id="what-title" title="A port, an address or a socket" points={["Live before your app has started", "HTTP/2, HTTP/3 and WebSocket", "Ends with Ctrl+C or after the time you set"]}>
+    <p>Share an app by its port, a local HTTPS address or a Unix socket. Each gets the same kind of link.</p>
     <Fragment slot="stage">
       <div class="solo flow">
         <div class="srcs">
           <span class="d-float src d-mono">localhost:8080</span>
-          <span class="d-float src d-mono">./dist</span>
+          <span class="d-float src d-mono">https://127.0.0.1:8443</span>
           <span class="d-float src d-mono">/tmp/app.sock</span>
         </div>
         <span class="arrow" aria-hidden="true">→</span>
@@ -126,7 +131,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="all-title" title="Every preview in one place" flip points={["Who can open each one", "When it stops", "Press t to make one permanent"]}>
+  <Row id="all-title" title="Every preview in one place" flip points={["Who can open each one", "When it stops", "In pb, press t to make it a tunnel"]}>
     <p>The console lists every live preview across your machines. When one should stay, turn it into a <a href="/features/tunnels/">tunnel</a>.</p>
     <Fragment slot="stage">
       <figure class="solo shot">
@@ -231,56 +236,8 @@ const commands: [string, string][] = [
     color: var(--fog);
   }
 
-  .btn {
-    padding: 5px 12px;
-    border-radius: 7px;
-    background: var(--cobalt);
-    color: #fff;
-  }
-
-  .who-list {
-    gap: 12px;
-  }
-
-  .who-card {
-    display: flex;
-    gap: 14px;
-    align-items: center;
-    padding: 14px 16px;
+  .access {
     font-size: var(--text-small);
-  }
-
-  .who-card div {
-    display: grid;
-  }
-
-  .who-card em {
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .ic {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-  }
-
-  .pub {
-    background: #fff1e3;
-    color: #b45309;
-  }
-
-  .me {
-    background: #e7edff;
-    color: var(--cobalt);
-  }
-
-  .team {
-    background: #e2f4ea;
-    color: #127a45;
   }
 
   .flow {
@@ -323,6 +280,7 @@ const commands: [string, string][] = [
   }
 
   .solo.shot {
+    display: block;
     inset: 24px;
     border-radius: 9px;
     overflow: hidden;
@@ -337,5 +295,11 @@ const commands: [string, string][] = [
     height: 100%;
     object-fit: cover;
     object-position: left top;
+  }
+
+  @media (max-width: 620px) {
+    .solo.shot {
+      height: 260px;
+    }
   }
 </style>

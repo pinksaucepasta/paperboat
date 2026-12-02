@@ -9,7 +9,7 @@ import { plans } from "../../site"
 const faq = [
   {
     q: "Do I need the console to use Paperboat?",
-    a: "No. Everything the console does, pb does too. Some things are just nicer in a browser: inviting people, reading the audit log, watching requests come in.",
+    a: "No. Almost everything the console does, pb does too; billing is the exception. Some things are just nicer in a browser: inviting people, reading the audit log, watching requests come in.",
   },
   {
     q: "Is the browser terminal end-to-end encrypted?",
@@ -17,7 +17,7 @@ const faq = [
   },
   {
     q: "How many browser terminals can I open?",
-    a: `${plans[0].browserTerminals} at once on Free, ${plans[1].browserTerminals} on Pro, and no limit on Team. Terminals from the pb command have no limit on any plan.`,
+    a: `${plans[0].browserTerminals} at once on Free, ${plans[1].browserTerminals} on Pro and up to 1,000 on Team. Terminals from the pb command have no limit on any plan.`,
   },
   {
     q: "How do I sign in?",
@@ -34,7 +34,7 @@ const uses = [
 
 const commands: [string, string][] = [
   ["pb machine add --name build-02", "Add a machine, like Add machine in the console"],
-  ["pb connect studio", "Open the same shells from your terminal"],
+  ["pb connect studio --session build", "Attach to a shell you opened in the console"],
   ["pb preview 3000", "Start a preview the console shows"],
   ["pb env set STRIPE_KEY", "Set a secret, as in the ENV page"],
   ["pb team activity acme --since 1h", "Read the last hour of activity"],
@@ -44,7 +44,7 @@ const commands: [string, string][] = [
 <Feature
   slug="console"
   title="The Paperboat web console"
-  description="Your machines in a browser tab: terminals, files, previews, tunnels, secrets, access rules and billing in one place."
+  description="Your machines in a browser tab: terminals, files, previews, tunnels, secrets, your team and billing in one place."
   headline="All your machines in one tab"
   faq={faq}
   related={["terminal", "previews", "teams"]}
@@ -54,7 +54,7 @@ const commands: [string, string][] = [
   <p slot="lede">Open a terminal, check a preview, approve a file or change who can reach what, from any browser.</p>
 
   <figure slot="visual" class="hero-shot">
-    <Image src={machines} alt="The Paperboat console: seven machines, six online, with their addresses, what each is running and this month's bandwidth." widths={[1376, 2752]} sizes="(min-width: 1280px) 1200px, 100vw" format="png" />
+    <Image loading="eager" src={machines} alt="The Paperboat console: seven machines, six online, with their addresses, what each is running and this month's bandwidth." widths={[1376, 2752]} sizes="(min-width: 1280px) 1200px, 100vw" format="png" />
   </figure>
 
   <Row id="terminals-title" title="Terminals in the browser" points={["The same shells you open with pb", "Encrypted between the browser and the machine", `${plans[0].browserTerminals} at once on Free, ${plans[1].browserTerminals} on Pro`]}>
@@ -76,7 +76,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="previews-title" title="What's online right now" flip points={["Every preview and tunnel, on every machine", "Who can open each one, and when it stops", "Requests as they arrive, ready to replay"]}>
+  <Row id="previews-title" title="What's online right now" flip points={["Every preview and tunnel, on every machine", "Who can open each one, and when it stops", "Captured requests, ready to replay"]}>
     <p>See at a glance what you've put on the internet, and close what you no longer need.</p>
     <Fragment slot="stage">
       <figure class="solo shot">
@@ -85,21 +85,24 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="access-title" title="Access as a grid" points={["Edit as a grid or as the file", "Test a change before it applies", "Roll back to any version"]}>
-    <p>Who can reach what, laid out as groups against machines. Change a cell, test it, save it.</p>
+  <Row id="team-title" title="Your team and its log" points={["Invite people and pick their role", "Give someone one machine, not all of them", "Filter the activity log and export it"]}>
+    <p>Bring someone in, give them what they need, and read back what happened when someone asks.</p>
     <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>Access · acme</b><span>version 14</span></div>
-          <table class="grid">
-            <thead><tr><th></th><th>prod</th><th>staging</th><th>db</th></tr></thead>
-            <tbody>
-              <tr><th>ops</th><td class="y">terminal, exec</td><td class="y">all</td><td class="y">port 5432</td></tr>
-              <tr><th>dev</th><td class="n">none</td><td class="y">terminal, files</td><td class="n">none</td></tr>
-              <tr><th>ci</th><td class="n">none</td><td class="y">exec</td><td class="n">none</td></tr>
-            </tbody>
-          </table>
-        </div>
+      <div class="back d-float">
+        <div class="fhead"><b>Team · acme</b><span>4 people</span></div>
+        <ul class="kv">
+          <li><span>ana</span><code>owner</code></li>
+          <li><span>raj</span><code>admin</code></li>
+          <li><span>maya</span><code>member</code></li>
+          <li><span>sam</span><code>auditor</code></li>
+        </ul>
+      </div>
+      <div class="front d-float">
+        <div class="fhead"><b>Activity</b><span>denied only</span></div>
+        <ul class="log">
+          <li><span class="time">09:14</span><span class="who">maya</span><span class="what">command on db</span></li>
+          <li><span class="time">11:02</span><span class="who">ci</span><span class="what">terminal on prod</span></li>
+        </ul>
       </div>
     </Fragment>
   </Row>
@@ -162,6 +165,7 @@ const commands: [string, string][] = [
   }
 
   .solo.shot {
+    display: block;
     inset: 24px;
     border-radius: 9px;
     overflow: hidden;
@@ -178,38 +182,13 @@ const commands: [string, string][] = [
     object-position: left top;
   }
 
-  .grid {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--text-tiny);
-  }
-
-  .grid th,
-  .grid td {
-    padding: 11px 14px;
-    border-top: 0.5px solid var(--rule);
-    text-align: left;
-  }
-
-  .grid thead th {
-    border: 0;
-    color: #8a8d94;
-    font-weight: 500;
-  }
-
-  .grid tbody th {
-    font-weight: 600;
-  }
-
-  .y {
-    color: #127a45;
-  }
-
-  .n {
-    color: #9a9ca3;
-  }
-
   .sealed {
     opacity: 0.7;
+  }
+
+  @media (max-width: 620px) {
+    .solo.shot {
+      height: 260px;
+    }
   }
 </style>

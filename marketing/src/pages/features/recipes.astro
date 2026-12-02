@@ -24,11 +24,11 @@ const faq = [
   },
   {
     q: "How many machines can use one recipe?",
-    a: "As many as you start. Set <code>max_machines</code> if you want a ceiling.",
+    a: "As many as your plan allows: 100 on Free, 1,000 on Pro. Set <code>max_machines</code> for a lower ceiling.",
   },
   {
     q: "Where does the token go?",
-    a: "Save it as a secret named <code>PB_RECIPE</code> in your CI, your cloud provider or your sandbox platform. It is shown once.",
+    a: "Save it as a secret named <code>PB_RECIPE</code> in your CI, your cloud provider or your sandbox platform. It is shown once and pairs new machines for 90 days by default, up to a year.",
   },
   {
     q: "Can Paperboat read the vaults a recipe uses?",
@@ -67,7 +67,7 @@ const setup: [string, string][] = [
 
 <Feature
   slug="recipes"
-  title="Set up any number of machines in one command | Paperboat"
+  title="Set up many machines in one command | Paperboat"
   description="Set up one machine or hundreds with one command: access, secrets, config and previews, reachable from the start."
   headline="Every new machine, ready from the start"
   faq={faq}
@@ -103,31 +103,28 @@ const setup: [string, string][] = [
     </ul>
   </div>
 
-  <Row id="create-title" title="Write it once" points={["Its tags and who can reach it", "The ENV vaults it reads and the repository it takes config from", "The previews and tunnels it opens, and when it's removed"]}>
+  <Row id="create-title" title="Write it once" points={["Its tags and what it may reach", "The ENV vaults it reads and the repository it takes config from", "The previews and tunnels it opens, and when it's removed"]}>
     <p>Say what every machine of a kind needs. Then turn it into a recipe, and every machine started from it matches.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float card">
-          <div class="fhead"><b>Recipe · sandbox</b><span>workspace acme</span></div>
+          <div class="fhead"><b>Recipe · sandbox</b><span>team acme</span></div>
           <ul class="kv">
             <li><span>Tags</span><code>sandbox</code></li>
             <li><span>ENV vaults</span><code>sandbox-env</code></li>
             <li><span>Preview</span><code>port 3000, 2 hours</code></li>
             <li><span>Removed after offline</span><code>30 minutes</code></li>
-            <li><span>Machines</span><code>no ceiling</code></li>
+            <li><span>Machines</span><code>up to the plan limit</code></li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="many-title" title="One line, any number of machines" flip points={["A sandbox template, a CI job, cloud-init or a Dockerfile", "Never stops at a prompt, so it runs with nobody watching", "Save the token once, as PB_RECIPE"]}>
+  <Row id="many-title" title="One line, many machines" flip points={["A sandbox template, a CI job, cloud-init or a Dockerfile", "Never stops at a prompt, so it runs with nobody watching", "The token goes in PB_RECIPE"]}>
     <p>Put the same install line wherever machines are born. Start one or a hundred; all of them are set up the same way.</p>
     <Fragment slot="stage">
-      <div class="where">
-        {["Sandbox template", "CI job", "cloud-init", "Dockerfile"].map((place) => <span class="d-float">{place}</span>)}
-      </div>
-      <div class="line">
+      <div class="solo">
       <Term
         title="sandbox-7"
         lines={["$ curl -fsSL \\", `    ${installerBase} \\`, "    | PB_RECIPE=$TOKEN sh", "✓ Paired as sandbox-7", "✓ Secrets loaded from sandbox-env", "✓ Preview live for 2 hours"]}
@@ -141,11 +138,10 @@ const setup: [string, string][] = [
     <Fragment slot="stage">
       <div class="back d-float joined">
         <div class="fhead"><b>sandbox-7</b><span class="good">online</span></div>
-        <div class="open">
-          <span class="d-float">Terminal</span>
-          <span class="d-float">Ports</span>
-          <span class="d-float">Preview link</span>
-        </div>
+        <ul class="kv">
+          <li><span>Terminal</span><code>pb connect sandbox-7</code></li>
+          <li><span>Preview</span><code>port 3000, live</code></li>
+        </ul>
         <p class="d-mono since">joined 2 seconds ago, from recipe sandbox</p>
       </div>
       <div class="front d-float toast">
@@ -160,7 +156,7 @@ const setup: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="clean-title" title="Gone when it's gone" flip points={["Removed by itself after the time you set", "Your machine list stays clean", "Set max_machines if you want a ceiling"]}>
+  <Row id="clean-title" title="Gone when it's gone" flip points={["Removed by itself after the time you set", "Your machine list stays clean", "<code>max_machines</code> caps how many run at once"]}>
     <p>A sandbox that disappears doesn't linger as a dead entry. It's removed after it has been offline for as long as the recipe says.</p>
     <Fragment slot="stage">
       <div class="solo">
@@ -266,40 +262,6 @@ const setup: [string, string][] = [
     opacity: 0.45;
   }
 
-  .where {
-    position: absolute;
-    left: 32px;
-    right: 32px;
-    top: 32px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .where span {
-    padding: 6px 12px;
-    font-size: var(--text-tiny);
-  }
-
-  .line {
-    position: absolute;
-    left: 32px;
-    right: 32px;
-    bottom: 32px;
-  }
-
-  .joined .open {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 16px;
-  }
-
-  .open span {
-    padding: 7px 12px;
-    font-size: var(--text-small);
-  }
-
   .since {
     padding: 0 16px 16px;
     font-size: var(--text-tiny);
@@ -337,9 +299,9 @@ const setup: [string, string][] = [
   }
 
   @media (max-width: 620px) {
-    .where,
-    .line {
-      position: static;
+    .file pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
 
     .front.toast {

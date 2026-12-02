@@ -13,11 +13,11 @@ const faq = [
   },
   {
     q: "How many files can I send at once?",
-    a: 'Up to 10 per send. To copy whole folders, use <a href="/features/ssh/">pb rsync or pb scp</a>, which work on every machine with no keys to set up.',
+    a: 'Up to 10 per send, files or folders, and a folder arrives as a folder. To keep folders in sync, use <a href="/features/ssh/">pb rsync</a>.',
   },
   {
     q: "Can a teammate send files to my machine?",
-    a: "Yes. They send a request, and you approve it with <code>pb inbox approve</code> or in the console. A team rule can accept requests from your team automatically.",
+    a: "Yes. They send a request, and you approve it with <code>pb inbox approve</code> or in the console. You can also accept team requests automatically.",
   },
   {
     q: "Can I get to received files from a browser?",
@@ -109,16 +109,17 @@ const commands: [string, string][] = [
             <li><span class="d-mono t">61%</span>Back, carrying on from the last byte</li>
             <li class="done"><span class="d-mono t">100%</span>Delivered and checked</li>
           </ol>
+          <ul class="kv modes">
+            <li><span>Automatic</span><code>up to 2 GB, any network</code></li>
+            <li><span>Unlimited</span><code>any size, direct or your relay</code></li>
+          </ul>
         </div>
-        <div class="modes">
-          <div class="d-float mode"><b>Automatic</b><p>Up to 2 GB, any network</p></div>
-          <div class="d-float mode on"><b>Unlimited</b><p>Any size, direct or your relay</p></div>
-        </div>
+
       </div>
     </Fragment>
   </Row>
 
-  <Row id="team-title" title="Files from your team" points={["A teammate asks, you approve", "Or let your whole team send to your machine", "Approve from pb or the console"]}>
+  <Row id="team-title" title="Files from your team" points={["A teammate asks, you approve", "Or accept them automatically", "Approve from pb or the console"]}>
     <p>A teammate has the new designs. They ask to send them to your machine, and you approve once.</p>
     <Fragment slot="stage">
       <div class="solo">
@@ -130,14 +131,11 @@ const commands: [string, string][] = [
               <p>design-v2.fig · 38 MB · to studio</p>
             </div>
           </div>
-          <div class="req-actions">
-            <span class="btn ghost">Decline</span>
-            <span class="btn primary">Approve</span>
-          </div>
+          <p class="req-foot">Waiting for you to approve</p>
         </div>
         <div class="d-float rule">
-          <span>Accept requests from acme automatically</span>
-          <i class="switch" aria-hidden="true"></i>
+          <span>Team file requests</span>
+          <code class="d-mono">you approve each</code>
         </div>
       </div>
     </Fragment>
@@ -234,24 +232,9 @@ const commands: [string, string][] = [
     transform: scale(0.85);
   }
 
-  .pdf {
-    background: #fde8e6;
-    color: #b42318;
-  }
-
-  .csv {
-    background: #e2f4ea;
-    color: #127a45;
-  }
-
-  .fig {
-    background: #efe9ff;
-    color: #6941c6;
-  }
-
-  .tar {
-    background: #e7edff;
-    color: var(--cobalt);
+  .ext {
+    background: var(--surface);
+    color: #6b6e76;
   }
 
   .label {
@@ -369,26 +352,7 @@ const commands: [string, string][] = [
   }
 
   .modes {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-top: 12px;
-  }
-
-  .mode {
-    padding: 12px 14px;
-    font-size: var(--text-small);
-  }
-
-  .mode p {
-    margin-top: 2px;
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .mode.on {
-    border-color: var(--cobalt);
-    box-shadow: 0 0 0 0.5px var(--cobalt);
+    border-top: 0.5px solid var(--rule);
   }
 
   .req-top {
@@ -415,27 +379,11 @@ const commands: [string, string][] = [
     font-style: normal;
   }
 
-  .req-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
+  .req-foot {
     padding: 12px 16px;
     border-top: 0.5px solid var(--rule);
-  }
-
-  .btn {
-    padding: 6px 14px;
-    border-radius: 7px;
     font-size: var(--text-tiny);
-  }
-
-  .ghost {
-    border: 0.5px solid var(--rule);
-  }
-
-  .primary {
-    background: var(--cobalt);
-    color: #fff;
+    color: var(--fog);
   }
 
   .rule {
@@ -448,24 +396,9 @@ const commands: [string, string][] = [
     font-size: var(--text-small);
   }
 
-  .switch {
-    position: relative;
-    flex: none;
-    width: 34px;
-    height: 20px;
-    border-radius: 10px;
-    background: var(--cobalt);
-  }
-
-  .switch::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: #fff;
+  .rule code {
+    font-size: var(--text-tiny);
+    color: var(--fog);
   }
 
   .path-map {

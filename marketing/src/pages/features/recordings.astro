@@ -21,7 +21,7 @@ const faq = [
   },
   {
     q: "Which plans include recordings?",
-    a: "Every plan, Free included. The Team plan adds an archive in your own bucket and recording by rule.",
+    a: "Every plan, Free included, for your own machines. Recording team machines, by hand or by rule, and the archive in your own bucket need the Team plan.",
   },
 ]
 
@@ -86,9 +86,9 @@ ana@studio:~$ sudo systemctl restart api
         <div class="d-float">
           <div class="fhead"><b>Recordings</b><span>3</span></div>
           <ul class="recs">
-            <li><span class="dot" aria-hidden="true"></span><div><b>studio</b><em>today 02:14 · 4m 31s</em></div><code class="d-mono">manual</code></li>
-            <li><span class="dot" aria-hidden="true"></span><div><b>staging</b><em>yesterday 17:40 · 12m 08s</em></div><code class="d-mono">rule</code></li>
-            <li><span class="dot" aria-hidden="true"></span><div><b>prod-2</b><em>Monday 09:03 · 2m 55s</em></div><code class="d-mono">rule</code></li>
+            <li><span class="dot" aria-hidden="true">▶</span><div><b>studio</b><em>today 02:14 · 4m 31s</em></div><span class="how">by hand</span></li>
+            <li><span class="dot" aria-hidden="true">▶</span><div><b>staging</b><em>yesterday 17:40 · 12m 08s</em></div><span class="how">by rule</span></li>
+            <li><span class="dot" aria-hidden="true">▶</span><div><b>prod-2</b><em>Monday 09:03 · 2m 55s</em></div><span class="how">by rule</span></li>
           </ul>
         </div>
       </div>
@@ -102,9 +102,9 @@ ana@studio:~$ sudo systemctl restart api
         <div class="d-float">
           <div class="fhead"><b>Session S12 · prod-2</b><span class="recmark">● REC</span></div>
           <ul class="kv people">
-            <li><span><i class="face a">r</i>raj</span><code class="seen">sees REC</code></li>
-            <li><span><i class="face b">m</i>maya</span><code class="seen">sees REC</code></li>
-            <li><span><i class="face c">l</i>li, in a browser</span><code class="seen">sees REC</code></li>
+            <li><span><i class="face a">r</i>raj</span><em>in pb</em></li>
+            <li><span><i class="face b">m</i>maya</span><em>in pb</em></li>
+            <li><span><i class="face c">l</i>li</span><em>in a browser</em></li>
           </ul>
         </div>
       </div>
@@ -245,17 +245,21 @@ ana@studio:~$ sudo systemctl restart api
     color: #8a8d94;
   }
 
-  .recs code {
+  .recs .how {
     font-size: var(--text-tiny);
     color: var(--fog);
   }
 
   .dot {
+    display: grid;
+    place-items: center;
+    flex: none;
     width: 28px;
     height: 28px;
-    border-radius: 8px;
-    background: #e7edff;
-    box-shadow: inset 0 0 0 7px #e7edff, inset 0 0 0 14px var(--cobalt);
+    border-radius: 50%;
+    background: var(--surface);
+    font-size: var(--text-tiny);
+    color: var(--cobalt);
   }
 
   .recmark {
@@ -292,7 +296,16 @@ ana@studio:~$ sudo systemctl restart api
     background: #127a45;
   }
 
-  .seen {
-    color: #b42318 !important;
+  .people em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  @media (max-width: 620px) {
+    .player pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
   }
 </style>

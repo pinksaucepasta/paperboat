@@ -17,7 +17,7 @@ const faq = [
   },
   {
     q: "Can a command run for a long time?",
-    a: 'Yes, with <code>--timeout</code> as long as you need. For work you want to watch, use a <a href="/features/terminal/">terminal</a>.',
+    a: 'Yes, up to 24 hours with <code>--timeout</code>. For work you want to watch, use a <a href="/features/terminal/">terminal</a>.',
   },
   {
     q: "Who can run commands on a machine?",
@@ -93,7 +93,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="agents-title" title="Safe to hand to an agent" flip points={["A token that expires", "Only the machines and actions you allow", "Every refusal names the missing rule"]}>
+  <Row id="agents-title" title="Safe to hand to an agent" flip points={["A token that expires", "Only the machines and actions you allow", "Anything outside its scope is refused"]}>
     <p>Give a coding agent a token that can run commands on the machines you pick, and nothing else.</p>
     <Fragment slot="stage">
       <div class="back d-float">
@@ -107,7 +107,7 @@ const commands: [string, string][] = [
       </div>
       <div class="front d-float refusal">
         <b>Command on db refused</b>
-        <p>DENIED: no rule allows it</p>
+        <p>Outside this token's scope</p>
       </div>
     </Fragment>
   </Row>
@@ -132,7 +132,7 @@ const commands: [string, string][] = [
   </Row>
 
   <Row id="drop-title" title="A dropped network isn't a guess" flip points={["pb reconnects and waits for the result", "If it truly can't tell, it says so", "<code>--json</code> for programs that read the result"]}>
-    <p>When the Wi-Fi goes mid-command, pb gets the result once it's back. Your script never has to wonder whether it ran.</p>
+    <p>When the Wi-Fi goes mid-command, pb picks up the result once it's back, so a blip doesn't fail your deploy.</p>
     <Fragment slot="stage">
       <div class="solo">
         <ol class="d-float day">
