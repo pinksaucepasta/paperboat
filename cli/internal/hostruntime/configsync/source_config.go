@@ -22,27 +22,27 @@ var ErrMachineNameUnavailable = errors.New("config sync shared file has [machine
 var ErrConfigurationChanged = errors.New("config sync configuration changed; run pb config sync apply to approve the current files")
 
 type RepositoryTarget struct {
-	RepositoryID string `json:"repository_id" required:"true" minLength:"1" maxLength:"1024" doc:"The registered config sync repository to use: its id or name (pb config repository list)." examples:"[\"dotfiles\"]"`
-	URL          string `json:"url,omitempty" maxLength:"4096" doc:"The repository's Git URL. Normally left out: the registered repository's own URL is used." examples:"[\"https://git.example.test/me/dotfiles.git\"]"`
-	Branch       string `json:"branch,omitempty" maxLength:"1024" doc:"The Git branch to sync. Default: the repository's branch." examples:"[\"main\"]"`
+	RepositoryID string `json:"repository_id" required:"true" minLength:"1" maxLength:"1024" doc:"The registered config sync repository to use, by id or name (pb config repository list)." examples:"[\"dotfiles\"]"`
+	URL          string `json:"url,omitempty" maxLength:"4096" doc:"The repository's Git URL, normally left out because the registered repository's own URL is used." examples:"[\"https://git.example.test/me/dotfiles.git\"]"`
+	Branch       string `json:"branch,omitempty" maxLength:"1024" doc:"The Git branch to sync; the repository's branch when left out." examples:"[\"main\"]"`
 }
 type SourceConfig struct {
-	Schema           string                  `json:"$schema,omitempty" doc:"The JSON Schema of this file, so editors check and complete it. Ignored by Paperboat." examples:"[\"https://example.test/schemas/config-sync.json\"]"`
-	OS               map[string]SourceConfig `json:"os,omitempty" keys:"^(linux|darwin|windows)$" doc:"Settings for one operating system, keyed linux, darwin or windows. They override the file's top-level settings on that system. A section holds the same keys, except os and machine." examples:"[{\"windows\": {\"paths\": {\"editor/settings.json\": {\"local_path\": \"%APPDATA%/editor/settings.json\"}}}}]"`
-	Machine          map[string]SourceConfig `json:"machine,omitempty" keys:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"Settings for one machine, keyed by its Paperboat name. They override the os section. Only in the shared file in the repository, never in a machine's own file. A section holds the same keys, except os and machine." examples:"[{\"laptop\": {\"mode\": \"pull_only\"}}]"`
+	Schema           string                  `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/config-sync.schema.json\"]"`
+	OS               map[string]SourceConfig `json:"os,omitempty" keys:"^(linux|darwin|windows)$" doc:"Settings for one operating system, keyed linux, darwin or windows, overriding the file's top-level settings on that system; a section holds the same keys except os and machine." examples:"[{\"windows\": {\"paths\": {\"editor/settings.json\": {\"local_path\": \"%APPDATA%/editor/settings.json\"}}}}]"`
+	Machine          map[string]SourceConfig `json:"machine,omitempty" keys:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"Settings for one machine, keyed by its Paperboat name, overriding the os section; only in the repository's shared file, never in a machine's own file, and a section holds the same keys except os and machine." examples:"[{\"laptop\": {\"mode\": \"pull_only\"}}]"`
 	Enabled          *bool                   `json:"enabled,omitempty" default:"true" doc:"Whether config sync runs on this machine." examples:"[false]"`
 	Pull             *RepositoryTarget       `json:"pull,omitempty" doc:"The repository this machine pulls from." examples:"[{\"repository_id\": \"dotfiles\"}]"`
-	Push             *RepositoryTarget       `json:"push,omitempty" doc:"The repository this machine pushes to. Default: the pull repository." examples:"[{\"repository_id\": \"dotfiles\", \"branch\": \"laptop\"}]"`
-	Version          *int                    `json:"version,omitempty" minimum:"1" maximum:"1" doc:"The file format version. Only 1 exists." default:"1" examples:"[1]"`
+	Push             *RepositoryTarget       `json:"push,omitempty" doc:"The repository this machine pushes to; the pull repository when left out." examples:"[{\"repository_id\": \"dotfiles\", \"branch\": \"laptop\"}]"`
+	Version          *int                    `json:"version,omitempty" minimum:"1" maximum:"1" doc:"The file format version; only 1 exists." default:"1" examples:"[1]"`
 	Mode             *AssignmentMode         `json:"mode,omitempty" ref:"mode" doc:"Which way files move: pull_only, push_only or bidirectional." default:"\"bidirectional\"" examples:"[\"pull_only\"]"`
 	AutomaticUpdates *bool                   `json:"automatic_updates,omitempty" default:"false" doc:"Whether changes found in the repository are applied without asking." examples:"[true]"`
-	Paths            map[string]RuleConfig   `json:"paths,omitempty" keys:"^[^\\\\\\x00]+$" doc:"The files and directories that sync, keyed by their path inside the repository, like editor/settings.json: a relative path with / separators, no .. and no Windows reserved names. Two paths may not contain one another." examples:"[{\"shell/zshrc\": {\"local_path\": \"~/.zshrc\", \"kind\": \"file\"}}]"`
+	Paths            map[string]RuleConfig   `json:"paths,omitempty" keys:"^[^\\\\\\x00]+$" doc:"The files and directories that sync, keyed by their path inside the repository (relative, with / separators, no .. and no Windows reserved names, like editor/settings.json); two paths may not contain one another." examples:"[{\"shell/zshrc\": {\"local_path\": \"~/.zshrc\", \"kind\": \"file\"}}]"`
 }
 type RuleConfig struct {
-	LocalPath *string   `json:"local_path,omitempty" minLength:"1" maxLength:"4096" doc:"Where the path lives on this machine: absolute, or starting with ~ or %APPDATA%. Destinations are never inferred." examples:"[\"~/.config/editor\", \"%APPDATA%/editor/settings.json\"]"`
-	Kind      *string   `json:"kind,omitempty" ref:"kind" doc:"file or directory." examples:"[\"directory\"]"`
-	Include   *[]string `json:"include,omitempty" maxItems:"64" minLength:"1" maxLength:"1024" doc:"For a directory: only files matching one of these patterns sync (** matches across directories). Patterns are relative, use /, and contain no .." examples:"[[\"*.json\", \"snippets/**\"]]"`
-	Exclude   *[]string `json:"exclude,omitempty" maxItems:"64" minLength:"1" maxLength:"1024" doc:"Files matching one of these patterns never sync. Same pattern rules as include." examples:"[[\"**/*.tmp\", \"private/**\"]]"`
+	LocalPath *string   `json:"local_path,omitempty" minLength:"1" maxLength:"4096" doc:"Where the path lives on this machine: absolute, or starting with ~ or %APPDATA%; destinations are never inferred." examples:"[\"~/.config/editor\", \"%APPDATA%/editor/settings.json\"]"`
+	Kind      *string   `json:"kind,omitempty" ref:"kind" doc:"Whether the path is a single file or a directory tree." examples:"[\"directory\"]"`
+	Include   *[]string `json:"include,omitempty" maxItems:"64" minLength:"1" maxLength:"1024" doc:"For a directory, the patterns of the files that sync (** matches across directories); patterns are relative, use / and contain no .." examples:"[[\"*.json\", \"snippets/**\"]]"`
+	Exclude   *[]string `json:"exclude,omitempty" maxItems:"64" minLength:"1" maxLength:"1024" doc:"The patterns of files that never sync, with the same rules as include." examples:"[[\"**/*.tmp\", \"private/**\"]]"`
 }
 type SourceConfigLimits struct{ MaxBytes, MaxPaths, MaxPatterns, MaxPatternBytes int }
 

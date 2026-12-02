@@ -77,7 +77,7 @@
           "type": "boolean"
         },
         "vaults": {
-          "description": "Names of ENV vaults of this workspace. The recipe can read them; the vault keys are wrapped to the recipe's token on your computer.",
+          "description": "The names of the ENV vaults of this workspace that the recipe reads; their keys are wrapped to the recipe's token on your computer.",
           "examples": [
             [
               "canary-env"
@@ -151,14 +151,14 @@
           "type": "integer"
         },
         "private": {
-          "description": "Only members signed in to Paperboat can open the preview.",
+          "description": "Whether only members signed in to Paperboat can open the preview.",
           "examples": [
             true
           ],
           "type": "boolean"
         },
         "team": {
-          "description": "Only members of the workspace's team can open the preview.",
+          "description": "Whether only members of the workspace's team can open the preview.",
           "examples": [
             true
           ],
@@ -239,7 +239,7 @@
           "type": "array"
         },
         "dst": {
-          "description": "The targets this entry covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name> or env:team.",
+          "description": "The targets the entry covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name> or env:team.",
           "examples": [
             [
               "tag:ci"
@@ -255,7 +255,7 @@
           "type": "array"
         },
         "ports": {
-          "description": "Only when allow is exactly [\"private_access\"]: the ports it covers.",
+          "description": "The ports the entry covers, only when allow is exactly [\"private_access\"].",
           "examples": [
             [
               5432,
@@ -331,14 +331,14 @@
         },
         "duration": {
           "$ref": "#/$defs/durationTunnel",
-          "description": "How long the tunnel stays open. Default: until the machine is removed.",
+          "description": "How long the tunnel stays open; until the machine is removed when left out.",
           "examples": [
             "2h",
             "7d"
           ]
         },
         "from": {
-          "description": "A local address to open a tunnel to, instead of a port, like http://localhost:8123. A tunnel has port or from, not both.",
+          "description": "A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both.",
           "examples": [
             "http://localhost:8123"
           ],
@@ -355,7 +355,7 @@
           "type": "string"
         },
         "port": {
-          "description": "The local port to open a tunnel to. A tunnel has port or from, not both.",
+          "description": "The local port to open a tunnel to; a tunnel has port or from, not both.",
           "examples": [
             8123
           ],
@@ -364,14 +364,14 @@
           "type": "integer"
         },
         "private": {
-          "description": "Only members signed in to Paperboat can reach the tunnel.",
+          "description": "Whether only members signed in to Paperboat can reach the tunnel.",
           "examples": [
             true
           ],
           "type": "boolean"
         },
         "team": {
-          "description": "Only members of the workspace's team can reach the tunnel.",
+          "description": "Whether only members of the workspace's team can reach the tunnel.",
           "examples": [
             true
           ],
@@ -383,7 +383,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "What happens on a machine when it pairs with this recipe's token: its tags, what it may reach, which ENV vaults it reads, which repository it pulls config from, which previews and tunnels it opens, and when it is removed. The file is named <recipe name>.jsonc (lowercase letters, digits and -, up to 63) and may hold // comments and trailing commas (HuJSON). Create it with pb recipe create -f <file>.",
+  "description": "What happens on a machine paired with this recipe's token, in a file named <recipe name>.jsonc (lowercase letters, digits and -, up to 63) with // comments and trailing commas allowed (HuJSON).",
   "examples": [
     {
       "tags": [
@@ -429,15 +429,15 @@
   ],
   "properties": {
     "$schema": {
-      "description": "The JSON Schema of this file, so editors check and complete it. Ignored by Paperboat.",
+      "description": "The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it.",
       "examples": [
-        "https://example.test/schemas/recipe.json"
+        "https://example.test/recipe.schema.json"
       ],
       "type": "string"
     },
     "config": {
       "$ref": "#/$defs/config",
-      "description": "The config sync repository these machines pull. A machine with this section only pulls, never pushes.",
+      "description": "The config sync repository these machines pull; a machine with this section only pulls, never pushes.",
       "examples": [
         {
           "repository": "dotfiles"
@@ -458,7 +458,7 @@
     "expires": {
       "$ref": "#/$defs/durationExpires",
       "default": "90d",
-      "description": "How long the recipe's token pairs new machines, from creation (or from a change of this value). Rotate the recipe to extend it.",
+      "description": "How long the recipe's token pairs new machines, counted from creation or from the last change of this value; rotate the recipe to extend it.",
       "examples": [
         "30d",
         "365d"
@@ -466,14 +466,14 @@
     },
     "machine_lifetime": {
       "$ref": "#/$defs/durationLifetime",
-      "description": "Remove a machine this long after it paired, whether or not it is online. Default: never.",
+      "description": "How long after pairing a machine is removed, online or not; never when left out.",
       "examples": [
         "8h",
         "7d"
       ]
     },
     "max_machines": {
-      "description": "The most machines that may be paired from this recipe at once. A machine leaves the count when it is removed. Default: no limit beyond the plan.",
+      "description": "The most machines that may be paired from this recipe at once, with no limit beyond the plan when left out; a removed machine leaves the count.",
       "examples": [
         1,
         20
@@ -499,7 +499,7 @@
       "type": "array"
     },
     "reach": {
-      "description": "What a machine paired from this recipe may reach with its own pb, besides itself. A tag no machine carries yet is accepted and matches once one does.",
+      "description": "What a machine paired from this recipe may reach with its own pb besides itself; a tag no machine carries yet is accepted and matches once one does.",
       "examples": [
         [
           {
@@ -521,14 +521,14 @@
     },
     "remove_after_offline": {
       "$ref": "#/$defs/durationOffline",
-      "description": "Remove a machine paired from this recipe once it has been offline this long. Default: never.",
+      "description": "How long a paired machine may stay offline before it is removed; never when left out.",
       "examples": [
         "30m",
         "7d"
       ]
     },
     "tags": {
-      "description": "Tags every machine paired from this recipe gets. A [[reach]] or policy rule can name them as tag:<name>.",
+      "description": "Tags every machine paired from this recipe gets, which a reach entry or policy rule can name as tag:<name>.",
       "examples": [
         [
           "ci"
@@ -562,6 +562,6 @@
       "type": "array"
     }
   },
-  "title": "Paperboat recipe",
+  "title": "Paperboat recipe file",
   "type": "object"
 }

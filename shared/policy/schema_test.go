@@ -15,13 +15,16 @@ func TestSchemaIsGenerated(t *testing.T) {
 	schematest.Generated(t, "schema.json", Document{}, SchemaOptions())
 }
 
-func TestSchemaIsDocumented(t *testing.T) { schematest.Documented(t, Schema) }
+func TestSchemaIsDocumented(t *testing.T) {
+	schematest.Documented(t, Schema)
+	schematest.House(t, Schema)
+}
 
 // The schema refuses what Validate refuses, with the server's code, and accepts what it accepts.
 func TestSchemaAgreesWithTheServer(t *testing.T) {
 	valid := []string{
 		`{}`,
-		`{"$schema": "https://example.test/schemas/policy.json", "allow_private_access": true}`,
+		`{"$schema": "https://example.test/policy.schema.json", "allow_private_access": true}`,
 		`{"groups": {"group:ops": ["user:ana@example.test"]}, "tags": {"tag:db": ["machine:db1"]},
 		  "rules": [{"src": ["group:ops", "role:admin"], "dst": ["tag:db"], "allow": ["terminal", "exec"], "note": "x"},
 		            {"src": ["*"], "dst": ["machine:db1"], "allow": ["private_access"], "ports": [5432, "8000-8100"]},

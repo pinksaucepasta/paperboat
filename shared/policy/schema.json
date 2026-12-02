@@ -1,7 +1,7 @@
 {
   "$defs": {
     "action": {
-      "description": "Machine actions (machine:, tag:): terminal, exec, managed_ssh, files, preview_manage, tunnel_manage, private_access, inspect, replay, or * for all of these. Team recordings (machine:, tag:; never part of *): record, recording_view. Preview and tunnel actions: inspect, replay. ENV actions (env:team): env_read, env_write.",
+      "description": "What a rule gives or takes: terminal, exec, managed_ssh, files, preview_manage, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, never part of *; inspect and replay on previews and tunnels; env_read and env_write on env:team.",
       "enum": [
         "*",
         "terminal",
@@ -27,11 +27,11 @@
     },
     "configSyncRule": {
       "additionalProperties": false,
-      "description": "Chooses the config sync repository for the machines in dst.",
+      "description": "One rule choosing the config sync repository for the machines in dst.",
       "properties": {
         "branch": {
           "default": "main",
-          "description": "The Git branch to sync. Default: main.",
+          "description": "The Git branch to sync.",
           "examples": [
             "main",
             "machines"
@@ -39,7 +39,7 @@
           "type": "string"
         },
         "dst": {
-          "description": "The machines this rule covers: machine:* or tag:<name> (a tag defined in tags).",
+          "description": "The machines the rule covers: machine:* or a tag:<name> defined in tags.",
           "examples": [
             [
               "tag:ci"
@@ -55,14 +55,14 @@
           "type": "array"
         },
         "note": {
-          "description": "A reminder for people reading the file; not used.",
+          "description": "A reminder for people reading the file, which Paperboat ignores.",
           "examples": [
             "CI machines share one config repository"
           ],
           "type": "string"
         },
         "repository": {
-          "description": "The config sync repository: a Git URL (https://, ssh:// or user@host:path) or an absolute path.",
+          "description": "The config sync repository, as a Git URL (https://, ssh:// or user@host:path) or an absolute path.",
           "examples": [
             "https://git.example.test/team/config.git",
             "git@git.example.test:team/config.git"
@@ -78,7 +78,7 @@
       "type": "object"
     },
     "configSyncTarget": {
-      "description": "machine:* or a tag defined in tags.",
+      "description": "The machines a config sync rule covers: machine:* or a tag defined in tags.",
       "examples": [
         "machine:*",
         "tag:ci"
@@ -154,7 +154,7 @@
       ],
       "properties": {
         "allow": {
-          "description": "The actions this rule gives. Exactly one of allow and deny is set. * means every machine action (not record or recording_view).",
+          "description": "The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record or recording_view.",
           "examples": [
             [
               "terminal",
@@ -171,7 +171,7 @@
           "type": "array"
         },
         "deny": {
-          "description": "The actions this rule takes away. A deny wins over every allow. Exactly one of allow and deny is set.",
+          "description": "The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow.",
           "examples": [
             [
               "private_access"
@@ -184,7 +184,7 @@
           "type": "array"
         },
         "dst": {
-          "description": "What: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name> or env:team. One rule's dst is all machines and tags, all previews and tunnels, or env:team.",
+          "description": "What the rule covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name> or env:team; one rule names only machines and tags, only previews and tunnels, or only env:team.",
           "examples": [
             [
               "tag:ci"
@@ -201,14 +201,14 @@
           "type": "array"
         },
         "note": {
-          "description": "A reminder for people reading the file; not used.",
+          "description": "A reminder for people reading the file, which Paperboat ignores.",
           "examples": [
             "Platform team runs CI"
           ],
           "type": "string"
         },
         "ports": {
-          "description": "Only when allow or deny is exactly [\"private_access\"]: the ports it covers. Default: an allow covers 80, 443 and 1024-65535, a deny every port.",
+          "description": "The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow covers 80, 443 and 1024-65535 and a deny every port.",
           "examples": [
             [
               5432,
@@ -222,7 +222,7 @@
           "type": "array"
         },
         "src": {
-          "description": "Who: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * (every member).",
+          "description": "Who the rule covers: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * for every member.",
           "examples": [
             [
               "group:platform"
@@ -274,7 +274,7 @@
       "type": "object"
     },
     "subject": {
-      "description": "Who a rule covers: user:<email>, group:<name>, role:owner, role:admin (owners and admins), role:billing, role:auditor (exact role), role:member (everyone) or * (every member).",
+      "description": "Who a rule covers: user:<email>, group:<name>, role:owner, role:admin (owners and admins), role:billing and role:auditor (exact role), role:member (everyone) or * for every member.",
       "examples": [
         "user:ana@example.test",
         "group:platform",
@@ -323,7 +323,7 @@
       ],
       "properties": {
         "allow": {
-          "description": "Actions that must be allowed: an action name, or private_access:<port>. A test has allow, deny or both.",
+          "description": "The actions that must be allowed, each an action name or private_access:<port>; a test has allow, deny or both.",
           "examples": [
             [
               "exec",
@@ -336,7 +336,7 @@
           "type": "array"
         },
         "deny": {
-          "description": "Actions that must be denied: an action name, or private_access:<port>.",
+          "description": "The actions that must be denied, each an action name or private_access:<port>.",
           "examples": [
             [
               "files"
@@ -348,7 +348,7 @@
           "type": "array"
         },
         "dst": {
-          "description": "One target: machine:<alias>, preview:<name>, tunnel:<name> or env:team.",
+          "description": "The one target to test: machine:<alias>, preview:<name>, tunnel:<name> or env:team.",
           "examples": [
             "machine:ci-1"
           ],
@@ -380,7 +380,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Who may use what on which machines of one workspace. Rules allow or deny; a deny wins over an allow; anything no rule allows is denied. The owner of a personal machine always keeps access to it. Read and written with pb policy get and pb policy set; the file may hold // comments and trailing commas (HuJSON).",
+  "description": "Who may use what on which machines of one workspace, as rules that allow or deny (the owner of a personal machine always keeps access), with // comments and trailing commas allowed (HuJSON).",
   "examples": [
     {
       "groups": {
@@ -421,22 +421,22 @@
   ],
   "properties": {
     "$schema": {
-      "description": "The JSON Schema of this file, so editors check and complete it. Ignored by Paperboat.",
+      "description": "The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it.",
       "examples": [
-        "https://example.test/schemas/policy.json"
+        "https://example.test/policy.schema.json"
       ],
       "type": "string"
     },
     "allow_private_access": {
       "default": false,
-      "description": "Team workspaces only. When false (the default), no rule gives private_access. In a personal workspace private access is always on and this key is an error.",
+      "description": "Whether rules may give private_access in a team workspace; a personal workspace always has it on and refuses this key.",
       "examples": [
         true
       ],
       "type": "boolean"
     },
     "config_sync": {
-      "description": "Which config sync repository machines use, chosen by tag. The first matching rule wins; an explicit per-machine choice comes first, and the machine owner still applies it.",
+      "description": "Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it.",
       "examples": [
         [
           {
@@ -460,7 +460,7 @@
         },
         "type": "array"
       },
-      "description": "Named sets of workspace members, used in a rule's src as group:<name>. Each group lists members as user:<email>.",
+      "description": "Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>.",
       "examples": [
         {
           "group:platform": [
@@ -475,7 +475,7 @@
       "type": "object"
     },
     "rules": {
-      "description": "Who may do what on which targets. A deny always wins over an allow, and what no rule allows is denied; the order of rules carries no meaning.",
+      "description": "Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning.",
       "examples": [
         [
           {
@@ -505,7 +505,7 @@
         },
         "type": "array"
       },
-      "description": "Machine tags, used in a rule's dst as tag:<name>. Each tag lists machines as machine:<alias>.",
+      "description": "Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>.",
       "examples": [
         {
           "tag:ci": [
@@ -520,7 +520,7 @@
       "type": "object"
     },
     "tests": {
-      "description": "Expectations checked every time the policy is saved; a failing test refuses the save.",
+      "description": "Expectations checked each time the policy is saved; a failing test refuses the save.",
       "examples": [
         [
           {
@@ -538,6 +538,6 @@
       "type": "array"
     }
   },
-  "title": "Paperboat workspace policy",
+  "title": "Paperboat policy file",
   "type": "object"
 }

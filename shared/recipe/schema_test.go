@@ -17,7 +17,10 @@ func TestSchemaIsGenerated(t *testing.T) {
 	schematest.Generated(t, "schema.json", Recipe{}, SchemaOptions())
 }
 
-func TestSchemaIsDocumented(t *testing.T) { schematest.Documented(t, Schema) }
+func TestSchemaIsDocumented(t *testing.T) {
+	schematest.Documented(t, Schema)
+	schematest.House(t, Schema)
+}
 
 // A duration pattern accepts exactly the durations ParseDuration accepts within its limits.
 func TestDurationPatternMatchesTheParser(t *testing.T) {
@@ -40,7 +43,7 @@ func TestDurationPatternMatchesTheParser(t *testing.T) {
 func TestSchemaAgreesWithParse(t *testing.T) {
 	valid := []string{
 		`{}`,
-		`{"$schema": "https://example.test/schemas/recipe.json", "tags": ["ci", "a.b_c"], "expires": "365d", "max_machines": 20, // comment
+		`{"$schema": "https://example.test/recipe.schema.json", "tags": ["ci", "a.b_c"], "expires": "365d", "max_machines": 20, // comment
 		  "remove_after_offline": "30m", "machine_lifetime": "8h",
 		  "reach": [{"dst": ["tag:ci"], "allow": ["exec", "files"]}, {"dst": ["machine:db"], "allow": ["private_access"], "ports": [5432, "8000-8100"]}],
 		  "env": {"vaults": ["canary-env"], "shell": false}, "config": {"repository": "dotfiles"},

@@ -109,8 +109,8 @@ func SchemaOptions() schemagen.Options {
 	defs["durationTTL"] = duration(time.Minute, MaxTTL, "How long a preview stays open", "30m", "2h")
 	defs["durationTunnel"] = duration(time.Minute, MaxLifetime, "How long a tunnel stays open", "2h", "7d")
 	return schemagen.Options{
-		Title:       "Paperboat recipe",
-		Description: "What happens on a machine when it pairs with this recipe's token: its tags, what it may reach, which ENV vaults it reads, which repository it pulls config from, which previews and tunnels it opens, and when it is removed. The file is named <recipe name>.jsonc (lowercase letters, digits and -, up to 63) and may hold // comments and trailing commas (HuJSON). Create it with pb recipe create -f <file>.",
+		Title:       "Paperboat recipe file",
+		Description: "What happens on a machine paired with this recipe's token, in a file named <recipe name>.jsonc (lowercase letters, digits and -, up to 63) with // comments and trailing commas allowed (HuJSON).",
 		Examples: []json.RawMessage{
 			json.RawMessage(`{"tags": ["ci"], "max_machines": 20, "remove_after_offline": "30m", "env": {"vaults": ["canary-env"]}, "preview": [{"port": 3000, "ttl": "2h"}]}`),
 			json.RawMessage(`{"max_machines": 1, "remove_after_offline": "10m", "machine_lifetime": "8h", "reach": [{"dst": ["tag:ci"], "allow": ["exec", "managed_ssh", "files"]}], "tunnel": [{"port": 8123, "private": true}]}`),

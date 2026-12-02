@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -121,6 +122,75 @@ func Documented(t *testing.T, schema []byte) {
 		}
 	}
 	check("(file)", root)
+}
+
+var (
+	propertyName = regexp.MustCompile(`^(\$schema|[a-z][a-z0-9]*(_[a-z0-9]+)*)$`)
+	defName      = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+)
+
+// House fails when a schema leaves the house style every Paperboat schema shares: the draft and a
+// "Paperboat ..." title at the top; one plain sentence for every description; snake_case properties
+// and camelCase $defs; no object that accepts unknown keys.
+func House(t *testing.T, schema []byte) {
+	t.Helper()
+	var root map[string]any
+	if err := json.Unmarshal(schema, &root); err != nil {
+		t.Fatal(err)
+	}
+	if root["$schema"] != "https://json-schema.org/draft/2020-12/schema" {
+		t.Errorf("$schema is %v, want the 2020-12 draft", root["$schema"])
+	}
+	if title, _ := root["title"].(string); !strings.HasPrefix(title, "Paperboat ") {
+		t.Errorf("title %q does not start with Paperboat", title)
+	}
+	var walk func(where string, node any)
+	walk = func(where string, node any) {
+		n, ok := node.(map[string]any)
+		if !ok {
+			return
+		}
+		if d, ok := n["description"].(string); ok {
+			sentence(t, where, d)
+		}
+		if props, ok := n["properties"].(map[string]any); ok {
+			if n["type"] == "object" && n["additionalProperties"] != false { // a constraint fragment has no type
+				t.Errorf("%s accepts unknown keys", where)
+			}
+			for name, p := range props {
+				if !propertyName.MatchString(name) {
+					t.Errorf("%s/%s is not snake_case", where, name)
+				}
+				walk(where+"/"+name, p)
+			}
+		}
+		for _, k := range []string{"items", "additionalProperties", "then"} {
+			walk(where+"/"+k, n[k])
+		}
+		for _, k := range []string{"oneOf", "anyOf", "allOf"} {
+			list, _ := n[k].([]any)
+			for _, v := range list {
+				walk(where+"/"+k, v)
+			}
+		}
+	}
+	walk("", root)
+	defs, _ := root["$defs"].(map[string]any)
+	for name, d := range defs {
+		if !defName.MatchString(name) {
+			t.Errorf("$defs/%s is not camelCase", name)
+		}
+		walk("$defs/"+name, d)
+	}
+}
+
+// sentence fails unless d is one sentence: it starts with a capital, ends with a period, has no
+// period inside, and keeps no "Default:" tail (a default is the default keyword or part of the sentence).
+func sentence(t *testing.T, where, d string) {
+	t.Helper()
+	if d == "" || d[0] < 'A' || d[0] > 'Z' || !strings.HasSuffix(d, ".") || strings.Contains(strings.ReplaceAll(d, "..", ""), ". ") || strings.Contains(d, "Default:") || strings.Contains(d, "[[") {
+		t.Errorf("%s: description %q is not one plain sentence", where, d)
+	}
 }
 
 func mustJSON(v any) []byte {

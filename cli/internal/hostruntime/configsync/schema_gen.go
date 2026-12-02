@@ -13,17 +13,17 @@ import (
 func SchemaOptions() schemagen.Options {
 	return schemagen.Options{
 		Title:       "Paperboat config sync file",
-		Description: "Which files and directories config sync keeps in a Git repository, where they live on each machine, and which way they move. It is the shared file .paperboat/config-sync.jsonc in the repository, or one machine's own config-sync.jsonc (pb config sync path); the machine's file wins over the shared one. It may hold // comments and trailing commas (HuJSON); an empty file is valid.",
+		Description: "Which files and directories config sync keeps in a Git repository, where they live on each machine and which way they move, in the shared .paperboat/config-sync.jsonc or a machine's own config-sync.jsonc (which wins), with // comments and trailing commas allowed (HuJSON) and an empty file valid.",
 		Examples: []json.RawMessage{
 			json.RawMessage(`{"version": 1, "mode": "pull_only", "paths": {"shell/zshrc": {"local_path": "~/.zshrc", "kind": "file"}, "editor": {"local_path": "~/.config/editor", "kind": "directory", "exclude": ["**/*.tmp"]}}}`),
 		},
 		Defs: map[string]any{
-			"mode": map[string]any{"type": "string", "enum": []string{"pull_only", "push_only", "bidirectional"}, "description": "pull_only: this machine only receives changes. push_only: it only publishes them. bidirectional: both.", "examples": []string{"pull_only"}},
+			"mode": map[string]any{"type": "string", "enum": []string{"pull_only", "push_only", "bidirectional"}, "description": "How files move: pull_only when this machine only receives changes, push_only when it only publishes them, bidirectional for both.", "examples": []string{"pull_only"}},
 			"kind": map[string]any{"type": "string", "enum": []string{"file", "directory"}, "description": "Whether a path is a single file or a directory tree.", "examples": []string{"file", "directory"}},
 		},
 		Extra: map[reflect.Type]map[string]any{
 			reflect.TypeOf(RepositoryTarget{}): {"description": "A registered config sync repository."},
-			reflect.TypeOf(RuleConfig{}):       {"description": "How one path syncs. Leave a key out to inherit it from the os section or the shared file."},
+			reflect.TypeOf(RuleConfig{}):       {"description": "How one path syncs, each key left out being inherited from the os section or the shared file."},
 		},
 		Post: func(schema map[string]any) {
 			// os and machine sections hold the same keys as the file, minus os and machine.

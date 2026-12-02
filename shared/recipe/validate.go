@@ -50,7 +50,7 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 	c.unknown(nil, raw, topKeys)
 	if v, ok := raw["$schema"]; ok {
 		if _, isString := v.(string); !isString {
-			c.at([]string{"$schema"}, true, `"$schema" must be a string, like "$schema": "https://example.test/schemas/recipe.json".`)
+			c.at([]string{"$schema"}, true, `"$schema" must be a string, like "$schema": "https://example.test/recipe.schema.json".`)
 		}
 	}
 	r.Tags = c.names(raw, nil, "tags", clientcaps.Current().RecipeTags, func(s string) bool { return policy.ValidName(s) }, "a tag name is lowercase letters, digits, '.', '_' or '-', like \"tags\": [\"ci\"]")

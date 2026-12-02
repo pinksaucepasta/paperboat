@@ -41,21 +41,21 @@ const (
 // Recipe is the canonical form: defaults filled, durations as written ("30m", "7d"). The tags are the
 // recipe file's schema (see schema.go).
 type Recipe struct {
-	Schema             string              `json:"$schema,omitempty" doc:"The JSON Schema of this file, so editors check and complete it. Ignored by Paperboat." examples:"[\"https://example.test/schemas/recipe.json\"]"`
-	Tags               []string            `json:"tags,omitempty" pattern:"^[a-z0-9][a-z0-9._-]{0,62}$" maxItems:"32" doc:"Tags every machine paired from this recipe gets. A [[reach]] or policy rule can name them as tag:<name>." examples:"[[\"ci\"], [\"homelab\", \"vm\"]]"`
-	Reach              []policy.ScopeEntry `json:"reach,omitempty" maxItems:"64" doc:"What a machine paired from this recipe may reach with its own pb, besides itself. A tag no machine carries yet is accepted and matches once one does." examples:"[[{\"dst\": [\"tag:ci\"], \"allow\": [\"exec\", \"files\"]}]]"`
-	Expires            string              `json:"expires" ref:"durationExpires" default:"\"90d\"" doc:"How long the recipe's token pairs new machines, from creation (or from a change of this value). Rotate the recipe to extend it." examples:"[\"30d\", \"365d\"]"`
-	MaxMachines        int                 `json:"max_machines,omitempty" minimum:"1" maximum:"2147483647" doc:"The most machines that may be paired from this recipe at once. A machine leaves the count when it is removed. Default: no limit beyond the plan." examples:"[1, 20]"`
-	RemoveAfterOffline string              `json:"remove_after_offline,omitempty" ref:"durationOffline" doc:"Remove a machine paired from this recipe once it has been offline this long. Default: never." examples:"[\"30m\", \"7d\"]"`
-	MachineLifetime    string              `json:"machine_lifetime,omitempty" ref:"durationLifetime" doc:"Remove a machine this long after it paired, whether or not it is online. Default: never." examples:"[\"8h\", \"7d\"]"`
+	Schema             string              `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/recipe.schema.json\"]"`
+	Tags               []string            `json:"tags,omitempty" pattern:"^[a-z0-9][a-z0-9._-]{0,62}$" maxItems:"32" doc:"Tags every machine paired from this recipe gets, which a reach entry or policy rule can name as tag:<name>." examples:"[[\"ci\"], [\"homelab\", \"vm\"]]"`
+	Reach              []policy.ScopeEntry `json:"reach,omitempty" maxItems:"64" doc:"What a machine paired from this recipe may reach with its own pb besides itself; a tag no machine carries yet is accepted and matches once one does." examples:"[[{\"dst\": [\"tag:ci\"], \"allow\": [\"exec\", \"files\"]}]]"`
+	Expires            string              `json:"expires" ref:"durationExpires" default:"\"90d\"" doc:"How long the recipe's token pairs new machines, counted from creation or from the last change of this value; rotate the recipe to extend it." examples:"[\"30d\", \"365d\"]"`
+	MaxMachines        int                 `json:"max_machines,omitempty" minimum:"1" maximum:"2147483647" doc:"The most machines that may be paired from this recipe at once, with no limit beyond the plan when left out; a removed machine leaves the count." examples:"[1, 20]"`
+	RemoveAfterOffline string              `json:"remove_after_offline,omitempty" ref:"durationOffline" doc:"How long a paired machine may stay offline before it is removed; never when left out." examples:"[\"30m\", \"7d\"]"`
+	MachineLifetime    string              `json:"machine_lifetime,omitempty" ref:"durationLifetime" doc:"How long after pairing a machine is removed, online or not; never when left out." examples:"[\"8h\", \"7d\"]"`
 	Env                *Env                `json:"env,omitempty" doc:"The ENV vaults machines paired from this recipe read." examples:"[{\"vaults\": [\"canary-env\"]}]"`
-	Config             *Config             `json:"config,omitempty" doc:"The config sync repository these machines pull. A machine with this section only pulls, never pushes." examples:"[{\"repository\": \"dotfiles\"}]"`
+	Config             *Config             `json:"config,omitempty" doc:"The config sync repository these machines pull; a machine with this section only pulls, never pushes." examples:"[{\"repository\": \"dotfiles\"}]"`
 	Preview            []Preview           `json:"preview,omitempty" maxItems:"16" doc:"Previews opened on each machine when it pairs." examples:"[[{\"port\": 3000, \"ttl\": \"2h\"}]]"`
 	Tunnel             []Tunnel            `json:"tunnel,omitempty" maxItems:"16" doc:"Tunnels opened on each machine when it pairs." examples:"[[{\"port\": 8123, \"private\": true}]]"`
 }
 
 type Env struct {
-	Vaults []string `json:"vaults" required:"true" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" maxItems:"16" doc:"Names of ENV vaults of this workspace. The recipe can read them; the vault keys are wrapped to the recipe's token on your computer." examples:"[[\"canary-env\"], [\"ci\", \"staging\"]]"`
+	Vaults []string `json:"vaults" required:"true" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" maxItems:"16" doc:"The names of the ENV vaults of this workspace that the recipe reads; their keys are wrapped to the recipe's token on your computer." examples:"[[\"canary-env\"], [\"ci\", \"staging\"]]"`
 	Shell  bool     `json:"shell" default:"true" doc:"Whether the vault values are also set in terminals and commands on the machine." examples:"[false]"`
 }
 
@@ -66,20 +66,20 @@ type Config struct {
 type Preview struct {
 	Port       int    `json:"port" required:"true" minimum:"1" maximum:"65535" doc:"The local port to open a preview for." examples:"[3000, 8080]"`
 	TTL        string `json:"ttl" ref:"durationTTL" default:"\"1h\"" doc:"How long the preview stays open." examples:"[\"30m\", \"2h\"]"`
-	Private    bool   `json:"private,omitempty" doc:"Only members signed in to Paperboat can open the preview." examples:"[true]"`
-	Team       bool   `json:"team,omitempty" doc:"Only members of the workspace's team can open the preview." examples:"[true]"`
+	Private    bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can open the preview." examples:"[true]"`
+	Team       bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can open the preview." examples:"[true]"`
 	HostHeader string `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
 	Domain     string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the preview on." examples:"[\"preview.example.test\"]"`
 }
 
 type Tunnel struct {
 	Name     string `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
-	Port     int    `json:"port,omitempty" minimum:"1" maximum:"65535" doc:"The local port to open a tunnel to. A tunnel has port or from, not both." examples:"[8123]"`
-	From     string `json:"from,omitempty" minLength:"1" maxLength:"253" doc:"A local address to open a tunnel to, instead of a port, like http://localhost:8123. A tunnel has port or from, not both." examples:"[\"http://localhost:8123\"]"`
-	Private  bool   `json:"private,omitempty" doc:"Only members signed in to Paperboat can reach the tunnel." examples:"[true]"`
-	Team     bool   `json:"team,omitempty" doc:"Only members of the workspace's team can reach the tunnel." examples:"[true]"`
+	Port     int    `json:"port,omitempty" minimum:"1" maximum:"65535" doc:"The local port to open a tunnel to; a tunnel has port or from, not both." examples:"[8123]"`
+	From     string `json:"from,omitempty" minLength:"1" maxLength:"253" doc:"A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both." examples:"[\"http://localhost:8123\"]"`
+	Private  bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can reach the tunnel." examples:"[true]"`
+	Team     bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can reach the tunnel." examples:"[true]"`
 	Domain   string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
-	Duration string `json:"duration,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open. Default: until the machine is removed." examples:"[\"2h\", \"7d\"]"`
+	Duration string `json:"duration,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
 }
 
 // Canonical is the JSON the client sends and the server stores.

@@ -27,7 +27,7 @@ func TestParseExamples(t *testing.T) {
 		t.Fatalf("canonical round trip: %v\n%s\n%s", err, r.Canonical(), again.Canonical())
 	}
 	agent := `{
-  "$schema": "https://example.test/schemas/recipe.json",
+  "$schema": "https://example.test/recipe.schema.json",
   "max_machines": 1,
   "remove_after_offline": "10m",
   "machine_lifetime": "8h",

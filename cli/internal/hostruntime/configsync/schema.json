@@ -13,7 +13,7 @@
       "type": "string"
     },
     "mode": {
-      "description": "pull_only: this machine only receives changes. push_only: it only publishes them. bidirectional: both.",
+      "description": "How files move: pull_only when this machine only receives changes, push_only when it only publishes them, bidirectional for both.",
       "enum": [
         "pull_only",
         "push_only",
@@ -29,7 +29,7 @@
       "description": "A registered config sync repository.",
       "properties": {
         "branch": {
-          "description": "The Git branch to sync. Default: the repository's branch.",
+          "description": "The Git branch to sync; the repository's branch when left out.",
           "examples": [
             "main"
           ],
@@ -37,7 +37,7 @@
           "type": "string"
         },
         "repository_id": {
-          "description": "The registered config sync repository to use: its id or name (pb config repository list).",
+          "description": "The registered config sync repository to use, by id or name (pb config repository list).",
           "examples": [
             "dotfiles"
           ],
@@ -46,7 +46,7 @@
           "type": "string"
         },
         "url": {
-          "description": "The repository's Git URL. Normally left out: the registered repository's own URL is used.",
+          "description": "The repository's Git URL, normally left out because the registered repository's own URL is used.",
           "examples": [
             "https://git.example.test/me/dotfiles.git"
           ],
@@ -61,10 +61,10 @@
     },
     "ruleConfig": {
       "additionalProperties": false,
-      "description": "How one path syncs. Leave a key out to inherit it from the os section or the shared file.",
+      "description": "How one path syncs, each key left out being inherited from the os section or the shared file.",
       "properties": {
         "exclude": {
-          "description": "Files matching one of these patterns never sync. Same pattern rules as include.",
+          "description": "The patterns of files that never sync, with the same rules as include.",
           "examples": [
             [
               "**/*.tmp",
@@ -80,7 +80,7 @@
           "type": "array"
         },
         "include": {
-          "description": "For a directory: only files matching one of these patterns sync (** matches across directories). Patterns are relative, use /, and contain no ..",
+          "description": "For a directory, the patterns of the files that sync (** matches across directories); patterns are relative, use / and contain no ..",
           "examples": [
             [
               "*.json",
@@ -97,13 +97,13 @@
         },
         "kind": {
           "$ref": "#/$defs/kind",
-          "description": "file or directory.",
+          "description": "Whether the path is a single file or a directory tree.",
           "examples": [
             "directory"
           ]
         },
         "local_path": {
-          "description": "Where the path lives on this machine: absolute, or starting with ~ or %APPDATA%. Destinations are never inferred.",
+          "description": "Where the path lives on this machine: absolute, or starting with ~ or %APPDATA%; destinations are never inferred.",
           "examples": [
             "~/.config/editor",
             "%APPDATA%/editor/settings.json"
@@ -125,9 +125,9 @@
       ],
       "properties": {
         "$schema": {
-          "description": "The JSON Schema of this file, so editors check and complete it. Ignored by Paperboat.",
+          "description": "The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it.",
           "examples": [
-            "https://example.test/schemas/config-sync.json"
+            "https://example.test/config-sync.schema.json"
           ],
           "type": "string"
         },
@@ -159,7 +159,7 @@
           "additionalProperties": {
             "$ref": "#/$defs/ruleConfig"
           },
-          "description": "The files and directories that sync, keyed by their path inside the repository, like editor/settings.json: a relative path with / separators, no .. and no Windows reserved names. Two paths may not contain one another.",
+          "description": "The files and directories that sync, keyed by their path inside the repository (relative, with / separators, no .. and no Windows reserved names, like editor/settings.json); two paths may not contain one another.",
           "examples": [
             {
               "shell/zshrc": {
@@ -184,7 +184,7 @@
         },
         "push": {
           "$ref": "#/$defs/repositoryTarget",
-          "description": "The repository this machine pushes to. Default: the pull repository.",
+          "description": "The repository this machine pushes to; the pull repository when left out.",
           "examples": [
             {
               "branch": "laptop",
@@ -194,7 +194,7 @@
         },
         "version": {
           "default": 1,
-          "description": "The file format version. Only 1 exists.",
+          "description": "The file format version; only 1 exists.",
           "examples": [
             1
           ],
@@ -208,7 +208,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Which files and directories config sync keeps in a Git repository, where they live on each machine, and which way they move. It is the shared file .paperboat/config-sync.jsonc in the repository, or one machine's own config-sync.jsonc (pb config sync path); the machine's file wins over the shared one. It may hold // comments and trailing commas (HuJSON); an empty file is valid.",
+  "description": "Which files and directories config sync keeps in a Git repository, where they live on each machine and which way they move, in the shared .paperboat/config-sync.jsonc or a machine's own config-sync.jsonc (which wins), with // comments and trailing commas allowed (HuJSON) and an empty file valid.",
   "examples": [
     {
       "version": 1,
@@ -230,9 +230,9 @@
   ],
   "properties": {
     "$schema": {
-      "description": "The JSON Schema of this file, so editors check and complete it. Ignored by Paperboat.",
+      "description": "The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it.",
       "examples": [
-        "https://example.test/schemas/config-sync.json"
+        "https://example.test/config-sync.schema.json"
       ],
       "type": "string"
     },
@@ -256,7 +256,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/section"
       },
-      "description": "Settings for one machine, keyed by its Paperboat name. They override the os section. Only in the shared file in the repository, never in a machine's own file. A section holds the same keys, except os and machine.",
+      "description": "Settings for one machine, keyed by its Paperboat name, overriding the os section; only in the repository's shared file, never in a machine's own file, and a section holds the same keys except os and machine.",
       "examples": [
         {
           "laptop": {
@@ -281,7 +281,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/section"
       },
-      "description": "Settings for one operating system, keyed linux, darwin or windows. They override the file's top-level settings on that system. A section holds the same keys, except os and machine.",
+      "description": "Settings for one operating system, keyed linux, darwin or windows, overriding the file's top-level settings on that system; a section holds the same keys except os and machine.",
       "examples": [
         {
           "windows": {
@@ -302,7 +302,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/ruleConfig"
       },
-      "description": "The files and directories that sync, keyed by their path inside the repository, like editor/settings.json: a relative path with / separators, no .. and no Windows reserved names. Two paths may not contain one another.",
+      "description": "The files and directories that sync, keyed by their path inside the repository (relative, with / separators, no .. and no Windows reserved names, like editor/settings.json); two paths may not contain one another.",
       "examples": [
         {
           "shell/zshrc": {
@@ -327,7 +327,7 @@
     },
     "push": {
       "$ref": "#/$defs/repositoryTarget",
-      "description": "The repository this machine pushes to. Default: the pull repository.",
+      "description": "The repository this machine pushes to; the pull repository when left out.",
       "examples": [
         {
           "branch": "laptop",
@@ -337,7 +337,7 @@
     },
     "version": {
       "default": 1,
-      "description": "The file format version. Only 1 exists.",
+      "description": "The file format version; only 1 exists.",
       "examples": [
         1
       ],

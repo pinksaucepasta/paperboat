@@ -13,7 +13,10 @@ func TestSchemaIsGenerated(t *testing.T) {
 	schematest.Generated(t, "schema.json", SourceConfig{}, SchemaOptions())
 }
 
-func TestSchemaIsDocumented(t *testing.T) { schematest.Documented(t, Schema) }
+func TestSchemaIsDocumented(t *testing.T) {
+	schematest.Documented(t, Schema)
+	schematest.House(t, Schema)
+}
 
 // The schema refuses what the reader refuses and accepts what it accepts. What a schema cannot say
 // (a pattern that is not a valid glob, paths that contain one another, reserved Windows names) is

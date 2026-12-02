@@ -16,7 +16,7 @@ func SchemaDefs() map[string]any {
 		"user": map[string]any{"type": "string", "pattern": "^user:.+@.+$", "description": "A workspace member: user:<email>.", "examples": []string{"user:ana@example.test"}},
 		"subject": map[string]any{
 			"type":        "string",
-			"description": "Who a rule covers: user:<email>, group:<name>, role:owner, role:admin (owners and admins), role:billing, role:auditor (exact role), role:member (everyone) or * (every member).",
+			"description": "Who a rule covers: user:<email>, group:<name>, role:owner, role:admin (owners and admins), role:billing and role:auditor (exact role), role:member (everyone) or * for every member.",
 			"pattern":     "^(\\*|user:.+@.+|group:[a-z0-9][a-z0-9._-]{0,62}|role:(owner|admin|billing|auditor|member))$",
 			"examples":    []string{"user:ana@example.test", "group:platform", "role:admin", "*"},
 		},
@@ -28,16 +28,15 @@ func SchemaDefs() map[string]any {
 		},
 		"configSyncTarget": map[string]any{
 			"type":        "string",
-			"description": "machine:* or a tag defined in tags.",
+			"description": "The machines a config sync rule covers: machine:* or a tag defined in tags.",
 			"pattern":     "^(machine:\\*|tag:[a-z0-9][a-z0-9._-]{0,62})$",
 			"examples":    []string{"machine:*", "tag:ci"},
 		},
 		"action": map[string]any{
-			"type": "string",
-			"description": "Machine actions (machine:, tag:): terminal, exec, managed_ssh, files, preview_manage, tunnel_manage, private_access, inspect, replay, or * for all of these. " +
-				"Team recordings (machine:, tag:; never part of *): record, recording_view. Preview and tunnel actions: inspect, replay. ENV actions (env:team): env_read, env_write.",
-			"enum":     slices.Concat([]string{"*"}, MachineActions, RecordingActions, ENVActions),
-			"examples": []string{"terminal", "exec", "private_access"},
+			"type":        "string",
+			"description": "What a rule gives or takes: terminal, exec, managed_ssh, files, preview_manage, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, never part of *; inspect and replay on previews and tunnels; env_read and env_write on env:team.",
+			"enum":        slices.Concat([]string{"*"}, MachineActions, RecordingActions, ENVActions),
+			"examples":    []string{"terminal", "exec", "private_access"},
 		},
 		"scopeAction": map[string]any{
 			"type":        "string",
@@ -84,8 +83,8 @@ func SchemaOptions() schemagen.Options {
 		},
 	})
 	return schemagen.Options{
-		Title:       "Paperboat workspace policy",
-		Description: "Who may use what on which machines of one workspace. Rules allow or deny; a deny wins over an allow; anything no rule allows is denied. The owner of a personal machine always keeps access to it. Read and written with pb policy get and pb policy set; the file may hold // comments and trailing commas (HuJSON).",
+		Title:       "Paperboat policy file",
+		Description: "Who may use what on which machines of one workspace, as rules that allow or deny (the owner of a personal machine always keeps access), with // comments and trailing commas allowed (HuJSON).",
 		Examples: []json.RawMessage{json.RawMessage(`{
   "groups": {"group:platform": ["user:ana@example.test"]},
   "tags": {"tag:ci": ["machine:ci-1"]},
@@ -102,7 +101,7 @@ func SchemaOptions() schemagen.Options {
 				"examples":    []any{map[string]any{"src": "user:ana@example.test", "dst": "machine:ci-1", "deny": []string{"files"}}},
 			},
 			reflect.TypeOf(ConfigSyncRule{}): {
-				"description": "Chooses the config sync repository for the machines in dst.",
+				"description": "One rule choosing the config sync repository for the machines in dst.",
 			},
 			reflect.TypeOf(ScopeEntry{}): merge(PortsNeedPrivateAccess("allow"), map[string]any{
 				"description": "One part of a token's or recipe's reach: these actions on these targets.",
