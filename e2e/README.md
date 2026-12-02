@@ -726,7 +726,7 @@ Not run, and recorded in `result.json` notes: `ssh_control_outage.sh` (enrols it
 operator) and a server redeploy (would restart the real server). Linux does not run `control_outage.py revoke` (the drill revokes `r`; a second
 fresh `r` would be a second setup). Class: **OWN** (a network cut on its hosts).
 
-## G-45: network drop, a 5 minute blip and UDP blocked (Linux)
+## G-45: network drop, a 5 minute blip and UDP blocked (Linux; the blip and the relay refusal also on macOS and Windows)
 
 Wraps three existing device-smoke checks, run as they are on the client machine of the cell's own pair (`e2e/fixtures/smoke_g45.py`),
 against the cell's own throwaway account and two Linux machines. The cuts happen only on those machines: the client (`network_drop.py`
@@ -748,22 +748,24 @@ exec within 30 s and a native terminal within 30 s, and the plain blip's recover
 runs in a transient system unit (`sudo systemd-run --uid`), outside the cut cgroups; it is built from the controller's HEAD on a build machine
 (`build.claim_builder`) and copied to the client. Linux machines with systemd units only.
 
-**macOS and Windows: SKIP, with the reasons (the row is `platforms=(LINUX,)`, so no cell of either is planned; this is not a pass).**
-The fence is shared code (`regional_recovery.go`, no OS tags), so the typed events would be the same; what is missing is an API-only cut that leaves
-the refusal helper reachable, and the wrapper to run the checks there.
-- *macOS*: the client cut is one pf rule `block drop out quick on ! lo0 proto { tcp udp } all user <uid>` (`network_drop.py:43`). pf matches a
-  user, not a program, so the helper, which must run as that user, is cut as well as pb: it could not reach the registration API to rotate the key.
-  Running it as root or another user does not help: it reads the CLI token from the user's login keychain (`cli_credential.py:21`, `security
-  find-generic-password`), which only that user's login session can open. An API-only rule (`to <API addresses>`) has the same problem. A
-  second pf rule that passes a different egid (`group`) for the helper, run with `sudo -u <user> -g <group>`, is an idea not tried here (the keychain
-  may still refuse a session without the login's security context).
-- *Windows*: the forced refusal already exists for a Windows client in `net_blip.py` (the firewall cuts pb.exe's traffic only, `device.cut_network` narrows it
-  to the API, `net-blip-refusal.exe` is not pb.exe) and runs through `windows_checks.py net-blip` against a device given by `SMOKE_WINDOWS_SSH`; it counts the
-  same typed events. This row cannot carry it: its checks run on the client with its python3, but a Windows client is driven from the controller by
-  `winhost.py` (`SMOKE_WINDOWS_SSH`, `PB_SMOKE_WINDOWS_PB`), `network_drop.py` cuts a Windows client only through a container peer (`SMOKE_PEER_CUT`,
-  `network_drop.py:186`) and `udp_blocked.py` has no Windows path. A Windows G-45 needs a controller-side wrapper that hands the cell's device to
-  `winhost`, plus that peer cut: a row of its own, not an extension of this one.
+**macOS and Windows** (the row is `platforms=P.HOSTS`; the cell's runner is the client and a Linux peer the target, `common.pairs`). Only the two
+`net_blip.py` steps run there: the plain 5 minute blip and the forced relay refusal, asserting the same typed events (`relay_admission_denied` once on
+fence entry, `relay_admission_restored` within 120 s of the API release; the fence is shared Go code, no OS tags, `localdaemon`/`peertransport`).
+`network_drop` and `udp_blocked` are the Linux row's steps: on the other platforms the result carries the notes `not run: network-drop` and
+`not run: udp-blocked` with the reason (never a silent pass). The checks and the refusal helper (`build_helper`: GOOS/GOARCH of the device, built on a
+build machine) are staged as on Linux; a Windows device gets the helper as `net-blip-refusal.exe` in its workdir and runs its checks from the
+controller (`smokerun.run`, `SMOKE_WINDOWS_SSH`, `PB_SMOKE_WINDOWS_PB`: `winhost.py` drives it).
+- *macOS*: the whole-client cut is the pf anchor of `network_drop.py` (`block ... user <uid>`; the controller's SSH and a runner's agent pass by their
+  own established connections). pf matches a user or a group, not a program, and the helper must run as that user (the CLI token is in that user's
+  login keychain, which a macpool login can open), so for a forced run the anchor first passes the helper by **egid**: `pass out quick ... to <API
+  addresses> group 1` and DNS, ahead of the block (`pf_helper_rules`); the helper runs as the user with egid `daemon` (gid 1, which no pb process has;
+  `sudo env python3 -c 'setgid; setuid; exec'`, `DROP_TO_HELPER`). It rotates and restores the endpoint key through the API, then the anchor is
+  replaced in one load by the API-only block (`pf_api_only`, which first requires that the whole cut dropped packets), held until `relay_admission_denied`
+  is read, then released as on Linux. Every exit path releases the anchor, and a root `sleep; pfctl -F all` lifts it by itself.
+- *Windows*: Windows Firewall cuts `pb.exe`'s traffic only (`device.cut_client`), `device.cut_network` then keeps only the API addresses blocked
+  while `net-blip-refusal.exe` (not `pb.exe`) runs, with the same event counts. The held-terminal drop needs a container peer (`SMOKE_PEER_CUT`) and
+  `udp_blocked.py` has no Windows path: both stay Linux steps.
 
 Not wrapped: `rebind.py` and `relay_paths.py` need two containers behind a NAT lab on a shared Docker host (not a cell machine, and their
 cut touches that host's firewall and conntrack), so PL-02's NAT rebinding and PL-03's relay-only paths stay with tools/device-smoke. The
-mid-ssh cut of PL-01 is not in any of the three checks. Mac and Windows: see the SKIP above.
+mid-ssh cut of PL-01 is not in any of the three checks.
