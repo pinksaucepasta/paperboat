@@ -205,15 +205,31 @@ func (r *SQLRepository) GetTarget(ctx context.Context, request GetTargetRequest)
 
 func (r *SQLRepository) ObserveHost(ctx context.Context, request ObserveHostRequest, proposed HostKeySet) (HostKeySet, error) {
 	result, err := r.observeHost(ctx, request, proposed)
-	// The machine list shows the latest refusal for duplicate keys until an observation
-	// succeeds. Recording it is best effort: the observation's own answer stands.
-	var inUse *HostKeyInUseError
-	if errors.As(err, &inUse) && inUse.otherMachineID != "" {
-		_, _ = r.store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_ssh_host_key_conflicts(user_machine_id,other_machine_id,observed_at) VALUES($1,$2,$3) ON CONFLICT (user_machine_id) DO UPDATE SET other_machine_id=EXCLUDED.other_machine_id,observed_at=EXCLUDED.observed_at`, request.UserMachineID, inUse.otherMachineID, request.Now.UTC())
-	} else if err == nil {
-		_, _ = r.store.SQL().ExecContext(ctx, `DELETE FROM paperboat.machine_ssh_host_key_conflicts WHERE user_machine_id=$1`, request.UserMachineID)
+	if err == nil {
+		// Machines may share host keys (a VM or container image cloned with its /etc/ssh keys): each is reached by its
+		// own name over WireGuard and its node key authenticates it, so sharing is allowed. The machine list shows
+		// the other live machine of the account with the same keys as a warning. Best effort: the answer stands.
+		r.recordSharedHostKeys(ctx, request)
 	}
 	return result, err
+}
+
+// recordSharedHostKeys keeps machine_ssh_host_key_conflicts naming one other live machine of the account that owns
+// one of this machine's host keys on another running computer (a co-hosted OS user with the same boot id is not a
+// clone), or removes the row when there is none.
+func (r *SQLRepository) recordSharedHostKeys(ctx context.Context, request ObserveHostRequest) {
+	_, _ = r.store.SQL().ExecContext(ctx, `WITH other AS (
+ SELECT o2.user_machine_id FROM paperboat.machine_ssh_host_key_owners o1
+ JOIN paperboat.machine_ssh_host_key_owners o2 ON o2.account_id=o1.account_id AND o2.fingerprint=o1.fingerprint AND o2.user_machine_id<>o1.user_machine_id
+ JOIN paperboat.user_machines b ON b.id=o2.user_machine_id AND b.deleted_at IS NULL AND b.state NOT IN ('revoked','deleted','disconnected')
+ JOIN paperboat.user_machines a ON a.id=o1.user_machine_id
+ WHERE o1.user_machine_id=$1 AND o1.account_id=$2 AND (a.os_boot_id IS NULL OR b.os_boot_id IS DISTINCT FROM a.os_boot_id)
+ ORDER BY o2.first_observed_at, o2.user_machine_id LIMIT 1
+), cleared AS (
+ DELETE FROM paperboat.machine_ssh_host_key_conflicts WHERE user_machine_id=$1 AND NOT EXISTS(SELECT 1 FROM other)
+)
+INSERT INTO paperboat.machine_ssh_host_key_conflicts(user_machine_id,other_machine_id,observed_at) SELECT $1,user_machine_id,$3 FROM other
+ON CONFLICT (user_machine_id) DO UPDATE SET other_machine_id=EXCLUDED.other_machine_id,observed_at=EXCLUDED.observed_at`, request.UserMachineID, request.UserID, request.Now.UTC())
 }
 
 func (r *SQLRepository) observeHost(ctx context.Context, request ObserveHostRequest, proposed HostKeySet) (HostKeySet, error) {
@@ -332,14 +348,9 @@ func (r *SQLRepository) observeHost(ctx context.Context, request ObserveHostRequ
 				}
 			}
 			if ownerErr == nil && owner.UserMachineID != request.UserMachineID {
-				// Two OS users of one running computer share its host keys; a clone booted elsewhere has another boot id.
-				sameHost, err := q.MachinesShareRunningHost(ctx, dbsqlc.MachinesShareRunningHostParams{UserMachineID: request.UserMachineID, OtherMachineID: owner.UserMachineID})
-				if err != nil {
-					return err
-				}
-				if !sameHost {
-					return hostKeyInUse(ctx, tx, request.UserID, owner.UserMachineID)
-				}
+				// Another live machine of the account has the same key (a cloned image, or two OS users of one
+				// computer): ownership is per machine, so this machine records its own row. recordSharedHostKeys
+				// names the other machine as a warning.
 				ownerErr = pgx.ErrNoRows
 			}
 			if ownerErr == nil {
@@ -351,14 +362,10 @@ func (r *SQLRepository) observeHost(ctx context.Context, request ObserveHostRequ
 			if ownerErr != pgx.ErrNoRows {
 				return ownerErr
 			}
-			// DO NOTHING: a concurrent owner of the key (or, until the global key is dropped, another account) refuses
-			// cleanly as "in use" instead of aborting the transaction on a unique violation.
+			// DO NOTHING: ownership is unique per (fingerprint, machine) only; a row of this machine written
+			// concurrently refuses cleanly instead of aborting the transaction on a unique violation.
 			if _, err := q.CreateMachineSSHHostKeyOwner(ctx, dbsqlc.CreateMachineSSHHostKeyOwnerParams{Fingerprint: key.Fingerprint[:], UserMachineID: request.UserMachineID, AccountID: request.UserID, Algorithm: key.Algorithm, PublicKey: key.PublicKey, FirstObservedAt: proposed.ObservedAt}); errors.Is(err, pgx.ErrNoRows) {
-				holder, findErr := q.FindMachineSSHHostKeyOwnerMachine(ctx, dbsqlc.FindMachineSSHHostKeyOwnerMachineParams{Fingerprint: key.Fingerprint[:], AccountID: request.UserID})
-				if findErr != nil {
-					return ErrConflict
-				}
-				return hostKeyInUse(ctx, tx, request.UserID, holder)
+				return ErrConflict
 			} else if err != nil {
 				return err
 			}
@@ -645,17 +652,4 @@ func releaseRetiredHostKeyOwner(ctx context.Context, q *dbsqlc.Queries, userID s
 	}
 	released, err := q.DeleteRetiredMachineSSHHostKeyOwner(ctx, dbsqlc.DeleteRetiredMachineSSHHostKeyOwnerParams{Fingerprint: fingerprint, UserID: userID})
 	return released > 0, err
-}
-
-// hostKeyInUse refuses host keys another live machine of the same account on another running computer owns (a VM or container
-// image cloned with its /etc/ssh keys). Another account's machine presenting the same keys (two OS users of
-// one computer paired to two accounts) is not a conflict. The other machine is named only when the
-// observing account may see it.
-func hostKeyInUse(ctx context.Context, tx *db.Tx, userID, otherMachineID string) error {
-	var name sql.NullString
-	err := tx.QueryRow(ctx, `SELECT CASE WHEN m.user_id=$1 OR paperboat.machine_management_allowed($1,m.id) THEN coalesce(nullif(m.alias,''),m.id) END FROM paperboat.user_machines m WHERE m.id=$2`, userID, otherMachineID).Scan(&name)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	return &HostKeyInUseError{MachineName: name.String, otherMachineID: otherMachineID}
 }

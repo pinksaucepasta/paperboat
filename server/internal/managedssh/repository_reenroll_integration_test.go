@@ -2,7 +2,6 @@ package managedssh
 
 import (
 	"context"
-	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -78,11 +77,10 @@ func hostKeysMoveToTheReplacement(t *testing.T, retiredState string, moves bool)
 	if err := observe("operation_reenroll_old", user, oldID, hostKey); err != nil {
 		t.Fatal(err)
 	}
-	// A live machine's host keys are refused to another machine with a typed error naming the
-	// owner the account can see (an image cloned with its /etc/ssh keys).
-	var inUse *HostKeyInUseError
-	if err := observe("operation_reenroll_live", user, liveID, hostKey); !errors.As(err, &inUse) || inUse.MachineName == "" {
-		t.Fatalf("a live machine's host key was handed to another machine, or the owner was not named: %v", err)
+	// A live machine's host keys are shared with another machine (an image cloned with its /etc/ssh keys): both own
+	// them, each reached by its own name; the machine list names the other machine as a warning.
+	if err := observe("operation_reenroll_live", user, liveID, hostKey); err != nil {
+		t.Fatalf("a machine sharing a live machine's host keys was refused: %v", err)
 	}
 	conflictOf := func(machineID string) string {
 		var other string
@@ -100,15 +98,15 @@ func hostKeysMoveToTheReplacement(t *testing.T, retiredState string, moves bool)
 		t.Fatalf("a cross-account host key must be owned by both accounts without a conflict: owners=%d error=%v", owners, err)
 	}
 	if conflictOf(liveID) != oldID {
-		t.Fatal("the refused observation was not recorded for the machine list")
+		t.Fatal("the shared host keys were not recorded for the machine list")
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET state=$2,online=false WHERE id=$1`, oldID, retiredState); err != nil {
 		t.Fatal(err)
 	}
 	if !moves {
 		var kept int
-		if err := observe("operation_reenroll_new", user, newID, hostKey); !errors.As(err, &inUse) {
-			t.Fatalf("an offline record's host keys were handed to another machine: %v", err)
+		if err := observe("operation_reenroll_new", user, newID, hostKey); err != nil || conflictOf(newID) != oldID {
+			t.Fatalf("a machine sharing an offline record's host keys was refused or not warned: %v", err)
 		}
 		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines WHERE id=$1 AND deleted_at IS NULL`, oldID).Scan(&kept); err != nil || kept != 1 {
 			t.Fatalf("the offline record was removed (kept=%d, err=%v)", kept, err)
@@ -131,7 +129,8 @@ func hostKeysMoveToTheReplacement(t *testing.T, retiredState string, moves bool)
 }
 
 // Two OS users of one computer paired to the same account share its /etc/ssh host keys: both get managed SSH
-// (same live os_boot_id). A copied disk image booted on another computer (another boot id) is still refused.
+// (same live os_boot_id) with no warning. A copied disk image booted on another computer (another boot id) also gets
+// managed SSH; the machine list warns that it shares the keys.
 func TestSQLRepositoryHostKeysSharedByTwoOSUsersOfOneComputer(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -180,8 +179,24 @@ func TestSQLRepositoryHostKeysSharedByTwoOSUsersOfOneComputer(t *testing.T) {
 			t.Fatalf("active host keys of %s=%+v error=%v", machineID, active, err)
 		}
 	}
-	var inUse *HostKeyInUseError
-	if err := observe(cloneID); !errors.As(err, &inUse) {
-		t.Fatalf("a cloned image on another computer recorded the same host keys: %v", err)
+	shared := func(machineID string) string {
+		var other string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT other_machine_id FROM paperboat.machine_ssh_host_key_conflicts WHERE user_machine_id=$1),'')`, machineID).Scan(&other); err != nil {
+			t.Fatal(err)
+		}
+		return other
+	}
+	if shared(firstID) != "" || shared(secondID) != "" {
+		t.Fatal("two OS users of one computer were warned about sharing host keys")
+	}
+	if err := observe(cloneID); err != nil {
+		t.Fatalf("a cloned image on another computer could not record the same host keys: %v", err)
+	}
+	active, err := service.GetActiveHost(ctx, GetHostKeySetRequest{ActorUserID: user, UserMachineID: cloneID, MachineGeneration: 1})
+	if err != nil || len(active.Keys) != 1 {
+		t.Fatalf("active host keys of the clone=%+v error=%v", active, err)
+	}
+	if shared(cloneID) != firstID {
+		t.Fatalf("the clone's shared host keys were not recorded: %q", shared(cloneID))
 	}
 }

@@ -664,10 +664,8 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 				// pairing finishes without it when the machine cannot supply the package.
 				status.Health[0].Title, status.Health[0].Recovery = "Managed SSH is not ready", managedSSHWindowsTargetRecovery
 			}
-		} else if generation > 0 && machine.SSHAuthority.HostKeyGeneration == 0 && machine.SSHAuthority.HostKeyInUse {
-			status.Health = []localapi.HealthItem{hostKeyInUseHealth(machine.SSHAuthority.HostKeyInUseBy)}
 		} else if generation > 0 && machine.SSHAuthority.HostKeyGeneration == 0 {
-			// Not refused (the server lists a refusal): the host has not published its keys yet, or sshd is missing.
+			// The host has not published its keys yet, or sshd is missing.
 			status.Health = []localapi.HealthItem{{Code: "ssh_host_keys_unpublished", Severity: "info", Title: "Publishing the machine's SSH host keys", Recovery: sshHostKeysUnpublishedRecovery, ETag: "ssh_host_keys_unpublished"}}
 			if machine.Platform == "windows" {
 				// There is no sshd to start on Windows: Paperboat installs its own OpenSSH, and repair is the one command.
@@ -685,6 +683,10 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 			if item, ok := startingServicesHealth(status); ok {
 				status.Health = []localapi.HealthItem{item}
 			}
+		}
+		if machine.SSHAuthority.HostKeyInUse {
+			// Not an ssh_ code: sharing host keys never refuses pb ssh (each machine is reached by its own name).
+			status.Health = append(status.Health, hostKeysSharedHealth(status.Alias, machine.SSHAuthority.HostKeyInUseBy))
 		}
 		result = append(result, status)
 	}
@@ -708,16 +710,18 @@ const sshHostKeysUnpublishedWindowsRecovery = "A newly set up machine publishes 
 const sshHostKeysUnpublishedRecovery = "A newly set up machine publishes them within a minute or two. If this stays, " +
 	"start an SSH server (sshd) on the machine"
 
-// hostKeyInUseHealth is the server's refusal of the machine's host keys as another live machine's (a cloned VM or
-// image). other is empty when the caller may not see that machine.
-func hostKeyInUseHealth(other string) localapi.HealthItem {
-	title := "The machine's SSH host keys are identical to another machine's"
-	if other != "" {
-		title = "The machine's SSH host keys are identical to " + other + "'s"
+// hostKeysSharedHealth is a plain warning: the machine's SSH host keys are also another live machine's (a cloned VM or
+// image). pb ssh works (known_hosts is per machine name, and WireGuard authenticates the machine). other is empty when
+// the caller may not see that machine.
+func hostKeysSharedHealth(name, other string) localapi.HealthItem {
+	if name == "" {
+		name = "This machine"
 	}
-	return localapi.HealthItem{Code: "ssh_host_key_in_use", Severity: "warning", Title: title, Recovery: "This machine was " +
-		"cloned with its SSH host keys. On it, remove /etc/ssh/ssh_host_*, run ssh-keygen -A and restart sshd; " +
-		"Paperboat publishes the new keys within a minute", ETag: "ssh_host_key_in_use"}
+	if other == "" {
+		other = "another machine"
+	}
+	return localapi.HealthItem{Code: "host_keys_shared", Severity: "warning", Title: name + " shares its SSH host keys with " + other + " (cloned image)",
+		Recovery: "pb ssh works; to give it its own identity, run ssh-keygen -A on it and restart sshd", ETag: "host_keys_shared"}
 }
 
 func updateHealth(machine api.UserMachine) string {

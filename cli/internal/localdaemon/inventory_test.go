@@ -801,24 +801,34 @@ func TestInventoryReconcileFailureCausedByTheServerReportsTheControlPlane(t *tes
 }
 
 // A machine without published host keys is shown as publishing (a fresh container still installing, ltc-d7), with
-// no cloned-image text; only a refusal the server lists as another machine's keys gives the clone fix.
-func TestUnpublishedHostKeysSayPublishingAndOnlyARefusalGivesTheCloneFix(t *testing.T) {
+// no cloned-image text. A machine sharing host keys with another (a cloned image) gets a plain warning that never
+// blocks pb ssh (no ssh_ code), both while publishing and once ready.
+func TestUnpublishedHostKeysSayPublishingAndSharedKeysAreANonBlockingWarning(t *testing.T) {
 	machine := api.UserMachine{ID: "machine_1", Alias: "studio", Online: true, InstallationGeneration: 4, SSHLocalReady: true}
 	machine.SSHAuthority.TargetGeneration = 4
 	item := mapMachines([]api.UserMachine{machine})[0].Health[0]
 	text := item.Title + " " + item.Recovery
-	if item.Code != "ssh_host_keys_unpublished" || !strings.HasPrefix(item.Title, "Publishing") || strings.Contains(text, "identical") || strings.Contains(text, "ssh-keygen") {
+	if item.Code != "ssh_host_keys_unpublished" || !strings.HasPrefix(item.Title, "Publishing") || strings.Contains(text, "shares") || strings.Contains(text, "ssh-keygen") {
 		t.Fatalf("not yet published: %+v", item)
 	}
+	machine.SSHAuthority.HostKeyGeneration = 4
 	machine.SSHAuthority.HostKeyInUse, machine.SSHAuthority.HostKeyInUseBy = true, "build"
-	item = mapMachines([]api.UserMachine{machine})[0].Health[0]
+	health := mapMachines([]api.UserMachine{machine})[0].Health
+	item = health[len(health)-1]
 	text = item.Title + " " + item.Recovery
-	if item.Code != "ssh_host_key_in_use" || !strings.Contains(item.Title, "identical to build's") || !strings.Contains(text, "ssh-keygen -A") {
-		t.Fatalf("refused: %+v", item)
+	if item.Code != "host_keys_shared" || item.Severity != "warning" || strings.HasPrefix(item.Code, "ssh_") ||
+		item.Title != "studio shares its SSH host keys with build (cloned image)" || !strings.Contains(text, "pb ssh works") || !strings.Contains(text, "ssh-keygen -A") {
+		t.Fatalf("shared: %+v", health)
+	}
+	for _, other := range health {
+		if strings.HasPrefix(other.Code, "ssh_") {
+			t.Fatalf("shared host keys block pb ssh: %+v", health)
+		}
 	}
 	machine.SSHAuthority.HostKeyInUseBy = "" // the other machine is not visible to this account
-	if item = mapMachines([]api.UserMachine{machine})[0].Health[0]; !strings.HasSuffix(item.Title, "identical to another machine's") {
-		t.Fatalf("refused, other hidden: %+v", item)
+	health = mapMachines([]api.UserMachine{machine})[0].Health
+	if item = health[len(health)-1]; item.Title != "studio shares its SSH host keys with another machine (cloned image)" {
+		t.Fatalf("shared, other hidden: %+v", item)
 	}
 }
 
