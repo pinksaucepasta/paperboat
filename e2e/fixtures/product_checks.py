@@ -138,3 +138,20 @@ def shared_keys_problems(snapshot, names):
     if not any(name in item.get('title', '') for item in items for name in names):
         problems.append(f'the warning names neither machine {names}: {[i.get("title") for i in items]}')
     return problems
+
+
+DAEMON_RUNNING = re.compile(r'(?i)paperboat daemon (is )?(already )?running')
+DAEMON_ALREADY = re.compile(r'(?i)paperboat daemon is already running')
+
+
+def daemon_start_problems(code, output, already):
+    """`pb daemon start` (cli/internal/daemoncmd/daemon_start.go): exit 0 and it says the daemon runs; when it already ran
+    it does nothing and says "The Paperboat daemon is already running."."""
+    problems = []
+    if code != 0:
+        problems.append(f'pb daemon start exited {code}: {(output or "")[-600:]!r}')
+    elif not DAEMON_RUNNING.search(output or ''):
+        problems.append(f'pb daemon start does not say the daemon is running: {(output or "")[-600:]!r}')
+    elif already and not DAEMON_ALREADY.search(output):
+        problems.append(f'pb daemon start on a running daemon does not say it already runs: {(output or "")[-600:]!r}')
+    return problems

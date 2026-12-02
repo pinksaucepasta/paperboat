@@ -3,14 +3,15 @@ from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import build
 from e2e.platforms.linux import manifest_version
-from e2e.suites.golden import common, lifecycle
+from e2e.suites.golden import common, daemon_start, lifecycle
 
 
 @golden('G-04', title='Linux: install, pb setup, systemd service active, doctor clean', platforms=(P.LINUX,),
         asserts=['pb install places pb and reports the build under test', 'pb setup --name adds this computer under that name',
                  'pb service status says running and systemd owns the daemon process (paperboatd.service)',
                  'the daemon is still running in later login sessions', 'pb doctor is healthy with every check passing',
-                 'the account sees the machine Online under the name'],
+                 'the account sees the machine Online under the name',
+                 'pb daemon start brings a stopped daemon back Online with hostd running, and run again says it already runs and leaves the same hostd process'],
         timeout=900, needs=['account', 'devices:1'],
         breaks={'service-stopped': 'the daemon service is stopped after setup'})
 def run(t):
@@ -66,3 +67,6 @@ def run(t):
         # every command above was its own ssh login; the same daemon process must still be there
         later = device.service_manager_state()
         t.equal(later.get('MainPID'), pid, f'daemon process after more logins ({later})')
+
+    with t.step('pb daemon start starts the stopped daemon, and a second one changes nothing'):
+        daemon_start.check(t, account, device, name)

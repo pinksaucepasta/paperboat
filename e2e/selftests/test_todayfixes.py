@@ -9,7 +9,7 @@ from pathlib import Path
 from e2e.core import meta, platforms as P, verdict as V
 from e2e.fixtures import product_checks as pc
 from e2e.platforms.base import Result
-from e2e.suites.golden import g13_ssh
+from e2e.suites.golden import daemon_start, g13_ssh, lifecycle
 
 GOLDEN = Path(__file__).resolve().parents[1] / 'suites' / 'golden'
 TAKEN_MESSAGE = ('A machine with this name is already in your account. Pair with another name (pb pair --name <name>), '
@@ -201,6 +201,79 @@ class HostKeys(unittest.TestCase):
         self.assertIn('shared_keys_problems', text)
         self.assertGreater(text.index('two machines with the same sshd host key'), text.index('trusted once'))
         self.assertTrue(any('host_keys_shared' in a for a in meta.load('G-13').asserts))
+
+
+class DaemonStartJudge(unittest.TestCase):
+    def test_what_the_product_says(self):
+        self.assertEqual(pc.daemon_start_problems(0, '| Paperboat daemon: starting (1s)\rPaperboat daemon is running (2s).\n', False), [])
+        self.assertEqual(pc.daemon_start_problems(0, 'The Paperboat daemon is already running.\n', True), [])
+
+    def test_a_failure_a_silent_start_or_a_second_start_that_did_work_fails(self):
+        self.assertTrue(pc.daemon_start_problems(1, 'the Paperboat daemon exited while starting', False))
+        self.assertTrue(pc.daemon_start_problems(0, '', False))
+        self.assertTrue(pc.daemon_start_problems(0, 'Paperboat daemon is running (2s).', True))  # started again instead of "already"
+        self.assertTrue(pc.daemon_start_problems(0, 'service started', False))
+
+
+class StartDevice:
+    label = 'box'
+
+    def __init__(self, answers, pids):
+        self.answers, self.pids, self.log = list(answers), list(pids), []
+
+    def daemon_stop(self):
+        self.log.append('stop')
+
+    def pb(self, *args, timeout=60):
+        self.log.append(' '.join(args))
+        code, output = self.answers.pop(0)
+        return Result(code, output, '', 0.1, 'pb')
+
+    def hostd_state(self):
+        return {'pid': self.pids.pop(0), 'detail': ''}
+
+
+class StartT:
+    def __init__(self):
+        self.failures = []
+
+    def check(self, ok, message):
+        if not ok:
+            self.failures.append(message)
+
+    def equal(self, got, want, what):
+        if got != want:
+            self.failures.append(f'{what}: {got} != {want}')
+
+
+class DaemonStartRow(unittest.TestCase):
+    def run_check(self, device):
+        t, saved = StartT(), (lifecycle.wait_online, lifecycle.hostd_up)
+        lifecycle.wait_online = lambda *args, **kwargs: {}
+        lifecycle.hostd_up = lambda *args, **kwargs: {'pid': 100}
+        try:
+            daemon_start.check(t, None, device, 'm')
+        finally:
+            lifecycle.wait_online, lifecycle.hostd_up = saved
+        return t.failures
+
+    def test_stop_start_then_a_no_op_second_start_passes(self):
+        device = StartDevice([(0, 'Paperboat daemon is running (1s).'), (0, 'The Paperboat daemon is already running.')], [100])
+        self.assertEqual(self.run_check(device), [])
+        self.assertEqual(device.log, ['stop', 'daemon start', 'daemon start'])
+
+    def test_a_second_start_that_replaced_hostd_fails(self):
+        device = StartDevice([(0, 'Paperboat daemon is running (1s).'), (0, 'The Paperboat daemon is already running.')], [200])
+        self.assertTrue(any('hostd process' in f for f in self.run_check(device)))
+
+    def test_a_start_that_fails_is_reported(self):
+        device = StartDevice([(1, 'the Paperboat daemon exited while starting'), (0, 'The Paperboat daemon is already running.')], [100])
+        self.assertTrue(any('exited 1' in f for f in self.run_check(device)))
+
+    def test_every_installing_row_runs_it_after_its_own_steps(self):
+        for name, row in (('g04_install_linux.py', 'G-04'),):
+            self.assertIn('daemon_start.check(', source(name), name)
+            self.assertTrue(any('pb daemon start' in a for a in meta.load(row).asserts), row)
 
 
 class G08(unittest.TestCase):
