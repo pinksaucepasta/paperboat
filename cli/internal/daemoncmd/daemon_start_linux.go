@@ -18,7 +18,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func runDaemonStart(command *cobra.Command) error {
+func hasServiceManager() bool { return systemenv.Host(runtime.GOOS).Systemd() }
+
+// runDetachedDaemonStart: a Linux container without an init.
+func runDetachedDaemonStart(command *cobra.Command) error {
 	configPath, _ := command.Flags().GetString("config")
 	keyPath := configPath
 	if keyPath == "" {
@@ -32,17 +35,6 @@ func runDaemonStart(command *cobra.Command) error {
 		ready:   func() bool { return recipeEnvReady(keyPath, env) },
 		logPath: logPath,
 	}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500e6)
-}
-
-// recipeEnvReady: without a recipe (no key, no PB_RECIPE) there is nothing to wait for; with one, the
-// machine record exists (values, or the recipe's recorded opt-out).
-func recipeEnvReady(keyPath string, env systemenv.Env) bool {
-	_, keyErr := os.Lstat(recipekey.Path(keyPath))
-	if keyErr != nil && strings.TrimSpace(os.Getenv("PB_RECIPE")) == "" {
-		return true
-	}
-	_, err := env.ReadRecord()
-	return err == nil
 }
 
 // foregroundDaemonRunning finds a `pb daemon --foreground` process other than self.

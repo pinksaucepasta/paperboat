@@ -8,6 +8,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func runDaemonStart(*cobra.Command) error {
-	return errors.New("pb daemon start is for Linux containers only; use pb service start here")
+// macOS and Windows always run pb as a service (launchd, the Windows service).
+func hasServiceManager() bool { return true }
+
+func runDetachedDaemonStart(*cobra.Command) error {
+	return errors.New("no service manager to start Paperboat with")
 }

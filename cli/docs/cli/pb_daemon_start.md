@@ -4,7 +4,7 @@ Start the Paperboat daemon in the background (a container without an init) and r
 
 ### Synopsis
 
-Starts pb daemon --foreground detached and returns once it runs and, on a machine paired from a recipe, has loaded the recipe's ENV. In a container: pb daemon start && pb env run -- npm start. Does nothing when the daemon already runs.
+Starts pb daemon --foreground detached and returns once it runs and, on a machine paired from a recipe, has loaded the recipe's ENV. In a container: pb daemon start && pb env run -- npm start. Does nothing when the daemon already runs. Linux containers only.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
