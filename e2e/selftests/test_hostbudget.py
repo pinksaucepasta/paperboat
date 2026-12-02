@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from e2e.core import context, meta, platforms as P, verdict as V
-from e2e.fixtures import hostbudget, pool
+from e2e.fixtures import controller_pb, hostbudget, pool
 from e2e.fixtures.browser import BrowserHost as RealBrowserHost  # before any fake of it
 from e2e.selftests import test_mac_last as fake
 
@@ -73,6 +73,9 @@ class DeclaredNeed(unittest.TestCase):
             # a whole body reaches code the fakes do not cover: nothing of it may start a real process (ssh, copies)
             mock.patch.object(subprocess, 'run', side_effect=OSError('selftest: no processes')),
             mock.patch.object(subprocess, 'Popen', side_effect=OSError('selftest: no processes')),
+            # Client copies the build's pb binary: with build.manifest() a mock, open(<mock>) reads int(mock) == 1 and
+            # its `with` closes the real stdout (the interpreter then exits 120 and later prints fail with EBADF)
+            mock.patch.object(controller_pb, 'Client'),
             mock.patch.object(hostbudget, 'linux_need', NEED if budget else lambda test, platform: 0)]
         for patch in patches:
             patch.start()
@@ -96,6 +99,7 @@ class DeclaredNeed(unittest.TestCase):
             with self.subTest(row=test.id, platform=platform):
                 # without the budget: what the body itself asks for, one claim at a time
                 takes, stopped, _ = self.whole_row(test, platform, budget=False)
+                os.fstat(1)  # a row body that closes stdout (an fd taken from a mock) would raise here
                 wanted = NEED(test, platform) + hostbudget.placed_need(test)
                 self.assertEqual(len(linux(takes)), wanted, f'claimed {takes}; body ended: {stopped!r}')
                 # no cell holds two Macs or two Windows hosts, so those need no budget of their own
