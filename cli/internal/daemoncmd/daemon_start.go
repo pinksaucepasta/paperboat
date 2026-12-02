@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/spf13/cobra"
 	"io"
 	"time"
 )
@@ -58,5 +59,17 @@ func (s daemonStarter) start(ctx context.Context, out io.Writer, budget, interva
 			return errors.New("the Paperboat daemon runs but did not load the recipe ENV within " + budget.String() + "; its output is in " + s.logPath)
 		case <-ticker.C:
 		}
+	}
+}
+
+// daemonStartCommand is registered on every OS so the CLI reference is the same everywhere; it runs
+// only on Linux (containers without an init).
+func daemonStartCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "start",
+		Short: "Start the Paperboat daemon in the background (a container without an init) and return once it has the recipe ENV",
+		Long:  "Starts pb daemon --foreground detached and returns once it runs and, on a machine paired from a recipe, has loaded the recipe's ENV. In a container: pb daemon start && pb env run -- npm start. Does nothing when the daemon already runs. Linux containers only.",
+		Args:  commandArgs(cobra.NoArgs),
+		RunE:  func(command *cobra.Command, _ []string) error { return runDaemonStart(command) },
 	}
 }
