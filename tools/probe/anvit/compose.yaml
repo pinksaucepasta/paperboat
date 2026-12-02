@@ -13,7 +13,7 @@ x-hardened: &hardened
   init: true
   restart: unless-stopped
   read_only: true
-  user: "10001:10001"
+  user: "1000:1000"   # the uid of pbt on the canary machine: its relay file directory is mode 0700 for that uid only
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   networks: [probe]
@@ -28,7 +28,6 @@ services:
     <<: *hardened
     image: pb-status-probe:local
     container_name: pb-canary
-    user: "1000:1000"
     mem_limit: ${CANARY_MEM:-256m}
     cpus: 1
     pids_limit: 256
@@ -56,10 +55,13 @@ services:
     shm_size: 1g
     tmpfs: ["/tmp:size=512m"]
     env_file: /etc/paperboat-probe/browser-canary.env
+    environment: {STATUS_PROBE_CONFIG: /config/status.json}   # its alerts go to the status Worker (alert_url), like pb-canary's
     volumes:
       - /etc/paperboat-probe/browser-canary:/secret:ro
-      - /etc/paperboat-probe/canary-b.key:/config/canary-b.key:ro
-      - /etc/paperboat-probe/canary-b.known_hosts:/config/canary-b.known_hosts:ro
+      - /etc/paperboat-probe/canary.key:/config/canary.key:ro
+      - /etc/paperboat-probe/canary.known_hosts:/config/canary.known_hosts:ro
+      - /etc/paperboat-probe/status.json:/config/status.json:ro
+      - /etc/paperboat-probe/status.key:/status/status.key:ro
       - /var/lib/paperboat-probe/browser-canary:/state
 
 networks:

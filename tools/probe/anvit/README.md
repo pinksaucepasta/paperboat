@@ -23,11 +23,10 @@ volume `pb-canary-b-relays` (read-only for `pb-canary`; the volume has that name
 /etc/paperboat-probe/canary.env      pb-canary (mode 0600): RUN_B (ssh prefix below), CANARY_B = this node's machine, CANARY_A = the next in the ring,
                                      PROBE_STEPS, CANARY_ENV_NAME/VALUE, and the per-node steps (see Canary ring)
 /etc/paperboat-probe/canary.key, canary.known_hosts   pb-canary's ssh key (uid 1000) for pbt on the canary machine, and its host key
-/etc/paperboat-probe/browser-canary.env, browser-canary/{email,password}, canary-b.key, canary-b.known_hosts   the browser canary (uid 10001)
+/etc/paperboat-probe/browser-canary.env, browser-canary/{email,password}   the browser canary's config (CANARY_TUNNEL_URL, CANARY_EDGES = the other nodes' edges, BROWSER_CANARY_RUN = RUN_B's ssh prefix) and console login
 /var/lib/paperboat-probe/{canary,status,browser-canary}   state (alerts.log, alerts.spool, history, status.json)
 ```
-Files are mode 0400, owned by uid 1000 for `pb-canary` (it must read the canary machine's relay file, which only uid 1000 can) and 10001 for the
-browser canary. RUN_B is `ssh -i /config/canary.key -o BatchMode=yes -o UserKnownHostsFile=/config/canary.known_hosts -o StrictHostKeyChecking=yes pbt@<canary container> env HOME=/home/pbt XDG_RUNTIME_DIR=/run/user/1000`.
+Files are mode 0400, owned by uid 1000 (the canary machine's relay file is readable by that uid only, so every monitoring container runs as 1000). RUN_B is `ssh -i /config/canary.key -o BatchMode=yes -o UserKnownHostsFile=/config/canary.known_hosts -o StrictHostKeyChecking=yes pbt@<canary container> env HOME=/home/pbt XDG_RUNTIME_DIR=/run/user/1000`.
 
 ## Run
 
