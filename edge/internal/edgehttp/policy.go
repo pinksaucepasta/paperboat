@@ -627,7 +627,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/.paperboat/access/") {
 		if r.URL.Path == browserCallbackPath && p.config.BrowserAccess != nil {
-			p.config.BrowserAccess.callback(w, r)
+			p.config.BrowserAccess.callback(w, r, true)
 		} else {
 			writeErrorPage(w, http.StatusNotFound, "")
 		}

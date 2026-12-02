@@ -130,7 +130,8 @@ func clearBrowserHandoff(w http.ResponseWriter) {
 }
 
 // callback runs before route readiness or acquisition and never reaches an app.
-func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request) {
+// live: the name is served here (a refusal shows the no-access page); otherwise a refusal stays "not found".
+func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bool) {
 	browserSecurityHeaders(w)
 	if !b.validate() {
 		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
@@ -164,9 +165,8 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	session, err := b.Authority.Redeem(ctx, transaction, nonce, r.PostForm.Get("handoff"), host, r.Header.Get("Origin"))
 	clearBrowserHandoff(w)
-	if notListed(err) && b.NavigationGated != nil && b.NavigationGated(host) {
-		// A signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
-		b.switchAccountPage(r.Context(), w, host, http.StatusForbidden, freeNotListedMessage)
+	if errors.Is(err, control.ErrBrowserDenied) && live {
+		b.noAccessPage(r.Context(), w, host, b.NavigationGated != nil && b.NavigationGated(host))
 		return
 	}
 	if errors.Is(err, control.ErrBrowserDenied) {
@@ -195,6 +195,15 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request) {
 // new transaction the page has no link.
 func (b *BrowserAccess) notFoundPage(ctx context.Context, w http.ResponseWriter, host string) {
 	b.switchAccountPage(ctx, w, host, http.StatusNotFound, "")
+}
+
+// noAccessPage answers a visitor the route does not admit: 403 with a link to sign in with another account.
+func (b *BrowserAccess) noAccessPage(ctx context.Context, w http.ResponseWriter, host string, gated bool) {
+	message := noAccessMessage
+	if gated {
+		message = freeNotListedMessage
+	}
+	b.switchAccountPage(ctx, w, host, http.StatusForbidden, message)
 }
 
 // switchAccountPage is an error page with status and message whose link starts a fresh sign-in (switch=1).
@@ -234,7 +243,7 @@ func invalidCredentials(w http.ResponseWriter, r *http.Request) bool {
 func (b *BrowserAccess) unknownName(w http.ResponseWriter, r *http.Request, host string) {
 	r.Host = host
 	if r.URL.Path == browserCallbackPath {
-		b.callback(w, r)
+		b.callback(w, r, false)
 		return
 	}
 	if b.validate() && invalidCredentials(w, r) {
@@ -457,23 +466,22 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		b.begin(w, r, m.Host)
 		return r, func() {}, false
 	}
-	// A Free plan public link is no secret (APIs and webhooks reach it), so a signed-in visitor who is not on its list
-	// is told why instead of the 404 a private name gets.
-	if notListed(err) && !machine && r.Context().Value(navigationGateKey{}) != nil && browserNavigation(r) {
-		b.switchAccountPage(r.Context(), w, m.Host, http.StatusForbidden, freeNotListedMessage)
-		return r, func() {}, false
-	}
-	// A session control no longer knows (revoked, made up) answers like a denial, as it does for a missing name.
+	// User decision 2026-12-02: a visitor a live route does not admit (signed out, another account, removed from its
+	// list) gets the no-access page with a sign-in, never "not found": that is how an owner opens it on another device.
 	if errors.Is(err, control.ErrBrowserDenied) || errors.Is(err, control.ErrBrowserUnauthenticated) {
-		b.navigationNotFound(w, r, m.Host)
+		if machine || !browserNavigation(r) {
+			writeErrorPage(w, http.StatusForbidden, "")
+		} else {
+			b.noAccessPage(r.Context(), w, m.Host, r.Context().Value(navigationGateKey{}) != nil)
+		}
 		return r, func() {}, false
 	}
 	if err != nil {
 		browserError(w, r, err)
 		return r, func() {}, false
 	}
-	if !browserDecisionMatches(d, m) {
-		b.navigationNotFound(w, r, m.Host)
+	if !browserDecisionMatches(d, m) { // the route's carrier moved since this edge's last pull: retryable
+		writeErrorPage(w, http.StatusServiceUnavailable, retryMessage)
 		return r, func() {}, false
 	}
 	lease, err := runtimeadmission.Admit(r.Context(), d.ExpiresAt, nil)
@@ -534,11 +542,4 @@ func browserResourceID(rule route.RouteRule) string {
 		return rule.ResourceID
 	}
 	return rule.TunnelID
-}
-
-// notListed: control said this signed-in account may not open the address (403). A missing resource or decision (404)
-// is never shown as "you are not on the list" (prod 2026-12-02: an owner saw it while the route's carrier moved).
-func notListed(err error) bool {
-	var failure *control.RequestFailure
-	return errors.Is(err, control.ErrBrowserDenied) && errors.As(err, &failure) && failure.Status == http.StatusForbidden
 }

@@ -75,7 +75,7 @@ func TestBrowserCallbackRejectsForgedReturnBeforeRedemption(t *testing.T) {
 			r.Header.Set("Cookie", tc.cookie)
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
-			b.callback(w, r)
+			b.callback(w, r, true)
 			if w.Code != tc.status || int(a.calls.Load()) != tc.calls {
 				t.Fatalf("status=%d calls=%d", w.Code, a.calls.Load())
 			}
@@ -210,8 +210,8 @@ func TestBrowserAuthorizationOutlivesTTLUntilRevokedAndDeniesNewAdmissions(t *te
 	w = httptest.NewRecorder()
 	_, finish, ok = b.authorize(w, r, m)
 	finish()
-	if ok || w.Code != 404 {
-		t.Fatal("denial forwarded")
+	if ok || w.Code != 403 {
+		t.Fatalf("denial forwarded or not 403: %d", w.Code)
 	}
 	a.failure = errors.New("control lost")
 	w = httptest.NewRecorder()
@@ -278,7 +278,7 @@ func TestBrowserCookieRequestsFromSiblingHostsAreRefused(t *testing.T) {
 	}
 }
 
-func TestBrowserCallbackDeniedAnswers404WithSwitchAccountLink(t *testing.T) {
+func TestBrowserCallbackDeniedAnswersNoAccessWithSwitchAccountLink(t *testing.T) {
 	a := &browserAuthorityTest{}
 	b := BrowserAccess{Authority: a}
 	r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
@@ -286,9 +286,9 @@ func TestBrowserCallbackDeniedAnswers404WithSwitchAccountLink(t *testing.T) {
 	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-	b.callback(w, r)
+	b.callback(w, r, true)
 	body := w.Body.String()
-	if w.Code != 404 || !strings.Contains(body, notFoundMessage) || !strings.Contains(body, "Use a different account") ||
+	if w.Code != 403 || !strings.Contains(body, noAccessMessage) || !strings.Contains(body, "Use a different account") ||
 		!strings.Contains(body, "https://login.example.test/.paperboat/access/login?switch=1&amp;transaction_id=bat_test") {
 		t.Fatalf("status=%d body=%s", w.Code, body)
 	}
@@ -304,7 +304,7 @@ func TestBrowserCallbackDeniedOnAFreePublicLinkSaysTheRule(t *testing.T) {
 	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-	b.callback(w, r)
+	b.callback(w, r, true)
 	body := w.Body.String()
 	if w.Code != 403 || !strings.Contains(body, "free plan") || strings.Contains(body, notFoundMessage) || !strings.Contains(body, "switch=1&amp;transaction_id=bat_test") {
 		t.Fatalf("status=%d body=%s", w.Code, body)
@@ -314,8 +314,8 @@ func TestBrowserCallbackDeniedOnAFreePublicLinkSaysTheRule(t *testing.T) {
 	r.Header.Set("Cookie", "__Host-pb-handoff=bat_other.nonce")
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w = httptest.NewRecorder()
-	b.callback(w, r)
-	if body = w.Body.String(); w.Code == 403 || strings.Contains(body, "free plan") {
+	b.callback(w, r, true)
+	if body = w.Body.String(); w.Code == 404 || w.Code == 503 {
 		t.Fatalf("unknown transaction: status=%d body=%s", w.Code, body)
 	}
 }

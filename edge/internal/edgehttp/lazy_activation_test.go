@@ -220,14 +220,15 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 		h.Del(referenceHeader)
 		return fmt.Sprint(w.Code, expiresMask.ReplaceAllString(fmt.Sprint(h), "Expires=X"), timeMask.ReplaceAllString(refMask.ReplaceAllString(w.Body.String(), "REF"), "TIME"))
 	}
-	want := shape(get(denied, true))
-	if w := get(denied, true); w.Code != 404 || !strings.Contains(w.Body.String(), "Use a different account") || !strings.Contains(w.Body.String(), notFoundMessage) {
+	// User decision 2026-12-02: a live private app answers a visitor it does not admit with the no-access page and a
+	// sign-in (how its owner opens it on another device), never "not found"; names the edge does not serve stay 404
+	// and alike.
+	if w := get(denied, true); w.Code != 403 || !strings.Contains(w.Body.String(), "Use a different account") || !strings.Contains(w.Body.String(), "cannot open this address") {
 		t.Fatalf("denied private app: status=%d body=%s", w.Code, w.Body.String())
 	}
-	for _, host := range []string{lazy, "nothing.custom.example.test"} {
-		if got := shape(get(host, true)); got != want {
-			t.Fatalf("%s differs from a denied private app:\n%s\n%s", host, got, want)
-		}
+	want := shape(get("nothing.custom.example.test", true))
+	if got := shape(get(lazy, true)); got != want || !strings.Contains(want, notFoundMessage) {
+		t.Fatalf("%s differs from a missing name:\n%s\n%s", lazy, got, want)
 	}
 	// A request the edge refuses before asking control (another site's subresource) and a machine token's page load are
 	// answered alike for every name too.
@@ -256,11 +257,12 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 		if edit == nil {
 			edit = func(*http.Request) {}
 		}
-		want := shape(get(denied, tc.signedIn, edit))
-		for _, host := range []string{lazy, "nothing.custom.example.test"} {
-			if got := shape(get(host, tc.signedIn, edit)); got != want {
-				t.Fatalf("%s, %s differs from a private app:\n%s\n%s", name, host, got, want)
-			}
+		// An anonymous fetch (no session, no page load) is answered before any name is looked up, alike for every name.
+		if w := get(denied, tc.signedIn, edit); w.Code == 404 && name != "anonymous no page" {
+			t.Fatalf("%s: a live private app answered not found", name)
+		}
+		if got, want := shape(get(lazy, tc.signedIn, edit)), shape(get("nothing.custom.example.test", tc.signedIn, edit)); got != want {
+			t.Fatalf("%s, %s differs from a missing name:\n%s\n%s", name, lazy, got, want)
 		}
 	}
 	authority.failure, controlErr = control.ErrBrowserDenied, control.ErrBrowserDenied
@@ -268,12 +270,15 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
 		r.Header.Set("Sec-Fetch-Mode", "cors")
 	}
+	// Another site's subresource request to a live private app is refused before control is asked, with the same
+	// answer a missing name gets.
+	lookups := authority.browserAuthorityTest.calls.Load()
+	if got, want := shape(get(denied, true, crossSite)), shape(get("nothing.custom.example.test", true, crossSite)); got != want || authority.browserAuthorityTest.calls.Load() != lookups {
+		t.Fatalf("cross-site subresource to a live private app: lookups %d→%d\n%s\n%s", lookups, authority.browserAuthorityTest.calls.Load(), got, want)
+	}
 	for name, edit := range map[string]func(*http.Request){"cross-site": crossSite, "machine token": machine} {
-		want := shape(get(denied, true, edit))
-		for _, host := range []string{lazy, "nothing.custom.example.test"} {
-			if got := shape(get(host, true, edit)); got != want {
-				t.Fatalf("%s, %s differs from a denied private app:\n%s\n%s", name, host, got, want)
-			}
+		if got, want := shape(get(lazy, true, edit)), shape(get("nothing.custom.example.test", true, edit)); got != want {
+			t.Fatalf("%s, %s differs from a missing name:\n%s\n%s", name, lazy, got, want)
 		}
 	}
 }

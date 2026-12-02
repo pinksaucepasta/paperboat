@@ -190,6 +190,17 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 		policy.ServeHTTP(recorder, request)
 		return recorder
 	}
+	// The owner on a new device (no session yet) is offered the sign-in, never "not found".
+	fresh := httptest.NewRequest("GET", "https://"+host+"/page", nil)
+	fresh.Host, fresh.RemoteAddr = host, "198.51.100.8:4000"
+	fresh.Header.Set("Sec-Fetch-Mode", "navigate")
+	fresh.Header.Set("Sec-Fetch-Dest", "document")
+	fresh.Header.Set("Sec-Fetch-Site", "none")
+	newDevice := httptest.NewRecorder()
+	policy.ServeHTTP(newDevice, fresh)
+	if newDevice.Code != http.StatusSeeOther || !strings.HasPrefix(newDevice.Header().Get("Location"), testLoginOrigin) {
+		t.Fatalf("new device: %d %q body %q", newDevice.Code, newDevice.Header().Get("Location"), newDevice.Body.String())
+	}
 	authority.failure = control.ErrBrowserUnauthenticated
 	got := navigate()
 	if got.Code != http.StatusSeeOther || !strings.HasPrefix(got.Header().Get("Location"), testLoginOrigin) || calls != 0 {
@@ -209,12 +220,11 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "free plan") || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
 		t.Fatalf("stranger: %d calls %d body %q", got.Code, calls, got.Body.String())
 	}
-	// 2026-12-02 14:30:16Z: control found no decision for the owner's route (404) and the owner was told the free-plan
-	// rule. Only control's 403 means "not on the list"; a 404 is not found, and control's 503 (no current edge
-	// decision) is a retryable 503.
+	// User decision 2026-12-02: a removed viewer or another account (control's 404 or 403) gets the no-access page with
+	// a sign-in, never "not found"; only a missing decision (control's 503) is a retryable 503.
 	authority.failure = &control.RequestFailure{Status: http.StatusNotFound, Err: control.ErrBrowserDenied}
-	if got := navigate(); got.Code == http.StatusForbidden || strings.Contains(got.Body.String(), "free plan") || calls != 0 {
-		t.Fatalf("missing resource shown as not listed: %d body %q", got.Code, got.Body.String())
+	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
+		t.Fatalf("removed viewer: %d body %q", got.Code, got.Body.String())
 	}
 	authority.failure = &control.RequestFailure{Status: http.StatusServiceUnavailable, Err: control.ErrControlUnavailable}
 	if got := navigate(); got.Code != http.StatusServiceUnavailable || strings.Contains(got.Body.String(), "free plan") || calls != 0 {

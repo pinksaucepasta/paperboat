@@ -71,7 +71,9 @@ const (
 	freeSignInMessage = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Open this address in your browser to sign in. Upgrade to Pro for fully public."
 	// freeNotListedMessage answers a signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
 	freeNotListedMessage = "On the free plan, browser visitors must be the owner or a viewer the owner added. This account is not one of them. Ask the owner to add you, or use the address from an app or script: APIs and webhooks still pass."
-	retryMessage         = "Wait a moment and try again. If it keeps failing, send the reference below to Paperboat support."
+	// noAccessMessage answers a visitor a private address does not admit.
+	noAccessMessage = "This account cannot open this address. Sign in with the account it was shared with, or ask its owner to add you."
+	retryMessage    = "Wait a moment and try again. If it keeps failing, send the reference below to Paperboat support."
 	// forwardUnavailableMessage is what a visitor reads when no node holding the address could be reached.
 	edgeStartingMessage       = "Paperboat is starting up. Wait a moment and reload the page."
 	forwardUnavailableMessage = "Paperboat could not reach the node serving this address. Wait a moment and reload the page."
