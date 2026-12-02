@@ -55,6 +55,8 @@ def needs_review(state):
 def run(t):
     name = config.github_config_repo()
     other = config.github_other_repo()
+    creator = t.device('creator')
+    target = t.device('target')
     with t.setup('the fixture repository and its other private repository'):
         repository = gh.Repository(t)
         t.note('github_fixture', f'{repository.slug} (other: {other})')
@@ -63,7 +65,6 @@ def run(t):
     token_name = t.unique('g34tok')
     with t.setup('a short-lived API token of the fixture account'):
         api_token = gh.mint_token(t, host, token_name)
-    creator = t.device('creator')
     with t.setup('install pb on the creator and sign it in with the token'):
         creator.install_build(build.manifest()).ok()
         done = creator.pb('login', '--api-token', '-', '--json', input=api_token + '\n', timeout=120)
@@ -72,7 +73,6 @@ def run(t):
     t.cleanup(lambda: creator.pb('api-token', 'revoke', token_name, '--workspace', 'personal', '--yes', timeout=60),
               f'api token {token_name}')
 
-    target = t.device('target')
     alias = t.unique('g34m')
     with t.setup('install pb on the target'):
         target.install_build(build.manifest()).ok()
