@@ -60,7 +60,6 @@ def main(argv=None):
         if not args.more:
             print((Path(args.run_dir) / 'report.md').read_text(), end='')
             return 0
-        from e2e.core import runner
         out = runner.combine_reports([args.run_dir, *args.more], args.out or str(Path(args.run_dir) / 'combined'))
         print((Path(out) / 'report.md').read_text(), end='')
         return 0
