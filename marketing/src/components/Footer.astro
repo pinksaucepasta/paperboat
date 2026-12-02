@@ -45,11 +45,11 @@ import { boatPath, socials } from "../site"
   <div class="wrap">
     <div class="footer-base">
       <div class="lane">
-        <button class="sail" type="button" aria-label="Speed up the boat">
-          <svg viewBox="0 0 600 360" aria-hidden="true">
+        <span class="sail" aria-hidden="true">
+          <svg viewBox="0 0 600 360">
             <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
           </svg>
-        </button>
+        </span>
       </div>
       <p>© 2026 Paperboat</p>
       <nav aria-label="Legal">
@@ -209,12 +209,7 @@ import { boatPath, socials } from "../site"
     left: 0;
     width: 24px;
     height: 14px;
-    padding: 0;
-    border: 0;
-    background: none;
     color: #7d9bff;
-    cursor: pointer;
-    pointer-events: auto;
     transform-origin: 25% 90%;
     will-change: transform;
   }
@@ -247,11 +242,12 @@ import { boatPath, socials } from "../site"
 </style>
 
 <script>
-  // Copies the console's brand bar (console/components/brand-bar.tsx): a click opens the throttle, the bow lifts
-  // with speed and acceleration, then the boat eases back to its slow drift.
+  // Copies the console's brand bar (console/components/brand-bar.tsx): a pointer coming close opens the throttle, so
+  // the boat can't be touched; the bow lifts with speed and acceleration, then it eases back to its slow drift.
   const drift = 90 // s to cross the lane at rest
-  const boost = 700 // px/s a click adds, fading out
-  const boostFade = 1100 // ms for a click's boost to fade to 37%
+  const boost = 700 // px/s the boat speeds up by when a pointer comes close, fading out
+  const boostFade = 1100 // ms for the boost to fade to 37%
+  const scare = 64 // px: how close a pointer may get before the boat runs
   const speedLag = 160 // ms: the hull takes time to pick up speed
   const topSpeed = 700
   const maxTilt = 8 // degrees of bow lift at top speed
@@ -260,7 +256,7 @@ import { boatPath, socials } from "../site"
   const brakeShare = 0.3
   const tiltLag = 90 // ms
 
-  const boat = document.querySelector<HTMLButtonElement>(".footer-base .sail")
+  const boat = document.querySelector<HTMLElement>(".footer-base .sail")
   if (boat && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const lane = boat.parentElement!
     let x = -24
@@ -285,7 +281,14 @@ import { boatPath, socials } from "../site"
       boat.style.transform = `translateX(${x.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg)`
       frame = requestAnimationFrame(tick)
     }
-    boat.addEventListener("click", () => (extra += boost))
+    // A mouse coming near, or a finger landing near it, sends it off; it never stacks past one boost.
+    const near = (event: PointerEvent) => {
+      const box = boat.getBoundingClientRect()
+      if (Math.hypot(event.clientX - (box.left + box.width / 2), event.clientY - (box.top + box.height / 2)) < scare) extra = boost
+    }
+    const footer = boat.closest("footer")!
+    footer.addEventListener("pointermove", near)
+    footer.addEventListener("pointerdown", near)
     // Only animate while the footer is on screen.
     new IntersectionObserver(([entry]) => {
       cancelAnimationFrame(frame)
