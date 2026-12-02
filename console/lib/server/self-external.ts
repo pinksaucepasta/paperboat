@@ -1,5 +1,5 @@
 import "server-only"
-import { controlPlaneFetch, relayCookies } from "@/lib/server/control-plane"
+import { controlPlaneFetch, readCookie, relayCookies, sessionCookieNames } from "@/lib/server/control-plane"
 
 /**
  * Tells the marketing site whether its visitor is signed in, so its nav shows Console or Get started
@@ -22,7 +22,8 @@ export async function selfExternal(request: Request): Promise<Response> {
   }
   const upstream = await me(request)
   const response = Response.json({ signed_in: upstream?.ok ?? false }, { headers })
-  if (upstream) relayCookies(upstream, response)
+  // Only a signed-in answer carries a renewal; cookies on a refusal or redirect are not passed on.
+  if (upstream?.ok) relayCookies(upstream, response)
   return response
 }
 
@@ -37,8 +38,11 @@ function siteOrigin(): string | undefined {
 }
 
 async function me(request: Request): Promise<Response | undefined> {
-  const cookie = request.headers.get("cookie")
-  if (!cookie) return undefined
+  // Forward only the session cookie: other console cookies (CSRF) say nothing about sign-in.
+  const header = request.headers.get("cookie")
+  const name = sessionCookieNames.find((candidate) => readCookie(header, candidate) !== undefined)
+  if (!name) return undefined
+  const cookie = `${name}=${readCookie(header, name)}`
   try {
     const upstream = await controlPlaneFetch("/v1/me", {
       headers: { accept: "application/json", cookie },

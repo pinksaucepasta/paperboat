@@ -32,6 +32,9 @@ const forbidden = async (response: Response) => {
   expect(response.status).toBe(403)
   expect(response.headers.get("access-control-allow-origin")).toBeNull()
   expect(response.headers.get("vary")).toBe("Origin")
+  expect(response.headers.get("cache-control")).toBe("no-store")
+  expect(response.headers.get("access-control-allow-credentials")).toBeNull()
+  expect(response.headers.getSetCookie()).toEqual([])
 }
 
 describe("self/external", () => {
@@ -46,6 +49,7 @@ describe("self/external", () => {
       "http://site.example.test",
       "https://site.example.test/",
       "https://site.example.test/x",
+      "blob:https://site.example.test/1",
     ]) await forbidden(await ask(origin))
     expect(calls).toBe(0)
   })
@@ -70,15 +74,31 @@ describe("self/external", () => {
     expect(response.headers.get("cache-control")).toBe("no-store")
     expect(response.headers.getSetCookie()).toEqual([renewed])
   })
-  test("no cookie is signed_in false without asking upstream", async () => {
+  test("no session cookie is signed_in false without asking upstream", async () => {
     upstream(async () => Response.json({}))
-    expect(await (await ask("https://site.example.test", null)).json()).toEqual({ signed_in: false })
+    for (const cookie of [null, "__Host-pb-csrf=c", "other=1"]) {
+      expect(await (await ask("https://site.example.test", cookie)).json()).toEqual({ signed_in: false })
+    }
     expect(calls).toBe(0)
   })
-  test("upstream 401, 403, 5xx and failure are signed_in false", async () => {
-    for (const status of [401, 403, 500, 503]) {
-      upstream(async () => new Response(null, { status }))
-      expect(await (await ask("https://site.example.test")).json()).toEqual({ signed_in: false })
+  test("only the session cookie goes upstream, and both renewed cookies come back", async () => {
+    const renewed = ["__Host-pb-session=new; Path=/; Secure; HttpOnly; SameSite=Lax", "__Host-pb-csrf=c2; Path=/; Secure; SameSite=Lax"]
+    upstream(async () => {
+      const headers = new Headers()
+      for (const value of renewed) headers.append("set-cookie", value)
+      return Response.json({}, { headers })
+    })
+    const response = await ask("https://site.example.test", "__Host-pb-csrf=c; __Host-pb-session=s; other=1")
+    expect(await response.json()).toEqual({ signed_in: true })
+    expect(response.headers.getSetCookie()).toEqual(renewed)
+  })
+  test("upstream 3xx, 401, 403, 5xx and failure are signed_in false and pass on no cookie", async () => {
+    for (const status of [302, 401, 403, 500, 503]) {
+      upstream(async () => new Response(null, { status, headers: { "set-cookie": "__Host-pb-session=x; Path=/" } }))
+      const response = await ask("https://site.example.test")
+      expect(await response.json()).toEqual({ signed_in: false })
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect(response.headers.get("cache-control")).toBe("no-store")
     }
     upstream(async () => Promise.reject(new Error("down")))
     expect(await (await ask("https://site.example.test")).json()).toEqual({ signed_in: false })
