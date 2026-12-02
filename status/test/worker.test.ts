@@ -404,6 +404,18 @@ async function withMail<T>(run: (sent: { to: string[]; subject: string; html: st
 }
 const alertRows = async () => (await db.prepare("SELECT id, mailed FROM alerts ORDER BY seq").all<{ id: string; mailed: number }>()).results
 
+test("two posts of one vantage in the same minute are merged, the later result of a unit wins; a no-internet post clears the minute", async () => {
+  await db.prepare("DELETE FROM reports").run()
+  const t = minute(Date.UTC(2026, 10, 25, 8, 0, 0))
+  await saveReport(db, "vantage-b", t + 1_000, t + 1_000, true, "t", { api_health: [1, 10], api_read: [1, 10] }) // the checks
+  await saveReport(db, "vantage-b", t + 30_000, t + 30_000, true, "t", { exec: [0, 20, "boom"], api_read: [0, 12] }) // the canary steps, 29 s later
+  const row = await db.prepare("SELECT results, ts FROM reports WHERE vantage = 'vantage-b'").first<{ results: string; ts: number }>()
+  assert.deepEqual(JSON.parse(row!.results), { api_health: [1, 10], api_read: [0, 12], exec: [0, 20, "boom"] })
+  assert.equal(row!.ts, t + 30_000)
+  await saveReport(db, "vantage-b", t + 50_000, t + 50_000, false, "t", {})
+  assert.deepEqual(await db.prepare("SELECT net_ok, results FROM reports WHERE vantage = 'vantage-b'").first(), { net_ok: 0, results: "{}" })
+})
+
 test("alerts: a bad signature, an unknown vantage, a stale post and an oversize body are refused and store nothing", async () => {
   await db.prepare("DELETE FROM alerts").run()
   assert.equal((await postAlert([aline(1)], MAILENV(), { key: "wrong" })).status, 401)

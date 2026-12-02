@@ -22,11 +22,17 @@ export const NEW_MS = 30 * 60_000
 
 export type Reported = Record<string, [number, number, string?]> // unit -> [ok 0/1, ms, error]
 
-/** One row per vantage point and minute. ts is the receipt time unrounded (freshness is judged on it); bucket only dedupes the minute. */
+/**
+ * One row per vantage point and minute. ts is the receipt time unrounded (freshness is judged on it); bucket only dedupes the minute.
+ * Two posts of one vantage in the same minute (a node's checks and its canary steps) are merged, the later result of a unit wins.
+ */
 export async function saveReport(db: D1Database, vantage: string, now: number, probeTs: number, netOk: boolean, build: string, results: Reported) {
+  const same = netOk ? await db.prepare("SELECT results FROM reports WHERE vantage = ? AND bucket = ? AND net_ok = 1").bind(vantage, minute(now)).first<{ results: string }>() : null
+  let merged = results
+  try { if (same) merged = { ...JSON.parse(same.results), ...results } } catch { /* an unreadable earlier row is replaced by this post */ }
   await db
     .prepare("INSERT OR REPLACE INTO reports (vantage, bucket, ts, probe_ts, net_ok, build, results) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(vantage, minute(now), now, probeTs, netOk ? 1 : 0, build.slice(0, 40), netOk ? JSON.stringify(results) : "{}")
+    .bind(vantage, minute(now), now, probeTs, netOk ? 1 : 0, build.slice(0, 40), netOk ? JSON.stringify(merged) : "{}")
     .run()
 }
 
