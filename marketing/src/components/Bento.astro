@@ -78,7 +78,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
 <span class="prompt">$</span> curl -fsSL {installerBase} \
     | PB_RECIPE=$TOKEN sh</pre>
       <ul class="checks">
-        {checks.map(([text, strong]) => <li class="glass"><span class="tick">✓</span>{text}<b>{strong}</b></li>)}
+        {checks.map(([text, strong]) => <li class="glass"><span class="tick">✓</span><span>{text}<b>{strong}</b></span></li>)}
       </ul>
     </div>
   </article>
@@ -348,6 +348,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
 
   .checks b {
     font-weight: 600;
+    white-space: nowrap;
   }
 
   .tick {
