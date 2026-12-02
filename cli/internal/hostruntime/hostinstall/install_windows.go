@@ -2973,7 +2973,10 @@ func takeOverWindowsActivator(ctx context.Context, name string) (resultErr error
 				return nil
 			}
 		} else {
-			time.Sleep(100 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
 		if err := ctx.Err(); err != nil { // the takeover's deadline (windowsActivatorExitWait)
 			return err
