@@ -62,6 +62,9 @@ def main(argv=None):
     for name in ('linux', 'macos', 'windows', 'web', 'containers'):
         planning.add_argument(f'--jobs-{name}', type=int, default=0,
                               help=f'cells of the {name} queue at once (any of these gives one more estimate)')
+    planning.add_argument('--containers', action='store_true',
+                          help='Linux rows marked box=... in plan.py run their machines as Docker containers on one host')
+    planning.add_argument('--box-density', type=int, default=0, help='containers per Linux host (default 4)')
     planning.add_argument('--runs', default='', help='run dirs with a results.json to take durations from (comma separated)')
     grouped = commands.add_parser('group')
     grouped.add_argument('name')
@@ -109,10 +112,16 @@ def main(argv=None):
         return 0
 
     if args.command == 'plan':
-        groups, own = plans.group_cells(tests, split(args.tests) or None, split(args.platforms) or None, args.copies)
+        select = (split(args.tests) or None, split(args.platforms) or None, args.copies)
+        plans.BOX_DENSITY = args.box_density or plans.BOX_DENSITY
+        groups, own = plans.group_cells(tests, *select, containers=args.containers)
         by = {name: getattr(args, f'jobs_{name}') for name in ('linux', 'macos', 'windows', 'web', 'containers')
               if getattr(args, f'jobs_{name}')}
-        print(plans.render(groups, own, tuple(int(n) for n in split(args.jobs)), split(args.runs) or None, by or None))
+        jobs, roots = tuple(int(n) for n in split(args.jobs)), split(args.runs) or None
+        print(plans.render(groups, own, jobs, roots, by or None, args.containers))
+        if args.containers:
+            plain = plans.group_cells(tests, *select)
+            print('\n'.join(plans.compare(plain, (groups, own), jobs, roots, by or None)))
         return 0
     broken = dict(pair.split(':', 1) for pair in split(args.broken))
     os.environ['E2E_CONTAINER_INSTALL'] = args.container_install

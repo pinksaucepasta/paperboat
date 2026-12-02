@@ -44,6 +44,43 @@ class Table(unittest.TestCase):
             self.assertEqual(ids[-1], {'presence': 'G-09', 'pair': 'G-13'}[name])
 
 
+class Containers(unittest.TestCase):
+    def test_a_row_is_box_eligible_only_with_a_reason_and_never_a_service_manager_row(self):
+        self.assertGreaterEqual(len([1 for row in plan.ROWS.values() if row.box]), 10)
+        for test_id, row in plan.ROWS.items():
+            if row.box:
+                self.assertGreater(len(row.box), 10, test_id)
+        for test_id in ('G-04', 'G-09', 'G-13', 'G-22', 'G-25', 'G-26', 'G-27', 'G-32', 'G-33', 'G-35'):
+            # installer, service stop, sshd restarts, systemd unit, updater, uninstall, network cut: real hosts
+            self.assertEqual(plan.ROWS[test_id].box, '', test_id)
+
+    def test_containers_are_packed_per_host_but_a_pair_still_crosses_two_hosts(self):
+        with mock.patch.object(plan, 'BOX_DENSITY', 4):
+            self.assertEqual([plan.box_hosts(n) for n in (0, 1, 2, 4, 5, 9)], [0, 1, 2, 2, 2, 3])
+        with mock.patch.object(plan, 'BOX_DENSITY', 2):
+            self.assertEqual([plan.box_hosts(n) for n in (1, 2, 5)], [1, 2, 3])
+
+    def test_a_mac_or_windows_row_is_never_boxed_and_a_linux_one_only_when_asked(self):
+        test = meta.collect()['G-08']
+        self.assertTrue(plan.boxed(test, 'linux', True))
+        self.assertFalse(plan.boxed(test, 'linux', False))
+        self.assertFalse(plan.boxed(test, 'macos', True))
+        self.assertFalse(plan.boxed(test, 'windows', True))
+
+    def test_containers_split_the_eligible_rows_off_into_a_box_cell_on_linux_and_web_only(self):
+        tests = meta.collect()
+        plain, _ = plan.group_cells(tests, None, ['linux', 'macos'], 1)
+        boxed, _ = plan.group_cells(tests, None, ['linux', 'macos'], 1, containers=True)
+        names = {(g.name, g.platform): g.ids for g in boxed}
+        self.assertEqual(names[('presence-box', 'linux')], ['G-10', 'G-11'])
+        self.assertEqual(names[('presence', 'linux')], ['G-09'])
+        self.assertEqual(names[('publish', 'linux')], ['G-22'], 'a systemd unit stays on a host')
+        self.assertNotIn(('presence-box', 'macos'), names, 'a Mac row tests the Mac, not a container')
+        self.assertEqual(sorted(i for g in plain for i in g.ids if g.platform == 'linux'),
+                         sorted(i for g in boxed for i in g.ids if g.platform == 'linux'), 'no row is lost or doubled')
+        self.assertTrue(all(g.box == g.name.endswith('-box') for g in boxed))
+
+
 class Order(unittest.TestCase):
     def test_shared_rows_come_first_then_last_rows_by_their_order(self):
         self.assertEqual(plan.order_rows(['G-26', 'G-12', 'G-14', 'G-09', 'G-10']),

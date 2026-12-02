@@ -39,52 +39,53 @@ class Row:
     why: str          # one line: what the row does that decides it
     order: int = 0    # LAST rows: the one that ends the fixture has the biggest number
     group: str = ''   # SHARED and LAST rows: the cell they share (names below); OWN rows have none
+    box: str = ''     # why the row's checks are the same on a fresh Docker container as on a Linux host ('' = not eligible)
 
 
-def shared(group, why):
-    return Row(SHARED, why, 0, group)
+def shared(group, why, box=''):
+    return Row(SHARED, why, 0, group, box)
 
 
-def last(group, order, why):
-    return Row(LAST, why, order, group)
+def last(group, order, why, box=''):
+    return Row(LAST, why, order, group, box)
 
 
-def own(why):
-    return Row(OWN, why)
+def own(why, box=''):
+    return Row(OWN, why, 0, '', box)
 
 
 ROWS = {
     'G-01': shared('web-pages', 'signs a second account up in a visitor browser of its own and deletes it after; no machine'),
     'G-02': last('web-account', 95, 'signs out: the server session the cell account\'s API copy shares ends, later API calls are 401'),
-    'G-03': own('pb login on a fresh unpaired machine with two accounts, wrong-account approval'),
+    'G-03': own('pb login on a fresh unpaired machine with two accounts, wrong-account approval', box="pb login --no-browser and the approval in a stock container, as G-07's user-foreground container does"),
     'G-04': own('Linux installer + pb setup on a fresh machine; uninstalled at its cleanup'),
     'G-05': own('macOS installer + pb setup + keychain on a fresh Mac; uninstalled at its cleanup'),
     'G-06': own('Windows installer + pb setup on a fresh host; uninstalled at its cleanup'),
-    'G-07': own('stock containers without systemd: restarts the container, kill -9 of the daemon, foreign-owned inbox'),
-    'G-08': own('pairs fresh machines with one-shot tokens and asserts the account lists exactly one machine'),
+    'G-07': own('stock containers without systemd: restarts the container, kill -9 of the daemon, foreign-owned inbox', box='it is the container row already; its containers can share hosts (density) instead of one host each'),
+    'G-08': own('pairs fresh machines with one-shot tokens and asserts the account lists exactly one machine', box='pb pair with a token in a container: the row has a container branch (hostname, foreground daemon)'),
     'G-09': last('presence', 10, 'stops the observed machine (pb service stop, Windows OS stop); it is started again at the row\'s end'),
-    'G-10': shared('presence', 'console terminal on a paired machine; sessions it opens are its own'),
-    'G-11': shared('presence', 'pb new/detach/attach on a paired machine; the session it leaves is its own'),
-    'G-12': shared('pair', 'takes the target offline for the offline-error step; brings it back at the row\'s end'),
+    'G-10': shared('presence', 'console terminal on a paired machine; sessions it opens are its own', box="terminal sessions over the daemon's websocket; no service manager involved"),
+    'G-11': shared('presence', 'pb new/detach/attach on a paired machine; the session it leaves is its own', box='pb new/detach/attach is the daemon and a pty'),
+    'G-12': shared('pair', 'takes the target offline for the offline-error step; brings it back at the row\'s end', box="exec output, exit code, stdin; the offline error is the server's presence, a stopped foreground daemon is as offline"),
     'G-13': last('pair', 30, 'rotates the target\'s sshd host keys and restarts its daemon; later rows must trust it anew'),
-    'G-14': shared('publish', 'scp/sftp/rsync between two paired machines; removes the files it made'),
-    'G-15': shared('team', 'send/approve over the shared team and machines; shares and inbox policy only on its receiver'),
-    'G-16': shared('publish', 'pb preview on a paired machine; Ctrl+C stops it, list agrees'),
-    'G-17': shared('publish', 'tunnel create and delete on a paired machine'),
-    'G-18': shared('publish', 'preview and tunnel torn down in the row; a signed-out visitor and the owner in browsers'),
-    'G-19': shared('web-pages', 'reads console pages of the cell account; a machine is removed only under its sabotage switch'),
+    'G-14': shared('publish', 'scp/sftp/rsync between two paired machines; removes the files it made', box='scp/sftp/rsync over the managed ssh path; sshsetup.py already sets sshd up in a stock container'),
+    'G-15': shared('team', 'send/approve over the shared team and machines; shares and inbox policy only on its receiver', box='send/approve/decline between machines, as G-07 already proves in containers'),
+    'G-16': shared('publish', 'pb preview on a paired machine; Ctrl+C stops it, list agrees', box='a preview is a local port and the edge'),
+    'G-17': shared('publish', 'tunnel create and delete on a paired machine', box='a tunnel is a local port and the edge'),
+    'G-18': shared('publish', 'preview and tunnel torn down in the row; a signed-out visitor and the owner in browsers', box='preview and tunnel as above; the visitors are browsers on the browser runner'),
+    'G-19': shared('web-pages', 'reads console pages of the cell account; a machine is removed only under its sabotage switch', box='reads console pages; the machine only has to be Online'),
     'G-20': shared('web-account', 'reads /billing and /usage of a Free account; runs before G-24 changes the plan'),
-    'G-21': own('signs a fresh machine in with an api token and revokes the token'),
+    'G-21': own('signs a fresh machine in with an api token and revokes the token', box='api-token sign-in, revoke and logout on a second machine; no service manager involved'),
     'G-22': shared('publish', 'config sync init/apply on a paired machine against a repo of its own'),
-    'G-23': last('team', 40, 'buys a team of its own (pb team create, Stripe), invites a new member, shares the machine with the team'),
+    'G-23': last('team', 40, 'buys a team of its own (pb team create, Stripe), invites a new member, shares the machine with the team', box='team commands and a terminal on the shared machine; no service manager involved'),
     'G-24': last('web-account', 50, 'Free to Pro: the account stays on Pro, every Free-plan assertion after it would break'),
     'G-25': own('installs the previous published release on a fresh machine, updates it, rolls back broken ones'),
     'G-26': last('uninstall', 90, 'pb uninstall of the paired machine, then reinstall and re-pair it under a new record'),
     'G-27': own('fresh machine: install, stop the daemon, repair, bugreport upload'),
     'G-28': shared('web-pages', 'marketing pages in a signed-out browser; no account, no machine'),
     'G-29': shared('web-account', 'reads /network of the cell account; adds nothing'),
-    'G-30': own('asserts the account\'s activity feed from empty in order, which no other row may have touched'),
-    'G-31': shared('web-pages', 'records and replays a session on a paired machine; the vault it makes stays on the account'),
+    'G-30': own('asserts the account\'s activity feed from empty in order, which no other row may have touched', box='the machine only has to be added and Online for the activity feed'),
+    'G-31': shared('web-pages', 'records and replays a session on a paired machine; the vault it makes stays on the account', box="a recording is the daemon's pty and the console player"),
     'G-32': own('network cuts, relay and edge failover on hosts placed in EU and US'),
     'G-33': own('the published one-liner on a Mac/Windows host no pb was ever installed on; uninstalled at its end'),
     'G-34': own('recipe machines pulling a private GitHub config; two fresh machines, revoked at its end, no cell account'),
@@ -156,6 +157,11 @@ def check_order(ids):
 
 
 
+# A Linux host with 4 vCPU and about 8 GB (a pool runner; fixtures/hostbudget.py counts 4 browser slots on 7.5 GB or more)
+# holds 4 device containers: a pb daemon with a shell is about 150 MB and a few percent of one CPU, a stock image 100 MB on
+# disk; the headroom is for the build copy, docker itself and a row's transfers. E2E_BOX_DENSITY or `plan --box-density`.
+BOX_DENSITY = int(os.environ.get('E2E_BOX_DENSITY') or 4)
+
 GROUPED = P.HOSTS + (P.WEB,)  # the platforms a group cell exists for; a container row is always a cell of its own
 
 
@@ -166,16 +172,18 @@ class Group:
     platform: str
     copy: int
     tests: tuple
+    box: bool = False  # its machines are Docker containers on one claimed Linux host (`plan --containers`)
 
     @property
     def ids(self):
         return [test.id for test in self.tests]
 
 
-def group_cells(tests, ids=None, platforms=None, copies=3):
+def group_cells(tests, ids=None, platforms=None, copies=3, containers=False):
     """([Group], [(Test, platform, copy)]): the group cells (one per group name, platform and copy) and the cells of
     their own (OWN rows, container rows) of the selection. The same selection rules as runner.plan: an unknown id or an
-    empty selection is an error."""
+    empty selection is an error. `containers`: on Linux (and the web cells, whose machines are Linux), the rows whose
+    Row.box says their checks are the same in a container run in a `<name>-box` cell of Docker containers on one host."""
     unknown = sorted(set(ids or ()) - set(tests))
     if unknown:
         raise ValueError(f'no such test: {", ".join(unknown)}')
@@ -190,10 +198,20 @@ def group_cells(tests, ids=None, platforms=None, copies=3):
             if platform in GROUPED and kind(test.id) != OWN:
                 named.setdefault(ROWS[test.id].group, []).append(test)
         by_id = {test.id: test for test in here}
+        boxed = {}
+        if containers and platform in (P.LINUX, P.WEB):
+            for name in list(named):
+                boxed[name] = [t for t in named[name] if ROWS[t.id].box]
+                named[name] = [t for t in named[name] if not ROWS[t.id].box]
         for copy in range(1, copies + 1):
             for name in sorted(named):
-                cells.append(Group(name, platform, copy, tuple(by_id[i] for i in order_rows(t.id for t in named[name]))))
-            grouped = {test.id for rows in named.values() for test in rows}
+                if named[name]:
+                    cells.append(Group(name, platform, copy, tuple(by_id[i] for i in order_rows(t.id for t in named[name]))))
+            for name in sorted(boxed):
+                if boxed[name]:
+                    cells.append(Group(f'{name}-box', platform, copy,
+                                       tuple(by_id[i] for i in order_rows(t.id for t in boxed[name])), True))
+            grouped = {test.id for rows in list(named.values()) + list(boxed.values()) for test in rows}
             own += [(test, platform, copy) for test in here if test.id not in grouped]
     if not cells and not own:
         raise ValueError('the selection has no cells')
@@ -244,13 +262,20 @@ def seconds_of(test, platform, table, data=None):
     return (float(p95), 'durations.json p95') if p95 else (test.timeout / 2, 'half the timeout (never run)')
 
 
-def hosts_of(test, platform):
+def box_hosts(devices):
+    """Linux hosts for `devices` containers: BOX_DENSITY to a host, and two hosts at least once there are two devices, so
+    that a pair of them still crosses a real network and the relay path (a same-host pair may take a local path)."""
+    return 0 if not devices else max(2 if devices >= 2 else 1, -(-devices // BOX_DENSITY))
+
+
+def hosts_of(test, platform, box=False):
     """{pool: hosts} a cell of the row holds all the time: Linux (devices, the browser runner), and the Mac or Windows
-    host when the row claims one (the platform's machine is one of the devices)."""
+    host when the row claims one (the platform's machine is one of the devices). `box`: its devices are containers."""
     from e2e.fixtures import hostbudget
     browser = int(hostbudget.wants_browser(test))
+    devices = hostbudget.linux_need(test, platform) - browser
     # the browser runner is shared by up to browser_slots() cells (fixtures/hostbudget.py): a share of a host
-    pools = {'linux': hostbudget.linux_need(test, platform) - browser + browser / hostbudget.browser_slots()}
+    pools = {'linux': (box_hosts(devices) if box else devices) + browser / hostbudget.browser_slots()}
     if platform in (P.MACOS, P.WINDOWS) and any(need.startswith('devices:') for need in test.needs):
         pools[platform] = 1
     return {name: count for name, count in pools.items() if count}
@@ -267,10 +292,17 @@ def installs_of(test):
     return sum(int(n.partition(':')[2]) for n in test.needs if n.startswith('devices:'))
 
 
-def own_cost(test, platform, table, data):
+def boxed(test, platform, containers):
+    """A cell of its own is run in containers: asked for, the row says its checks are the same, and its machines are
+    Linux ones (a Mac or Windows row tests that OS)."""
+    return bool(containers and platform not in (P.MACOS, P.WINDOWS) and ROWS.get(test.id, Row('', '')).box)
+
+
+def own_cost(test, platform, table, data, containers=False):
     seconds, source = seconds_of(test, platform, table, data)
-    return {'seconds': seconds, 'hosts': hosts_of(test, platform), 'source': source, 'accounts': accounts_of(test),
+    return {'seconds': seconds, 'hosts': hosts_of(test, platform, boxed(test, platform, containers)), 'source': source, 'accounts': accounts_of(test),
             'installs': installs_of(test), 'jobs': job_pool(platform), 'label': f'{test.id} {platform}',
+            'setup': seconds * SETUP_SHARE,
             'why': ROWS[test.id].why if test.id in ROWS else ''}
 
 
@@ -283,14 +315,14 @@ def group_cost(group, table, data):
     fixture = max(seconds for seconds, _ in rows) * SETUP_SHARE
     body = sum(max(seconds * (1 - SETUP_SHARE), MIN_BODY) for seconds, _ in rows)
     from e2e.fixtures import hostbudget
-    linux = machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0) \
+    linux = (box_hosts(machines) if group.box else machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)) \
         + int(wanted['account']) / hostbudget.browser_slots()
     hosts = {'linux': linux}
     if group.platform in (P.MACOS, P.WINDOWS) and machines:
         hosts[group.platform] = 1
     return {'seconds': fixture + body, 'fixture': fixture, 'body': body, 'hosts': {k: v for k, v in hosts.items() if v},
             'source': ', '.join(sorted({source for _, source in rows})), 'jobs': job_pool(group.platform),
-            'accounts': max((accounts_of(t) for t in group.tests), default=0), 'installs': machines,
+            'accounts': max((accounts_of(t) for t in group.tests), default=0), 'installs': machines, 'setup': fixture,
             'label': f'{group.name} {group.platform}', 'why': ''}
 
 
@@ -367,7 +399,7 @@ def scenarios(jobs=JOBS, by=None):
     return found
 
 
-def estimate(groups, own, jobs=JOBS, roots=None, data=None, by=None, pools=None):
+def estimate(groups, own, jobs=JOBS, roots=None, data=None, by=None, pools=None, containers=False):
     """The plan's cost, grouped against today's mode for the same selection: one cell per row, platform and copy."""
     if data is None:
         try:
@@ -376,7 +408,7 @@ def estimate(groups, own, jobs=JOBS, roots=None, data=None, by=None, pools=None)
         except (OSError, ValueError):
             data = None
     table = measured(roots)
-    grouped_cells = [group_cost(group, table, data) for group in groups] + [own_cost(t, p, table, data) for t, p, _ in own]
+    grouped_cells = [group_cost(group, table, data) for group in groups] + [own_cost(t, p, table, data, containers) for t, p, _ in own]
     todays = list(own)
     for group in groups:
         todays += [(test, group.platform, group.copy) for test in group.tests]
@@ -390,6 +422,7 @@ def estimate(groups, own, jobs=JOBS, roots=None, data=None, by=None, pools=None)
                 pool_seconds[name] = pool_seconds.get(name, 0) + count * cell['seconds']
         runs = {label: simulate(cells, scenario, pools) for label, scenario in wanted}
         return {'cells': len(cells), 'accounts': sum(c['accounts'] for c in cells),
+                'setup': sum(c['setup'] for c in cells),
                 'installs': sum(c['installs'] for c in cells), 'host_seconds': pool_seconds, 'runs': runs,
                 'longest': max((c['seconds'] for c in cells), default=0),
                 'claims': {name: sum(c['hosts'].get(name, 0) for c in cells)
@@ -412,10 +445,28 @@ def over_limit(groups, own, cells, limit=3600):
     return found
 
 
-def render(groups, own, jobs=JOBS, roots=None, by=None):
+def compare(plain, with_boxes, jobs=JOBS, roots=None, by=None):
+    """Lines: the grouped plan without and with `--containers`. plain, with_boxes: (groups, own) of group_cells."""
+    one = estimate(*plain, jobs, roots, by=by)['grouped']
+    two = estimate(*with_boxes, jobs, roots, by=by, containers=True)['grouped']
+    sizes = pool_sizes()
+    lines = ['', f'{"WITHOUT / WITH --containers":30}{"grouped":>12}{"+ containers":>14}']
+    for label, key in (('cells', 'cells'), ('sign-ups (accounts)', 'accounts'), ('installs + pairings', 'installs')):
+        lines.append(f'{label:30}{one[key]:>12}{two[key]:>14}')
+    lines.append(f'{"host claims linux":30}{one["claims"]["linux"]:>12.1f}{two["claims"]["linux"]:>14.1f}')
+    lines.append(f'{"host-hours linux":30}{one["host_seconds"]["linux"] / 3600:>12.1f}{two["host_seconds"]["linux"] / 3600:>14.1f}')
+    lines.append(f'{"lower bound, linux (h)":30}{one["host_seconds"]["linux"] / 3600 / sizes["linux"]:>12.1f}'
+                 f'{two["host_seconds"]["linux"] / 3600 / sizes["linux"]:>14.1f}')
+    lines.append(f'{"setup, all cells (min)":30}{one["setup"] / 60:>12.0f}{two["setup"] / 60:>14.0f}')
+    for label in one['runs']:
+        lines.append(f'{"wall, " + label + " (h)":30}{one["runs"][label]["wall"] / 3600:>12.1f}{two["runs"][label]["wall"] / 3600:>14.1f}')
+    return lines
+
+
+def render(groups, own, jobs=JOBS, roots=None, by=None, containers=False):
     """The text `python3 -m e2e plan` prints."""
     from e2e.core import group as G
-    result = estimate(groups, own, jobs, roots, by=by)
+    result = estimate(groups, own, jobs, roots, by=by, containers=containers)
     cells = result['cells']
     longest_own = max((cost['seconds'] for cost in cells[len(groups):]), default=0)
     lines = ['GROUP CELLS (each: one sign-up, its rows\' machines paired once, one team if a row needs it, one browser '
