@@ -44,6 +44,29 @@ services:
       - /etc/paperboat-probe/canary.key:/config/canary.key:ro
       - /etc/paperboat-probe/canary.known_hosts:/config/canary.known_hosts:ro
 
+  # The hourly account probe, in this node's slot of the rotation (account-slot.sh); it uses the node's pair machine (a second systemd container)
+  # and records into the same state as pb-canary, so a red account run keeps the deploy gate red like any other step.
+  account-canary:
+    <<: *hardened
+    build: {context: ../../.., dockerfile: tools/probe/anvit/browser-canary.Dockerfile}
+    image: pb-browser-canary:local
+    container_name: pb-account-canary
+    entrypoint: ["/opt/probe/run-every.sh", "3600", "/opt/probe/account-slot.sh"]
+    mem_limit: ${ACCOUNT_CANARY_MEM:-768m}   # a Chromium sign-in peaks near 550 MB, only during the hour of its slot
+    cpus: 1
+    pids_limit: 1024
+    shm_size: 512m
+    tmpfs: ["/tmp:size=512m"]
+    env_file: /etc/paperboat-probe/account.env   # ACCOUNT_RUN (ssh prefix to the pair machine), ACCOUNT_SERVER, ACCOUNT_ORIGIN, ACCOUNT_PASSWORD_FILE, ACCOUNT_SLOT
+    environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json}
+    volumes:
+      - /etc/paperboat-probe/browser-canary:/secret:ro
+      - /etc/paperboat-probe/canary.key:/config/canary.key:ro
+      - /etc/paperboat-probe/pair.known_hosts:/config/pair.known_hosts:ro
+      - /etc/paperboat-probe/status.json:/config/status.json:ro
+      - /etc/paperboat-probe/status.key:/status/status.key:ro
+      - /var/lib/paperboat-probe/canary:/state
+
   browser-canary:
     <<: *hardened
     build: {context: ../../.., dockerfile: tools/probe/anvit/browser-canary.Dockerfile}
