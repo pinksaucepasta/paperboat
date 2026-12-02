@@ -13,6 +13,8 @@ on:
       posthog_key: {required: false, type: string, default: ''}
       posthog_host: {required: false, type: string, default: ''}
       sentry_dsn: {required: false, type: string, default: ''}
+      docs_url: {required: false, type: string, default: ''}
+      support_email: {required: false, type: string, default: ''}
 permissions:
   contents: read
 jobs:
@@ -38,6 +40,8 @@ jobs:
           NEXT_PUBLIC_POSTHOG_KEY: '${{ inputs.posthog_key }}'
           NEXT_PUBLIC_POSTHOG_HOST: '${{ inputs.posthog_host }}'
           NEXT_PUBLIC_SENTRY_DSN: '${{ inputs.sentry_dsn }}'
+          NEXT_PUBLIC_PAPERBOAT_DOCS_URL: '${{ inputs.docs_url }}'
+          NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL: '${{ inputs.support_email }}'
         run: |
           bun install --frozen-lockfile
           bun run build

@@ -5,7 +5,7 @@ After=network-online.target docker.service
 [Service]
 User=pbconsole
 WorkingDirectory=/opt/paperboat-console
-# console.env: PAPERBOAT_SERVER_URL, PAPERBOAT_CONSOLE_CLIENT_IP_KEY (same as the server's), WORKOS_CLIENT_ID, WORKOS_REDIRECT_URI, NEXT_PUBLIC_POSTHOG_*. slot.env: NEXT_DIST_DIR.
+# console.env: PAPERBOAT_SERVER_URL, PAPERBOAT_CONSOLE_CLIENT_IP_KEY (same as the server's), WORKOS_CLIENT_ID, WORKOS_REDIRECT_URI, NEXT_PUBLIC_POSTHOG_*, NEXT_PUBLIC_PAPERBOAT_DOCS_URL and NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL (the sidebar links; build-time, passed by tools/console-prod.sh). slot.env: NEXT_DIST_DIR.
 EnvironmentFile=/etc/paperboat-console/console.env
 EnvironmentFile=/opt/paperboat-console/slot.env
 Environment=NODE_ENV=production

@@ -27,7 +27,8 @@ public() { ssh "$host" "sed -n 's/^$1=//p' /etc/paperboat-console/console.env" |
 nonce="$(printf %.7s "$want")-$(date +%s)-$$"
 gh workflow run console-build.yml --ref main -f commit="$want" -f slot="$new" -f nonce="$nonce" \
   -f posthog_key="$(public NEXT_PUBLIC_POSTHOG_KEY)" -f posthog_host="$(public NEXT_PUBLIC_POSTHOG_HOST)" \
-  -f sentry_dsn="$(public NEXT_PUBLIC_SENTRY_DSN)"
+  -f sentry_dsn="$(public NEXT_PUBLIC_SENTRY_DSN)" \
+  -f docs_url="$(public NEXT_PUBLIC_PAPERBOAT_DOCS_URL)" -f support_email="$(public NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL)"
 run=
 for _ in $(seq 60); do
   run=$(gh run list --workflow console-build.yml --limit 20 --json databaseId,displayTitle \
