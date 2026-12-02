@@ -45,8 +45,8 @@ def create(request):
     app = app_of(modal_client)
     timeout = min(int(request['timeout']), HARD_TIMEOUT_MAX)
     sandbox = modal.Sandbox.create('/usr/sbin/sshd', '-D', '-e', app=app, image=image_of(request), timeout=timeout,
-                                   unencrypted_ports=[SSH_PORT], cpu=request.get('cpu', 2),
-                                   memory=request.get('memory', 4096), client=modal_client)
+                                   unencrypted_ports=[SSH_PORT], cpu=request.get('cpu', 1),
+                                   memory=request.get('memory', 2048), client=modal_client)
     try:
         sandbox.set_tags({'e2e': request.get('purpose', 'e2e')[:100]})
     except Exception:  # tags are only for a human reading `modal` output
