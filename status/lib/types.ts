@@ -21,7 +21,7 @@ export interface Env {
   /** var and secret: the server's managed node inventory (components of the relays and edges) and its bearer token */
   STATUS_NODES_URL?: string
   STATUS_NODES_TOKEN?: string
-  /** var: where canary alert mail goes (the account owner); alert mail is off without it. Sender and provider are the MAIL_* settings above */
+  /** secret: where canary alert mail goes (the account owner); alert mail is off without it. Sender and provider are the MAIL_* settings above */
   ALERT_MAIL_TO?: string
   /** secret: bearer token of the read-only alert log (GET /api/alerts); the route is absent without it */
   ALERTS_TOKEN?: string
