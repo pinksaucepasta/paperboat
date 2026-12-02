@@ -73,7 +73,7 @@ class Containers(unittest.TestCase):
         boxed, _ = plan.group_cells(tests, None, ['linux', 'macos'], 1, containers=True)
         names = {(g.name, g.platform): g.ids for g in boxed}
         self.assertEqual(names[('presence-box', 'linux')], ['G-10', 'G-11'])
-        self.assertEqual(names[('presence', 'linux')], ['G-09'])
+        self.assertEqual(names[('presence', 'linux')], ['G-37', 'G-09'])
         self.assertEqual(names[('publish', 'linux')], ['G-22'], 'a systemd unit stays on a host')
         self.assertNotIn(('presence-box', 'macos'), names, 'a Mac row tests the Mac, not a container')
         self.assertEqual(sorted(i for g in plain for i in g.ids if g.platform == 'linux'),

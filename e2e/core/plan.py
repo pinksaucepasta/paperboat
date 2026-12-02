@@ -93,7 +93,7 @@ ROWS = {
     'G-34': own('recipe machines pulling a private GitHub config; two fresh machines, revoked at its end, no cell account'),
     'G-35': own('recipe env vault on a fresh target machine that ends uninstalled'),
     'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed'),
-    'G-37': last('presence', 20, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host'),
+    'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host'),
     'G-39': own('buys its own team, signs a second account in, enrolls containers and changes the smoke\'s paid team (Require SSO): its README says OWN'),
 }
 
