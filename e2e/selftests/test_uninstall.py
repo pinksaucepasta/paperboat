@@ -159,7 +159,8 @@ class Judged(Cell):
         self.assertEqual(len(record['leftovers']), 1)  # the harness's own note that it had to purge
         self.assertIn('entries: /home/runner/.local/state/paperboat/foreign.file', record['failed_steps'][0]['reason'])
         listed = [line for line in self.machine.sent
-                  if 'foreign' not in line and ' find ' in line and not is_log_read(line)]
+                  if 'foreign' not in line and ' find ' in line and not is_log_read(line)
+                  and ' -type l -exec echo link:' not in line]  # not the plain-log check of a leftover directory
         self.assertEqual(len(listed), 1)
         self.assertNotIn('cat ', listed[0])  # names only, never contents
         self.assertLess(self.machine.sent.index(listed[0]), self.machine.sent.index(self.machine.PURGE))

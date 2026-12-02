@@ -3,6 +3,7 @@
 // "first" asserts what such an account shows: either the empty state or exactly its own sign-in, nothing else.
 import { check, drive, equal, fail, see, textOf, until, where } from "./lib.mjs"
 import { main, open, settled, sound } from "./pages.mjs"
+import { judgePolling } from "./polling.mjs"
 
 const rows = (page) =>
   main(page).locator("li").evaluateAll((items) =>
@@ -65,6 +66,7 @@ await drive(async (h) => {
   await page.waitForTimeout(3000)
   const since = Date.now()
   await page.waitForTimeout(65000) // longer than the page's one-minute tick that reformats the times
+  const seconds = (Date.now() - since) / 1000
   const during = requests.filter((request) => request.at >= since)
   const counted = new Map()
   for (const request of during) counted.set(request.path, (counted.get(request.path) ?? 0) + 1)
@@ -73,8 +75,10 @@ await drive(async (h) => {
   const summary = [...counted].map(([path, count]) => `${path} x${count}`).join(", ") || "none"
   check(perRow.length === 0, `the idle activity page requests per row: ${perRow.slice(0, 5).join(", ")}`)
   check(list <= 2, `the idle activity page fetched the list ${list} times in 65s: ${summary}`)
-  // rows must not each cause requests of their own: no path is fetched about once per row
-  for (const [path, count] of counted) check(!(shown.length >= 2 && count >= shown.length * 2 && count > 4), `${path} was fetched ${count} times in 65s for ${shown.length} rows`)
+  // rows must not each cause requests of their own (a path with a row's id, or one path fetched about once per row), and
+  // a poll shared by all rows (the console's presence poll of /api/v1/machines, every ~3 s) stays at its rate
+  const problems = judgePolling([...counted], shown.length, seconds)
+  check(problems.length === 0, problems.join("; "))
   await see(page, main(page).locator("li time[datetime]"), `the rows are still there at ${where(page)}: ${await textOf(page, 100)}`)
   h.noServerErrors("/activity")
   return { rows: shown.length, idle_requests: summary }

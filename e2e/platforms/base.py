@@ -400,6 +400,34 @@ class Device(abc.ABC):
     def has_pb_state(self):
         return bool(self.leftovers())
 
+    # ---- what counts as left behind: only what can break or change a fresh install (services, tasks, drivers, rules,
+    # PATH and registry entries, state and config the next install reads). Plain logs do not: a directory that holds
+    # nothing but plain log files is not a leftover, and each such file is recorded as `ignored plain log: <path>`.
+    ignored_log = None  # set by the claim: callable(path), the evidence line
+
+    def files_under(self, path):
+        """The non-directory entries under `path` (the path itself when it is a file), one per item; a link is
+        `link:<path>`. Only reads. Raises when it cannot be read."""
+        raise NotImplementedError
+
+    def without_plain_logs(self, found, path_of=lambda line: line[len('state '):].strip()):
+        """`found` (leftover lines) without the `state` directories that hold plain log files only. A directory that
+        cannot be read, is empty, or holds any other file stays in: nothing is excused unless it is shown."""
+        kept = []
+        for line in found:
+            if line.startswith('state '):
+                try:
+                    files = self.files_under(path_of(line))
+                except Exception:
+                    files = []
+                if files and all(is_plain_log(file) for file in files):
+                    for file in files:
+                        if self.ignored_log:
+                            self.ignored_log(file)
+                    continue
+            kept.append(line)
+        return kept
+
     def removal_streams(self, since):
         """{name: callable(seconds) -> (text, why it failed or '')}, read only (platforms/pblogs.py)."""
         return {}
@@ -434,10 +462,24 @@ class Device(abc.ABC):
         return left
 
 
+PLAIN_LOG = re.compile(r'(?i)\.(log|dmp)$|\.log\.(\d+|gz)$')
+
+
+def is_plain_log(path):
+    """A log or a crash dump by its name: nothing a later install reads. A link, whatever its name, is not one."""
+    return not path.startswith('link:') and bool(PLAIN_LOG.search(path.strip()))
+
+
 class PosixDevice(Device):
     """File and command helpers for a POSIX shell. Needs only sh, coreutils and base64 (a stock image has them)."""
     pb_path = 'pb'  # a shell word, already quoted
     find = 'find'  # how a leftover directory is listed (a host's root-only ones need sudo)
+
+    def files_under(self, path):
+        done = self.sh(f'{self.find} {shlex.quote(path)} -type l -exec echo link:{{}} \\; -o ! -type d -print', timeout=60)
+        if done.code:
+            raise RuntimeError(f'cannot list {path}: {done.output[-200:]}')
+        return [line for line in done.stdout.splitlines() if line.strip()]
 
     def listing(self, leftovers):
         paths = [re.sub(r' \d+ entries$', '', line.split(' ', 1)[1]) for line in leftovers

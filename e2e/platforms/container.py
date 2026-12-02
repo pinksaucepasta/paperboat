@@ -499,7 +499,8 @@ class ContainerDevice(PosixDevice):
 
     def installed_leftovers(self):
         """What pb still has inside the container."""
-        return [line for line in self.sh(self.INSIDE, timeout=60).ok().stdout.splitlines() if line.strip()]
+        found = [line for line in self.sh(self.INSIDE, timeout=60).ok().stdout.splitlines() if line.strip()]
+        return self.without_plain_logs(found, lambda line: re.sub(r' \d+ entries$', '', line[len('state '):]).strip())
 
     def answers(self):
         """The runner answers and the box itself runs: in an exited container there is no uninstall to run."""

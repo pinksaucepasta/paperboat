@@ -206,6 +206,28 @@ def judge(before, after, said):
     return problems
 
 
+def allow_user_data(problems, after):
+    """Windows: the user's Paperboat\\Inbox is the user's own data (like Taildrop), kept or not, with files or without,
+    told or not: it is no leftover. -> (the problems that remain, the `ignored user data: <path>` lines). A user file
+    that is gone or changed after pb uninstall stays a problem (those never match here), and so does anything else left
+    in the folder beside the Inbox."""
+    allowed = ('left behind although the Inbox held no user file',)
+    allowed_text = ('which held no user file', 'user file(s) and pb uninstall did not say it kept it')
+    remaining, dropped = [], False
+    for problem in problems:
+        if problem.startswith(allowed) or problem.endswith(allowed_text):
+            dropped = True
+        else:
+            remaining.append(problem)
+    lines = []
+    if dropped:
+        for root, entries in sorted(after.items()):
+            if 'Inbox' in entries:
+                lines.append(f'ignored user data: {root}/Inbox')
+        lines += [f'ignored user data: {path}' for path in user_files(after)]
+    return remaining, lines
+
+
 def _shown(name):
     return name.replace('\r', '\\r').replace('\n', '\\n').replace('\t', '\\t')
 
