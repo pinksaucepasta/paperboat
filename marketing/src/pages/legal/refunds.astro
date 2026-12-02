@@ -19,9 +19,15 @@ const sections: [string, string][] = [
     <div class="prose">
       <p>
         Payments for plans, seats and extra bandwidth are not refunded, in full or in part. That includes cancelling early, downgrading,
-        removing seats, unused bandwidth, forgetting to cancel, and suspension for breaking our terms. The one exception: if we close your
-        account without cause or stop the service, we refund the unused prepaid part.
+        removing seats, unused bandwidth, forgetting to cancel, and suspension for breaking our terms.
       </p>
+      <p>The exceptions, where we refund the unused prepaid part:</p>
+      <ul>
+        <li>we close your account without cause;</li>
+        <li>we stop the service;</li>
+        <li>you end a service after a subprocessor objection we could not resolve under the <a href="/legal/dpa/#subprocessors">DPA</a>;</li>
+        <li>the law requires a refund.</li>
+      </ul>
     </div>
   </section>
 
@@ -38,13 +44,10 @@ const sections: [string, string][] = [
   <section id="consent">
     <h2>Checkout consent</h2>
     <div class="prose">
-      <p>Before paying, you confirm in the console:</p>
-      <blockquote>
-        <p>
-          “I agree to the Terms of Service and the Refund Policy: the plan renews automatically until I cancel, cancelling stops the next
-          renewal, and payments are not refunded.”
-        </p>
-      </blockquote>
+      <p>
+        Before paying, you confirm in the console that you agree to the Terms of Service and this policy: the plan renews until you cancel,
+        and payments are not refunded.
+      </p>
       <p>Stripe emails you a receipt for each payment.</p>
     </div>
   </section>
