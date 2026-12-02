@@ -1,7 +1,7 @@
 ---
 /**
- * Every feature, as the redesigned pages show things: a hero whose picture is the command palette
- * of everything Paperboat does, then one bento per group (the big cells carry a small picture of the
+ * Every feature, as the redesigned pages show things: a hero whose picture lists every feature by group
+ * (each linking to its page), then one bento per group (the big cells carry a small picture of the
  * feature at work), the use cases, and the night-sky ending.
  */
 import Page from "../../layouts/Page.astro"
@@ -50,8 +50,6 @@ const termArt = [
   'ready on :3000 <span class="dim">· still running</span>',
 ].join("\n")
 const recArt = ['<span class="dim">02:51</span> systemctl restart api', '<span class="dim">02:53</span> <span class="ok">● api.service active</span>'].join("\n")
-// The hero's palette suggests a few features, one or two from each group; the page lists them all.
-const suggested = ["terminal", "previews", "env", "recipes", "private-access"].map(bySlug)
 const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 ---
 
@@ -61,34 +59,31 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
   schema={[breadcrumbSchema(Astro.site, [["Features", "/features/"]])]}
 >
   <div class="d-page">
-    <PageHero title="Everything in one install" tint="#e3e9fb" narrow>
+    <PageHero title="Everything in one install" tint="#e3e9fb">
       <p slot="lede">Install Paperboat on your machines and all of this works between them, on Linux, macOS and Windows. Every feature is free for personal use.</p>
 
-      <div slot="visual" class="palette">
-        <div class="search">
-          <Icon name="magnifying-glass" size={16} class="search-icon" />
-          <span class="d-mono typed">pb<i class="caret" aria-hidden="true"></i></span>
-          <kbd class="d-mono">⌘K</kbd>
-        </div>
-        <ul class="pal-list">
-          {
-            suggested.map((item, n) => (
-              <li>
-                <a class:list={["pal-row", { active: n === 0 }]} href={`/features/${item.slug}/`}>
-                  <span class={`chip ${groups[item.group].key}`}>
-                    <Icon name={item.icon} size={15} />
-                  </span>
-                  <span class="pal-name">{item.name}</span>
-                  <code class="pal-cmd d-mono">{item.command}</code>
-                </a>
-              </li>
-            ))
-          }
-        </ul>
-        <div class="pal-foot d-mono">
-          <span><kbd>↵</kbd> open</span>
-          <span>Every feature below</span>
-        </div>
+      <div slot="visual" class="all">
+        {
+          featureGroups.map((group) => (
+            <div class="all-col">
+              <p class="all-group">{group}</p>
+              <ul>
+                {features
+                  .filter((item) => item.group === group)
+                  .map((item) => (
+                    <li>
+                      <a class="all-row" href={`/features/${item.slug}/`}>
+                        <span class={`chip ${groups[group].key}`}>
+                          <Icon name={item.icon} size={15} />
+                        </span>
+                        <span>{item.name}</span>
+                      </a>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ))
+        }
       </div>
     </PageHero>
 
@@ -313,115 +308,45 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 </Page>
 
 <style>
-  /* Hero picture: the command palette of everything Paperboat does. */
-  .palette {
-    border: 1px solid var(--rule);
-    border-radius: 12px;
-    background: var(--paper);
-    overflow: hidden;
+  /* Hero picture: every feature by name, in its group, each linking to its page. */
+  .all {
+    display: grid;
+    gap: var(--s4) var(--s5);
+    padding: var(--s4);
   }
 
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--rule);
+  @media (min-width: 760px) {
+    .all {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .all-group {
+    padding: 0 10px 6px;
+    font-size: var(--text-tiny);
+    font-weight: 500;
     color: #9a9ca3;
   }
 
-  .typed {
-    flex: 1;
-    font-size: var(--text-ui);
-    color: var(--ink);
-  }
-
-  .caret {
-    display: inline-block;
-    width: 2px;
-    height: 1.1em;
-    margin-left: 2px;
-    vertical-align: -3px;
-    background: var(--cobalt);
-    animation: blink 1.1s steps(1) infinite;
-  }
-
-  @keyframes blink {
-    50% {
-      opacity: 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .caret {
-      animation: none;
-    }
-  }
-
-  kbd {
-    padding: 2px 7px;
-    border: 1px solid var(--rule);
-    border-radius: 5px;
-    background: var(--ground);
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .pal-list {
-    display: grid;
-    gap: 2px;
-    padding: 10px;
-  }
-
-  .pal-row {
+  .all-row {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 7px 10px;
+    padding: 6px 10px;
     border-radius: 8px;
     font-size: var(--text-small);
     color: var(--ink);
     transition: background 0.12s;
   }
 
-  .pal-row:hover,
-  .pal-row.active {
-    background: #f1f4fd;
+  .all-row:hover {
+    background: var(--surface);
   }
 
-  .pal-name {
-    flex: none;
-  }
-
-  .pal-cmd {
-    min-width: 0;
-    margin-left: auto;
-    overflow: hidden;
-    font-size: var(--text-tiny);
-    color: #9a9ca3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .pal-foot {
-    display: flex;
-    justify-content: space-between;
-    padding: 10px 20px;
-    border-top: 1px solid var(--rule);
-    background: var(--ground);
-    font-size: var(--text-tiny);
-    color: #9a9ca3;
-  }
-
-  .pal-foot kbd {
-    margin-right: 6px;
-    padding: 0 5px;
-  }
-
-  @media (max-width: 620px) {
-    .pal-cmd {
-      display: none;
-    }
+  .all-row .chip {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
   }
 
   /* Icon chips, one colour per group. */
@@ -447,12 +372,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
   .chip.setup {
     background: #e2f4ea;
     color: #127a45;
-  }
-
-  .pal-row .chip {
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
   }
 
   /* The groups. */
