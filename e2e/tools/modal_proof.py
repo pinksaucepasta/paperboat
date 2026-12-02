@@ -56,15 +56,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--run-dir', type=Path, default=Path.home() / 'e2e-runs' / time.strftime('modal-proof-%Y%m%dT%H%M%SZ', time.gmtime()))
     parser.add_argument('--build', default='')
+    parser.add_argument('--row', default='', help='run this golden row (e.g. G-03) as it is, on --platform, instead of the proof body')
+    parser.add_argument('--platform', default=P.DEBIAN)
     options = parser.parse_args(argv)
     if not modal_host.enabled():
         sys.exit('set E2E_MODAL=1')
     options.run_dir.mkdir(parents=True, exist_ok=True)
-    os.environ['E2E_BUILD'] = str(build.ensure(options.run_dir, [P.LINUX, P.DEBIAN], options.build or None))
-    test = meta.Test(ID, 'a Modal sandbox as a device host', (P.LINUX,), ('pb exec and pb scp both ways',), 1500,
-                     ('account', 'devices:1'), {'x': 'x'}, False, __name__, body)
-    meta.load = lambda test_id, name=None: test
-    code = cell.run_cell(ID, P.LINUX, 1, options.run_dir.name, options.run_dir / 'cell')
+    os.environ['E2E_BUILD'] = str(build.ensure(options.run_dir, [options.platform if options.row else P.LINUX, P.DEBIAN], options.build or None))
+    if options.row:
+        code = cell.run_cell(options.row, options.platform, 1, options.run_dir.name, options.run_dir / 'cell')
+    else:
+        test = meta.Test(ID, 'a Modal sandbox as a device host', (P.LINUX,), ('pb exec and pb scp both ways',), 1500,
+                         ('account', 'devices:1'), {'x': 'x'}, False, __name__, body)
+        meta.load = lambda test_id, name=None: test
+        code = cell.run_cell(ID, P.LINUX, 1, options.run_dir.name, options.run_dir / 'cell')
     left = modal_host.sweep()
     print(f'sweep: ended {left["terminated"]}, left {left["left"]}')
     return code or int(bool(left['left']))
