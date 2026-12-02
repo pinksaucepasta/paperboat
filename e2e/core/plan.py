@@ -95,6 +95,13 @@ ROWS = {
     'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed'),
     'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host'),
     'G-39': own('buys its own team, signs a second account in, enrolls containers and changes the smoke\'s paid team (Require SSO): its README says OWN'),
+    'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row'),
+    'G-42': own('signs a throwaway account up and deletes it; the shared account is only read'),
+    'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package'),
+    'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers'),
+    'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host'),
+    'G-52': last('pair', 60, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it'),
+    'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup'),
 }
 
 
