@@ -32,6 +32,49 @@ class Warm(unittest.TestCase):
         self.assertEqual(warm.available('linuxpool'), [])
         self.assertFalse(warm.adopt('linuxpool-1', 'a cell'))
 
+    def test_prewarm_installs_once_per_free_linux_host_and_again_is_the_installers_own_noop(self):
+        from e2e.fixtures import browser
+        calls, say, claims = [], [], []
+        with mock.patch.object(browser, 'install_engine', lambda t, alias, engine: calls.append((alias, engine))):
+            warm.prewarm(claims, say.append)
+            self.assertEqual(sorted(calls), [('linuxpool-1', 'chromium'), ('linuxpool-2', 'chromium')], 'no Windows host')
+            warm.adopt('linuxpool-1', 'a cell')
+            calls.clear()
+            warm.prewarm(claims, say.append)
+        self.assertEqual(calls, [('linuxpool-2', 'chromium')], 'a host a cell adopted is the cell\'s')
+        script = []
+        with mock.patch.object(browser.sshrun, 'run_argv', lambda argv, data, timeout: script.append(argv[-1]) or (0, b'', b'')):
+            browser.install_engine(mock.Mock(), 'linuxpool-2', 'chromium')
+        self.assertIn('[ ! -f ok-chromium ]', script[0], 'the remote install is guarded by its marker')
+
+    def test_a_failed_prewarm_drops_the_host_and_the_others_stay(self):
+        from e2e.core import verdict as V
+        from e2e.fixtures import browser
+        say = []
+        claims = [mock.Mock(), mock.Mock()]
+        claims[0].name, claims[1].name = 'linuxpool-1', 'linuxpool-2'
+
+        def install(t, alias, engine):
+            if alias == 'linuxpool-1':
+                raise V.SetupError('browser runner linuxpool-1: install playwright chromium failed (exit 5): no space')
+
+        with mock.patch.object(browser, 'install_engine', install):
+            warm.prewarm(claims, say.append)
+        claims[0].release.assert_called_once()
+        claims[1].release.assert_not_called()
+        self.assertEqual(warm.available('linuxpool'), ['linuxpool-2'], 'a cell is not offered the failed host')
+        self.assertFalse(warm.adopt('linuxpool-1', 'a cell'))
+        self.assertEqual([line for line in say if 'linuxpool-1' in line and 'dropping' in line and 'no space' in line].__len__(), 1, say)
+        warm.release(claims, say.append)  # the run's end frees only what is still warm: the failed one is not freed twice
+        claims[0].release.assert_called_once()
+        claims[1].release.assert_called_once()
+
+    def test_prewarm_without_a_warm_pool_does_nothing(self):
+        from e2e.fixtures import browser
+        os.environ[warm.ENV] = ''
+        with mock.patch.object(browser, 'install_engine', side_effect=AssertionError('installed')):
+            warm.prewarm([], lambda text: None)
+
     def test_a_warm_host_is_adopted_once_and_the_lock_becomes_the_cells(self):
         self.assertEqual(warm.available('linuxpool'), ['linuxpool-1', 'linuxpool-2'])
         self.assertTrue(warm.adopt('linuxpool-1', 'cell A', session='s'))

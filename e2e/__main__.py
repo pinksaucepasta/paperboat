@@ -176,7 +176,9 @@ def main(argv=None):
     if wanted:
         print(f'warm pool: claiming {wanted}', flush=True)
     with (warm.held(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'{warm.OWNER}{run_id}') if wanted
-          else contextlib.nullcontext()):
+          else contextlib.nullcontext()) as claims:
+        if claims and plans.wants_browser(cells, args.jobs):
+            warm.prewarm(claims, lambda text: print(text, flush=True))  # before the first cell: none pays a cold Playwright install
         records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env)
     print((run_dir / 'report.md').read_text(), end='')
     return V.EXIT[V.worst(record['verdict'] for record in records)]

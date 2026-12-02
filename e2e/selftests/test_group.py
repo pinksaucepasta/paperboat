@@ -365,6 +365,13 @@ class Schedule(unittest.TestCase):
         self.assertGreaterEqual(wave['linuxpool'], 2)
         self.assertGreater(plan.wave(own, 2)['linuxpool'], wave['linuxpool'])
 
+    def test_the_first_wave_wants_a_browser_only_when_one_of_its_cells_opens_one(self):
+        with_browser = (fake_test('G-90', None, needs=('account', 'devices:1')), P.LINUX, 1)
+        plain = (fake_test('G-91', None, needs=('devices:1',)), P.LINUX, 1)
+        self.assertTrue(plan.wants_browser([plain, with_browser], 2))
+        self.assertFalse(plan.wants_browser([plain, with_browser], 1), 'the browser cell is not in the first wave')
+        self.assertFalse(plan.wants_browser([plain], 1))
+
     def test_pool_sizes_come_from_the_pool_scripts(self):
         sizes = plan.pool_sizes()
         self.assertEqual(sorted(sizes), ['browser', 'linux', 'macos', 'modal', 'windows'])

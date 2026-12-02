@@ -17,6 +17,8 @@ import math
 import os
 from pathlib import Path
 import signal
+from concurrent import futures
+from types import SimpleNamespace
 
 from e2e.fixtures import pool
 
@@ -111,6 +113,42 @@ def release(claims, log=print):
             if claim.name in left:
                 pool.free_quietly(claim, log)
     os.environ.pop(ENV, None)
+
+
+PREWARM_WORKERS = 8
+
+
+def prewarm(claims, log=print, engines=('chromium',)):
+    """Playwright and `engines` on every warm Linux host, in parallel (PREWARM_WORKERS at a time), before the first cell:
+    the cold install takes minutes, and the cells that land on one browser host would each wait behind it
+    (fixtures/browser.py install_engine, once per host by its marker, so a later call is a no-op). A host whose install
+    failed is logged once, taken out of the warm state (no cell is offered it) and freed from `claims`."""
+    from e2e.core import verdict as V
+    from e2e.fixtures import browser
+    shim = SimpleNamespace(log=log, redact=lambda text: text)
+
+    def one(name):
+        for engine in engines:
+            try:
+                browser.install_engine(shim, pool.ssh_alias(name), engine)
+            except (V.SetupError, OSError) as problem:
+                return name, f'playwright {engine} failed: {problem}'
+        return name, None
+
+    names = available('linuxpool')
+    if not names:
+        return
+    log(f'warm pool: playwright {", ".join(engines)} on {len(names)} Linux host(s)')
+    with futures.ThreadPoolExecutor(min(PREWARM_WORKERS, len(names))) as workers:
+        failed = [(name, why) for name, why in workers.map(one, names) if why]
+    with locked(state_path()) as found:
+        for name, _ in failed:
+            found.pop(name, None)
+    for name, why in failed:
+        log(f'warm pool: dropping {name}: {why}')
+        for claim in claims:
+            if claim.name == name:
+                pool.free_quietly(claim, log)
 
 
 def _stop(signum, frame):
