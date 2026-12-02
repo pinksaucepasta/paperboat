@@ -13,7 +13,6 @@ GO_ROOT := $(shell GOTOOLCHAIN=go$(GO_VERSION) go env GOROOT)
 export PATH := $(GO_ROOT)/bin:$(PATH)
 GO := GOTOOLCHAIN=local go
 GOFMT := $(GO_ROOT)/bin/gofmt
-GO_FILES := $(shell find . -path ./.git -prune -o -name '*.go' -print)
 
 # Load ENV_FILE (if present) into the environment, exporting every key.
 load-env = set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a
@@ -117,10 +116,10 @@ vet:
 
 ## fmt: format the codebase
 fmt:
-	$(GOFMT) -w $(GO_FILES)
+	$(GOFMT) -w .
 
 fmt-check:
-	@test -z "$$($(GOFMT) -l $(GO_FILES))" || { $(GOFMT) -l $(GO_FILES); echo "Go files are not formatted" >&2; exit 1; }
+	@test -z "$$($(GOFMT) -l .)" || { $(GOFMT) -l .; echo "Go files are not formatted" >&2; exit 1; }
 
 tidy:
 	$(GO) mod tidy
