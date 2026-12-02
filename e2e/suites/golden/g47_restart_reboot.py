@@ -16,8 +16,8 @@ SLEEP_WAKE_SKIP = ('SKIP: sleep/wake is not run. The Linux hosts are cloud VMs t
                    'Windows runners have no wake path the controller can drive (no wake-on-LAN, no console), so a sleep '
                    'would strand the cell\'s own machine. Presence flip and keep-awake are covered by machine_lifecycle.py '
                    'availability (F2-06) and xpc_daily.py.')
-REBOOT_BOUND = 480  # seconds for the host to go down and answer again
-HEALTHY_BOUND = 300  # seconds for pb doctor to be healthy after the host answers
+REBOOT_BOUND = 360  # seconds for the host to go down and answer again; with HEALTHY_BOUND a reboot is within the 10 min target
+HEALTHY_BOUND = 240  # seconds for pb doctor to be healthy after the host answers
 
 
 def plain_host(devices):
@@ -37,8 +37,8 @@ def other(devices, device):
                  'answered by the remote side (exec_ssh_after_restart.py)',
                  'Windows: a public tunnel created before a reboot serves its URL again, with the same id, and the Windows service '
                  'set is Running/Automatic, doctor healthy and the machine online after the reboot (tunnel_reboot.py)',
-                 'Linux or macOS: the host reboots by itself, the boot id changes, it answers within 8 min, `pb doctor` is healthy '
-                 'within 5 min and exec and ssh from its peer work again',
+                 'Linux or macOS: the host reboots by itself, the boot id changes, it answers within 6 min, `pb doctor` is healthy '
+                 'within 4 min and exec and ssh from its peer work again',
                  'the enrolled identity is unchanged by the restarts and the reboot',
                  'sleep/wake is recorded as SKIP with its reason, never as PASS'],
         timeout=3600, needs=['account', 'devices:2'],
@@ -57,7 +57,7 @@ def run(t):
         label = f'{client.platform} -> {target.platform}'
         with t.step(f'exec and ssh work after each daemon restart ({label})', independent=True):
             found = smoke.run(t, client, staged[client.label], 'exec_ssh_after_restart', [target.name],
-                              'exec-ssh-after-restart', 900)
+                              'exec-ssh-after-restart', 400)
             t.equal(found.get('deadline_s', {}).get('exec'), 5, 'exec deadline the check measured against (s)')
             if not client.is_windows:
                 t.equal(found.get('enrollment_unchanged'), True, 'enrolled identity unchanged')
@@ -65,15 +65,16 @@ def run(t):
     windows = next((device for device in devices if device.is_windows), None)
     if windows is not None:
         with t.step('a public tunnel and the Windows machine survive a reboot (tunnel_reboot.py)'):
-            found = smoke.run(t, windows, '', 'tunnel_reboot', [], 'tunnel-reboot', 2400, judged=smoke.outcome)
+            found = smoke.run(t, windows, '', 'tunnel_reboot', [], 'tunnel-reboot', 1500, judged=smoke.outcome)
             t.check(found.get('boot_post') != found.get('boot_pre'), 'the Windows boot time did not change')
             t.check(bool(found.get('tunnel_id')), 'the tunnel id was not reported')
 
     host = plain_host(devices)
     with t.step(f'the {host.platform} host reboots and answers again ({host.label})'):
         before = host.sh(BOOT_ID, timeout=30).output.strip()
+        t.check(before, 'the boot id could not be read before the reboot')
         if not t.broken('reboot-skipped'):
-            host.sh(f'(sleep 3; {REBOOT[host.platform]}) >/dev/null 2>&1 &', timeout=30)
+            host.sh(f'(sleep 3; {REBOOT[host.platform]}) >/dev/null 2>&1 </dev/null &', timeout=30)
 
         def new_boot():
             result = host.sh(BOOT_ID, timeout=20)
@@ -86,7 +87,7 @@ def run(t):
         t.wait_until(lambda: host.pb('doctor', '--json', timeout=120).code == 0, HEALTHY_BOUND,
                      f'pb doctor healthy on {host.label}', interval=10)
         found = smoke.run(t, host, staged[host.label], 'exec_ssh_after_restart', [other(devices, host).name],
-                          'exec-ssh-after-restart', 900)
+                          'exec-ssh-after-restart', 400)
         t.equal(found.get('enrollment_unchanged'), True, 'enrolled identity unchanged by the reboot')
 
     t.note('sleep_wake', SLEEP_WAKE_SKIP)

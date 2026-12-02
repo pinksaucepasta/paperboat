@@ -350,7 +350,7 @@ checks (tools/device-smoke, copied to the claimed machines by `e2e/fixtures/smok
 `tunnel_reboot.py` on the Windows host (a public tunnel and the machine survive `shutdown /r`; it reboots the Windows host itself,
 so its VM and test-host settings come from the smoke configuration, `SMOKE_WINDOWS_SSH` and `PB_SMOKE_WINDOWS_PB` are taken from
 the claimed device); and a plain reboot of the Linux or macOS host (`sudo -n systemctl reboot` or `sudo -n shutdown -r now`, then
-the boot id must change, the host answers within 8 min, `pb doctor` is healthy within 5 min and exec works again). The reboot is
+the boot id must change, the host answers within 6 min, `pb doctor` is healthy within 4 min and exec works again). The reboot is
 sent only to a host this cell claimed. Sleep/wake (PL-08) is recorded as `SKIP` in the result notes with its reason, never PASS:
 the claimed hosts cannot be put to sleep and woken from the controller. Sabotage switches: `target-offline` (the peer is stopped
 before the restart checks) and `reboot-skipped` (no reboot is sent, so the boot id never changes).
