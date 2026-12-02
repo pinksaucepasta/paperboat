@@ -2501,11 +2501,6 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 	} else if !allowed {
 		return ErrNotPrivileged
 	}
-	unlock, err := lockWindowsLocalDaemonMigration(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
 	instance, instanceErr := WindowsInstanceForSID(ownerSID)
 	if instanceErr != nil {
 		return instanceErr
@@ -2514,6 +2509,15 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 	if layoutErr != nil {
 		return layoutErr
 	}
+	// Nothing is removed while an update activation still runs: it would rebuild what uninstall removes.
+	if err := takeOverWindowsActivation(ctx, layout); err != nil {
+		return hostInstallFailure("stop the running update before uninstalling", err)
+	}
+	unlock, err := lockWindowsLocalDaemonMigration(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
 	var result error
 	cleanup := func(name string, operation func() error) {
 		if err := operation(); err != nil {
@@ -2566,10 +2570,6 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 	// removed ProgramData and its owner SID record. The task names are strictly
 	// limited to Paperboat's hashed legacy daemon namespace.
 	cleanup("remove retired Windows daemon task", func() error { return localdaemon.RemoveWindowsLegacyTask(ctx, ownerSID) })
-	// The updater's one-shot activator can survive an interrupted activation
-	// after its versioned executable has been removed. Delete its exact owned
-	// SCM declaration before removing release slots.
-	cleanup("remove Windows update activator service", func() error { return removeWindowsActivatorService(ctx, layout) })
 	programDataPresent := true
 	instanceRoot, _ := WindowsInstanceRoot(instance)
 	if _, err := os.Stat(instanceRoot); installNotExistOnly(err) {
@@ -2768,63 +2768,6 @@ func serviceNameForKind(kind string) string {
 		return "PaperboatHostd"
 	}
 }
-
-func removeOrphanWindowsService(ctx context.Context, name, executable string, args []string) (resultErr error) {
-	manager, err := mgr.Connect()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		resultErr = withCleanup("Windows installation cleanup failed", resultErr, manager.Disconnect())
-	}()
-	current, err := manager.OpenService(name)
-	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer func() {
-		resultErr = withCleanup("Windows installation cleanup failed", resultErr, current.Close())
-	}()
-	config, err := current.Config()
-	if err != nil {
-		return err
-	}
-	want := windows.ComposeCommandLine(append([]string{executable}, args...))
-	if !strings.EqualFold(config.BinaryPathName, want) || !strings.EqualFold(strings.TrimSpace(config.ServiceStartName), "LocalSystem") {
-		return service.ErrInvalidDefinition
-	}
-	status, err := current.Query()
-	if err != nil {
-		return err
-	}
-	if status.State != svc.Stopped {
-		if _, err := current.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return err
-		}
-		deadline := time.Now().Add(30 * time.Second)
-		for status.State != svc.Stopped {
-			if !time.Now().Before(deadline) {
-				return context.DeadlineExceeded
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(100 * time.Millisecond):
-			}
-			status, err = current.Query()
-			if err != nil {
-				return err
-			}
-		}
-	}
-	if err := current.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
-		return err
-	}
-	return nil
-}
-
 func removeWindowsActivatorService(ctx context.Context, layout service.Layout) error {
 	manager, err := mgr.Connect()
 	if err != nil {
@@ -2848,7 +2791,108 @@ func removeWindowsActivatorService(ctx context.Context, layout service.Layout) e
 	if err != nil || len(arguments) != 5 || arguments[3] != "--instance" || arguments[4] != layout.Instance || !windowsActivatorServiceOwned(layout, filepath.Clean(arguments[0]), arguments[1:], config.ServiceStartName) {
 		return errors.Join(service.ErrInvalidDefinition, err)
 	}
-	return removeOrphanWindowsService(ctx, name, filepath.Clean(arguments[0]), []string{"daemon", "__runtime-activate", "--instance", layout.Instance})
+	return takeOverWindowsActivator(ctx, name)
+}
+
+// windowsActivatorExitWait bounds the wait for a stopped activator: it cancels the activation, rolls back (bounded
+// by the release's rollback timeout, at most 5 min) and restores the updater before its process exits.
+var windowsActivatorExitWait = 7 * time.Minute
+
+// takeOverWindowsActivation retires a running update activation before uninstall removes what it manages, like
+// Linux LockUnixActivationForUninstall. It runs before the installation lock, which the activator holds through its
+// health check. The stopped activator restarts the updater, and an updater that still finds the journal starts a
+// new activator, so the journal is retired once the activator exited and a recreated activator is taken over too.
+func takeOverWindowsActivation(ctx context.Context, layout service.Layout) error {
+	if err := removeWindowsActivatorService(ctx, layout); err != nil {
+		return err
+	}
+	// The journal path is updated's windowsActivationJournalPath (StateRoot is layout.UpdateStateRoot).
+	if err := os.Remove(filepath.Join(layout.UpdateStateRoot, "activation", "journal.json")); err != nil && !installNotExistOnly(err) {
+		return err
+	}
+	return removeWindowsActivatorService(ctx, layout)
+}
+
+// takeOverWindowsActivator deletes the activator's declaration first, so SCM can neither restart it (recovery
+// actions) nor start it again, then stops it and waits for its process to exit. Removing services while it still
+// ran left both versions installed (1250b6ee82).
+func takeOverWindowsActivator(ctx context.Context, name string) (resultErr error) {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		resultErr = withCleanup("Windows installation cleanup failed", resultErr, manager.Disconnect())
+	}()
+	current, err := manager.OpenService(name)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		resultErr = withCleanup("Windows installation cleanup failed", resultErr, current.Close())
+	}()
+	if err := current.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+		return err
+	}
+	process := windows.Handle(0)
+	defer func() {
+		if process != 0 {
+			resultErr = withCleanup("Windows installation cleanup failed", resultErr, windows.CloseHandle(process))
+		}
+	}()
+	deadline := time.Now().Add(windowsActivatorExitWait)
+	for {
+		status, err := current.Query()
+		if err != nil {
+			return err
+		}
+		if process == 0 && status.State != svc.Stopped && status.ProcessId != 0 {
+			opened, err := windows.OpenProcess(windows.SYNCHRONIZE, false, status.ProcessId)
+			if err != nil && !errors.Is(err, windows.ERROR_INVALID_PARAMETER) { // invalid: it already exited
+				return err
+			}
+			// The handle is the activator's only if SCM still reports that process afterwards (PID reuse).
+			if again, err := current.Query(); err != nil || again.State == svc.Stopped || again.ProcessId != status.ProcessId {
+				if opened != 0 {
+					_ = windows.CloseHandle(opened)
+				}
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			process = opened
+		}
+		if status.State == svc.Stopped && process == 0 {
+			return nil
+		}
+		if status.State == svc.Running || status.State == svc.StartPending || status.State == svc.Paused {
+			// A start-pending service refuses the stop: it is sent again on the next turn.
+			if _, err := current.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) && !errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) && !errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) {
+				return err
+			}
+		}
+		if process != 0 {
+			state, err := windows.WaitForSingleObject(process, 100)
+			if err != nil {
+				return err
+			}
+			if state == windows.WAIT_OBJECT_0 {
+				return nil
+			}
+		} else {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if !time.Now().Before(deadline) {
+			return context.DeadlineExceeded
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 }
 
 // installWindowsRoleServices starts the runtime roles of an activation whose carrier is present and whose OpenSSH

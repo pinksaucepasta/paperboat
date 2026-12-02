@@ -18,6 +18,9 @@ func TestMain(m *testing.M) {
 		_, _ = io.Copy(io.Discard, os.Stdin) // until the test closes stdin
 		os.Exit(0)
 	}
+	if len(os.Args) == 5 && os.Args[1] == "daemon" && os.Args[2] == "__runtime-activate" {
+		os.Exit(runActivatorFixture(os.Args[4]))
+	}
 	os.Exit(m.Run())
 }
 

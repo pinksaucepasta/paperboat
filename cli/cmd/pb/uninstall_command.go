@@ -77,12 +77,6 @@ func uninstallCommand() *cobra.Command {
 				command.SetOut(io.Discard)
 				command.SetErr(io.Discard)
 			}
-			endActivation := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Checking for a running update...")
-			err = waitForUpdateActivation(command.Context(), platformUpdateActivating)
-			endActivation(err == nil)
-			if err != nil {
-				return err
-			}
 			endRecord := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Removing this computer from your account...")
 			serverRecordNotice := removeOwnServerRecord(actionContext(command, nil))
 			endRecord(serverRecordNotice == "")
