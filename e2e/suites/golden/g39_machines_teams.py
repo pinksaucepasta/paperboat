@@ -18,7 +18,11 @@ it reports becomes one step.
              machine name) on the owner's host with the second account's profile and a fifth machine of that account.
   billing    billing_checks.py through fixture_checks.py: a team's seats, invoices, cancel, yearly plan, top-up, the
              sandbox purchase with its refund and a failed renewal. They make their own accounts and need the Stripe
-             sandbox settings, so a run without them is SETUP-FAIL."""
+             sandbox settings, so a run without them is SETUP-FAIL.
+
+Grouped runner class: OWN. The row buys its own team, signs in a second account, enrolls containers and changes the
+smoke's paid team (Require SSO), so it never shares a cell. SSO hook: identity.sso_login takes the SSO user's Account;
+when e2e/fixtures/sso_idp.py lands, replace the `sso_user = smoke_g39.fixture_account(...)` line in run() with it."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import build, devices, identity, smoke_g39, team_hosts_g39, teams
@@ -124,6 +128,8 @@ def run(t):
 
     with t.setup('the Stripe sandbox settings (SETUP-FAIL before anything is bought)'):
         smoke_g39.require_stripe_sandbox()
+        if not store_down:
+            smoke_g39.require_s3_keys()
     with t.setup('pb login on the owner\'s machines'):
         common.sign_in(t, machine, owner)
         common.sign_in(t, peer, owner)
@@ -134,7 +140,7 @@ def run(t):
         smoke_team = smoke_g39.smoke_team()
         operator = smoke_g39.fixture_account(t, 'operator', smoke_g39.operator_state())
         smoke_member = smoke_g39.fixture_account(t, 'smoke-member', smoke_g39.member_state())
-        sso_user = smoke_g39.fixture_account(t, 'sso-user', smoke_g39.sso_state())
+        sso_user = smoke_g39.fixture_account(t, 'sso-user', smoke_g39.sso_state())  # SSO hook: sso_idp.py goes here
         for device, role in ((biz, 'biz'), (biz_peer, 'peer')):
             devices.provision(t, device, operator, t.unique(role))
             common.sign_in(t, device, operator)

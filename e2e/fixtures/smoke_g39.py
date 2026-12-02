@@ -161,6 +161,9 @@ STRIPE_SETTINGS = (('E2E_STRIPE_SANDBOX_HOST', 'SMOKE_STRIPE_SANDBOX_HOST'),
                    ('E2E_STRIPE_SANDBOX_KEY_FILE', 'SMOKE_STRIPE_SANDBOX_KEY_FILE'))
 
 
+FIXTURE_SETTINGS = ('SMOKE_CONSOLE_ORIGIN', 'SMOKE_PW_CHROMIUM', 'SMOKE_FIXTURE_HOST', 'SMOKE_FIXTURE_PB')
+
+
 def require_stripe_sandbox():
     """billing_checks.py's sandbox actions (renewal failure, refund) ssh to the host that holds the sandbox key. Without
     these two settings the row cannot run them: SETUP-FAIL naming both, never a skip."""
@@ -173,6 +176,17 @@ def require_stripe_sandbox():
     if missing:
         raise V.SetupError(f'the Stripe sandbox checks need {" and ".join(missing)} (operator-local targets.json smoke '
                            'values, or E2E_STRIPE_SANDBOX_HOST / E2E_STRIPE_SANDBOX_KEY_FILE)')
+    # fixture_checks.Machines() reads these as ENV[...]: a missing one would be a KeyError, i.e. a FAIL, not a SETUP-FAIL
+    missing = [name for name in FIXTURE_SETTINGS if not config.setting(name, name, default='')]
+    if missing:
+        raise V.SetupError(f'the billing checks need the smoke settings {", ".join(missing)} (operator-local targets.json)')
+
+
+def require_s3_keys():
+    """The S3 fixture's key files must exist; their contents are never read here."""
+    missing = [str(path) for path in s3_keys() if not path.is_file()]
+    if missing:
+        raise V.SetupError(f'the audit stream S3 check needs the key files {", ".join(missing)}')
 
 
 def stripe_env():

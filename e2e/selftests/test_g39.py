@@ -255,9 +255,31 @@ class Wiring(unittest.TestCase):
 
     def test_with_them_billing_gets_them_as_the_smoke_names_and_the_key_stays_a_path(self):
         values = {'SMOKE_STRIPE_SANDBOX_HOST': 'root@sandbox.example.test', 'SMOKE_STRIPE_SANDBOX_KEY_FILE': '/keys/stripe'}
-        with mock.patch.object(config, 'setting', side_effect=lambda env, smoke=None, default=None: values[smoke]):
+        fixture = {name: 'x' for name in S.FIXTURE_SETTINGS}
+        with mock.patch.object(config, 'setting', side_effect=lambda env, smoke=None, default=None: {**values, **fixture}[smoke]):
             S.require_stripe_sandbox()
             self.assertEqual(S.stripe_env(), values)
+
+    def test_a_missing_fixture_setting_is_setup_fail_naming_it_not_a_keyerror(self):
+        values = {'SMOKE_STRIPE_SANDBOX_HOST': 'h', 'SMOKE_STRIPE_SANDBOX_KEY_FILE': 'k', 'SMOKE_CONSOLE_ORIGIN': 'o',
+                  'SMOKE_PW_CHROMIUM': 'c', 'SMOKE_FIXTURE_HOST': ''}
+        with mock.patch.object(config, 'setting', side_effect=lambda env, smoke=None, default=None: values.get(smoke, default)):
+            with self.assertRaises(V.SetupError) as error:
+                S.require_stripe_sandbox()
+        self.assertIn('SMOKE_FIXTURE_HOST', str(error.exception))
+        self.assertIn('SMOKE_FIXTURE_PB', str(error.exception))
+        self.assertNotIn('SMOKE_CONSOLE_ORIGIN', str(error.exception))
+
+    def test_missing_s3_key_files_are_setup_fail_naming_the_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            present = Path(directory) / '.f19-s3ak'
+            present.write_text('SECRETVALUE')
+            with mock.patch.object(S, 's3_keys', return_value=(present, Path(directory) / '.f19-s3sk')):
+                with self.assertRaises(V.SetupError) as error:
+                    S.require_s3_keys()
+        self.assertIn('.f19-s3sk', str(error.exception))
+        self.assertNotIn('SECRETVALUE', str(error.exception))
+        self.assertNotIn('.f19-s3ak', str(error.exception))
 
     def test_a_fixture_session_is_copied_privately_to_the_browser_runner_only(self):
         t = Ticket()
