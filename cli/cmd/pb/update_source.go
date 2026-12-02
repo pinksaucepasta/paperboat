@@ -320,7 +320,14 @@ func updaterActivation(ctx context.Context) (updated.ControlResponse, error) {
 // refuseUpdateWhileActivating refuses at once while an activation is finishing; a status that cannot be read proceeds.
 func refuseUpdateWhileActivating(ctx context.Context) error {
 	response, err := updaterActivation(ctx)
-	if err != nil || !response.Activating {
+	if err != nil {
+		// Windows: the activator closes the updater's pipe while it switches services; its SCM state still says.
+		if running, _ := updateDependenciesOf(ctx).activating(); running {
+			return activationRefusal(updated.ControlResponse{}, hostdproto.ErrMaintenanceBusy)
+		}
+		return nil
+	}
+	if !response.Activating {
 		return nil
 	}
 	return activationRefusal(response, hostdproto.ErrMaintenanceBusy)

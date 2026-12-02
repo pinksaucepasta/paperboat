@@ -19,6 +19,7 @@ type updateDependencies struct {
 	openConnections func(context.Context) (liveconnections.Counts, error)
 	exportBundle    func(ctx context.Context, directory, output string) (version string, err error) // the signed official release as a .pb-update bundle
 	releaseVersion  func(context.Context) (string, error)                                           // the signed official release version, read without the updater
+	activating      func() (bool, error)                                                            // Windows: the update activator service runs (the updater's pipe is closed meanwhile)
 }
 
 type updateDependenciesKey struct{}
@@ -33,6 +34,7 @@ func defaultUpdateDependencies() updateDependencies {
 		openConnections: openConnectionsForUpdate,
 		exportBundle:    exportOfficialBundle,
 		releaseVersion:  fetchSignedReleaseVersion,
+		activating:      platformUpdateActivating,
 	}
 }
 

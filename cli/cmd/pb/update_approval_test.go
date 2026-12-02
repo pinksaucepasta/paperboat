@@ -651,3 +651,24 @@ func TestUpdateCheckWhileTheUpdaterRestartsSaysRetry(t *testing.T) {
 		}
 	}
 }
+
+// Windows: while the activator switches services nothing answers on the updater's pipe; the activator service
+// itself runs, and check and status say an update is in progress (winpool 12-02: check said "available", status
+// "updater is not answering" for the first ~35 s of an activation).
+func TestUpdateCheckAndStatusWhileTheActivatorRunsSayInProgress(t *testing.T) {
+	fixture := startUpdateApprovalControlFixture(t)
+	fixture.mu.Lock()
+	fixture.drop = true
+	fixture.mu.Unlock()
+	var installed pendingInstallRecord
+	ctx := withUpdateDependencies(pendingUpdateContext(t, fixture, &installed, false), func(deps *updateDependencies) {
+		deps.activating = func() (bool, error) { return true, nil }
+	})
+	for _, args := range [][]string{{"update", "check"}, {"update", "status"}, {"update", "--json"}} {
+		var stdout, stderr bytes.Buffer
+		code := run(ctx, args, &stdout, &stderr)
+		if out := stdout.String() + stderr.String(); code == 0 || !strings.Contains(out, "is in progress") || strings.Contains(out, "not answering") {
+			t.Fatalf("%v while the activator runs: %d %q %q", args, code, stdout.String(), stderr.String())
+		}
+	}
+}

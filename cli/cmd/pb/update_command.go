@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
@@ -212,6 +213,9 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 		result := updateStatusCommandResult(buildinfo.Version, response, snapshot)
 		result.HostService = updateHostServiceState(ctx)
 		return writeUpdateStatusResult(command, result)
+	}
+	if running, _ := updateDependenciesOf(ctx).activating(); running {
+		return activationRefusal(updated.ControlResponse{}, hostdproto.ErrMaintenanceBusy)
 	}
 	if updaterRestarting(ctx, err) {
 		// The updater socket is gone while the updater restarts to activate an approved update (the test host 2026-10-27).
