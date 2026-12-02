@@ -378,6 +378,22 @@ Machines record no sender, so there is no From column.
 Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …/{id}/approve|decline`
 (`expected_generation`); they carry account IDs only, so a request reads "A teammate wants to send…".
 
+## Access and Recipes (file editors)
+
+`/access` and `/recipes` are text-file editors, not forms (user decision 2026-11-21 removed only the
+experimental visual editor; commit 75c21a7d05 removed both pages by mistake and they were restored
+2026-12-02). Nothing was removed from the server or CLI side.
+
+- **Access** (Configure group): Policy file (server validation as you type, Format, Review changes before
+  Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
+  Config sync tab (0c7351ed97).
+- **Recipes** (Configure group, top-level `/recipes`, not under Settings): list, show, new and edit as a file
+  (server error lines with line:column), rotate and revoke with a code, the token shown once; recipes that
+  read a vault need ENV unlocked (`lib/recipe-vaults.ts`, `lib/recipe-token.ts`).
+- Placement is one place: `lib/sections.ts` (`sections.access`, `sections.recipes`, `navigationGroups`).
+- Removed on purpose: the Rules table beside the policy file (`policy-rules.tsx`) and the Form view of the
+  recipe editor (`recipe-form.tsx`), with `lib/jsonc-edit.ts` that only they used.
+
 ## Config sync
 
 Read-only (`lib/config-sync.ts`, `components/config/`), from the existing
