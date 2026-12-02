@@ -30,7 +30,7 @@ def main():
                 raise RuntimeError(command + ' leaked personal machines into the empty team')
         if invoke(pb, 'status', '--json')['machines']:
             raise RuntimeError('local status leaked personal machines into the empty team')
-        invoke(pb, 'auth', 'switch', 'personal', raw=True)
+        invoke(pb, 'switch', 'personal', raw=True)
         actual = invoke(pb, 'machine', 'list', '--all', '--json')['machines']
         if {machine['id'] for machine in actual} != expected:
             raise RuntimeError('auth switch did not restore personal inventory')

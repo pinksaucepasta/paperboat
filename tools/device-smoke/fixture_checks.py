@@ -76,7 +76,7 @@ class Machines(contextlib.ExitStack):
 
     def __init__(self):
         super().__init__()
-        self.run_id = '%s-%s' % (time.strftime('%H%M%S', time.gmtime()), secrets.token_hex(2))
+        self.run_id = '%s%s-%s' % (os.environ.get('SMOKE_RUN_TAG', ''), time.strftime('%H%M%S', time.gmtime()), secrets.token_hex(2))
         self.leftovers = []  # what a cleanup step could not remove: reported with the result, never hidden
         self.env = dict(os.environ, ORIGIN=ENV['SMOKE_CONSOLE_ORIGIN'], PW_CHROMIUM=path('SMOKE_PW_CHROMIUM'), SMOKE_CT_DOCKER=DOCKER,
                         **({'PW_MODULE': path('SMOKE_PW_MODULE')} if ENV.get('SMOKE_PW_MODULE') else {}),

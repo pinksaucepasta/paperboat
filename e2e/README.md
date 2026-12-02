@@ -3,6 +3,16 @@
 The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is the golden table (id, steps, pass
 
 The soft-launch gate tests, G-01..G-35 and G-48, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-35 and G-52, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-35, G-40 and G-44, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-54, and nothing else. The spec is the golden table (id, steps, pass
+
+The soft-launch gate tests, G-01..G-46, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -440,6 +450,29 @@ sent only to a host this cell claimed. Sleep/wake (PL-08) is recorded as `SKIP` 
 the claimed hosts cannot be put to sleep and woken from the controller. Sabotage switches: `target-offline` (the peer is stopped
 before the restart checks) and `reboot-skipped` (no reboot is sent, so the boot id never changes).
 
+## G-42: accounts: console pages, sign-up, +tag alias refused, deletion
+
+A throwaway account of the row's own signs up through the console (`fresh_account.mjs signup`) and lands signed in. Its address with a
+`+tag` is signed up as a new account and must be refused, naming the existing address (`plus_alias_signup.mjs`). Then the same
+account deletes itself through Delete account (`fresh_account.mjs delete`, signing in again when the server asks for a recent sign-in)
+and the console answers 204 and signs out. The console page checks (`console/scripts` check-layout.mjs, check-answers-readable.mjs,
+check-requests-menu.mjs) read the cell's shared account and change nothing. Every script runs on the browser runner, never on the
+controller, through `e2e/fixtures/smoke_g42.py`. Classification: OWN (the deletion destroys the row's own account; the shared account is read-only).
+
+## G-54: CLI help matches the reference; refusals name the step and the fix
+
+SHARED (needs `account`, `devices:2`): one signed-in client and one paired target of the cell. Nothing is installed, paired or bought for the row.
+The client's `pb --json` lists every command and `pb <command> --help --json` its flags (one `sh` loop on the machine, about 300 commands). Both are
+compared with the reference pages of the commit the pb under test was built from (`git archive` of `cli/docs/cli` at the build manifest's commit, not the
+harness checkout: the final golden runs a main with pages the checkout may lack; the Options and inherited-Options blocks), and every mismatch is
+listed: a command without a page, a page without a command (group pages need a child), a documented flag the CLI lacks, a flag the CLI lacks in the docs.
+The refusals (signed out, unknown machine twice, a workspace not joined, a bad machine name, a bad flag, a bad subcommand, and last the offline machine)
+run in text and with `--json`. Signed out uses a throwaway `HOME` on the client, so the shared account stays signed in. Each must exit non-zero, name what
+failed (words per refusal in `refusals()`; the bad flag must name the flag and the bad subcommand the word, so the row FAILs while the CLI answers only
+"The command arguments are invalid"), name a next step, carry a snake_case code (`error.code`; `pb exec --json` prints `error_code`), and show no raw Go
+error or bare 500. The offline step is last: it stops the target's daemon, and the cleanup starts it and waits for Online. A plan limit is not provoked
+(a throwaway Free account is far from its limits); the Go tests keep it. `stale-docs` and `server-unreachable` are the sabotage variants.
+
 ## A golden run in shards
 
 Rows that land after a golden started run as later shards against the same build: `python3 -m e2e run --tests G-42,G-25 ...
@@ -592,3 +625,87 @@ They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST`, node and C
 Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
 Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
 owner's two machines are paired through `devices.provision`. The team-machine transfer and removal, `pb reset`, the re-pair and the revoke run last. The row needs five Linux machines (`devices:5`). Classification: LAST.
+
+
+## G-52: pb switch between Personal and a team, pb auth, pb setup recovery, pb reset then pb pair
+
+The row wraps four device-smoke checks on the cell's own account and machine (`e2e/fixtures/smoke_g52.py`, the smoke files copied
+with `smokerun.stage`): `workspace_lifecycle.py` (switch to an empty team and back: no personal machines or environments there, the
+enrollment unchanged), `setup_recovery.py` (`sigint`: Ctrl-C at the admitted checkpoint; `network`: the server connection cut mid-pair;
+both must recover the same machine identity, Inbox and a healthy doctor), `auth_lifecycle.py` (logout revokes the session, signed-out
+commands say `pb login`, a browser approval signs in again) and `reset_lifecycle.py` (`reset`, then `pair`: a wrong hostname is refused;
+the new record keeps the name and local address, the old record is gone, the Inbox file stays).
+
+The workspace check cannot buy its own team (`pb team create` opens a paid Checkout), so the row buys one in the console
+(`teams.create`) and passes it as `PAPERBOAT_SMOKE_TEAM`; the account's deletion removes it. The machine runs the checks with its
+real HOME (`PB_SMOKE_ALLOW_REAL_HOME=1`, the device under test). `auth_lifecycle.py` waits for a browser approval: it runs detached on
+the device, its approval link is approved as the owner (`approve_cli_login`), and its receipt is read when it ends.
+
+The row is LAST: the network cut, the logout and the reset sign the shared machine out or change its setup, so they run after the
+non-destructive checks, and the machine is signed in as the owner again before the row ends (also in cleanup).
+
+Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, `--managed-ssh`, `--recovery-output`, foreground, machine-guard)
+have no smoke check on main beyond the interrupted and recovered setup above; `auth_lifecycle.py`'s signed-out commands run after its
+logout on the shared machine rather than under a throwaway HOME, because the check's own logout is what makes them signed out.
+
+Smoke fixes made for this row: `workspace_lifecycle.py` called `pb auth switch`, which no longer exists (the workspace switch is the
+top-level `pb switch`).
+
+## G-51: billing edge cases (wraps the billing smoke checks)
+
+G-51 is an OWN row: every wrapped check must start from a Free account and buys, cancels, lets a renewal fail or removes seats, so it makes
+its own throwaway accounts (the smoke's `fresh_account.mjs`, `final-<hex>@`, deleted at its end) and cannot share the cell's account or paid
+workspace; its `needs` is one Linux host only. It runs `tools/device-smoke/fixture_checks.py <check>` unchanged on the controller (six checks,
+at most three at a time), with `SMOKE_FIXTURE_HOST` = the cell's own Linux host (Docker, `sudo -n docker`), `SMOKE_FIXTURE_PB` = the build under test for that
+host's architecture, `SMOKE_RESULTS_DIR` = `<cell>/smoke`, and the Stripe sandbox settings by name (`E2E_STRIPE_SANDBOX_HOST` /
+`SMOKE_STRIPE_SANDBOX_HOST`, `E2E_STRIPE_SANDBOX_KEY_FILE` / `SMOKE_STRIPE_SANDBOX_KEY_FILE`; the key is never read here). One step per check maps
+its receipt (`{"check","status","detail"}`, a missing receipt or a `LEFT BEHIND` detail is FAIL): `billing-declined-card` (PL-30),
+`billing-renewal-failure` (PL-31), `billing-topup` (PL-32), `billing-team-lifecycle` (PL-33 seats), `billing-usage-categories` (PL-34, which runs
+`usage_categories.py`), `billing-sandbox-purchase` (PL-35). Seven more steps read the check's step log for today's billing changes: the seat
+reduction surviving cancel then keep-plan (L37), the Seats section's scheduled seat count while cancelling, after keep-plan, right after
+Remove seats and after a reload (L38), and an abandoned Checkout neither blocking a new one nor staying payable (L38). A timeout interrupts the
+smoke with SIGINT so it deletes its own accounts and containers; the last step lists `fx-*` containers on the host and the cleanup removes them.
+`e2e/selftests/test_g51.py` fails when a step name the row reads is renamed in the smoke.
+
+## G-40: pb exec stops on --timeout and Ctrl-C, runs 30+ minutes, pb ping and pb wait
+
+    python3 -m e2e run --tests G-40 --platforms linux --copies 1                       # ~40 min: one command runs 1801 s
+
+Wraps three checks of `tools/device-smoke` unchanged, run against the cell's own account and machines through
+`fixtures/smokerun.py`: `exec_cancel.py <target>` (a sleeping remote python is stopped by `--timeout 15s`: exit 124, one `exec_timeout`
+event; by a real Ctrl-C: exit 130, one `exec_canceled` event; the remote pid is gone), `exec_lifecycle.py <target> --check readiness`
+(`pb ping --count 2 --json` twice with path and timing, `pb wait --for runtime|transport|ssh` each `ready`) and
+`exec_long.py <target> --seconds 1801`. One step per check; each passes on exit 0 plus the check's own receipt line.
+On Linux and macOS the checks and the files they import are copied to the client machine and run there with its python3 (they drive the
+installed pb and read its `machine-registration.json`); on Windows they run on the controller and reach pb.exe over ssh as the smoke suite does.
+macOS and Windows run both directions with a Linux peer; the long command runs in the first direction only. Not wrapped: the output, stdin
+and 50+10 repeated-exec checks of `exec_lifecycle.py` (F4-01, F4-06 stay with G-12 and the smoke suite).
+
+## G-44: shell completion
+
+    python3 -m e2e run --tests G-44 --platforms linux --copies 1
+
+Wraps `tools/device-smoke/completion_lifecycle.py <target>` the same way: the four scripts (`pb completion bash|zsh|fish|powershell`)
+generate, the platform's shell accepts its own (bash registers `pb`; zsh and fish are syntax-checked when installed; PowerShell on the
+Windows device completes `pb ex`), `pb __complete ''` offers the main commands and the machine's name follows `exec`, `connect`, `ssh`,
+`ping` and `machine revoke`. Both directions on macOS and Windows. The names come from the client's own daemon, so the step first waits (up to
+2 min) until `pb __complete exec ''` offers the target; a Linux client needs `bash-completion` installed (the check loads it before sourcing the
+bash script), else the cell stops in setup naming the package. Sabotage `daemon-stopped` stops the client's daemon, so no names are offered.
+
+## G-46: the control plane is unreachable on the cell's own hosts
+
+Wraps the existing outage smoke as it is (`tools/device-smoke`: `control_outage.py`; `control_outage_mac.py` / `control_outage_windows.py`;
+`update_outage.py`), one step per smoke check, against the cell's own throwaway account and hosts. Claims a Linux docker host and the machine
+under test (a Mac or Windows machine is claimed last). Linux: three containers on the host are paired (`control_outage.py setup`), the drill runs,
+the subject (a real Linux machine) loses its route to the API addresses by its own iptables (lifted by its own timer and by cleanup) and a
+control-plane action (`pb machine add`) must fail in words with no Go error, then `update_outage.py`. macOS and Windows: two containers
+(`tools/probe/canary-setup.sh`), then `drill`, `revoke`, `revoked` and `update_outage.py`. Enrollment tokens are minted on demand by a loopback
+server in the cell's process (never on a command line). The cut is the smoke's own and only touches the cell's machines and containers, for the
+API addresses; the shared server, edges and relays are never stopped, drained or redeployed.
+
+    E2E_G46_OUTAGE_SECONDS=660 python3 -m e2e run --tests G-46 --platforms linux --copies 1     # 660 s is the default (ten minutes)
+    python3 -m e2e run --tests G-46 --platforms linux --copies 1 --break G-46:plane-not-cut      # must FAIL
+
+Not run, and recorded in `result.json` notes: `ssh_control_outage.sh` (enrols its containers from a signed-in operator CLI and cleans up as the
+operator) and a server redeploy (would restart the real server). Linux does not run `control_outage.py revoke` (the drill revokes `r`; a second
+fresh `r` would be a second setup). Class: **OWN** (a network cut on its hosts).
