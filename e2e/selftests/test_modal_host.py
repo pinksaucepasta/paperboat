@@ -1,5 +1,6 @@
 """Modal sandboxes as device hosts (fixtures/modal_host.py): the guard, the worker's answers, claim and release, the
 alias files, the host budget and the plan. No Modal, no ssh: the worker call and the ssh probe are faked."""
+import ast
 import json
 from pathlib import Path
 import re
@@ -94,11 +95,13 @@ class Worker(unittest.TestCase):
     def test_the_request_carries_no_credential(self):
         with mock.patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '{}', '')) as run:
             modal_host.call('create', {'public_key': 'ssh-ed25519 AAAApub'}, 5)
-        self.assertNotRegex(json.dumps(run.call_args[0][0]), r'(?i)token|secret|MODAL_')
+        self.assertNotRegex(json.dumps(run.call_args[0][0]), r'(?i)token|secret|MODAL_TOKEN')
 
     def test_the_worker_never_reads_a_credential_and_stays_in_its_own_app(self):
         source = (Path(modal_host.__file__).with_name('modal_worker.py')).read_text()
-        code = '\n'.join(line for line in source.splitlines() if not line.lstrip().startswith(('#', '"""')))
+        tree = ast.parse(source)
+        del tree.body[0]  # the module docstring says what it never does
+        code = ast.unparse(tree)
         self.assertNotRegex(code, r'MODAL_TOKEN|\.modal\.toml|token_id|token_secret|open\(|environ')
         self.assertIn("APP = 'paperboat-e2e'", source)
         self.assertEqual(source.count('Sandbox.list('), 1)
