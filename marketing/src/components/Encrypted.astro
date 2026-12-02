@@ -14,7 +14,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
 
 <div class="d-head">
   <h2 class="d-title">Encrypted end to end.</h2>
-  <p>Terminals, file contents and ENV values are encrypted between your own machines. We can't read them.</p>
+  <p>Terminals, file contents and ENV values are encrypted between your own machines, with keys made on each machine that never leave it. We can't read them.</p>
 </div>
 
 <div class="frame">
@@ -29,7 +29,6 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
         <div class={`machine ${side}`}>
           <div class="name"><b>{name}</b><i></i></div>
           <div class="os">{os}</div>
-          <div class="key"><Fragment set:html={lock} />Keys stay here</div>
         </div>
       ))
     }
@@ -49,7 +48,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
 
   .diagram {
     position: relative;
-    height: 290px;
+    height: 266px;
     border-bottom: 0.5px solid var(--rule);
     background: #f5f7fb;
   }
@@ -58,7 +57,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     position: absolute;
     left: 228px;
     right: 228px;
-    top: 98px;
+    top: 88px;
     height: 1px;
     background: var(--cobalt);
   }
@@ -66,7 +65,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
   .pill {
     position: absolute;
     left: 50%;
-    top: 86px;
+    top: 76px;
     transform: translateX(-50%);
     display: inline-flex;
     align-items: center;
@@ -85,7 +84,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     position: absolute;
     left: 138px;
     right: 138px;
-    top: 150px;
+    top: 126px;
     height: 70px;
     border: 0.5px dashed #aeb3bd;
     border-top: 0;
@@ -95,7 +94,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
   .relay {
     position: absolute;
     left: 50%;
-    top: 204px;
+    top: 180px;
     transform: translateX(-50%);
     padding: 7px 13px;
     border: 0.5px solid #e3e6ee;
@@ -109,7 +108,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
 
   .sealed {
     position: absolute;
-    inset: 250px 0 auto;
+    inset: 226px 0 auto;
     text-align: center;
     font-size: var(--text-small);
     color: var(--fog);
@@ -158,17 +157,6 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     color: #8a8d94;
   }
 
-  .key {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 10px;
-    padding: 5px 8px;
-    border-radius: 7px;
-    background: #f4f5f8;
-    font-size: var(--text-tiny);
-    color: #3d4047;
-  }
 
   .facts {
     display: grid;
