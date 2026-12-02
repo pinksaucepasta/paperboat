@@ -260,8 +260,24 @@ def revoke_drill(args):
 def active_name(host, from_ct, stem):
     """The online enrollment named stem or stem-N: a name already used by an earlier, revoked record is numbered."""
     rc, out = in_ct(host, from_ct, f"{PB} machine list", 60)
-    names = [line.split()[0] for line in out.splitlines() if re.match(rf"^{re.escape(stem)}(-\d+)?\s", line) and " online " in line]
-    return names[-1] if names else stem
+    if rc != 0:
+        raise RuntimeError(f"pb machine list failed: {out.strip()[-150:]}")
+    rows = []
+    for line in out.splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        alias, mid = parts[0], parts[-1]
+        if mid == stem or re.match(rf"^{re.escape(stem)}(-\d+)?$", alias):
+            rows.append((alias, " online " in line))
+    if not rows:
+        return stem  # revoke_machine then fails clearly with the server's "not found"
+    if len(rows) > 1:
+        online = [alias for alias, is_online in rows if is_online]
+        if len(online) == 1:
+            return online[0]
+        raise RuntimeError(f"several machines match {stem!r}: {', '.join(a for a, _ in rows)}")
+    return rows[0][0]
 
 
 def revoke_machine(host, from_ct, name):
@@ -278,7 +294,12 @@ def cleanup(args):
     state = load()
     host = state["host"]
     for victim in ("r", "b", "a"):  # each from a machine that is still signed in; a last, from itself
-        ok, detail = revoke_machine(host, NAMES["a"], active_name(host, NAMES["a"], NAMES[victim]))
+        try:
+            name = active_name(host, NAMES["a"], NAMES[victim])
+        except RuntimeError as error:
+            print("NOT revoked " + NAMES[victim], error)
+            continue
+        ok, detail = revoke_machine(host, NAMES["a"], name)
         print(("revoked " if ok else "NOT revoked ") + NAMES[victim], detail)
     host_run(host, "sudo -n docker rm -f " + " ".join(NAMES.values()), 120)
 
