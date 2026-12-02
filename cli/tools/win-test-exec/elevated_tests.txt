@@ -3,6 +3,7 @@
 # session does. CI runs the rest with `win-test-exec` and these with `win-test-exec -elevated`.
 TestBrowserAliasesRequireOwnedHTTPSGatewayAndCanonicalShape
 TestBrowserAliasesRequireOwnedHTTPSListenerAndReservationLimits
+TestCertificateForTheBareDomainNeedsOnlyTheOwnedGateway
 TestCertificateCachePrunesWithdrawnAliasesAndRefreshesCRL
 TestCertificateRequiresExactAliasAndGatewayOwnership
 TestCertificateWaitCancelsWithoutBlockingRegistry
