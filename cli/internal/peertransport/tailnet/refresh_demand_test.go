@@ -239,3 +239,42 @@ func TestUnbudgetedRefreshesWaitForTheServersRetryAfter(t *testing.T) {
 		}
 	}
 }
+
+// A renewal queued behind one the server answers with a Retry-After waits it out instead of sending as soon as the
+// slot frees (Hydrogen review of 6e218849b9: N queued callers were N requests inside the hold).
+func TestQueuedRenewalWaitsForARetryAfterItsPredecessorGot(t *testing.T) {
+	previous := renewalBudget
+	renewalBudget = &tokenBucket{refill: time.Nanosecond, burst: 1e9}
+	t.Cleanup(func() { renewalBudget = previous })
+	a, c, signer, _ := networkTestAuthority(t)
+	if err := a.Apply(t.Context(), networkToken(t, signer, c)); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	var calls atomic.Int32
+	var second atomic.Int64
+	client := networkAPIFunc{configuration: func(context.Context, string) (string, error) {
+		if calls.Add(1) == 1 {
+			<-release
+			return "", &api.APIError{Status: http.StatusTooManyRequests, RetryAfter: 2 * time.Second}
+		}
+		second.CompareAndSwap(0, time.Now().UnixNano())
+		c.Generation++
+		return networkToken(t, signer, c), nil
+	}}
+	first := make(chan error, 1)
+	go func() { first <- a.Refresh(t.Context(), client) }()
+	waitFor(t, 5*time.Second, "the first renewal", func() bool { return calls.Load() == 1 })
+	queued := make(chan error, 1)
+	go func() { queued <- a.Refresh(t.Context(), client) }()
+	time.Sleep(100 * time.Millisecond) // queued on the slot
+	answered := time.Now()
+	close(release)
+	<-first
+	if err := <-queued; err != nil {
+		t.Fatal(err)
+	}
+	if gap := time.Duration(second.Load() - answered.UnixNano()); gap < 1500*time.Millisecond {
+		t.Fatalf("the queued renewal was sent %v after a 2 s Retry-After", gap)
+	}
+}

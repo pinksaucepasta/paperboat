@@ -161,18 +161,13 @@ func (a *Authority) Refresh(ctx context.Context, client NetworkAPI) error {
 	return a.refresh(ctx, client, time.Time{})
 }
 
-// awaitBudget holds a renewal for the process budget (a machine engine; urgent: only for a 429's hold), and every
-// renewal, also outside the budget (CLI role, whose own requests the budget does not count), for the server's Retry-After.
+// awaitBudget holds a machine engine's renewal for the process budget (urgent: only for a 429's hold). The server's
+// Retry-After holds every role in refresh itself.
 func (a *Authority) awaitBudget(ctx context.Context, urgent bool) error {
-	if a.budgeted() {
-		return renewalBudget.wait(ctx, urgent)
-	}
-	select {
-	case <-time.After(renewalBudget.retryAfter(time.Now())):
+	if !a.budgeted() {
 		return nil
-	case <-ctx.Done():
-		return ctx.Err()
 	}
+	return renewalBudget.wait(ctx, urgent)
 }
 
 // RefreshForAdmission renews before admitting a stream whose server-signed credential names a grant this host does
@@ -248,6 +243,10 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 	}
 	if !since.IsZero() && a.refreshedFrom.After(since) {
 		return nil
+	}
+	// Inside the slot: renewals queued behind one the server answered with a Retry-After wait it out too, every role.
+	if err := renewalBudget.waitRetryAfter(ctx); err != nil {
+		return err
 	}
 	started := time.Now()
 	// The configuration held here is the base of a delta answer (peernetwork.ConfigurationDelta); an answer that does
