@@ -1,0 +1,11 @@
+[Unit]
+Description=Deliver the status Worker's canary alerts to the coordinator thread (dev tooling, not a canary)
+
+[Service]
+Type=oneshot
+# User unit on the dev host. The mode-0600 EnvironmentFile holds ALERTS_URL (https://<status origin>/api/alerts), ALERTS_TOKEN_FILE and CANARY_ALERT_THREAD.
+EnvironmentFile=%h/.config/paperboat-alerts-relay.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/alerts-relay/alerts_relay.py
+TimeoutStartSec=120
+Nice=10
