@@ -4,6 +4,7 @@ logic is not tested here."""
 import contextlib
 import os
 import stat
+import subprocess
 import tempfile
 import textwrap
 import time
@@ -152,7 +153,9 @@ if check == 'bad':
 if check == 'crash':
     raise RuntimeError('no receipt')
 if check == 'hang':
+    time.sleep(float(os.environ.get('FAKE_SLOW_START', 0)))  # a loaded host starting Python late
     try:
+        (results / 'ready').write_text('yes')
         time.sleep(60)
     except KeyboardInterrupt:  # the smoke's ExitStack deletes its accounts here
         (results / 'cleaned').write_text('yes')
@@ -189,7 +192,25 @@ class Subprocess(unittest.TestCase):
         self.assertIn('RuntimeError', got.failure())
 
     def test_a_timeout_interrupts_the_smoke_so_it_cleans_up_and_is_a_failure(self):
-        got = self.runner.run('hang', 5)  # long enough for the fake to start on a loaded host, or SIGINT lands before its handler
+        self.check_timeout_cleanup()
+
+    def test_a_smoke_that_starts_later_than_the_timeout_still_cleans_up(self):
+        self.runner.env['FAKE_SLOW_START'] = '6'
+        self.check_timeout_cleanup()
+
+    def check_timeout_cleanup(self):
+        ready, real = self.results / 'fixture-checks' / 'ready', subprocess.Popen
+
+        class StartedFirst(real):  # the timeout clock starts when the fake's cleanup is armed, however late a loaded host starts it
+            def communicate(this, input=None, timeout=None):
+                if timeout == 5:
+                    deadline = time.monotonic() + 120
+                    while not ready.exists() and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                return super().communicate(input, timeout)
+
+        with mock.patch.object(smoke.subprocess, 'Popen', StartedFirst):
+            got = self.runner.run('hang', 5)
         self.assertFalse(got.ok)
         self.assertIn('no receipt within 5 s', got.failure())
         self.assertEqual((self.results / 'fixture-checks' / 'cleaned').read_text(), 'yes')
