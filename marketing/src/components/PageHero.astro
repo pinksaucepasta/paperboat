@@ -1,7 +1,7 @@
 ---
 /**
  * The top of a redesigned inner page: a wash in the page's own colour, the h1, a sentence or two,
- * the two buttons, and the page's own picture in a white frame (slot "visual").
+ * the two buttons, and the page's own picture in a white frame (slot "visual") or, unframed, the default slot.
  */
 interface Props {
   title: string
@@ -23,7 +23,8 @@ const { title, tint, narrow = false } = Astro.props
     </div>
   </div>
   <div class="wrap">
-    <div class:list={["hero-frame", { narrow }]}><slot name="visual" /></div>
+    {Astro.slots.has("visual") && <div class:list={["hero-frame", { narrow }]}><slot name="visual" /></div>}
+    <slot />
   </div>
 </section>
 

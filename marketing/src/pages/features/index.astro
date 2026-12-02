@@ -62,7 +62,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
     <PageHero title="Everything in one install" tint="#e3e9fb">
       <p slot="lede">Install Paperboat on your machines and all of this works between them, on Linux, macOS and Windows. Every feature is free for personal use.</p>
 
-      <div slot="visual" class="all">
+      <div class="all">
         {
           featureGroups.map((group) => (
             <div class="all-col">
@@ -308,16 +308,27 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 </Page>
 
 <style>
-  /* Hero picture: every feature by name, in its group, each linking to its page. */
+  /* Under the hero text, on the wash itself: every feature by name, in its group, linking to its page. */
   .all {
     display: grid;
-    gap: var(--s4) var(--s5);
-    padding: var(--s4);
+    gap: var(--s5);
+    max-width: 880px;
+    margin: clamp(48px, 6vw, 72px) auto 0;
   }
 
   @media (min-width: 760px) {
     .all {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0;
+    }
+
+    .all-col + .all-col {
+      padding-left: var(--s4);
+      border-left: 0.5px solid color-mix(in srgb, var(--ink) 14%, transparent);
+    }
+
+    .all-col {
+      padding-right: var(--s4);
     }
   }
 
@@ -340,7 +351,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
   }
 
   .all-row:hover {
-    background: var(--surface);
+    background: rgb(255 255 255 / 0.6);
   }
 
   .all-row .chip {
