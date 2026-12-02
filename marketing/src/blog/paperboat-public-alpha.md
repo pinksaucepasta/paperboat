@@ -1,6 +1,6 @@
 ---
 title: Paperboat is in public alpha
-description: Anyone can now sign up and use Paperboat. What works today, what may still change, and how to tell us what breaks.
+description: Anyone can now sign up and use Paperboat. What works today, what may still change, and how to tell me what breaks.
 date: 2026-12-01
 ---
 
@@ -18,7 +18,7 @@ Paperboat is open to everyone as a public alpha. Install it on two of your machi
 
 ## What alpha means
 
-Everything above works, on Linux, macOS and Windows. Some of it will still change while we learn how people use it: commands, limits and parts of the console may move.
+Everything above works, on Linux, macOS and Windows. Some of it will still change while I learn how people use it: commands, limits and parts of the console may move.
 
 Native connections between your machines are end-to-end encrypted, and peer to peer where the network allows. That doesn't change in the alpha.
 
@@ -26,6 +26,6 @@ Native connections between your machines are end-to-end encrypted, and peer to p
 
 Paperboat is free for personal use, with no card needed. Copy the install command from the [home page](/#install), run it on this machine, then on a second one. [Pricing](/pricing/) has the plans for teams.
 
-## Tell us what breaks
+## Tell me what breaks
 
-You'll find rough edges. When you do, open an issue on [GitHub](https://github.com/paperboat-oss), and tell us what you expected and what happened instead.
+You'll find rough edges. When you do, open an issue on [GitHub](https://github.com/paperboat-oss), and tell me what you expected and what happened instead.
