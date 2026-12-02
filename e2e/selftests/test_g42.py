@@ -102,6 +102,13 @@ class Running(unittest.TestCase):
         self.assertEqual(run.call_args.args[1:3], ('fresh_account.mjs', ('delete', '/d')))
         self.assertTrue(any('rm -f /d/account.json' in call for call in host.calls))
 
+    def test_cleanup_without_a_saved_session_only_forgets_the_files(self):
+        host = FakeHost(code=0)
+        host.ssh = lambda script, input=None, timeout=60: (1 if 'state.json' in script else 0, '', '')  # account.json, no state.json
+        with mock.patch.object(S, 'run') as run:
+            S.remove_if_signed_up(host, '/d')
+        run.assert_not_called()
+
     def test_a_failed_cleanup_names_the_step_that_failed(self):
         host = FakeHost(code=0)
         with mock.patch.object(S, 'run', return_value=(1, '', 'no sign-in code arrived')):

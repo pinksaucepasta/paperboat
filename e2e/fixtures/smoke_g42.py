@@ -83,6 +83,10 @@ def remove_if_signed_up(host, directory):
     code, _, _ = host.ssh(f'test -f {shlex.quote(directory)}/account.json', timeout=30)
     if code:
         return
+    code, _, _ = host.ssh(f'test -f {shlex.quote(directory)}/state.json', timeout=30)
+    if code:  # sign-up died before it saved a session: there is nothing to sign in with, only the files to forget
+        host.must(f'rm -f {shlex.quote(directory)}/account.json', 'forget the unfinished account')
+        return
     code, out, err = run(host, 'fresh_account.mjs', ('delete', directory), timeout=900)
     if code:
         raise RuntimeError(f'could not delete the throwaway account: {(err or out).strip()[-300:]}')
