@@ -29,7 +29,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
         <div class={`machine ${side}`}>
           <div class="name"><b>{name}</b><i></i></div>
           <div class="os">{os}</div>
-          <div class="key d-mono">key: local</div>
+          <div class="key"><Fragment set:html={lock} />Keys stay here</div>
         </div>
       ))
     }
@@ -159,6 +159,9 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
   }
 
   .key {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin-top: 10px;
     padding: 5px 8px;
     border-radius: 7px;
