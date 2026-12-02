@@ -1,8 +1,8 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
-import { Image } from "astro:assets"
 import Icon from "./Icon.astro"
-import machines from "../assets/console/machines.png"
+import { posts } from "../blog"
+import { boatPath } from "../site"
 import { consoleUrl } from "../site"
 import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
@@ -15,7 +15,8 @@ const group = (title: string): Group => ({
 })
 const [work, online, setup] = featureGroups.map(group)
 const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
-// The short "Put things online" column goes last, with the spotlight card under it.
+// The short "Put things online" column goes last, with the newest blog post under it.
+const [latest] = await posts()
 const menuColumns = [work, setup, online]
 ---
 
@@ -62,12 +63,14 @@ const menuColumns = [work, setup, online]
               ))}
             </ul>
             {index === menuColumns.length - 1 && (
-              <a class="spot" href="/features/recipes/">
-                <Image src={machines} alt="The console's Machines page" widths={[520, 1040]} sizes="260px" format="png" />
+              <a class="spot" href={`/blog/${latest.id}/`}>
+                <span class="spot-art" aria-hidden="true">
+                  <svg viewBox="0 0 600 360"><path fill-rule="evenodd" fill="currentColor" d={boatPath} /></svg>
+                </span>
                 <span class="spot-text">
-                  <span class="spot-tag d-mono">New</span>
-                  <span class="menu-name">Recipes</span>
-                  <span class="menu-line">Set up a hundred machines in one command, each ready from the start.</span>
+                  <span class="spot-tag d-mono">From the blog</span>
+                  <span class="menu-name">{latest.data.title}</span>
+                  <span class="menu-line">{latest.data.description}</span>
                 </span>
               </a>
             )}
@@ -408,13 +411,18 @@ const menuColumns = [work, setup, online]
       border-color: color-mix(in srgb, var(--ink) 25%, transparent);
     }
 
-    .spot :global(img) {
-      display: block;
-      width: 100%;
-      height: 128px;
-      object-fit: cover;
-      object-position: left top;
-      border-bottom: 0.5px solid var(--rule);
+    /* The app icon: the white boat on the logo's blue gradient. */
+    .spot-art {
+      display: grid;
+      place-items: center;
+      height: 112px;
+      background: linear-gradient(to bottom, #4275f8, #1d52eb 55%, #0f3dd8);
+      color: #fff;
+    }
+
+    .spot-art svg {
+      width: 64px;
+      filter: drop-shadow(0 2px 4px rgb(0 0 40 / 0.25));
     }
 
     .spot-text {

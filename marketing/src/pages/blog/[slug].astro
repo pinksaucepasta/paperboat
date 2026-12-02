@@ -1,0 +1,179 @@
+---
+import { render } from "astro:content"
+import Page from "../../layouts/Page.astro"
+import { postDate, posts } from "../../blog"
+import { breadcrumbSchema } from "../../schema"
+
+export async function getStaticPaths() {
+  return (await posts()).map((post) => ({ params: { slug: post.id }, props: { post } }))
+}
+
+const { post } = Astro.props
+const { Content } = await render(post)
+const path = `/blog/${post.id}/`
+const article = {
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  headline: post.data.title,
+  description: post.data.description,
+  datePublished: post.data.date.toISOString().slice(0, 10),
+  url: new URL(path, Astro.site).href,
+  publisher: { "@type": "Organization", name: "Paperboat" },
+}
+---
+
+<Page
+  title={`${post.data.title} | Paperboat blog`}
+  description={post.data.description}
+  schema={[breadcrumbSchema(Astro.site, [["Blog", "/blog/"], [post.data.title, path]]), article]}
+>
+  <article class="wrap post">
+    <header>
+      <a class="back" href="/blog/">← Blog</a>
+      <h1>{post.data.title}</h1>
+      <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
+    </header>
+    <div class="body">
+      <Content />
+    </div>
+  </article>
+</Page>
+
+<style>
+  .post {
+    max-width: calc(680px + var(--gutter) * 2);
+    padding-block: clamp(56px, 7vw, 104px) var(--section);
+  }
+
+  .back {
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .back:hover {
+    color: var(--ink);
+  }
+
+  h1 {
+    margin-top: var(--s5);
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.06;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  time {
+    display: block;
+    margin-top: var(--s4);
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  header {
+    padding-bottom: var(--s6);
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  /* The Markdown body. */
+  .body {
+    margin-top: var(--s6);
+    font-size: var(--text-lede);
+    line-height: 1.65;
+    color: #3d4047;
+  }
+
+  .body > :global(* + *) {
+    margin-top: 1.1em;
+  }
+
+  .body :global(h2) {
+    margin-top: 1.8em;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: calc(var(--text-h3) * 1.3);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .body :global(h3) {
+    margin-top: 1.6em;
+    font-size: var(--text-h3);
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .body :global(strong) {
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .body :global(a) {
+    color: var(--cobalt);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, var(--cobalt) 40%, transparent);
+  }
+
+  .body :global(a:hover) {
+    text-decoration-color: currentColor;
+  }
+
+  .body :global(ul),
+  .body :global(ol) {
+    display: grid;
+    gap: 0.4em;
+    padding-left: 1.2em;
+  }
+
+  .body :global(ul) {
+    list-style: disc;
+  }
+
+  .body :global(ol) {
+    list-style: decimal;
+  }
+
+  .body :global(li::marker) {
+    color: var(--fog);
+  }
+
+  .body :global(pre) {
+    padding: 16px 18px;
+    overflow-x: auto;
+    border-radius: 10px;
+    background: #0b0d12;
+    color: #e6e8ec;
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    line-height: 1.6;
+  }
+
+  .body :global(pre code) {
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    white-space: pre;
+  }
+
+  .body :global(blockquote) {
+    padding-left: var(--s4);
+    border-left: 2px solid var(--rule);
+    color: var(--fog);
+  }
+
+  .body :global(img) {
+    max-width: 100%;
+    border-radius: 10px;
+  }
+
+  .body :global(hr) {
+    border: 0;
+    border-top: 0.5px solid var(--rule);
+  }
+</style>

@@ -3,6 +3,7 @@ import type { APIRoute } from "astro"
 import { features, useCases } from "../features"
 import { compares } from "../compare-data"
 import { legalDraft, legalPages } from "../legal-data"
+import { posts } from "../blog"
 
 export const paths = [
   "/",
@@ -16,6 +17,8 @@ export const paths = [
   "/docs/",
   "/docs/put-any-server-behind-paperboat/",
   "/report-abuse/",
+  "/blog/",
+  ...(await posts()).map((post) => `/blog/${post.id}/`),
   ...(legalDraft ? [] : legalPages.map((page) => `/legal/${page.slug}/`)),
 ]
 

@@ -17,7 +17,7 @@ const site = sitemap.match(/<loc>https?:\/\/([^/]+)/)[1]
 const paths = [...sitemap.matchAll(/<loc>https?:\/\/[^/]+([^<]*)<\/loc>/g)].map((match) => match[1])
 const unescape = (html) => html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"')
 const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
-const sections = { features: "Features", "use-cases": "Use cases", compare: "Compare", pricing: "Pricing", security: "Security", docs: "Docs" }
+const sections = { features: "Features", "use-cases": "Use cases", compare: "Compare", pricing: "Pricing", security: "Security", docs: "Docs", blog: "Blog" }
 
 const style = `
   @font-face { font-family: F; src: url("${font("figtree")}"); font-weight: 300 900; }
