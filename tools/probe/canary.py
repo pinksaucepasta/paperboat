@@ -373,6 +373,21 @@ def collect_browser(alert):
         print(f"browser canary collection failed: {error}", file=sys.stderr)
 
 
+def fresh_browser_steps(now_epoch=None):
+    """The steps of the newest browser run recorded here, [] when it is older than BROWSER_STALE or there is none. The status
+    page gets them with every access run, so a unit fed by a browser step (Previews) stays fresh between the 5-minute browser runs."""
+    try:  # BROWSER_CANARY_STATE: the state dir of a browser canary that runs in its own container (read-only mount here)
+        state = Path(os.environ.get("BROWSER_CANARY_STATE") or STATE)
+        last = json.loads((state / "status.json").read_text()).get("browser_last") or {}
+        at = datetime.strptime(last["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        steps = last["steps"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if (now_epoch if now_epoch is not None else time.time()) - at > BROWSER_STALE or not isinstance(steps, list):
+        return []
+    return [s for s in steps if isinstance(s, dict) and isinstance(s.get("step"), str) and isinstance(s.get("ok"), bool)]
+
+
 def main():
     started = now()
     clock = time.monotonic()
