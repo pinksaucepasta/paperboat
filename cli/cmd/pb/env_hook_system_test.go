@@ -185,6 +185,9 @@ func TestRecipeValuesFallBackToSocketWhenKeyUnreadable(t *testing.T) {
 	if got, err := withRecipeVaultValues(context.Background(), nil, own); err != nil || len(got) != 2 {
 		t.Fatalf("socket down: %v %v", got, err)
 	}
+	if err := os.MkdirAll(filepath.Dir(env.SocketPath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	listener, err := net.Listen("unix", env.SocketPath())
 	if err != nil {
 		t.Fatal(err)
