@@ -36,8 +36,13 @@ func (c Config) validateOperatorIntegrations() error {
 	if c.Backups.DatabaseID != "" && !operatorIntegrationID.MatchString(c.Backups.DatabaseID) || c.Secrets.BackupReportToken != "" && (len(c.Secrets.BackupReportToken) < 32 || len(c.Secrets.BackupReportToken) > 512) {
 		return errors.New("backup reporting requires a valid database ID and a token of 32–512 bytes")
 	}
-	if token := c.Secrets.StatusNodesToken; token != "" && (len(token) < 32 || len(token) > 512) {
-		return errors.New("the status inventory token must be 32–512 bytes")
+	for _, token := range []string{c.Secrets.StatusNodesToken, c.Secrets.HealthReportToken} {
+		if token != "" && (len(token) < 32 || len(token) > 512) {
+			return errors.New("the status inventory and health report tokens must be 32–512 bytes")
+		}
+	}
+	if c.Secrets.StatusNodesToken != "" && c.Secrets.StatusNodesToken == c.Secrets.HealthReportToken {
+		return errors.New("the status inventory and health report tokens must be different credentials")
 	}
 	if token := c.Secrets.TestFixturesToken; token != "" && (len(token) < 32 || len(token) > 512) || (c.TestFixtures.Domain != "" || c.TestFixtures.ZoneID != "") && (c.Secrets.TestFixturesToken == "" || !validEndpointBaseDomain(c.TestFixtures.Domain) || !validConfigMetadata(c.TestFixtures.ZoneID, 128)) {
 		return errors.New("test fixtures need a token of 32–512 bytes, and test DNS a valid domain and zone id together with it")

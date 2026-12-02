@@ -10,13 +10,14 @@ func TestOperatorIntegrationSecretsAndValidation(t *testing.T) {
 	c.Secrets.BackupReportToken = strings.Repeat("backup-private", 4)
 	c.Secrets.SentryAPIToken = "sentry-private"
 	c.Secrets.StatusNodesToken = strings.Repeat("status-private", 3)
+	c.Secrets.HealthReportToken = strings.Repeat("health-private", 3)
 	c.Reporting.Organization = "paperboat"
 	c.Reporting.Projects = []string{"server", "native"}
 	if err := c.validateOperatorIntegrations(); err != nil {
 		t.Fatal(err)
 	}
 	raw := c.RedactedJSON()
-	if strings.Contains(raw, "backup-private") || strings.Contains(raw, "sentry-private") || strings.Contains(raw, "status-private") {
+	if strings.Contains(raw, "backup-private") || strings.Contains(raw, "sentry-private") || strings.Contains(raw, "status-private") || strings.Contains(raw, "health-private") {
 		t.Fatal("integration credential leaked")
 	}
 	c.Secrets.StatusNodesToken = "short"
@@ -24,6 +25,11 @@ func TestOperatorIntegrationSecretsAndValidation(t *testing.T) {
 		t.Fatal("short status inventory token allowed")
 	}
 	c.Secrets.StatusNodesToken = strings.Repeat("status-private", 3)
+	c.Secrets.HealthReportToken = c.Secrets.StatusNodesToken
+	if c.validateOperatorIntegrations() == nil {
+		t.Fatal("one token for two jobs allowed")
+	}
+	c.Secrets.HealthReportToken = strings.Repeat("health-private", 3)
 	c.Reporting.APIBaseURL = "https://user:secret@sentry.io"
 	if c.validateOperatorIntegrations() == nil {
 		t.Fatal("credential-bearing API URL allowed")

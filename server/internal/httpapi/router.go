@@ -135,6 +135,7 @@ type Options struct {
 	EdgeControl              http.Handler
 	EdgeControlAdmin         *controlplane.EdgeService
 	StatusNodesToken         string
+	HealthReportToken        string
 	Enrollment               *controlplane.EnrollmentService
 	ConfigAssignments        *controlplane.ConfigAssignmentService
 	ConfigCredentials        *controlplane.ConfigCredentialService

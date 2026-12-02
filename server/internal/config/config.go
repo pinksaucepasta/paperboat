@@ -582,6 +582,7 @@ type Secrets struct {
 	PostHogPersonalKey  string   `json:"posthog_personal_api_key"`
 	BackupReportToken   string   `json:"backup_report_token"`
 	StatusNodesToken    string   `json:"status_nodes_token"`
+	HealthReportToken   string   `json:"health_report_token"`
 	TestFixturesToken   string   `json:"test_fixtures_token"`
 	SentryDSN           string   `json:"sentry_dsn"`
 	SessionKeys         []string `json:"session_keys"`
