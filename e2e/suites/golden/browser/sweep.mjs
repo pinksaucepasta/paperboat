@@ -11,7 +11,7 @@ export const LOAD_FETCHES = 3
 // and account pages of console/app.
 export const ROUTES = [
   "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/config", "/network", "/usage", "/activity",
-  "/settings/api-tokens", "/team", "/billing",
+  "/settings/api-tokens", "/team", "/billing", "/access", "/recipes",
   "/settings/api-tokens/new", "/account", "/account/delete",
   ...["", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "activity", "recordings"].map((tab) => `/machines/<machine>${tab ? "/" + tab : ""}`),
 ]
@@ -26,6 +26,9 @@ export const NOT_SWEPT = {
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/new": "starts a terminal session (G-10, G-23)",
+  "/recipes/[name]": "needs a recipe, which a first account does not have",
+  "/recipes/[name]/edit": "needs a recipe",
+  "/recipes/new": "creates a recipe",
   "/access-login": "sign-in of a tunnel's visitor (G-18)",
   "/auth/deleted": "sign-in outcome page (G-01, G-22)",
   "/auth/failed": "sign-in outcome page (G-01, G-22)",
