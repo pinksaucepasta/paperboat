@@ -34,9 +34,10 @@ services:
     pids_limit: 256
     tmpfs: ["/tmp:size=64m"]
     env_file: /etc/paperboat-probe/canary.env   # RUN_B, CANARY_A/B, PROBE_STEPS, CANARY_ENV_NAME/VALUE
-    environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json}
+    environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json, BROWSER_CANARY_STATE: /browser-state}
     volumes:
       - /var/lib/paperboat-probe/canary:/state
+      - /var/lib/paperboat-probe/browser-canary:/browser-state:ro   # the browser canary's last run, posted with the status steps
       - /etc/paperboat-probe/status.json:/config/status.json:ro
       - /var/lib/paperboat-probe/status:/status   # status_report.py caches the node list beside the key file
       - /etc/paperboat-probe/status.key:/status/status.key:ro

@@ -28,6 +28,14 @@ class CanarySteps(unittest.TestCase):
         self.state(None)
         self.assertIn("no access canary run has finished", status_run.canary_steps()[0]["error"])
 
+    def test_the_browser_canarys_fresh_steps_ride_with_the_access_steps(self):
+        self.state(100)
+        browser = tempfile.TemporaryDirectory(); self.addCleanup(browser.cleanup)
+        started = (datetime.now(timezone.utc) - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (Path(browser.name) / "status.json").write_text(json.dumps({"browser_last": {"started": started, "steps": [{"step": "browser_status_preview", "ok": True}]}}))
+        with patch.dict("os.environ", {"BROWSER_CANARY_STATE": browser.name}):
+            self.assertEqual([s["step"] for s in status_run.canary_steps()], ["exec_b_to_a", "browser_status_preview"])
+
 
 if __name__ == "__main__":
     unittest.main()

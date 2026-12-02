@@ -33,7 +33,7 @@ def canary_steps():
         return [{"step": "probe", "ok": False, "seconds": 0, "error": "no access canary run has finished yet"}]
     if age > STEPS_FRESH:
         return [{"step": "probe", "ok": False, "seconds": 0, "error": f"no access canary run finished in the last {int(age)} s"}]
-    return last["steps"]
+    return last["steps"] + canary.fresh_browser_steps()  # the browser canary's newest run keeps the units it feeds (Previews) fresh
 
 
 def main():
