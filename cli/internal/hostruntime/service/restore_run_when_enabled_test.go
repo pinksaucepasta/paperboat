@@ -1,0 +1,91 @@
+package service
+
+import (
+	"context"
+	"testing"
+)
+
+func restoreTestComponent(t *testing.T, kind string, runWhenEnabled bool) (*NativeTransactionalComponent, *fakeNativeController) {
+	t.Helper()
+	control := &fakeNativeController{status: NativeControllerStatus{Registered: true, Enabled: true, Running: true, Ready: true}}
+	arguments := map[string]string{UpdaterKind: "__runtime-updated", HostdKind: "__runtime-hostd"}
+	installer, err := New(Config{Platform: "linux", Kind: kind, Generation: testGeneration(kind), ConfigRoot: t.TempDir(), Executable: executable(t), User: "root", Group: "root", Arguments: []string{"daemon", arguments[kind]}, Controller: control})
+	if err != nil {
+		t.Fatal(err)
+	}
+	component, err := NewNativeTransactionalComponent(NativeTransactionalComponentConfig{Installer: installer, Controller: control, RunWhenEnabled: runWhenEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return component, control
+}
+
+// G-25 Linux #3: the baseline of a `pb update --from` was captured while systemd was between two restarts of the
+// updater (it exits on purpose to reread a recovered installation), so it recorded the enabled updater as stopped and
+// the rollback stopped it for good: `pb update status` said updater_restarting until a reinstall.
+func TestRestoreStartsAnEnabledUpdaterCapturedBetweenRestarts(t *testing.T) {
+	updater, control := restoreTestComponent(t, UpdaterKind, true)
+	baseline := NativeComponentStatus{ID: UpdaterKind, Installed: true, Enabled: true, Running: false, Definition: []byte("old updater")}
+	if err := updater.Restore(context.Background(), baseline); err != nil {
+		t.Fatal(err)
+	}
+	if got := control.snapshot(); !got.Running || !got.Enabled || control.stop != 0 {
+		t.Fatalf("updater after restore: %+v, stops=%d", got, control.stop)
+	}
+}
+
+func TestRestoreKeepsADisabledUpdaterStopped(t *testing.T) {
+	updater, control := restoreTestComponent(t, UpdaterKind, true)
+	baseline := NativeComponentStatus{ID: UpdaterKind, Installed: true, Definition: []byte("old updater")}
+	if err := updater.Restore(context.Background(), baseline); err != nil {
+		t.Fatal(err)
+	}
+	if got := control.snapshot(); got.Running || got.Enabled {
+		t.Fatalf("disabled updater after restore: %+v", got)
+	}
+}
+
+// Other roles keep the exact captured running state (an enabled hostd generation the baseline saw stopped stays so).
+func TestRestoreKeepsCapturedStateWithoutRunWhenEnabled(t *testing.T) {
+	hostd, control := restoreTestComponent(t, HostdKind, false)
+	baseline := NativeComponentStatus{ID: HostdKind, Installed: true, Enabled: true, Definition: []byte("old hostd")}
+	if err := hostd.Restore(context.Background(), baseline); err != nil {
+		t.Fatal(err)
+	}
+	if got := control.snapshot(); got.Running {
+		t.Fatalf("hostd after restore: %+v", got)
+	}
+}
+
+func TestHostLifecycleManagerRestoresTheUpdaterRunningWhenEnabled(t *testing.T) {
+	root := t.TempDir()
+	newInstaller := func(kind, argument string) *Installer {
+		installer, err := New(Config{Platform: "linux", Kind: kind, Generation: testGeneration(kind), ConfigRoot: root, Executable: executable(t), User: "root", Group: "root", Arguments: []string{"daemon", argument}, Controller: &fakeNativeController{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return installer
+	}
+	manager, err := NewHostLifecycleManager(HostLifecycleConfig{StateRoot: root + "/lifecycle", Hostd: newInstaller(HostdKind, "__runtime-hostd"), Updater: newInstaller(UpdaterKind, "__runtime-updated")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, component := range manager.components {
+		native, ok := component.(*NativeTransactionalComponent)
+		if !ok {
+			continue
+		}
+		if native.id == UpdaterKind {
+			found = true
+			if !native.runWhenEnabled {
+				t.Fatal("the updater is not restored running when enabled")
+			}
+		} else if native.id == HostdKind && native.runWhenEnabled {
+			t.Fatal("hostd must keep its captured running state")
+		}
+	}
+	if !found {
+		t.Fatal("no updater component")
+	}
+}
