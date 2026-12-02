@@ -25,8 +25,9 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
       }
     </nav>
     <div class="nav-actions">
-      <a class="nav-link wide-only" href={consoleUrl}>Sign in</a>
-      <a class="button button-primary nav-cta" href="/#install">Install</a>
+      <a class="nav-link wide-only signed-out" href={consoleUrl}>Sign in</a>
+      <a class="button button-primary nav-cta signed-out" href={consoleUrl}>Get started</a>
+      <a class="button button-primary nav-cta signed-in" href={consoleUrl}>Console</a>
       <button type="button" class="nav-burger" aria-expanded="false" aria-controls="nav-menu" aria-label="Menu" data-menu-button>
         <Icon name="list" size={22} class="when-closed" />
         <Icon name="x" size={22} class="when-open" />
@@ -80,7 +81,8 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
             ))
           }
           <li>
-            <a class="menu-item" href={consoleUrl}><span class="menu-name">Sign in</span></a>
+            <a class="menu-item signed-out" href={consoleUrl}><span class="menu-name">Sign in</span></a>
+            <a class="menu-item signed-in" href={consoleUrl}><span class="menu-name">Console</span></a>
           </li>
         </ul>
         <a class="menu-all link" href="/features/">All features</a>
@@ -88,6 +90,11 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     </div>
   </div>
 </header>
+
+<script is:inline>
+  // The console sets pb_signed_in (no secret, only a hint) on the site's parent domain; read it before paint so the right button shows.
+  if (/(?:^|; )pb_signed_in=1(?:;|$)/.test(document.cookie)) document.documentElement.dataset.signedIn = ""
+</script>
 
 <script>
   // The menu opens on a press, never on hover: Escape, a press outside or moving focus away closes it.
@@ -167,6 +174,11 @@ const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
     display: flex;
     align-items: center;
     gap: var(--s2);
+  }
+
+  :global(:root[data-signed-in]) .signed-out,
+  :global(:root:not([data-signed-in])) .signed-in {
+    display: none;
   }
 
   .nav-cta {
