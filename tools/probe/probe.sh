@@ -16,7 +16,11 @@
 #   CANARY_ENV_NAME/_VALUE  one managed ENV value set once for the pair's workspace (fixture); the env_exec step needs both
 #   CANARY_TEAM / CANARY_TEAM_MACHINE  a team the canary account owns and a machine the team owns with an exact exec
 #                        grant to that account (fixture); when set, team_exec runs A -> that machine in the team workspace
-#   ssh_b_to_a send_b_to_a api_auth_b  (opt-in) the same actions driven from B, for the vantage point that hosts B (tools/probe/status_run.py)
+#   ssh_b_to_a send_b_to_a env_b_to_a api_auth_b  (opt-in; exec_b_to_a always runs) the same actions driven from B, for the vantage point that hosts B
+#                        (tools/probe/status_run.py). Across regions the canary machines form a ring (oracle a -> anvit b -> eu -> us -> a): the oracle runs
+#                        a -> b, and every other vantage runs B -> "A" with CANARY_B its own machine and CANARY_A the NEXT machine in the ring
+#   Every send removes what it delivered from the receiver's Inbox (~/Paperboat) and any canary marker file there older than 5 minutes
+#   (a run killed halfway leaves one); only names of the form canary-<digits>-<digits>.txt are ever removed
 #   CANARY_EDGES         every managed edge address (space separated); each must serve the canary tunnel
 #                        directly, so an edge that dropped out of DNS or was null-routed still fails a step.
 #                        The preview step also fetches that run's own new preview through each address and reports
@@ -37,6 +41,12 @@ declare -A ws_pid # edge address -> its WebSocket hold's process; unset when non
 tmp=$(mktemp -d); trap 'kill ${ws_pid[@]-} 2>/dev/null; rm -rf "$tmp"' EXIT
 marker="canary-$(date +%s)-$$"
 failed=0
+# Cleanup of the receiver's Inbox, run on the receiving machine (directly, or by the sender through pb exec).
+# shortcut: assumes the default Inbox under ~/Paperboat (Linux canary machines), upgrade when a canary machine runs elsewhere
+sweep='find "$HOME/Paperboat" -type f -name "'$marker'.txt" -delete; find "$HOME/Paperboat" -type f -name "canary-[0-9]*-[0-9]*.txt" -mmin +5 -delete'
+# The pair each step tests, named in its error: with a ring the same step name tests a different pair on every vantage point.
+declare -A pair=([exec_a_to_b]="$a -> $b" [ssh_a_to_b]="$a -> $b" [send_a_to_b]="$a -> $b" [env_exec]="$a -> $b" [api_auth_a]="$a -> $b"
+  [exec_b_to_a]="$b -> $a" [ssh_b_to_a]="$b -> $a" [send_b_to_a]="$b -> $a" [env_b_to_a]="$b -> $a" [api_auth_b]="$b -> $a")
 
 # on A|B <script>: runs the script on that machine under a remote timeout (local timeout as the backstop).
 on() { local run=$RUN_A; [ "$1" = B ] && run=$RUN_B; printf 'cd; %s\n' "$2" | timeout $((limit + 10)) $run timeout "$limit" sh -s; }
@@ -53,6 +63,7 @@ step() { # name function: the function's stdout/stderr land in $tmp/out, $tmp/er
   else
     failed=1
     [ -s "$tmp/err" ] || echo "exit $rc with no output (a killed command, or a silent failure)" >"$tmp/err"
+    [ -z "${pair[$name]:-}" ] || { { printf '%s: ' "${pair[$name]}"; cat "$tmp/err"; } >"$tmp/err.named" && mv "$tmp/err.named" "$tmp/err"; }
     local recovered=0; [ ! -e "$tmp/recovered" ] || recovered=1
     python3 "$here/probe_http.py" failed "$name" $((SECONDS - start)) "$tmp/err" "$tmp/evidence" "$recovered" ||
       printf '{"step":"%s","ok":false,"seconds":%d,"error":"the failure could not be recorded"}\n' "$name" $((SECONDS - start))
@@ -84,11 +95,13 @@ fetch_all() { # url: every edge address in DNS must serve the run marker (DNS al
 origin() { on A "mkdir -p canary-www && echo $marker >canary-www/index.html && curl -fsS --max-time 5 http://127.0.0.1:$port/" >"$tmp/got" && want; }
 exec_ab() { on A "$pb exec $b -- echo $marker" >"$tmp/got" && want; }
 exec_ba() { on B "$pb exec $a -- echo $marker" >"$tmp/got" && want; }
-env_exec() { # A runs a command on B: the managed ENV value must arrive (never printed)
+env_from() { # FROM TO: machine FROM runs a command on TO: the managed ENV value must arrive (never printed)
   [ -n "${CANARY_ENV_NAME:-}" ] && [ -n "${CANARY_ENV_VALUE:-}" ] || { echo "CANARY_ENV_NAME and CANARY_ENV_VALUE are not set" >&2; return 1; }
-  on A "$pb exec $b -- printenv $CANARY_ENV_NAME" >"$tmp/got" 2>"$tmp/execerr" || { tail -c 200 "$tmp/execerr" >&2; return 1; }
-  [ "$(cat "$tmp/got")" = "$CANARY_ENV_VALUE" ] || { echo "$CANARY_ENV_NAME did not arrive on $b" >&2; tail -c 200 "$tmp/execerr" >&2; return 1; }
+  on "$1" "$pb exec $2 -- printenv $CANARY_ENV_NAME" >"$tmp/got" 2>"$tmp/execerr" || { tail -c 200 "$tmp/execerr" >&2; return 1; }
+  [ "$(cat "$tmp/got")" = "$CANARY_ENV_VALUE" ] || { echo "$CANARY_ENV_NAME did not arrive on $2" >&2; tail -c 200 "$tmp/execerr" >&2; return 1; }
 }
+env_exec() { env_from A "$b"; }
+env_ba() { env_from B "$a"; }
 team_exec() { on A "$pb --workspace ${CANARY_TEAM:?} exec $CANARY_TEAM_MACHINE -- echo $marker" >"$tmp/got" && want; }
 ssh_ab() { on A "$pb ssh $b -- echo $marker" >"$tmp/got" && want; }
 send_dir() { # FROM TO: FROM sends a file to machine TO, which finds it in its Inbox with the marker inside, then removes it
@@ -97,12 +110,13 @@ send_dir() { # FROM TO: FROM sends a file to machine TO, which finds it in its I
     on "$to" "i=\$($pb inbox path --json | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(\"data\",d)[\"path\"])') || exit 1
 for _ in \$(seq 20); do f=\$(find \"\$i\" -name '$marker.txt' -print -quit); [ -n \"\$f\" ] && break; sleep 1; done
 [ -n \"\$f\" ] || { echo 'file not in the Inbox after 20 s' >&2; exit 1; }
-cat \"\$f\"; rm -f \"\$f\"" >"$tmp/got" && want
+cat \"\$f\"; $sweep" >"$tmp/got" && want
 }
 send_ab() { send_dir A B "$a" "$b"; }
-send_ba() { # B sends a file to A and A's daemon must acknowledge delivery (the host that runs B has no access to A's Inbox)
+send_ba() { # B sends a file to A and A's daemon must acknowledge delivery; the host that runs B has no access to A's Inbox, so B removes the file through pb exec
   on B "echo $marker >/tmp/$marker.txt && $pb send /tmp/$marker.txt --to $a; rc=\$?; rm -f /tmp/$marker.txt; exit \$rc" >"$tmp/got" 2>&1 && grep -q "delivered to" "$tmp/got" ||
     { echo "no delivery acknowledgement from $a: $(tail -c 150 "$tmp/got")" >&2; return 1; }
+  on B "$pb exec $a -- sh -c '$sweep'" >"$tmp/got" 2>&1 || { echo "could not remove the delivered file from $a's Inbox: $(tail -c 150 "$tmp/got")" >&2; return 1; }
 }
 ssh_ba() { on B "$pb ssh $a -- echo $marker" >"$tmp/got" && want; }
 api_auth() { # X peer: an authenticated read of the account's machines from machine X must list the other canary machine
@@ -249,6 +263,7 @@ step tunnel tunnel
 # Steps driven from machine B for a second vantage point (the host that runs B): run only when PROBE_STEPS names them.
 optional() { [[ " ${PROBE_STEPS:-} " == *" $1 "* ]] && step "$@"; return 0; }
 optional ssh_b_to_a ssh_ba
+optional env_b_to_a env_ba
 optional send_b_to_a send_ba
 optional api_auth_b api_auth B "$a"
 for ip in ${CANARY_EDGES:-}; do [ -z "${ws_pid[$ip]+set}" ] || step "ws_$ip" ws_result "$ip"; done

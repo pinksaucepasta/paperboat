@@ -60,3 +60,12 @@ the status page probes. Build contexts are the repository root (`.dockerignore` 
 Edge/relay nodes (eu-1, us-west-1) run the status probe with a small canary machine whose relay file it reads (volume `pb-canary-b-relays`, mounted at `/relays`; the machine is created with `CANARY_DOCKER_ARGS='-v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network --oom-score-adj 800 --cpu-shares 128'`), with `node.compose.yaml` as an override:
 `/etc/paperboat-probe/status.json` has `vantage: region:<server region id>`, `key_file`, `url`, `nodes_url`, `nodes_cache` (in the writable
 `/var/lib/paperboat-probe/status`), `edge_check_url`, `net_urls`, `relay_set_cmd` (`cat /relays/peer-network-relays-v1-*.json`) and no checks or steps (the Worker judges a node only from other regions' probes).
+
+## Canary ring
+
+Every region's canary machine tests the next, with the full set (exec, ssh, send, env, api_auth), so each region pair direction runs once per minute:
+oracle `canary-a` → anvit `canary-b` → eu `canary-eu` → us `canary-us` → `canary-a`. The oracle runs a → b itself (`canary.py`); each node's
+status probe runs "its" machine → the next in `status.json` `probe.env`, with `CANARY_B` = its own machine, `CANARY_A` = the next one in the ring,
+`RUN_A=false`, and `steps` = `exec_b_to_a ssh_b_to_a send_b_to_a env_b_to_a api_auth_b` (`CANARY_ENV_NAME`/`CANARY_ENV_VALUE` as on the oracle).
+A failing step names the pair in its error (`canary-eu -> canary-us: ...`). Every send removes the file it delivered from the receiver's Inbox.
+A new canary machine receives the ENV value only after a device that holds the vault is unlocked once (`pb env unlock --password-file`).
