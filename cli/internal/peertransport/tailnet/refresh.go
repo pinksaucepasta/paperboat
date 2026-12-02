@@ -155,12 +155,24 @@ func (a *Authority) RegisterOrRestore(ctx context.Context, client NetworkAPI, ro
 // budget first (bounded by ctx): per-operation refreshes for new grants bypassed it and ran a host at 15 a
 // minute under inspect load (Linux test machine 2026-10-27).
 func (a *Authority) Refresh(ctx context.Context, client NetworkAPI) error {
-	if a.budgeted() {
-		if err := renewalBudget.wait(ctx, false); err != nil {
-			return err
-		}
+	if err := a.awaitBudget(ctx, false); err != nil {
+		return err
 	}
 	return a.refresh(ctx, client, time.Time{})
+}
+
+// awaitBudget holds a renewal for the process budget (a machine engine; urgent: only for a 429's hold), and every
+// renewal, also outside the budget (CLI role, whose own requests the budget does not count), for the server's Retry-After.
+func (a *Authority) awaitBudget(ctx context.Context, urgent bool) error {
+	if a.budgeted() || urgent {
+		return renewalBudget.wait(ctx, urgent)
+	}
+	select {
+	case <-time.After(renewalBudget.retryAfter(time.Now())):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // RefreshForAdmission renews before admitting a stream whose server-signed credential names a grant this host does
@@ -174,10 +186,8 @@ func (a *Authority) Refresh(ctx context.Context, client NetworkAPI) error {
 func (a *Authority) RefreshForAdmission(ctx context.Context, client NetworkAPI) error {
 	since := time.Now()
 	for retry, refused := false, 0; ; retry = true {
-		if retry || a.budgeted() {
-			if err := renewalBudget.wait(ctx, true); err != nil {
-				return err
-			}
+		if err := a.awaitBudget(ctx, retry); err != nil {
+			return err
 		}
 		err := a.refresh(ctx, client, since)
 		var apiErr *api.APIError
