@@ -69,10 +69,14 @@ def same(got, wanted):
                  'in a stock container without systemd, `pb daemon start` then `pb env run -- env` shows the value, and '
                  'so does a login shell (`bash -lc env`)',
                  'a value changed in the vault reaches the machine within 6 minutes',
-                 '`pb uninstall` removes the value from every one of those places and leaves nothing behind'],
+                 '`pb uninstall` removes the value from every one of those places and leaves nothing behind',
+                 'Linux: a value of the account\'s own (non-recipe) ENV vault, set with `pb env set`, shows in a new interactive '
+                 'shell after `pb env hook --install`, in `pb env run` and in `pb exec`, and is gone from all three once it is '
+                 'removed'],
         timeout=2700, needs=['account', 'devices:2'],
         breaks={'value-not-changed': 'the vault value is not changed, so the machine cannot follow it',
-                'value-left-behind': 'the value is written into a login-shell file again after the uninstall'})
+                'value-left-behind': 'the value is written into a login-shell file again after the uninstall',
+                'normal-value-kept': 'the account\'s own vault value is not removed before the removal checks'})
 def run(t):
     account = t.account()
     creator = t.machine(account, 'creator', platform=P.LINUX)
@@ -168,6 +172,9 @@ def run(t):
         t.wait_until(lambda: same(exec_value(), second), UPDATE_BOUND, 'the changed value to reach the machine', interval=10)
         check_all(second, 'after the change')
 
+    if t.platform == P.LINUX:
+        normal_vault(t, creator, tag)
+
     with t.step('pb uninstall removes the value and leaves nothing behind', independent=True):
         result = target.uninstall()
         t.equal(result.code, 0, f'pb uninstall exit ({result.output[-800:]})')
@@ -218,3 +225,46 @@ def revoke_recipe(creator, recipe):
     code = (step.get('confirmation_token') or step.get('confirm')) if isinstance(step, dict) else None
     if code:
         creator.pb('recipe', 'revoke', recipe, '--confirm', code, '--json', timeout=90)
+
+
+def normal_vault(t, creator, tag):
+    """The account's own ENV vault on a normally paired machine (the creator): a value, the shell hook, pb env run and pb exec,
+    then its removal. The creator's ENV vault is unlocked already; the value is the account's personal one, so it applies to
+    every machine of the account."""
+    name = 'G35N_' + re.sub(r'[^A-Za-z0-9]', '', tag).upper()
+    value = value_of(tag, 'personal')
+
+    def shell():
+        return creator.sh(f'bash -i -c "printenv {name}" 2>/dev/null; true', timeout=90).stdout
+
+    def run_env():
+        return creator.pb('env', 'run', '--', 'printenv', name, timeout=90).stdout
+
+    def executed():
+        result = creator.pb('exec', creator.name, '--timeout', '60s', '--', 'printenv', name, timeout=120)
+        return result.stdout if result.code == 0 else ''
+
+    t.cleanup(lambda: creator.pb('env', 'hook', '--uninstall', timeout=60), 'the ENV shell hook on the creator')
+    t.cleanup(lambda: unset(creator, name), f'ENV value {name}')
+    with t.step('a value of the account\'s own vault shows in a new shell, pb env run and pb exec', independent=True):
+        creator.pb('env', 'set', name, '--value-stdin', '--json', input=value, timeout=120).ok()
+        installed = creator.pb('env', 'hook', '--install', timeout=90)
+        t.check(installed.code == 0, f'pb env hook --install exit {installed.code}: {(installed.stdout + installed.stderr)[-300:]}')
+        t.wait_until(lambda: same(shell(), value), 90, 'a new interactive shell to show the value', interval=5)
+        t.wait_until(lambda: same(run_env(), value), 90, 'pb env run to show the value', interval=5)
+        t.wait_until(lambda: same(executed(), value), 150, 'pb exec to show the value', interval=10)
+    with t.step('the removed value is gone from a new shell, pb env run and pb exec', independent=True):
+        if not t.broken('normal-value-kept'):
+            unset(creator, name)
+        t.wait_until(lambda: not shell().strip(), 90, 'a new shell to lose the value', interval=5)
+        t.wait_until(lambda: not run_env().strip(), 90, 'pb env run to lose the value', interval=5)
+        t.wait_until(lambda: not executed().strip(), 150, 'pb exec to lose the value', interval=10)
+
+
+def unset(creator, name):
+    """`pb env unset` asks for a confirmation code first (a destructive change); never raises, it is also the cleanup."""
+    first = creator.pb('env', 'unset', name, '--json', timeout=90)
+    step = common.payload(common.document(first.stdout or first.stderr))
+    code = step.get('confirmation_token') if isinstance(step, dict) else None
+    if code:
+        creator.pb('env', 'unset', name, '--json', '--confirm', code, timeout=90)

@@ -322,3 +322,8 @@ and a job the service manager starts (`systemd-run --user --pipe --wait`, `launc
 row runs `pb daemon start`, then `pb env run -- printenv` and `bash -lc printenv`. The vault value is then changed and must reach the machine
 within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/etc/profile.d`, `/etc/systemd`, the shared rc files and `/etc/paperboat`
 (Windows: the machine environment variable and `ProgramData\Paperboat\env-hook.json`) and leave the platform's leftover check clean.
+
+On Linux, G-35 also covers the account's own (non-recipe) ENV vault on the creator, a normally paired machine: `pb env set` (personal layer), `pb env hook --install`,
+then a new interactive shell, `pb env run -- printenv` and `pb exec` show the value, and after `pb env unset` (with its confirmation code) all three lose it.
+`pb ssh` into the same machine is not part of it (a machine does not ssh to itself); the plain-ssh delivery and the scope layers (machine, tag) stay in
+tools/device-smoke (`env_ssh_hook.py`, `env_scopes.py`, `env_delivery.py`).

@@ -23,8 +23,8 @@ class Row(unittest.TestCase):
     def test_registered_on_the_three_hosts_and_one_container(self):
         test = meta.load('G-35')
         self.assertEqual(tuple(test.platforms), (P.LINUX, P.MACOS, P.WINDOWS, P.DEBIAN))
-        self.assertEqual(len(test.asserts), 4)
-        self.assertEqual(set(test.breaks), {'value-not-changed', 'value-left-behind'})
+        self.assertEqual(len(test.asserts), 5)
+        self.assertEqual(set(test.breaks), {'value-not-changed', 'value-left-behind', 'normal-value-kept'})
         self.assertIn('G-35', meta.IDS)
 
     def test_the_row_does_not_stop_a_container_surface_from_being_judged(self):
@@ -98,6 +98,32 @@ class Commands(unittest.TestCase):
         g35.service_value(two, 'N', 'tag-2')
         self.assertNotEqual(one.scripts[0], two.scripts[0])
         self.assertRegex(one.scripts[0], r'--unit=pbe2e-tag-1\b')
+
+
+class Calls:
+    """A creator whose pb() records its arguments and answers from a script of (code, stdout)."""
+
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), []
+
+    def pb(self, *args, input=None, timeout=0, env=None):
+        self.calls.append(args)
+        code, out = self.answers.pop(0) if self.answers else (0, '')
+        return SimpleNamespace(code=code, stdout=out, stderr='')
+
+
+class Unset(unittest.TestCase):
+    def test_unset_asks_for_the_confirmation_code_then_confirms_with_it(self):
+        creator = Calls([(2, json.dumps({'ok': False, 'data': {'outcome': 'confirmation_required',
+                                                              'confirmation_token': 'ABC234'}})), (0, '{}')])
+        g35.unset(creator, 'G35N_X')
+        self.assertEqual(creator.calls[0], ('env', 'unset', 'G35N_X', '--json'))
+        self.assertEqual(creator.calls[1], ('env', 'unset', 'G35N_X', '--json', '--confirm', 'ABC234'))
+
+    def test_unset_of_a_value_that_is_not_there_stops_after_the_first_call(self):
+        creator = Calls([(1, json.dumps({'ok': False, 'error': {'code': 'not_found'}}))])
+        g35.unset(creator, 'G35N_X')
+        self.assertEqual(len(creator.calls), 1)
 
 
 class Leftovers(unittest.TestCase):
