@@ -168,6 +168,10 @@ def make_session(t, out):
     for name in (*FILES, 'fixture.json'):
         if not (FIXTURE_DIR / name).is_file():
             raise V.SetupError(f'the SSO fixture is missing {name} in {FIXTURE_DIR}')
+    try:  # Playwright's timeout errors echo the filled value (fill("...")): the node's stderr goes to the result, so register it first
+        t.secret(json.loads((FIXTURE_DIR / 'fixture.json').read_text())['users'][USER])
+    except (ValueError, KeyError, TypeError):
+        raise V.SetupError(f'the SSO fixture has no password for {USER}') from None
     host_name = idp_host(certificate)
     start = idp_start(FIXTURE_DIR / 'realm.json', host_name)
     image = os.environ.get('E2E_KEYCLOAK_IMAGE') or IMAGE

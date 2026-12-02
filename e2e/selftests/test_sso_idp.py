@@ -115,7 +115,7 @@ class Making(unittest.TestCase):
     def test_the_runner_is_freed_and_the_idp_removed_when_the_session_cannot_be_made(self):
         files = Path(tempfile.mkdtemp())
         for name in ('realm.json', 'tls.crt', 'tls.key', 'fixture.json'):
-            (files / name).write_text(json.dumps(realm()) if name == 'realm.json' else 'x')
+            (files / name).write_text(json.dumps(realm()) if name == 'realm.json' else json.dumps({'users': {'alice': 'PWVALUE1'}}) if name == 'fixture.json' else 'x')
         runner = mock.MagicMock()
         runner.run.return_value = SimpleNamespace(code=0, output='')
         freed = []
@@ -143,11 +143,21 @@ class Making(unittest.TestCase):
         self.assertTrue(arguments[1].startswith('--ignore-certificate-errors-spki-list='))
         self.assertFalse(any('--ignore-certificate-errors ' in argument or argument == '--ignore-certificate-errors' for argument in arguments))
         self.assertFalse((files / 'out.new').exists())
+        t.secret.assert_called_with('PWVALUE1')  # before the browser ran: its stderr may echo the filled value
+
+    def test_a_fixture_without_the_users_password_is_a_setup_failure_before_any_runner(self):
+        files = Path(tempfile.mkdtemp())
+        for name in ('realm.json', 'tls.crt', 'tls.key', 'fixture.json'):
+            (files / name).write_text(json.dumps({'users': {}}) if name == 'fixture.json' else 'x')
+        with mock.patch.object(S, 'FIXTURE_DIR', files), mock.patch.object(S, 'claim_runner') as claim:
+            with self.assertRaises(V.SetupError):
+                S.make_session(mock.MagicMock(), str(files / 'out'))
+        claim.assert_not_called()
 
     def test_the_files_travel_on_stdin_never_in_a_command(self):
         files = Path(tempfile.mkdtemp())
         for name in ('realm.json', 'tls.crt', 'tls.key', 'fixture.json'):
-            (files / name).write_text(json.dumps(realm()) if name == 'realm.json' else 'SECRETBYTES')
+            (files / name).write_text(json.dumps(realm()) if name == 'realm.json' else json.dumps({'users': {'alice': 'PWVALUE1'}}) if name == 'fixture.json' else 'SECRETBYTES')
         runner = mock.MagicMock()
         runner.run.side_effect = lambda script, **k: SimpleNamespace(code=1 if 'docker run' in script else 0, output='')  # Keycloak fails to start
         t = mock.MagicMock(tag='abc123')
