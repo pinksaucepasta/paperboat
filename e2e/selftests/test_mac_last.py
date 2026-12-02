@@ -258,9 +258,10 @@ class Refused(unittest.TestCase):
                    if 'selftests' not in path.parts
                    and re.search(r'(?<!def )\b(claim_prepared|try_claim)\(', path.read_text(encoding='utf-8'))}
         # pool.py is the claim loop itself; build.py takes a linux builder before any cell starts; hostbudget.py takes
-        # the cell's Linux hosts together, before its first claim in devices.py
+        # the cell's Linux hosts together, before its first claim in devices.py; sso_idp.py takes one Linux runner for
+        # the minutes it makes the SSO console session (no Mac or Windows host, freed before it returns)
         self.assertEqual(callers, {'fixtures/devices.py', 'fixtures/pool.py', 'fixtures/build.py',
-                                   'fixtures/hostbudget.py'})
+                                   'fixtures/hostbudget.py', 'fixtures/sso_idp.py'})
 
 
 class FreedFirst(unittest.TestCase):
