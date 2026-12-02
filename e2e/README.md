@@ -415,11 +415,13 @@ controller, through `e2e/fixtures/smoke_g42.py`. Classification: OWN (the deleti
 
 SHARED (needs `account`, `devices:2`): one signed-in client and one paired target of the cell. Nothing is installed, paired or bought for the row.
 The client's `pb --json` lists every command and `pb <command> --help --json` its flags (one `sh` loop on the machine, about 300 commands). Both are
-compared with the reference pages of the harness checkout (`cli/docs/cli/pb_*.md`, the Options and inherited-Options blocks), and every mismatch is
+compared with the reference pages of the commit the pb under test was built from (`git archive` of `cli/docs/cli` at the build manifest's commit, not the
+harness checkout: the final golden runs a main with pages the checkout may lack; the Options and inherited-Options blocks), and every mismatch is
 listed: a command without a page, a page without a command (group pages need a child), a documented flag the CLI lacks, a flag the CLI lacks in the docs.
 The refusals (signed out, unknown machine twice, a workspace not joined, a bad machine name, a bad flag, a bad subcommand, and last the offline machine)
 run in text and with `--json`. Signed out uses a throwaway `HOME` on the client, so the shared account stays signed in. Each must exit non-zero, name what
-failed (words per refusal in `refusals()`), name a next step, carry a snake_case code (`error.code`; `pb exec --json` prints `error_code`), and show no raw Go
+failed (words per refusal in `refusals()`; the bad flag must name the flag and the bad subcommand the word, so the row FAILs while the CLI answers only
+"The command arguments are invalid"), name a next step, carry a snake_case code (`error.code`; `pb exec --json` prints `error_code`), and show no raw Go
 error or bare 500. The offline step is last: it stops the target's daemon, and the cleanup starts it and waits for Online. A plan limit is not provoked
 (a throwaway Free account is far from its limits); the Go tests keep it. `stale-docs` and `server-unreachable` are the sabotage variants.
 

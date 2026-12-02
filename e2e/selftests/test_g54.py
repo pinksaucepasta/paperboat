@@ -1,11 +1,12 @@
 """G-54 (CLI help matches the reference; refusals name the step and the fix): the comparison and the judgement of a refusal,
 with real failing cases, and the row's registration."""
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from e2e.core import meta, platforms as P
+from e2e.core import meta, platforms as P, verdict as V
 from e2e.fixtures import smoke_g54 as g
 from e2e.platforms.base import Result
 from e2e.suites.golden import g54_cli_help_errors as row
@@ -57,10 +58,29 @@ class Docs(unittest.TestCase):
         self.assertEqual(pages, {'pb exec': {'cwd', 'timeout', 'config'}})
 
     def test_the_real_reference_parses_and_lists_exec(self):
-        pages = g.docs_pages(row.DOCS)
+        pages = g.reference_pages('HEAD')
         self.assertGreater(len(pages), 100)
         self.assertTrue({'cwd', 'env', 'timeout', 'json'} <= pages['pb exec'])
         self.assertNotIn('help', pages['pb exec'])
+
+    def test_the_pages_are_those_of_the_build_commit_not_of_the_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*words):
+                return subprocess.run(['git', '-C', directory, '-c', 'user.name=t', '-c', 'user.email=t@example.test', *words],
+                                      capture_output=True, text=True, check=True).stdout.strip()
+            docs = Path(directory) / 'cli' / 'docs' / 'cli'
+            docs.mkdir(parents=True)
+            git('init', '-q')
+            (docs / 'pb_exec.md').write_text(PAGE.format(title='pb exec', flags='      --cwd string   x\n'))
+            git('add', '.'), git('commit', '-q', '-m', 'build')
+            build_commit = git('rev-parse', 'HEAD')
+            (docs / 'pb_trust.md').write_text(PAGE.format(title='pb trust', flags=''))  # a later page the build lacks
+            (docs / 'pb_exec.md').write_text(PAGE.format(title='pb exec', flags='      --later string   x\n'))
+            git('add', '.'), git('commit', '-q', '-m', 'later')
+            self.assertEqual(g.reference_pages(build_commit, directory), {'pb exec': {'cwd', 'config'}})
+            self.assertEqual(set(g.reference_pages('HEAD', directory)), {'pb exec', 'pb trust'})
+            with self.assertRaises(V.SetupError):
+                g.reference_pages('0' * 40, directory)
 
     def test_a_matching_reference_has_no_mismatch(self):
         pages = {'pb': {'json'}, 'pb exec': {'cwd', 'json'}}
@@ -100,7 +120,28 @@ class Docs(unittest.TestCase):
             g.help_script(['pb exec; rm -rf x'])
 
 
+class Json(unittest.TestCase):
+    def test_json_goes_before_the_double_dash_or_pb_ignores_it(self):
+        self.assertEqual(g.with_json(['exec', 'm', '--', 'true'], True), ['exec', 'm', '--json', '--', 'true'])
+        self.assertEqual(g.with_json(['machine', 'list'], True), ['machine', 'list', '--json'])
+        self.assertEqual(g.with_json(['exec', 'm', '--', 'true'], False), ['exec', 'm', '--', 'true'])
+
+    def test_every_exec_refusal_puts_json_before_the_command(self):
+        for label, args, *_ in row.refusals('box-1'):
+            words = g.with_json(args, True)
+            self.assertLess(words.index('--json'), words.index('--') if '--' in words else len(words), label)
+
+
 class Refusals(unittest.TestCase):
+    def test_the_bad_flag_and_bad_subcommand_must_name_what_failed(self):
+        wants = {label: words for label, _, words, _ in row.refusals('box-1')}
+        generic = 'pb: The command arguments are invalid. Run `pb COMMAND --help` and retry.\nUsage:\n  pb exec <machine> [flags]\nFlags:'
+        for label in ('bad flag', 'bad subcommand'):
+            self.assertTrue(g.refusal_problems(label, refusal(2, '', generic), False, wants[label]), label)
+        named = '--pbg54-no-such-flag is not a flag of pb exec. Run `pb exec --help` to list them.'
+        self.assertEqual(g.refusal_problems('bad flag', refusal(2, '', 'pb: ' + named), False, wants['bad flag']), [])
+
+
     def problems(self, result, json_mode, wants=('no machine',)):
         return g.refusal_problems('x', result, json_mode, wants)
 

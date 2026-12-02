@@ -1,17 +1,18 @@
 """G-54: the CLI's help matches the published reference, and its refusals name what failed and the next step.
 
 PL-73: the machine's own `pb --json` lists every command, `pb <command> --help --json` lists its flags; both are compared with
-the reference pages of this checkout (cli/docs/cli/pb_*.md, the pages the docs link to). Every mismatch is listed.
+the reference pages of the commit the pb under test was built from (cli/docs/cli/pb_*.md at the build manifest's commit, never the
+harness checkout, which may be another commit). Every mismatch is listed.
 PL-74: the common refusals (signed out, unknown machine, offline machine, a workspace the account is not in, a bad name, a bad
 flag, a bad subcommand) run in text and with --json; each says what failed and what to do next, JSON has a code, and nothing
 shows a raw Go error or a bare server error. A plan limit is not reachable on a throwaway Free account (limits of 100+)."""
-from e2e.core import config, platforms as P
+from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import smoke_g54 as g54
+from e2e.fixtures import build, smoke_g54 as g54
 from e2e.suites.golden import common, lifecycle
 
-DOCS = config.REPO / 'cli' / 'docs' / 'cli'
 NOPE = 'pbg54-no-such-machine'
+BAD_FLAG = 'pbg54-no-such-flag'
 ISOLATED = ('d=$(mktemp -d) && HOME=$d XDG_CONFIG_HOME=$d/c XDG_DATA_HOME=$d/d XDG_STATE_HOME=$d/s '
             '{pb} {args} </dev/null; code=$?; rm -rf "$d"; exit $code')
 SIGN_IN_WORDS = ('sign in', 'sign-in', 'signed in', 'pb login')
@@ -27,13 +28,13 @@ def refusals(target):
         ('offline machine: exec', ['exec', target, '--', 'true'], ('offline',), False),
         ('not your workspace', ['--workspace', 'pbg54-not-a-member', 'machine', 'list'], ('workspace',), False),
         ('bad machine name', ['machine', 'rename', target, 'Bad Name!'], ('name',), False),
-        ('bad flag', ['exec', target, '--pbg54-no-such-flag', '--', 'true'], ('argument', 'flag', 'unknown'), False),
-        ('bad subcommand', ['machine', 'pbg54zz'], ('command', 'unknown', 'pbg54zz'), False),
+        ('bad flag', ['exec', target, '--' + BAD_FLAG, '--', 'true'], (BAD_FLAG,), False),  # PL-74: names the flag
+        ('bad subcommand', ['machine', 'pbg54zz'], ('pbg54zz',), False),
     ]
 
 
 def run_refusal(device, args, signed_out, json_mode, server=None):
-    words = ([] if server is None else ['--server', server]) + list(args) + (['--json'] if json_mode else [])
+    words = ([] if server is None else ['--server', server]) + g54.with_json(args, json_mode)
     if not signed_out:
         return device.pb(*words, timeout=120)
     quoted = ' '.join(f"'{word}'" for word in words)
@@ -75,7 +76,7 @@ def run(t):
 
     with t.step('every command and flag of the CLI is in the reference and the reverse', independent=True):
         commands = g54.catalog(common.document(client.pb('--json', timeout=60).ok().stdout))
-        pages = g54.docs_pages(DOCS)
+        pages = g54.reference_pages(build.info()['commit'])
         if t.broken('stale-docs'):
             pages = dict(pages)
             pages['pb frobnicate'] = set()
@@ -94,8 +95,8 @@ def run(t):
     # last: the one destructive step stops the target's daemon; the cleanup starts it again and waits for Online
     label, args, wants, signed_out = next(row for row in refusals(name) if row[0].startswith('offline'))
     with t.step('the target machine is offline'):
+        t.cleanup(lambda: restore(t, account, target), 'start the target daemon again')  # before the stop: a half stop is undone too
         target.daemon_stop()
-        t.cleanup(lambda: restore(t, account, target), 'start the target daemon again')
         lifecycle.wait_offline(t, account, name)
     with t.step(f'{label}: text and --json', independent=True):
         judge(t, client, label, args, wants, signed_out, server)

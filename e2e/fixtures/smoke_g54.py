@@ -1,8 +1,15 @@
 """G-54 helpers: the CLI's own command catalog against the published reference pages (cli/docs/cli), and the judgement of a refusal.
 
 Pure functions; the row runs pb on a machine and hands their output here."""
+import io
 import json
 import re
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+
+from e2e.core import config, verdict as V
 
 RAW_GO = re.compile(r'dial tcp|context deadline exceeded|unexpected EOF|%!|panic:|goroutine \d|i/o timeout|connection refused|'
                     r'no such host|net/http|runtime error|nil pointer|\bEOF\b|json: |invalid character')
@@ -25,6 +32,32 @@ def docs_pages(directory):
             flags |= set(FLAG_LINE.findall(block))
         pages[title[1].strip()] = flags - HIDDEN_FLAGS
     return pages
+
+
+def reference_pages(commit, repo=None):
+    """docs_pages of cli/docs/cli AT `commit` (the commit the pb under test was built from), read with git archive: the
+    checkout the harness runs from may hold other pages. Only regular pb*.md files are taken, by basename."""
+    done = subprocess.run(['git', '-C', str(repo or config.REPO), 'archive', commit, 'cli/docs/cli'], capture_output=True,
+                          timeout=120, check=False, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        raise V.SetupError(f'cannot read cli/docs/cli at the build commit {commit[:12]}: {done.stderr[-300:]!r}')
+    with tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=io.BytesIO(done.stdout)) as archive:
+        for member in archive:
+            name = Path(member.name).name
+            if member.isfile() and re.fullmatch(r'pb[\w-]*\.md', name):
+                (Path(folder) / name).write_bytes(archive.extractfile(member).read())
+        pages = docs_pages(Path(folder))
+    if not pages:
+        raise V.SetupError(f'commit {commit[:12]} has no reference pages under cli/docs/cli')
+    return pages
+
+
+def with_json(args, json_mode):
+    """args with --json added BEFORE a `--` (after it, `--json` is the remote command's own argument and pb ignores it)."""
+    args = list(args)
+    if not json_mode:
+        return args
+    return args[:args.index('--')] + ['--json'] + args[args.index('--'):] if '--' in args else args + ['--json']
 
 
 def catalog(document):
