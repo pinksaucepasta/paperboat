@@ -39,6 +39,31 @@ def alias_of(machine_id):
     return next((alias for alias, m in listing().items() if m['id'] == machine_id), None)
 
 
+def resolve_machine(name):
+    """The (id, alias) of the one machine called `name`: the record whose id is `name`, else the alias
+    equal to `name` or `name` plus "-<digits>" (a fresh enrollment of a taken name lands as name-2,
+    server/internal/machinealias Candidate). A bare prefix never matches ("box" is not "boxer"); several
+    matches resolve to the one online machine, else fail. Lookup errors are never swallowed."""
+    try:
+        current = listing()
+    except Exception as error:
+        raise AssertionError('could not list machines to find %r: %s' % (name, error))
+    for alias, record in current.items():
+        if record.get('id') == name:
+            return record['id'], alias
+    pattern = re.compile(r'^%s(-\d+)?$' % re.escape(name))
+    matches = [(alias, record) for alias, record in current.items() if pattern.match(alias or '')]
+    if len(matches) > 1:
+        online = [(alias, record) for alias, record in matches if record.get('online')]
+        if len(online) == 1:
+            matches = online
+    if len(matches) != 1:
+        raise AssertionError('expected exactly one machine matching %r, found %d: %s' % (
+            name, len(matches), ', '.join('%s (%s)' % (alias, record.get('id')) for alias, record in matches)))
+    alias, record = matches[0]
+    return record['id'], alias
+
+
 def restore(src, dst, machine_id, name):
     for _ in range(3):
         if alias_of(machine_id) == name:
@@ -154,7 +179,8 @@ def t_propagate(src, dst, third, mid):
 
 
 def propagate(src, dst, third, mid, tunnel):
-    old, new = dst.alias, dst.alias + '-r'
+    old = alias_of(mid) or dst.alias
+    new = old + '-r'
     done = src.pb('machine', 'rename', mid, new, '--json', timeout=90)
     assert done.rc == 0, 'rename refused: ' + (done.text + done.errtext)[-200:]
     for dev in (src, third):  # a tunnel names its machine by id: it is unchanged, active and still listed after the rename
@@ -172,14 +198,14 @@ def propagate(src, dst, third, mid, tunnel):
         assert new in aliases and old not in aliases, '%s ssh config aliases after the rename: %s' % (dev.name, sorted(aliases))
         assert completes(dev, new) and not completes(dev, old), '%s completion: new %s old %s' % (dev.name, completes(dev, new), completes(dev, old))
     # the old name now belongs to another machine: it reaches that machine, never the renamed one
-    third_id = listing()[third.alias]['id']
+    third_id, third_actual = resolve_machine(third.alias)
     try:
         assert src.pb('machine', 'rename', third_id, old, '--json', timeout=90).rc == 0, 'the freed name was refused for another machine'
         got = resolves(src, old).lower().split('.')[0]
         assert got == third.run(['hostname']).text.strip().lower().split('.')[0], 'the old name %s reached %r, not the machine that now has it' % (old, got)
         assert got != host, 'a stale alias reached the renamed machine'
     finally:
-        restore(src, third, third_id, third.alias)
+        restore(src, third, third_id, third_actual)
     return 'new name resolves from both other OSes (exec, pb ssh, completion); old name gone (%s); the freed name reaches only its new owner' % message
 
 
@@ -207,14 +233,14 @@ def main():
     for a_key, b_key in permutations(keys, 2):
         src, dst = devices[a_key], devices[b_key]
         third = devices[next(k for k in keys if k not in (a_key, b_key))]
-        mid = listing()[dst.alias]['id']
+        mid, actual = resolve_machine(dst.alias)
         try:
             for name, test in TESTS:
                 if only and name not in only:
                     continue
                 check(name, '%s>%s' % (a_key, b_key), lambda: test(src, dst, third, mid))
         finally:
-            restore(src, dst, mid, dst.alias)
+            restore(src, dst, mid, actual)
     stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     out = results_dir(__file__) / ('xplat-names-%s.json' % stamp)
     out.write_text(json.dumps({'check': 'xplat-names', 'devices': keys, 'results': [dict(id=k, **v) for k, v in results.items()]}, indent=1))
