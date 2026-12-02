@@ -141,6 +141,12 @@ func TestNewLoginShellResolvesPB(t *testing.T) {
 			continue
 		}
 		home, bin := shellPathHome(t)
+		env := []string{"HOME=" + home, "PATH=/usr/bin:/bin", "TERM=dumb", "ZDOTDIR=" + home}
+		if shell == "bash" && !loginShellReadsHome(t, path, home, env) {
+			// Blacksmith's runner image makes bash -l read the runner's own ~/.bash_profile whatever HOME says.
+			t.Logf("skipping bash: this host's login bash does not read %s/.profile", home)
+			continue
+		}
 		if err := os.WriteFile(filepath.Join(bin, "pb"), []byte("#!/bin/sh\necho pb-ok\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -152,7 +158,7 @@ func TestNewLoginShellResolvesPB(t *testing.T) {
 			args = []string{"-l", "-i", "-c", "pb"}
 		}
 		command := exec.Command(path, args...)
-		command.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "TERM=dumb", "ZDOTDIR=" + home}
+		command.Env = env
 		output, err := command.CombinedOutput()
 		if err != nil || !strings.Contains(string(output), "pb-ok") {
 			t.Fatalf("%s login shell: %v %q", shell, err, output)
@@ -176,4 +182,18 @@ func TestShellPathPlanUsesTheLoginFileBashReads(t *testing.T) {
 			t.Fatalf("files %v: login file %s, want %s", tc.files, got, tc.want)
 		}
 	}
+}
+
+// loginShellReadsHome reports whether bash -l with env reads home's ~/.profile (it must, for the test to mean anything).
+func loginShellReadsHome(t *testing.T, bash, home string, env []string) bool {
+	t.Helper()
+	profile := filepath.Join(home, ".profile")
+	if err := os.WriteFile(profile, []byte("echo profile-read\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(profile)
+	command := exec.Command(bash, "-l", "-c", "true")
+	command.Env = env
+	output, _ := command.CombinedOutput()
+	return strings.Contains(string(output), "profile-read")
 }
