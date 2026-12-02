@@ -100,7 +100,7 @@ ROWS = {
     'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package'),
     'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers'),
     'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host'),
-    'G-52': last('pair', 60, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it'),
+    'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell'),
     'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup'),
 }
 
