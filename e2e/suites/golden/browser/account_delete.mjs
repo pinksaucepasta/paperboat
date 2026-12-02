@@ -1,6 +1,7 @@
 // Fixture cleanup: delete every machine of a throwaway account, then the account, and prove the session is gone.
-// args {identity: <file>}. The session state is the account's own. The server asks for a sign-in from the last five
-// minutes, so this signs in again when needed (password and emailed code).
+// args {identity: <file>, signin?: false}. The session state is the account's own. The server asks for a sign-in from
+// the last five minutes. With signin:false this never signs in (it takes no sign-in slot): when the session is too old
+// it answers {needs_signin: true} (with the machines it already removed) and the caller runs it again with a slot.
 import { randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { me, readIdentity, signIn } from "./authkit.mjs"
@@ -14,21 +15,24 @@ await drive(async (h) => {
   if (identity.stage === "inbox") return { deleted: false, never_created: true }
   const origin = h.origin
   const page = await h.page()
+  const renew = h.args.signin !== false
   const headers = () => ({ origin, "idempotency-key": randomUUID() })
 
   const openDeletePage = async () => {
     await page.goto(origin + "/account/delete")
     const confirm = page.locator("#confirm-email")
     if (!(await confirm.waitFor({ timeout: 20000 }).then(() => true, () => false))) {
+      if (!renew) return false
       h.step("sign in again for the delete page")
       await signIn(origin, page, identity)
       await page.goto(origin + "/account/delete")
       await confirm.waitFor({ timeout: 60000 }).catch(async () => fail(`the delete page has no confirmation field at ${where(page)}: ${await textOf(page)}`))
     }
+    return true
   }
 
   h.step("open the delete page")
-  await openDeletePage()
+  if (!(await openDeletePage())) return { needs_signin: true, machines_removed: 0, machines_listed: 0 }
 
   h.step("remove the account's machines")
   let removed = 0
@@ -52,6 +56,7 @@ await drive(async (h) => {
   })
   for (let attempt = 0; attempt < 2 && status !== 204; attempt++) {
     if (attempt) {
+      if (!renew) return { needs_signin: true, machines_removed: removed, machines_listed: machines.length }
       h.step("sign in again, the sign-in was too old")
       await signIn(origin, page, identity)
       await openDeletePage()

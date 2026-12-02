@@ -36,6 +36,7 @@ from e2e.fixtures import browser
 SIGNUP_SLOTS = int(os.environ.get('E2E_SIGNUP_SLOTS', '3'))
 SIGNUP_SPACING = float(os.environ.get('E2E_SIGNUP_SPACING', '8'))  # seconds between two sign-up starts
 SLOT_WAIT = 1500
+RETRY_SLOT_WAIT = 120  # the second deletion try: a shared slot that is still busy then is the contention again
 MAIL_LOST = 'mail_lost'  # what the sign-up driver says when the emailed code never reached the inbox
 MAIL_COOLDOWN = 60
 LOCKS = Path(os.environ.get('E2E_LOCKS', '~/.cache/pbe2e-golden')).expanduser()
@@ -74,9 +75,9 @@ def _space_out(t):
         handle.write(str(time.time()))
 
 
-def _acquire(t):
+def _acquire(t, wait=None):
     LOCKS.mkdir(parents=True, exist_ok=True)
-    handle = t.wait_until(_try_slot, SLOT_WAIT, 'a free sign-in slot', interval=2, error=V.SetupError)
+    handle = t.wait_until(_try_slot, wait or SLOT_WAIT, 'a free sign-in slot', interval=2, error=V.SetupError)
     try:
         _space_out(t)
     except BaseException:
@@ -204,24 +205,33 @@ class Account:
         return browser.open_session(t or self.t, self, name or self.role)
 
     # ---- the end
+    def _delete_once(self, slot_wait):
+        """One deletion try. It first uses the session the account holds, which needs no sign-in slot; only when the
+        server wants a newer sign-in does it take a slot and sign in again (password and emailed code)."""
+        args = {'identity': self.identity_path}
+        result = self.runner.node('account_delete', args=dict(args, signin=False), state=self.state_path, timeout=420)
+        if not result.get('needs_signin'):
+            return result
+        handle = _acquire(self.t, slot_wait)  # signing in again counts against the shared sign-in limit
+        try:
+            again = self.runner.node('account_delete', args=args, state=self.state_path, timeout=420)
+        finally:
+            handle.close()
+        for key in ('machines_removed', 'machines_listed'):  # the first run removed some of them already
+            again[key] = again.get(key, 0) + result.get(key, 0)
+        return again
+
     def delete(self):
         if self.deleted:
             return
         problem = None
         for attempt in (1, 2):  # cleanup only: nothing is asserted by trying the deletion twice
             try:
-                handle = _acquire(self.t)  # deleting signs in again
-                try:
-                    result = self.runner.node('account_delete', args={'identity': self.identity_path},
-                                              state=self.state_path, timeout=420)
-                finally:
-                    handle.close()
+                result = self._delete_once(RETRY_SLOT_WAIT if attempt == 2 else None)
                 break
             except (V.CheckFailed, V.SetupError) as error:
                 problem = error
                 self.t.log(f'deleting account {self.role} failed (attempt {attempt}): {error}')
-                if attempt == 1:
-                    self.t.pause(30, 'let the sign-in limit refill before the second deletion attempt')
         else:
             self.runner.keep = 'it holds the credentials of a throwaway account that was not deleted'
             kept = kept_login(self.ref).is_file() or self.keep_login()

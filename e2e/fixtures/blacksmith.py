@@ -154,7 +154,8 @@ def free_vm(name, mark, purpose, log=lambda text: None):
     """(confirmed, detail, retryable). `runner free` until it says the VM is destroyed: exit 5 (the board is busy) and
     7 (the VM may still run, and the lock is gone) and anything unexpected are tried again. Another holder's VM is left
     alone: exit 3 (another thread), or a lock with another purpose (the cells of a run share one thread, so the tool
-    cannot tell them apart). PB_BOARD_HELD is never set."""
+    cannot tell them apart). A free that did not answer 0 but left the slot's mark empty is confirmed: the pool script
+    empties it only after destroying the VM, so there is nothing to retry. PB_BOARD_HELD is never set."""
     deadline, attempt, code, tail = time.monotonic() + FREE_PATIENCE, 0, None, ''
     while True:
         if owner(name) not in (None, purpose):
@@ -171,6 +172,8 @@ def free_vm(name, mark, purpose, log=lambda text: None):
             return True, f'freed (attempt {attempt})', False
         if code == 3:
             return False, f'another thread holds {name} (runner free exit 3), nothing was done', False
+        if mark and dispatch_mark(name) == '':  # the pool script empties the mark only once it destroyed the VM
+            return True, f'destroyed (runner free exit {code}, but the pool\'s on-demand mark of {name} is empty)', False
         if attempt >= FREE_ATTEMPTS and time.monotonic() >= deadline:
             return False, f'not confirmed after {attempt} attempts, last exit {code}: {tail}', True
         time.sleep(FREE_RETRY)

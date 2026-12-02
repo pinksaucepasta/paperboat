@@ -132,6 +132,43 @@ class Accounts(unittest.TestCase):
         self.assertFalse(path.exists())
         self.assertNotIn('never-shown', self.everything_kept_by_the_cell())
 
+    def delete_calls(self, runner):
+        return [c[2] for c in runner.calls if c[0] == 'node' and c[1] == 'account_delete']
+
+    def test_a_session_the_server_still_accepts_deletes_without_a_sign_in_slot(self):
+        _, account = self.signed_up({'deleted': True, 'machines_removed': 1, 'machines_listed': 1})
+        with mock.patch.object(accounts, '_acquire', side_effect=AssertionError('no slot needed')):
+            self.t.run_cleanups()
+        self.assertTrue(account.deleted)
+
+    def test_an_old_session_signs_in_once_under_a_slot_and_the_counts_add_up(self):
+        runner, account = self.signed_up({'needs_signin': True, 'machines_removed': 1, 'machines_listed': 2},
+                                         {'deleted': True, 'machines_removed': 1, 'machines_listed': 1})
+        slots = []
+        real = accounts._acquire
+        with mock.patch.object(accounts, '_acquire', lambda t, wait=None: slots.append(wait) or real(t, wait)), \
+                mock.patch('e2e.core.context.T.pause', side_effect=AssertionError('no pause between tries')):
+            self.t.run_cleanups()
+        first, second = self.delete_calls(runner)
+        self.assertIs(first['args']['signin'], False)
+        self.assertNotIn('signin', second['args'])
+        self.assertEqual((slots, account.deleted), ([None], True))
+        self.assertIn('2/3 machines removed', self.everything_kept_by_the_cell())
+
+    def test_the_second_try_waits_only_a_short_time_for_a_slot_and_never_pauses(self):
+        failure = V.SetupError('the sign-in did not finish')
+        runner, account = self.signed_up({'needs_signin': True}, failure, {'needs_signin': True}, failure)
+        waits = []
+        real = accounts._acquire
+        with mock.patch.object(accounts, '_acquire', lambda t, wait=None: waits.append(wait) or real(t, wait)), \
+                mock.patch('e2e.core.context.T.pause', side_effect=AssertionError('no pause between tries')):
+            self.t.run_cleanups()
+        self.assertEqual(waits, [None, accounts.RETRY_SLOT_WAIT])
+        self.assertLess(accounts.RETRY_SLOT_WAIT, 300)
+        self.assertTrue(accounts.kept_login(account.ref).is_file())
+        said, = [item for item in self.t.leftovers if 'not deleted' in item]
+        self.assertIn(f'python3 -m e2e.tools.delete_account {account.ref}', said)
+
     def test_a_runner_that_ended_leaves_the_login_and_names_the_retry(self):
         lost = V.SetupError('account_delete: the driver ended with exit 255 and no verdict: channel 0:')
         _, account = self.signed_up(lost, lost)

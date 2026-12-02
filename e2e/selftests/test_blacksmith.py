@@ -306,9 +306,19 @@ class Free(unittest.TestCase):
         entry = self.release({'code': 7, 'renoted': '1234 2\n'}, {})
         self.assertEqual((entry['state'], self.count()), ('freed', 2))
 
-    def test_an_emptied_mark_is_not_a_newer_vm(self):
+    def test_an_emptied_mark_is_not_a_newer_vm_and_means_the_vm_is_gone(self):
         entry = self.release({'code': 7, 'destroyed': ''}, {})
-        self.assertEqual((entry['state'], self.count()), ('freed', 2))
+        self.assertEqual((entry['state'], self.count(), self.t.leftovers), ('freed', 1, []))
+        self.assertIn('destroyed', entry['detail'])
+
+    def test_a_free_that_timed_out_but_destroyed_the_vm_is_not_tried_again(self):
+        entry = self.release({'code': 1, 'destroyed': ''})
+        self.assertEqual((entry['state'], self.count()), ('freed', 1))
+
+    def test_a_mark_that_is_still_set_keeps_the_retries_and_the_loud_warning(self):
+        entry = self.release({'code': 7}, {'code': 7}, {'code': 7})
+        self.assertEqual((entry['state'], self.count()), ('unconfirmed', 3))
+        self.assertIn(blacksmith.LOUD, self.t.leftovers[0])
 
     def test_another_holders_lock_is_not_freed(self):
         self.fake = Fake(self, take=takes_ok())
