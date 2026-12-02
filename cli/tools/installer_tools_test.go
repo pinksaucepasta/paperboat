@@ -53,7 +53,7 @@ func addPackageManager(t *testing.T, dir, name string) {
 
 func addRootHelper(t *testing.T, dir, name string) {
 	t.Helper()
-	write(t, filepath.Join(dir, name), "#!/bin/sh\nprintf '%s\\n' \"$(basename \"$0\")\" >> \"$PM_LOG\"\n[ \"$1\" != -n ] || shift\n[ \"$1\" != -v ] || exit 0\nexec \"$@\"\n", 0o700)
+	write(t, filepath.Join(dir, name), "#!/bin/sh\nprintf '%s\\n' \"$(basename \"$0\")\" >> \"$PM_LOG\"\ncase \"$*\" in '-n true'|-v) exit 0 ;; esac\n[ \"$1\" != -n ] || shift\nexec \"$@\"\n", 0o700)
 }
 
 // A computer without ssh-keygen gets it from its package manager first (NetBird and Tailscale install gnupg the same way),
