@@ -1,5 +1,5 @@
 # The browser canary controller (tools/probe/browser_canary.py, every 5 minutes) and the hourly account probe (tools/probe/account.py, one node of three each hour) in the Playwright image their jobs need: no docker socket,
-# its Chromium and WebKit jobs run as children with the pinned edge addresses in the job (BROWSER_CANARY_LOCAL). Build context: the repository root (canary.py reaches deploy/health_report.py two directories up).
+# its headless Chromium jobs run as children with the pinned edge addresses in the job (BROWSER_CANARY_LOCAL). Build context: the repository root (canary.py reaches deploy/health_report.py two directories up).
 # The Playwright version must equal browser_canary.py IMAGE.
 FROM mcr.microsoft.com/playwright:v1.65.1-noble
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-client \

@@ -18,7 +18,8 @@ EDGE, OTHER = "192.0.2.1", "192.0.2.2"
 TUNNEL = "https://tunnel.example.test/"
 PREVIEW = {"id": "preview_1", "url": "https://preview.example.test/"}
 ENV = {"CANARY_TUNNEL_URL": TUNNEL, "CANARY_EDGES": f"{EDGE} {OTHER}", "BROWSER_CANARY_CONSOLE": "https://console.example.test",
-       "BROWSER_CANARY_SECRETS": "/s", "BROWSER_CANARY_RUN": "docker exec -i m", "BROWSER_CANARY_PW": "/pw"}
+       "BROWSER_CANARY_SECRETS": "/s", "BROWSER_CANARY_RUN": "docker exec -i m", "BROWSER_CANARY_PW": "/pw",
+       "BROWSER_CANARY_ENGINES": "chromium webkit"}  # two engines keep the per-engine code covered; the default is one
 
 
 def seen(final, status=200, link="tunnel.example.test", ip=EDGE, codes=(303,), **extra):
@@ -55,6 +56,9 @@ class Judge(unittest.TestCase):
 
 
 class Step(unittest.TestCase):
+    def test_the_default_is_one_engine(self):
+        self.assertEqual(bc.Config({k: v for k, v in ENV.items() if k != "BROWSER_CANARY_ENGINES"}).engines, ["chromium"])
+
     cfg = bc.Config(ENV)
 
     def test_one_engine_failing_fails_the_step_with_reference_for_the_alert(self):
