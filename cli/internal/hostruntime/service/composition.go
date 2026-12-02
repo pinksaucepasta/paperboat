@@ -82,7 +82,7 @@ func NewHostLifecycleManager(config HostLifecycleConfig) (*LifecycleManager, err
 		return nil, err
 	}
 	updater, err := NewNativeTransactionalComponent(NativeTransactionalComponentConfig{
-		Installer: config.Updater, Controller: updaterController, Probe: config.UpdaterProbe,
+		Installer: config.Updater, Controller: updaterController, Probe: config.UpdaterProbe, RunWhenEnabled: true,
 	})
 	if err != nil {
 		return nil, err

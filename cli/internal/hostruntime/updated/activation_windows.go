@@ -212,11 +212,11 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 			return windowsActivationJournal{}, err
 		}
 		if !stageableWindowsSSHTarget(oldSSH) {
-			return windowsActivationJournal{}, errInvalidWindowsActivation
+			return windowsActivationJournal{}, fmt.Errorf("%w: the legacy SSH wrapper service is incomplete", errInvalidWindowsActivation)
 		}
 	}
 	if !activeWindowsServiceTargetsMatch(layout, config.ActiveVersion, oldHostd, oldUpdater, oldSSH, config.Source) {
-		return windowsActivationJournal{}, errInvalidWindowsActivation
+		return windowsActivationJournal{}, fmt.Errorf("%w: the installed service executables are not the owned runtime paths", errInvalidWindowsActivation)
 	}
 	if !release.SupervisorMaintenance && (strings.EqualFold(oldHostd.Executable, layout.Binary) || strings.EqualFold(oldUpdater.Executable, layout.Binary) || strings.EqualFold(oldSSH.Executable, layout.Binary)) {
 		return windowsActivationJournal{}, errors.New("Windows terminal-preserving updates require the installed native owners to be pinned during maintenance")
@@ -267,6 +267,14 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 	if target.Platform != "windows" || target.Architecture != config.Architecture || target.Length <= 0 || target.Length > maxWindowsComponentSize || len(target.SHA256) != 64 || !lowerHex(target.SHA256) {
 		return windowsActivationJournal{}, workerupdate.ErrInvalidRelease
 	}
+	// A candidate slot left by an earlier install of this version (reinstall over a leftover release tree, or a
+	// different build carrying the same version name) is not part of any transaction: the journal check above returns
+	// before here for every stage that owns it. Replace it instead of refusing the update forever.
+	if release.Version != config.ActiveVersion {
+		if err := discardStaleWindowsCandidate(paths.Runtime, target); err != nil {
+			return windowsActivationJournal{}, err
+		}
+	}
 	if err := stageWindowsComponent(ctx, source, release, "pb", paths.Runtime, target, config.OwnerSID); err != nil {
 		return windowsActivationJournal{}, err
 	}
@@ -301,7 +309,7 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 		journal.PreviousRuntime = previousBinary
 		journal.PreviousRuntime.Path = previousPaths.Runtime
 		if !matchesWindowsComponent(journal.PreviousRuntime.Path, windowsActivationComponentTarget(previousBinary, config.Architecture)) {
-			return windowsActivationJournal{}, errInvalidWindowsActivation
+			return windowsActivationJournal{}, fmt.Errorf("%w: the previous release slot does not hold the installed binary", errInvalidWindowsActivation)
 		}
 		journal.NewHostd = oldHostd
 		journal.NewUpdater = oldUpdater
@@ -312,14 +320,14 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 		journal.PreviousSource = &local
 	}
 	if journal.PreviousSource == nil {
-		return windowsActivationJournal{}, errInvalidWindowsActivation
+		return windowsActivationJournal{}, fmt.Errorf("%w: the installed source does not describe the active version", errInvalidWindowsActivation)
 	}
 	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
 	if err != nil {
 		return windowsActivationJournal{}, err
 	}
 	if installed.Source != *journal.PreviousSource || installed.OwnerSID != config.OwnerSID || installed.StateRoot != config.RuntimeStateRoot {
-		return windowsActivationJournal{}, errInvalidWindowsActivation
+		return windowsActivationJournal{}, fmt.Errorf("%w: the installed runtime config does not match this updater", errInvalidWindowsActivation)
 	}
 	recorded, err := hostinstall.SessionOwnerRecorded(ctx, hostinstall.Request{OwnerSID: installed.OwnerSID, Source: installed.Source, SessionOwnerGeneration: installed.SessionOwnerGeneration})
 	if err != nil {
@@ -406,7 +414,7 @@ func stageWindowsComponent(ctx context.Context, source workerupdate.TUFSource, r
 		return nativesignature.New(nil).VerifyRelease(verifyCtx, destination, "windows", target.Architecture, target.AuthenticodeSigned)
 	}
 	if _, err := os.Lstat(destination); err == nil {
-		return errInvalidWindowsActivation
+		return fmt.Errorf("%w: staged candidate %s does not match the signed release", errInvalidWindowsActivation, destination)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -536,6 +544,29 @@ func applyWindowsReleaseACL(path, sddl string) error {
 	return nil
 }
 
+// discardStaleWindowsCandidate removes a regular file at a candidate release path that does not match the signed
+// target, so the download can stage the real bytes. A matching file is kept (re-verified by stageWindowsComponent);
+// anything that is not a plain file (directory, symlink, reparse point) is refused with a named error.
+func discardStaleWindowsCandidate(destination string, target workerupdate.ComponentTarget) error {
+	info, err := os.Lstat(destination)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: candidate path %s is not a regular file", errInvalidWindowsActivation, destination)
+	}
+	if matchesWindowsComponent(destination, target) {
+		return nil
+	}
+	if err := os.Remove(destination); err != nil {
+		return fmt.Errorf("%w: remove stale candidate %s: %w", errInvalidWindowsActivation, destination, err)
+	}
+	return nil
+}
+
 func matchesWindowsComponent(path string, target workerupdate.ComponentTarget) bool {
 	file, err := os.Open(path)
 	if err != nil {
@@ -601,10 +632,10 @@ func queryWindowsServiceTarget(name, expectedArgument string) (windowsServiceTar
 	}
 	target, err := parseWindowsRuntimeServiceTarget(name, expectedArgument, config.BinaryPathName)
 	if err != nil || !validPrivilegedWindowsServiceConfig(config, mgr.StartAutomatic, mgr.ErrorNormal) {
-		return windowsServiceTarget{}, errInvalidWindowsActivation
+		return windowsServiceTarget{}, fmt.Errorf("%w: Windows service %s has an unexpected command line or configuration", errInvalidWindowsActivation, name)
 	}
-	if err := validateWindowsRecovery(item); err != nil {
-		return windowsServiceTarget{}, err
+	if err := validateWindowsServiceRecovery(item, name); err != nil {
+		return windowsServiceTarget{}, fmt.Errorf("Windows service %s recovery actions: %w", name, err)
 	}
 	status, err := item.Query()
 	if err != nil {
@@ -734,6 +765,19 @@ func validateWindowsRecovery(item *mgr.Service) error {
 	return validateWindowsRecoveryActions(item, standardWindowsRecoveryActions())
 }
 
+// validateWindowsServiceRecovery accepts the restart ladder the installer configures for name (hostd restarts after
+// 1 s, service.WindowsRecoveryActions) or the standard one older installs gave every runtime service. Checking every
+// service against the standard ladder refused every Windows update once hostd got its own (G-25 Windows, 2026.12.01.1).
+func validateWindowsServiceRecovery(item *mgr.Service, name string) error {
+	err := validateWindowsRecoveryActions(item, windowsRecoveryActionsForService(name))
+	if err != nil && !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(name), standardWindowsRecoveryActions()) {
+		if standardErr := validateWindowsRecoveryActions(item, standardWindowsRecoveryActions()); standardErr == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 func standardWindowsRecoveryActions() []mgr.RecoveryAction {
 	return []mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}, {Type: mgr.ServiceRestart, Delay: 15 * time.Second}, {Type: mgr.ServiceRestart, Delay: time.Minute}}
 }
@@ -741,6 +785,9 @@ func standardWindowsRecoveryActions() []mgr.RecoveryAction {
 func windowsRecoveryActionsForService(name string) []mgr.RecoveryAction {
 	if isWindowsSSHInstanceService(name) {
 		return windowsopenssh.ServiceRecoveryActions()
+	}
+	if strings.HasPrefix(name, windowsHostdService+"-") {
+		return service.WindowsRecoveryActions(name)
 	}
 	return standardWindowsRecoveryActions()
 }

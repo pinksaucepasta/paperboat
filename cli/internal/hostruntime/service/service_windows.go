@@ -674,6 +674,10 @@ func configureWindowsServiceRecovery(service *mgr.Service, name string) error {
 // windowsRecoveryActions is the SCM restart ladder. hostd exits on purpose to switch modes for `pb service stop` and
 // `pb service start` (a stop and a start within the reset window are two "failures"), so its first two restarts are
 // 1 s instead of 5 s; a crash loop still backs off to 15 s, then a minute.
+// WindowsRecoveryActions is the SCM restart ladder Paperboat configures on the named service; the updater checks an
+// installed service against it before staging an update.
+func WindowsRecoveryActions(name string) []mgr.RecoveryAction { return windowsRecoveryActions(name) }
+
 func windowsRecoveryActions(name string) []mgr.RecoveryAction {
 	if windowsServiceBaseNameFromName(name) == "PaperboatHostd" {
 		return []mgr.RecoveryAction{

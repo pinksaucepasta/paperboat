@@ -48,6 +48,11 @@ type NativeTransactionalComponentConfig struct {
 	// Probe optionally strengthens manager readiness with an application-level
 	// bounded health check, such as the hostd authenticated local endpoint.
 	Probe func(context.Context) error
+	// RunWhenEnabled restores an enabled component as running even when the baseline saw it stopped. The updater
+	// has no enabled-but-stopped state: a baseline captured while systemd was between its restarts (it exits on
+	// purpose to reread a recovered installation) recorded it stopped, and every rollback then left it stopped
+	// (G-25 Linux #3: `pb update status` said updater_restarting until a reinstall).
+	RunWhenEnabled bool
 }
 
 type NativeTransactionalComponent struct {
@@ -55,6 +60,8 @@ type NativeTransactionalComponent struct {
 	controller NativeLifecycleController
 	probe      func(context.Context) error
 	id         string
+	// runWhenEnabled: see NativeTransactionalComponentConfig.RunWhenEnabled.
+	runWhenEnabled bool
 }
 
 func NewNativeTransactionalComponent(config NativeTransactionalComponentConfig) (*NativeTransactionalComponent, error) {
@@ -64,7 +71,7 @@ func NewNativeTransactionalComponent(config NativeTransactionalComponentConfig) 
 	// Keep install/rollback and inspect/start/stop on one exact native manager
 	// implementation even when a caller constructed the installer earlier.
 	config.Installer.config.Controller = config.Controller
-	return &NativeTransactionalComponent{installer: config.Installer, controller: config.Controller, probe: config.Probe, id: config.Installer.config.Kind}, nil
+	return &NativeTransactionalComponent{installer: config.Installer, controller: config.Controller, probe: config.Probe, id: config.Installer.config.Kind, runWhenEnabled: config.RunWhenEnabled}, nil
 }
 
 func (c *NativeTransactionalComponent) ID() string { return c.id }
@@ -220,7 +227,7 @@ func (c *NativeTransactionalComponent) Restore(ctx context.Context, status Nativ
 	} else if err := c.controller.Disable(ctx, c.installer.definitionPath); err != nil {
 		return err
 	}
-	if status.Running {
+	if status.Running || c.runWhenEnabled && status.Enabled {
 		return c.controller.Start(ctx, c.installer.definitionPath)
 	}
 	return c.controller.Stop(ctx, c.installer.definitionPath)
