@@ -186,12 +186,18 @@ def rollback_variants():
 
 def ensure_broken(manifest_path, name=None):
     """The manifest of one of G-25's broken update candidates, built from the same commit as the build under test."""
-    commit = json.loads(Path(manifest_path).read_text())['commit']
+    under_test = json.loads(Path(manifest_path).read_text())
+    commit = under_test['commit']
     name = name or broken_name()
+    # hostd-old-version names the build under test: a release's tag, not the dev-<sha> of its commit
+    old_version = under_test['version'] if under_test.get('source') == 'release' else ''
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / f'.lock-{commit}-{name}', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return cached(commit, name) or build(commit, name)
+        hit = cached(commit, name)
+        if hit and json.loads(hit.read_text()).get('old_version', '') == old_version:
+            return hit
+        return build(commit, name, old_version)
 
 
 _broken = {}  # the background build of the broken candidates: thread, paths, error
@@ -307,7 +313,7 @@ def take_build_host(commit):
     return None
 
 
-def build(commit, sabotage=''):
+def build(commit, sabotage='', old_version=''):
     api = config.api_url()
     if not DSN_FILE.is_file():
         raise V.SetupError(f'test builds must report to the error tracker: {DSN_FILE} is missing')
@@ -317,7 +323,7 @@ def build(commit, sabotage=''):
         claim, host = own
         try:
             say(f'{label} on the build host {claim.name}')
-            return build_on(host, commit, api, sabotage)
+            return build_on(host, commit, api, sabotage, old_version)
         finally:
             pool.free_quietly(claim, say)
 
@@ -335,22 +341,22 @@ def build(commit, sabotage=''):
                                       log=say)
     try:
         say(f'{label} on {claim.name}')
-        return build_on(host, commit, api, sabotage)
+        return build_on(host, commit, api, sabotage, old_version)
     finally:
         pool.free_quietly(claim, say)  # a build that is ready stays ready, and a failed one says why it failed
 
 
-def build_on(host, commit, api, sabotage=''):
+def build_on(host, commit, api, sabotage='', old_version=''):
     """Build `commit` on `host`, in a directory of this controller process alone, removed on every way out."""
     # unique per process: another controller building the same commit on this host keeps its directory
     remote = f'e2e-build-{commit[:12]}' + (f'-{sabotage}' if sabotage else '') + f'-{os.getpid()}'
     try:
-        return build_in(host, remote, commit, api, sabotage)
+        return build_in(host, remote, commit, api, sabotage, old_version)
     finally:
         host.run(f'rm -rf {remote}', timeout=120)
 
 
-def build_in(host, remote, commit, api, sabotage):
+def build_in(host, remote, commit, api, sabotage, old_version=''):
     with tempfile.TemporaryDirectory(prefix='e2e-src-') as temporary:
         bare = Path(temporary) / 'src.git'
         subprocess.run(['git', 'init', '--quiet', '--bare', str(bare)], check=True, timeout=60)
@@ -382,7 +388,8 @@ def build_in(host, remote, commit, api, sabotage):
         if host.run(f'cat > {remote}/sabotage.py', input=Path(broken_candidate.__file__).read_bytes(),
                     timeout=90).code:
             raise V.SetupError('could not place the sabotage script on the build host')
-        patch = f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit} {shlex.quote(sabotage)}; '
+        patch = (f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit} {shlex.quote(sabotage)}'
+                 + (f' {shlex.quote(old_version)}' if old_version else '') + '; ')
         revision = '"$(git -C src rev-parse HEAD)"'
     cache = OWN_GO_CACHE if isinstance(host, BuildHost) else ''  # a pool runner keeps its warm one
     script = (f'set -e; cd {remote}; git clone --quiet -b build src.git src; '
@@ -408,7 +415,7 @@ def build_in(host, remote, commit, api, sabotage):
         raise V.SetupError(f'could not fetch the build: {fetched.stderr[-500:]}')
     manifest = destination / 'manifest.json'
     if sabotage:
-        mark_sabotaged(manifest, commit, patched, sabotage)
+        mark_sabotaged(manifest, commit, patched, sabotage, old_version)
     manifest.rename(destination / 'manifest.pending')
     for name in BINARIES:
         subprocess.run(['gzip', '-d', '-k', '-f', str(destination / f'{name}.gz')], check=True, timeout=600)
@@ -420,12 +427,13 @@ def build_in(host, remote, commit, api, sabotage):
     return manifest
 
 
-def mark_sabotaged(path, commit, patched, sabotage):
+def mark_sabotaged(path, commit, patched, sabotage, old_version=''):
     """The builder's manifest names the local sabotage commit; keep it, filed under the commit it was built on top of."""
     data = json.loads(path.read_text())
     if not patched or patched == commit or data.get('commit') != patched:
         raise V.SetupError(f'the broken candidate was not built from the sabotage commit ({str(data.get("commit"))[:12]})')
-    path.write_text(json.dumps(dict(data, commit=commit, patched_commit=patched, sabotage=sabotage)))
+    path.write_text(json.dumps(dict(data, commit=commit, patched_commit=patched, sabotage=sabotage,
+                                    old_version=old_version)))
 
 
 def broken(name=None):
