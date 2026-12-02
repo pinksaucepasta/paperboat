@@ -1,7 +1,6 @@
 package tailnet
 
 import (
-	"context"
 	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
@@ -23,8 +22,8 @@ func relayAdmissionFields(code string, generation uint64) map[string]string {
 	return map[string]string{"operation": "relay_admission", "outcome": outcome, "generation": strconv.FormatUint(generation, 10)}
 }
 
-func recordRelayAdmission(ctx context.Context, code, severity string, generation uint64) {
-	if recorder := diagnostics.FromContext(ctx); recorder != nil {
+func recordRelayAdmission(recorder *diagnostics.Recorder, code, severity string, generation uint64) {
+	if recorder != nil {
 		_ = recorder.Record("peer_transport", code, severity, relayAdmissionFields(code, generation))
 	}
 }
