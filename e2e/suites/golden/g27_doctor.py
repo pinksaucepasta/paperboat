@@ -41,6 +41,8 @@ def run(t):
         t.note('install', 'build')
         if machine.os == 'container':
             machine.hostname = name
+        if machine.platform == P.MACOS:  # a Mac that trusts the root from an earlier cell shows no dialog to leave unapproved
+            machine.sh(machine.UNTRUST, timeout=120).ok()
         machine.install_build(build.manifest()).ok()
         token = t.secret(account.enrollment_token())
         machine.pair(name, token).ok()

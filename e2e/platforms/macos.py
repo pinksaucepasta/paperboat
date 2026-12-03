@@ -133,6 +133,14 @@ for p in $( (pgrep -x pb; pgrep '^paperboat') 2>/dev/null); do echo "process $p 
 true
 '''
 
+    # The Paperboat root stays trusted in the System keychain after pb's files are gone (LEFTOVERS and PURGE never look
+    # there), so the next install shows no certificate dialog. Only our root, by its name, as pb's own trust check reads it.
+    UNTRUST = r'''
+for h in $(sudo -n security find-certificate -a -Z -c "Paperboat Local Root CA" /Library/Keychains/System.keychain 2>/dev/null \
+    | awk '/^SHA-1 hash:/ {print $3}'); do sudo -n security delete-certificate -Z "$h" /Library/Keychains/System.keychain; done
+true
+'''
+
     PURGE = r'''
 uid=$(id -u)
 for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat*; do [ -e "$f" ] && { launchctl bootout "gui/$uid" "$f"; sudo -n rm -f "$f"; }; done
