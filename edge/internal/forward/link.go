@@ -18,11 +18,13 @@ import (
 // link is one authenticated yamux session to a peer. Either side opens streams: a watch stream each way, and one
 // forward stream per forwarded visitor.
 type link struct {
-	peer    nodemesh.Peer
-	sess    *yamux.Session
-	remote  net.Addr
-	dialer  string // node id that dialled the link
-	started time.Time
+	peer   nodemesh.Peer
+	sess   *yamux.Session
+	remote net.Addr
+	dialer string // node id that dialled the link
+	// instance is the peer process's random id from the link hello: a node has one per running edge process.
+	instance string
+	started  time.Time
 	// notAfter is when the peer's certificate expires; the link ends then and the dial loop reconnects (zero: none).
 	notAfter time.Time
 	active   atomic.Int64 // inbound forwarded visitors
@@ -32,21 +34,77 @@ type link struct {
 // the handshake ran).
 var errLinkRefused = errors.New("link not installed: mesh stopped or peer no longer in the directory")
 
+// liveLink is the newest open link to node id, whichever of its processes.
 func (m *Mesh) liveLink(id string) *link {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if l := m.links[id]; l != nil && !l.sess.IsClosed() {
-		return l
+	var newest *link
+	for src, l := range m.links {
+		if src.Node == id && !l.sess.IsClosed() && (newest == nil || l.started.After(newest.started)) {
+			newest = l
+		}
 	}
-	return nil
+	return newest
 }
 
-// connect returns the live link to p, dialling one if none is up.
+// connect returns a live link to p, dialling one if none is up. A released mesh dials no new link.
 func (m *Mesh) connect(ctx context.Context, p nodemesh.Peer) (*link, error) {
 	if l := m.liveLink(p.NodeID); l != nil {
 		return l, nil
 	}
+	// One dial per peer at a time: two of ours racing would each install at a different end.
+	lock := m.dialLock(p.NodeID)
+	select {
+	case lock <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-lock }()
+	if l := m.liveLink(p.NodeID); l != nil {
+		return l, nil
+	}
+	if m.released.Load() {
+		return nil, ErrStopped
+	}
 	return m.dial(ctx, p)
+}
+
+func (m *Mesh) dialLock(id string) chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.dialing[id] == nil {
+		m.dialing[id] = make(chan struct{}, 1)
+	}
+	return m.dialing[id]
+}
+
+// linkHello is the first stream of a link: each side names its process instance.
+type linkHello struct {
+	Instance string `json:"instance"`
+}
+
+// hello exchanges process instances on the link's first stream; ctx bounds it by closing the session.
+func (m *Mesh) hello(ctx context.Context, sess *yamux.Session, dialer bool) (string, error) {
+	defer context.AfterFunc(ctx, func() { _ = sess.Close() })()
+	var st *yamux.Stream
+	var err error
+	if dialer {
+		st, err = sess.OpenStream(ctx)
+	} else {
+		st, err = sess.AcceptStream()
+	}
+	if err != nil {
+		return "", err
+	}
+	defer st.Close()
+	var peer linkHello
+	if err = nodemesh.WriteMessage(st, linkHello{Instance: m.instance}); err == nil {
+		err = nodemesh.ReadMessage(st, &peer)
+	}
+	if err == nil && (peer.Instance == "" || len(peer.Instance) > 64) {
+		err = errors.New("peer sent an invalid process instance")
+	}
+	return peer.Instance, err
 }
 
 func (m *Mesh) dial(ctx context.Context, p nodemesh.Peer) (*link, error) {
@@ -76,28 +134,19 @@ func (m *Mesh) dial(ctx context.Context, p nodemesh.Peer) (*link, error) {
 		_ = raw.Close()
 		return nil, err
 	}
-	// TLS 1.3 completes the client side before the server checked our certificate: a ping proves it accepted us.
-	if err := ping(dctx, sess); err != nil {
+	// TLS 1.3 completes the client side before the server checked our certificate: the hello's answer proves it
+	// accepted us.
+	instance, err := m.hello(dctx, sess, true)
+	if err != nil {
 		_ = sess.Close()
 		return nil, fmt.Errorf("peer %s refused the link: %w", p.NodeID, err)
 	}
-	l := &link{peer: p, sess: sess, remote: raw.RemoteAddr(), dialer: m.cfg.NodeID, started: time.Now(), notAfter: certEnd(conn)}
+	l := &link{peer: p, sess: sess, remote: raw.RemoteAddr(), dialer: m.cfg.NodeID, instance: instance, started: time.Now(), notAfter: certEnd(conn)}
 	won, installed := m.install(l)
 	if !installed && won == l {
 		return nil, errLinkRefused
 	}
 	return won, nil
-}
-
-func ping(ctx context.Context, sess *yamux.Session) error {
-	done := make(chan error, 1)
-	go func() { _, err := sess.Ping(); done <- err }()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 // Accept takes an inbound node link: conn is a connection whose ClientHello offered the node-link ALPN (replayed
@@ -106,7 +155,7 @@ func (m *Mesh) Accept(conn net.Conn) error {
 	m.mu.Lock()
 	ctx := m.ctx
 	m.mu.Unlock()
-	if ctx == nil || ctx.Err() != nil {
+	if ctx == nil || ctx.Err() != nil || m.released.Load() {
 		return ErrStopped
 	}
 	select {
@@ -156,25 +205,35 @@ func (m *Mesh) accept(ctx context.Context, raw net.Conn) error {
 	if err != nil {
 		return err
 	}
-	l := &link{peer: peer, sess: sess, remote: raw.RemoteAddr(), dialer: peer.NodeID, started: time.Now(), notAfter: certEnd(conn)}
+	instance, err := m.hello(hctx, sess, false)
+	if err != nil {
+		_ = sess.Close()
+		return err
+	}
+	l := &link{peer: peer, sess: sess, remote: raw.RemoteAddr(), dialer: peer.NodeID, instance: instance, started: time.Now(), notAfter: certEnd(conn)}
 	if _, installed := m.install(l); !installed {
 		return errors.New("link not installed: peer already linked, no longer in the directory, or mesh stopped")
 	}
 	return nil
 }
 
-// install makes l the link to its peer, if the peer is still in the current directory with the pin, address and
-// process epoch l was made with: the check runs under the lock applyPeers also takes, so a handshake that began
-// before a peer was removed or rekeyed cannot install after. When both nodes dialled at once, the link the lower node id dialled wins on
-// both sides, so the two nodes keep the same session.
+// install makes l the link to its peer's process, if the peer is still in the current directory with the pin, address
+// and process epoch l was made with: the check runs under the lock applyPeers also takes, so a handshake that began
+// before a peer was removed or rekeyed cannot install after.
+//
+// Links are kept per process instance: during an edge swap the old and the new process of a node each keep their own
+// link and announce their own holdings, and neither refuses the other, as Tailscale's DERP server keeps every
+// connection of a key (derpserver.go dupClientSet, registerClient). Only two links to the same instance, dialled from
+// both sides at once, are a duplicate: the link the lower node id dialled wins on both sides.
 func (m *Mesh) install(l *link) (*link, bool) {
+	key := Source{Node: l.peer.NodeID, Instance: l.instance}
 	m.mu.Lock()
 	if cur, ok := m.peerSet().Lookup(l.peer.NodeID); !ok || !peerMatches(cur, l.peer) {
 		m.mu.Unlock()
 		_ = l.sess.Close()
 		return l, false
 	}
-	old := m.links[l.peer.NodeID]
+	old := m.links[key]
 	if old != nil && !old.sess.IsClosed() {
 		lower := min(m.cfg.NodeID, l.peer.NodeID)
 		if l.dialer != lower || old.dialer == lower {
@@ -183,12 +242,15 @@ func (m *Mesh) install(l *link) (*link, bool) {
 			return old, false
 		}
 	}
-	if m.ctx == nil || m.ctx.Err() != nil {
+	if m.ctx == nil || m.ctx.Err() != nil || m.released.Load() {
 		m.mu.Unlock()
 		_ = l.sess.Close()
 		return l, false
 	}
-	m.links[l.peer.NodeID] = l
+	if old != nil { // a duplicate's half-sent snapshot must not survive into the kept link's
+		m.dir.DropLink(key)
+	}
+	m.links[key] = l
 	ctx := m.ctx
 	m.wg.Go(func() { m.runLink(ctx, l) })
 	m.mu.Unlock()
@@ -220,10 +282,11 @@ func (m *Mesh) runLink(ctx context.Context, l *link) {
 func (m *Mesh) linkDown(l *link) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// Only the current link withdraws the peer's names, and under the lock: a replacement installs (and starts its
+	// Only the current link withdraws its process's names, and under the lock: a replacement installs (and starts its
 	// watch) only after this returns, so its snapshot cannot be wiped by the old link's teardown.
-	if m.links[l.peer.NodeID] == l {
-		delete(m.links, l.peer.NodeID)
-		m.dir.DropPeer(l.peer.NodeID)
+	key := Source{Node: l.peer.NodeID, Instance: l.instance}
+	if m.links[key] == l {
+		delete(m.links, key)
+		m.dir.DropLink(key)
 	}
 }

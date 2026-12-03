@@ -132,6 +132,9 @@ type Handover struct {
 	MoveTerminals func(grace time.Duration)
 	// SetSilent turns this process's node state reports off or on (control.HTTPClient.SetSilent).
 	SetSilent func(bool)
+	// ReleaseMesh hands the forward mesh to the replacement once it serves: no new link from this process, whose open
+	// links keep forwarding until it exits (forward.Mesh.Release; nil: the node does not forward).
+	ReleaseMesh func()
 	// Warm is closed once this process has applied its first admissions (runtime and endpoint pulls) and its first
 	// ingress decisions.
 	Warm <-chan struct{}

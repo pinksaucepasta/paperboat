@@ -77,6 +77,7 @@ func (m *Mesh) sendWatch(ctx context.Context, l *link) {
 	}
 	defer st.Close()
 	sent := m.held.Load()
+	drained := false
 	err = writeStreamKind(st, streamWatch)
 	if err == nil {
 		err = writeWatch(st, nodemesh.WatchSnapshot, keysOf(sent.set, nil), true)
@@ -92,6 +93,12 @@ func (m *Mesh) sendWatch(ctx context.Context, l *link) {
 		case <-l.sess.CloseChan():
 			return
 		default:
+		}
+		if m.released.Load() && !drained { // an edge swap released this process: peers prefer the new one at once
+			drained = true
+			if err = writeWatch(st, nodemesh.WatchDraining, nil, false); err != nil {
+				break
+			}
 		}
 		cur := m.held.Load()
 		if cur == sent {
@@ -132,7 +139,7 @@ func writeWatch(st *yamux.Stream, kind string, names []string, more bool) error 
 		_ = st.SetWriteDeadline(time.Now().Add(writeDeadline))
 		return nodemesh.WriteMessage(st, nodemesh.Watch{Kind: kind, Names: batch, More: more})
 	}
-	if kind == nodemesh.WatchEnd {
+	if kind == nodemesh.WatchEnd || kind == nodemesh.WatchDraining {
 		return send(nil)
 	}
 	start, size := 0, 0
@@ -178,7 +185,7 @@ func (m *Mesh) serveWatch(l *link, st *yamux.Stream) {
 		if err := nodemesh.ReadMessage(st, &w); err != nil {
 			break
 		}
-		if w.Validate() != nil || m.dir.ApplyWatch(l.peer.NodeID, w) != nil {
+		if w.Validate() != nil || m.applyWatch(l, w) != nil {
 			_ = l.sess.Close()
 			return
 		}
@@ -186,4 +193,16 @@ func (m *Mesh) serveWatch(l *link, st *yamux.Stream) {
 	// The watch ended (EOF or error) while the session may be up: the peer sends no more deltas, so what it held
 	// would stay "complete" and mask the server seed for good. Close the session; the reconnect refloods.
 	_ = l.sess.Close()
+}
+
+// applyWatch applies w as l's process's holdings while l is that process's current link: a replaced duplicate's
+// watch must not overwrite what the kept link reports. It holds m.mu around the directory, as linkDown does.
+func (m *Mesh) applyWatch(l *link, w nodemesh.Watch) error {
+	key := Source{Node: l.peer.NodeID, Instance: l.instance}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.links[key] != l {
+		return nil
+	}
+	return m.dir.ApplyWatch(key, w)
 }

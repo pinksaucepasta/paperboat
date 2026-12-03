@@ -65,6 +65,9 @@ const (
 const (
 	WatchSnapshot = "snapshot"
 	WatchEnd      = "end"
+	// WatchDraining: the sending process was replaced (an edge swap) and takes new forwards only for what no newer
+	// process holds; its open streams finish.
+	WatchDraining = "draining"
 	WatchAdd      = "add"
 	WatchRemove   = "remove"
 )
@@ -266,9 +269,9 @@ type Watch struct {
 func (w Watch) Validate() error {
 	switch w.Kind {
 	case WatchSnapshot, WatchAdd, WatchRemove:
-	case WatchEnd:
+	case WatchEnd, WatchDraining:
 		if len(w.Names) != 0 {
-			return fmt.Errorf("%w: watch end carries names", ErrInvalid)
+			return fmt.Errorf("%w: watch %s carries names", ErrInvalid, w.Kind)
 		}
 		return nil
 	default:

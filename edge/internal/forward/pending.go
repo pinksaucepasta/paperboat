@@ -36,6 +36,9 @@ func (m *Mesh) track(ctx context.Context, h *pendingHandshake) (context.Context,
 	ctx, h.cancel = context.WithCancel(ctx)
 	m.mu.Lock()
 	m.pending[h] = struct{}{}
+	if m.released.Load() { // Release cancels what it finds in pending; this one came after
+		h.cancel()
+	}
 	m.mu.Unlock()
 	return ctx, func() {
 		m.mu.Lock()

@@ -46,7 +46,7 @@ func TestDirectoryPrefersSameRegionFromPeersAnswer(t *testing.T) {
 	ctx := context.Background()
 	m.refreshPeers(ctx)
 	for _, id := range []string{"a-far", "b-home"} {
-		if err := d.ApplyWatch(id, nodemesh.Watch{Kind: nodemesh.WatchAdd, Names: []string{"x.example.test"}}); err != nil {
+		if err := d.ApplyWatch(Source{Node: id}, nodemesh.Watch{Kind: nodemesh.WatchAdd, Names: []string{"x.example.test"}}); err != nil {
 			t.Fatal(err)
 		}
 	}

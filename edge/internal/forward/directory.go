@@ -9,6 +9,7 @@
 package forward
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -25,12 +26,19 @@ var errPeerTooManyKeys = errors.New("forward peer claims more names than a node 
 
 // Holder is one node that serves a key (a hostname or a raw TCP key).
 type Holder struct {
-	NodeID   string
+	NodeID string
+	// Instance is the process of the node whose link announced the key; empty when only the server seed lists it.
+	Instance string
 	Draining bool
 	// Rev identifies the watch announcement this holder was listed from (0 when only the server seed lists it);
 	// Refused erases the announcement only while it is still this one.
 	Rev uint64
+	seq uint64 // when the announcing link's watch began: a newer process of the node sorts first
 }
+
+// Source is one link's watch: a node's process. During an edge swap a node has two, the old and the new process,
+// each announcing only what it serves.
+type Source struct{ Node, Instance string }
 
 // Directory is the in-memory holder map: key -> the peer nodes serving it. Two sources feed it. A peer's watch
 // stream (snapshot then deltas, withdrawn when the link breaks) is authoritative while it is complete; the
@@ -41,8 +49,8 @@ type Directory struct {
 	region string
 	ttl    time.Duration
 	peers  map[string]nodemesh.Peer
-	watch  map[string]*peerWatch
-	byKey  map[string]map[string]struct{}
+	watch  map[Source]*peerWatch
+	byKey  map[string]map[Source]struct{}
 	seed   map[string]map[string]time.Time
 	rev    uint64 // last watch announcement revision handed out
 }
@@ -51,6 +59,8 @@ type peerWatch struct {
 	names        map[string]uint64 // key -> revision of the peer's latest announcement of it
 	complete     bool
 	snapshotting bool
+	draining     bool // the process announced an edge swap replaced it
+	seq          uint64
 }
 
 // NewDirectory returns an empty directory with no region yet (see SetRegion); seed entries live for seedTTL.
@@ -58,7 +68,7 @@ func NewDirectory(seedTTL time.Duration, now func() time.Time) *Directory {
 	if now == nil {
 		now = time.Now
 	}
-	return &Directory{now: now, ttl: seedTTL, peers: map[string]nodemesh.Peer{}, watch: map[string]*peerWatch{}, byKey: map[string]map[string]struct{}{}, seed: map[string]map[string]time.Time{}}
+	return &Directory{now: now, ttl: seedTTL, peers: map[string]nodemesh.Peer{}, watch: map[Source]*peerWatch{}, byKey: map[string]map[Source]struct{}{}, seed: map[string]map[string]time.Time{}}
 }
 
 // SetRegion sets the node's own region, as the server's peer answer names it. Until it is set, no holder is
@@ -85,17 +95,18 @@ func (d *Directory) SetPeers(peers []nodemesh.Peer) {
 	d.peers = next
 }
 
-// ApplyWatch applies one frame of peer's holdings. A snapshot replaces what the peer held and is complete at its
-// last chunk; add and remove are deltas.
-func (d *Directory) ApplyWatch(peer string, w nodemesh.Watch) error {
+// ApplyWatch applies one frame of a link's holdings. A snapshot replaces what the link's process held and is complete
+// at its last chunk; add and remove are deltas.
+func (d *Directory) ApplyWatch(peer Source, w nodemesh.Watch) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if _, ok := d.peers[peer]; !ok {
+	if _, ok := d.peers[peer.Node]; !ok {
 		return nodemesh.ErrPeerUnknown
 	}
 	state := d.watch[peer]
 	if state == nil {
-		state = &peerWatch{names: map[string]uint64{}}
+		d.rev++
+		state = &peerWatch{names: map[string]uint64{}, seq: d.rev}
 		d.watch[peer] = state
 	}
 	switch w.Kind {
@@ -112,6 +123,8 @@ func (d *Directory) ApplyWatch(peer string, w nodemesh.Watch) error {
 		}
 	case nodemesh.WatchEnd:
 		state.snapshotting, state.complete = false, true
+	case nodemesh.WatchDraining:
+		state.draining = true
 	case nodemesh.WatchAdd:
 		return d.addLocked(peer, state, w.Names)
 	case nodemesh.WatchRemove:
@@ -122,7 +135,7 @@ func (d *Directory) ApplyWatch(peer string, w nodemesh.Watch) error {
 	return nil
 }
 
-func (d *Directory) addLocked(peer string, state *peerWatch, names []string) error {
+func (d *Directory) addLocked(peer Source, state *peerWatch, names []string) error {
 	for _, name := range names {
 		if _, dup := state.names[name]; !dup && len(state.names) >= maxKeysPerPeer {
 			return errPeerTooManyKeys
@@ -131,7 +144,7 @@ func (d *Directory) addLocked(peer string, state *peerWatch, names []string) err
 		state.names[name] = d.rev // a repeated announcement is a newer one: it outlives a refusal of the old
 		holders := d.byKey[name]
 		if holders == nil {
-			holders = map[string]struct{}{}
+			holders = map[Source]struct{}{}
 			d.byKey[name] = holders
 		}
 		holders[peer] = struct{}{}
@@ -139,7 +152,7 @@ func (d *Directory) addLocked(peer string, state *peerWatch, names []string) err
 	return nil
 }
 
-func (d *Directory) removeLocked(peer string, state *peerWatch, name string) {
+func (d *Directory) removeLocked(peer Source, state *peerWatch, name string) {
 	delete(state.names, name)
 	if holders := d.byKey[name]; holders != nil {
 		delete(holders, peer)
@@ -149,32 +162,60 @@ func (d *Directory) removeLocked(peer string, state *peerWatch, name string) {
 	}
 }
 
-func (d *Directory) clearNamesLocked(peer string, state *peerWatch) {
+func (d *Directory) clearNamesLocked(peer Source, state *peerWatch) {
 	for name := range state.names {
 		d.removeLocked(peer, state, name)
 	}
 }
 
-func (d *Directory) dropLocked(peer string) {
-	if state := d.watch[peer]; state != nil {
-		d.clearNamesLocked(peer, state)
-		delete(d.watch, peer)
+func (d *Directory) dropLocked(node string) {
+	for src := range d.watch {
+		if src.Node == node {
+			d.dropLinkLocked(src)
+		}
 	}
 }
 
-// DropPeer withdraws everything peer's watch said: its link broke. The server seed covers the gap.
-func (d *Directory) DropPeer(peer string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.dropLocked(peer)
+func (d *Directory) dropLinkLocked(src Source) {
+	if state := d.watch[src]; state != nil {
+		d.clearNamesLocked(src, state)
+		delete(d.watch, src)
+	}
 }
 
-// Complete reports whether peer's watch snapshot has arrived whole.
-func (d *Directory) Complete(peer string) bool {
+// DropLink withdraws everything one link's watch said: the link broke. The node's other process, if it has one
+// linked, keeps what it announced; the server seed covers the gap.
+func (d *Directory) DropLink(src Source) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.dropLinkLocked(src)
+}
+
+// Complete reports whether a watch snapshot from node has arrived whole.
+func (d *Directory) Complete(node string) bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	state := d.watch[peer]
-	return state != nil && state.complete
+	for src, state := range d.watch {
+		if src.Node == node && state.complete {
+			return true
+		}
+	}
+	return false
+}
+
+// seedHidden reports whether node's watches outrank the seed for it: every one of its linked processes sent its whole
+// snapshot. A new process's complete but still empty list does not hide the seed while the old one's is incomplete.
+func (d *Directory) seedHiddenLocked(node string) bool {
+	hidden := false
+	for src, state := range d.watch {
+		if src.Node == node {
+			if !state.complete {
+				return false
+			}
+			hidden = true
+		}
+	}
+	return hidden
 }
 
 // ApplySeed records a page of the server's holder snapshot; each entry expires after the seed TTL.
@@ -194,21 +235,26 @@ func (d *Directory) ApplySeed(page []nodemesh.Holder) {
 	}
 }
 
-// Refused forgets that node holds key: it answered that it does not. rev is the Holder.Rev observed when the
-// forwarder chose the node: a watch announcement newer than that (the carrier left and came back while the Open was
-// in flight) is kept, because the refusal does not speak for it. The seed entry is dropped either way (a seed
-// refresh re-adds it). A concrete name matched through a wildcard key is not listed under its own key, so a refusal
-// of it changes nothing: one name's refusal must not hide the wildcard from the other names.
-func (d *Directory) Refused(key, node string, rev uint64) {
+// Refused forgets that the process h names holds key: it answered that it does not. h.Rev is the revision observed
+// when the forwarder chose it: a watch announcement newer than that (the carrier left and came back while the Open was
+// in flight) is kept, because the refusal does not speak for it. A refusal from a process speaks only for that
+// process: the node's other process and its seed entry stay. A refusal to a seed-only holder drops the seed entry (a
+// seed refresh re-adds it). A concrete name matched through a wildcard key is not listed under its own key, so a
+// refusal of it changes nothing: one name's refusal must not hide the wildcard from the other names.
+func (d *Directory) Refused(key string, h Holder) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if state := d.watch[node]; state != nil {
-		if current, ok := state.names[key]; ok && current == rev {
-			d.removeLocked(node, state, key)
+	if h.seq != 0 { // a process announced it
+		src := Source{Node: h.NodeID, Instance: h.Instance}
+		if state := d.watch[src]; state != nil {
+			if current, ok := state.names[key]; ok && current == h.Rev {
+				d.removeLocked(src, state, key)
+			}
 		}
+		return
 	}
 	if nodes := d.seed[key]; nodes != nil {
-		delete(nodes, node)
+		delete(nodes, h.NodeID)
 		if len(nodes) == 0 {
 			delete(d.seed, key)
 		}
@@ -234,7 +280,8 @@ func (d *Directory) Sweep() {
 
 // Holders lists the peers serving key: watch-sourced ones, plus seeded ones whose watch is not complete. When no
 // peer holds the exact hostname, the holders of the one-label wildcard key covering it are listed instead (exact
-// wins; raw TCP keys never match a wildcard). Order: not draining first, then the node's own region, then node id.
+// wins; raw TCP keys never match a wildcard). Order: not draining first, then the node's own region, then node id,
+// then a node's newest process first and its seed entry last.
 func (d *Directory) Holders(key string) []Holder {
 	now := d.now()
 	d.mu.RLock()
@@ -259,25 +306,27 @@ func (d *Directory) Holders(key string) []Holder {
 			}
 			return 1
 		}
-		return strings.Compare(a.NodeID, b.NodeID)
+		if c := strings.Compare(a.NodeID, b.NodeID); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.seq, a.seq)
 	})
 	return out
 }
 
 func (d *Directory) holdersLocked(key string, now time.Time) []Holder {
-	ids := map[string]uint64{}
-	for id := range d.byKey[key] {
-		ids[id] = d.watch[id].names[key]
-	}
-	for id, expires := range d.seed[key] {
-		if state := d.watch[id]; now.Before(expires) && (state == nil || !state.complete) {
-			ids[id] = 0
+	var out []Holder
+	watched := map[string]bool{}
+	for src := range d.byKey[key] {
+		if peer, ok := d.peers[src.Node]; ok {
+			state := d.watch[src]
+			out = append(out, Holder{NodeID: src.Node, Instance: src.Instance, Draining: peer.Draining || state.draining, Rev: state.names[key], seq: state.seq})
+			watched[src.Node] = true
 		}
 	}
-	out := make([]Holder, 0, len(ids))
-	for id, rev := range ids {
-		if peer, ok := d.peers[id]; ok {
-			out = append(out, Holder{NodeID: id, Draining: peer.Draining, Rev: rev})
+	for id, expires := range d.seed[key] {
+		if peer, ok := d.peers[id]; ok && !watched[id] && now.Before(expires) && !d.seedHiddenLocked(id) {
+			out = append(out, Holder{NodeID: id, Draining: peer.Draining})
 		}
 	}
 	return out
@@ -327,7 +376,7 @@ func (d *Directory) TCPPorts() []uint16 {
 			continue
 		}
 		for id, expires := range nodes {
-			if state := d.watch[id]; now.Before(expires) && (state == nil || !state.complete) {
+			if now.Before(expires) && !d.seedHiddenLocked(id) {
 				if _, known := d.peers[id]; known {
 					seen[port] = struct{}{}
 					break
