@@ -95,7 +95,7 @@ func TestDrainClosesAdmittedConnectionsAtTheDeadlineNotBefore(t *testing.T) {
 	case <-time.After(waitBound):
 		t.Fatal("connection still open after the drain deadline")
 	}
-	if err := classify(context.Cause(cc.conn.Context())); !errors.Is(err, ErrOverload) {
+	if err := classify(context.Cause(cc.conn.Context())); !errors.Is(err, ErrDraining) {
 		t.Fatalf("drained connection: %v", err)
 	}
 }

@@ -876,8 +876,14 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				defer stop()
 				if probeErr := r.engine.PrepareRelay(probe, regionalID(n.NodeID)); probeErr != nil {
 					var fatal interface{ Fatal() bool }
-					if errors.As(probeErr, &fatal) && fatal.Fatal() {
-						refused.Add(1)
+					denied := errors.As(probeErr, &fatal) && fatal.Fatal()
+					// A draining relay is leaving service, not refusing this grant: leave it at once (refusedAt makes
+					// the selected node unreachable, not a possibly lost probe kept for regionalHeardWindow), without the
+					// admission-denied fence and grant request. A later successful probe clears it once it serves again.
+					if denied || errors.Is(probeErr, derpquic.ErrDraining) {
+						if denied {
+							refused.Add(1)
+						}
 						failureMu.Lock()
 						refusedAt[n.NodeID] = leaseGeneration
 						failureMu.Unlock()

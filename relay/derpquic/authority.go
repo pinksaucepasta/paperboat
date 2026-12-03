@@ -35,6 +35,10 @@ var ErrOverload = &Error{Code: 3, Message: "relay capacity exhausted"}
 // traffic under the expired lease and is distinct from a permanent denial.
 var ErrExpired = &Error{Code: 4, Message: "relay authorization expired"}
 
+// ErrDraining is a relay leaving service (an operator drain, a process shutdown, or an account handed over to
+// another relay): unlike ErrOverload (a capacity limit) it tells clients to move to another relay at once.
+var ErrDraining = &Error{Code: 5, Message: "relay draining"}
+
 var ErrClosed = errors.New("relay closed")
 
 type Error struct {

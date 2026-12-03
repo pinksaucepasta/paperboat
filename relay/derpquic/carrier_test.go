@@ -413,7 +413,7 @@ func TestAdmittedLifetimeRevocationAndDrain(t *testing.T) {
 				}
 				otherCert := certificate(t)
 				other := f.client(address, otherCert, f.grant(key.NewNode().Public(), otherCert, "b"))
-				if err := other.Connect(context.Background()); !errors.Is(err, ErrOverload) {
+				if err := other.Connect(context.Background()); !errors.Is(err, ErrDraining) {
 					t.Fatalf("drain admission: %v", err)
 				}
 			}
@@ -440,7 +440,7 @@ func TestAdmittedLifetimeRevocationAndDrain(t *testing.T) {
 			}
 			want := ErrAdmission
 			if mode == "drain" {
-				want = ErrOverload
+				want = ErrDraining
 			}
 			if err := classify(context.Cause(cc.conn.Context())); !errors.Is(err, want) {
 				t.Fatalf("expired/drained connection: want %v, got %v", want, err)
