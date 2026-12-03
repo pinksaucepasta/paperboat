@@ -1,13 +1,14 @@
 // G-31: make a recording in the console, then open it from the machine's tab and by its own address: both play it
 // under the same rules. args {machineId, windows, tag, vaultPassword, breakReplay}.
-import { check, drive, equal, fail, see, textOf, until, where } from "./lib.mjs"
+import { check, drive, equal, fail, firstOff, see, textOf, until, where } from "./lib.mjs"
 import { main, open, settled, sound } from "./pages.mjs"
 import { live, openNewTerminal, shellWords } from "./terminal.mjs"
 
 const phase = (page) => page.locator("main[data-recording-phase]").first().getAttribute("data-recording-phase", { timeout: 3000 }).catch(() => null)
 async function inPhase(page, wanted, what, timeout = 90000) {
   let now = null
-  await until(async () => (now = await phase(page)) === wanted, timeout, `${what}: the player is ${wanted}`).catch(async (error) => fail(`${error.message}; phase ${now} at ${where(page)}: ${await textOf(page)}`))
+  const off = firstOff(page, ["loading", wanted])
+  await until(async () => (now = await off.note(await phase(page))) === wanted, timeout, `${what}: the player is ${wanted}`).catch(async (error) => fail(`${error.message}; phase ${now} at ${where(page)}: ${await textOf(page)}${off.seen()}`))
 }
 const seconds = (text) => text.split(":").reduce((total, part) => total * 60 + Number(part), 0)
 async function clock(page) {

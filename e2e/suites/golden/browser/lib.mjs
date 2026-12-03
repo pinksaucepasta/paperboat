@@ -193,6 +193,19 @@ export const textOf = async (page, limit = 300) => {
   return scrub(text.replace(/\s+/g, " ")).slice(0, limit)
 }
 
+/** Notes the first phase outside `normal`, when and with what text, so a failure says when it went wrong and
+ * not only when the wait gave up. note(phase) returns the phase; seen() is "" or "; first <phase> at <time>: <text>". */
+export function firstOff(page, normal) {
+  let first = ""
+  return {
+    note: async (phase) => {
+      if (!first && phase && !normal.includes(phase)) first = `; first ${phase} at ${new Date().toISOString()}: ${await textOf(page)}`
+      return phase
+    },
+    seen: () => first,
+  }
+}
+
 /** Wait for the locator to be visible; a timeout is a failed assertion naming what the page showed instead. */
 export async function see(page, locator, what, timeout = 30000) {
   try {

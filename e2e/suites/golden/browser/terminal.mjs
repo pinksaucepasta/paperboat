@@ -1,13 +1,14 @@
 // The console's browser terminal: open one from a machine, type, read the screen, resize. The renderer keeps its
 // rows as DOM text under .terminal-host; the connection state is [data-terminal-phase].
-import { check, fail, see, textOf, until, where } from "./lib.mjs"
+import { check, fail, firstOff, see, textOf, until, where } from "./lib.mjs"
 import { main, settled } from "./pages.mjs"
 
 export const phaseOf = (page) => page.locator("[data-terminal-phase]").first().getAttribute("data-terminal-phase", { timeout: 5000 }).catch(() => null)
 
 export async function attached(page, what, timeout = 90000) {
   let phase = null
-  await until(async () => (phase = await phaseOf(page)) === "attached", timeout, `${what}: the terminal is attached`).catch(async (error) => fail(`${error.message}; phase ${phase} at ${where(page)}: ${await textOf(page)}`))
+  const off = firstOff(page, ["connecting", "attached"])
+  await until(async () => (phase = await off.note(await phaseOf(page))) === "attached", timeout, `${what}: the terminal is attached`).catch(async (error) => fail(`${error.message}; phase ${phase} at ${where(page)}: ${await textOf(page)}${off.seen()}`))
 }
 
 export const screen = (page) => page.evaluate(() => document.querySelector(".terminal-host")?.innerText ?? "").catch(() => "")
