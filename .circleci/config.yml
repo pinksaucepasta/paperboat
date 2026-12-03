@@ -40,7 +40,7 @@ jobs:
             printf '%s\n' "$CIRCLEPOOL_CONTROLLER_PUBKEY" | sudo -u runner tee /home/runner/.ssh/authorized_keys >/dev/null
             sudo chmod 600 /home/runner/.ssh/authorized_keys
             # Playwright (the E2E browser runner) needs node: the image has none; the GitHub runner's is LTS 22.
-            command -v node >/dev/null || {
+            [ -x /usr/local/bin/node ] || { # not `command -v`: the image's own node (nvm) is the circleci user's only
               v=$(curl -fsSL https://nodejs.org/dist/index.json | jq -r '[.[] | select(.lts != false and (.version | startswith("v22")))][0].version')
               [[ $v =~ ^v22\.[0-9]+\.[0-9]+$ ]] || { echo "no node 22 LTS in the index"; exit 1; }
               curl -fsSL "https://nodejs.org/dist/$v/node-$v-linux-x64.tar.xz" | sudo tar -xJ -C /usr/local --strip-components=1
