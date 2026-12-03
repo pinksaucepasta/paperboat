@@ -18,7 +18,7 @@ import tarfile
 from e2e.core import config, verdict as V
 from e2e.suites.golden import common
 
-LINE = re.compile(r'^(PASS|FAIL) (\S.*?)(?:: (.*))?$')
+LINE = re.compile(r'^(PASS|FAIL) (\S.*)$')
 SECRET = re.compile(r'pbat_[A-Za-z0-9_-]+|pbr_[a-z0-9_]+')
 KEPT = 2500  # characters of a script's output a failing step shows
 
@@ -32,7 +32,10 @@ class Report:
         for line in self.text.splitlines():
             found = LINE.match(line.strip())
             if found:
-                self.checks.append((found[2].strip(), found[1] == 'PASS', found[3] or ''))
+                # A PASS line is only its name (it may hold ': ', as 'no rule: the member is refused'); a FAIL line is
+                # `<name>: <why>`, the name ending at the first ': '.
+                name, _, detail = (found[2], '', '') if found[1] == 'PASS' else found[2].partition(': ')
+                self.checks.append((name.strip(), found[1] == 'PASS', detail))
 
     @classmethod
     def local_access(cls, text, code=None):
@@ -43,9 +46,11 @@ class Report:
         return report
 
     def find(self, prefix):
-        """The printed check named `prefix`, else the first one whose name starts with it, or None."""
+        """The printed check named `prefix`, else the first one whose name starts with it, or None. A FAIL line's name may
+        hold ': ' too, so its `name: why` is tried last."""
         return (next((check for check in self.checks if check[0] == prefix), None)
-                or next((check for check in self.checks if check[0].startswith(prefix)), None))
+                or next((check for check in self.checks if check[0].startswith(prefix)), None)
+                or next((check for check in self.checks if not check[1] and f'{check[0]}: {check[2]}'.startswith(prefix)), None))
 
     def failed(self):
         return [name for name, ok, _ in self.checks if not ok]

@@ -47,6 +47,14 @@ class Reading(unittest.TestCase):
         self.assertNotIn('pbat_abc123XYZ', report.text)
         self.assertEqual(report.failed(), ['C244-get'])
 
+    def test_a_check_name_with_a_colon_is_found_passed_or_failed(self):
+        name = 'no rule: the member is refused'
+        report = S.Report(f'PASS {name}\nFAIL simple view: grant exec: denied\n', 1)
+        t = Checked()
+        report.judge(t, name)
+        with self.assertRaisesRegex(V.CheckFailed, 'denied'):
+            report.judge(t, 'simple view: grant exec')
+
     def test_local_access_lines_are_named_by_their_check(self):
         report = S.Report.local_access('PASS local-access:https-port-host:local->peer-1 4.1s  F9-01 title\n'
                                        'FAIL local-access:private-address:local->peer-1 9.0s  F9-02 raw boom\n', 1)
