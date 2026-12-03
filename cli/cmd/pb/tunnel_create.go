@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/spf13/cobra"
 )
@@ -185,9 +187,12 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if !jsonOutputRequested(command) {
-			fmt.Fprintln(command.ErrOrStderr(), "Creating tunnel… Ctrl+C to cancel.")
+		var progress io.Writer = command.ErrOrStderr()
+		if jsonOutputRequested(command) {
+			progress = io.Discard
 		}
+		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
+		defer creating.End(false)
 		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, expiry, domains, allowed)
 		if err != nil {
 			return err
@@ -319,6 +324,7 @@ func tunnelCreateCommand() *cobra.Command {
 			if refreshed.StableEndpoint == "" {
 				result.Pending = true
 				result.Recovery = tunnelCreatePendingRecovery(result)
+				creating.End(true)
 				if err := tunnelOutput(command, result, tunnelCreateHumanOutput(result, origin)); err != nil {
 					return err
 				}
@@ -342,6 +348,7 @@ func tunnelCreateCommand() *cobra.Command {
 			result.Domains[index] = domain
 		}
 		result.Tunnel, result.Operation = out.Tunnel, out.Operation
+		creating.End(true)
 		if err := tunnelOutput(command, result, tunnelCreateHumanOutput(result, origin)); err != nil {
 			return err
 		}

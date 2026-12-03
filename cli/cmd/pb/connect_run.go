@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 
 	"context"
@@ -302,7 +303,7 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 				bar.Loading("Preparing connection")
 				return
 			}
-			fmt.Fprintf(os.Stderr, "Connecting: %s (%s), retrying in %s...\n", status, reason, retryAfter.Round(time.Second))
+			fmt.Fprintf(os.Stderr, "Connecting: %s (%s), retrying in %s\n", status, reason, retryAfter.Round(time.Second))
 		}
 	}
 	remoteSize := func() (uint16, uint16) {
@@ -432,7 +433,7 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 			bar.SetConnection("reconnecting")
 			bar.Loading("Retrying connection")
 		} else {
-			fmt.Fprintf(os.Stderr, "Connection attempt %d failed; refreshing the descriptor...\n", attempt+1)
+			fmt.Fprintf(os.Stderr, "Connection attempt %d failed; refreshing the descriptor\n", attempt+1)
 		}
 		select {
 		case <-ctx.Done():
@@ -945,12 +946,12 @@ func connectTelemetry(cfg *config.Config, warnings io.Writer) (telemetry.Sink, f
 			return fileSink, func() {
 				if closeErr := fileSink.Close(); closeErr != nil {
 					fault := errorreport.Current().ObserveFailure(context.Background(), "pb", "diagnostic", "diagnostic_storage", "diagnostic_storage_unavailable", closeErr)
-					fmt.Fprintf(warnings, "warning: local event log could not be saved; check its storage permissions. Support reference: %s.\n", fault.SupportReference)
+					cliout.Warning(warnings, fmt.Sprintf("local event log could not be saved; check its storage permissions. Support reference: %s.", fault.SupportReference))
 				}
 			}
 		}
 		fault := errorreport.Current().ObserveFailure(context.Background(), "pb", "diagnostic", "diagnostic_storage", "diagnostic_storage_unavailable", err)
-		fmt.Fprintf(warnings, "warning: local event log unavailable; check its storage permissions. Support reference: %s.\n", fault.SupportReference)
+		cliout.Warning(warnings, fmt.Sprintf("local event log unavailable; check its storage permissions. Support reference: %s.", fault.SupportReference))
 	}
 	return telemetry.NopSink{}, func() {}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
@@ -190,20 +191,24 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, destination.Alias, jsonOutput)
 	}
 	if acceptance.Status == "pending" {
+		endApproval := func(bool) {}
 		if !jsonOutput {
-			fmt.Fprintf(cobraCommand.ErrOrStderr(), "Waiting for recipient approval (%s).\n", acceptance.RequestID)
+			endApproval = hostruntimecmd.StartWaitStep(cobraCommand.ErrOrStderr(), fmt.Sprintf("Waiting for recipient approval (%s)...", acceptance.RequestID))
 		}
 		for acceptance.Status == "pending" {
 			select {
 			case <-ctx.Context.Done():
+				endApproval(false)
 				return ctx.Context.Err()
 			case <-time.After(2 * time.Second):
 			}
 			acceptance, err = client.TeamInboxRequest(ctx.Context, acceptance.RequestID)
 			if err != nil {
+				endApproval(false)
 				return friendlyCommandError(err)
 			}
 		}
+		endApproval(acceptance.Status != "declined")
 	}
 	if acceptance.Status == "declined" {
 		return commandRejection{reason: commandRejectInboxDeclined}

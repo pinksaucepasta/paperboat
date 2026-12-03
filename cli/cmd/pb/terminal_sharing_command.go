@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/session"
@@ -225,7 +226,7 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 		client.SetSourceMachineID(source)
 		r := resolver.NewAPIResolver(client, d.cfg)
 		r.Progress = func(status, reason string, retryAfter time.Duration) {
-			fmt.Fprintf(c.ErrOrStderr(), "Connecting: %s (%s), retrying in %s...\n", status, reason, retryAfter.Round(time.Second))
+			fmt.Fprintf(c.ErrOrStderr(), "Connecting: %s (%s), retrying in %s\n", status, reason, retryAfter.Round(time.Second))
 		}
 		info, err := r.ResolveShared(ctx, id)
 		if err != nil {
@@ -287,10 +288,9 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 // dialSharedTerminal connects first and only then says the terminal is joined: a join that is still
 // connecting, or fails, must not print a banner that looks like an attached terminal.
 func dialSharedTerminal(ctx context.Context, w io.Writer, dial func(context.Context, resolver.ConnectInfo) (tunnel.Conn, error), info resolver.ConnectInfo, id string) (tunnel.Conn, error) {
-	if _, err := fmt.Fprintf(w, "Connecting to shared terminal %s...\n", id); err != nil {
-		return nil, terminalSharingOutputFailure(err)
-	}
+	endDial := hostruntimecmd.StartWaitStep(w, fmt.Sprintf("Connecting to shared terminal %s...", id))
 	conn, err := dial(ctx, info)
+	endDial(err == nil)
 	if err != nil {
 		return nil, err
 	}

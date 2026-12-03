@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	servepkg "github.com/pinksaucepasta/paperboat/cli/internal/serve"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/spf13/cobra"
@@ -159,11 +160,15 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 }
 
 func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, private bool, duration time.Duration, background bool, jsonOutput bool, domains, allowed []string) (resultErr error) {
-	if !jsonOutput {
-		if _, err := fmt.Fprintln(command.ErrOrStderr(), "Preparing preview… Ctrl+C to cancel."); err != nil {
-			return previewFailure("preview output failed", err)
-		}
+	// One live step from here until the preview is ready; JSON output gets no progress text.
+	var progress io.Writer = command.ErrOrStderr()
+	if jsonOutput {
+		progress = io.Discard
 	}
+	written := &firstWriteError{w: progress}
+	preparing := hostruntimecmd.StartStep(command.Context(), written, "Preparing preview... Ctrl+C to cancel.", false)
+	defer preparing.End(false)
+	stderr := preparing.Writer(command.ErrOrStderr())
 	deps := previewDependenciesOf(command)
 	machineID, err := deps.machineID()
 	if err != nil {
@@ -316,7 +321,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 					if _, port, splitErr := net.SplitHostPort(where); splitErr == nil {
 						where = "port " + port
 					}
-					if _, err := fmt.Fprintf(command.ErrOrStderr(), "Nothing answers on %s yet; the preview shows 'App not responding' until your app starts.\n", where); err != nil {
+					if _, err := fmt.Fprintf(stderr, "Nothing answers on %s yet; the preview shows 'App not responding' until your app starts.\n", where); err != nil {
 						return closePreviewCarrier(command.Context(), carrier, previewFailure("preview output failed", err))
 					}
 				}
@@ -344,11 +349,13 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 		userDeadline = &deadline
 		sessionDuration = 0
 	}
-	if !jsonOutput {
-		if _, err := fmt.Fprintln(command.ErrOrStderr(), "Waiting for preview readiness…"); err != nil {
-			return closePreviewCarrier(command.Context(), carrier, previewFailure("preview output failed", err))
-		}
+	preparing.End(true)
+	// A progress writer that already failed (a closed stderr) stops the preview before it is published.
+	if err := written.Err(); err != nil {
+		return closePreviewCarrier(command.Context(), carrier, previewFailure("preview output failed", err))
 	}
+	starting := hostruntimecmd.StartStep(command.Context(), written, "Waiting for preview readiness...", false)
+	defer starting.End(false)
 	readinessTimeout := preview.PreviewPublicationTimeout
 	if len(domains) > 0 {
 		// Self-hosted preview readiness includes customer DNS and certificate
@@ -366,8 +373,10 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 		OwnerSessionID: ownerSessionID, OwnerSessionKind: ownerSessionKind,
 		AccessMode:   accessMode,
 		ReadyTimeout: readinessTimeout,
+		Stderr:       starting.Writer(command.ErrOrStderr()),
 		DrainTimeout: 10 * time.Second,
 	})
+	starting.End(err == nil)
 	if err != nil {
 		if errors.Is(err, preview.ErrCustomDomainRequired) {
 			return previewFailure("this workspace requires a customer-owned domain for self-hosted previews; rerun with `pb preview --domain <hostname>`, add the displayed DNS records, and retry", err)
@@ -770,4 +779,27 @@ func writePreviewOriginDown(ctx context.Context, writer io.Writer, carrier any, 
 	}
 	_, err := fmt.Fprintf(writer, "Your app at %s isn't answering (%s); the preview shows 'App not responding' until it does, and recovers on its own.\n", target.Address, reason)
 	return err
+}
+
+// firstWriteError remembers the first failed write: the step helper prints progress without returning errors.
+type firstWriteError struct {
+	mu  sync.Mutex
+	w   io.Writer
+	err error
+}
+
+func (f *firstWriteError) Write(p []byte) (int, error) {
+	n, err := f.w.Write(p)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err != nil && f.err == nil {
+		f.err = err
+	}
+	return n, err
+}
+
+func (f *firstWriteError) Err() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err
 }

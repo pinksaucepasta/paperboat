@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -415,7 +416,7 @@ func TestTunnelCreateWorkflowHumanOutputIsFinalAndSecretSafe(t *testing.T) {
 			t.Fatalf("output missing %q: %s", expected, stdout)
 		}
 	}
-	if stderr != "Creating tunnel… Ctrl+C to cancel.\n" {
+	if !regexp.MustCompile(`^Creating tunnel\.\.\. Ctrl\+C to cancel\.\n  ok \(\d+s\)\n$`).MatchString(stderr) {
 		t.Fatalf("stderr=%q", stderr)
 	}
 	assertWorkflowAcceptanceSecretSafe(t, stdout, stderr)
