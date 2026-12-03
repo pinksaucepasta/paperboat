@@ -59,7 +59,7 @@ def wants(platform, test=None):
     plan.ROWS entry says it keeps real hosts (`real`)."""
     from e2e.core import plan
     row = plan.ROWS.get(test.id) if test is not None else None
-    return enabled() and (platform in P.CONTAINERS or platform == P.LINUX) and not (row and row.real)
+    return enabled() and platform in IMAGES and not (row and row.real)  # alpine has no image: it runs on a pool host
 
 
 def limit():

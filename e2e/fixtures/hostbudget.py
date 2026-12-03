@@ -71,7 +71,7 @@ def linux_need(test, platform):
     devices = sum(int(need.partition(':')[2]) for need in test.needs if need.startswith('devices:'))
     if platform in (P.MACOS, P.WINDOWS):
         devices = max(devices - 1, 0)
-    if modal_host.wants(P.LINUX, test):
+    if platform != P.ALPINE and modal_host.wants(P.LINUX, test):  # alpine has no Modal image
         devices = 0  # every Linux machine, a Mac's or Windows host's peer included, is a Modal sandbox (fixtures/modal_host.py)
     return devices + int(wants_browser(test))
 

@@ -238,6 +238,9 @@ class Budget(unittest.TestCase):
         with mock.patch.dict('os.environ', {'E2E_MODAL': '1'}):
             self.assertEqual(hostbudget.linux_need(reboot, P.LINUX), plain, 'a real row asks the pool as before')
             self.assertTrue(modal_host.wants(P.LINUX, meta.collect()['G-13']))
+            self.assertFalse(modal_host.wants(P.ALPINE, meta.collect()['G-07']), 'alpine has no Modal image')
+            alpine = meta.Test('G-12', 't', (P.ALPINE,), ('x',), 900, ('account', 'devices:2'), {'x': 'x'}, False, 'm', None)
+            self.assertEqual(hostbudget.linux_need(alpine, P.ALPINE), 3, 'alpine claims pool hosts, not sandboxes')
             self.assertFalse(modal_host.wants(P.LINUX, reboot))
         self.assertFalse(modal_host.wants(P.LINUX, meta.collect()['G-13']), 'without E2E_MODAL nothing moves')
 

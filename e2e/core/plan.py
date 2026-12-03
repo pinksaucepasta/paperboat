@@ -360,7 +360,7 @@ def hosts_of(test, platform, box=False):
     from e2e.fixtures import hostbudget
     browser = int(hostbudget.wants_browser(test)) / hostbudget.browser_slots()
     devices = hostbudget.linux_need(test, platform) - int(hostbudget.wants_browser(test))
-    modal = MODAL and not ROWS.get(test.id, Row('', '')).real
+    modal = MODAL and platform != P.ALPINE and not ROWS.get(test.id, Row('', '')).real
     pools = {'linux': (0 if modal else box_hosts(devices) if box else devices) + browser, 'browser': browser}
     if modal and devices:  # E2E_MODAL=1: every Linux machine is a Modal sandbox, a Mac's or Windows host's peer too
         pools['modal'] = devices
@@ -408,7 +408,7 @@ def group_cost(group, table=None, data=None):
     machines = sum(wanted['devices'].values())
     share = int(wanted['account']) / hostbudget.browser_slots()
     peers = machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)
-    modal = MODAL and not any(test.id in ROWS and ROWS[test.id].real for test in group.tests)
+    modal = MODAL and group.platform != P.ALPINE and not any(test.id in ROWS and ROWS[test.id].real for test in group.tests)
     linux = (0 if modal else box_hosts(machines) if group.box else peers) + share
     hosts = {'linux': linux, 'browser': share}
     if modal and peers:
