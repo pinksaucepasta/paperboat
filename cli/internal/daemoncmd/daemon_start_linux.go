@@ -30,7 +30,7 @@ func runDetachedDaemonStart(command *cobra.Command) error {
 	logPath := filepath.Join(os.TempDir(), "paperboat-daemon.log")
 	env := systemenv.Host(runtime.GOOS)
 	return daemonStarter{
-		running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid()) },
+		running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid(), os.Geteuid()) },
 		spawn:   func() error { return spawnDetached(command, configPath, logPath) },
 		ready:   func() bool { return recipeEnvReady(keyPath, env) },
 		logPath: logPath,
@@ -44,7 +44,7 @@ func spawnDetached(command *cobra.Command, configPath, logPath string) error {
 		if err := pairFromRecipe(command, configPath); err != nil {
 			return fmt.Errorf("pairing from PB_RECIPE failed: %w", err)
 		}
-		if foregroundDaemonRunning("/proc", os.Getpid()) {
+		if foregroundDaemonRunning("/proc", os.Getpid(), os.Geteuid()) {
 			return nil
 		}
 	}
@@ -66,8 +66,8 @@ var pairFromRecipe = func(command *cobra.Command, configPath string) error {
 	return pair.Run()
 }
 
-// foregroundDaemonRunning finds a `pb daemon --foreground` process other than self.
-func foregroundDaemonRunning(proc string, self int) bool {
+// foregroundDaemonRunning finds a `pb daemon --foreground` process of uid other than self.
+func foregroundDaemonRunning(proc string, self, uid int) bool {
 	entries, err := os.ReadDir(proc)
 	if err != nil {
 		return false
@@ -81,7 +81,9 @@ func foregroundDaemonRunning(proc string, self int) bool {
 		if err != nil {
 			continue
 		}
-		if isForegroundDaemonCmdline(data) {
+		// only this user's own supervisor: another uid's (or a process named like it) is not ours
+		info, err := os.Stat(filepath.Join(proc, entry.Name()))
+		if err == nil && isForegroundDaemonCmdline(data) && info.Sys().(*syscall.Stat_t).Uid == uint32(uid) {
 			return true
 		}
 	}

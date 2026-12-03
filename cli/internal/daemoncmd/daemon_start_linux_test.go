@@ -4,6 +4,8 @@ package daemoncmd
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,5 +36,23 @@ func TestSpawnDetachedPairsFromRecipe(t *testing.T) {
 	t.Setenv("PB_RECIPE", "pbr_k7f3q9xa2m_x")
 	if err := spawnDetached(&cobra.Command{}, "", "/dev/null"); !paired || err == nil || !strings.Contains(err.Error(), "PB_RECIPE") {
 		t.Fatalf("recipe start: paired=%v err=%v", paired, err)
+	}
+}
+
+// Only the caller's own supervisor counts as running: another uid's `pb daemon --foreground` is not (review).
+func TestForegroundDaemonRunningCountsOnlyThisUser(t *testing.T) {
+	proc := t.TempDir()
+	dir := filepath.Join(proc, "4242")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cmdline"), []byte("pb\x00daemon\x00--foreground\x00"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !foregroundDaemonRunning(proc, 1, os.Geteuid()) {
+		t.Fatal("this user's supervisor was not seen")
+	}
+	if foregroundDaemonRunning(proc, 1, os.Geteuid()+1) {
+		t.Fatal("another uid's supervisor counted as running")
 	}
 }
