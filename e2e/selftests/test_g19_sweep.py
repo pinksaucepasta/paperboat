@@ -115,6 +115,35 @@ class Routes(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, 'no node on this host')
+class Reauth(unittest.TestCase):
+    """/account/delete sends an old sign-in to the hosted sign-in on purpose: the sweep counts that as loaded (G-19 2026-12-03)."""
+    def test_reauth_routes_are_swept_routes(self):
+        self.assertEqual(set(node('s.REAUTH')) - set(node('s.ROUTES')), set())
+        self.assertIn('/account/delete', node('s.REAUTH'))
+
+    @unittest.skipUnless(NODE, 'no node on this host')
+    def test_a_page_sent_to_sign_in_loads_only_when_the_route_may_reauth(self):
+        code = f'''import {{ open }} from {json.dumps((BROWSER / 'pages.mjs').as_uri())}
+let url = "https://app.example.test/account/delete"
+const page = {{
+  goto: async () => (setTimeout(() => (url = "https://auth.example.test/sign-in"), 200), {{ status: () => 200 }}),
+  url: () => url,
+  locator: (selector) => ({{ innerText: async () => "", count: async () => (/email/.test(selector) ? 1 : 0), last: () => ({{ innerText: async () => "" }}) }}),
+}}
+const h = {{ origin: "https://app.example.test" }}
+const out = {{}}
+for (const reauth of [true, false]) {{
+  url = "https://app.example.test/account/delete"
+  out[reauth] = await open(h, page, "/account/delete", {{ reauth, timeout: 3000 }}).then((text) => "loaded:" + text, (error) => error.message.slice(0, 200))
+}}
+console.log(JSON.stringify(out))'''
+        done = subprocess.run([NODE, '--input-type=module', '-e', code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        got = json.loads(done.stdout)
+        self.assertEqual(got['true'], 'loaded:')
+        self.assertIn('the page finishes loading', got['false'])
+
+
 class Polls(unittest.TestCase):
     def test_every_polling_file_of_the_console_is_in_the_table(self):
         listed = {poll['source'] for poll in node('s.POLLS')} | set(node('s.NOT_HTTP'))
@@ -162,7 +191,7 @@ class Judgement(unittest.TestCase):
 class Driver(unittest.TestCase):
     def test_the_driver_sweeps_with_the_shared_judgement_and_checks_errors(self):
         text = (BROWSER / 'g19_pages.mjs').read_text(encoding='utf-8')
-        for needle in ('ROUTES', 'judgeIdle', 'IDLE_SECONDS', 'pageerror', 'status() >= 500', 'open(h, swept, path'):
+        for needle in ('ROUTES', 'judgeIdle', 'IDLE_SECONDS', 'pageerror', 'status() >= 500', 'open(h, swept, path', 'reauth: REAUTH.includes(route)'):
             self.assertIn(needle, text)
         self.assertIn('judgePolling', (BROWSER / 'sweep.mjs').read_text(encoding='utf-8'))
         self.assertIn('Something went wrong', (BROWSER / 'pages.mjs').read_text(encoding='utf-8'))  # the error boundary text open() rejects

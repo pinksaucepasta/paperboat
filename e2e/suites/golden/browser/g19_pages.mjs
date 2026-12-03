@@ -5,7 +5,7 @@
 // console's documented polls (sweep.mjs POLLS). Loads, crashes and loops only: no page action is taken.
 import { check, drive, fail, see, until } from "./lib.mjs"
 import { main, open } from "./pages.mjs"
-import { IDLE_SECONDS, ROUTES, judgeIdle } from "./sweep.mjs"
+import { IDLE_SECONDS, REAUTH, ROUTES, judgeIdle } from "./sweep.mjs"
 
 const PARALLEL = 4 // pages swept at once: the sweep is 26 routes x (load + 30 s idle)
 
@@ -71,7 +71,7 @@ await drive(async (h) => {
     swept.on("pageerror", (error) => thrown.push(error.message.slice(0, 160)))
     swept.on("response", (response) => response.status() >= 500 && broken.push(`${response.status()} ${new URL(response.url()).pathname}`))
     try {
-      await open(h, swept, path, { what: route })
+      await open(h, swept, path, { what: route, reauth: REAUTH.includes(route) })
       await swept.waitForTimeout(IDLE_SECONDS * 1000)
       const found = [...thrown.map((m) => `uncaught page error: ${m}`), ...broken.map((m) => `server error: ${m}`), ...judgeIdle([...counted], route, (Date.now() - started) / 1000)]
       if (found.length) sweepProblems.push(`${route}: ${found.join("; ")}`)

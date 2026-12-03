@@ -20,6 +20,10 @@ export const ROUTES = [
   ...["", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "activity", "recordings"].map((tab) => `/machines/<machine>${tab ? "/" + tab : ""}`),
 ]
 
+// Pages that send a sign-in older than five minutes to sign-in on purpose (delete-account.tsx, server accountdeletion
+// ReauthenticationWindow): the sweep opens them late, so reaching the hosted sign-in counts as loaded. account_delete.mjs checks the page itself.
+export const REAUTH = ["/account/delete"]
+
 // console/app pages that are not swept, each with why
 export const NOT_SWEPT = {
   "/machines/[machineId]/[tab]": "its tabs are listed above",
