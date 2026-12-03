@@ -1,0 +1,90 @@
+# Temporary Linux test hosts on CircleCI's free open-source plan: each job is a machine kept alive for HOURS with systemd,
+# docker and passwordless sudo, whose sshd the controller reaches through a reverse SSH tunnel to our jump host's loopback
+# (tools/device-smoke/circlepool.sh starts, lists and releases them). Same design as .github/workflows/linuxpool.yml, on its
+# own tunnel key and ports 22501-22520. Only the e2e-pool pipeline definition triggers it, by API, with a slot number;
+# the secrets are project environment variables (CIRCLEPOOL_*), which CircleCI never gives to a fork's pipeline.
+version: 2.1
+
+parameters:
+  slot:
+    type: integer
+    default: 0 # 1-20; 0 runs nothing
+  hours:
+    type: integer
+    default: 2 # lease: 1-5 (circlepool-host holds the machine this long)
+
+jobs:
+  pool-host:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: medium # 2 vCPU, 7.7 GB
+    environment:
+      SLOT: << pipeline.parameters.slot >>
+      HOURS: << pipeline.parameters.hours >>
+    steps:
+      - run:
+          name: circlepool host, sshd behind a reverse tunnel
+          no_output_timeout: 6h
+          command: |
+            set -euo pipefail
+            [[ $SLOT =~ ^([1-9]|1[0-9]|20)$ ]] || { echo 'slot must be 1-20'; exit 1; }
+            [[ $HOURS =~ ^[1-5]$ ]] || { echo 'hours must be 1-5'; exit 1; }
+            for v in CIRCLEPOOL_CONTROLLER_PUBKEY CIRCLEPOOL_TUNNEL_KEY_B64 CIRCLEPOOL_TUNNEL_HOST CIRCLEPOOL_TUNNEL_KNOWN_HOSTS; do
+              [ -n "${!v:-}" ] || { echo "$v is not set in the CircleCI project"; exit 1; }
+            done
+            # The user the controller logs in as, as on a linuxpool runner: passwordless sudo, docker.
+            sudo useradd -m -s /bin/bash -G docker runner
+            echo 'runner ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-runner >/dev/null
+            sudo chmod 440 /etc/sudoers.d/90-runner
+            sudo install -d -m 700 -o runner -g runner /home/runner/.ssh
+            printf '%s\n' "$CIRCLEPOOL_CONTROLLER_PUBKEY" | sudo -u runner tee /home/runner/.ssh/authorized_keys >/dev/null
+            sudo chmod 600 /home/runner/.ssh/authorized_keys
+            for tool in rsync gcc curl; do command -v $tool >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq rsync gcc curl; break; }; done
+
+            # Our own sshd, not the image's: loopback only and keys only.
+            dir=/etc/circlepool-sshd; sudo install -d -m 755 $dir
+            sudo ssh-keygen -q -t ed25519 -N '' -f $dir/host_ed25519
+            printf '%s\n' 'Port 2222' 'ListenAddress 127.0.0.1' "HostKey $dir/host_ed25519" "PidFile $dir/sshd.pid" \
+              'AuthenticationMethods publickey' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \
+              'AllowUsers runner' 'UsePAM yes' 'Subsystem sftp /usr/lib/openssh/sftp-server' | sudo tee $dir/sshd_config >/dev/null
+            sudo mkdir -p /run/sshd
+            effective=$(sudo /usr/sbin/sshd -T -f $dir/sshd_config)
+            [ "$(grep -c '^listenaddress ' <<<"$effective")" = 1 ] && grep -qx 'listenaddress 127.0.0.1:2222' <<<"$effective" &&
+              grep -qx 'passwordauthentication no' <<<"$effective" && grep -qx 'kbdinteractiveauthentication no' <<<"$effective" ||
+              { echo "sshd would listen beyond loopback or accept passwords"; exit 1; }
+            sudo /usr/sbin/sshd -f $dir/sshd_config
+
+            # The lease: this process runs as `runner` with HOURS in its environment and the deadline counts from its
+            # start, which is what the E2E harness's lease probe reads (e2e/fixtures/pool.py).
+            cat > /tmp/circlepool-hold.sh <<'HOLD'
+            set -euo pipefail
+            key=~/.ssh/circlepool_tunnel; known=~/.ssh/circlepool_known_hosts
+            (umask 077; printf '%s' "$CIRCLEPOOL_TUNNEL_KEY_B64" | base64 -d > "$key")
+            printf '%s\n' "$CIRCLEPOOL_TUNNEL_KNOWN_HOSTS" > "$known"
+            port=$((22500 + SLOT)); stop=/tmp/circlepool-stop # circlepool.sh stop creates it
+            deadline=$((SECONDS + HOURS * 3600))
+            running() { [ $SECONDS -lt $deadline ] && [ ! -e "$stop" ]; }
+            trap 'rm -f "$key"' EXIT
+            while running; do
+              ssh -N -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                -o UserKnownHostsFile="$known" -o ExitOnForwardFailure=yes -o ConnectTimeout=20 \
+                -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+                -R "127.0.0.1:${port}:127.0.0.1:2222" "winpool@$CIRCLEPOOL_TUNNEL_HOST" &
+              tunnel=$!
+              echo "circlepool-$SLOT is up"
+              while running && kill -0 "$tunnel" 2>/dev/null; do sleep 5; done
+              if kill -0 "$tunnel" 2>/dev/null; then kill "$tunnel"; else echo 'tunnel closed; again in 10 s'; sleep 10; fi
+              wait "$tunnel" 2>/dev/null || true
+            done
+            HOLD
+            sudo -u runner -H env HOURS="$HOURS" SLOT="$SLOT" CIRCLEPOOL_TUNNEL_KEY_B64="$CIRCLEPOOL_TUNNEL_KEY_B64" \
+              CIRCLEPOOL_TUNNEL_HOST="$CIRCLEPOOL_TUNNEL_HOST" CIRCLEPOOL_TUNNEL_KNOWN_HOSTS="$CIRCLEPOOL_TUNNEL_KNOWN_HOSTS" \
+              bash /tmp/circlepool-hold.sh
+
+workflows:
+  circlepool:
+    when:
+      not:
+        equal: [0, << pipeline.parameters.slot >>]
+    jobs:
+      - pool-host

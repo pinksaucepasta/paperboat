@@ -2,7 +2,7 @@
 
 pbvm*, hermes, apple and oracle run live installations (anvit did; its name stays refused): cleaning, uninstalling or purging one destroys real
 state. Golden devices are only
-  * pool runners, claimed and reached under exactly `linuxpool-N`, `macpool-N` or `winpool-N`, and
+  * pool runners, claimed and reached under exactly `linuxpool-N`, `circlepool-N`, `macpool-N` or `winpool-N`, and
   * our dedicated test machines, whose board name starts `az-` and which call themselves `az-...`.
 A refusal is a SetupError naming the machine, and nothing is executed on it. Three layers, none of which a caller can
 leave out:
@@ -20,7 +20,7 @@ import subprocess
 
 from e2e.core import verdict as V
 
-POOL_RUNNER = re.compile(r'(?:linux|mac|win)pool-[0-9]+')
+POOL_RUNNER = re.compile(r'(?:linux|circle|mac|win)pool-[0-9]+')
 MODAL_SANDBOX = re.compile(r'modal-[a-z0-9]{8,26}')  # a sandbox of our own Modal app (fixtures/modal_host.py)
 MODAL_ADDRESS = '.modal.host'
 # The harness's own ssh configuration of its sandboxes, one file each (fixtures/modal_host.py). The user's ~/.ssh/config

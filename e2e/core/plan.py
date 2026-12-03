@@ -421,7 +421,7 @@ def group_cost(group, table=None, data=None):
             'label': f'{group.name} {group.platform}', 'why': ''}
 
 
-POOL_SCRIPTS = {'linux': ('linuxpool.sh', r'^MAX=(\d+)'), 'macos': ('macpool.sh', r'^MAX=(\d+)'),
+POOL_SCRIPTS = {'linux': (f'{P.LINUX_POOL}.sh', r'^MAX=(\d+)'), 'macos': ('macpool.sh', r'^MAX=(\d+)'),
                 'windows': ('winpool.sh', r'^SLOTS=\(([\d ]+)\)')}
 POOL_DEFAULT = {'linux': 60, 'macos': 30, 'windows': 30}  # what the scripts said on 2026-12-03, if they cannot be read
 # Blacksmith/pool hosts that serve browser runners at once (TIMINGS.md: the board showed about 24 in use)
@@ -496,7 +496,7 @@ def first_costs(cells, count, table=None):
 def wave(cells, count, table=None):
     """{pool name: hosts} the first `count` cells of a run hold at once: what `e2e run --preclaim` claims before the
     first cell starts (fixtures/warm.py). A browser runner is a Linux host."""
-    names = {'linux': 'linuxpool', 'macos': 'macpool', 'windows': 'winpool'}
+    names = {'linux': P.LINUX_POOL, 'macos': 'macpool', 'windows': 'winpool'}
     held = {}
     for cost in first_costs(cells, count, table):
         for key, need in cost['hosts'].items():

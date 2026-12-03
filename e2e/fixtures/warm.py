@@ -20,11 +20,12 @@ import signal
 from concurrent import futures
 from types import SimpleNamespace
 
+from e2e.core import platforms as P
 from e2e.fixtures import pool
 
 ENV = 'E2E_WARM'
 OWNER = 'golden warm '  # a warm host's lock owner text begins so (then the run, then the pool); an adopted one names its cell
-POOLS = {'linux': 'linuxpool', 'macos': 'macpool', 'windows': 'winpool'}
+POOLS = {'linux': P.LINUX_POOL, 'macos': 'macpool', 'windows': 'winpool'}
 
 
 def state_path():
@@ -135,7 +136,7 @@ def prewarm(claims, log=print, engines=('chromium',)):
                 return name, f'playwright {engine} failed: {problem}'
         return name, None
 
-    names = available('linuxpool')
+    names = available(P.LINUX_POOL)
     if not names:
         return
     log(f'warm pool: playwright {", ".join(engines)} on {len(names)} Linux host(s)')

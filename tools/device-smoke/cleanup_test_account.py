@@ -22,7 +22,7 @@ import sys
 from dev_targets import load
 from throwaway_names import throwaway_regex
 
-POOLS = ("linuxpool", "macpool", "winpool")
+POOLS = ("circlepool", "linuxpool", "macpool", "winpool")
 
 SELECT = """
 CREATE TEMP TABLE doomed ON COMMIT DROP AS

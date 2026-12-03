@@ -31,12 +31,12 @@ from e2e.platforms.ssh import SshHost
 TOOL = Path(os.environ.get('E2E_RUNNER_TOOL') or Path.home() / 'bin' / 'runner')
 LOCKS = Path(os.environ.get('E2E_RUNNER_LOCKS') or Path.home() / 'paperboat-private' / 'locks-1122')
 SSH_DIR = Path(os.environ.get('E2E_SSH_DIR') or Path.home() / '.ssh')
-POOLS = {P.LINUX: 'linuxpool', P.DEBIAN: 'linuxpool', P.UBUNTU: 'linuxpool', P.ALPINE: 'linuxpool',
+POOLS = {P.LINUX: P.LINUX_POOL, P.DEBIAN: P.LINUX_POOL, P.UBUNTU: P.LINUX_POOL, P.ALPINE: P.LINUX_POOL,
          P.MACOS: 'macpool', P.WINDOWS: 'winpool'}
 STATIC_HOSTS = Path(os.environ.get('E2E_STATIC_HOSTS')
                     or Path.home() / '.config' / 'paperboat-dev' / 'static-hosts.tsv')
-STATIC_PLATFORMS = {'linuxpool': P.LINUX, 'macpool': P.MACOS, 'winpool': P.WINDOWS}
-STATIC_NAME = re.compile(r'(?!(?:linux|mac|win)pool\b)[A-Za-z0-9][A-Za-z0-9._-]{0,62}')
+STATIC_PLATFORMS = {P.LINUX_POOL: P.LINUX, 'macpool': P.MACOS, 'winpool': P.WINDOWS}
+STATIC_NAME = re.compile(r'(?!(?:linux|circle|mac|win)pool\b)[A-Za-z0-9][A-Za-z0-9._-]{0,62}')
 STATIC_ALIAS = re.compile(r'(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,62}@)?[A-Za-z0-9][A-Za-z0-9._-]{0,252}')
 HOLD_MINUTES = 20   # a dead cell's runner is free again after this long
 RENEW_SECONDS = 240
@@ -129,15 +129,16 @@ def lease_left(name, now=None):
 
 # The pool workflows keep a runner alive in one step whose environment carries HOURS and whose deadline counts from
 # the step's start, so the runner itself says when its lease ends. Only the HOURS field is ever printed.
-LEASE_PROBES = {
-    'linuxpool': r"""best=-1; hours=
+LINUX_LEASE_PROBE = r"""best=-1; hours=
 for pid in $(pgrep -u runner); do
   h=$(cat /proc/$pid/environ 2>/dev/null | tr '\0' '\n' | sed -n 's/^HOURS=\([1-5]\)$/\1/p' | head -n 1)
   [ -n "$h" ] || continue
   age=$(ps -o etimes= -p $pid | tr -d ' ')
   if [ "${age:-0}" -gt "$best" ]; then best=$age; hours=$h; fi
 done
-[ -n "$hours" ] && echo "lease-left $((hours * 3600 - best))" """,
+[ -n "$hours" ] && echo "lease-left $((hours * 3600 - best))" """
+LEASE_PROBES = {
+    'linuxpool': LINUX_LEASE_PROBE, 'circlepool': LINUX_LEASE_PROBE,  # circlepool-host.sh holds the lease the same way
     'macpool': r"""ps -axwwE -o etime=,command= 2>/dev/null | awk '
 match($0, / HOURS=[1-5]( |$)/) { h = substr($0, RSTART + 7, 1); n = split($1, part, /[-:]/); s = 0
   if (index($1, "-")) { s = part[1] * 86400; i = 2 } else i = 1

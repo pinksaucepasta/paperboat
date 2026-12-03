@@ -32,7 +32,7 @@ from e2e.core import platforms as P, verdict as V
 from e2e.fixtures import blacksmith, modal_host, pool, warm
 from e2e.platforms import guard
 
-LINUX = 'linuxpool'
+LINUX = P.LINUX_POOL
 POLL = 30
 PAID_RETRY = 300        # after a paid VM could not be had or was rejected, none is asked for again this long
 PRIORITY_AFTER = 600

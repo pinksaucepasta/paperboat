@@ -3,6 +3,7 @@
 The images are the unmodified official ones. The harness never builds an image: whatever pb needs on top of
 them must come from the published installer.
 """
+import os
 
 LINUX = 'linux'      # systemd, a real host
 MACOS = 'macos'      # a real Mac with a GUI session
@@ -18,6 +19,12 @@ CONTAINER_IMAGES = {
     UBUNTU: 'ubuntu:26.04',
     ALPINE: 'alpine:3.23',
 }
+
+# The pool that serves Linux machines and container hosts: linuxpool (GitHub runners) or circlepool (CircleCI machines,
+# tools/device-smoke/circlepool.sh). One name, read here and nowhere else.
+LINUX_POOL = os.environ.get('E2E_LINUX_POOL') or 'linuxpool'
+if LINUX_POOL not in ('linuxpool', 'circlepool'):
+    raise SystemExit(f'E2E_LINUX_POOL must be linuxpool or circlepool, not {LINUX_POOL!r}')
 
 HOSTS = (LINUX, MACOS, WINDOWS)
 CONTAINERS = tuple(CONTAINER_IMAGES)
