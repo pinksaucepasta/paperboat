@@ -116,10 +116,13 @@ def denied_exec(binary, identifier, expected_codes):
                  event.get('event') == 'failed' and event.get('changed') is False and
                  not event.get('uncertain', False) and event.get('error_code') in expected_codes)
     except ValueError:
-        valid = False
+        event, valid = {}, False
     if not valid:
         diagnostic = command_diagnostic([str(binary), *arguments], denied.stdout, denied.stderr)
-        raise RuntimeError('exec was not denied before remote effect; private diagnostics: ' + str(diagnostic))
+        # Only the event's status fields, never command output: the private file is lost with a dead test machine.
+        seen = {key: event.get(key) for key in ('event', 'error_code', 'changed', 'uncertain')} if isinstance(event, dict) else {}
+        raise RuntimeError(f'exec was not denied before remote effect (exit {denied.returncode}, {seen}); '
+                           'private diagnostics: ' + str(diagnostic))
     return event
 
 
