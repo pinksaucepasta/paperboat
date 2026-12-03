@@ -24,7 +24,7 @@ func TestStalledStreamOpenIsReportedOnceWithItsStep(t *testing.T) {
 	cause := fmt.Errorf("%w after the host refused 97 times as temporarily unavailable", context.Canceled) // the abort
 
 	err := reportStreamOpenFailure(t.Context(), lifetime, peerStreamOpenTimeoutError{cause: cause})
-	if len(faults) != 1 || faults[0].Code != "stream_open_timeout" || faults[0].Outcome == "canceled" || !errors.Is(err, cause) {
+	if len(faults) != 1 || faults[0].Code != "transport_failed" || faults[0].Cause != "deadline_exceeded" || faults[0].Outcome == "canceled" || !errors.Is(err, cause) {
 		t.Fatalf("faults=%+v err=%v", faults, err)
 	}
 	if message := err.Error(); !strings.Contains(message, "waiting in admission_ack") || !strings.Contains(message, "host refused 97 times") {

@@ -82,7 +82,7 @@ func dialWithin(timeout time.Duration, consumer string, abort func(), dial func(
 func reportStreamOpenFailure(ctx, lifetime context.Context, err error) error {
 	if timeout, ok := err.(peerStreamOpenTimeoutError); ok {
 		timeout.step = diagnostics.ReconnectLastStep(lifetime)
-		errorreport.Current().CaptureFailure(ctx, "paperboatd", "peer_stream", "peer_connect", "stream_open_timeout", timeout)
+		errorreport.Current().CaptureFailure(ctx, "paperboatd", "peer_stream", "peer_connect", "transport_failed", timeout)
 		return timeout
 	}
 	errorreport.Current().ObserveFailure(ctx, "paperboatd", "peer_stream", "peer_connect", "transport_failed", err)
