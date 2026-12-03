@@ -129,6 +129,23 @@ class Client(unittest.TestCase):
         self.assertEqual(env['HOME'], '/tmp/g31-home')
         self.assertEqual(env['PATH'], os.environ.get('PATH', ''))
 
+    def test_env_has_no_session_bus_so_pb_never_asks_the_controllers_keyring(self):
+        client = controller_pb.Client.__new__(controller_pb.Client)
+        client.home = Path('/tmp/g31-home')
+        with mock.patch.dict(os.environ, {'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/run/user/1/bus'}):
+            self.assertNotIn('DBUS_SESSION_BUS_ADDRESS', client.env())
+
+    def test_a_login_that_exits_without_a_link_says_how_and_shows_only_its_error_fields(self):
+        client = controller_pb.Client.__new__(controller_pb.Client)
+        client.t = SimpleNamespace(secret=lambda value: value)
+        process = SimpleNamespace(stdout=iter(['{"ok":false,"error":{"code":"operation_failed","category":"local_io"}}\n',
+                                               'token-abc\n']), poll=lambda: 1)
+        with self.assertRaises(V.SetupError) as raised:
+            client._approval_url(process)
+        self.assertIn('exit 1', str(raised.exception))
+        self.assertIn('code=operation_failed category=local_io', str(raised.exception))
+        self.assertNotIn('token-abc', str(raised.exception))
+
     def test_approval_link_is_registered_as_a_secret_and_returned(self):
         client = controller_pb.Client.__new__(controller_pb.Client)
         client.t = SimpleNamespace(secret=lambda value: value)
@@ -139,7 +156,7 @@ class Client(unittest.TestCase):
     def test_no_approval_link_is_a_setup_failure_and_the_output_is_not_shown(self):
         client = controller_pb.Client.__new__(controller_pb.Client)
         client.t = SimpleNamespace(secret=lambda value: value)
-        process = SimpleNamespace(stdout=io.StringIO('{"error": "token-abc"}\n'))
+        process = SimpleNamespace(stdout=io.StringIO('{"error": "token-abc"}\n'), poll=lambda: 1)
         with self.assertRaises(V.SetupError) as caught:
             client._approval_url(process)
         self.assertNotIn('token-abc', str(caught.exception))

@@ -28,6 +28,21 @@ def binary_name(machine):
     return name
 
 
+def _errors(text):
+    """What pb's JSON error lines say (code, category, message, support reference): the rest of the output may hold a
+    token and is not printed."""
+    found = []
+    for line in text.splitlines():
+        try:
+            error = json.loads(line).get('error')
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(error, dict):
+            found.append(' '.join(f'{key}={str(error[key])[:200]}' for key in ('code', 'category', 'message', 'support_reference')
+                                  if key in error))
+    return '; '.join(found) or 'no error line'
+
+
 class Client:
     def __init__(self, t, account):
         self.t, self.account = t, account
@@ -38,7 +53,11 @@ class Client:
         self.binary.chmod(0o755)
 
     def env(self):
-        return dict(os.environ, HOME=str(self.home))
+        # no session bus: the controller user's (locked) desktop keyring would fail every login ("OS credential store
+        # unavailable"); without it pb keeps its login in the HOME like on a pool runner
+        env = dict(os.environ, HOME=str(self.home))
+        env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+        return env
 
     def vault_file(self, password):
         """The vault password for `pb env unlock --password-stdin`, in a 0600 file that close() removes."""
@@ -90,7 +109,7 @@ class Client:
             match = APPROVAL.search(text)
             if match:
                 return self.t.secret(json.loads(match.group(1)))
-        raise V.SetupError('pb login on the controller printed no approval link')  # the output may hold a token: not printed
+        raise V.SetupError(f'pb login on the controller printed no approval link (exit {process.poll()}): {_errors(text)}')
 
     def close(self):
         try:
