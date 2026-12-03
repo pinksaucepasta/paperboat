@@ -12,7 +12,7 @@ const fits = [
   ["Routes and DNS", "Changed", "Untouched"],
   ["Your company VPN", "Can clash", "Keeps running"],
   ["In a container", "Needs /dev/net/tun", "Runs as is"],
-  ["How you reach a machine", "Its 100.x address", "127.100.0.7, or a name"],
+  ["How you reach a machine", "Its 100.x address", `127.100.0.7, or homelab.${localDomain}`],
 ]
 // Your laptop with its company VPN on: the VPN has its adapter (utun3 on a Mac), Paperboat adds none and still connects.
 const networks = [
