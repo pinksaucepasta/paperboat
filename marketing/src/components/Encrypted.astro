@@ -1,5 +1,9 @@
 ---
-/** "Encrypted end to end": two machines joined by a direct line, a relay as the fallback, and three facts. */
+/**
+ * "Encrypted end to end": two machines joined by a direct line, a relay as the fallback, and three facts. Traffic
+ * flows along the direct line; on a loop the direct path drops and the relay lights up and carries it, then direct
+ * comes back. Each path is a grey dashed line with a moving blue copy on top whose opacity follows the phase.
+ */
 const facts = [
   ["Direct first", "Peer to peer whenever the network allows."],
   ["Relay as fallback", "When it doesn't, traffic is relayed. Still sealed."],
@@ -20,9 +24,16 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
 <div class="frame">
   <div class="diagram" aria-hidden="true">
     <div class="direct"></div>
-    <div class="pill d-mono"><Fragment set:html={lock} />DIRECT · PEER TO PEER</div>
+    <div class="flow on-direct flow-x direct-flow"></div>
     <div class="arc"></div>
-    <div class="relay d-mono">RELAY · FALLBACK</div>
+    <div class="flow on-relay flow-y down arc-l"></div>
+    <div class="flow on-relay flow-x arc-b"></div>
+    <div class="flow on-relay flow-y up arc-r"></div>
+    <div class="pill d-mono">
+      <span class="on-direct"><Fragment set:html={lock} />DIRECT · PEER TO PEER</span>
+      <span class="on-relay off">DIRECT · BLOCKED</span>
+    </div>
+    <div class="relay d-mono">RELAY ·<span class="on-direct">FALLBACK</span><span class="on-relay">IN USE</span></div>
     <div class="sealed">Only sees encrypted bytes.</div>
     {
       machines.map(([name, os, side]) => (
@@ -53,13 +64,89 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     background: #f5f7fb;
   }
 
+  /* The paths at rest: grey dashes. */
   .direct {
     position: absolute;
     left: 228px;
     right: 228px;
     top: 88px;
-    height: 1px;
-    background: var(--cobalt);
+    border-top: 1px dashed #c3c7cf;
+  }
+
+  .arc {
+    position: absolute;
+    left: 138px;
+    right: 138px;
+    top: 126px;
+    height: 70px;
+    border: 1px dashed #c3c7cf;
+    border-top: 0;
+  }
+
+  /* Traffic: blue dashes moving along a path. */
+  .flow {
+    position: absolute;
+    color: var(--cobalt);
+  }
+
+  .flow-x {
+    height: 2px;
+    background: repeating-linear-gradient(90deg, currentColor 0 6px, transparent 6px 12px);
+    animation: flow-x 0.9s linear infinite;
+  }
+
+  .flow-y {
+    width: 2px;
+    background: repeating-linear-gradient(180deg, currentColor 0 6px, transparent 6px 12px);
+    animation: flow-down 0.9s linear infinite;
+  }
+
+  .flow-y.up {
+    animation-name: flow-up;
+  }
+
+  .direct-flow {
+    left: 228px;
+    right: 228px;
+    top: 87px;
+  }
+
+  .arc-l,
+  .arc-r {
+    top: 126px;
+    height: 71px;
+  }
+
+  .arc-l {
+    left: 138px;
+  }
+
+  .arc-r {
+    right: 138px;
+  }
+
+  .arc-b {
+    left: 138px;
+    right: 138px;
+    top: 195px;
+  }
+
+  @keyframes flow-x {
+    to {
+      background-position: 12px 0;
+    }
+  }
+
+  @keyframes flow-down {
+    to {
+      background-position: 0 12px;
+    }
+  }
+
+  @keyframes flow-up {
+    to {
+      background-position: 0 -12px;
+    }
   }
 
   .pill {
@@ -67,9 +154,7 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     left: 50%;
     top: 76px;
     transform: translateX(-50%);
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
+    display: grid;
     padding: 5px 11px;
     border: 0.5px solid #cfdaf8;
     border-radius: 999px;
@@ -80,15 +165,17 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     white-space: nowrap;
   }
 
-  .arc {
-    position: absolute;
-    left: 138px;
-    right: 138px;
-    top: 126px;
-    height: 70px;
-    border: 0.5px dashed #aeb3bd;
-    border-top: 0;
-    border-radius: 0 0 9px 9px;
+  /* Both labels share one cell, so the pill keeps the width of the longer one. */
+  .pill > span {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+
+  .pill .off {
+    color: #8a8d94;
   }
 
   .relay {
@@ -96,6 +183,9 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     left: 50%;
     top: 180px;
     transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 0.6ch;
     padding: 7px 13px;
     border: 0.5px solid #e3e6ee;
     border-radius: 6px;
@@ -104,6 +194,65 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     letter-spacing: 0.04em;
     color: #3d4047;
     white-space: nowrap;
+    animation: relay-box 10s infinite;
+  }
+
+  .relay > span {
+    grid-area: 1 / 2;
+  }
+
+  /* One loop: direct for most of it, then direct drops and the relay carries the traffic, then direct is back. */
+  .on-direct {
+    animation: on-direct 10s infinite;
+  }
+
+  .on-relay {
+    opacity: 0;
+    animation: on-relay 10s infinite;
+  }
+
+  .flow.on-direct {
+    animation: flow-x 0.9s linear infinite, on-direct 10s infinite;
+  }
+
+  .flow.on-relay.flow-x {
+    animation: flow-x 0.9s linear infinite, on-relay 10s infinite;
+  }
+
+  .flow.on-relay.down {
+    animation: flow-down 0.9s linear infinite, on-relay 10s infinite;
+  }
+
+  .flow.on-relay.up {
+    animation: flow-up 0.9s linear infinite, on-relay 10s infinite;
+  }
+
+  @keyframes on-direct {
+    0%, 50% { opacity: 1; }
+    54%, 92% { opacity: 0; }
+    96%, 100% { opacity: 1; }
+  }
+
+  @keyframes on-relay {
+    0%, 52% { opacity: 0; }
+    58%, 92% { opacity: 1; }
+    96%, 100% { opacity: 0; }
+  }
+
+  @keyframes relay-box {
+    0%, 52% { border-color: #e3e6ee; color: #3d4047; }
+    58%, 92% { border-color: #cfdaf8; color: var(--cobalt); }
+    96%, 100% { border-color: #e3e6ee; color: #3d4047; }
+  }
+
+  /* Still: the direct path as it usually is. */
+  @media (prefers-reduced-motion: reduce) {
+    .flow,
+    .on-direct,
+    .on-relay,
+    .relay {
+      animation: none;
+    }
   }
 
   .sealed {

@@ -12,11 +12,10 @@ const fits = [
   ["Inside containers", "No TUN device, no extra Docker flags."],
   ["Its own address", "staging is 127.100.0.7 on your laptop, any port."],
 ]
-// A Mac's network with Paperboat running: each VPN has its own tunnel adapter (macOS names them utunN), pb adds none.
+// Your laptop with its company VPN on: the VPN has its adapter (utun3 on a Mac), Paperboat adds none and still connects.
 const networks = [
   ["Company VPN", "utun3", "connected"],
-  ["WireGuard", "utun4", "connected"],
-  ["Paperboat", "inside pb", "no adapter"],
+  ["Paperboat", "no adapter", "connected"],
 ]
 const checks = [
   ["Paired as ", "sandbox-7"],
@@ -109,14 +108,14 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       </dl>
       <div class="art g-sage fit-art">
         <div class="glass net">
-          <p class="net-title">Network on this laptop</p>
+          <p class="net-title">Your laptop</p>
           <ul>
             {networks.map(([name, device, state]) => (
-              <li><i class:list={["dot", { off: state === "no adapter" }]}></i><b>{name}</b><code>{device}</code><span>{state}</span></li>
+              <li><i class:list={["dot", { pb: name === "Paperboat" }]}></i><b>{name}</b><code>{device}</code><span>{state}</span></li>
             ))}
           </ul>
         </div>
-<pre class="recipe-term fit-term"><span class="dim"># in a container: no TUN, no extra flags</span>
+<pre class="recipe-term fit-term"><span class="dim"># the company VPN stays on</span>
 <span class="prompt">$</span> curl http://staging.{localDomain}:8080/health
 ok</pre>
       </div>
@@ -466,7 +465,7 @@ ok</pre>
     background: #22a35a;
   }
 
-  .dot.off {
+  .dot.pb {
     background: var(--cobalt);
   }
 
