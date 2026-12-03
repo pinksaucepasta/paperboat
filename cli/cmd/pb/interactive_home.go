@@ -29,7 +29,7 @@ func homeItems() []selector.Item {
 		{ID: "environment-variables", Title: "Environment variables", Description: "Encrypted variables for your machines"},
 		{ID: "inbox", Title: "Team Inbox", Description: "Files teammates want to send you"},
 		{ID: "team", Title: "Teams", Description: "Members and invitations"},
-		{ID: "send", Title: "File transfers", Description: "Sent and received files"},
+		{ID: "send", Title: "File transfers", Description: "Files you sent: status and cancel"},
 		{ID: "settings", Title: "Settings", Description: "Account, workspace, appearance, sync"},
 		{ID: "doctor", Title: "Diagnostics", Description: "Check setup and connection"},
 	}

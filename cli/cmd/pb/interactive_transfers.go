@@ -1,6 +1,7 @@
 package main
 
 import (
+	"charm.land/bubbles/v2/key"
 	"context"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -18,7 +19,7 @@ func actionHomeSentFiles(command *cobra.Command) error {
 		return err
 	}
 	for {
-		machines, err := homeLoad(command, "Sent files", "Loading machines", func(ctx context.Context) ([]api.UserMachine, error) { return backend.ListUserMachines(ctx) })
+		machines, err := homeLoad(command, "File transfers", "Loading machines", func(ctx context.Context) ([]api.UserMachine, error) { return backend.ListUserMachines(ctx) })
 		if err != nil {
 			return err
 		}
@@ -29,7 +30,7 @@ func actionHomeSentFiles(command *cobra.Command) error {
 				items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: machineStatusSummary(machine)})
 			}
 		}
-		choice, err := chooseHomeAction(command, "Sent files — choose destination", items)
+		choice, err := chooseHomeAction(command, "File transfers", items)
 		if err != nil {
 			return err
 		}
@@ -71,7 +72,7 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 	history := []int{}
 	query, state := "", ""
 	for {
-		page, err := homeLoad(parent, "Sent files", "Loading transfers", func(ctx context.Context) (filetransfer.HistoryPage, error) {
+		page, err := homeLoad(parent, "File transfers", "Loading transfers", func(ctx context.Context) (filetransfer.HistoryPage, error) {
 			return client.ListPage(ctx, "", 50, offset, query, state)
 		})
 		if err != nil {
@@ -83,16 +84,23 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 			items = append(items, selector.Item{ID: item.TransferID, Title: item.Basename, Description: item.State + " · " + strconv.FormatInt(item.Size, 10) + " bytes"})
 			byID[item.TransferID] = item
 		}
-		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true}, selector.Item{ID: "filter", Title: "Search or filter", Action: true}, selector.Item{ID: "default", Title: "Use as default destination", Description: title, Action: true})
+		// Refresh, search, paging and the default destination are keys, not list rows.
+		ctx := parent.Context()
+		keys := []key.Binding{selector.Move(ctx, "move"), selector.Binding(ctx, "select", "open"), selector.Hint("Ctrl+R", "refresh", "ctrl+r"), selector.Hint("Ctrl+S", "search", "ctrl+s"), selector.Hint("Ctrl+D", "make default", "ctrl+d")}
+		actions := map[string]string{"ctrl+r": "refresh", "ctrl+s": "filter", "ctrl+d": "default"}
 		if page.Pagination.NextOffset != nil {
-			items = append(items, selector.Item{ID: "next", Title: "Next page", Action: true})
+			keys, actions["pgdown"] = append(keys, selector.Hint("PgDn", "next page", "pgdown")), "next"
 		}
 		if len(history) > 0 {
-			items = append(items, selector.Item{ID: "previous", Title: "Previous page", Action: true})
+			keys, actions["pgup"] = append(keys, selector.Hint("PgUp", "previous page", "pgup")), "previous"
 		}
-		choice, err := chooseHomeAction(parent, "Sent files to "+title, items)
+		selection, err := selector.ChooseWithAction(selector.Options{Context: ctx, Title: "Files sent to " + title, Subtitle: "Newest first", Items: items, Empty: "No files sent to " + title + " yet.", Footer: selector.Footer(0, append(keys, selector.Binding(ctx, "back", "back"))...), Actions: actions, Stdin: os.Stdin, Output: parent.ErrOrStderr()})
 		if err != nil {
 			return err
+		}
+		choice := selection.Item
+		if selection.Action != "" {
+			choice = selector.Item{ID: selection.Action}
 		}
 		switch choice.ID {
 		case "refresh":
@@ -130,7 +138,7 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 			item := byID[choice.ID]
 			actions := []selector.Item{{ID: "details", Title: "Details", Description: item.State}}
 			if item.State == "created" || item.State == "uploading" || item.State == "pending" {
-				actions = append(actions, selector.Item{ID: "cancel", Title: "Cancel delivery", Description: "Cancel the complete batch"})
+				actions = append(actions, selector.Item{ID: "cancel", Title: "Cancel", Description: "Stop sending the whole batch"})
 			}
 			action, err := chooseHomeAction(parent, item.Basename, actions)
 			if interactiveCanceled(err) {
@@ -152,7 +160,7 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 				if !yes {
 					continue
 				}
-				err = homeLoading(parent, "Sent files", "Canceling transfer", func(ctx context.Context) error { return client.Cancel(ctx, item.TransferID) })
+				err = homeLoading(parent, "File transfers", "Canceling transfer", func(ctx context.Context) error { return client.Cancel(ctx, item.TransferID) })
 			}
 			if err != nil && !interactiveCanceled(err) {
 				if err := showHomeFailure(parent, err); err != nil {
