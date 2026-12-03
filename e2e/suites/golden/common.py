@@ -151,3 +151,12 @@ def random_file(device, path, size):
     else:
         device.sh(f'head -c {int(size)} /dev/urandom > {shlex.quote(path)}', timeout=180).ok()
     return device.sha256(path)
+
+
+def config_sync_apply(t, machine):
+    """`pb config sync apply` with its confirmation step."""
+    first = machine.pb('config', 'sync', 'apply', '--json', timeout=120)
+    answer = payload(document(first.stdout or first.stderr))
+    token = answer.get('confirmation_token')
+    t.check(token, f'config sync apply gave no confirmation step: exit {first.code} {first.stdout[-600:]}')
+    return pb_json(t, machine, 'config', 'sync', 'apply', '--confirm', token, '--json', timeout=180)

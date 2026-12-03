@@ -106,15 +106,6 @@ def mask_worker(t, machine):
     machine.sh(block, timeout=90).ok()
 
 
-def apply(t, machine):
-    """`pb config sync apply` with its confirmation step."""
-    first = machine.pb('config', 'sync', 'apply', '--json', timeout=120)
-    answer = common.payload(common.document(first.stdout or first.stderr))
-    token = answer.get('confirmation_token')
-    t.check(token, f'config sync apply gave no confirmation step: exit {first.code} {first.stdout[-600:]}')
-    return common.pb_json(t, machine, 'config', 'sync', 'apply', '--confirm', token, '--json', timeout=180)
-
-
 @golden('G-22', title='pb config sync: init, apply, conflicts, resolve, in sync; lifecycle smoke; GitHub connect refusals',
         platforms=P.HOSTS,
         asserts=['`pb config sync init` creates the machine file; after tracking a file, `pb config sync apply` '
@@ -177,7 +168,7 @@ def run(t):
             'paths': {TRACKED: {'local_path': managed, 'kind': 'file'}}}).encode())
         if t.broken('worker-stopped'):
             mask_worker(t, machine)
-        apply(t, machine)
+        common.config_sync_apply(t, machine)
         t.wait_until(lambda: read() == 'seed from repository\n', SYNC_BOUND,
                      'the repository content to reach the machine', interval=4)
         t.wait_until(healthy, SYNC_BOUND, 'config status healthy', interval=4)

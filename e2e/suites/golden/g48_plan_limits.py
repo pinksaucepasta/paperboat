@@ -106,6 +106,7 @@ def run(t):
         machine.sh(f'mkdir -p "$(dirname {shlex.quote(path)})" {shlex.quote(out)}', timeout=60).ok()
         machine.sh(f'cat > {shlex.quote(path)}', input=S.machine_file(connected['repository']['id'], out).encode(), timeout=60).ok()
         t.cleanup(lambda: machine.sh(f'rm -f {shlex.quote(path)}', timeout=60), 'the config sync file')
+        common.config_sync_apply(t, machine)  # the worker starts only on `apply`; a written file alone syncs nothing
 
     with t.step('a 4.9 MiB config file syncs; a 5 MiB + 1 byte file does not', independent=True):
         t.wait_until(lambda: synced(machine, root, 'ok.bin'), SYNC_BOUND, '4.9 MiB file to sync to the machine', interval=10)
