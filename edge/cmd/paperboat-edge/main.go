@@ -243,6 +243,9 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	case <-released:
 		// The replacement accepts and reports from now on; this process only drains.
 		service.Handover.SetSilent(true)
+		if service.Handover.ReleaseMesh != nil {
+			service.Handover.ReleaseMesh()
+		}
 		if service.Handover.MoveTerminals != nil {
 			service.Handover.MoveTerminals(terminalMoveGrace(drainWindow))
 		}
@@ -871,6 +874,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		ImportCertificates: func(ctx context.Context, records [][]byte) tlscert.ImportReport {
 			return certificateRegistry.ImportEncoded(ctx, cfg.NodeID, processEpoch, records)
 		}}
+	if forwarding != nil {
+		// The replacement links to every peer before the old process releases (forward.Mesh.Linked, Release).
+		service.Handover.Warm = edgeruntime.AllClosed(service.Handover.Warm, forwarding.mesh.Linked())
+		service.Handover.ReleaseMesh = forwarding.mesh.Release
+	}
 	if err := service.SetHealthHandler(healthHandler); err != nil {
 		if carrierCleanup != nil {
 			_ = carrierCleanup()

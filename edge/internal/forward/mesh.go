@@ -2,6 +2,7 @@ package forward
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -104,8 +105,16 @@ type Mesh struct {
 	ctx   context.Context
 	stop  context.CancelFunc
 	wg    sync.WaitGroup
-	links map[string]*link
-	loops map[string]*dialLoop
+	links map[Source]*link // per peer process
+	// dialing holds one token per peer id while connect dials it.
+	dialing map[string]chan struct{}
+	// instance identifies this process in the link hello; a node's next process has another.
+	instance string
+	// released: an edge swap's replacement serves (Release); this process starts no new link from now on.
+	released atomic.Bool
+	// linked closes once the first peer directory was applied and a link to every peer tried (Linked).
+	linked chan struct{}
+	loops  map[string]*dialLoop
 	// pending are the handshakes in flight; applyPeers cuts those of a peer that left or changed.
 	pending   map[*pendingHandshake]struct{}
 	peersOKAt time.Time // last successful peer refresh
@@ -163,7 +172,7 @@ func New(cfg Config) (*Mesh, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	m := &Mesh{cfg: cfg, dir: NewDirectory(2*cfg.SeedInterval, cfg.Now), handshakes: make(chan struct{}, maxPendingHandshakes), peersReady: make(chan struct{}), seeded: make(chan struct{}), createdAt: cfg.Now(), links: map[string]*link{}, pending: map[*pendingHandshake]struct{}{}, loops: map[string]*dialLoop{}, reported: map[string]bool{}}
+	m := &Mesh{cfg: cfg, dir: NewDirectory(2*cfg.SeedInterval, cfg.Now), handshakes: make(chan struct{}, maxPendingHandshakes), peersReady: make(chan struct{}), seeded: make(chan struct{}), createdAt: cfg.Now(), links: map[Source]*link{}, dialing: map[string]chan struct{}{}, instance: rand.Text(), linked: make(chan struct{}), pending: map[*pendingHandshake]struct{}{}, loops: map[string]*dialLoop{}, reported: map[string]bool{}}
 	empty, _ := nodemesh.NewPeerSet(nil)
 	m.peers.Store(&empty)
 	return m, nil
@@ -191,6 +200,26 @@ func (m *Mesh) Start(ctx context.Context) error {
 	})
 	return nil
 }
+
+// Release is an edge swap's old process handing over to its replacement, which linked to every peer first (Linked):
+// from now on this mesh starts no new link (its dial loops and handshakes in flight end), while its open links keep
+// forwarding for what it still holds until Stop.
+func (m *Mesh) Release() {
+	m.released.Store(true)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, loop := range m.loops {
+		loop.cancel()
+		delete(m.loops, id)
+	}
+	for h := range m.pending {
+		h.cancel()
+	}
+}
+
+// Linked closes once the mesh applied its first peer directory and tried a link to every peer: an edge swap's
+// replacement waits for it before the old process releases, so the peers already forward to it.
+func (m *Mesh) Linked() <-chan struct{} { return m.linked }
 
 // Stop ends the loops and every link, and waits for them.
 func (m *Mesh) Stop(ctx context.Context) error {
@@ -286,12 +315,30 @@ func sleep(ctx context.Context, d time.Duration) bool {
 
 // peerLoop refreshes the peer directory from the server and keeps one link loop per peer this node dials.
 func (m *Mesh) peerLoop(ctx context.Context) {
+	m.refreshPeers(ctx)
+	m.linkAll(ctx)
 	for {
-		m.refreshPeers(ctx)
 		if !sleep(ctx, backoff.Jitter(m.cfg.PeerInterval)) {
 			return
 		}
+		m.refreshPeers(ctx)
 	}
+}
+
+// linkAll tries a link to every peer at once, whichever side would dial, and then closes linked: a new process's
+// links replace its predecessor's at every peer before the predecessor releases (see install).
+func (m *Mesh) linkAll(ctx context.Context) {
+	defer close(m.linked)
+	var wg sync.WaitGroup
+	for _, p := range m.peerSet().Peers() {
+		wg.Go(func() {
+			dctx, cancel := context.WithTimeout(ctx, 2*m.cfg.DialTimeout)
+			defer cancel()
+			_, err := m.connect(dctx, p)
+			m.report(StageDial, "link "+p.NodeID, err)
+		})
+	}
+	wg.Wait()
 }
 
 func (m *Mesh) refreshPeers(ctx context.Context) {
@@ -347,8 +394,8 @@ func (m *Mesh) applyPeers(ctx context.Context, set nodemesh.PeerSet) {
 			delete(m.loops, id)
 		}
 	}
-	for id, l := range m.links {
-		if p, ok := set.Lookup(id); !ok || !peerMatches(p, l.peer) {
+	for src, l := range m.links {
+		if p, ok := set.Lookup(src.Node); !ok || !peerMatches(p, l.peer) {
 			stale = append(stale, l)
 		}
 	}
@@ -358,7 +405,7 @@ func (m *Mesh) applyPeers(ctx context.Context, set nodemesh.PeerSet) {
 		}
 	}
 	for _, p := range set.Peers() {
-		if _, running := m.loops[p.NodeID]; running || m.cfg.NodeID > p.NodeID || m.ctx == nil {
+		if _, running := m.loops[p.NodeID]; running || m.cfg.NodeID > p.NodeID || m.ctx == nil || m.released.Load() {
 			continue // the lower node id dials; the other waits for the link (or dials on demand)
 		}
 		lctx, cancel := context.WithCancel(ctx)

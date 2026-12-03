@@ -211,7 +211,7 @@ func TestLinkDownKeepsReplacementWatch(t *testing.T) {
 	fresh, _ := watchLink(t, m, b) // the replacement installs over the dead link
 	waitFor(t, "old link teardown", func() bool { return m.liveLink("b") == fresh })
 	snapshot := nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"app.example.test"}}
-	if err := m.dir.ApplyWatch("b", snapshot); err != nil {
+	if err := m.dir.ApplyWatch(Source{Node: "b"}, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	m.linkDown(old) // the old link's teardown, after the replacement's snapshot
@@ -232,5 +232,144 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestInstallPerInstance: two processes of a node (an edge swap) keep a link each; two links to the same process
+// dialled from both sides at once resolve to the one the lower node id dialled; a dead link's redial is accepted at
+// once.
+func TestInstallPerInstance(t *testing.T) {
+	b := testPeer("b", 1, "") // b < z
+	for _, c := range []struct {
+		name                     string
+		oldDialer, newDialer     string
+		oldInstance, newInstance string
+		oldDead                  bool
+		installed, both          bool
+	}{
+		{"another process coexists", "b", "b", "p1", "p2", false, true, true},
+		{"another process coexists, old was our dial", "z", "z", "p1", "p2", false, true, true},
+		{"same process: lower id's link replaces ours", "z", "b", "p1", "p1", false, true, false},
+		{"same process: ours loses to the lower id's", "b", "z", "p1", "p1", false, false, false},
+		{"same process: peer's second link", "b", "b", "p1", "p1", false, false, false},
+		{"same process: our second link", "z", "z", "p1", "p1", false, false, false},
+		{"dead link redialled at once", "b", "z", "p1", "p1", true, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := internalMesh(t, &stubHolders{}, nil)
+			setPeers(t, m, b)
+			old, _ := testLink(t, m, b)
+			old.dialer, old.instance = c.oldDialer, c.oldInstance
+			if _, ok := m.install(old); !ok {
+				t.Fatal("first link not installed")
+			}
+			if c.oldDead {
+				_ = old.sess.Close()
+			}
+			l, _ := testLink(t, m, b)
+			l.dialer, l.instance = c.newDialer, c.newInstance
+			l.started = old.started.Add(time.Millisecond)
+			if _, ok := m.install(l); ok != c.installed {
+				t.Fatalf("install = %v, want %v", ok, c.installed)
+			}
+			if c.both {
+				if old.sess.IsClosed() || m.liveLink("b") != l || m.Stats().Links != 2 {
+					t.Fatal("both processes' links must stay up, the newest first")
+				}
+				return
+			}
+			want, loser := old, l
+			if c.installed {
+				want, loser = l, old
+			}
+			if m.liveLink("b") != want || !loser.sess.IsClosed() {
+				t.Fatal("the losing link must be closed and the winner current")
+			}
+		})
+	}
+}
+
+// TestHoldingsPerProcess: each process of a node announces its own holdings; a name goes to the newest process that
+// holds it, and one process's link ending withdraws only its own names. A new process's empty list does not hide the
+// seed while the old process's watch is incomplete.
+func TestHoldingsPerProcess(t *testing.T) {
+	m := internalMesh(t, &stubHolders{}, nil)
+	b := testPeer("b", 1, "")
+	setPeers(t, m, b)
+	oldP, newP := Source{Node: "b", Instance: "old"}, Source{Node: "b", Instance: "new"}
+	m.dir.ApplySeed([]nodemesh.Holder{{Name: "seeded.example.test", NodeIDs: []string{"b"}}})
+	for _, w := range []struct {
+		src   Source
+		names []string
+	}{{oldP, []string{"one.example.test", "both.example.test"}}, {newP, []string{"both.example.test"}}} {
+		if err := m.dir.ApplyWatch(w.src, nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: w.names, More: w.src == oldP}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h := m.dir.Holders("both.example.test"); len(h) != 2 || h[0].Instance != "new" || h[1].Instance != "old" {
+		t.Fatalf("both processes hold it, the newest first: %+v", h)
+	}
+	if h := m.dir.Holders("one.example.test"); len(h) != 1 || h[0].Instance != "old" {
+		t.Fatalf("only the old process holds it: %+v", h)
+	}
+	if h := m.dir.Holders("seeded.example.test"); len(h) != 1 || h[0].Instance != "" {
+		t.Fatalf("the new process's complete list hid the seed while the old one's is incomplete: %+v", h)
+	}
+	// A refusal from one process speaks only for it: the other process and the seed stay.
+	m.dir.Refused("both.example.test", m.dir.Holders("both.example.test")[0])
+	if h := m.dir.Holders("both.example.test"); len(h) != 1 || h[0].Instance != "old" {
+		t.Fatalf("a refusal from the new process must fall through to the old one: %+v", h)
+	}
+	if h := m.dir.Holders("seeded.example.test"); len(h) != 1 {
+		t.Fatalf("a process's refusal dropped the node's seed entry: %+v", h)
+	}
+	if err := m.dir.ApplyWatch(newP, nodemesh.Watch{Kind: nodemesh.WatchAdd, Names: []string{"both.example.test"}}); err != nil {
+		t.Fatal(err)
+	}
+	// A draining process (edge swap) sorts after any other holder, even an older one.
+	if err := m.dir.ApplyWatch(newP, nodemesh.Watch{Kind: nodemesh.WatchDraining}); err != nil {
+		t.Fatal(err)
+	}
+	if h := m.dir.Holders("both.example.test"); len(h) != 2 || h[0].Instance != "old" || !h[1].Draining {
+		t.Fatalf("a draining process must take new forwards last: %+v", h)
+	}
+	m.dir.DropLink(oldP)
+	if h := m.dir.Holders("both.example.test"); len(h) != 1 || h[0].Instance != "new" {
+		t.Fatalf("the old process's link ending withdrew the new one's names: %+v", h)
+	}
+	if len(m.dir.Holders("one.example.test")) != 0 || len(m.dir.Holders("seeded.example.test")) != 0 {
+		t.Fatal("the remaining complete list must outrank the seed")
+	}
+}
+
+// TestReleasedMeshStartsNothing: after Release no link installs and no dial starts, so the old process of a swap
+// starts nothing new, while its open link stays up for its streams and forwards.
+func TestReleasedMeshStartsNothing(t *testing.T) {
+	m := internalMesh(t, &stubHolders{}, func(context.Context, string, string) (net.Conn, error) {
+		t.Error("a released mesh dialled")
+		return nil, errors.New("no dial")
+	})
+	b := testPeer("b", 1, "")
+	setPeers(t, m, b)
+	open, _ := testLink(t, m, b)
+	if _, ok := m.install(open); !ok {
+		t.Fatal("link not installed")
+	}
+	m.Release()
+	if l, err := m.connect(context.Background(), b); err != nil || l != open {
+		t.Fatalf("a released mesh must keep using its open link: %v", err)
+	}
+	m.mu.Lock()
+	delete(m.links, Source{Node: "b"}) // as if the open link had ended: nothing may replace it now
+	m.mu.Unlock()
+	if _, err := m.connect(context.Background(), b); !errors.Is(err, ErrStopped) {
+		t.Fatalf("connect after release: %v", err)
+	}
+	l, _ := testLink(t, m, b)
+	if _, ok := m.install(l); ok {
+		t.Fatal("a released mesh installed a link")
+	}
+	if open.sess.IsClosed() {
+		t.Fatal("release closed an open link")
 	}
 }

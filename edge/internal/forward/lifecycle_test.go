@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"math/big"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -155,5 +156,132 @@ func TestPeerCurrentRefusesChangedIdentity(t *testing.T) {
 	}
 	if !listed(func(*nodemesh.Peer) {}) {
 		t.Fatal("an unchanged directory entry must stay current")
+	}
+}
+
+// replacement starts a node's next process for an edge swap: same node id, pin and peer directory, its own listener
+// and holdings (in production the listener's socket moves; here the old one simply stops being visited).
+func (c trio) replacement(t *testing.T, old *node) *node {
+	n := c.node(t, old.id)
+	n.link, n.pin, n.src = old.link, old.pin, old.src
+	n.start()
+	return n
+}
+
+// TestMeshSwapZeroFailedForwards swaps one node's process twice back to back in a three-node mesh, the lowest and
+// the highest node id: the new process links to every peer while the old one serves, the preview it holds moves from
+// the old to the new process, the old one releases and exits. Visitors through the swapping node to a peer's route,
+// and through the peers to the moving preview, never fail; a stream forwarded to the old process survives the swap.
+func TestMeshSwapZeroFailedForwards(t *testing.T) {
+	for _, swapID := range []string{"edge-a", "edge-c"} {
+		t.Run(swapID, func(t *testing.T) {
+			c := newTrio(t)
+			nodes := map[string]*node{}
+			for _, id := range []string{"edge-a", "edge-b", "edge-c"} {
+				nodes[id] = c.node(t, id)
+				nodes[id].src.setSeed(appName, "edge-b")
+				nodes[id].src.setSeed("app2.example.test", swapID)
+			}
+			peers := []*node{}
+			for id, n := range nodes {
+				if id != swapID {
+					peers = append(peers, n)
+				}
+			}
+			nodes["edge-b"].held.put(appName)
+			nodes[swapID].held.put("app2.example.test")
+			cluster(nodes["edge-a"], nodes["edge-b"], nodes["edge-c"])
+			eventually(t, "every link and map", func() bool {
+				for _, n := range nodes {
+					if n.mesh.Stats().Links != 2 {
+						return false
+					}
+				}
+				return holdersOf(peers[0], "app2.example.test") == swapID && holdersOf(nodes[swapID], appName) == "edge-b"
+			})
+			inflight, err := upgrade(t, peers[0], "app2.example.test", c.holder.pool) // to the first process
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer inflight.Close()
+
+			var serving atomic.Pointer[node]
+			serving.Store(nodes[swapID])
+			var failures atomic.Int64
+			var visits sync.WaitGroup
+			done := make(chan struct{})
+			loop := func(via func() *node, name string) {
+				visits.Go(func() {
+					for {
+						select {
+						case <-done:
+							return
+						default:
+						}
+						n := via()
+						if status, _, _, err := visit(t, n, name, c.holder.pool); err != nil || status != 200 {
+							failures.Add(1)
+							t.Errorf("visit %s via %s: %d %v", name, n.id, status, err)
+						}
+						time.Sleep(100 * time.Millisecond) // under the listener's per-address handshake rate
+
+					}
+				})
+			}
+			loop(serving.Load, appName)
+			for _, p := range peers {
+				loop(func() *node { return p }, "app2.example.test")
+			}
+
+			first := true
+			for range 2 { // back to back, well under 5 s apart
+				old := serving.Load()
+				next := c.replacement(t, old)
+				select {
+				case <-next.mesh.Linked():
+				case <-time.After(10 * time.Second):
+					t.Fatal("the replacement never finished linking")
+				}
+				if next.mesh.Stats().Links != 2 {
+					t.Fatalf("the replacement linked to %d of 2 peers", next.mesh.Stats().Links)
+				}
+				serving.Store(next) // the listener moves to the new process
+				old.mesh.Release()
+				next.held.put("app2.example.test") // the preview's carrier moves: attaches to the new process
+				eventually(t, "the peers to see the new process hold the preview and the old one draining", func() bool {
+					for _, p := range peers {
+						if h := p.mesh.Directory().Holders("app2.example.test"); len(h) != 2 || !h[1].Draining {
+							return false
+						}
+					}
+					return true
+				})
+				accepted := old.mesh.Stats().Accepted
+				time.Sleep(200 * time.Millisecond)
+				if got := old.mesh.Stats().Accepted; got != accepted {
+					t.Fatalf("peers sent %d new forwards to the draining process", got-accepted)
+				}
+				old.held.drop("app2.example.test") // the preview leaves the old process
+				time.Sleep(300 * time.Millisecond)
+				if first {
+					if err := echoOnce(inflight, "still here after the release"); err != nil {
+						t.Fatalf("the swap cut a stream forwarded to the old process: %v", err)
+					}
+					first = false
+				}
+				stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				err := old.mesh.Stop(stop) // the old process exits
+				cancel()
+				if err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			close(done)
+			visits.Wait()
+			if failures.Load() != 0 || serving.Load().mesh.Stats().Accepted == 0 {
+				t.Fatalf("failures %d, last process %+v", failures.Load(), serving.Load().mesh.Stats())
+			}
+		})
 	}
 }

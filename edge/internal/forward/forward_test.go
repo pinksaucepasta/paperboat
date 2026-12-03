@@ -228,6 +228,18 @@ func TestForwardRefusesHopAndSpoofedOrigin(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer sess.Close()
+		hello, err := sess.OpenStream(context.Background()) // a link's first stream names the process instance
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer map[string]string
+		if err := nodemesh.WriteMessage(hello, map[string]string{"instance": "raw"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := nodemesh.ReadMessage(hello, &answer); err != nil || answer["instance"] == "" {
+			t.Fatalf("link hello: %v %v", answer, err)
+		}
+		_ = hello.Close()
 		st, err := sess.OpenStream(context.Background())
 		if err != nil {
 			t.Fatal(err)

@@ -3,6 +3,7 @@ package forward
 import (
 	"context"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
@@ -11,9 +12,11 @@ import (
 // Holders lists, best first, the peers that serve key. The listener forwards only when this is not empty.
 func (m *Mesh) Holders(key string) []string {
 	holders := m.dir.Holders(key)
-	ids := make([]string, len(holders))
-	for i, h := range holders {
-		ids[i] = h.NodeID
+	ids := make([]string, 0, len(holders))
+	for _, h := range holders {
+		if !slices.Contains(ids, h.NodeID) { // a node's processes are listed once, at the best one's place
+			ids = append(ids, h.NodeID)
+		}
 	}
 	return ids
 }
@@ -42,17 +45,18 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 		m.outcome(OutcomeHolderMiss)
 		return &Failure{Stage: StageLookup, Err: ErrNoHolder}
 	}
-	tried := map[string]bool{}
+	tried := map[Source]bool{}
 	var last *Failure
 	for round := range 2 {
 		if round == 1 {
 			m.refreshSeed(ctx, true)
 		}
 		for _, h := range m.dir.Holders(key) {
-			if tried[h.NodeID] || ctx.Err() != nil {
+			src := Source{Node: h.NodeID, Instance: h.Instance}
+			if tried[src] || ctx.Err() != nil {
 				continue
 			}
-			tried[h.NodeID] = true
+			tried[src] = true
 			stream, failure := m.openStream(ctx, h, key, visitor, hello)
 			if failure != nil {
 				last = failure
@@ -81,8 +85,7 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 // the visitor, a nil stream and nil failure when the holder refused (the refusal is counted), and a failure when
 // the node could not be reached or did not answer.
 func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, hello []byte) (*streamConn, *Failure) {
-	id := h.NodeID
-	l, err := m.linkTo(ctx, id)
+	l, err := m.linkTo(ctx, h)
 	if err != nil {
 		m.unreachable.Add(1)
 		m.outcome(OutcomeUnreachable)
@@ -121,7 +124,7 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 	case nodemesh.RefusalNotHolder:
 		m.holderMiss.Add(1)
 		m.outcome(OutcomeHolderMiss)
-		m.dir.Refused(key, id, h.Rev)
+		m.dir.Refused(key, h)
 	case nodemesh.RefusalLoop:
 		m.loopRefused.Add(1)
 		m.outcome(OutcomeLoopRefused)
@@ -148,16 +151,23 @@ func helloFor(conn net.Conn, key string) ([]byte, bool) {
 	return hello, len(hello) > 0 && len(hello) <= nodemesh.MaxHello
 }
 
-// linkTo returns the live link to node id, dialling it when none is up.
-func (m *Mesh) linkTo(ctx context.Context, id string) (*link, error) {
-	if l := m.liveLink(id); l != nil {
+// linkTo returns the link to the process that announced h; for a holder only the server seed lists, a live link to
+// its node, dialling one when none is up.
+func (m *Mesh) linkTo(ctx context.Context, h Holder) (*link, error) {
+	if h.Instance != "" {
+		m.mu.Lock()
+		l := m.links[Source{Node: h.NodeID, Instance: h.Instance}]
+		m.mu.Unlock()
+		if l == nil || l.sess.IsClosed() {
+			return nil, errLinkGone
+		}
 		return l, nil
 	}
-	peer, ok := m.peerSet().Lookup(id)
+	peer, ok := m.peerSet().Lookup(h.NodeID)
 	if !ok {
 		return nil, errUnknownPeer
 	}
-	return m.dial(ctx, peer)
+	return m.connect(ctx, peer)
 }
 
 // TCPPorts lists the public raw TCP ports some peer holds a tunnel for: the ports this node listens on too, to
