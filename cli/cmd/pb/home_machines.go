@@ -243,14 +243,6 @@ func actionHomeMachines(command *cobra.Command) error {
 		items := make([]selector.Item, 0, len(machines)+1)
 		byID := make(map[string]api.UserMachine, len(machines))
 		for _, machine := range machines {
-			if machine.ID == currentMachineID {
-				continue
-			}
-			favorite := favorites.IsFavorite("machine", machine.ID)
-			items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(command.Context(), "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: machine.WorkspaceRoot + " " + machineStatusSearch(machine) + " favorite starred", Favorite: favorite})
-			byID[machine.ID] = machine
-		}
-		for _, machine := range machines {
 			if machine.ID != currentMachineID {
 				continue
 			}
@@ -258,8 +250,16 @@ func actionHomeMachines(command *cobra.Command) error {
 			items = append(items, selector.Item{ID: machine.ID, Title: machineDisplayTitle(machine, currentMachineID), Description: preferenceDetails(command.Context(), "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: machine.WorkspaceRoot + " " + machineStatusSearch(machine) + " this machine favorite starred", Favorite: favorite})
 			byID[machine.ID] = machine
 		}
+		for _, machine := range machines {
+			if machine.ID == currentMachineID {
+				continue
+			}
+			favorite := favorites.IsFavorite("machine", machine.ID)
+			items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(command.Context(), "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: machine.WorkspaceRoot + " " + machineStatusSearch(machine) + " favorite starred", Favorite: favorite})
+			byID[machine.ID] = machine
+		}
 		items = append(items, selector.Item{ID: "add", Title: "+ Add machine", Description: "Set up another computer", Search: "new pair enroll", Action: true})
-		selection, selectErr := selector.ChooseWithAction(selector.Options{Title: "Machines", Subtitle: "Paired computers", Items: items, Footer: "↑/↓ move  enter open  ctrl+f favorite  esc back", Actions: map[string]string{"ctrl+f": "favorite"}, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
+		selection, selectErr := selector.ChooseWithAction(selector.Options{Title: "Machines", Subtitle: machinesSubtitle(len(machines)), Items: items, Footer: "↑/↓ move  enter open  ctrl+f favorite  esc back", Actions: map[string]string{"ctrl+f": "favorite"}, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
 		if selectErr != nil {
 			return selectErr
 		}
@@ -317,9 +317,13 @@ func actionHomeMachines(command *cobra.Command) error {
 					machine.Alias = name
 				}
 			case "allow-sleep":
-				runErr = runHomeResult(command, []string{"machine", "availability", machine.ID, "--mode", "allow-sleep"})
+				if runErr = runHomeResult(command, []string{"machine", "availability", machine.ID, "--mode", "allow-sleep"}); runErr == nil {
+					machine.Availability.DesiredMode = "allow_sleep"
+				}
 			case "keep-awake":
-				runErr = runHomeResult(command, []string{"machine", "availability", machine.ID, "--mode", "keep-awake"})
+				if runErr = runHomeResult(command, []string{"machine", "availability", machine.ID, "--mode", "keep-awake"}); runErr == nil {
+					machine.Availability.DesiredMode = "keep_awake"
+				}
 			default:
 				runErr = errors.New("unknown machine action")
 			}
@@ -339,29 +343,28 @@ func actionHomeMachines(command *cobra.Command) error {
 }
 
 func machineHomeActions(machine api.UserMachine) []selector.Item {
-	actions := make([]selector.Item, 0, 8)
-	actions = append(actions, selector.Item{ID: "rename", Title: "Rename", Description: "Change this machine's alias"})
-	if machineSupportsEnvironmentInjection(machine) {
-		actions = append(actions, selector.Item{ID: "environment-variables", Title: "Environment variables", Description: "Manage variables applied to new processes on this machine"})
-	}
+	actions := make([]selector.Item, 0, 6)
 	if machine.Capabilities.TerminalHost.Configured {
 		actions = append(actions,
-			selector.Item{ID: "terminal", Title: "Create terminal session", Description: "Start and attach to a new durable session"},
+			selector.Item{ID: "terminal", Title: "Open terminal", Description: "Start a new session and attach"},
+			selector.Item{ID: "sessions", Title: "Sessions on this machine", Description: "Reattach, rename or close"},
 		)
 	}
 	if machine.Capabilities.FileReceive.Configured {
 		if sourceMachineID, err := configuredMachineID(); err != nil || sourceMachineID != machine.ID {
-			actions = append(actions, selector.Item{ID: "send", Title: "Send files", Description: "Search, select, drop, or paste files for this machine"})
+			actions = append(actions, selector.Item{ID: "send", Title: "Send files", Description: "Search, drop or paste files to send"})
 		}
 	}
-	if machine.Capabilities.TerminalHost.Configured {
-		actions = append(actions, selector.Item{ID: "sessions", Title: "Sessions", Description: "List durable terminal sessions on this machine"})
+	if machineSupportsEnvironmentInjection(machine) {
+		actions = append(actions, selector.Item{ID: "environment-variables", Title: "Environment variables", Description: "Variables for new processes on this machine"})
 	}
-	actions = append(actions,
-		selector.Item{ID: "allow-sleep", Title: "Allow sleep", Description: "Let normal operating-system sleep policy apply"},
-		selector.Item{ID: "keep-awake", Title: "Keep awake", Description: "Request availability even when idle"},
-	)
-	return actions
+	// One toggle row: selecting it switches to the other mode.
+	if machine.Availability.DesiredMode == "keep_awake" {
+		actions = append(actions, selector.Item{ID: "allow-sleep", Title: "Stay awake: on", Description: "Select to let it sleep normally"})
+	} else {
+		actions = append(actions, selector.Item{ID: "keep-awake", Title: "Stay awake: off", Description: "Select to keep it reachable when idle"})
+	}
+	return append(actions, selector.Item{ID: "rename", Title: "Rename", Description: "Change the name shown everywhere"})
 }
 
 func chooseMachineHomeAction(command *cobra.Command, machine api.UserMachine) (selector.Item, error) {
@@ -411,9 +414,16 @@ func machineCapabilityLabel(machine api.UserMachine) string {
 	return fmt.Sprintf("%d incoming services", count)
 }
 
+func machinesSubtitle(count int) string {
+	if count == 0 {
+		return "No machines yet. Choose Add machine to pair this or another computer."
+	}
+	return "Paired computers"
+}
+
 func machineDisplayTitle(machine api.UserMachine, currentMachineID string) string {
 	if machine.ID == currentMachineID {
-		return machine.Alias + " (this machine)"
+		return machine.Alias + " (this computer)"
 	}
 	return machine.Alias
 }

@@ -36,7 +36,7 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	for index, action := range actions {
 		ids[index] = action.ID
 	}
-	if !slices.Equal(ids, []string{"rename", "send", "allow-sleep", "keep-awake"}) {
+	if !slices.Equal(ids, []string{"send", "keep-awake", "rename"}) {
 		t.Fatalf("receive actions=%v", ids)
 	}
 	machine.Capabilities.TerminalHost.Configured = true
@@ -46,7 +46,7 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	for _, action := range actions {
 		ids = append(ids, action.ID)
 	}
-	if !slices.Equal(ids, []string{"rename", "environment-variables", "terminal", "send", "sessions", "allow-sleep", "keep-awake"}) {
+	if !slices.Equal(ids, []string{"terminal", "sessions", "send", "environment-variables", "keep-awake", "rename"}) {
 		t.Fatalf("host actions=%v", ids)
 	}
 }
@@ -118,7 +118,7 @@ func TestMachinesSortCurrentMachineLast(t *testing.T) {
 	if got := []string{machines[0].ID, machines[1].ID, machines[2].ID}; !slices.Equal(got, []string{"favorite", "remote", "current"}) {
 		t.Fatalf("machine order=%v", got)
 	}
-	if got := machineDisplayTitle(machines[2], "current"); got != "local (this machine)" {
+	if got := machineDisplayTitle(machines[2], "current"); got != "local (this computer)" {
 		t.Fatalf("current title=%q", got)
 	}
 }
