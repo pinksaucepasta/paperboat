@@ -17,7 +17,7 @@ func TestUnitTestsNeverReachTheRealStateRoot(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows isolates through localtestroot")
 	}
-	root, foreground, err := runtimeStateRoot()
+	root, err := runtimeStateRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,8 +29,8 @@ func TestUnitTestsNeverReachTheRealStateRoot(t *testing.T) {
 	if err != nil {
 		resolved = root
 	}
-	if foreground || !strings.HasPrefix(resolved+string(filepath.Separator), private+string(filepath.Separator)) {
-		t.Fatalf("runtime state root %q (foreground %v) is outside the test's private directory %q", root, foreground, private)
+	if !strings.HasPrefix(resolved+string(filepath.Separator), private+string(filepath.Separator)) {
+		t.Fatalf("runtime state root %q is outside the test's private directory %q", root, private)
 	}
 	if direct, err := helperconfig.DefaultStateRoot(os.Getenv); err != nil || direct != root {
 		t.Fatalf("DefaultStateRoot = %q, %v; want %q", direct, err, root)

@@ -29,7 +29,7 @@ func machineServicesNotice(stateRoot string) string {
 
 // writeMachineServicesNotice prints the notice as one warning line (pb status, pb doctor).
 func writeMachineServicesNotice(out io.Writer) {
-	root, _, err := runtimeStateRoot()
+	root, err := runtimeStateRoot()
 	if err != nil {
 		return
 	}

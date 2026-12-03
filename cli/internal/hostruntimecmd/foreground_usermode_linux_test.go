@@ -12,24 +12,15 @@ import (
 func saveForegroundLayout(t *testing.T) {
 	t.Helper()
 	uid, gid, ruid, rgid := foregroundUID, foregroundGID, foregroundRootUID, foregroundRootGID
-	state, workspace, hostd, updatedDir, host := foregroundState, foregroundWorkspace, foregroundHostdDir, foregroundUpdatedDir, foregroundHost
+	state, workspace, hostd, updatedDir, host, runtimeRoot := foregroundState, foregroundWorkspace, foregroundHostdDir, foregroundUpdatedDir, foregroundHost, foregroundRuntime
 	t.Cleanup(func() {
 		foregroundUID, foregroundGID, foregroundRootUID, foregroundRootGID = uid, gid, ruid, rgid
-		foregroundState, foregroundWorkspace, foregroundHostdDir, foregroundUpdatedDir, foregroundHost = state, workspace, hostd, updatedDir, host
+		foregroundState, foregroundWorkspace, foregroundHostdDir, foregroundUpdatedDir, foregroundHost, foregroundRuntime = state, workspace, hostd, updatedDir, host, runtimeRoot
 	})
 	t.Setenv(usermode.Env, "")
 }
 
-// Root keeps the fixed layout and the drop to uid 10001; nothing in it moved.
-func TestForegroundRootLayoutUnchanged(t *testing.T) {
-	if foregroundUID != 10001 || foregroundGID != 10001 || foregroundRootUID != 0 || foregroundState != "/var/lib/paperboat" ||
-		foregroundWorkspace != "/workspace" || foregroundHostdDir != "/run/paperboat-hostd" || foregroundUpdatedDir != "/run/paperboat-updated" ||
-		foregroundHost != "/var/lib/paperboat/host" {
-		t.Fatalf("root layout changed: uid %d gid %d root %d state %s workspace %s", foregroundUID, foregroundGID, foregroundRootUID, foregroundState, foregroundWorkspace)
-	}
-}
-
-// A non-root start uses the invoking user's own directories, owned by it, and turns user mode on.
+// Any start (root or --user) uses the invoking user's own directories, owned by it, and turns user mode on.
 func TestForegroundUserLayout(t *testing.T) {
 	saveForegroundLayout(t)
 	home := t.TempDir()
@@ -47,12 +38,10 @@ func TestForegroundUserLayout(t *testing.T) {
 	if os.Getenv(usermode.Env) != "1" {
 		t.Fatal("user mode not turned on for the children")
 	}
-	if os.Geteuid() != 0 {
-		// The state tree is created and verified as the user, without privileges.
-		runtimeRoot, tokenFile := filepath.Join(foregroundState, "runtime"), filepath.Join(foregroundState, "hostd", "token")
-		if err := prepareForegroundState(runtimeRoot, tokenFile); err != nil {
-			t.Fatalf("user-mode state tree: %v", err)
-		}
+	// The state tree is created and verified as the invoking user, root included: no runtime account.
+	runtimeRoot, tokenFile := filepath.Join(foregroundState, "runtime"), filepath.Join(foregroundState, "hostd", "token")
+	if err := prepareForegroundState(runtimeRoot, tokenFile); err != nil {
+		t.Fatalf("state tree: %v", err)
 	}
 	if err := applyUserForegroundLayout(func(string) string { return "" }); err == nil {
 		t.Fatal("user mode without HOME accepted")

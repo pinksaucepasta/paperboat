@@ -257,9 +257,9 @@ copy a runtime state directory to another machine.
 Any Linux container can run Paperboat without systemd. `pb daemon --foreground` is the
 container's main command, like `tailscaled`: one supervisor that checks the state tree, enrolls
 the machine on its first start and runs `hostd` (which owns terminals, managed SSH, file
-transfers, previews and tunnels) as an unprivileged runtime user (uid 10001, `paperboat`,
-created in a plain container, baked into the supplied image). It provides what a service install
-and systemd give hostd: it publishes the root-owned session owner descriptor, starts the session
+transfers, previews and tunnels) as the user that started it: root in a stock container, uid N
+with `--user N`. There is no separate service account. It provides what a service install
+and systemd give hostd: it publishes the session owner descriptor, starts the session
 owner (`pb daemon __runtime-session-owner`, which owns the terminal PTYs) as a child, and answers
 hostd's start request for it on the control socket with the updater's own code. It never installs
 or changes a service; `SIGTERM` drains hostd, stops the session owner and exits 0, and hostd
@@ -270,15 +270,16 @@ curl -fsSL <installer URL> | sh          # on a machine without systemd: install
 PAPERBOAT_ENROLLMENT_CREDENTIAL=<token from pb machine add> pb daemon --foreground
 ```
 
-The token is needed on the first start only. The machine keeps its enrollment in
-`/var/lib/paperboat`, so a restart with the state volume attached needs no token and no machine
+The token is needed on the first start only. The machine keeps its enrollment under the service
+user's `$XDG_STATE_HOME` (default `~/.local/state`; `/var/lib/paperboat` in the supplied image), so a restart with the state volume attached needs no token and no machine
 ID (`PAPERBOAT_MACHINE_ID` is optional and, when set, must match). The control server defaults
 to the build's, like a normal install (`PAPERBOAT_CONTROL_URL` overrides it, https only). Keep
-`/var/lib/paperboat` and `/workspace` persistent and attached only to this container, and run
+that state persistent and attached only to this container, and run
 with an init process (`docker run --init`) so orphaned processes are reaped. Without systemd,
-`pb install` copies the binary (`/usr/local/bin/pb` as root) and `pb pair` prints this command;
-neither changes anything else. Run commands inside with `docker exec -u paperboat -e HOME=/workspace <container> pb ...`
-(or `-u N` for a container started with `--user N`); root can read the Inbox but cannot sign in or send.
+`pb install` copies the binary (`/usr/local/bin/pb` as root), and `pb pair` or `pb login` enroll the
+machine and start the user's daemon and this supervisor detached. Run `pb` inside as the service user:
+`docker exec <container> pb send ...` in a stock (root) container, `docker exec -u N <container> pb ...`
+with `--user N`.
 
 There is no in-container updater: a new version is a new image or binary and a container
 restart, which is supervisor-class maintenance. A start with a new `pb` retires the replaced

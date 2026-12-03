@@ -31,9 +31,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pairEUID is a variable so tests choose root or a non-root user.
-var pairEUID = os.Geteuid
-
 func privilegedServiceOperationCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:                "__runtime-service",
@@ -62,23 +59,6 @@ func pairCommand() *cobra.Command {
 				return err
 			}
 			jsonOutput, _ := command.Flags().GetBool("json")
-			if hostruntimecmd.NoSystemd() && pairEUID() == 0 {
-				// Root without systemd runs pb daemon --foreground; a non-root user pairs into its own detached
-				// daemon below. With a token, pb starts that supervisor itself (one paste: the curl one-liner);
-				// without one, nothing can enroll: change nothing and say how to run.
-				if started, err := pairStartsForegroundDaemon(command, jsonOutput); started || err != nil {
-					return err
-				}
-				executable, err := os.Executable()
-				if err != nil {
-					return err
-				}
-				if jsonOutput {
-					return writeCLIJSON(command.OutOrStdout(), map[string]any{"paired": false, "reason": "no_systemd"})
-				}
-				_, err = fmt.Fprintln(command.ErrOrStderr(), hostruntimecmd.ForegroundHint(executable))
-				return err
-			}
 			enrollmentToken, _ := command.Flags().GetString("enrollment-token")
 			enrollmentFile, _ := command.Flags().GetString("enrollment-token-file")
 			recipeToken, fromRecipe, err := recipeTokenFromPair(args, strings.TrimSpace(enrollmentToken+enrollmentFile) != "")
@@ -634,39 +614,3 @@ func hostMachineName(host string) string {
 	}
 	return host
 }
-
-// pairStartsForegroundDaemon enrolls a root machine without systemd by starting pb daemon --foreground detached
-// with the given enrollment token. started is false when no token was given.
-func pairStartsForegroundDaemon(command *cobra.Command, jsonOutput bool) (started bool, err error) {
-	token, _ := command.Flags().GetString("enrollment-token")
-	tokenFile, _ := command.Flags().GetString("enrollment-token-file")
-	token = strings.TrimSpace(token)
-	if token == "" && strings.TrimSpace(tokenFile) == "" {
-		return false, nil
-	}
-	if token == "" {
-		if token, err = bootstrap.ReadEnrollmentTokenFile(tokenFile); err != nil {
-			return true, err
-		}
-	}
-	server, _ := command.Flags().GetString("server")
-	if server = strings.TrimSpace(server); server != "" {
-		if server, err = pairPreflightServerURL(server); err != nil {
-			return true, err
-		}
-	}
-	errOut := command.ErrOrStderr()
-	if jsonOutput {
-		errOut = io.Discard
-	}
-	if err := startForegroundDaemon(command.Context(), token, server, errOut); err != nil {
-		return true, err
-	}
-	if jsonOutput {
-		return true, writeCLIJSON(command.OutOrStdout(), map[string]any{"paired": true, "foreground": true})
-	}
-	return true, nil
-}
-
-// startForegroundDaemon is a variable so tests do not start a daemon.
-var startForegroundDaemon = hostruntimecmd.StartForegroundDaemon

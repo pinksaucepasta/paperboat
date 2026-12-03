@@ -43,24 +43,3 @@ func TestUnixBootstrapSSHFieldsForegroundRuntimeUser(t *testing.T) {
 		t.Fatalf("undeclared non-root caller without systemd registered SSH port %d, want %d", port, usermode.UserSSHPort)
 	}
 }
-
-// A root pb daemon --foreground's enrollment (run as its runtime user, mode declared empty) never starts a
-// per-user daemon and supervisor (G-07: "starting the Paperboat machine service for this user failed" at a stock
-// container's first enrollment). A --user supervisor's and a plain non-root pairing's behaviour is unchanged.
-func TestNoSystemdPairingStartsUserDaemonNotForStockContainer(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("needs a non-root caller")
-	}
-	t.Setenv(usermode.Env, "")
-	if noSystemdPairingStartsUserDaemon() {
-		t.Fatal("a stock container's enrollment would start a per-user daemon")
-	}
-	t.Setenv(usermode.Env, "1")
-	if !noSystemdPairingStartsUserDaemon() {
-		t.Fatal("a --user container's enrollment changed behaviour")
-	}
-	os.Unsetenv(usermode.Env)
-	if !noSystemdPairingStartsUserDaemon() {
-		t.Fatal("a non-root pb pair without a foreground supervisor must start its own daemon")
-	}
-}

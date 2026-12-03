@@ -172,11 +172,3 @@ func enrolledByForegroundSupervisor() bool {
 	_, declared := os.LookupEnv(usermode.Env)
 	return declared
 }
-
-// noSystemdPairingStartsUserDaemon: on a host without systemd a non-root pairing starts the user's own detached
-// daemon and supervisor, except when a root pb daemon --foreground runs it as its runtime user (mode declared
-// empty): that supervisor already runs the machine. A --user supervisor's enrollment keeps its behaviour.
-func noSystemdPairingStartsUserDaemon() bool {
-	mode, declared := os.LookupEnv(usermode.Env)
-	return os.Geteuid() != 0 && !(declared && mode == "")
-}

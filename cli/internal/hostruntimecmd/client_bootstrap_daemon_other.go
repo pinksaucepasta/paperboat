@@ -15,11 +15,6 @@ import (
 )
 
 func bootstrapLocalDaemonInstaller(cfg *config.Config) func(context.Context) error {
-	if NoSystemd() && os.Geteuid() == 0 {
-		// Root in a container runs Paperboat with pb daemon --foreground. A non-root user's daemon starts detached
-		// from its unit file instead (localdaemon.userDaemonController), so pb login leaves it running.
-		return func(context.Context) error { return nil }
-	}
 	return func(ctx context.Context) error {
 		executable, err := liveExecutable(os.Executable, systemWorkerExecutable())
 		if err != nil {

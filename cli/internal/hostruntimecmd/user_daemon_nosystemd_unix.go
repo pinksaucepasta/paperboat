@@ -30,8 +30,11 @@ func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) (err e
 	if err := awaitBoundDaemon(waitCtx, localdaemon.ProbeCurrentUserForUpdate, buildinfo.Version); err != nil {
 		return err
 	}
-	// The machine itself (online presence, exec and ssh into it) runs in the same user-mode supervisor
-	// `pb daemon --foreground` runs, started detached on this state.
+	// The machine itself (online presence, exec and ssh into it) runs in the supervisor `pb daemon --foreground`
+	// runs, started detached on this state unless that supervisor is the one enrolling.
+	if enrolledByForegroundSupervisor() {
+		return nil
+	}
 	if err := startUserSupervisorDetached(ctx, cfg.ServerURL); err != nil {
 		return runtimeFailure("starting the Paperboat machine service for this user failed", err)
 	}

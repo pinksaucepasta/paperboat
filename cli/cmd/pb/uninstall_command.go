@@ -458,9 +458,6 @@ func uninstallInboxPaths(command *cobra.Command) ([]string, error) {
 	if root, err := helperconfig.DefaultStateRoot(os.Getenv); err == nil {
 		roots[filepath.Clean(root)] = struct{}{}
 	}
-	if root, foreground, err := runtimeStateRoot(); err == nil && foreground {
-		roots[filepath.Clean(root)] = struct{}{}
-	}
 	if root, err := command.Flags().GetString("state-root"); err == nil && strings.TrimSpace(root) != "" {
 		absolute, absoluteErr := filepath.Abs(root)
 		if absoluteErr != nil {

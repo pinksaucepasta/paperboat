@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -14,7 +13,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
@@ -106,52 +104,19 @@ func buildDeps(c *command.Context) (*deps, error) {
 }
 
 func runtimeIdentityStore() (*identity.Store, error) {
-	stateRoot, foreground, err := runtimeStateRoot()
+	stateRoot, err := runtimeStateRoot()
 	if err != nil {
 		return nil, err
 	}
-	return identity.Open(identity.Config{StateRoot: stateRoot, KeepRootOwner: foreground})
+	return identity.Open(identity.Config{StateRoot: stateRoot})
 }
 
-// foregroundRuntimeRoot and runtimeEUID are variables so tests choose the container layout and the caller.
-var (
-	foregroundRuntimeRoot = hostruntimecmd.ForegroundRuntimeRoot
-	runtimeEUID           = os.Geteuid
-)
-
-// runtimeStateRoot is PAPERBOAT_RUNTIME_STATE_ROOT, else the user's state root. Root, or the runtime user, in a
-// container whose machine was enrolled by pb daemon --foreground has no registration of its own: it uses the foreground daemon's state
-// (foreground true), whose files must stay owned by the runtime user.
-func runtimeStateRoot() (root string, foreground bool, err error) {
+// runtimeStateRoot is PAPERBOAT_RUNTIME_STATE_ROOT, else the user's state root.
+func runtimeStateRoot() (string, error) {
 	if root := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"); root != "" {
-		return root, false, nil
+		return root, nil
 	}
-	root, err = helperconfig.DefaultStateRoot(os.Getenv)
-	if err != nil {
-		return "", false, err
-	}
-	shared := foregroundRuntimeRoot()
-	if shared == "" || regularFileExists(filepath.Join(root, "machine-registration.json")) ||
-		!regularFileExists(filepath.Join(shared, "machine-registration.json")) {
-		return root, false, nil
-	}
-	// Root, or the runtime user that owns the foreground state (docker exec -u paperboat): never another uid.
-	if euid := runtimeEUID(); euid != 0 {
-		if !ownedByUID(shared, euid) {
-			return root, false, nil
-		}
-		// The runtime user's own daemon (started detached by pb login, no systemd) inherits this through the
-		// service environment (localdaemon currentUserServiceConfig), so it reads the same registration.
-		if err := os.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", shared); err != nil {
-			return "", false, err
-		}
-	}
-	return shared, true, nil
-}
-
-func regularFileExists(path string) bool {
-	info, err := os.Lstat(path)
-	return err == nil && info.Mode().IsRegular()
+	return helperconfig.DefaultStateRoot(os.Getenv)
 }
 
 func configuredMachineID() (string, error) {

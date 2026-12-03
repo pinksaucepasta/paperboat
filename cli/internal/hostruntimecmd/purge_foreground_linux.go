@@ -18,18 +18,16 @@ var foregroundPurgeAsRoot = func() bool { return os.Geteuid() == 0 }
 // foregroundBinary is where pb install puts pb on a machine without systemd (installBinaryOnly, as root).
 var foregroundBinary = "/usr/local/bin/pb"
 
-// foregroundLayoutPaths is what a root container's `pb daemon --foreground` and pb install create: the fixed state
-// tree, hostd's and the updater's socket directories, the runtime user's session-owner runtime directory and the
-// binary. None of it is named for an account, so the per-account sweep never saw it (G-07 stock root container:
-// uninstall reported uninstalled:true and left all of it).
+// foregroundLayoutPaths is what a container's `pb daemon --foreground` and pb install create: the supervisor's
+// state tree and socket directories (foregroundDirs), its session-owner runtime directory and the binary. None of
+// it is named for an account, so the per-account sweep never saw it (G-07 stock root container: uninstall reported
+// uninstalled:true and left all of it).
 func foregroundLayoutPaths() []string {
-	return []string{
-		foregroundState,
-		foregroundHostdDir,
-		foregroundUpdatedDir,
-		filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(foregroundUID)),
-		foregroundBinary,
+	paths := []string{filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(os.Geteuid())), foregroundBinary}
+	if state, run, err := foregroundDirs(os.Getenv); err == nil {
+		paths = append(paths, state, run)
 	}
+	return paths
 }
 
 // purgeForegroundLayout removes the container layout on a root machine without systemd, then fails naming anything

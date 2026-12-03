@@ -5,6 +5,7 @@ package hostruntimecmd
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -12,25 +13,26 @@ import (
 func useForegroundLayout(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	saved := []string{foregroundState, foregroundHostdDir, foregroundUpdatedDir, foregroundBinary}
-	savedRoot, savedNoSystemd := foregroundPurgeAsRoot, NoSystemd
-	foregroundState = filepath.Join(root, "var/lib/paperboat")
-	foregroundHostdDir = filepath.Join(root, "run/paperboat-hostd")
-	foregroundUpdatedDir = filepath.Join(root, "run/paperboat-updated")
+	saveForegroundLayout(t)
+	savedBinary, savedRoot, savedNoSystemd := foregroundBinary, foregroundPurgeAsRoot, NoSystemd
+	t.Setenv("HOME", filepath.Join(root, "root"))
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("TMPDIR", filepath.Join(root, "tmp"))
+	if err := applyUserForegroundLayout(os.Getenv); err != nil {
+		t.Fatal(err)
+	}
 	foregroundBinary = filepath.Join(root, "usr/local/bin/pb")
 	foregroundPurgeAsRoot = func() bool { return true }
 	NoSystemd = func() bool { return true }
-	t.Setenv("TMPDIR", filepath.Join(root, "tmp"))
-	t.Cleanup(func() {
-		foregroundState, foregroundHostdDir, foregroundUpdatedDir, foregroundBinary = saved[0], saved[1], saved[2], saved[3]
-		foregroundPurgeAsRoot, NoSystemd = savedRoot, savedNoSystemd
-	})
-	for _, dir := range []string{filepath.Join(foregroundState, "runtime/host"), foregroundHostdDir, foregroundUpdatedDir, filepath.Join(root, "tmp/paperboat-10001/paperboat-session-owner-u10001-57080863c8935d2cda0b612388037733"), filepath.Dir(foregroundBinary)} {
+	t.Cleanup(func() { foregroundBinary, foregroundPurgeAsRoot, NoSystemd = savedBinary, savedRoot, savedNoSystemd })
+	owner := filepath.Join(root, "tmp", "paperboat-"+strconv.Itoa(os.Geteuid()), "paperboat-session-owner")
+	for _, dir := range []string{filepath.Join(foregroundState, "host"), foregroundHostdDir, foregroundUpdatedDir, owner, filepath.Dir(foregroundBinary)} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, file := range []string{filepath.Join(foregroundState, "runtime/host/identity.json"), filepath.Join(foregroundHostdDir, "control.sock"), foregroundBinary} {
+	for _, file := range []string{filepath.Join(foregroundState, "host/identity.json"), filepath.Join(foregroundHostdDir, "control.sock"), foregroundBinary} {
 		if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -38,8 +40,8 @@ func useForegroundLayout(t *testing.T) string {
 	return root
 }
 
-// G-07 stock root container: uninstall said uninstalled:true and left the binary, /var/lib/paperboat, the /run
-// socket directories and /tmp/paperboat-10001.
+// G-07 stock root container: uninstall said uninstalled:true and left the binary, the supervisor state, its
+// socket directories and /tmp/paperboat-<uid>.
 func TestPurgeForegroundLayoutRemovesTheRootContainerLayout(t *testing.T) {
 	useForegroundLayout(t)
 	if err := purgeForegroundLayout(); err != nil {

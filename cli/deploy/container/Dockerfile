@@ -29,11 +29,15 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git tini \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --gid 10001 paperboat \
-  && useradd --uid 10001 --gid 10001 --home-dir /workspace --no-create-home --shell /bin/bash paperboat
+  && useradd --uid 10001 --gid 10001 --home-dir /workspace --no-create-home --shell /bin/bash paperboat \
+  && install -d -o 10001 -g 10001 -m 0700 /workspace /var/lib/paperboat
 
 COPY --from=build /out/pb /usr/local/bin/pb
 
 # One supervisor in Go (pb daemon --foreground): it checks the state tree, enrolls on the first start from
-# PAPERBOAT_ENROLLMENT_CREDENTIAL, starts the session owner and runs hostd as the paperboat user. tini only reaps orphaned processes.
+# PAPERBOAT_ENROLLMENT_CREDENTIAL, starts the session owner and runs hostd as the user it runs as. This image
+# runs as the unprivileged paperboat user, its state on the /var/lib/paperboat volume. tini only reaps orphaned processes.
+ENV HOME=/workspace XDG_STATE_HOME=/var/lib/paperboat
+USER 10001:10001
 WORKDIR /workspace
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/pb", "daemon", "--foreground"]

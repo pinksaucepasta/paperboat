@@ -157,7 +157,7 @@ func (s *Store) writePrivateDocument(name, _ string, encoded []byte) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return atomicfile.Write(path, encoded, s.writeOptions())
+	return atomicfile.Write(path, encoded, atomicfile.CurrentOwnerOptions(0o600))
 }
 
 // ProofNonce is the one-use value every signed request proof carries: the server reserves it until

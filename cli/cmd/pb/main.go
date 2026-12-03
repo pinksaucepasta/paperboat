@@ -432,9 +432,6 @@ recovery instructions before retrying an operation that may have created resourc
 		if err := prepareJSONCommand(command); err != nil {
 			return err
 		}
-		if err := containerRootGuard(command); err != nil {
-			return err
-		}
 		showLocalUpdateNotice(command)
 		applyClientCaps(command)
 		return checkCLIUpdatePolicy(command)
