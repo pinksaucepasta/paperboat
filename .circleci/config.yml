@@ -1,0 +1,31 @@
+version: 2.1
+# Probe: what free CircleCI machines give the E2E harness. Not part of CI.
+jobs:
+  linux:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: medium
+    steps:
+      - run: |
+          set -x
+          ps -p 1 -o comm=
+          systemctl is-system-running || true
+          sudo -n true && echo SUDO_OK
+          docker run --rm hello-world | head -2
+          sudo iptables -L -n | head -3
+          ip -6 addr show scope global | head -4
+          nproc; free -m; df -h /
+  windows:
+    machine:
+      image: windows-server-2022-gui:current
+    resource_class: windows.medium
+    shell: powershell.exe -ExecutionPolicy Bypass
+    steps:
+      - run: |
+          [Environment]::OSVersion
+          ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Get-Command ssh -ErrorAction SilentlyContinue
+          (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
+workflows:
+  probe:
+    jobs: [linux, windows]
