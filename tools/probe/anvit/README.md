@@ -33,7 +33,7 @@ Files are mode 0400, owned by uid 1000 (the canary machine's relay file is reada
 ## Run
 
 ```sh
-docker network create pb-probe
+tools/probe/anvit/network.sh    # creates pb-probe with IPv6 when the host has a default IPv6 route, IPv4 only otherwise; recreates it (containers reattached) when that changed
 CANARY_PROBE_KEY=/etc/paperboat-probe/canary.key.pub \
 CANARY_DOCKER_ARGS='--network pb-probe -v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network --oom-score-adj 800 --cpu-shares 128' \
   tools/probe/canary-setup.sh ...                     # a new canary machine; an existing one is moved with docker commit (below)
