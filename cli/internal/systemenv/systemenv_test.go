@@ -225,3 +225,23 @@ func TestInstallMacAndWindows(t *testing.T) {
 		t.Fatalf("windows remove %v %v", w.unset, err)
 	}
 }
+
+// A machine whose record cannot be written gets nothing from the service manager: Remove unsets only what
+// the record lists, so a value launchd or systemd took without a record would outlive the uninstall.
+func TestInstallWithoutRecordLeavesServiceManagerAlone(t *testing.T) {
+	e := testEnv(t, "linux", nil)
+	if err := os.MkdirAll(filepath.Dir(e.dataDir()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.dataDir(), []byte("a file where the record directory belongs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := &fakeManager{}
+	_, err := e.Install(map[string]string{"API_KEY": "v"}, m)
+	if err == nil || !strings.Contains(err.Error(), "record the machine ENV") {
+		t.Fatalf("install error %v", err)
+	}
+	if m.set != nil {
+		t.Fatalf("service manager got %v without a record", m.set)
+	}
+}

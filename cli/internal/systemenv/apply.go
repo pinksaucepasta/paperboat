@@ -47,6 +47,16 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 			}
 		}
 	}
+	// The record comes before the service manager: Remove unsets only the names the record lists, so a
+	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
+	body, err := json.Marshal(Record{Schema: RecordSchema, Files: written, Values: values})
+	if err == nil {
+		err = writeIfChanged(e.RecordPath(), body, 0o644)
+	}
+	if err != nil {
+		failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
+		return written, errors.Join(failures...)
+	}
 	if manager != nil {
 		var removed []string
 		for name := range previous.Values {
@@ -63,13 +73,6 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 		if err := manager.Set(values); err != nil {
 			failures = append(failures, fmt.Errorf("set the values in the service manager: %w", err))
 		}
-	}
-	body, err := json.Marshal(Record{Schema: RecordSchema, Files: written, Values: values})
-	if err == nil {
-		err = writeIfChanged(e.RecordPath(), body, 0o644)
-	}
-	if err != nil {
-		failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
 	}
 	return written, errors.Join(failures...)
 }
