@@ -56,7 +56,7 @@ func Default() Document {
 	}}
 }
 
-var homeIDs = []string{"machines", "sessions", "previews", "environment-variables", "inbox", "team", "send", "config", "doctor", "account", "switch-workspace", "customize", "commands"}
+var homeIDs = []string{"machines", "sessions", "previews", "environment-variables", "inbox", "team", "send", "config", "doctor", "account", "switch-workspace", "customize"}
 var columnIDs = map[string][]string{"machines": {"status", "platform", "id"}, "sessions": {"machine", "state", "id"}, "previews": {"state", "access", "id"}, "tunnels": {"state", "access", "endpoint"}}
 var previewPanelIDs = []string{"target", "access", "expiry", "domains"}
 
@@ -355,7 +355,7 @@ func validateTUI(doc Document) error {
 		}
 	}
 	for _, v := range doc.TUI.HomeHidden {
-		if v == "commands" || v == "customize" {
+		if v == "customize" {
 			return fmt.Errorf("home item %q cannot be hidden", v)
 		}
 	}
@@ -403,7 +403,7 @@ func validateTUI(doc Document) error {
 		seenPanels[v] = true
 	}
 	actions := map[string]bool{"up": true, "down": true, "select": true, "back": true, "preview_open": true, "preview_background": true, "preview_tunnel": true, "preview_stop": true}
-	used := map[string]string{"enter": "select", "esc": "back", "ctrl+c": "quit", "ctrl+e": "environment", "ctrl+f": "favorites", "ctrl+p": "commands", "ctrl+k": "up", "ctrl+n": "down", "up": "up", "down": "down"}
+	used := map[string]string{"enter": "select", "esc": "back", "ctrl+c": "quit", "ctrl+e": "environment", "ctrl+f": "favorites", "ctrl+k": "up", "ctrl+n": "down", "up": "up", "down": "down"}
 	for action, key := range doc.TUI.Keys {
 		if !actions[action] || !validKey(key, strings.HasPrefix(action, "preview_")) {
 			return fmt.Errorf("invalid key binding for %q", action)

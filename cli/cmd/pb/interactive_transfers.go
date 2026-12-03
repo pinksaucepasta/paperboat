@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
@@ -16,7 +18,7 @@ func actionHomeSentFiles(command *cobra.Command) error {
 		return err
 	}
 	for {
-		machines, err := backend.ListUserMachines(command.Context())
+		machines, err := homeLoad(command, "Sent files", "Loading machines", func(ctx context.Context) ([]api.UserMachine, error) { return backend.ListUserMachines(ctx) })
 		if err != nil {
 			return err
 		}
@@ -27,16 +29,11 @@ func actionHomeSentFiles(command *cobra.Command) error {
 				items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: machineStatusSummary(machine)})
 			}
 		}
-		items = append(items, selector.Item{ID: "commands", Title: "Transfer commands", Description: "Session destinations, send files and other options", Action: true})
 		choice, err := chooseHomeAction(command, "Sent files — choose destination", items)
 		if err != nil {
 			return err
 		}
-		if choice.ID == "commands" {
-			err = actionHomeCommands(command, []string{"send"})
-		} else {
-			err = actionHomeTransferHistory(command, choice.ID, choice.Title)
-		}
+		err = actionHomeTransferHistory(command, choice.ID, choice.Title)
 		if err != nil && !interactiveCanceled(err) {
 			if err := showHomeFailure(command, err); err != nil {
 				return err
@@ -74,7 +71,9 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 	history := []int{}
 	query, state := "", ""
 	for {
-		page, err := client.ListPage(parent.Context(), "", 50, offset, query, state)
+		page, err := homeLoad(parent, "Sent files", "Loading transfers", func(ctx context.Context) (filetransfer.HistoryPage, error) {
+			return client.ListPage(ctx, "", 50, offset, query, state)
+		})
 		if err != nil {
 			return err
 		}
@@ -153,7 +152,7 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 				if !yes {
 					continue
 				}
-				err = client.Cancel(parent.Context(), item.TransferID)
+				err = homeLoading(parent, "Sent files", "Canceling transfer", func(ctx context.Context) error { return client.Cancel(ctx, item.TransferID) })
 			}
 			if err != nil && !interactiveCanceled(err) {
 				if err := showHomeFailure(parent, err); err != nil {

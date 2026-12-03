@@ -550,7 +550,9 @@ func connectCustomConfigRepositoryInteractive(command *cobra.Command, client *ap
 	if err != nil {
 		return api.ConfigRepository{}, err
 	}
-	repository, err := client.ConnectCustomConfigRepository(command.Context(), endpoint, name, branch)
+	repository, err := homeLoad(command, "Configuration", "Connecting repository", func(ctx context.Context) (api.ConfigRepository, error) {
+		return client.ConnectCustomConfigRepository(ctx, endpoint, name, branch)
+	})
 	if err != nil {
 		return api.ConfigRepository{}, friendlyCommandError(err)
 	}
@@ -563,7 +565,7 @@ func connectCustomConfigRepositoryInteractive(command *cobra.Command, client *ap
 
 func reviewConfigConflictsInteractive(command *cobra.Command, client *api.Client, machineID string) error {
 	for {
-		status, err := client.ConfigSyncStatus(command.Context())
+		status, err := homeLoad(command, "Configuration", "Checking sync status", func(ctx context.Context) (api.ConfigSyncStatus, error) { return client.ConfigSyncStatus(ctx) })
 		if err != nil {
 			return friendlyCommandError(err)
 		}

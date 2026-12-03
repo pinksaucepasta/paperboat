@@ -524,6 +524,13 @@ func homeLoading(command *cobra.Command, title, detail string, work func(context
 	return selector.Loading(command.Context(), title, detail, os.Stdin, command.ErrOrStderr(), work)
 }
 
+// homeLoad runs one slow read behind the TUI spinner and returns its value.
+func homeLoad[T any](command *cobra.Command, title, detail string, work func(context.Context) (T, error)) (T, error) {
+	var value T
+	err := homeLoading(command, title, detail, func(ctx context.Context) (err error) { value, err = work(ctx); return err })
+	return value, err
+}
+
 func runPrefetchedHomeLoad(command *cobra.Command, title, detail string, ready bool, work func(context.Context) error) error {
 	if ready {
 		return work(command.Context())
@@ -534,7 +541,9 @@ func runPrefetchedHomeLoad(command *cobra.Command, title, detail string, ready b
 func actionHomeMachineSessions(command *cobra.Command, client *api.Client, machine api.UserMachine) error {
 	target := environmentTarget{kind: environmentUserMachine, id: machine.ID, name: machine.Alias}
 	for {
-		records, err := listTerminalSessionsForTarget(command.Context(), client, target)
+		records, err := homeLoad(command, "Sessions", "Loading sessions", func(ctx context.Context) ([]api.TerminalSession, error) {
+			return listTerminalSessionsForTarget(ctx, client, target)
+		})
 		if err != nil {
 			return friendlyCommandError(err)
 		}

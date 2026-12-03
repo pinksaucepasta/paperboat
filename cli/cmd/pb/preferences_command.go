@@ -42,7 +42,7 @@ reserved. Explicit flags override configured defaults. Use explain to inspect an
 invocation without executing it. Use --no-customization to bypass preferences.
 
 Themes are terminal, dark, light and mono. Arrow keys, Enter, Escape and Ctrl+C stay
-available. Customize and All commands cannot be hidden. Preview URL, status, errors
+available. Customize cannot be hidden. Preview URL, status, errors
 and controls remain visible even when optional panels are hidden.
 
 The editor validates changes and detects concurrent saves. Invalid preferences can
@@ -260,7 +260,7 @@ func editPreferences(c *cobra.Command) error {
 			{ID: "defaults", Title: "Command defaults", Description: fmt.Sprintf("%d commands customized · explicit flags always win", len(draft.Defaults))},
 			{ID: "appearance", Title: "Appearance", Description: draft.TUI.Theme + " theme · " + draft.TUI.Density + " lists"},
 			{ID: "keys", Title: "Keybindings", Description: "Navigation and preview controls · Enter, Esc and Ctrl+C remain available"},
-			{ID: "home", Title: "Home layout", Description: "Reorder or hide sections; All commands and Customize always remain"},
+			{ID: "home", Title: "Home layout", Description: "Reorder or hide sections; Customize always remains"},
 			{ID: "favorites", Title: "Favorite actions", Description: "Pin your shortcuts to the home screen"},
 			{ID: "fields", Title: "Columns & panels", Description: "Choose and reorder built-in list details and preview panels"},
 			{ID: "preview", Title: "Preview your home", Description: "Try the draft layout without running any commands"},
@@ -299,7 +299,7 @@ func editPreferences(c *cobra.Command) error {
 				titles[item.ID] = item.Title
 			}
 			selected := orderedPreferenceIDs(all, draft.TUI.HomeOrder, draft.TUI.HomeHidden)
-			selected, err = editPreferenceOrder(c, "Home sections", all, titles, selected, []string{"commands", "customize"})
+			selected, err = editPreferenceOrder(c, "Home sections", all, titles, selected, []string{"customize"})
 			if err == nil {
 				draft.TUI.HomeOrder = selected
 				draft.TUI.HomeHidden = []string{}

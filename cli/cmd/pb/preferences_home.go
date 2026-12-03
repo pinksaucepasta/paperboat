@@ -30,7 +30,7 @@ func personalizedHomeItems(doc preferences.Document) []selector.Item {
 		result = append(result, byID[id])
 	}
 	// Recovery and discovery never depend on a configurable menu row.
-	for _, id := range []string{"customize", "commands"} {
+	for _, id := range []string{"customize"} {
 		if !slices.Contains(order, id) {
 			result = append(result, byID[id])
 		}

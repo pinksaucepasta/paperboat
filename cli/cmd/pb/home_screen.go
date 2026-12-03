@@ -175,8 +175,6 @@ func runHomeAction(command *cobra.Command, action string) error {
 		return editPreferences(command)
 	case "previews":
 		return actionHomePreviews(command)
-	case "commands":
-		return actionHomeCommands(command, nil)
 	case "team":
 		return actionHomeTeams(command)
 	case "send":
@@ -259,7 +257,10 @@ func actionHomeInbox(command *cobra.Command) error {
 			return actionErr
 		}
 		machineID, _ := configuredMachineID()
-		if _, err = client.DecideTeamInboxRequest(ctx.Context, request.RequestID, action.ID, request.DecisionGeneration, machineID); err != nil {
+		if err = homeLoading(command, "Team Inbox", "Saving decision", func(work context.Context) error {
+			_, err := client.DecideTeamInboxRequest(work, request.RequestID, action.ID, request.DecisionGeneration, machineID)
+			return err
+		}); err != nil {
 			return friendlyCommandError(err)
 		}
 	}

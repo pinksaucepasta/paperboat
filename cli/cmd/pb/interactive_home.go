@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -36,7 +34,6 @@ func homeItems() []selector.Item {
 		{ID: "account", Title: "Account", Description: "Sign in, switch accounts, or sign out"},
 		{ID: "switch-workspace", Title: "Switch workspace", Description: "Choose Personal or a team workspace for new resource operations"},
 		{ID: "customize", Title: "Customize", Description: "Make this CLI yours: shortcuts, appearance, keys, and layout"},
-		{ID: "commands", Title: "All commands", Description: "Search current commands, inspect options, and run an exact invocation"},
 	}
 }
 
@@ -260,7 +257,7 @@ func actionHomeTunnelList(command *cobra.Command) error {
 		for _, tunnel := range page.Items {
 			items = append(items, selector.Item{ID: tunnel.ID, Title: tunnel.Name, Description: preferenceDetails(command.Context(), "tunnels", map[string]string{"state": tunnel.DesiredState, "access": tunnel.AccessMode, "endpoint": tunnel.StableEndpoint})})
 		}
-		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true}, selector.Item{ID: "advanced", Title: "All tunnel commands", Description: "Routes, domains, policies, and inspector", Action: true})
+		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true})
 		items = append(items, selector.Item{ID: "filter", Title: "Filter inventory", Description: "Name, state and owner", Action: true})
 		if len(history) > 0 {
 			items = append(items, selector.Item{ID: "previous", Title: "Previous page", Action: true})
@@ -302,13 +299,6 @@ func actionHomeTunnelList(command *cobra.Command) error {
 			history = append(history, cursor)
 			cursor = page.NextCursor
 			continue
-		}
-		if choice.ID == "advanced" {
-			err = actionHomeCommands(command, []string{"tunnel"})
-			if interactiveCanceled(err) {
-				continue
-			}
-			return err
 		}
 		for {
 			action, err := chooseHomeAction(command, choice.Title, []selector.Item{
@@ -388,87 +378,6 @@ func interactiveCommandItems(root *cobra.Command, prefix []string) []selector.It
 	}
 	walk(root, nil)
 	return items
-}
-
-func actionHomeCommands(parent *cobra.Command, prefix []string) error {
-	for {
-		root := newRootCommand()
-		choice, err := chooseHomeAction(parent, "Commands", interactiveCommandItems(root, prefix))
-		if err != nil {
-			return err
-		}
-		path := strings.Fields(choice.ID)
-		selected, _, err := root.Find(path)
-		if err != nil {
-			return err
-		}
-		var help bytes.Buffer
-		selected.SetOut(&help)
-		selected.SetErr(&help)
-		_ = selected.Help()
-		for {
-			action, err := chooseHomeAction(parent, "pb "+choice.Title, []selector.Item{{ID: "run", Title: "Run command", Description: selected.Short}, {ID: "help", Title: "Arguments & options", Description: "Read usage and available flags"}})
-			if interactiveCanceled(err) {
-				break
-			}
-			if err != nil {
-				return err
-			}
-			if action.ID == "help" {
-				if err := showHomeText(parent, "pb "+choice.Title, help.String()); err != nil {
-					return err
-				}
-				continue
-			}
-			line, err := prompt.Text(prompt.TextOptions{Title: "pb " + choice.Title, Description: selected.Use + "\nEnter arguments and flags; quotes group text. No shell expansion or execution.", Placeholder: "arguments and flags (empty if none)", Stdin: os.Stdin, Context: parent.Context(), Output: parent.ErrOrStderr(), Validate: func(value string) error { _, err := validatedInteractiveInvocation(path, value); return err }})
-			if interactiveCanceled(err) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			args, err := validatedInteractiveInvocation(path, line)
-			if err != nil {
-				return err
-			}
-			if interactiveStreaming(args) {
-				err = executeInteractiveCommand(parent, args)
-			} else {
-				err = runHomeResult(parent, args)
-			}
-			if errors.Is(err, selector.ErrInterrupted) {
-				return err
-			}
-			if err != nil && !interactiveCanceled(err) {
-				if err = showHomeFailure(parent, err); err != nil {
-					return err
-				}
-			}
-		}
-	}
-}
-
-func validatedInteractiveInvocation(path []string, line string) ([]string, error) {
-	values, err := splitPreferenceArgs(line)
-	if err != nil {
-		return nil, fmt.Errorf("check argument quoting: %w", err)
-	}
-	args := append(append([]string(nil), path...), values...)
-	root := newRootCommand()
-	command, remaining, err := root.Find(args)
-	if err != nil {
-		return nil, err
-	}
-	if err = command.ParseFlags(remaining); err != nil {
-		return nil, err
-	}
-	if err = command.ValidateArgs(command.Flags().Args()); err != nil {
-		return nil, err
-	}
-	if err = command.ValidateRequiredFlags(); err != nil {
-		return nil, err
-	}
-	return args, nil
 }
 
 func interactiveStreaming(args []string) bool {
@@ -748,15 +657,11 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 
 func actionHomeTeams(command *cobra.Command) error {
 	for {
-		choice, err := chooseHomeAction(command, "Teams", []selector.Item{{ID: "invitations", Title: "Received invitations", Description: "Accept or decline pending invitations bound to your account"}, {ID: "sent", Title: "Sent invitations", Description: "Review or cancel invitations you administer"}, {ID: "commands", Title: "Team administration", Description: "Members, grants, resources and activity"}})
+		choice, err := chooseHomeAction(command, "Teams", []selector.Item{{ID: "invitations", Title: "Received invitations", Description: "Accept or decline pending invitations bound to your account"}, {ID: "sent", Title: "Sent invitations", Description: "Review or cancel invitations you administer"}})
 		if err != nil {
 			return err
 		}
-		if choice.ID == "commands" {
-			err = actionHomeCommands(command, []string{"team"})
-		} else {
-			err = actionHomeInvitations(command, choice.ID == "sent")
-		}
+		err = actionHomeInvitations(command, choice.ID == "sent")
 		if err != nil && !interactiveCanceled(err) {
 			if err := showHomeFailure(command, err); err != nil {
 				return err

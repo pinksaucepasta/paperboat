@@ -53,8 +53,8 @@ free disk space, then retry `pb update`. Partial page writes are repaired on ret
 ## Interactive use
 
 Run `pb` in a terminal for the home screen. Type to filter, move with arrow keys,
-select with Enter, and return with Escape. **All commands** discovers commands
-from the same definitions used by this reference. Nested actions retain explicit
+select with Enter, and return with Escape. Every command in this reference also runs
+directly from the shell. Nested actions retain explicit
 `--config` and `--server` settings. Input validation appears beside the field.
 Long results can be scrolled with Page Up and Page Down.
 

@@ -17,7 +17,7 @@ reserved. Explicit flags override configured defaults. Use explain to inspect an
 invocation without executing it. Use --no-customization to bypass preferences.
 
 Themes are terminal, dark, light and mono. Arrow keys, Enter, Escape and Ctrl+C stay
-available. Customize and All commands cannot be hidden. Preview URL, status, errors
+available. Customize cannot be hidden. Preview URL, status, errors
 and controls remain visible even when optional panels are hidden.
 
 The editor validates changes and detects concurrent saves. Invalid preferences can

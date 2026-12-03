@@ -118,7 +118,7 @@ func TestValidateRejectsUnsafeCustomization(t *testing.T) {
 
 func TestCustomizationCatalogsAndDuplicates(t *testing.T) {
 	doc := Default()
-	doc.TUI.HomeOrder = []string{"machines", "environment-variables", "team", "commands", "customize"}
+	doc.TUI.HomeOrder = []string{"machines", "environment-variables", "team", "customize"}
 	if err := Validate(doc); err != nil {
 		t.Fatal(err)
 	}

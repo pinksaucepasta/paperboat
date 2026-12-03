@@ -49,10 +49,7 @@ Machines use the durable terminal-session workflow:
 ## Interactive CLI
 
 Run `pb` to open the home screen. Machines, terminal sessions, previews and tunnels,
-ENV, team approvals, configuration, and diagnostics are available there. **All commands**
-searches the current command tree, shows command-specific help, and validates arguments
-before running them. Arguments use shell-style quoting, but are passed directly to `pb`;
-no shell expansion or shell execution occurs. Explicit `--config` and `--server` settings
+ENV, team approvals, configuration, and diagnostics are available there. Explicit `--config` and `--server` settings
 carry through every nested action.
 
 Type to filter lists, use arrow keys to move, Enter to select, and Escape to go back.

@@ -74,22 +74,6 @@ func TestInteractiveCatalogCoversProductCommands(t *testing.T) {
 	}
 }
 
-func TestInteractiveInvocationValidationDoesNotExecuteShell(t *testing.T) {
-	args, err := validatedInteractiveInvocation([]string{"tunnel", "create"}, `demo --from 'http://localhost:3000'`)
-	if err != nil || strings.Join(args, "|") != "tunnel|create|demo|--from|http://localhost:3000" {
-		t.Fatalf("args=%q err=%v", args, err)
-	}
-	for _, line := range []string{`"unterminated`, `demo --unknown-option`, ` `} {
-		if _, err := validatedInteractiveInvocation([]string{"tunnel", "create"}, line); err == nil {
-			t.Errorf("accepted %q", line)
-		}
-	}
-	args, err = validatedInteractiveInvocation([]string{"team", "create"}, `'$(touch /never-execute)'`)
-	if err != nil || args[len(args)-1] != "$(touch /never-execute)" {
-		t.Fatalf("shell text changed: %q %v", args, err)
-	}
-}
-
 func TestHomeOutputIsBoundedWithoutFailingMutation(t *testing.T) {
 	output := &homeOutput{}
 	data := bytes.Repeat([]byte{'x'}, homeOutputLimit+100)

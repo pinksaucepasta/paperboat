@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
@@ -86,7 +87,9 @@ func actionHomeSharedSessions(command *cobra.Command) error {
 		return err
 	}
 	for {
-		sessions, err := client.SharedTerminalSessionsFiltered(command.Context(), url.Values{"owner": {"shared"}})
+		sessions, err := homeLoad(command, "Shared sessions", "Loading shared sessions", func(ctx context.Context) ([]api.SharedTerminalSession, error) {
+			return client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"shared"}})
+		})
 		if err != nil {
 			return err
 		}
@@ -128,7 +131,9 @@ func actionHomeSessionSharing(command *cobra.Command, sessionID string) error {
 		return err
 	}
 	for {
-		state, err := client.TerminalSharing(command.Context(), sessionID)
+		state, err := homeLoad(command, "Sharing", "Loading sharing", func(ctx context.Context) (api.SharedTerminalSession, error) {
+			return client.TerminalSharing(ctx, sessionID)
+		})
 		if err != nil {
 			return err
 		}
@@ -145,7 +150,7 @@ func actionHomeSessionSharing(command *cobra.Command, sessionID string) error {
 		}
 		args := []string{"session", action.ID, sessionID}
 		if action.ID == "share" {
-			teams, err := client.ListTeams(command.Context())
+			teams, err := homeLoad(command, "Teams", "Loading teams", func(ctx context.Context) ([]api.Team, error) { return client.ListTeams(ctx) })
 			if err != nil {
 				return err
 			}
@@ -162,7 +167,7 @@ func actionHomeSessionSharing(command *cobra.Command, sessionID string) error {
 			if err != nil {
 				return err
 			}
-			record, err := client.GetTeam(command.Context(), team.ID)
+			record, err := homeLoad(command, "Teams", "Loading members", func(ctx context.Context) (api.Team, error) { return client.GetTeam(ctx, team.ID) })
 			if err != nil {
 				return err
 			}

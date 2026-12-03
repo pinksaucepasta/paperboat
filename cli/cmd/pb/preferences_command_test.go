@@ -109,7 +109,7 @@ func TestPersonalizedHomeOrderVisibilityAndPinnedActions(t *testing.T) {
 	doc.Shortcuts = map[string]preferences.Shortcut{"mac": {Command: []string{"ssh"}, Args: []string{"mac", "{args}"}}}
 	doc.TUI.Favorites = []string{"mac"}
 	doc.TUI.HomeOrder = []string{"previews", "machines"}
-	doc.TUI.HomeHidden = []string{"team", "commands", "customize"}
+	doc.TUI.HomeHidden = []string{"team", "customize"}
 	items := personalizedHomeItems(doc)
 	if items[0].ID != "shortcut:mac" || items[1].ID != "previews" || items[2].ID != "machines" {
 		t.Fatalf("wrong order: %+v", items)
@@ -118,7 +118,7 @@ func TestPersonalizedHomeOrderVisibilityAndPinnedActions(t *testing.T) {
 	for _, item := range items {
 		ids = append(ids, item.ID)
 	}
-	if slices.Contains(ids, "team") || !slices.Contains(ids, "commands") || !slices.Contains(ids, "customize") {
+	if slices.Contains(ids, "team") || !slices.Contains(ids, "customize") {
 		t.Fatalf("visibility/recovery: %v", ids)
 	}
 }
