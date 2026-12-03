@@ -80,7 +80,7 @@ func actionHomeOwnedSessions(command *cobra.Command) error {
 		}
 		selected, selectErr := selectMachineSession(command, sessions, favorites, true)
 		if errors.Is(selectErr, errOpenSharedSessions) {
-			if err := actionHomeSharedSessions(command); err != nil && !interactiveCanceled(err) {
+			if err := actionHomeSharedSessions(command); !interactiveCanceled(err) {
 				if err := showHomeFailure(command, err); err != nil {
 					return err
 				}
