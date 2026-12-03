@@ -286,24 +286,30 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     border-radius: 999px;
   }
 
-  /* The Pro card sits halfway between Free (white) and Team (blue). Grey text fails contrast on it, so secondary
-     text is ink at 75% (over 4.5:1). */
+  /* The Pro card is the step between Free (white, grey text) and Team (blue, white text): a light blue that deepens
+     across the card, with its text in deep blues instead of greys. Secondary text is over 4.5:1 on the darkest end. */
   .plan:nth-child(2) {
-    background: color-mix(in srgb, var(--paper) 50%, var(--cobalt));
-    box-shadow: 0 20px 50px -30px rgb(15 61 216 / 0.45);
+    background: linear-gradient(160deg, #f1f5ff 0%, #dbe5ff 55%, #c3d3ff 100%);
+    box-shadow:
+      0 0 0 0.5px #c9d6fb,
+      0 24px 50px -30px rgb(15 61 216 / 0.4);
+  }
+
+  .plan:nth-child(2) :is(.name, .amount, .rows dd) {
+    color: #0c2580;
   }
 
   .plan:nth-child(2) :is(.who, .per, .rows dt) {
-    color: rgb(20 20 20 / 0.75);
+    color: #34509f;
   }
 
   .plan:nth-child(2) .rows div {
-    border-color: rgb(20 20 20 / 0.14);
+    border-color: rgb(29 82 235 / 0.16);
   }
 
   .plan:nth-child(2) .extras li {
-    color: var(--ink);
-    box-shadow: inset 0 0 0 0.5px rgb(20 20 20 / 0.3);
+    color: #0c2580;
+    box-shadow: inset 0 0 0 0.5px rgb(29 82 235 / 0.35);
   }
 
   /* The Team card is the brand blue: white text at 0.82 and above keeps contrast over 4.5:1 on it. */
