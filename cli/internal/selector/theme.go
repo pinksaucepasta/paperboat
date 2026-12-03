@@ -184,7 +184,7 @@ func itemRowHeight(ctx context.Context) int {
 	if isCompact(ctx) {
 		return 1
 	}
-	return 2
+	return 3 // title, description, blank separator
 }
 
 // KeyMatches accepts a configured key in addition to the fixed safety keys.

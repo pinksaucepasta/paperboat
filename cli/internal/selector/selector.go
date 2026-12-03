@@ -834,10 +834,13 @@ func (m chooserModel) render() string {
 			name += " " + styles.favoriteMarker.Render("◆")
 		}
 		body = append(body, gutter+name)
-		if !compact && item.Description != "" {
-			body = append(body, gutter+detail)
-		} else if !compact {
-			body = append(body, "")
+		if !compact {
+			// One indicator per item (beside the title) and a blank line between items.
+			if item.Description != "" {
+				body = append(body, "   "+detail, "")
+			} else {
+				body = append(body, "", "")
+			}
 		}
 	}
 	if len(m.choices.visible) == 0 {

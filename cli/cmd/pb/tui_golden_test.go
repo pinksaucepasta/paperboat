@@ -35,14 +35,14 @@ func TestTUIScreensGolden(t *testing.T) {
 	}
 	root.SetContext(ctx)
 	screens := map[string]selector.Options{
-		"home":     {Title: "What do you want to do?", Items: homeItems()},
+		"home":     {Header: brandDisplay("dev", "Not signed in"), Title: "What do you want to do?", Items: homeItems()},
 		"settings": {Title: "Settings", Subtitle: "Preferences are local to this computer", Items: settingsItems(root, draft)},
 		"machine":  {Title: "studio", Subtitle: "online", Items: machineHomeActions(machine)},
 	}
 	for name, options := range screens {
 		t.Run(name, func(t *testing.T) {
 			options.Context = ctx
-			got := selector.RenderFrame(options, 72, 2*len(options.Items)+7)
+			got := selector.RenderFrame(options, 80, 3*len(options.Items)+10)
 			if dir := os.Getenv("PB_TUI_SHOT_DIR"); dir != "" {
 				_ = os.WriteFile(filepath.Join(dir, name+".ans"), []byte(got), 0o644)
 			}

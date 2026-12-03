@@ -272,7 +272,7 @@ func TestChooserSupportsMouseWheelAndClick(t *testing.T) {
 	if selected, _ := scrolled.choices.Selected(); selected.ID != "two" {
 		t.Fatalf("wheel selected %q", selected.ID)
 	}
-	updated, command := base.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 6})
+	updated, command := base.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 7})
 	clicked := updated.(chooserModel)
 	if command != nil || clicked.confirmed {
 		t.Fatalf("a single click confirmed: confirmed=%t command=%v", clicked.confirmed, command)
@@ -280,13 +280,13 @@ func TestChooserSupportsMouseWheelAndClick(t *testing.T) {
 	if selected, _ := clicked.choices.Selected(); selected.ID != "two" {
 		t.Fatalf("a single click selected %q, want the clicked row", selected.ID)
 	}
-	updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 6})
+	updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 7})
 	double := updated.(chooserModel)
 	if command == nil || !double.confirmed || double.selected.ID != "two" {
 		t.Fatalf("double click confirmed=%t selected=%q command=%v", double.confirmed, double.selected.ID, command)
 	}
 	clicked.lastClickAt = time.Now().Add(-2 * doubleClickWindow)
-	if updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 6}); command != nil || updated.(chooserModel).confirmed {
+	if updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 7}); command != nil || updated.(chooserModel).confirmed {
 		t.Fatal("two slow clicks confirmed")
 	}
 	if updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 4}); command != nil || updated.(chooserModel).confirmed {
@@ -296,7 +296,7 @@ func TestChooserSupportsMouseWheelAndClick(t *testing.T) {
 
 func TestChooserMouseMotionUpdatesHoverSelection(t *testing.T) {
 	base := chooserModel{options: Options{Title: "Machines"}, choices: NewModel([]Item{{ID: "one"}, {ID: "two"}}, 8), width: 80, height: 24}
-	updated, command := base.Update(tea.MouseMotionMsg{X: 4, Y: 4})
+	updated, command := base.Update(tea.MouseMotionMsg{X: 4, Y: 5})
 	hovered := updated.(chooserModel)
 	if command != nil {
 		t.Fatalf("hover command=%v", command)

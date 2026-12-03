@@ -1,25 +1,37 @@
+      ▄█▄       Paperboat
+  ▄▄▝▀▀▀▀▀▘▄▄   Version dev
+   ▀███████▀    Not signed in
+
 [1;34mWhat do you want to do?[m
 
  [1;34m│[m [1;34mMachines[m
- [1;34m│[m [34mConnect, open a terminal, send files[m
+   [34mConnect, open a terminal, send files[m
+
    Terminal sessions
    [2mReattach or share a running session[m
+
    Share a local app
    [2mPreview or tunnel a port[m
+
    Environment variables
    [2mEncrypted variables for your machines[m
+
    Team Inbox
    [2mFiles teammates want to send you[m
+
    Teams
    [2mMembers and invitations[m
+
    File transfers
    [2mFiles you sent: status and cancel[m
+
    Settings
    [2mAccount, workspace, appearance, sync[m
+
    Diagnostics
    [2mCheck setup and connection[m
 
 
 
- Filter  [7m [m                                                              
+ Filter  [7m [m                                                                      
 [2m↑/↓ move  Enter select  type filter  Esc back  Ctrl+C interrupt[m
