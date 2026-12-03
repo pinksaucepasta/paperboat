@@ -27,3 +27,12 @@ func lockForeground() (lock *os.File, held bool, err error) {
 	}
 	return file, true, nil
 }
+
+// foregroundRunning reports another supervisor holding the lock: a pairing then starts no second one.
+func foregroundRunning() bool {
+	lock, held, _ := lockForeground()
+	if lock != nil {
+		lock.Close()
+	}
+	return !held
+}

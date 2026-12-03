@@ -19,3 +19,6 @@ func RunForeground(_ context.Context, _, stderr io.Writer) int {
 	fmt.Fprintln(stderr, "pb daemon --foreground is only available on Linux")
 	return 2
 }
+
+// foregroundRunning is false off Linux: there is no container supervisor.
+func foregroundRunning() bool { return false }

@@ -107,8 +107,7 @@ step_setup
 # The release signing key (ssh-keygen -Y verify allowed_signers line); the private half is only in CI.
 allowed_signers='paperboat-release namespaces="paperboat-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAonuBw7PaD+214NxAVb1UwkLzJYWq0VRmpbM2EXsBhg'
 requested_version=${PB_VERSION:-latest}
-# Root installs go to /usr/local/bin like pb install's own root layout (and Tailscale's): a root home is 0700, so
-# the unprivileged runtime user that pb daemon --foreground re-executes as could not run a binary under /root.
+# Root installs go to /usr/local/bin like pb install's own root layout (and Tailscale's).
 if [ "$(id -u)" = 0 ]; then default_install_dir=/usr/local/bin; else default_install_dir="${HOME}/.local/bin"; fi
 install_dir=${PAPERBOAT_INSTALL_DIR:-"$default_install_dir"}
 install_dir_requested=false
@@ -326,7 +325,7 @@ chmod 0755 "$product_file"
 installer_pb=$product_file
 
 # Linux without systemd (a container): pb install only places the binary, and pb pair (with a token) or pb login
-# starts `pb daemon --foreground` detached. A reset would stop and remove a service this machine cannot have.
+# starts the user's daemon and `pb daemon --foreground` detached, as that user (root included). A reset would stop and remove a service this machine cannot have.
 # pb_error_message prints the user-facing error.message (never a secret) of a failed `pb ... --json` result.
 pb_error_message() {
   if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
@@ -449,8 +448,8 @@ elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! 
   echo "  $target pair --enrollment-token-file <file>" >&2
   echo "or sign in from a terminal (for a container: docker exec -it <container> sh): $target login" >&2
 elif [ "$join" = true ]; then
-  # No token: continue into the browser approval, which adds this computer to the account. Root without systemd (a
-  # container) starts pb daemon --foreground detached after the approval; a non-root user starts its own daemon.
+  # No token: continue into the browser approval, which adds this computer to the account. Without systemd (a
+  # container) it starts this user's daemon and pb daemon --foreground detached after the approval.
   "$target" login
 else
   "$target" --version

@@ -35,6 +35,9 @@ func TestForegroundLockAllowsOneSupervisor(t *testing.T) {
 	if second, held, _ := lockForeground(); held || second != nil {
 		t.Fatal("a second supervisor got the lock")
 	}
+	if !foregroundRunning() {
+		t.Fatal("a pairing would start a second supervisor next to the running one")
+	}
 	first.Close()
 	if again, held, _ := lockForeground(); !held || again == nil {
 		t.Fatal("the lock was not free after the supervisor stopped")

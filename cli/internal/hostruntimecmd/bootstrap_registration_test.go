@@ -21,19 +21,15 @@ func TestUnixBootstrapSSHFields(t *testing.T) {
 	}
 }
 
-// A root container supervisor (pb daemon --foreground) enrolls as its non-root runtime user with no systemd; its
-// sshd listens on 22, so the registered SSH port must be 22, not the user-mode port (G-07 pb ssh never ready).
-func TestUnixBootstrapSSHFieldsForegroundRuntimeUser(t *testing.T) {
+// A --user container supervisor declares user mode for its enrollment: its sshd is on the user-mode port, as is an
+// undeclared non-root pairing without systemd's.
+func TestUnixBootstrapSSHFieldsUserMode(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("needs a non-root caller")
 	}
 	old := NoSystemd
 	NoSystemd = func() bool { return true }
 	t.Cleanup(func() { NoSystemd = old })
-	t.Setenv(usermode.Env, "")
-	if _, port := unixBootstrapSSHFields("paperboat"); port != 22 {
-		t.Fatalf("foreground runtime user registered SSH port %d, want 22", port)
-	}
 	t.Setenv(usermode.Env, "1")
 	if _, port := unixBootstrapSSHFields("pbuser"); port != usermode.UserSSHPort {
 		t.Fatalf("user-mode container registered SSH port %d, want %d", port, usermode.UserSSHPort)

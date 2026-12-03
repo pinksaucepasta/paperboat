@@ -394,8 +394,9 @@ func exitStatus(err error) int {
 // sockets (XDG_RUNTIME_DIR, or that state) for the user whose environment it is.
 func foregroundDirs(environ func(string) string) (state, run string, err error) {
 	home := environ("HOME")
-	if !filepath.IsAbs(home) {
-		return "", "", errors.New("pb daemon --foreground needs HOME set to an absolute directory")
+	if !filepath.IsAbs(home) || filepath.Clean(home) == "/" {
+		// the home becomes the 0700 workspace: never "/"
+		return "", "", errors.New("pb daemon --foreground needs HOME set to an absolute directory other than /")
 	}
 	stateBase := filepath.Join(home, ".local", "state")
 	if base := environ("XDG_STATE_HOME"); filepath.IsAbs(base) {
@@ -439,14 +440,4 @@ func userForegroundRuntime(environ func(string) string) (string, error) {
 		runtimeRoot = root
 	}
 	return filepath.Clean(runtimeRoot), nil
-}
-
-// loginShellPath is the shell written into the runtime account: the path itself, not its resolved target, because
-// a multi-call binary picks its program from its name (Alpine's /bin/sh is busybox, which run as "busybox -c"
-// answers "applet not found" to every pb ssh command).
-func loginShellPath() string {
-	if _, err := os.Stat("/bin/bash"); err == nil {
-		return "/bin/bash"
-	}
-	return "/bin/sh"
 }

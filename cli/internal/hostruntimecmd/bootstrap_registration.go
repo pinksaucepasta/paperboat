@@ -155,10 +155,7 @@ func validateBootstrapEnrollmentBinding(registration identity.Registration, acco
 
 func unixBootstrapSSHFields(username string) (string, uint16) {
 	port := usermode.SSHPort()
-	// pb daemon --foreground declares the mode for its children (usermode.Env, empty for a root supervisor whose
-	// sshd listens on 22 while the enrollment runs as the runtime user); only an undeclared non-root caller
-	// without systemd is the user-mode supervisor's enrollment.
-	if !enrolledByForegroundSupervisor() && NoSystemd() && os.Geteuid() != 0 {
+	if NoSystemd() && os.Geteuid() != 0 {
 		// A non-root user without systemd runs the user-mode supervisor after enrolling: its own sshd on the user port.
 		port = usermode.UserSSHPort
 	}
@@ -166,8 +163,8 @@ func unixBootstrapSSHFields(username string) (string, uint16) {
 }
 
 // enrolledByForegroundSupervisor reports an enrollment run by pb daemon --foreground, which declares the mode for
-// its children (usermode.Env: empty for a root supervisor, "1" for --user). That supervisor runs hostd and sshd
-// itself, so the enrollment must neither start a per-user daemon nor pick the port from its own uid.
+// its children (usermode.Env). That supervisor runs hostd and sshd itself, so the enrollment must not start a
+// second one.
 func enrolledByForegroundSupervisor() bool {
 	_, declared := os.LookupEnv(usermode.Env)
 	return declared

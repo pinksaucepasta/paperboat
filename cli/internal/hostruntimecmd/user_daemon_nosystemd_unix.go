@@ -31,8 +31,8 @@ func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) (err e
 		return err
 	}
 	// The machine itself (online presence, exec and ssh into it) runs in the supervisor `pb daemon --foreground`
-	// runs, started detached on this state unless that supervisor is the one enrolling.
-	if enrolledByForegroundSupervisor() {
+	// runs, started detached on this state unless one already runs (an entrypoint, or the one enrolling).
+	if enrolledByForegroundSupervisor() || foregroundRunning() {
 		return nil
 	}
 	if err := startUserSupervisorDetached(ctx, cfg.ServerURL); err != nil {

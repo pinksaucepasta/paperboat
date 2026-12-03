@@ -43,18 +43,14 @@ func TestForegroundUserLayout(t *testing.T) {
 	if err := prepareForegroundState(runtimeRoot, tokenFile); err != nil {
 		t.Fatalf("state tree: %v", err)
 	}
-	if err := applyUserForegroundLayout(func(string) string { return "" }); err == nil {
-		t.Fatal("user mode without HOME accepted")
+	for _, bad := range []string{"", "/"} {
+		if err := applyUserForegroundLayout(func(string) string { return bad }); err == nil {
+			t.Fatalf("HOME %q accepted", bad)
+		}
 	}
 }
 
 // The account's shell keeps its own name: resolving /bin/sh to busybox breaks every command sshd runs with it.
-func TestLoginShellPathIsNotResolved(t *testing.T) {
-	if shell := loginShellPath(); shell != "/bin/bash" && shell != "/bin/sh" {
-		t.Fatalf("loginShellPath() = %q", shell)
-	}
-}
-
 // pb login/pair (non-root, no systemd) start the user-mode supervisor from a unit the detached controller reads:
 // the same pb daemon --foreground, on the state root they enrolled into.
 func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
