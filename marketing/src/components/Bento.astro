@@ -1,16 +1,18 @@
 ---
-/** Product moments on a three-column grid: terminals, private access, previews, recipes, and a full-width strip on where it runs. */
+/** Product moments on a three-column grid: terminals, private access, previews, recipes, and a full-width strip comparing it to a VPN. */
 import { installerBase, localDomain, previewDomain } from "../site"
 const addresses = [`3000.studio.${localDomain}`, `grafana.homelab.${localDomain}`, `jellyfin.${localDomain}`, `studio.${localDomain}`]
 const requests = [
   ["GET", "/", "200"],
   ["GET", "/api/session", "200"],
 ]
+// A typical VPN next to Paperboat, row by row.
 const fits = [
-  ["Next to your VPN", "Your company VPN, Tailscale or WireGuard keep running."],
-  ["No network adapter", "No routes or DNS settings changed."],
-  ["Inside containers", "No TUN device, no extra Docker flags."],
-  ["Its own address", "staging is 127.100.0.7 on your laptop, any port."],
+  ["Network adapter", "Adds one", "None"],
+  ["Routes and DNS", "Changed", "Untouched"],
+  ["Your company VPN", "Can clash", "Keeps running"],
+  ["In a container", "Needs /dev/net/tun", "Runs as is"],
+  ["How you reach a machine", "Its VPN IP", "127.100.0.7, or a name"],
 ]
 // Your laptop with its company VPN on: the VPN has its adapter (utun3 on a Mac), Paperboat adds none and still connects.
 const networks = [
@@ -97,15 +99,18 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
   <article class="d-card full">
     <div class="head">
       <div>
-        <h3>Works where a VPN can't.</h3>
-        <p>Paperboat's network runs inside <code>pb</code>, not in your operating system. So it runs next to the VPN you have, and inside containers that allow nothing extra.</p>
+        <h3>Not a VPN. Your network stays as it is.</h3>
+        <p>Paperboat's networking runs inside the <code>pb</code> app (userspace networking), not in your operating system. Each machine gets a local address on your laptop, like 127.100.0.7, and your apps connect to that.</p>
       </div>
       <a class="d-link" href="/features/private-access/">Private access →</a>
     </div>
     <div class="fit">
-      <dl class="fit-list">
-        {fits.map(([title, text]) => <div><dt>{title}</dt><dd>{text}</dd></div>)}
-      </dl>
+      <table class="fit-table">
+        <thead><tr><th scope="col"><span class="visually-hidden">What changes</span></th><th scope="col">A VPN</th><th scope="col">Paperboat</th></tr></thead>
+        <tbody>
+          {fits.map(([title, vpn, pb]) => <tr><th scope="row">{title}</th><td>{vpn}</td><td class="pb">{pb}</td></tr>)}
+        </tbody>
+      </table>
       <div class="art g-sage fit-art">
         <div class="glass net">
           <p class="net-title">Your laptop</p>
@@ -388,33 +393,49 @@ ok</pre>
     font-weight: 600;
   }
 
-  /* The four points beside the picture, as a plain list. */
+  /* A VPN against Paperboat, row by row, beside the picture. */
   .fit {
     display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
     gap: var(--s2);
   }
 
-  .fit-list {
-    margin: 0;
-    padding: 0 22px 22px;
+  .fit-table {
+    align-self: start;
+    margin: 0 22px 22px;
+    border-collapse: collapse;
     font-size: var(--text-small);
   }
 
-  .fit-list div {
-    padding: 14px 0;
+  .fit-table th,
+  .fit-table td {
+    padding: 13px 12px 13px 0;
     border-top: 0.5px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+    line-height: 1.4;
   }
 
-  .fit-list dt {
+  .fit-table thead th {
+    border-top: 0;
+    padding-top: 0;
+    font-weight: 500;
+    color: var(--fog);
+  }
+
+  .fit-table tbody th {
     font-weight: 500;
     color: var(--ink);
   }
 
-  .fit-list dd {
-    margin: 4px 0 0;
+  .fit-table td {
     color: var(--fog);
-    line-height: 1.5;
+  }
+
+  .fit-table td.pb,
+  .fit-table thead th:last-child {
+    color: var(--cobalt);
+    font-weight: 500;
   }
 
   .fit-art {
