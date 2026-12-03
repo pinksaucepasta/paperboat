@@ -22,7 +22,7 @@ const article = {
   url: new URL(path, Astro.site).href,
   mainEntityOfPage: new URL(path, Astro.site).href,
   image: new URL(`/og/blog-${post.id}.png`, Astro.site).href,
-  author: { "@type": "Organization", name: "Paperboat", url: new URL("/", Astro.site).href },
+  author: { "@type": "Person", name: post.data.author },
   publisher: { "@type": "Organization", name: "Paperboat", logo: new URL("/apple-touch-icon.png", Astro.site).href },
 }
 ---
@@ -37,7 +37,9 @@ const article = {
     <header>
       <a class="back" href="/blog/">← Blog</a>
       <h1>{post.data.title}</h1>
-      <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
+      <p class="byline">
+        {post.data.author} · <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
+      </p>
     </header>
     <div class="body">
       <Content />
@@ -72,8 +74,7 @@ const article = {
     text-wrap: balance;
   }
 
-  time {
-    display: block;
+  .byline {
     margin-top: var(--s4);
     font-size: var(--text-small);
     color: var(--fog);

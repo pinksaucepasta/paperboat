@@ -10,6 +10,7 @@ const blog = defineCollection({
     // Shown on the blog list and in search and share previews.
     description: z.string().min(70).max(125),
     date: z.coerce.date(),
+    author: z.string().default("Pujan Modha"),
   }),
 })
 
