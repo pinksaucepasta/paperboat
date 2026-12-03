@@ -926,3 +926,9 @@ func headerLineCount(header string) int {
 	}
 	return strings.Count(header, "\n") + 2
 }
+
+// RenderFrame draws one menu frame without a terminal, so packages that build menus can
+// pin them in golden tests.
+func RenderFrame(options Options, width, height int) string {
+	return chooserModel{options: options, choices: NewModel(options.Items, len(options.Items)), width: width, height: height}.render()
+}

@@ -1,0 +1,23 @@
+[1;34mSettings[m
+[2mPreferences are local to this computer[m
+
+ [1;34m│[m [1;34mAccount[m
+ [1;34m│[m [34mSign in, switch account, sign out[m
+   Workspace
+   [2mPersonal workspace[m
+   Appearance
+   [2mterminal theme · comfortable lists · mouse on[m
+   Shortcuts & keys
+   [2m0 shortcuts · port shortcut · command defaults · keys[m
+   Home layout
+   [2mReorder or hide home items; list columns[m
+   Config sync
+   [2mSync your dotfiles across machines[m
+   Status bar
+   [2mTerminal status bar look and content[m
+   Advanced
+   [2mServer, credential fallback, file locations[m
+
+
+ Filter  [7m [m                                                              
+[2m↑/↓ move  Enter select  type filter  Esc back  Ctrl+C interrupt[m

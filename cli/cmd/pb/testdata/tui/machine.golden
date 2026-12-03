@@ -1,0 +1,19 @@
+[1;34mstudio[m
+[2monline[m
+
+ [1;34m│[m [1;34mOpen terminal[m
+ [1;34m│[m [34mStart a new session and attach[m
+   Sessions on this machine
+   [2mReattach, rename or close[m
+   Send files
+   [2mSearch, drop or paste files to send[m
+   Environment variables
+   [2mVariables for new processes on this machine[m
+   Stay awake: off
+   [2mSelect to keep it reachable when idle[m
+   Rename
+   [2mChange the name shown everywhere[m
+
+
+ Filter  [7m [m                                                              
+[2m↑/↓ move  Enter select  type filter  Esc back  Ctrl+C interrupt[m
