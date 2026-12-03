@@ -471,6 +471,23 @@ def info():
     return json.loads(manifest().read_text())
 
 
+TRACKER_DSN = re.compile(rb'https://[0-9a-f]{16,64}@([a-z0-9.-]{1,200})/([0-9]{1,20})')
+
+
+def tracker(manifest_path=None):
+    """(ingest host, project id, release) of the error tracker the build under test reports to: host and project from
+    its linux binary (a release reports to the tracker its workflow sets, a test build to the dev one), release from its
+    manifest; None when either is missing. The DSN's key never leaves this function."""
+    path = Path(manifest_path) if manifest_path else manifest()
+    binary = path.parent / 'pb-linux-amd64'
+    if not binary.is_file():
+        return None
+    dsn, version = TRACKER_DSN.search(binary.read_bytes()), json.loads(path.read_text()).get('version', '')
+    if not dsn or not version:
+        return None
+    return dsn.group(1).decode(), dsn.group(2).decode(), 'paperboat:' + version  # the release tag every build sets
+
+
 # ---- the published installer
 
 def latest_release():

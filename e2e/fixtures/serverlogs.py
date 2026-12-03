@@ -6,6 +6,9 @@ from pathlib import Path
 import subprocess
 import time
 
+from e2e.core import verdict as V
+from e2e.fixtures import build
+
 TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
 EDGES = ('eu-1', 'us-west-1')  # the EU and US nodes that serve the rehearsal, by the tool's names (oracle is no edge)
 # bytes kept per stream, the newest ones. The server writes about 0.4 MB a minute across its containers, so a long cell's
@@ -69,6 +72,14 @@ def collect(t, directory, since, until, key=''):
         streams += [(f'edge-{edge}.log', ['edge-logs', edge, *window], None),
                     (f'relay-{edge}.log', ['edge-logs', edge, *window], {'RELAY': '1'})]
     missing, short = [], []
+    try:
+        where = build.tracker()
+    except V.SetupError:
+        where = None
+    if where:  # the tracker the build under test reports to, not a fixed one (G-47: releases report to sentry.io)
+        streams.append(('tracker-events.json', ['tracker-events', *where, *window], None))
+    else:
+        missing.append('tracker-events.json: the build under test names no error tracker (no manifest or no DSN)')
     for name, arguments, environment in streams:
         problem, cut = _fetch(directory / name, arguments, environment)
         if problem:
@@ -82,7 +93,7 @@ def collect(t, directory, since, until, key=''):
         t.log('LOGS NOT COLLECTED: ' + '; '.join(missing))
         t.note('logs_not_collected' + key, '; '.join(missing))
     (directory / 'window.txt').write_text(f'{window[0]} .. {window[1]}\nsupport refs: {" ".join(t.support_refs)}\n'
-                                          'GlitchTip: search each support ref; metric paperboat.failure.count '
-                                          'grouped by release,operation,stage,code,cause\n'
+                                          'tracker-events.json: the error tracker the build reports to, this window; '
+                                          'search each support ref there\n'
                                           + ''.join(f'NOT COLLECTED {line}\n' for line in missing)
                                           + ''.join(f'CUT SHORT {line}\n' for line in short))

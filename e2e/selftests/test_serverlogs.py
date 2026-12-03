@@ -12,7 +12,7 @@ from e2e.fixtures import serverlogs
 
 
 class Collect(unittest.TestCase):
-    def collect(self, answer=lambda arguments, relay: (0, b'a log line\n', b'')):
+    def collect(self, answer=lambda arguments, relay: (0, b'a log line\n', b''), where=('o1.ingest.de.sentry.io', '42', 'paperboat:v')):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory, self.asked = Path(directory.name), []
@@ -27,15 +27,27 @@ class Collect(unittest.TestCase):
                 raise found
             return subprocess.CompletedProcess(argv, *found)
         with mock.patch.object(serverlogs, 'TOOL', Path(__file__)), mock.patch.object(serverlogs.subprocess, 'run', run), \
+                mock.patch.object(serverlogs.build, 'tracker', lambda: where), \
                 mock.patch.dict('os.environ', {}, clear=False):
             serverlogs.collect(self.t, self.directory, 1000.0, 1060.0)
         return (self.directory / 'window.txt').read_text()
+
+    def test_it_reads_the_tracker_the_build_reports_to(self):
+        where = ('o1.ingest.de.sentry.io', '42', 'paperboat:2026.12.03.2')
+        self.collect(where=where)
+        self.assertIn((('tracker-events', *where), False), self.asked)
+        self.assertTrue((self.directory / 'tracker-events.json').is_file())
+
+    def test_a_build_without_a_tracker_says_so(self):
+        window = self.collect(where=None)
+        self.assertIn('NOT COLLECTED tracker-events.json', window)
 
     def test_it_reads_the_server_and_both_regions_edge_and_relay(self):
         window = self.collect()
         self.assertEqual(self.asked, [(('server-logs',), False),
                                       (('edge-logs', 'eu-1'), False), (('edge-logs', 'eu-1'), True),
-                                      (('edge-logs', 'us-west-1'), False), (('edge-logs', 'us-west-1'), True)])
+                                      (('edge-logs', 'us-west-1'), False), (('edge-logs', 'us-west-1'), True),
+                                      (('tracker-events', 'o1.ingest.de.sentry.io', '42', 'paperboat:v'), False)])
         self.assertEqual(sorted(path.name for path in self.directory.glob('*.log')),
                          ['edge-eu-1.log', 'edge-us-west-1.log', 'relay-eu-1.log', 'relay-us-west-1.log', 'server.log'])
         self.assertNotIn('NOT COLLECTED', window)
@@ -54,7 +66,7 @@ class Collect(unittest.TestCase):
             with self.subTest(said=said):
                 window = self.collect(lambda arguments, relay:
                                       failure if 'us-west-1' in arguments else (0, b'a log line\n', b''))
-                self.assertEqual(len(self.asked), 5)
+                self.assertEqual(len(self.asked), 6)  # server, 2 edges, 2 relays, the tracker
                 (key, note), = [call.args for call in self.t.note.call_args_list]
                 self.assertEqual(key, 'logs_not_collected')
                 for name in ('edge-us-west-1.log', 'relay-us-west-1.log'):

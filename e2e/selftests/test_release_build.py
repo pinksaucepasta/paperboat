@@ -1,7 +1,9 @@
 """The build under test is the published, signed release of the commit under test (build.from_release): refused when it
 differs from the commit, when its checksum or signature is wrong; and the runner starts every cell that does not need
 G-25's broken candidates at once, while those are still building. The release server is a directory; ssh-keygen is real."""
+import json
 import os
+import tempfile
 from pathlib import Path
 import shutil
 import subprocess
@@ -163,3 +165,18 @@ class Background(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Tracker(unittest.TestCase):
+    def test_the_tracker_comes_from_the_binary_and_the_release_from_the_manifest(self):
+        from e2e.fixtures import build
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / 'manifest.json').write_text(json.dumps({'version': '2026.12.03.2'}))
+        (root / 'pb-linux-amd64').write_bytes(b'\x00junk https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/42\x00')
+        where = build.tracker(root / 'manifest.json')
+        self.assertEqual(where, ('o1.ingest.de.sentry.io', '42', 'paperboat:2026.12.03.2'))
+        self.assertNotIn('0123456789abcdef', repr(where))  # the key never leaves
+        (root / 'pb-linux-amd64').write_bytes(b'no tracker here')
+        self.assertIsNone(build.tracker(root / 'manifest.json'))
