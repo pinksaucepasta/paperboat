@@ -38,7 +38,6 @@ export const pangolin: Product = {
     "Pangolin is an open-source platform on WireGuard that gives an organization identity-aware access to apps, servers and desktops. Paperboat is the toolkit for your own machines (terminals, files, secrets and previews), and the two run side by side.",
   pickThem: [
     "You want web apps, SSH, RDP and VNC to open in a browser, behind SSO and access rules.",
-    "You want to run the whole server yourself, under an open-source license.",
     "You need iOS and Android apps, or role-based access for contractors and customers.",
     "You are replacing a VPN or a jump host with per-resource access for an organization.",
   ],
@@ -87,7 +86,7 @@ export const pangolin: Product = {
     {
       label: "Self-hosting",
       them: { text: "The whole stack, under AGPLv3 in Community Edition", source: sources.hosting },
-      us: "Relays and tunnel servers, on every plan",
+      us: "Relays and tunnel servers; server and console in progress",
     },
     {
       label: "Platforms",
@@ -131,11 +130,6 @@ export const pangolin: Product = {
       title: "Clientless browser access",
       body: "Public SSH, RDP and VNC resources render in any browser, and RDP includes file transfer and clipboard. Visitors pass Pangolin's login and access rules first.",
       source: sources.rdp,
-    },
-    {
-      title: "Open source, whole stack",
-      body: "Community Edition is AGPLv3, and you can run the control plane, DNS and certificates yourself. Enterprise Edition is free for personal use and for organizations under $100,000 a year in revenue.",
-      source: sources.hosting,
     },
     {
       title: "Mobile apps",
@@ -224,7 +218,7 @@ export const pangolin: Product = {
     },
     {
       q: "Can I self-host Paperboat like Pangolin?",
-      a: "You can run your own relays and tunnel servers on every plan, including Free.",
+      a: "You can run your own relays and tunnel servers today, on every plan, including Free. The server and console are open source under AGPL-3.0, and pbh will install them too; that is in progress.",
     },
     {
       q: "Do I need a client on every machine?",

@@ -29,7 +29,6 @@ export const teleport: Product = {
   pickThem: [
     "You need one identity-based access layer for servers, Kubernetes clusters, databases, desktops and cloud consoles.",
     "Auditors ask for just-in-time Access Requests, dual authorization, device trust or FIPS builds.",
-    "You want to run the whole platform on your own infrastructure, with recordings in your own S3-compatible storage.",
     "You have a platform or security team to run a cluster and set up its roles.",
   ],
   pickUs: [

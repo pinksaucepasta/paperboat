@@ -180,7 +180,7 @@ export const diy: Product = {
     },
     {
       q: "Can I still self-host?",
-      a: "Yes. Relays and tunnel servers can run on your own servers on every plan.",
+      a: "Yes. Relays and tunnel servers can run on your own servers on every plan, and pbh installing the server and console is in progress.",
     },
     {
       q: "Can I keep using my dotfiles repository?",

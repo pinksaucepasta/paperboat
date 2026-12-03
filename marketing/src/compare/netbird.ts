@@ -36,7 +36,6 @@ export const netbird: Product = {
   verdict:
     "NetBird is an open-source WireGuard network with built-in SSH, a browser client and a reverse proxy, and you can run all of it yourself; Paperboat adds terminals that keep running, files, secrets, previews and tunnels on top of private access. The two run side by side on the same machines.",
   pickThem: [
-    "You want to host the whole control plane yourself, open source, on one server.",
     "You need a full network: routes to subnets, exit nodes, DNS, and mobile and router clients.",
     "You want zero-trust controls: posture checks, device approvals, and MDM or EDR integrations.",
     "You want SSH tied to your identity provider, with each group mapped to local users.",
@@ -74,7 +73,7 @@ export const netbird: Product = {
     {
       label: "Run it yourself",
       them: { text: "Yes, the whole control plane", source: sources.selfhosted },
-      us: "Relays and tunnel servers",
+      us: "Relays and tunnel servers; server and console in progress",
     },
     {
       label: "Platforms",
@@ -110,11 +109,6 @@ export const netbird: Product = {
     },
   ],
   theyWin: [
-    {
-      title: "Self-host the whole thing",
-      body: "The management, signal and relay services are open source (AGPLv3), the client is BSD-3, and a script sets it all up on one 1 CPU, 2 GB server. Paperboat self-hosts relays and tunnel servers.",
-      source: sources.repo,
-    },
     {
       title: "A complete network",
       body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat has no mobile apps.",
@@ -200,7 +194,7 @@ export const netbird: Product = {
   faq: [
     {
       q: "Can I self-host Paperboat like NetBird?",
-      a: "You can run relays and tunnel servers on your own servers, on every plan. The control plane is run by Paperboat. Its code is public on GitHub under MIT and AGPL-3.0.",
+      a: "You can run relays and tunnel servers on your own servers today, on every plan. The server and console are open source under AGPL-3.0, and pbh will install them too; that is in progress.",
     },
     {
       q: "Does Paperboat replace my NetBird network?",
