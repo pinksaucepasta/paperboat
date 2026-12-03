@@ -156,7 +156,9 @@ def run(t):
         t.check(recipe_token not in paired.stdout + paired.stderr, 'pb pair printed the recipe token')
         target.name = alias
         if container:
-            started = target.pb('daemon', 'start', timeout=180)
+            # A container carries PB_RECIPE in its own environment, so `pb daemon start` pairs from it (a root
+            # container without systemd cannot pair in `pb pair`: it is told to run the daemon).
+            started = target.pb('daemon', 'start', env={'PB_RECIPE': recipe_token}, timeout=180)
             t.check(started.code == 0, f'pb daemon start exit {started.code}: {(started.stdout + started.stderr)[-400:]}')
 
     def exec_value():
@@ -168,7 +170,9 @@ def run(t):
 
     def login_shell():
         if target.is_windows:
-            return target.sh(f'powershell -NoProfile -Command "{echo_command(target, name)}"', timeout=90).ok().stdout
+            # Single quotes: the shell the command runs in is PowerShell, which expands $env:NAME in double quotes
+            # before the new process starts, so the value itself would be parsed as code.
+            return target.sh(f"powershell -NoProfile -Command '{echo_command(target, name)}'", timeout=90).ok().stdout
         if target.platform == P.MACOS:
             return target.sh(f'zsh -l -i -c "printenv {name}"', timeout=90).ok().stdout
         return target.sh(f'bash -l -i -c "printenv {name}" 2>/dev/null', timeout=90).ok().stdout
