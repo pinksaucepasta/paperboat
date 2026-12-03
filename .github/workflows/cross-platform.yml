@@ -57,76 +57,66 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.modules }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
+    name: ${{ matrix.module }} on ${{ matrix.os }}
+    # macOS runs on Blacksmith (the label the pools use): hosted macos-latest gave this repo a runner to one of two simultaneous
+    # jobs and cancelled the other after 15-20 min unacquired ("capacity constraints", runs 47134143163, 47125216259, 2026-12-03).
+    runs-on: ${{ matrix.os == 'macos-latest' && 'blacksmith-6vcpu-macos-26' || matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      # macOS runs shared then cli in ONE job: GitHub gave this repo a macOS arm64 runner to only one of two simultaneous macOS
-      # jobs and cancelled the other after 15-20 min unacquired ("capacity constraints", runs 47134143163 and 47125216259, 2026-12-03).
-      # Measured macOS durations: shared 2.8 min, cli 22.5-27 min, so 30 min in sequence; the timeout is 45. Windows keeps one job per module.
-      # A shard dispatch (shared=false) runs the cli module only: every shard would otherwise repeat the shared module
-      # on the scarce macOS runners.
-      matrix: ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.shared && '{"include":[{"os":"macos-latest","modules":"cli","timeout":45},{"os":"windows-latest","modules":"cli","timeout":90}]}' || '{"include":[{"os":"macos-latest","modules":"shared cli","timeout":45},{"os":"windows-latest","modules":"shared","timeout":90},{"os":"windows-latest","modules":"cli","timeout":90}]}') }}
+      matrix:
+        os: [macos-latest, windows-latest]
+        # A shard dispatch (shared=false) runs the cli module only: every shard would otherwise repeat the shared module
+        # on the scarce macOS runners.
+        module: ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.shared && '["cli"]' || '["shared","cli"]') }}
     defaults:
       run:
         shell: bash
+        working-directory: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.work
+          go-version-file: ${{ matrix.module }}/go.mod
           cache: true
           cache-dependency-path: |
             cli/go.sum
             shared/go.sum
             go.work.sum
-      # Every module runs build, vet and tests even when an earlier one failed, so one run reports every problem.
-      - name: Build, vet and tests
+      - if: github.event_name != 'workflow_dispatch' || inputs.shared
+        run: go build ./...
+      - if: github.event_name != 'workflow_dispatch' || inputs.shared
+        run: go vet ./...
+      # Runs even when vet fails so one run reports every problem.
+      - name: Tests
         if: ${{ !cancelled() }}
         env:
-          MODULES: ${{ matrix.modules }}
-          BUILD_VET: ${{ (github.event_name != 'workflow_dispatch' || inputs.shared) && '1' || '' }}
           # A package list given by hand names cli packages.
-          CLI_PACKAGES: ${{ inputs.packages || './...' }}
+          PACKAGES: ${{ (matrix.module == 'cli' && inputs.packages) || './...' }}
           # A narrowed run is -v, so its log shows each test that ran (--- PASS).
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count || '1' }}
           NATIVE: ${{ inputs.native && '1' || '' }}
           RACE: ${{ !inputs.norace && (matrix.os != 'windows-latest' || inputs.winrace) && '-race' || '' }}
         run: |
-          failed=0
-          for module in $MODULES; do
-            echo "::group::$module"
-            cd "$GITHUB_WORKSPACE/$module"
-            if [ -n "$BUILD_VET" ]; then
-              go build ./... || { echo "::error::go build failed in $module"; failed=1; }
-              go vet ./... || { echo "::error::go vet failed in $module"; failed=1; }
-            fi
-            if [ "$RUNNER_OS" = Windows ]; then
-              # The same script a winpool machine runs (tools/win-remote-test.sh): unelevated token plus an elevated pass.
-              EVENTS="$RUNNER_TEMP/gotest-events" "$GITHUB_WORKSPACE/tools/win-test.sh" || { echo "::error::tests failed in $module"; failed=1; }
-              echo "::endgroup::"
-              continue
-            fi
-            PACKAGES=./...
-            [ "$module" = cli ] && PACKAGES=$CLI_PACKAGES
-            # A package list given by hand (a shard of tools/ci-shards.py) may name packages this OS excludes by build constraints, which
-            # go test refuses as "setup failed"; keep the packages that have tests here. No package left means nothing to run.
-            if [ "$PACKAGES" != "./..." ]; then
-              PACKAGES=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $PACKAGES)
-              [ -n "$PACKAGES" ] || { echo "no test packages for $RUNNER_OS in this shard"; echo "::endgroup::"; continue; }
-            fi
-            python3 "$GITHUB_WORKSPACE/tools/testwrapper.py" --save "$RUNNER_TEMP/gotest-events/$RUNNER_OS-$module.jsonl" go test $RACE -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $PACKAGES || { echo "::error::tests failed in $module"; failed=1; }
-            echo "::endgroup::"
-          done
-          exit $failed
+          if [ "$RUNNER_OS" = Windows ]; then
+            # The same script a winpool machine runs (tools/win-remote-test.sh): unelevated token plus an elevated pass.
+            EVENTS="$RUNNER_TEMP/gotest-events" "$GITHUB_WORKSPACE/tools/win-test.sh"
+            exit
+          fi
+          # A package list given by hand (a shard of tools/ci-shards.py) may name packages this OS excludes by build constraints, which
+          # go test refuses as "setup failed"; keep the packages that have tests here. No package left means nothing to run.
+          if [ "$PACKAGES" != "./..." ]; then
+            PACKAGES=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $PACKAGES)
+            [ -n "$PACKAGES" ] || { echo "no test packages for $RUNNER_OS in this shard"; exit 0; }
+          fi
+          python3 "$GITHUB_WORKSPACE/tools/testwrapper.py" --save "$RUNNER_TEMP/gotest-events/$RUNNER_OS.jsonl" go test $RACE -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $PACKAGES
       # Every test's result, readable without the log (go test -json lines; tools/gotest-json.py output).
       - name: Test events
         if: ${{ !cancelled() && runner.os != 'Linux' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: gotest-events-${{ matrix.os == 'windows-latest' && format('{0}-windows', matrix.modules) || 'macos' }}
+          name: gotest-events-${{ matrix.module }}-${{ matrix.os == 'windows-latest' && 'windows' || 'macos' }}
           path: ${{ runner.temp }}/gotest-events
 
   # The device harness's own unit tests (no devices, no network), as test's smoke job: a harness
