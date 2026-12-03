@@ -31,8 +31,9 @@ from pairing_lifecycle import command_result  # noqa: E402
 from preview_lifecycle import stoppable_origin  # noqa: E402
 
 BOOT_TIME = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')"
-VM_STATE = ("Get-VM | Select-Object Name,@{n='State';e={$_.State.ToString()}},"
-            "@{n='AutoStart';e={$_.AutomaticStartAction.ToString()}}|ConvertTo-Json -Compress")
+# a host without Hyper-V (a pool runner) has no VMs: no output at all, not an error
+VM_STATE = ("if (Get-Command Get-VM -ErrorAction SilentlyContinue) { ConvertTo-Json -Compress -InputObject @(Get-VM | "
+            "Select-Object Name,@{n='State';e={$_.State.ToString()}},@{n='AutoStart';e={$_.AutomaticStartAction.ToString()}}) }")
 SSH_BACK_BOUND = 360
 SSH_BACK_POLL = 60
 POST_BOUND = 300
@@ -90,8 +91,12 @@ def device_services(device):
                   for s in device.services('Paperboat*'))
 
 
+def parse_vms(text):
+    return json.loads(text) if text.strip() else []
+
+
 def vm_states(device):
-    return json.loads(device.ps('vm states', VM_STATE, timeout=120)[1])
+    return parse_vms(device.ps('vm states', VM_STATE, timeout=120)[1])
 
 
 def linux_online(machine_id):
@@ -238,12 +243,13 @@ def main():
             time.sleep(60)
             outcome['vms_final'] = vm_states(device)
             stamp('vms_restored')
-            outcome['test_host_a_ssh'] = vm_ssh(get_setting('update_test_host'))
-            outcome['test_host_b_ssh'] = vm_ssh(get_setting('update_docker_host'))
-            print(json.dumps({'state': 'host_b_back', 'test_host_b_ssh': outcome['test_host_b_ssh'],
-                              'vms_final': outcome['vms_final']}), flush=True)
-            if not (outcome['test_host_a_ssh'] and outcome['test_host_b_ssh']):
-                raise RuntimeError('the Linux test VMs do not answer ssh after restore')
+            if outcome['vms_pre']:  # the Linux test VMs live on a Hyper-V host only
+                outcome['test_host_a_ssh'] = vm_ssh(get_setting('update_test_host'))
+                outcome['test_host_b_ssh'] = vm_ssh(get_setting('update_docker_host'))
+                print(json.dumps({'state': 'host_b_back', 'test_host_b_ssh': outcome['test_host_b_ssh'],
+                                  'vms_final': outcome['vms_final']}), flush=True)
+                if not (outcome['test_host_a_ssh'] and outcome['test_host_b_ssh']):
+                    raise RuntimeError('the Linux test VMs do not answer ssh after restore')
 
             # The on-device origin died with the reboot: start it again on the SAME port.
             _, stop_second = stoppable_origin(directory, page, port)
