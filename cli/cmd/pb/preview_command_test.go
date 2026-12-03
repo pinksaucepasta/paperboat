@@ -165,6 +165,21 @@ func TestPreviewAndEphemeralTunnelUseEquivalentLaunchValidation(t *testing.T) {
 	}
 }
 
+// G-48: `pb preview --ttl 25h` names the 24 h maximum, not "could not finish the command".
+func TestPreviewTTLOverMaximumNamesTheMaximum(t *testing.T) {
+	command := previewCobraCommandV1()
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	command.SetArgs([]string{"3000", "--ttl", "25h"})
+	err := command.Execute()
+	if !errors.Is(err, ErrPreviewInvalidDuration) {
+		t.Fatalf("err = %v, want ErrPreviewInvalidDuration", err)
+	}
+	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "ttl must not exceed 24h") {
+		t.Fatalf("message = %q, want it to name the 24h maximum", message)
+	}
+}
+
 func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testing.T) {
 	var requestsMu sync.Mutex
 	var requests []string

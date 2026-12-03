@@ -100,6 +100,11 @@ func previewTargetArgs(command *cobra.Command, args []string) error {
 	return err
 }
 
+// previewDurationError is a usage failure, so the message reaches the user instead of the generic one.
+func previewDurationError(message string) error {
+	return usageError{err: fmt.Errorf("%w: %s", ErrPreviewInvalidDuration, message), publicMessage: message}
+}
+
 func runPreviewCobra(command *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return actionHomePreviewLaunch(command)
@@ -121,14 +126,14 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	}
 	ttl, err := command.Flags().GetDuration("ttl")
 	if err != nil || ttl < 0 {
-		return fmt.Errorf("%w: ttl must be zero or a positive duration", ErrPreviewInvalidDuration)
+		return previewDurationError("ttl must be zero or a positive duration")
 	}
 	background, _ := command.Flags().GetBool("background")
 	if background && ttl == 0 {
 		ttl = previewBackgroundDefaultTTL
 	}
 	if ttl > previewMaximumTTL {
-		return fmt.Errorf("%w: ttl must not exceed 24h", ErrPreviewInvalidDuration)
+		return previewDurationError("ttl must not exceed 24h")
 	}
 	allowed, err := viewerAllowList(command)
 	if err != nil {
