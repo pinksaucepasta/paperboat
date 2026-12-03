@@ -427,7 +427,7 @@ func TestEnvironmentVariableCapabilityFilteringAndCaseInsensitiveNames(t *testin
 
 func TestEnvironmentVariableScopePickerUsesGlobalScopeAndDevices(t *testing.T) {
 	items := environmentVariableScopePickerItems([]api.UserMachine{{ID: "host_1", Alias: "host-one", Capabilities: api.MachineCapabilities{EnvironmentInjection: api.MachineCapability{Configured: true}}}})
-	if len(items) != 2 || items[0].ID != "workspace" || items[0].Title != "Personal" || strings.Contains(items[0].Description, "every connected") || !strings.Contains(items[0].Description, "automatic delivery") {
+	if len(items) != 2 || items[0].ID != "workspace" || items[0].Title != "All my machines" || strings.Contains(items[0].Description, "every connected") || !strings.Contains(items[0].Description, "automatic delivery") {
 		t.Fatalf("personal picker item=%+v", items[0])
 	}
 	if items[1].ID != "host_1" || items[1].Title != "host-one" {

@@ -640,7 +640,7 @@ func runEnvironmentVariablesTUI(command *cobra.Command) error {
 	for {
 		selection, selectErr := selector.Choose(selector.Options{Context: command.Context(),
 			Title:    "Environment variables",
-			Subtitle: "Choose a scope",
+			Subtitle: "Where should the variables apply?",
 			Items:    items,
 			Empty:    "No machine scopes are available",
 			Footer:   "↑/↓ move  type to filter  enter open  esc exit",
@@ -672,15 +672,15 @@ func environmentVariableScopePickerItems(machines []api.UserMachine) []selector.
 }
 
 func environmentVariableScopePickerItemsFor(machines []api.UserMachine, workspace string) []selector.Item {
-	name, description, search := "Personal", "Personal global values; automatic delivery to authorized devices", "account personal encrypted"
+	name, description, search := "All my machines", "Encrypted; automatic delivery to every machine you sign in on", "account personal global encrypted"
 	if workspace != "personal" {
-		name, description, search = "My member global", "Private member values in Team "+workspace+"; override shared Team values on your Team devices", workspace+" member private encrypted"
+		name, description, search = "My values in Team "+workspace, "Private to you; override the team's shared values on your devices", workspace+" member private global encrypted"
 	}
 	items := []selector.Item{{ID: "workspace", Title: name, Description: description, Search: search}}
-	deviceDescription := "Personal device override"
+	deviceDescription := "Only this machine"
 	if workspace != "personal" {
-		items = append([]selector.Item{{ID: "team-global", Title: "Shared Team global", Description: "Shared values in Team " + workspace + "; automatic delivery to authorized Team devices", Search: workspace + " shared team global encrypted"}}, items...)
-		deviceDescription = "Private device override in Team " + workspace
+		items = append([]selector.Item{{ID: "team-global", Title: "Team: " + workspace + " (shared)", Description: "Shared with the team; delivered to authorized team devices", Search: workspace + " shared team global encrypted"}}, items...)
+		deviceDescription = "Only this machine, private in Team " + workspace
 	}
 	for _, machine := range environmentVariableMachines(machines) {
 		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: deviceDescription + "  ·  " + machineStatusSummary(machine), Search: machine.ID + " " + machine.Alias + " personal override"})
@@ -689,16 +689,20 @@ func environmentVariableScopePickerItemsFor(machines []api.UserMachine, workspac
 }
 
 func environmentVariableScopeActions(metadata vaultScopeMetadata, canEdit bool) []selector.Item {
-	items := []selector.Item{{ID: "read-only", Title: "Show scope metadata", Description: "Read-only shared Team access; values remain hidden"}}
+	items := []selector.Item{{ID: "read-only", Title: "About this scope", Description: "You can read names only; values stay hidden"}}
 	if canEdit {
-		items = []selector.Item{{ID: "set", Title: "Set variable", Description: "Add or replace a variable with hidden input", Search: "add update"}}
+		items = []selector.Item{{ID: "set", Title: "+ Add variable", Description: "Add or replace; the value is typed hidden", Search: "set add update", Action: true}}
 	}
 	for _, name := range metadata.Names {
 		action := "show:"
 		if canEdit {
 			action = "unset:"
 		}
-		items = append(items, selector.Item{ID: action + name, Title: name, Description: "configured  ·  revision " + fmt.Sprint(metadata.Revision), Search: name})
+		description := "encrypted · value hidden"
+		if canEdit {
+			description = "encrypted · select to remove"
+		}
+		items = append(items, selector.Item{ID: action + name, Title: name, Description: description, Search: name})
 	}
 	return items
 }
