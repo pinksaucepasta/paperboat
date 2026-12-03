@@ -561,7 +561,7 @@ jobs:
     name: Publish five qualified products and signed TUF metadata
     needs: [release-authority, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 35
+    timeout-minutes: 80
     environment: paperboat-tuf-published
     permissions:
       contents: write
@@ -578,7 +578,8 @@ jobs:
         with:
           ref: ${{ needs.release-authority.outputs.source_sha }}
           fetch-depth: 1
-      - name: Require a passing skew check from our hosts
+      - name: Wait for the skew check from our hosts and require it to pass
+        timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -586,13 +587,20 @@ jobs:
           set -euo pipefail
           # SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release> runs the previous release's pb, edge
           # and relay against this commit's server, then the previous release's server on this commit's migrated schema
-          # (deploy/README.md "Migrations and rollback"), on our own host; records paperboat/skew-check on this commit.
+          # (deploy/README.md "Migrations and rollback"), on our own host; records paperboat/skew-check on this commit
+          # only when it finishes, so "missing" and "pending" mean it is still running: wait, never publish before it ends.
           # The combined status holds the latest state per context.
-          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/skew-check")][0].state // "missing"')
-          if test "$state" != success; then
-            echo "::error::The skew check is $state for $RELEASE_SOURCE_SHA. On the release commit run SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release>, then dispatch this workflow with qualification_run set to the tag-push run."
-            exit 1
-          fi
+          for _ in $(seq 180); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/skew-check")][0].state // "missing"')
+            case "$state" in
+              success) exit 0 ;;
+              missing|pending) echo "skew check is $state for $RELEASE_SOURCE_SHA; waiting" ;;
+              *) break ;;
+            esac
+            sleep 15
+          done
+          echo "::error::The skew check is $state for $RELEASE_SOURCE_SHA. On the release commit run SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release>, then dispatch this workflow with qualification_run set to the tag-push run."
+          exit 1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: cli/go.mod

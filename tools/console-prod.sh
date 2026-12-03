@@ -4,7 +4,8 @@
 # The build runs on a GitHub runner (.github/workflows/console-build.yml: Go for the terminal WASM, then next build) into
 # the slot the host is NOT serving from; the host installs the production dependencies for its own platform and starts
 # the new slot. A new slot that does not answer leaves the previous build running.
-# Usage: tools/console-prod.sh   (any worktree; PB_CONSOLE_PROD_HOST overrides the ssh target, the `console_host` target)
+# Usage: tools/console-prod.sh   (any worktree; PB_CONSOLE_PROD_HOST overrides the ssh target, the `console_host` target;
+# PB_CONSOLE_COMMIT=<40-hex commit on origin/main> builds that commit instead of the tip of main, as a release does)
 set -eu
 host=${PB_CONSOLE_PROD_HOST:-$(python3 "$(dirname "$0")/device-smoke/dev_targets.py" console_host)}
 [ -n "$host" ] || { echo "configure console_host in local development targets" >&2; exit 2; }
@@ -18,6 +19,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
 git -C "$repo" fetch -q origin main
 want=$(git -C "$repo" rev-parse FETCH_HEAD)
+if [ -n "${PB_CONSOLE_COMMIT:-}" ]; then
+  printf %s "$PB_CONSOLE_COMMIT" | grep -Eq '^[0-9a-f]{40}$' && git -C "$repo" merge-base --is-ancestor "$PB_CONSOLE_COMMIT" FETCH_HEAD \
+    || { echo "console-prod: PB_CONSOLE_COMMIT must be a 40-hex commit on origin/main" >&2; exit 2; }
+  want=$PB_CONSOLE_COMMIT
+fi
 old=$(ssh "$host" "sed -n 's/^NEXT_DIST_DIR=//p' $dir/slot.env 2>/dev/null" || true)
 case $old in .next-a) new=.next-b ;; *) new=.next-a ;; esac
 work=$(mktemp -d)
