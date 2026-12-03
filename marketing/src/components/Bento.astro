@@ -12,6 +12,12 @@ const fits = [
   ["Inside containers", "No TUN device, no extra Docker flags."],
   ["Its own address", "staging is 127.100.0.7 on your laptop, any port."],
 ]
+// What the laptop's network looks like with Paperboat running: the VPNs keep their adapters, pb adds none.
+const networks = [
+  ["Company VPN", "utun3", "connected"],
+  ["WireGuard", "wg0", "connected"],
+  ["Paperboat", "inside pb", "no adapter"],
+]
 const checks = [
   ["Paired as ", "sandbox-7"],
   ["Secrets loaded from ", "sandbox-env"],
@@ -97,9 +103,24 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       </div>
       <a class="d-link" href="/features/private-access/">Private access →</a>
     </div>
-    <ul class="art g-sage fit-art">
-      {fits.map(([title, text]) => <li class="glass"><b>{title}</b><span>{text}</span></li>)}
-    </ul>
+    <div class="fit">
+      <dl class="fit-list">
+        {fits.map(([title, text]) => <div><dt>{title}</dt><dd>{text}</dd></div>)}
+      </dl>
+      <div class="art g-sage fit-art">
+        <div class="glass net">
+          <p class="net-title">Network on this laptop</p>
+          <ul>
+            {networks.map(([name, device, state]) => (
+              <li><i class:list={["dot", { off: state === "no adapter" }]}></i><b>{name}</b><code>{device}</code><span>{state}</span></li>
+            ))}
+          </ul>
+        </div>
+<pre class="recipe-term fit-term"><span class="dim"># in a container: no TUN, no extra flags</span>
+<span class="prompt">$</span> curl http://staging.{localDomain}:8080/health
+ok</pre>
+      </div>
+    </div>
   </article>
 </div>
 
@@ -368,25 +389,93 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
     font-weight: 600;
   }
 
-  .fit-art {
-    min-height: 0;
+  /* The four points beside the picture, as a plain list. */
+  .fit {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--s3);
-    padding: 28px;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--s2);
   }
 
-  .fit-art li {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 16px 18px;
+  .fit-list {
+    margin: 0;
+    padding: 0 22px 22px;
     font-size: var(--text-small);
   }
 
-  .fit-art span {
+  .fit-list div {
+    padding: 14px 0;
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .fit-list dt {
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .fit-list dd {
+    margin: 4px 0 0;
     color: var(--fog);
     line-height: 1.5;
+  }
+
+  .fit-art {
+    min-height: 300px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: var(--s3);
+    padding: 32px;
+  }
+
+  .net {
+    width: min(100%, 380px);
+    padding: 6px 0;
+    font-size: var(--text-small);
+  }
+
+  .net-title {
+    padding: 8px 16px 10px;
+    border-bottom: 0.5px solid var(--rule);
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .net li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 16px;
+  }
+
+  .net code {
+    font-family: var(--font-mono);
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .net li span {
+    margin-left: auto;
+    color: var(--fog);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #22a35a;
+  }
+
+  .dot.off {
+    background: var(--cobalt);
+  }
+
+  .fit-term {
+    flex: none;
+    align-self: flex-end;
+    width: min(100%, 400px);
+    max-width: none;
+    margin: 0;
   }
 
   @media (max-width: 900px) {
@@ -404,8 +493,12 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       grid-column: auto;
     }
 
-    .fit-art {
+    .fit {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .fit-term {
+      align-self: stretch;
     }
 
     .term-art {
