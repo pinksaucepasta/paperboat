@@ -43,3 +43,23 @@ func TestDrainAnnouncedEndsCarriersAtOnceAfterTheAnnouncement(t *testing.T) {
 		t.Fatalf("redial = %v, want ErrOverload", err)
 	}
 }
+
+// An announcement stuck behind a slow control plane does not hold the carriers past its one-second bound.
+func TestDrainAnnouncedBoundsAStuckAnnouncement(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	cert := certificate(t)
+	c := f.client(address, cert, f.grant(key.NewNode().Public(), cert, "a"))
+	connect(t, c)
+	release := make(chan struct{})
+	defer close(release)
+	start := time.Now()
+	s.DrainAnnounced(t.Context(), func(context.Context) error { <-release; return nil })
+	if _, _, err := c.RecvDetail(); !errors.Is(err, ErrOverload) {
+		t.Fatalf("carrier ended with %v, want ErrOverload", err)
+	}
+	// One second of bound, well under the 5 s drain deadline that would end the carriers anyway.
+	if pause := time.Since(start); pause > 3*time.Second {
+		t.Fatalf("carrier ended %v after shutdown began, want about 1s", pause)
+	}
+}

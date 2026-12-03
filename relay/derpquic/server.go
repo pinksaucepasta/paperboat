@@ -862,8 +862,14 @@ func (s *Server) Drain(deadline time.Time) {
 func (s *Server) DrainAnnounced(ctx context.Context, announce func(context.Context) error) {
 	s.Drain(time.Now().Add(5 * time.Second))
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	_ = announce(ctx)
-	cancel()
+	defer cancel()
+	announced := make(chan struct{})
+	// announce may wait on a heartbeat already in flight before it reads ctx: the carriers end after a second regardless.
+	go func() { defer safego.Report(); defer close(announced); _ = announce(ctx) }()
+	select {
+	case <-announced:
+	case <-ctx.Done():
+	}
 	s.Drain(time.Now())
 }
 
