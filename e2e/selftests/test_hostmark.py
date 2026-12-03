@@ -200,6 +200,9 @@ class MarkerSurvives(unittest.TestCase):
 
     def test_what_every_mac_and_windows_machine_has_is_not_evidence(self):
         self.assertNotRegex(hostmark.WINDOWS_READ, r'(?i)system32')
+        # a runner image's own OpenSSH-Win64 is not pb's: only the exact folder pb installs counts
+        self.assertNotIn('Program Files\\OpenSSH*', hostmark.WINDOWS_READ)
+        self.assertIn("$e.TrimEnd('\\') -ieq (Join-Path $env:ProgramFiles 'OpenSSH')", hostmark.WINDOWS_READ)
         self.assertNotIn('authorized_keys', hostmark.MAC_READ)
 
 

@@ -55,7 +55,7 @@ $paths = @('MARKER', (Join-Path $env:ProgramFiles 'OpenSSH'), (Join-Path $env:Pr
   (Join-Path $env:USERPROFILE 'Paperboat'))
 foreach ($p in $paths) { if (Found $p) { "used`t$p" } }
 foreach ($e in ([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';')) {
-  if ($e -like '*\Program Files\OpenSSH*' -or $e -like '*\Paperboat\*') { "used`tMachine PATH entry $e" }
+  if ($e.TrimEnd('\') -ieq (Join-Path $env:ProgramFiles 'OpenSSH') -or $e -like '*\Paperboat\*') { "used`tMachine PATH entry $e" }
 }
 Get-Service -Name 'Paperboat*' | ForEach-Object { "used`tservice $($_.Name)" }
 'END'
