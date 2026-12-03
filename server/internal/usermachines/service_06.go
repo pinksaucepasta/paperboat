@@ -122,7 +122,9 @@ func (s *Service) RetryPendingRevocations(ctx context.Context) error {
 	for range finalDeleteBatch {
 		var id string
 		found, more := false, false
-		err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// Read committed: the decision rests on the SKIP LOCKED row lock; serializable predicate locks made two workers
+		// abort each other past every retry (db.InReadCommittedTx).
+		err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			machines, err := tx.Queries().LockUserMachinesForFinalDeletion(ctx, skipped)
 			if err != nil || len(machines) == 0 {
 				found = false
