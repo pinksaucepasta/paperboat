@@ -103,8 +103,10 @@ def wait_sees(machine, name, expected, what):
         time.sleep(3)
 
 
-def terminal_sees(machine, name, marker):
-    """The value a brand new terminal session (pb connect) on MACHINE has, read from the terminal."""
+def terminal_sees(machine, name, marker, wait=90):
+    """The value a brand new terminal session (pb connect) on MACHINE has, read from the terminal.
+
+    wait: seconds before giving up; the session normally ends first (its shell exits after the command)."""
     # On the Windows device pb.exe gets its console from `ssh -tt`, where Enter is a carriage return.
     argv = winhost.terminal_argv(PB, ['connect', machine, 'new', '--name', 'smoke-env-' + uuid.uuid4().hex[:6]])
     command = 'printf "%s<%%s>\\n" "$%s"; exit\n' % (marker, name)
@@ -115,7 +117,7 @@ def terminal_sees(machine, name, marker):
     pid, fd = pty.fork()
     if pid == 0:
         os.execvpe(argv[0], argv, dict(os.environ, **winhost.terminal_env(PB)))
-    sent, collected, deadline = False, b'', time.monotonic() + 90
+    sent, collected, deadline = False, b'', time.monotonic() + wait
     while time.monotonic() < deadline:
         ready, _, _ = select.select([fd], [], [], 1)
         if ready:

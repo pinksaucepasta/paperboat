@@ -1102,6 +1102,8 @@ while True:
                            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         elif part:
             print('not a command of this fixture: ' + part)
+    if line.strip().split(' & ')[-1] == 'exit':  # cmd.exe ends the session after `... & exit`
+        break
 """
 
 
@@ -1658,8 +1660,8 @@ class EnvFamilyInPowerShell(FakeCmdMixin, unittest.TestCase):
         with patch.object(winhost, 'terminal_argv', lambda binary, arguments: argv), \
                 patch.object(env_scopes, 'windows', lambda machine: True), \
                 patch.dict(os.environ, {'PB_T_TERM': 'o-77'}):
-            self.assertEqual('o-77', env_scopes.terminal_sees('windows', 'PB_T_TERM', 'PBENVab12cd'))
-            self.assertEqual('', env_scopes.terminal_sees('windows', 'PB_T_NONE', 'PBENVab12cd'))
+            self.assertEqual('o-77', env_scopes.terminal_sees('windows', 'PB_T_TERM', 'PBENVab12cd', wait=20))
+            self.assertEqual('', env_scopes.terminal_sees('windows', 'PB_T_NONE', 'PBENVab12cd', wait=20))
 
 
 class EnvFamilyPlumbing(unittest.TestCase):
