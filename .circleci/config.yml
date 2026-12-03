@@ -48,15 +48,15 @@ jobs:
               'AuthenticationMethods publickey' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \
               'AllowUsers runner' 'UsePAM yes' 'Subsystem sftp /usr/lib/openssh/sftp-server' | sudo tee $dir/sshd_config >/dev/null
             sudo mkdir -p /run/sshd
-            effective=$(sudo /usr/sbin/sshd -T -f $dir/sshd_config)
-            [ "$(grep -c '^listenaddress ' <<<"$effective")" = 1 ] && grep -qx 'listenaddress 127.0.0.1:2222' <<<"$effective" &&
-              grep -qx 'passwordauthentication no' <<<"$effective" && grep -qx 'kbdinteractiveauthentication no' <<<"$effective" ||
+            sudo /usr/sbin/sshd -T -f $dir/sshd_config > /tmp/circlepool-sshd-effective
+            [ "$(grep -c '^listenaddress ' /tmp/circlepool-sshd-effective)" = 1 ] && grep -qx 'listenaddress 127.0.0.1:2222' /tmp/circlepool-sshd-effective &&
+              grep -qx 'passwordauthentication no' /tmp/circlepool-sshd-effective && grep -qx 'kbdinteractiveauthentication no' /tmp/circlepool-sshd-effective ||
               { echo "sshd would listen beyond loopback or accept passwords"; exit 1; }
             sudo /usr/sbin/sshd -f $dir/sshd_config
 
             # The lease: this process runs as `runner` with HOURS in its environment and the deadline counts from its
             # start, which is what the E2E harness's lease probe reads (e2e/fixtures/pool.py).
-            cat > /tmp/circlepool-hold.sh <<'HOLD'
+            cat > /tmp/circlepool-hold.sh \<<'HOLD'
             set -euo pipefail
             key=~/.ssh/circlepool_tunnel; known=~/.ssh/circlepool_known_hosts
             (umask 077; printf '%s' "$CIRCLEPOOL_TUNNEL_KEY_B64" | base64 -d > "$key")
