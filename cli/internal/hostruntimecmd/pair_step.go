@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"golang.org/x/term"
 )
 
@@ -37,29 +38,12 @@ type pairStep struct {
 	settled  bool
 }
 
-// Frames match cli/tools/install.sh: braille on a UTF-8 terminal, ASCII on any other terminal.
+// Frames and locale rule are the TUI's (selector), so every pb spinner looks the same.
 var (
-	brailleFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-	asciiFrames   = []string{"|", "/", "-", `\`}
+	asciiFrames      = selector.ASCIIFrames
+	utf8Locale       = selector.UTF8Locale
+	spinnerFramesFor = selector.SpinnerFrames
 )
-
-// utf8Locale reports whether the effective character locale (LC_ALL, then LC_CTYPE, then LANG) is UTF-8.
-func utf8Locale(getenv func(string) string) bool {
-	for _, key := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
-		if value := getenv(key); value != "" {
-			value = strings.ToLower(value)
-			return strings.Contains(value, "utf-8") || strings.Contains(value, "utf8")
-		}
-	}
-	return false
-}
-
-func spinnerFramesFor(getenv func(string) string) []string {
-	if utf8Locale(getenv) {
-		return brailleFrames
-	}
-	return asciiFrames
-}
 
 // StartWaitStep shows a live step line on w (a spinner with elapsed seconds on a terminal, "still waiting"
 // lines otherwise) until the returned function is called with the outcome. pb login uses it for its approval

@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
@@ -22,6 +24,8 @@ type styleSet struct {
 	accent         lipgloss.Style
 	subtitle       lipgloss.Style
 	selected       lipgloss.Style
+	selectedDetail lipgloss.Style
+	bar            lipgloss.Style
 	action         lipgloss.Style
 	favorite       lipgloss.Style
 	favoriteMarker lipgloss.Style
@@ -71,7 +75,9 @@ func buildStyles(tui preferences.TUI, mono bool) styleSet {
 		title:          accentStyle.Bold(true),
 		accent:         accentStyle,
 		subtitle:       lipgloss.NewStyle().Faint(true),
-		selected:       lipgloss.NewStyle().Reverse(true),
+		selected:       accentStyle.Bold(true),
+		selectedDetail: accentStyle,
+		bar:            accentStyle.Bold(true),
 		action:         accentStyle.Bold(true),
 		favorite:       accentStyle.Bold(true),
 		favoriteMarker: accentStyle.Bold(true),
@@ -146,7 +152,7 @@ func accentColor(tui preferences.TUI) color.Color {
 	case "dark":
 		return lipgloss.Color("#6F8CFF")
 	case "terminal":
-		return nil
+		return lipgloss.Color("4") // the terminal's own blue: follows its light/dark palette
 	default:
 		return brandColor()
 	}
@@ -238,6 +244,9 @@ func joinKeyLabels(keys []string) string {
 }
 
 func keyLabel(key string) string {
+	if arrow, ok := map[string]string{"up": "Up", "down": "Down", "left": "Left", "right": "Right"}[key]; ok && !UTF8Locale(os.Getenv) {
+		return arrow // arrows are not in every non-UTF-8 code page
+	}
 	switch key {
 	case "up":
 		return "↑"
@@ -272,6 +281,40 @@ func keyLabel(key string) string {
 		return modifier + "+" + value
 	}
 	return key
+}
+
+// Spinner frames are shared with the non-TUI step lines (hostruntimecmd pair_step) and the curl
+// installer: braille on a UTF-8 locale, ASCII on any other terminal (Windows conhost, LANG=C).
+var (
+	BrailleFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	ASCIIFrames   = []string{"|", "/", "-", `\`}
+)
+
+// UTF8Locale reports whether the effective character locale (LC_ALL, then LC_CTYPE, then LANG) is UTF-8.
+func UTF8Locale(getenv func(string) string) bool {
+	for _, key := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if value := getenv(key); value != "" {
+			value = strings.ToLower(value)
+			return strings.Contains(value, "utf-8") || strings.Contains(value, "utf8")
+		}
+	}
+	return runtime.GOOS == "windows" && os.Getenv("WT_SESSION") != "" // Windows Terminal sets no locale but renders UTF-8
+}
+
+// SpinnerFrames returns the frames for the current locale.
+func SpinnerFrames(getenv func(string) string) []string {
+	if UTF8Locale(getenv) {
+		return BrailleFrames
+	}
+	return ASCIIFrames
+}
+
+// tuiSpinner is every TUI loader: bubbles' braille Dot, or ASCII where braille cannot render.
+func tuiSpinner() spinner.Spinner {
+	if UTF8Locale(os.Getenv) {
+		return spinner.Dot
+	}
+	return spinner.Spinner{Frames: ASCIIFrames, FPS: time.Second / 10}
 }
 
 func loadingFooter(ctx context.Context, width int) string {

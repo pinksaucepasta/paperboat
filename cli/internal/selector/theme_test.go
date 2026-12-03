@@ -17,6 +17,7 @@ import (
 )
 
 func TestThemeAndKeysStayIsolatedPerContext(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8") // arrow labels need a UTF-8 locale
 	dark := preferences.WithContext(context.Background(), preferences.Document{
 		Version: 1,
 		TUI: preferences.TUI{
@@ -113,7 +114,7 @@ func TestNoColorEnvironmentStripsEveryThemeColor(t *testing.T) {
 			t.Errorf("NO_COLOR left a %s background: %#v", name, style.GetBackground())
 		}
 	}
-	if !styles.selected.GetReverse() || !styles.title.GetBold() {
+	if !styles.selected.GetBold() || !styles.bar.GetBold() || !styles.title.GetBold() {
 		t.Fatal("NO_COLOR must keep the non-colour emphasis")
 	}
 	t.Setenv("NO_COLOR", "")
@@ -185,6 +186,7 @@ func TestFirstPaintHasNoAccentUntilBackgroundIsKnown(t *testing.T) {
 }
 
 func TestFooterIsDrawnFromTheBindingsThatHandleKeys(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8") // arrow labels need a UTF-8 locale
 	ctx := preferences.WithContext(context.Background(), preferences.Document{Version: 1, TUI: preferences.TUI{Keys: map[string]string{"select": "ctrl+j", "back": "alt+left"}}})
 	footer := Footer(0, Move(ctx, "move"), Binding(ctx, "select", "select"), Binding(ctx, "back", "back"), Leave(ctx, "cancel"))
 	for _, want := range []string{"↑/↓ move", "Enter/Ctrl+J select", "Esc/Alt+← back", "Esc/Alt+←/Ctrl+C cancel"} {

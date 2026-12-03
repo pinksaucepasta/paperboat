@@ -457,7 +457,7 @@ func (m loadingModel) render() string {
 	for _, line := range boat {
 		lines = append(lines, truncateLine(line, lineWidth))
 	}
-	lines = append(lines, "", truncateLine("  "+m.spin.View()+"  "+SanitizeText(m.detail), lineWidth))
+	lines = append(lines, "", truncateLine("  "+m.spin.View()+" "+styles.subtitle.Render(SanitizeText(m.detail)), lineWidth))
 	if height == 1 {
 		return styles.help.Render(loadingFooter(m.ctx, lineWidth))
 	}
@@ -493,7 +493,7 @@ func Loading(ctx context.Context, title, detail string, input *os.File, output i
 	workerDone := make(chan struct{})
 	var workerErr error
 	go func() { defer close(workerDone); workerErr = loadingWork(workCtx, work) }()
-	model := loadingModel{spin: spinner.New(spinner.WithSpinner(spinner.Line)), ctx: ctx, title: title, detail: detail, width: 80, height: 24, cancel: cancel, work: func(context.Context) error { <-workerDone; return workerErr }}
+	model := loadingModel{spin: spinner.New(spinner.WithSpinner(tuiSpinner()), spinner.WithStyle(stylesForContext(ctx).accent)), ctx: ctx, title: title, detail: detail, width: 80, height: 24, cancel: cancel, work: func(context.Context) error { <-workerDone; return workerErr }}
 	programOptions := ProgramOptions(input, output)
 	if ScreenActive() {
 		writeScreen(output, model.render()+"\x1b[H")
@@ -808,29 +808,36 @@ func (m chooserModel) render() string {
 	body = append(body, "")
 	end := min(len(m.choices.visible), m.choices.offset+m.choices.rows)
 	compact := isCompact(m.options.Context)
+	bar := "|" // the selection marker, ASCII off UTF-8
+	if UTF8Locale(os.Getenv) {
+		bar = "│"
+	}
 	for visibleIndex := m.choices.offset; visibleIndex < end; visibleIndex++ {
 		item := m.choices.items[m.choices.visible[visibleIndex]]
-		prefix := "     "
-		if visibleIndex == m.choices.selected {
-			prefix = "  >  "
+		// A left bar plus accent text marks the selection (NO_COLOR keeps the bar and bold).
+		gutter, active := "   ", visibleIndex == m.choices.selected
+		if active {
+			gutter = " " + styles.bar.Render(bar) + " "
 		}
-		plainTitle := prefix + item.Title
+		name := truncateLine(item.Title, max(1, lineWidth-5))
+		detail := styles.subtitle.Render(truncateLine(item.Description, max(1, lineWidth-3)))
+		switch {
+		case active:
+			name = styles.selected.Render(name)
+			detail = styles.selectedDetail.Render(truncateLine(item.Description, max(1, lineWidth-3)))
+		case item.Action:
+			name = styles.action.Render(name)
+		case item.Favorite:
+			name = styles.favorite.Render(name)
+		}
 		if item.Favorite {
-			plainTitle += " ◆"
+			name += " " + styles.favoriteMarker.Render("◆")
 		}
-		title := truncateLine(plainTitle, lineWidth)
-		detail := truncateLine("     "+item.Description, lineWidth)
-		if visibleIndex == m.choices.selected {
-			title = styles.selected.Render(title + strings.Repeat(" ", max(0, lineWidth-ansi.StringWidth(title))))
-		} else if item.Action {
-			title = styles.action.Render(title)
-		} else if item.Favorite {
-			name := truncateLine(prefix+item.Title, max(1, lineWidth-2))
-			title = styles.favorite.Render(name) + " " + styles.favoriteMarker.Render("◆")
-		}
-		body = append(body, truncateLine(title, lineWidth))
-		if !compact {
-			body = append(body, styles.subtitle.Render(detail))
+		body = append(body, gutter+name)
+		if !compact && item.Description != "" {
+			body = append(body, gutter+detail)
+		} else if !compact {
+			body = append(body, "")
 		}
 	}
 	if len(m.choices.visible) == 0 {

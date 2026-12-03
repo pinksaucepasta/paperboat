@@ -370,7 +370,7 @@ func TestChooserRendersActionItemsDistinctly(t *testing.T) {
 		height:  24,
 	}
 	view := model.View().Content
-	if !strings.Contains(view, stylesForContext(model.options.Context).action.Render("     + Add machine")) {
+	if !strings.Contains(view, stylesForContext(model.options.Context).action.Render("+ Add machine")) {
 		t.Fatalf("action item was not accented: %q", view)
 	}
 }
@@ -420,7 +420,7 @@ func TestChooserRendersFavoriteItemsWithAccent(t *testing.T) {
 	}
 	view := model.View().Content
 	styles := stylesForContext(model.options.Context)
-	if !strings.Contains(view, styles.favorite.Render("     Favorite")+" "+styles.favoriteMarker.Render("◆")) {
+	if !strings.Contains(view, styles.favorite.Render("Favorite")+" "+styles.favoriteMarker.Render("◆")) {
 		t.Fatalf("favorite item was not accented: %q", view)
 	}
 }
