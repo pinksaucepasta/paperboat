@@ -70,6 +70,10 @@ export const installScriptUrl = (path: InstallScript) => `${sourceUrl}/blob/${re
  */
 export const schemaUrl = (name: "policy" | "recipe" | "config-sync") => `${sourceUrl}/releases/latest/download/${name}.schema.json`
 
+/** Links that leave the site open in a new tab; the console stays in this one. */
+export const linkTarget = (href: string) =>
+  /^https?:/.test(href) && !href.startsWith(consoleUrl) ? { target: "_blank", rel: "noopener" } : {}
+
 /** One address: it serves install.sh to curl and install.ps1 to PowerShell. */
 export const installCommand = `curl -fsSL ${installerBase} | sh`
 export const windowsInstallCommand = `irm ${installerBase} | iex`

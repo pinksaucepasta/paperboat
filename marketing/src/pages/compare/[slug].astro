@@ -64,7 +64,7 @@ const schema = [
                   <td>
                     {row.them.text}
                     {row.them.source && (
-                      <a class="src" href={row.them.source} rel="noopener" aria-label={`Source: ${host(row.them.source)}`}>
+                      <a class="src" href={row.them.source} target="_blank" rel="noopener" aria-label={`Source: ${host(row.them.source)}`}>
                         ↗
                       </a>
                     )}
@@ -102,7 +102,7 @@ const schema = [
               <p>
                 {point.body}
                 {point.source && (
-                  <a class="src" href={point.source} rel="noopener" aria-label={`Source: ${host(point.source)}`}>
+                  <a class="src" href={point.source} target="_blank" rel="noopener" aria-label={`Source: ${host(point.source)}`}>
                     ↗
                   </a>
                 )}
@@ -127,7 +127,7 @@ const schema = [
         <div class="price-col">
           <h3>{product.label}</h3>
           <ul>{product.pricing.lines.map((line) => <li>{line}</li>)}</ul>
-          <a class="price-src" href={product.pricing.source} rel="noopener">{host(product.pricing.source)} ↗</a>
+          <a class="price-src" href={product.pricing.source} target="_blank" rel="noopener">{host(product.pricing.source)} ↗</a>
         </div>
         <div class="price-col">
           <h3>Paperboat</h3>

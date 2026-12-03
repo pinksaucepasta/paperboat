@@ -56,6 +56,10 @@ for (const [path, html] of pages) {
   descriptions.set(description, path)
   if ((html.match(/<h1[\s>]/g) ?? []).length !== 1) fail(path, "needs exactly one h1")
 
+  // Links that leave the site open in a new tab; the console opens in this one.
+  for (const [tag, href] of html.matchAll(/<a\s[^>]*href="(https?:[^"]*)"[^>]*>/g))
+    if (!href.startsWith(config.console_url) && !/target="_blank"/.test(tag)) fail(path, `link to ${href} does not open in a new tab`)
+
   // Canonical, share image and sitemap agree with whether the page is indexable.
   const canonical = first(html, /<link rel="canonical" href="([^"]*)"/)
   if (!noindex && canonical !== new URL(path, env.PAPERBOAT_SITE_URL).href) fail(path, `canonical is ${canonical}`)

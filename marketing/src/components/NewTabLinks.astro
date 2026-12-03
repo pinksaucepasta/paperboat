@@ -1,0 +1,6 @@
+---
+/** Renders its content with links that leave the site opening in a new tab (for Markdown, which has no attribute syntax). */
+const html = (await Astro.slots.render("default")).replace(/<a href="(https?:)/g, '<a target="_blank" rel="noopener" href="$1')
+---
+
+<Fragment set:html={html} />

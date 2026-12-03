@@ -2,6 +2,7 @@
 import { render } from "astro:content"
 import Page from "../../layouts/Page.astro"
 import NightEnd from "../../components/NightEnd.astro"
+import NewTabLinks from "../../components/NewTabLinks.astro"
 import { postDate, posts } from "../../blog"
 import { breadcrumbSchema } from "../../schema"
 
@@ -38,11 +39,11 @@ const article = {
       <a class="back" href="/blog/">← Blog</a>
       <h1>{post.data.title}</h1>
       <p class="byline">
-        <a href={post.data.authorUrl} rel="author">{post.data.author}</a> · <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
+        <a href={post.data.authorUrl} target="_blank" rel="author noopener">{post.data.author}</a> · <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
       </p>
     </header>
     <div class="body">
-      <Content />
+      <NewTabLinks><Content /></NewTabLinks>
     </div>
   </article>
   <NightEnd />

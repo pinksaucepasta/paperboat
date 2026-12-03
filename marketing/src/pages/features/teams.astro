@@ -1,7 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { addonPrices, addons, auditRetention, plans } from "../../site"
+import { addonPrices, addons, auditRetention, plans, schemaUrl } from "../../site"
 
 const faq = [
   {
@@ -11,6 +11,10 @@ const faq = [
   {
     q: "Do I need the Team plan for tags, rules and API tokens?",
     a: `No. They work on Free and Pro too, for example to give a CI token nothing but commands on machines tagged ci. Team adds members, roles and audit log export, and single sign-on and directory sync as add-ons (${addonPrices}).`,
+  },
+  {
+    q: "Can an AI agent write the policy file?",
+    a: `Yes. Give your agent the <a href="${schemaUrl("policy")}" target="_blank" rel="noopener">policy schema</a>, or have it run <code>pb policy schema</code>: every key and example, exact.`,
   },
   {
     q: "What happens when someone leaves?",

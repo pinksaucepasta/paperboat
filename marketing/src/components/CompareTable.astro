@@ -136,7 +136,7 @@ const empty = (text: string) => text === "n/a" || text === "No"
           <ol>
             {footnotes.get(product.slug)!.map((url, index) => (
               <li id={`src-${product.slug}-${index + 1}`}>
-                <a href={url} rel="noopener">
+                <a href={url} target="_blank" rel="noopener">
                   {url.replace(/^https:\/\//, "")}
                 </a>
               </li>

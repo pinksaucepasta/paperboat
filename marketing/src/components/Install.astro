@@ -55,7 +55,7 @@ const commands = selfhost
     </div>
     {
       commands.map((item) => (
-        <a class:list={["script", `os-${item.key}`]} href={item.script} rel="noopener">
+        <a class:list={["script", `os-${item.key}`]} href={item.script} target="_blank" rel="noopener">
           View install script <Icon name="arrow-up-right" size={14} />
         </a>
       ))
