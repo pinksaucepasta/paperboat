@@ -27,7 +27,10 @@ HTTP_SERVER = ('import http.server as h\n'
                '        if s.command != "HEAD": s.wfile.write(b)\n'
                '    do_GET = do_POST = do_HEAD = reply\n'
                '    def log_message(s, *a): pass\n'
-               'server = h.ThreadingHTTPServer(("127.0.0.1", 0), H)\n'
+               'class S(h.ThreadingHTTPServer):\n'
+               '    def server_bind(s):  # the default looks 127.0.0.1 up by name: 30 s or more on a macOS runner\n'
+               '        h.socketserver.TCPServer.server_bind(s); s.server_name, s.server_port = "127.0.0.1", s.socket.getsockname()[1]\n'
+               'server = S(("127.0.0.1", 0), H)\n'
                'open("port.tmp", "w").write(str(server.server_port) + "\\n")\n'
                'import os; os.replace("port.tmp", "port"); server.serve_forever()\n')
 

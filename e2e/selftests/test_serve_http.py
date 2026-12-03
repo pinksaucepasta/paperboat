@@ -37,6 +37,16 @@ class ServeHttp(unittest.TestCase):
         self.addCleanup(one.sh, f'kill "$(cat {one._servers[port]}/pid)"')
         self.assertGreater(port, 0)
 
+    def test_the_server_never_looks_its_own_address_up_by_name(self):
+        # HTTPServer.server_bind calls socket.getfqdn(): a slow reverse lookup (macOS runners) kept the port file away 30 s
+        (self.directory / 'sitecustomize.py').write_text('import socket\n'
+                                                         'socket.getfqdn = lambda *a: (_ for _ in ()).throw(AssertionError("getfqdn"))\n')
+        one = device(self.directory)
+        with mock.patch.dict(os.environ, {'PYTHONPATH': str(self.directory)}):
+            port = one.serve_http('hello')
+        self.addCleanup(one.sh, f'kill "$(cat {one._servers[port]}/pid)"')
+        self.assertGreater(port, 0)
+
     def test_a_python_that_dies_fails_at_once_and_the_error_says_so(self):
         bin_dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, bin_dir, True)
