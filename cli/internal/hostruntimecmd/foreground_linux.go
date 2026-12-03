@@ -418,6 +418,15 @@ func applyUserForegroundLayout(environ func(string) string) error {
 	if err != nil {
 		return err
 	}
+	// XDG_STATE_HOME / XDG_RUNTIME_DIR are created into: an existing one must be the user's own directory, not a link
+	// another user planted (a shared /tmp), as tailscaled refuses a state directory it does not own.
+	for _, key := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
+		if base := environ(key); filepath.IsAbs(base) {
+			if info, err := os.Lstat(base); err == nil && (!info.IsDir() || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid())) {
+				return errors.New(key + " " + base + " is not a directory this user owns; point it at one, or unset it")
+			}
+		}
+	}
 	// The home becomes the 0700 workspace it owns: never another user's (sudo keeping the caller's HOME).
 	if info, err := os.Lstat(environ("HOME")); err == nil && info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return errors.New("HOME " + environ("HOME") + " belongs to another user; run pb daemon --foreground with that user's own HOME (sudo -H)")

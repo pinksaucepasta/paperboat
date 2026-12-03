@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -132,5 +133,30 @@ func TestOwnerEnvironmentCarriesUserMode(t *testing.T) {
 		if !has(ownerEnvironment(account, nil)) {
 			t.Fatal("user mode not passed to the owner")
 		}
+	}
+}
+
+// An XDG base that is a link (or not the user's own directory) is refused before anything is created through it.
+func TestForegroundLayoutRefusesALinkedXDGBase(t *testing.T) {
+	saveForegroundLayout(t)
+	home, elsewhere := t.TempDir(), t.TempDir()
+	link := filepath.Join(home, "state-link")
+	if err := os.Symlink(elsewhere, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
+		environment := map[string]string{"HOME": home, key: link}
+		err := applyUserForegroundLayout(func(k string) string { return environment[k] })
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Fatalf("%s through a link: %v", key, err)
+		}
+	}
+	own := filepath.Join(home, "own")
+	if err := os.Mkdir(own, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	environment := map[string]string{"HOME": home, "XDG_STATE_HOME": own, "XDG_RUNTIME_DIR": own}
+	if err := applyUserForegroundLayout(func(k string) string { return environment[k] }); err != nil {
+		t.Fatalf("the user's own XDG directories refused: %v", err)
 	}
 }
