@@ -84,3 +84,21 @@ func TestPurgeForegroundLayoutLeavesASystemdMachineAlone(t *testing.T) {
 		t.Fatalf("a systemd machine's files were touched: %v", err)
 	}
 }
+
+// A non-root container uninstall removes the supervisor's state, socket and session-owner directories too (they
+// were left behind); only root also removes the system binary.
+func TestPurgeForegroundLayoutRemovesANonRootLayout(t *testing.T) {
+	useForegroundLayout(t)
+	foregroundPurgeAsRoot = func() bool { return false }
+	if err := purgeForegroundLayout(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{foregroundState, foregroundHostdDir, foregroundUpdatedDir} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s survived a non-root uninstall: %v", path, err)
+		}
+	}
+	if _, err := os.Lstat(foregroundBinary); err != nil {
+		t.Fatalf("a non-root uninstall removed the system binary: %v", err)
+	}
+}

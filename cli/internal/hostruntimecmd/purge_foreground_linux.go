@@ -23,17 +23,20 @@ var foregroundBinary = "/usr/local/bin/pb"
 // it is named for an account, so the per-account sweep never saw it (G-07 stock root container: uninstall reported
 // uninstalled:true and left all of it).
 func foregroundLayoutPaths() []string {
-	paths := []string{filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(os.Geteuid())), foregroundBinary}
+	paths := []string{filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(os.Geteuid()))}
+	if foregroundPurgeAsRoot() {
+		paths = append(paths, foregroundBinary) // a user's own pb goes with its per-user install
+	}
 	if state, run, err := foregroundDirs(os.Getenv); err == nil {
 		paths = append(paths, state, run)
 	}
 	return paths
 }
 
-// purgeForegroundLayout removes the container layout on a root machine without systemd, then fails naming anything
+// purgeForegroundLayout removes the container layout on a machine without systemd, for root or any user, then fails naming anything
 // still there, so uninstall never reports success over it. It runs after the foreground daemon was stopped.
 func purgeForegroundLayout() error {
-	if !foregroundPurgeAsRoot() || !NoSystemd() {
+	if !NoSystemd() {
 		return nil
 	}
 	var result error
