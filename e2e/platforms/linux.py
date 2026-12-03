@@ -100,7 +100,9 @@ class LinuxDevice(PosixDevice):
         self.write(directory + '/body', body.encode() if isinstance(body, str) else body)
         self.write(directory + '/server.py', HTTP_SERVER.encode())
         out = self.sh(f'cd {shlex.quote(directory)} && (nohup python3 server.py >server.log 2>&1 </dev/null & echo $! >pid); '
-                      'for i in $(seq 150); do [ -s port ] && break; sleep 0.2; done; cat port || cat server.log', timeout=60)
+                      'for i in $(seq 150); do [ -s port ] && break; kill -0 "$(cat pid)" 2>/dev/null || break; sleep 0.2; done; '
+                      'cat port 2>/dev/null || { cat server.log; command -v python3; ps -o pid,stat,command -p "$(cat pid)" 2>&1; }',
+                      timeout=60)
         lines = out.stdout.strip().splitlines()
         if not lines or not lines[-1].isdigit():
             raise V.SetupError(f'the fixture web server did not start on {self.label}: {out.output[-800:]}')
