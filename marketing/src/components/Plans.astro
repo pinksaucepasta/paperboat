@@ -286,6 +286,26 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     border-radius: 999px;
   }
 
+  /* The Pro card sits halfway between Free (white) and Team (blue). Grey text fails contrast on it, so secondary
+     text is ink at 75% (over 4.5:1). */
+  .plan:nth-child(2) {
+    background: color-mix(in srgb, var(--paper) 50%, var(--cobalt));
+    box-shadow: 0 20px 50px -30px rgb(15 61 216 / 0.45);
+  }
+
+  .plan:nth-child(2) :is(.who, .per, .rows dt) {
+    color: rgb(20 20 20 / 0.75);
+  }
+
+  .plan:nth-child(2) .rows div {
+    border-color: rgb(20 20 20 / 0.14);
+  }
+
+  .plan:nth-child(2) .extras li {
+    color: var(--ink);
+    box-shadow: inset 0 0 0 0.5px rgb(20 20 20 / 0.3);
+  }
+
   /* The Team card is the brand blue: white text at 0.82 and above keeps contrast over 4.5:1 on it. */
   .plan:last-child {
     background: var(--cobalt);
