@@ -28,4 +28,4 @@ jobs:
           (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
 workflows:
   probe:
-    jobs: [linux, windows]
+    jobs: [linux]
