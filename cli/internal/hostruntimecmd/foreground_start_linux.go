@@ -5,16 +5,29 @@ package hostruntimecmd
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
-// foregroundLockPath is the one-supervisor lock pb daemon --foreground holds for its lifetime.
-var foregroundLockPath = "/run/paperboat-foreground.lock"
+// foregroundLockPath overrides the one-supervisor lock's path in tests; empty means the invoking user's state
+// directory (foregroundDirs), so root and every --user uid each get their own lock on their own state.
+var foregroundLockPath = ""
 
-// lockForeground takes the one-supervisor lock. held is false when another supervisor has it. A /run that cannot
-// hold the file (a non-root user, a read-only root) skips the lock.
+// lockForeground takes the one-supervisor lock. held is false when another supervisor has it. A state directory
+// that cannot hold the file skips the lock.
 func lockForeground() (lock *os.File, held bool, err error) {
-	file, err := os.OpenFile(foregroundLockPath, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	path := foregroundLockPath
+	if path == "" {
+		state, _, err := foregroundDirs(os.Getenv)
+		if err != nil {
+			return nil, true, nil
+		}
+		if err := os.MkdirAll(state, 0o700); err != nil {
+			return nil, true, nil
+		}
+		path = filepath.Join(state, "supervisor.lock")
+	}
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, true, nil
 	}

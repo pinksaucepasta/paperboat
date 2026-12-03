@@ -43,6 +43,12 @@ func TestForegroundUserLayout(t *testing.T) {
 	if err := prepareForegroundState(runtimeRoot, tokenFile); err != nil {
 		t.Fatalf("state tree: %v", err)
 	}
+	if os.Geteuid() != 0 {
+		// a HOME owned by someone else (here root's /) is refused before anything is chowned
+		if err := applyUserForegroundLayout(func(key string) string { return map[string]string{"HOME": "/usr"}[key] }); err == nil {
+			t.Fatal("another user's HOME accepted")
+		}
+	}
 	for _, bad := range []string{"", "/"} {
 		if err := applyUserForegroundLayout(func(string) string { return bad }); err == nil {
 			t.Fatalf("HOME %q accepted", bad)

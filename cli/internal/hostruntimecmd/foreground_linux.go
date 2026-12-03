@@ -418,6 +418,10 @@ func applyUserForegroundLayout(environ func(string) string) error {
 	if err != nil {
 		return err
 	}
+	// The home becomes the 0700 workspace it owns: never another user's (sudo keeping the caller's HOME).
+	if info, err := os.Lstat(environ("HOME")); err == nil && info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return errors.New("HOME " + environ("HOME") + " belongs to another user; run pb daemon --foreground with that user's own HOME (sudo -H)")
+	}
 	foregroundUID, foregroundGID = os.Geteuid(), os.Getegid()
 	foregroundRootUID, foregroundRootGID = foregroundUID, foregroundGID
 	foregroundState, foregroundWorkspace = state, filepath.Clean(environ("HOME"))

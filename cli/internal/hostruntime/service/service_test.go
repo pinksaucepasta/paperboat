@@ -331,6 +331,9 @@ func TestLocalDaemonDefinitionsUsePerUserDomains(t *testing.T) {
 // root has no systemd user manager in containers or under cloud-init: its daemon and config sync
 // are system units with the same install and removal paths.
 func TestRootUserServicesAreSystemUnits(t *testing.T) {
+	old := rootSystemUnits
+	rootSystemUnits = func() bool { return true }
+	t.Cleanup(func() { rootSystemUnits = old })
 	for _, kind := range []string{DaemonKind, ConfigKind} {
 		t.Run(kind, func(t *testing.T) {
 			unitName := map[string]string{DaemonKind: "paperboatd.service", ConfigKind: ConfigUnit}[kind]

@@ -136,3 +136,18 @@ func TestDetachedHelperDaemon(t *testing.T) {
 	}
 	time.Sleep(5 * time.Minute)
 }
+
+// Root without systemd (a container) has no units: its per-user services live under its home like any user's, so
+// the daemon definition is written and read at the same path (review of the whoever-installs change).
+func TestRootServiceRootWithoutSystemdIsItsHome(t *testing.T) {
+	old := SystemdAvailable
+	t.Cleanup(func() { SystemdAvailable = old })
+	SystemdAvailable = func() bool { return false }
+	if got := UserServiceRoot("linux", "/root", 0); got != "/root" {
+		t.Fatalf("root without systemd: service root %q, want /root", got)
+	}
+	SystemdAvailable = func() bool { return true }
+	if got := UserServiceRoot("linux", "/root", 0); got != "/" {
+		t.Fatalf("root with systemd: service root %q, want /", got)
+	}
+}

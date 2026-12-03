@@ -23,6 +23,8 @@ var SystemdAvailable = func() bool {
 	return err == nil
 }
 
+func init() { rootSystemUnits = func() bool { return SystemdAvailable() } }
+
 // detachedLogLimit bounds the detached daemon's log: a start that finds it larger begins a new one.
 const detachedLogLimit = 4 << 20
 

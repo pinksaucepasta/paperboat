@@ -3,9 +3,7 @@
 package inbox
 
 import (
-	"errors"
 	"os"
-	"os/user"
 	"syscall"
 	"testing"
 	"time"
@@ -20,11 +18,10 @@ func (s statInfo) ModTime() time.Time { return time.Time{} }
 func (s statInfo) IsDir() bool        { return true }
 func (s statInfo) Sys() any           { return &s.stat }
 
-func TestOwnershipServiceAccountOnlyForRoot(t *testing.T) {
-	oldEUID, oldLookup := currentEUID, lookupServiceAccount
-	t.Cleanup(func() { currentEUID, lookupServiceAccount = oldEUID, oldLookup })
-	lookupServiceAccount = func() (*user.User, error) { return &user.User{Uid: "10001", Username: "paperboat"}, nil }
-	owned := func(uid uint32) os.FileInfo { return statInfo{stat: syscall.Stat_t{Uid: uid}} }
+// Only the caller's own Inbox is accepted, root included: no other account's (the container service account is gone).
+func TestOwnershipOnlyTheCallersOwn(t *testing.T) {
+	old := currentEUID
+	t.Cleanup(func() { currentEUID = old })
 	for _, tc := range []struct {
 		name      string
 		euid      int
@@ -32,12 +29,11 @@ func TestOwnershipServiceAccountOnlyForRoot(t *testing.T) {
 		mode      os.FileMode
 		wantError bool
 	}{
-		{"root CLI, service-account inbox", 0, 10001, 0o700, false},
-		{"root CLI, other user's inbox", 0, 1000, 0o700, true},
-		{"root CLI, service-account inbox group-writable", 0, 10001, 0o770, true},
-		{"non-root CLI, service-account inbox", 1000, 10001, 0o700, true},
-		{"non-root CLI, other user's inbox", 1000, 1001, 0o700, true},
-		{"non-root CLI, own inbox", 1000, 1000, 0o700, false},
+		{"root, own inbox", 0, 0, 0o700, false},
+		{"root, uid-10001 inbox", 0, 10001, 0o700, true},
+		{"non-root, own inbox", 1000, 1000, 0o700, false},
+		{"non-root, other user's inbox", 1000, 1001, 0o700, true},
+		{"non-root, own inbox group-writable", 1000, 1000, 0o770, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			currentEUID = func() int { return tc.euid }
@@ -46,15 +42,6 @@ func TestOwnershipServiceAccountOnlyForRoot(t *testing.T) {
 				t.Fatalf("validateInboxPath error = %v, want error %v", err, tc.wantError)
 			}
 		})
-	}
-	currentEUID = func() int { return 0 }
-	lookupServiceAccount = func() (*user.User, error) { return nil, errors.New("no such user") }
-	if ownedByCurrentUser(owned(10001)) {
-		t.Fatal("root accepted a non-root owner with no service account on this machine")
-	}
-	lookupServiceAccount = func() (*user.User, error) { return &user.User{Uid: "0"}, nil }
-	if ownedByCurrentUser(owned(10001)) {
-		t.Fatal("a uid-0 service account widened ownership")
 	}
 }
 

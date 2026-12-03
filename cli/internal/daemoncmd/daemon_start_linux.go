@@ -113,7 +113,7 @@ func spawnForegroundDaemon(configPath, logPath string) error {
 	if configPath != "" {
 		args = append([]string{"--config", configPath}, args...)
 	}
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}

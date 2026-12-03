@@ -158,12 +158,19 @@ type SystemdController struct {
 // this home and uid. root has no systemd user manager in containers, under cloud-init or in Docker, so
 // on Linux root's per-user services are system units, as tailscaled's is
 // (ref/tailscale/cmd/tailscaled/tailscaled.service, WantedBy=multi-user.target).
+//
+// Without systemd (a container) there are no units: root's per-user services are started detached from their
+// definitions under its home, like any user's.
 func UserServiceRoot(platform, home string, uid int) string {
-	if platform == "linux" && uid == 0 {
+	if platform == "linux" && uid == 0 && rootSystemUnits() {
 		return "/"
 	}
 	return home
 }
+
+// rootSystemUnits is true where root's per-user services are systemd system units; Linux sets it from
+// SystemdAvailable.
+var rootSystemUnits = func() bool { return true }
 
 // UserSystemdController controls a per-user unit of the account with this uid; see UserServiceRoot.
 func UserSystemdController(runner Runner, unit string, uid int) SystemdController {
