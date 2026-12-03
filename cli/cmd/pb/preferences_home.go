@@ -30,7 +30,7 @@ func personalizedHomeItems(doc preferences.Document) []selector.Item {
 		result = append(result, byID[id])
 	}
 	// Recovery and discovery never depend on a configurable menu row.
-	for _, id := range []string{"customize"} {
+	for _, id := range []string{"settings"} {
 		if !slices.Contains(order, id) {
 			result = append(result, byID[id])
 		}
@@ -57,7 +57,7 @@ func runPreferenceFavorite(c *cobra.Command, name string) error {
 	doc := preferences.FromContext(c.Context())
 	shortcut, ok := doc.Shortcuts[name]
 	if !ok {
-		return errors.New("shortcut is no longer available; reopen Customize")
+		return errors.New("shortcut is no longer available; reopen Settings")
 	}
 	args := []string{name}
 	needsInput := false

@@ -22,18 +22,15 @@ import (
 
 func homeItems() []selector.Item {
 	return []selector.Item{
-		{ID: "machines", Title: "Machines", Description: "Connect, send files, and manage your computers"},
-		{ID: "sessions", Title: "Terminal sessions", Description: "Attach, rename, share, or close durable sessions"},
-		{ID: "previews", Title: "Previews & tunnels", Description: "Share a local app, keep it in the background, or create a durable tunnel"},
-		{ID: "environment-variables", Title: "Environment variables", Description: "Manage global and per-machine environment variables"},
-		{ID: "inbox", Title: "Team Inbox", Description: "Review and approve teammate file requests"},
-		{ID: "team", Title: "Teams", Description: "Members, invitations, shared resources, and permissions"},
-		{ID: "send", Title: "Sent files", Description: "Inspect or cancel file deliveries and choose a destination"},
-		{ID: "config", Title: "Configuration", Description: "Sync status, CLI settings, and status bar preferences"},
-		{ID: "doctor", Title: "Diagnostics", Description: "Check setup, authentication, and connectivity"},
-		{ID: "account", Title: "Account", Description: "Sign in, switch accounts, or sign out"},
-		{ID: "switch-workspace", Title: "Switch workspace", Description: "Choose Personal or a team workspace for new resource operations"},
-		{ID: "customize", Title: "Customize", Description: "Make this CLI yours: shortcuts, appearance, keys, and layout"},
+		{ID: "machines", Title: "Machines", Description: "Connect, open a terminal, send files"},
+		{ID: "sessions", Title: "Terminal sessions", Description: "Reattach or share a running session"},
+		{ID: "previews", Title: "Share a local app", Description: "Preview or tunnel a port"},
+		{ID: "environment-variables", Title: "Environment variables", Description: "Encrypted variables for your machines"},
+		{ID: "inbox", Title: "Team Inbox", Description: "Files teammates want to send you"},
+		{ID: "team", Title: "Teams", Description: "Members and invitations"},
+		{ID: "send", Title: "File transfers", Description: "Sent and received files"},
+		{ID: "settings", Title: "Settings", Description: "Account, workspace, appearance, sync"},
+		{ID: "doctor", Title: "Diagnostics", Description: "Check setup and connection"},
 	}
 }
 

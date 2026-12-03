@@ -87,22 +87,15 @@ func actionHomeConfig(command *cobra.Command) error {
 		if loadErr != nil {
 			return loadErr
 		}
-		choice, err := chooseHomeAction(command, "Configuration", []selector.Item{
-			{ID: "customize", Title: "Customize your CLI", Description: "Shortcuts, defaults, themes, keys, and home layout"},
+		choice, err := chooseHomeAction(command, "Advanced", []selector.Item{
 			{ID: "server", Title: "Paperboat server", Description: orNone(cfg.ServerURL), Search: "edit url endpoint"},
 			{ID: "auth", Title: "File credential fallback", Description: onOff(cfg.Auth.AllowFileFallback), Search: "toggle auth credentials"},
-			{ID: "status-bar", Title: "Status bar", Description: cfg.StatusBar.Mode + "  ·  " + cfg.StatusBar.Theme + "  ·  fullscreen " + cfg.StatusBar.Fullscreen},
-			{ID: "sync", Title: "Config sync", Description: "Enable, configure, inspect or disable sync on this machine"},
 			{ID: "path", Title: "Configuration file", Description: cfg.Path()},
 		})
 		if err != nil {
 			return err
 		}
 		switch choice.ID {
-		case "customize":
-			if err := editPreferences(command); err != nil && !interactiveCanceled(err) {
-				return err
-			}
 		case "server":
 			value, inputErr := prompt.Text(prompt.TextOptions{Title: "Paperboat server", Description: "Control-plane URL used by this CLI", Placeholder: "https://api.example.test", Initial: cfg.ServerURL, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
 				if strings.TrimSpace(value) == "" {
@@ -132,16 +125,6 @@ func actionHomeConfig(command *cobra.Command) error {
 			cfg.Auth.AllowFileFallback = !cfg.Auth.AllowFileFallback
 			if saveErr := cfg.Save(); saveErr != nil {
 				return saveErr
-			}
-		case "status-bar":
-			if statusErr := actionHomeStatusBar(command); !errors.Is(statusErr, selector.ErrCanceled) {
-				return statusErr
-			}
-		case "sync":
-			if syncErr := actionHomeConfigSync(command); syncErr != nil && !interactiveCanceled(syncErr) {
-				if err := showHomeFailure(command, syncErr); err != nil && !interactiveCanceled(err) {
-					return err
-				}
 			}
 		case "path":
 			if infoErr := showInformation(command, "Configuration file", cfg.Path(), nil); !errors.Is(infoErr, selector.ErrCanceled) {

@@ -26,7 +26,7 @@ func customizationCommand() *cobra.Command {
 		if jsonOutputRequested(c) {
 			return showPreferences(c)
 		}
-		return editPreferences(c)
+		return actionHomeSettings(c)
 	}}
 	root.Flags().Bool("json", false, "print local preferences instead of opening the editor")
 	root.Long = `Customize local shortcuts, command defaults, themes, accent colors, keybindings,
@@ -42,7 +42,7 @@ reserved. Explicit flags override configured defaults. Use explain to inspect an
 invocation without executing it. Use --no-customization to bypass preferences.
 
 Themes are terminal, dark, light and mono. Arrow keys, Enter, Escape and Ctrl+C stay
-available. Customize cannot be hidden. Preview URL, status, errors
+available. Settings cannot be hidden. Preview URL, status, errors
 and controls remain visible even when optional panels are hidden.
 
 The editor validates changes and detects concurrent saves. Invalid preferences can
@@ -207,149 +207,6 @@ func preferenceDirty(a, b preferences.Document) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return !bytes.Equal(x, y)
-}
-
-func editPreferences(c *cobra.Command) error {
-	if err := selector.RequireTerminal(os.Stdin); err != nil {
-		return err
-	}
-	path, err := customizationPath(c)
-	if err != nil {
-		return err
-	}
-	revision, err := preferences.Revision(path)
-	if err != nil {
-		return err
-	}
-	original, loadErr := preferences.Load(path)
-	if loadErr == nil {
-		loadErr = validatePreferencesCommands(newRootCommand(), original)
-	}
-	if loadErr != nil {
-		if err = showHomeText(c, "Preferences need attention", loadErr.Error()+"\n\nThe original file has not changed. You can start a new draft from defaults, repair the file, or use --no-customization."); err != nil {
-			return err
-		}
-		yes, err := preferenceConfirm(c, "Start a draft from defaults?", "Only Save changes will replace the invalid preference file.")
-		if err != nil || !yes {
-			return err
-		}
-		original = preferences.Default()
-	}
-	draft := preferences.Clone(original)
-	parentCtx := c.Context()
-	saved := false
-	defer func() {
-		if saved {
-			c.SetContext(preferences.WithContext(parentCtx, draft))
-		} else {
-			c.SetContext(parentCtx)
-		}
-	}()
-	end := selector.BeginScreen(c.ErrOrStderr())
-	defer end()
-	notice := "Changes stay in this draft until you save."
-	for {
-		c.SetContext(preferences.WithContext(parentCtx, draft))
-		state := "No unsaved changes"
-		if preferenceDirty(original, draft) || loadErr != nil {
-			state = "Unsaved changes"
-		}
-		choice, err := selector.Choose(selector.Options{Context: c.Context(), Title: "Make Paperboat yours", Subtitle: state + " · local to this machine", Header: "PAPERBOAT / CUSTOMIZE", Stdin: os.Stdin, Output: c.ErrOrStderr(), Footer: notice + "  ·  esc back", Items: []selector.Item{
-			{ID: "shortcuts", Title: "Shortcuts", Description: fmt.Sprintf("%d shortcuts · connect, SSH, file tools, and other Paperboat actions", len(draft.Shortcuts))},
-			{ID: "ports", Title: "Port shortcuts", Description: "pb 3000 → " + draft.PortAction},
-			{ID: "defaults", Title: "Command defaults", Description: fmt.Sprintf("%d commands customized · explicit flags always win", len(draft.Defaults))},
-			{ID: "appearance", Title: "Appearance", Description: draft.TUI.Theme + " theme · " + draft.TUI.Density + " lists"},
-			{ID: "keys", Title: "Keybindings", Description: "Navigation and preview controls · Enter, Esc and Ctrl+C remain available"},
-			{ID: "home", Title: "Home layout", Description: "Reorder or hide sections; Customize always remains"},
-			{ID: "favorites", Title: "Favorite actions", Description: "Pin your shortcuts to the home screen"},
-			{ID: "fields", Title: "Columns & panels", Description: "Choose and reorder built-in list details and preview panels"},
-			{ID: "preview", Title: "Preview your home", Description: "Try the draft layout without running any commands"},
-			{ID: "review", Title: "Review configuration", Description: path},
-			{ID: "save", Title: "Save changes", Description: "Validate and atomically save this local configuration", Action: true},
-			{ID: "discard", Title: "Discard and return", Description: "Leave the saved preferences untouched"},
-		}})
-		if interactiveCanceled(err) || errors.Is(err, selector.ErrInterrupted) {
-			choice.ID = "discard"
-			err = nil
-		}
-		if err != nil {
-			return err
-		}
-		switch choice.ID {
-		case "shortcuts":
-			err = editPreferenceShortcuts(c, &draft)
-		case "ports":
-			var value string
-			value, err = preferencePick(c, "When you type a port number", []string{"preview", "tunnel"}, draft.PortAction)
-			if err == nil {
-				draft.PortAction = value
-			}
-		case "defaults":
-			err = editPreferenceDefaults(c, &draft)
-		case "appearance":
-			err = editPreferenceAppearance(c, &draft)
-		case "keys":
-			err = editPreferenceKeys(c, &draft)
-		case "home":
-			base := homeItems()
-			all := make([]string, 0, len(base))
-			titles := map[string]string{}
-			for _, item := range base {
-				all = append(all, item.ID)
-				titles[item.ID] = item.Title
-			}
-			selected := orderedPreferenceIDs(all, draft.TUI.HomeOrder, draft.TUI.HomeHidden)
-			selected, err = editPreferenceOrder(c, "Home sections", all, titles, selected, []string{"customize"})
-			if err == nil {
-				draft.TUI.HomeOrder = selected
-				draft.TUI.HomeHidden = []string{}
-				for _, id := range all {
-					if !slices.Contains(selected, id) {
-						draft.TUI.HomeHidden = append(draft.TUI.HomeHidden, id)
-					}
-				}
-			}
-		case "favorites":
-			names := sortedPreferenceNames(draft.Shortcuts)
-			if len(names) == 0 {
-				err = showHomeText(c, "Favorite actions", "Create a shortcut first, then pin it here.")
-			} else {
-				draft.TUI.Favorites, err = editPreferenceOrder(c, "Favorite actions", names, nil, draft.TUI.Favorites, nil)
-			}
-		case "fields":
-			err = editPreferenceFields(c, &draft)
-		case "preview":
-			_, err = selector.Choose(selector.Options{Context: c.Context(), Title: "Home preview", Subtitle: "Preview only · selecting an item returns to the editor", Items: personalizedHomeItems(draft), Stdin: os.Stdin, Output: c.ErrOrStderr()})
-		case "review":
-			data, _ := json.MarshalIndent(draft, "", "  ")
-			err = showHomeText(c, "Local preference draft", string(data))
-		case "save":
-			if err = preferences.Validate(draft); err == nil {
-				err = validatePreferencesCommands(newRootCommand(), draft)
-			}
-			if err == nil {
-				err = preferences.SaveIfUnchanged(path, draft, revision)
-			}
-			if err == nil {
-				saved = true
-				return nil
-			}
-		case "discard":
-			if !preferenceDirty(original, draft) && loadErr == nil {
-				return nil
-			}
-			var yes bool
-			yes, err = preferenceConfirm(c, "Discard unsaved changes?", "Your saved preferences will remain unchanged.")
-			if err == nil && yes {
-				return nil
-			}
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if displayErr := showHomeFailure(c, err); displayErr != nil {
-				return displayErr
-			}
-		}
-	}
 }
 
 func sortedPreferenceNames[T any](values map[string]T) []string {

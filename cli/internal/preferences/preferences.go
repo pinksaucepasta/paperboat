@@ -56,7 +56,7 @@ func Default() Document {
 	}}
 }
 
-var homeIDs = []string{"machines", "sessions", "previews", "environment-variables", "inbox", "team", "send", "config", "doctor", "account", "switch-workspace", "customize"}
+var homeIDs = []string{"machines", "sessions", "previews", "environment-variables", "inbox", "team", "send", "settings", "doctor"}
 var columnIDs = map[string][]string{"machines": {"status", "platform", "id"}, "sessions": {"machine", "state", "id"}, "previews": {"state", "access", "id"}, "tunnels": {"state", "access", "endpoint"}}
 var previewPanelIDs = []string{"target", "access", "expiry", "domains"}
 
@@ -355,7 +355,7 @@ func validateTUI(doc Document) error {
 		}
 	}
 	for _, v := range doc.TUI.HomeHidden {
-		if v == "customize" {
+		if v == "settings" {
 			return fmt.Errorf("home item %q cannot be hidden", v)
 		}
 	}

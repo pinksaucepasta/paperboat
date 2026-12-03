@@ -51,7 +51,7 @@ func actionHome(command *cobra.Command) error {
 			Footer:        selector.Footer(0, selector.Move(ctx, "move"), selector.Binding(ctx, "select", "select"), selector.Hint("Ctrl+E", emailAction, "ctrl+e"), selector.Binding(ctx, "back", "exit")),
 			Actions:       map[string]string{"ctrl+e": "toggle-email"},
 			HeaderActions: map[int]string{2: "toggle-email"},
-			Items:         personalizedHomeItems(preferences.FromContext(command.Context())),
+			Items:         withInboxCount(personalizedHomeItems(preferences.FromContext(command.Context())), homePrefetchFor(command)),
 		})
 		if err != nil {
 			if errors.Is(err, selector.ErrCanceled) || errors.Is(err, selector.ErrInterrupted) {
@@ -64,6 +64,12 @@ func actionHome(command *cobra.Command) error {
 			continue
 		}
 		err = runHomeAction(command, selection.Item.ID)
+		if prefetch := homePrefetchFor(command); prefetch != nil && selection.Item.ID == "inbox" {
+			client, clientErr := backendForCommand(command)
+			if clientErr == nil {
+				prefetch.inbox = startAsyncHomeValue(command.Context(), func(ctx context.Context) (int, error) { return pendingInboxCount(ctx, client) })
+			}
+		}
 		if errors.Is(err, selector.ErrInterrupted) {
 			return nil
 		}
@@ -124,6 +130,7 @@ type homePrefetch struct {
 	favorites *asyncHomeValue[favoriteSet]
 	machines  *asyncHomeValue[[]api.UserMachine]
 	sessions  *asyncHomeValue[[]machineSession]
+	inbox     *asyncHomeValue[int] // file requests waiting for this account
 
 	machinesClaimed atomic.Bool
 	sessionsClaimed atomic.Bool
@@ -138,6 +145,7 @@ func startHomePrefetch(command *cobra.Command) (*homePrefetch, error) {
 	prefetch := &homePrefetch{
 		favorites: startAsyncHomeValue(ctx, func(ctx context.Context) (favoriteSet, error) { return loadFavorites(ctx, client) }),
 		machines:  startAsyncHomeValue(ctx, client.ListUserMachines),
+		inbox:     startAsyncHomeValue(ctx, func(ctx context.Context) (int, error) { return pendingInboxCount(ctx, client) }),
 	}
 	prefetch.sessions = startAsyncHomeValue(ctx, func(ctx context.Context) ([]machineSession, error) {
 		machines, loadErr := prefetch.machines.await(ctx)
@@ -147,6 +155,37 @@ func startHomePrefetch(command *cobra.Command) (*homePrefetch, error) {
 		return listMachineSessionsForMachines(ctx, client, machines)
 	})
 	return prefetch, nil
+}
+
+func pendingInboxCount(ctx context.Context, client *api.Client) (int, error) {
+	me, err := client.Me(ctx)
+	if err != nil {
+		return 0, err
+	}
+	requests, err := client.PendingTeamInboxRequests(ctx)
+	count := 0
+	for _, request := range requests {
+		if request.RecipientAccount == me.ID && request.Status == "pending" {
+			count++
+		}
+	}
+	return count, err
+}
+
+// withInboxCount hides Team Inbox when nothing waits and shows the count when something
+// does; while the count is unknown (loading or failed) the row stays as it is.
+func withInboxCount(items []selector.Item, prefetch *homePrefetch) []selector.Item {
+	if prefetch == nil || prefetch.inbox == nil || !prefetch.inbox.ready() || prefetch.inbox.err != nil {
+		return items
+	}
+	count := prefetch.inbox.value
+	result := slices.DeleteFunc(slices.Clone(items), func(item selector.Item) bool { return item.ID == "inbox" && count == 0 })
+	for index := range result {
+		if result[index].ID == "inbox" {
+			result[index].Title = fmt.Sprintf("Team Inbox (%d)", count)
+		}
+	}
+	return result
 }
 
 func homePrefetchFor(command *cobra.Command) *homePrefetch {
@@ -171,8 +210,8 @@ func runHomeAction(command *cobra.Command, action string) error {
 		return runPreferenceFavorite(command, strings.TrimPrefix(action, "shortcut:"))
 	}
 	switch action {
-	case "customize":
-		return editPreferences(command)
+	case "settings":
+		return actionHomeSettings(command)
 	case "previews":
 		return actionHomePreviews(command)
 	case "team":
@@ -187,21 +226,8 @@ func runHomeAction(command *cobra.Command, action string) error {
 		return actionHomeMachines(command)
 	case "inbox":
 		return actionHomeInbox(command)
-	case "config":
-		return actionHomeConfig(command)
 	case "doctor":
 		return actionHomeDoctor(command)
-	case "account":
-		return actionHomeAccount(command)
-	case "switch-workspace":
-		selected, err := selectWorkspace(command, nil)
-		if err != nil {
-			return err
-		}
-		if !selected {
-			return selector.ErrCanceled
-		}
-		return selector.ErrInterrupted
 	default:
 		return errors.New("unknown Paperboat action")
 	}

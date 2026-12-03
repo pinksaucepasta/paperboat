@@ -18,7 +18,7 @@ func configCobraCommand() *cobra.Command {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return command.Help()
 		}
-		return actionHomeConfig(command)
+		return actionHomeSettings(command)
 	}}
 	for _, child := range []struct {
 		use, short string

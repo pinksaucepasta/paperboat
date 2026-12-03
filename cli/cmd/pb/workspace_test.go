@@ -149,7 +149,7 @@ func TestSwitchWorkspaceCancellationDoesNotPersist(t *testing.T) {
 	}
 	parent.SetOut(&output)
 	parent.SetErr(&output)
-	if err := runHomeAction(parent, "switch-workspace"); !errors.Is(err, selector.ErrCanceled) || errors.Is(err, selector.ErrInterrupted) {
+	if err := runSettingsItem(parent, nil, "workspace"); !errors.Is(err, selector.ErrCanceled) || errors.Is(err, selector.ErrInterrupted) {
 		t.Fatalf("home switch cancel must navigate back, got %v", err)
 	}
 	if selected, err := loadWorkspaceDefault(cfg, server.URL, "account-1"); err != nil || selected != "" {

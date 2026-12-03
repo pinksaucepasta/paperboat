@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -243,5 +244,32 @@ func TestHomeResultShowsOneLineSuccessAsNoticeNotViewer(t *testing.T) {
 		if (len(viewed) == 1) != wantViewer {
 			t.Errorf("output %q: viewer shown %d times, want shown=%v", out, len(viewed), wantViewer)
 		}
+	}
+}
+
+func TestHomeInboxRowFollowsPendingCount(t *testing.T) {
+	ready := func(count int, err error) *homePrefetch {
+		value := &asyncHomeValue[int]{done: make(chan struct{}), value: count, err: err}
+		close(value.done)
+		return &homePrefetch{inbox: value}
+	}
+	titles := func(items []selector.Item) []string {
+		out := []string{}
+		for _, item := range items {
+			out = append(out, item.Title)
+		}
+		return out
+	}
+	if got := titles(withInboxCount(homeItems(), ready(0, nil))); slices.Contains(got, "Team Inbox") {
+		t.Fatalf("empty inbox still listed: %v", got)
+	}
+	if got := titles(withInboxCount(homeItems(), ready(2, nil))); !slices.Contains(got, "Team Inbox (2)") {
+		t.Fatalf("pending count missing: %v", got)
+	}
+	if got := titles(withInboxCount(homeItems(), ready(0, errors.New("offline")))); !slices.Contains(got, "Team Inbox") {
+		t.Fatalf("unknown count must keep the row: %v", got)
+	}
+	if got := titles(withInboxCount(homeItems(), nil)); !slices.Contains(got, "Team Inbox") {
+		t.Fatalf("no prefetch must keep the row: %v", got)
 	}
 }
