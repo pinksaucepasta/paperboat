@@ -85,30 +85,6 @@
    "verdict": "FAIL"
   },
   {
-   "break": "root-send-accepted",
-   "platform": "debian",
-   "run": "20261130T233123Z-3178709",
-   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
-   "step": "stock container: pb send as root is refused, naming the service user",
-   "verdict": "FAIL"
-  },
-  {
-   "break": "root-login-accepted",
-   "platform": "debian",
-   "run": "20261130T233123Z-3178728",
-   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
-   "step": "stock container: pb login as root is refused, naming the service user",
-   "verdict": "FAIL"
-  },
-  {
-   "break": "userrun-root-accepted",
-   "platform": "debian",
-   "run": "20261130T233123Z-3178729",
-   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
-   "step": "--user container: pb as root is refused, naming the daemon's user",
-   "verdict": "FAIL"
-  },
-  {
    "break": "ssh-daemon-stopped",
    "platform": "debian",
    "run": "20261201T001134Z-3369128",

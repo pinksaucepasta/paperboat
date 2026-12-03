@@ -1,6 +1,5 @@
 """G-07: a stock container without systemd becomes a Paperboat machine that survives a restart."""
 import contextlib
-import json
 import re
 import shlex
 import types
@@ -12,24 +11,9 @@ from e2e.suites.golden import common, daemon_start, g13_ssh, lifecycle, sshsetup
 
 SIZE = 1 << 20
 USER = 'pbuser'
-SERVICE_USER = 'paperboat'  # what the stock container's hostd runs as
-# The command a refusal of root prints, `docker exec <flags> <container> pb ...`. Only these flags are taken: they go
-# onto a command line on the Docker host.
-PRINTED_COMMAND = re.compile(r'`docker exec((?: -[it]+| -u [a-z0-9_-]+| -e HOME=[A-Za-z0-9_./-]+)+) <[a-z]+> pb\b')
 RUN_UID = 4711  # `docker run --user`
 FOREIGN_UID = 4242  # nobody in either container: what the sabotage gives the inbox to
-ROOT_STATE = '/root/.local/state/paperboat'  # root's own pb state: in the --user box only refused commands write it
-# all that a refused command leaves there, as `<kind> <path under ROOT_STATE>` (the first is the directory itself)
-REFUSAL_LEAVINGS = re.compile(r'd |d /run|d /diagnostics|f /diagnostics/writer\.lock|'
-                              r'f /diagnostics/events-[0-9]+-[0-9]+\.ndjson')
-# one line per entry of ROOT_STATE, nothing when it is not there; a link or anything odd is its own kind
-LIST_ROOT_STATE = ('[ -e {root} ] || [ -L {root} ] || exit 0; find {root} | while IFS= read -r p; do '
-                   'if [ -L "$p" ]; then k=l; elif [ -d "$p" ]; then k=d; elif [ -f "$p" ]; then k=f; else k=o; fi; '
-                   'echo "$k ${{p#{root}}}"; done')
-# the product's refusal of root in the --user container, word for word (cli/cmd/pb/container_root_guard_linux.go)
-SERVICE_USER_REFUSAL = (
-    "Paperboat's service on this machine runs as user {name} (uid {uid}), not root. Run pb as that user, for example "
-    '`docker exec -u {name} <container> pb ...`.')
+ROOT_STATE = '/root/.local/state'  # root's own pb state: its daemon's runtime and container dirs live here
 
 
 @contextlib.contextmanager
@@ -49,8 +33,9 @@ def not_run(t, part, why):
 
 @golden('G-07', title='stock container, no systemd: foreground daemon, exec, send, docker restart',
         platforms=P.CONTAINERS,
-        asserts=['installing in the stock image ends in the instruction to run pb daemon --foreground with '
-                 'PAPERBOAT_ENROLLMENT_CREDENTIAL', 'pb daemon --foreground with the one-shot token enrolls and serves',
+        asserts=['installing in the stock image, with a build copied in, pb pair without a token names '
+                 '--enrollment-token',
+                 'pb daemon --foreground with the one-shot token enrolls and serves',
                  'the account sees the machine Online', 'pb exec from another machine returns output and exit code 7',
                  'pb send from another machine puts the same bytes in the inbox',
                  'after docker restart, pb daemon --foreground without a token serves again as the same machine, '
@@ -66,22 +51,17 @@ def not_run(t, part, why):
                  'that user',
                  'non-root: in a fresh `docker run --user` container, pb daemon --foreground run by that user with the '
                  'one-shot token brings the machine Online',
-                 'stock container, whose hostd runs as paperboat: root\'s pb login and pb send are refused with a '
-                 'docker exec command that runs pb as paperboat, and pb send run exactly that way works with no pb '
-                 'login, twice, from separate execs, served both times by the same process of paperboat\'s own daemon; '
-                 'root\'s pb inbox path works and the inbox stays paperboat\'s',
-                 '--user container: pb inbox path and pb send work as the container\'s user; pb login, send and inbox '
-                 'as root are each refused, naming the daemon\'s user and uid'],
+                 'stock container, as root: pb send run from inside the container by two separate docker execs puts the '
+                 'same bytes in the inbox both times, served both times by the same process of root\'s own daemon; '
+                 'root\'s pb inbox path works and the inbox belongs to root',
+                 '--user container: pb inbox path and pb send work as the container\'s user'],
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
-        breaks={'state-lost': 'the daemon state in /var/lib/paperboat is gone after the restart',
-                'service-send-altered': 'stock container: the file paperboat sent is changed in the receiving inbox',
+        breaks={'state-lost': 'the daemon state in /root/.local/state/paperboat is gone after the restart',
+                'service-send-altered': 'stock container: the file root sent is changed in the receiving inbox',
                 'send-daemon-killed': 'stock container: the daemon that served the first send is killed before the second',
                 'ssh-daemon-stopped': 'stock container: the daemon is stopped when pb ssh first connects',
                 'root-inbox-foreign': 'stock container: a third user owns the inbox when root asks for its path',
-                'userrun-inbox-foreign': '--user container: a third user owns the inbox its own user asks about',
-                'root-login-accepted': 'stock container: no refusal (pb auth status runs in place of root\'s pb login)',
-                'root-send-accepted': 'stock container: no refusal (paperboat runs root\'s pb send)',
-                'userrun-root-accepted': '--user container: no refusal (the daemon\'s user runs root\'s command)'})
+                'userrun-inbox-foreign': '--user container: a third user owns the inbox its own user asks about'})
 def run(t):
     account = t.account()
     peer = t.machine(account, 'peer', platform=P.LINUX)
@@ -110,11 +90,11 @@ def root(t, account, peer, box):
     if not installed.passed:
         return not_run(t, 'root', 'everything after the root install: it failed')
 
-    with t.step('the install names the foreground instruction', independent=True):
-        # a build is copied in, so pb itself prints the instruction
-        hint = done.output if devices.published() else box.pb('pair', timeout=90).output
-        t.check('PAPERBOAT_ENROLLMENT_CREDENTIAL=' in hint and re.search(r'daemon\s+--foreground', hint),
-                f'no instruction to run pb daemon --foreground with the credential: {hint[-1500:]!r}')
+    if not devices.published():
+        # a build is copied in: without a token pb pair asks for one, and names the flag that takes it
+        with t.step('the install: pb pair without a token names --enrollment-token', independent=True):
+            hint = box.pb('pair', timeout=90).output
+            t.check('--enrollment-token' in hint, f'pb pair without a token does not name --enrollment-token: {hint[-1500:]!r}')
 
     with checked(t, 'pb daemon --foreground enrolls and the machine comes online') as online:
         started = box.pair(name, t.secret(account.enrollment_token()))
@@ -168,7 +148,7 @@ def root(t, account, peer, box):
     with checked(t, 'state survives docker restart') as restarted:
         box.restart_container()
         if t.broken('state-lost'):
-            box.sh('rm -rf /var/lib/paperboat').ok()
+            box.sh(f'rm -rf {ROOT_STATE}/paperboat {ROOT_STATE}/paperboat-container').ok()
         again = box.start_daemon(timeout=120)
         t.equal(again.code, 0, f'pb daemon --foreground after the restart, without a token ({again.output[-2000:]})')
         item = lifecycle.wait_online(t, account, name)
@@ -216,7 +196,8 @@ def acting(box, user):
 
 
 def inbox_step(t, box, where, who, inbox_break, user=None):
-    """pb inbox path against a daemon that is not root, by root (`user` None) or by the user the daemon runs as."""
+    """pb inbox path, run by root (`user` None) or by the user the daemon runs as: the daemon is that same user, and the
+    inbox belongs to it."""
     def inbox_path():
         """(result, the directory pb names: its answer, or the one its refusal is about)."""
         result = box.pb('inbox', 'path', '--json', timeout=90)
@@ -243,7 +224,8 @@ def inbox_step(t, box, where, who, inbox_break, user=None):
             uids = f'CLI id -u={cli_uid}; hostd uid={daemon_uid}; inbox {directory or "(not named)"} stat -c %u={owner}'
             t.note(f'uids_{where.split()[0].strip("-")}_{user or "root"}', uids)
             t.equal(cli_uid, daemon_uid if user else '0', f'the uid the CLI runs as ({uids})')
-            t.check(daemon_uid not in ('0', 'unknown'), f'this step needs a daemon that is not root: {uids}; {detail}')
+            t.check(daemon_uid != 'unknown', f'no hostd process to name the user of: {uids}; {detail}')
+            t.equal(daemon_uid, cli_uid, f'the daemon runs as the CLI\'s own user ({uids})')
             t.equal(result.code, 0, f'pb inbox path {who} ({uids}): {result.output[-900:]}')
             t.check(directory.startswith('/'), f'pb inbox path names no directory ({uids})')
             t.equal(owner, daemon_uid, f'the inbox belongs to the daemon\'s user ({uids})')
@@ -276,25 +258,25 @@ def arrives(t, peer, filename, digest, altered=None):
     t.equal(peer.sha256(arrived), digest, 'sha256 of the sent file')
 
 
-def send_step(t, peer, box, where, who, user):
-    """pb send to another machine by `user`, the one the daemon runs as: the same bytes arrive."""
+def send_step(t, peer, box, where, who, user, altered=None, before=None, once_sent=None):
+    """pb send to another machine, run by `user` (None: root, as a docker exec of its own): the same bytes arrive.
+    `before` runs first; `once_sent` runs after the send, before its bytes are judged."""
     with t.step(f'{where}: pb send {who}', independent=True):
-        with box.as_user(user):
-            filename, digest = send_file(t, peer, box, lambda *a: box.pb(*a, timeout=300), who)
-        arrives(t, peer, filename, digest)
+        if before:
+            before()
+
+        def run_send(*arguments):
+            result = box.pb(*arguments, timeout=300)
+            if once_sent:
+                once_sent()
+            return result
+        with acting(box, user):
+            filename, digest = send_file(t, peer, box, run_send, who)
+        arrives(t, peer, filename, digest, altered=altered)
 
 
-def printed_flags(message):
-    """The `docker exec` flags of the command a refusal prints to run pb as paperboat, or None."""
-    for found in PRINTED_COMMAND.finditer(message or ''):
-        words = found[1].split()
-        if ('-u', SERVICE_USER) in zip(words, words[1:]):
-            return [word for word in words if not re.fullmatch(r'-[it]+', word)]  # no terminal here
-    return None
-
-
-# What serves the service user's pb send in the stock container is that user's own daemon, not the foreground one: with
-# no systemd, pb starts `pb daemon --config ... --server ...` detached, and a later pb starts another if it is gone
+# What serves root's pb send in the stock container is root's own daemon, not the foreground one: with no systemd, pb
+# starts `pb daemon --config ... --server ...` detached, and a later pb starts another if it is gone
 # (cli/internal/hostruntime/service/detached_controller_linux.go). One line per such process of a uid: its pid and its
 # start time (/proc/<pid>/stat field 22, counted after the command's closing parenthesis, which may hold spaces).
 SEND_DAEMONS = ('for p in /proc/[0-9]*; do '
@@ -303,16 +285,15 @@ SEND_DAEMONS = ('for p in /proc/[0-9]*; do '
                 'echo "${{p#/proc/}} $(sed "s/.*) //" "$p/stat" 2>/dev/null | cut -d" " -f20)"; done; true')
 
 
-def send_daemons(box):
-    """[(pid, start time)] of the service user's own daemon, asked by a docker exec of its own."""
-    uid = int(box.sh(f'id -u {SERVICE_USER}', timeout=60).ok().stdout.strip())
+def send_daemons(box, uid=0):
+    """[(pid, start time)] of the `pb daemon --config` processes of `uid`: root's own daemon, by default."""
     listed = box.sh(SEND_DAEMONS.format(uid=uid), timeout=60).ok().stdout.split('\n')
     return [tuple(int(word) for word in line.split()) for line in listed if len(line.split()) == 2]
 
 
 def the_send_daemon(t, box, when):
     found = send_daemons(box)
-    t.check(len(found) == 1, f'{when}: want one `pb daemon --config` process of {SERVICE_USER}, (pid, start): {found}')
+    t.check(len(found) == 1, f'{when}: want one `pb daemon --config` process of root, (pid, start): {found}')
     return found[0]
 
 
@@ -322,38 +303,13 @@ def same_send_daemon(t, box, first):
     t.check(first, 'no daemon was recorded after the first send: nothing to compare with')
     now = send_daemons(box)
     t.check(now == [first], f'the daemon after the first send did not survive: it was (pid, start) {first}, and after '
-                            f'the second send {SERVICE_USER} has {now}')
-
-
-def printed_send_step(t, peer, box, flags, how, altered=None, once_sent=None, before=None):
-    """`docker exec <the printed flags> <container> pb send ...` and nothing of the harness's: no shell, PATH or HOME of
-    its own."""
-    with t.step(f'stock container: pb send run {how}', independent=True):
-        t.check(flags, f'no refusal printed a docker exec command that runs pb as {SERVICE_USER}')
-        prefix = f'exec {" ".join(flags)} {box.container} pb'
-
-        def run_send(*arguments):
-            command = f'{prefix} {" ".join(shlex.quote(str(a)) for a in arguments)}'
-            result = box._docker(command, timeout=300)
-            result.command = f'docker {command}'
-            box._log(result)
-            if once_sent:
-                once_sent()  # before the send itself is judged: a daemon that did not survive is the reason to give
-            return result
-        if before:
-            before()
-        filename, digest = send_file(t, peer, box, run_send, f'by docker {prefix}')
-        arrives(t, peer, filename, digest, altered=altered)
+                            f'the second send root has {now}')
 
 
 def stock_cli(t, peer, box):
-    """The stock container, whose hostd is not root: root reads the Inbox path; its pb login and pb send are refused,
-    and the command the refusal prints sends."""
-    box.plain_users.add(SERVICE_USER)  # for the sabotage that lets paperboat run root's command
-    inbox_step(t, box, 'stock container', 'as root, the daemon not root', 'root-inbox-foreign')
-    send_refusal = root_send_refused(t, peer, box)
-    login_refusal = root_login_refused(t, box)
-    flags = printed_flags(send_refusal) or printed_flags(login_refusal)
+    """The stock container's root: its pb reads the inbox path and sends from inside the container, twice from separate
+    docker execs, both times served by the same daemon process."""
+    inbox_step(t, box, 'stock container', 'as root', 'root-inbox-foreign')
     first = []  # the daemon that is alive once the first send's exec has ended
 
     def remember():
@@ -367,150 +323,13 @@ def stock_cli(t, peer, box):
             box.sh(f'kill -9 {pid} && i=0; while [ -d /proc/{pid} ] && [ "$(cut -d" " -f3 /proc/{pid}/stat)" != Z ] '
                    '&& [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done', timeout=60).ok()
 
-    printed_send_step(t, peer, box, flags, 'the way root\'s refusal says', altered='service-send-altered')
+    send_step(t, peer, box, 'stock container', 'as root, from inside the container', None,
+              altered='service-send-altered')
     with t.step('stock container: the daemon that served pb send outlives its docker exec', independent=True):
         remember()
     # a docker exec of its own, served by the same daemon: pb would start another if the first had not survived
-    printed_send_step(t, peer, box, flags, 'that way again, from a new docker exec', before=kill_it,
-                      once_sent=lambda: same_send_daemon(t, box, first[0] if first else None))
-
-
-def error_message(result):
-    """`error.message` of the JSON document pb --json failed with, or None."""
-    for line in f'{result.stdout}\n{result.stderr}'.splitlines():
-        try:
-            document = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(document, dict) and document.get('ok') is False and isinstance(document.get('error'), dict):
-            return document['error'].get('message')
-    return None
-
-
-def refusal_problem(result, want):
-    """None when pb failed with exactly the message `want`, else what is wrong."""
-    if result.code == 0:
-        return f'must be refused, and exited 0: {result.output[-500:]}'
-    got = error_message(result)
-    if got != want:
-        return f'the JSON error message is {got!r}, want {want!r}: {result.output[-500:]}'
-    return None
-
-
-def service_account(t, box):
-    """(name, uid) of the account hostd runs as, which is not root."""
-    uid, detail = daemon_user(box)
-    t.check(uid not in ('0', 'unknown'), f'this step needs a daemon that is not root: {uid}; {detail}')
-    name = box.sh(f"awk -F: '$3 == {int(uid)} {{print $1; exit}}' /etc/passwd", timeout=60).ok().stdout.strip()
-    t.check(name, f'uid {uid} has no name in the container\'s /etc/passwd')
-    return name, uid
-
-
-def stock_refusal_problem(result):
-    """None when pb failed and its JSON error message prints a `docker exec` command that runs pb as paperboat."""
-    if result.code == 0:
-        return f'must be refused, and exited 0: {result.output[-500:]}'
-    got = error_message(result)
-    if not printed_flags(got):
-        return (f'the JSON error message prints no docker exec command that runs pb as {SERVICE_USER}: {got!r}: '
-                f'{result.output[-500:]}')
-    return None
-
-
-def hide_links(t, result):
-    """A pb login that was not refused printed a link that approves a sign-in: registered, so that no later message
-    quoting a cut part of the output can show it."""
-    for quoted in re.findall(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")', result.output):
-        t.secret(json.loads(quoted))
-    return result
-
-
-def root_login_refused(t, box):
-    """Nobody approves a sign-in here: the refusal has to come by itself. -> its message, if refused."""
-    message = None
-    with t.step('stock container: pb login as root is refused, naming the service user', independent=True):
-        command = ('auth', 'status') if t.broken('root-login-accepted') else ('login', '--no-browser')
-        result = hide_links(t, box.pb(*command, '--json', timeout=60))
-        problem = stock_refusal_problem(result)
-        t.check(not problem, f'pb login as root: {problem}')
-        message = error_message(result)
-    return message
-
-
-def root_send_refused(t, peer, box):
-    """-> the refusal's message, if refused."""
-    message = None
-    with t.step('stock container: pb send as root is refused, naming the service user', independent=True):
-        source = box.path(box.workdir, f'{t.unique("g07refused")}.bin')
-        common.random_file(box, source, 1024)
-        with acting(box, SERVICE_USER if t.broken('root-send-accepted') else None):
-            result = box.pb('send', source, '--to', peer.name, '--json', timeout=120)
-        problem = stock_refusal_problem(hide_links(t, result))
-        t.check(not problem, f'pb send as root: {problem}')
-        message = error_message(result)
-    return message
-
-
-def root_refused(t, box, peer):
-    with t.step('--user container: pb as root is refused, naming the daemon\'s user', independent=True):
-        name, uid = service_account(t, box)
-        want = SERVICE_USER_REFUSAL.format(name=name, uid=uid)
-        source = box.path(box.workdir, f'{t.unique("g07refused")}.bin')
-        common.random_file(box, source, 1024)
-        actor = box.as_user(USER) if t.broken('userrun-root-accepted') else contextlib.nullcontext()
-        problems = []
-        with actor:
-            for command in (('inbox', 'path'), ('send', source, '--to', peer.name), ('login', '--no-browser')):
-                problem = refusal_problem(hide_links(t, box.pb(*command, '--json', timeout=60)), want)
-                if problem:
-                    problems.append(f'pb {command[0]} as root: {problem}')
-        t.check(not problems, ' | '.join(problems))
-
-
-def root_state(box):
-    """['<kind> <path under ROOT_STATE>', ...], [] when root has no pb state."""
-    return box.sh(LIST_ROOT_STATE.format(root=ROOT_STATE), timeout=60).ok().stdout.splitlines()
-
-
-def remove_refusal_diagnostics(t, box, before):
-    """In the --user box, root's state is there only because this row ran pb as root to see it refused, and the user's
-    own `pb uninstall` cannot remove root's files. So the harness takes back exactly that, after seeing that it is
-    nothing but those commands' diagnostics: file by file, then the emptied directories. Anything else stays, for the
-    uninstall check to find."""
-    with t.step('--user container: the harness removes what the refused root commands left, their diagnostics only',
-                independent=True):
-        t.check(not before, f'{ROOT_STATE} was there before root\'s refused commands, so it is not theirs: {before}')
-        found = root_state(box)
-        other = [entry for entry in found if not REFUSAL_LEAVINGS.fullmatch(entry)]
-        t.check(not other, f'{ROOT_STATE} holds more than the refused commands\' diagnostics, nothing removed: {other}')
-        if not found:
-            return t.note('root_state_userfg', 'the refused commands left no state of root\'s')
-        paths = {kind: [shlex.quote(ROOT_STATE + entry[2:]) for entry in found if entry[0] == kind] for kind in 'fd'}
-        remove = [f'rm -- {" ".join(paths["f"])}'] if paths['f'] else []
-        remove.append(f'rmdir -- {" ".join(sorted(paths["d"], key=len, reverse=True))}')  # deepest first
-        box.sh(' && '.join(remove), timeout=60).ok()
-        t.check(not root_state(box), f'{ROOT_STATE} is still there: {root_state(box)}')
-        t.note('root_state_userfg', f'removed what the refused commands left: {found}')
-
-
-def install_as_user(t, box):
-    if devices.published():
-        done = devices.published_install(t, box, config.install_url(), user=USER)  # no terminal: must not wait
-    else:
-        done = box.install_build_as_user(build.manifest(), USER)
-    t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
-    binary = box.sh(f'ls /home/{USER}/.local/bin/pb', timeout=60)
-    t.equal(binary.code, 0, f'pb is not in the user\'s ~/.local/bin: {done.output[-800:]}')
-    box.pb_path = binary.stdout.strip()
-    return done
-
-
-def added_online(account, before):
-    """The machine the account lists now that it did not list `before`, once it is Online."""
-    new = [m for m in account.machines() if m.get('id') not in before]
-    online = [m for m in new if m.get('online') is True]
-    assert online, f'machines added: {[(m.get("alias"), m.get("online"), m.get("state")) for m in new]}'
-    return online[0]
+    send_step(t, peer, box, 'stock container', 'as root, again from a new docker exec', None, before=kill_it,
+              once_sent=lambda: same_send_daemon(t, box, first[0] if first else None))
 
 
 def ssh_works(t, client, target, user=None):
@@ -536,6 +355,26 @@ def ssh_still_works(t, client, target):
             f'exit {answer.code}: {(answer.stderr or answer.stdout)[-600:]}'
         return True
     t.wait_until(reply, g13_ssh.KEY_BOUND, 'pb ssh: the output and exit 37, trusting nothing new', interval=5)
+
+
+def install_as_user(t, box):
+    if devices.published():
+        done = devices.published_install(t, box, config.install_url(), user=USER)  # no terminal: must not wait
+    else:
+        done = box.install_build_as_user(build.manifest(), USER)
+    t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
+    binary = box.sh(f'ls /home/{USER}/.local/bin/pb', timeout=60)
+    t.equal(binary.code, 0, f'pb is not in the user\'s ~/.local/bin: {done.output[-800:]}')
+    box.pb_path = binary.stdout.strip()
+    return done
+
+
+def added_online(account, before):
+    """The machine the account lists now that it did not list `before`, once it is Online."""
+    new = [m for m in account.machines() if m.get('id') not in before]
+    online = [m for m in new if m.get('online') is True]
+    assert online, f'machines added: {[(m.get("alias"), m.get("online"), m.get("state")) for m in new]}'
+    return online[0]
 
 
 def non_root(t, account, peer, box):
@@ -614,9 +453,6 @@ def non_root_foreground(t, account, peer, box):
         t.check(box.foreground_exit() is None, f'pb daemon --foreground stopped: {box.daemon_log(60)[-1500:]}')
         lifecycle.hostd_up(t, box)
     if not online.passed:
-        return not_run(t, 'userrun_cli', 'the CLI as the container user, and root\'s refusal: no daemon online')
+        return not_run(t, 'userrun_cli', 'the CLI as the container user: no daemon online')
     inbox_step(t, box, '--user container', 'as the container user', 'userrun-inbox-foreign', user=USER)
     send_step(t, peer, box, '--user container', 'as the container user', USER)
-    before = root_state(box)
-    root_refused(t, box, peer)
-    remove_refusal_diagnostics(t, box, before)
