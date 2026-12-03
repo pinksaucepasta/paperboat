@@ -80,7 +80,9 @@ func actionHomeOwnedSessions(command *cobra.Command) error {
 		}
 		selected, selectErr := selectMachineSession(command, sessions, favorites)
 		if errors.Is(selectErr, errFavoriteToggle) {
-			if favoriteErr := setFavorite(command.Context(), client, "session", machineSessionFavoriteID(selected), !favorites.IsFavorite("session", machineSessionFavoriteID(selected))); favoriteErr != nil {
+			if favoriteErr := homeLoading(command, "Favorites", "Saving favorite", func(ctx context.Context) error {
+				return setFavorite(ctx, client, "session", machineSessionFavoriteID(selected), !favorites.IsFavorite("session", machineSessionFavoriteID(selected)))
+			}); favoriteErr != nil {
 				return favoriteErr
 			}
 			continue
@@ -276,7 +278,9 @@ func actionHomeMachines(command *cobra.Command) error {
 		}
 		machine := byID[choice.ID]
 		if selection.Action == "favorite" {
-			if favoriteErr := setFavorite(command.Context(), client, "machine", machine.ID, !favorites.IsFavorite("machine", machine.ID)); favoriteErr != nil {
+			if favoriteErr := homeLoading(command, "Favorites", "Saving favorite", func(ctx context.Context) error {
+				return setFavorite(ctx, client, "machine", machine.ID, !favorites.IsFavorite("machine", machine.ID))
+			}); favoriteErr != nil {
 				return favoriteErr
 			}
 			continue
@@ -547,7 +551,7 @@ func actionHomeMachineSessions(command *cobra.Command, client *api.Client, machi
 		if err != nil {
 			return friendlyCommandError(err)
 		}
-		favorites, err := loadFavorites(command.Context(), client)
+		favorites, err := homeLoad(command, "Sessions", "Loading favorites", func(ctx context.Context) (favoriteSet, error) { return loadFavorites(ctx, client) })
 		if err != nil {
 			return err
 		}
@@ -558,7 +562,9 @@ func actionHomeMachineSessions(command *cobra.Command, client *api.Client, machi
 		selected, err := selectMachineSession(command, sessions, favorites)
 		if errors.Is(err, errFavoriteToggle) {
 			id := machineSessionFavoriteID(selected)
-			if err := setFavorite(command.Context(), client, "session", id, !favorites.IsFavorite("session", id)); err != nil {
+			if err := homeLoading(command, "Favorites", "Saving favorite", func(ctx context.Context) error {
+				return setFavorite(ctx, client, "session", id, !favorites.IsFavorite("session", id))
+			}); err != nil {
 				return err
 			}
 			continue

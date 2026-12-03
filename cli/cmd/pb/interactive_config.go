@@ -194,7 +194,7 @@ func actionHomeConfigSync(command *cobra.Command) error {
 			if assignment.ConsentState == "pending" {
 				err = configureSyncInteractive(command, client, machineID, assignment)
 			} else {
-				err = manageConfigService(command.Context(), machineID, true)
+				err = homeLoading(command, "Config sync", "Starting the configuration worker", func(ctx context.Context) error { return manageConfigService(ctx, machineID, true) })
 				if err == nil {
 					err = showHomeText(command, "Config sync", "The configuration worker has been started. Open Status to check synchronization progress.")
 				}

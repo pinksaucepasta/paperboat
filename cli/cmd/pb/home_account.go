@@ -239,7 +239,10 @@ func actionHomeDoctor(command *cobra.Command) error {
 }
 
 func homeDoctorItems(command *cobra.Command) ([]selector.Item, error) {
-	report := collectLocalDoctor(command.Context())
+	var report localDoctorReport
+	if err := homeLoading(command, "Diagnostics", "Checking this computer", func(ctx context.Context) error { report = collectLocalDoctor(ctx); return nil }); err != nil {
+		return nil, err
+	}
 	items := []selector.Item{
 		{ID: "setup", Title: "Local setup", Description: report.SetupState},
 		{ID: "identity", Title: "Machine identity", Description: report.IdentityState},
@@ -269,9 +272,13 @@ func homeDoctorItems(command *cobra.Command) ([]selector.Item, error) {
 			} else {
 				items = append(items, selector.Item{ID: "auth", Title: "Account", Description: firstNonEmpty(me.Email, me.DisplayName, me.ID)}, selector.Item{ID: "backend", Title: "Control plane", Description: "authenticated"})
 				if report.MachineID != "" {
-					checkCtx, cancel := context.WithTimeout(command.Context(), 5*time.Second)
-					assignment, assignmentErr := api.New(d.cfg.ServerURL, credential, nil).ConfigAssignment(checkCtx, report.MachineID)
-					cancel()
+					var assignment api.ConfigAssignment
+					assignmentErr := homeLoading(command, "Diagnostics", "Checking config sync", func(ctx context.Context) (err error) {
+						checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+						defer cancel()
+						assignment, err = api.New(d.cfg.ServerURL, credential, nil).ConfigAssignment(checkCtx, report.MachineID)
+						return err
+					})
 					for index := range items {
 						if items[index].ID == "config" {
 							items[index].Description = diagnosticConfigSync(report.ConfigService, &assignment, assignmentErr)

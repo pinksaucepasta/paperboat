@@ -628,7 +628,7 @@ func runEnvironmentVariablesTUI(command *cobra.Command) error {
 	if err := personal.SetWorkspace("personal"); err != nil {
 		return err
 	}
-	machines, err := personal.ListUserMachines(command.Context())
+	machines, err := homeLoad(command, "Environment variables", "Loading machines", func(ctx context.Context) ([]api.UserMachine, error) { return personal.ListUserMachines(ctx) })
 	if err != nil {
 		return friendlyCommandError(err)
 	}
@@ -821,10 +821,12 @@ func runEnvironmentVariableScopeTUI(command *cobra.Command, client *api.Client, 
 			if valueErr != nil {
 				return valueErr
 			}
-			var setErr error
-			if manager.WindowsNames, setErr = scopeReachesWindows(command.Context(), client, scope); setErr == nil {
-				setErr = manager.SetScopeVariable(command.Context(), scope.kind, scope.owner, scope.machine, name, value)
-			}
+			setErr := homeLoading(command, "Environment variables", "Encrypting and saving "+name, func(ctx context.Context) (err error) {
+				if manager.WindowsNames, err = scopeReachesWindows(ctx, client, scope); err == nil {
+					err = manager.SetScopeVariable(ctx, scope.kind, scope.owner, scope.machine, name, value)
+				}
+				return err
+			})
 			clear(value)
 			if setErr != nil {
 				return safeEnvironmentVariableCommandError(command.Context(), setErr)
@@ -846,7 +848,9 @@ func runEnvironmentVariableScopeTUI(command *cobra.Command, client *api.Client, 
 		if !confirmed {
 			continue
 		}
-		deleteErr := manager.RemoveScopeVariable(command.Context(), scope.kind, scope.owner, scope.machine, name)
+		deleteErr := homeLoading(command, "Environment variables", "Removing "+name, func(ctx context.Context) error {
+			return manager.RemoveScopeVariable(ctx, scope.kind, scope.owner, scope.machine, name)
+		})
 		if deleteErr != nil {
 			return safeEnvironmentVariableCommandError(command.Context(), deleteErr)
 		}
