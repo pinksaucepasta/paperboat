@@ -151,7 +151,8 @@ if (serverConfig) {
     expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
   }
   const [tcpFree, tcpPro, tcpTeam] = limit("PublicTCP")
-  expect("/pricing/", `Public raw-TCP tunnel addresses ${tcpFree} ${tcpPro} ${tcpTeam} per seat`, "public TCP limits")
+  // Free has none, so the page shows a dash there.
+  expect("/pricing/", `Public raw-TCP tunnel addresses ${tcpFree == 0 ? "– Not included" : tcpFree} ${tcpPro} ${tcpTeam} per seat`, "public TCP limits")
   expect("/pricing/", `${number(serverConfig, /PersonalAllowanceBytes: new\(int64\(([\d_]+)/) / 1e9} GB`, "free bandwidth")
   expect("/pricing/", `${number(limitsSource, /ViewersPerSharedTerminal: +(\d+)/)} possible viewers`, "shared terminal viewers")
   const days = (plan) => number(business, new RegExp(`AuditRetention${plan}: +(\\d+) \\* day`))
