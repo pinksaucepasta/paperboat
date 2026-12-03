@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -56,6 +57,31 @@ func TestProfileDumpsWriteBothFilesOnSIGUSR1(t *testing.T) {
 			t.Fatalf("no dump after 10 s: heap %v goroutines %v", heap, goroutines)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A dump file that exists under its final name is complete: a reader polling during dump() never sees it empty.
+func TestProfileDumpFilesAreNeverVisibleEmpty(t *testing.T) {
+	directory := t.TempDir()
+	now := time.Unix(1_000_000, 0)
+	dumper := &profileDumper{directory: directory, role: "test", now: func() time.Time { return now }}
+	for round := 0; round < 20; round++ {
+		now = now.Add(2 * profileDumpGap)
+		finished := make(chan struct{})
+		go func() { dumper.dump(); close(finished) }()
+		for running := true; running; {
+			select {
+			case <-finished:
+				running = false
+			default:
+			}
+			files, _ := filepath.Glob(filepath.Join(directory, "*.*"))
+			for _, path := range files {
+				if info, err := os.Stat(path); err == nil && info.Size() == 0 && !strings.HasSuffix(path, ".tmp") {
+					t.Fatalf("round %d: %s visible while empty", round, path)
+				}
+			}
+		}
 	}
 }
 

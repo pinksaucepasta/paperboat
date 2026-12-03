@@ -71,16 +71,24 @@ func (d *profileDumper) dump() {
 	pruneProfiles(d.directory, profileDumpKeep)
 }
 
+// writeProfile writes to a temp file in the directory and renames it into place, so a reader never sees a partial or
+// empty <name>.heap / .goroutines. The temp name matches neither suffix, so pruning ignores it. CreateTemp is mode 0600.
 func writeProfile(path, name string) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := os.CreateTemp(filepath.Dir(path), ".dump-*.tmp")
 	if err != nil {
 		return err
 	}
-	if err := pprof.Lookup(name).WriteTo(file, 0); err != nil {
-		file.Close()
-		return err
+	err = pprof.Lookup(name).WriteTo(file, 0)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
 	}
-	return file.Close()
+	if err == nil {
+		err = os.Rename(file.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+	}
+	return err
 }
 
 // pruneProfiles removes the oldest .heap and .goroutines files beyond keep.
