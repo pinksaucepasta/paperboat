@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesession"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -125,6 +127,9 @@ func TestNativeNewResourceRefreshAndRejectedStreamIsolation(t *testing.T) {
 			}
 			return "grant_test", nil
 		}
+		if h.Credential == "never-ready" {
+			return "", &native.AdmissionRefusal{Code: native.AdmissionUnavailable, Err: errors.New("worker starting")}
+		}
 		if h.Credential == "invalid" {
 			return "", errors.New("denied")
 		}
@@ -224,6 +229,17 @@ func TestNativeNewResourceRefreshAndRejectedStreamIsolation(t *testing.T) {
 	starting.Close()
 	if temporaryCalls.Load() < 2 || acceptedSessions.Load() != 1 {
 		t.Fatal("temporary admission refusal did not recover on the same QUIC connection")
+	}
+	neverHeader, e := streamauth.New("never", "terminal", "never", "never-ready", time.Now().Add(time.Minute), 1<<20)
+	if e != nil {
+		t.Fatal(e)
+	}
+	neverCtx, cancelNever := context.WithTimeout(ctx, 500*time.Millisecond)
+	_, neverErr := session.OpenAuthorized(neverCtx, neverHeader, "grant_test", "terminal")
+	cancelNever()
+	// A host that keeps refusing until the deadline is named as such, not as a bare timeout (G-47).
+	if !errors.Is(neverErr, context.DeadlineExceeded) || !strings.Contains(fmt.Sprint(neverErr), "host refused") {
+		t.Fatalf("an admission the host kept refusing ended with %v", neverErr)
 	}
 	blockedHeader, e := streamauth.New("blocked", "terminal", "blocked", "blocked", time.Now().Add(time.Minute), 1<<20)
 	if e != nil {

@@ -36,6 +36,9 @@ type peerStreamOpenTimeoutError struct {
 }
 
 func (e peerStreamOpenTimeoutError) Error() string {
+	if e.cause != nil { // what the aborted dial was doing, e.g. the host refusing admission while its worker starts
+		return "the stream to the machine did not open within 10 s: " + e.cause.Error()
+	}
 	return "the stream to the machine did not open within 10 s"
 }
 func (e peerStreamOpenTimeoutError) Unwrap() error            { return e.cause }

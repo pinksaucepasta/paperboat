@@ -3,6 +3,7 @@ package native
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -75,6 +76,7 @@ func (s *Session) openAdmitted(
 func (s *Session) admit(
 	ctx context.Context, connection net.Conn, encoded []byte, resource, capability string, replay func(net.Conn) error,
 ) (net.Conn, error) {
+	refusals := 0
 	for {
 		if connection == nil {
 			if err := ctx.Err(); err != nil {
@@ -107,16 +109,26 @@ func (s *Session) admit(
 		_ = connection.Close()
 		connection = nil
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, refusedUntil(ctx.Err(), refusals)
 		}
 		var refusal *AdmissionRefusal
 		if !errors.As(err, &refusal) || refusal.Code != AdmissionUnavailable {
 			return nil, err
 		}
+		refusals++
 		if err := reattach.Wait(ctx, AdmissionRetryInterval); err != nil {
-			return nil, err
+			return nil, refusedUntil(err, refusals)
 		}
 	}
+}
+
+// refusedUntil names, on an admission that ran out of time, how often the host said it was not ready, so a stalled
+// dial says whether the host kept refusing (its worker not up yet) or never answered. err stays the wrapped cause.
+func refusedUntil(err error, refusals int) error {
+	if refusals == 0 {
+		return err
+	}
+	return fmt.Errorf("%w after the host refused %d times as temporarily unavailable", err, refusals)
 }
 
 // openHeader opens a stream and sends the credential header, while the network scope still admits the dial.

@@ -845,6 +845,21 @@ TLIST=($DEVICES)
         self.assertIn('not collected: no sh', Path(text).read_text())
         Path(text).unlink()
 
+    def test_exec_ssh_after_restart_names_the_daemon_events_of_a_stalled_leg(self):
+        import exec_ssh_after_restart as e
+        with tempfile.NamedTemporaryFile('w', suffix='.ndjson', delete=False) as f:
+            for at, category, fields in (('2026-12-03T17:55:30Z', 'peer_stream', {'component': 'ssh'}),  # before the leg
+                                         ('2026-12-03T17:55:36Z', 'terminal', {'step': 'admission_ack', 'state': 'failed', 'duration_ms': '10001'}),
+                                         ('2026-12-03T17:55:37Z', 'billing', {})):  # not a connection event
+                f.write(json.dumps({'at': at, 'category': category, 'code': 'redial_step', 'fields': fields}) + '\nnot json\n')
+        lines = e.daemon_events_since(1796320535, [f.name])  # 2026-12-03T17:55:35Z
+        os.unlink(f.name)
+        self.assertEqual(lines, ['2026-12-03T17:55:36Z terminal/redial_step step=admission_ack state=failed duration_ms=10001'])
+        err = subprocess.TimeoutExpired(['pb'], 9, stderr=b'pb: waiting for the stream\n')
+        with patch.object(e.winhost, 'run_pb', side_effect=err):
+            with self.assertRaisesRegex(RuntimeError, 'no answer within .*waiting for the stream'):
+                e.attempt(None, 'ssh', 'self', ['x'], '1', 0, now=iter([0, 0, 11]).__next__)
+
     def test_ssh_port_change_puts_the_port_back_and_waits_for_a_remote_answer(self):
         import ssh_port_change as p
         calls = []
