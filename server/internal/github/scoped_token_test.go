@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 type fakeScopeAPI struct {
 	scopeStatus   int
 	scopeBody     string
+	scopeError    string
 	visibleBody   string
 	lastRequest   map[string]any
 	basicOK       bool
@@ -37,6 +39,7 @@ func (f *fakeScopeAPI) handler() http.Handler {
 			_ = json.NewDecoder(r.Body).Decode(&f.lastRequest)
 			if f.scopeStatus != 0 {
 				w.WriteHeader(f.scopeStatus)
+				_, _ = w.Write([]byte(f.scopeError))
 				return
 			}
 			_, _ = w.Write([]byte(f.scopeBody))
@@ -113,6 +116,24 @@ func TestScopedTokenRevocationAndOutageFail(t *testing.T) {
 	// Without the client credentials there is no request and no token.
 	if _, _, err := (HTTPScopedTokens{}).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", 4242, "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) {
 		t.Fatalf("unconfigured err = %v", err)
+	}
+}
+
+// The 503 that reached a recipe machine named nothing; the error now carries GitHub's status and short message
+// (and never the user token), so a support reference tells an outage from a rate limit from a scope problem.
+func TestScopedTokenErrorsNameGitHubsStatusAndMessage(t *testing.T) {
+	for _, test := range []struct {
+		api  *fakeScopeAPI
+		want string
+	}{
+		{&fakeScopeAPI{scopeStatus: http.StatusBadGateway, scopeError: `{"message":"Server Error"}`}, "github status 502: Server Error"},
+		{&fakeScopeAPI{scopeStatus: http.StatusForbidden, scopeError: `{"message":"Resource not accessible by integration"}`}, "github status 403: Resource not accessible by integration"},
+		{&fakeScopeAPI{scopeBody: scopedBody("read"), visibleBody: `{"total_count":2,"repositories":[{"id":4242},{"id":1}]}`}, "sees 2 repositories"},
+	} {
+		_, _, err := newTestScoper(t, test.api).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", 4242, "read")
+		if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "ghu_user") {
+			t.Fatalf("err = %v, want it to contain %q and no token", err, test.want)
+		}
 	}
 }
 

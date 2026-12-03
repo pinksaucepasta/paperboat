@@ -55,7 +55,7 @@ func (h HTTPScopedTokens) httpClient() *http.Client {
 func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin string, repositoryID int64, contentsPermission string) (string, time.Time, error) {
 	if (contentsPermission != "read" && contentsPermission != "write") || repositoryID <= 0 || ownerLogin == "" || userToken == "" ||
 		strings.TrimSpace(h.ClientID) == "" || strings.TrimSpace(h.ClientSecret) == "" || strings.ContainsAny(h.ClientID, "/?#") {
-		return "", time.Time{}, ErrRepositoryAccessUnavailable
+		return "", time.Time{}, unavailable("scoped-token request is invalid or the GitHub App client is not configured")
 	}
 	request := map[string]any{
 		"access_token":   userToken,
@@ -75,10 +75,10 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 		return "", time.Time{}, err
 	}
 	if scoped.Token == "" || len(scoped.Token) > 4096 || scoped.Token == userToken || scoped.Installation.RepositorySelection != "selected" {
-		return "", time.Time{}, ErrRepositoryAccessUnavailable
+		return "", time.Time{}, unavailable(fmt.Sprintf("github returned no usable scoped token (repository_selection %q)", scoped.Installation.RepositorySelection))
 	}
 	if !permissionsExactly(scoped.Installation.Permissions, contentsPermission) {
-		return "", time.Time{}, ErrRepositoryAccessUnavailable
+		return "", time.Time{}, unavailable("github scoped token permissions are broader than asked")
 	}
 	// Confirm with the narrowed token itself that it reaches exactly that one repository.
 	var visible struct {
@@ -88,15 +88,15 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 		} `json:"repositories"`
 	}
 	if err := h.call(ctx, http.MethodGet, "/user/installations/repositories?per_page=2", false, scoped.Token, nil, &visible); err != nil {
-		return "", time.Time{}, ErrRepositoryAccessUnavailable
+		return "", time.Time{}, fmt.Errorf("%w: checking the scoped token: %w", ErrRepositoryAccessUnavailable, err)
 	}
 	if visible.TotalCount != 1 || len(visible.Repositories) != 1 || visible.Repositories[0].ID != repositoryID {
-		return "", time.Time{}, ErrRepositoryAccessUnavailable
+		return "", time.Time{}, unavailable(fmt.Sprintf("the scoped token sees %d repositories, not exactly the asked one", visible.TotalCount))
 	}
 	expiresAt := h.now().Add(15 * time.Minute)
 	if scoped.ExpiresAt != nil {
 		if !scoped.ExpiresAt.After(h.now()) {
-			return "", time.Time{}, ErrRepositoryAccessUnavailable
+			return "", time.Time{}, unavailable("github scoped token is already expired")
 		}
 		if scoped.ExpiresAt.Before(expiresAt) {
 			expiresAt = scoped.ExpiresAt.UTC()
@@ -124,19 +124,20 @@ func permissionsExactly(permissions map[string]string, contents string) bool {
 
 // call maps a revoked authorization, a removed installation or a repository the
 // App no longer covers (401/403/404/422) to ErrRepoNotFound; anything else
-// unexpected is ErrRepositoryAccessUnavailable. Never logs bodies or tokens.
+// unexpected is ErrRepositoryAccessUnavailable. The error names GitHub's status and its short error message,
+// never a token or the rest of a body.
 func (h HTTPScopedTokens) call(ctx context.Context, method, path string, basic bool, bearer string, body any, out any) error {
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			return ErrRepositoryAccessUnavailable
+			return unavailable("encoding the github request failed")
 		}
 		reader = bytes.NewReader(encoded)
 	}
 	request, err := http.NewRequestWithContext(ctx, method, h.base()+path, reader)
 	if err != nil {
-		return ErrRepositoryAccessUnavailable
+		return unavailable("building the github request failed")
 	}
 	if basic {
 		request.SetBasicAuth(h.ClientID, h.ClientSecret)
@@ -150,21 +151,41 @@ func (h HTTPScopedTokens) call(ctx context.Context, method, path string, basic b
 	}
 	response, err := h.httpClient().Do(request)
 	if err != nil {
-		return fmt.Errorf("%w: github request failed", ErrRepositoryAccessUnavailable)
+		return fmt.Errorf("%w: github request failed: %w", ErrRepositoryAccessUnavailable, err)
 	}
 	defer response.Body.Close()
 	limited := io.LimitReader(response.Body, 1<<20)
 	switch response.StatusCode {
 	case http.StatusOK, http.StatusCreated:
 		if err := json.NewDecoder(limited).Decode(out); err != nil {
-			return ErrRepositoryAccessUnavailable
+			return unavailable("github's response could not be decoded")
 		}
 		return nil
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
-		_, _ = io.Copy(io.Discard, limited)
-		return ErrRepoNotFound
+		return fmt.Errorf("%w: github status %d: %s", ErrRepoNotFound, response.StatusCode, githubMessage(limited))
 	default:
-		_, _ = io.Copy(io.Discard, limited)
-		return fmt.Errorf("%w: github status %d", ErrRepositoryAccessUnavailable, response.StatusCode)
+		return fmt.Errorf("%w: github status %d: %s", ErrRepositoryAccessUnavailable, response.StatusCode, githubMessage(limited))
 	}
+}
+
+func unavailable(reason string) error {
+	return fmt.Errorf("%w: %s", ErrRepositoryAccessUnavailable, reason)
+}
+
+// githubMessage is the "message" of GitHub's error body (a short public sentence such as "Bad credentials" or an
+// abuse/rate-limit notice), cut to 200 bytes; the rest of the body is dropped.
+func githubMessage(body io.Reader) string {
+	var parsed struct {
+		Message string `json:"message"`
+	}
+	_ = json.NewDecoder(io.LimitReader(body, 4096)).Decode(&parsed)
+	if len(parsed.Message) > 200 {
+		parsed.Message = parsed.Message[:200]
+	}
+	return strings.Map(func(r rune) rune {
+		if r < ' ' {
+			return ' '
+		}
+		return r
+	}, parsed.Message)
 }
