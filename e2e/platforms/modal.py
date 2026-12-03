@@ -17,6 +17,8 @@ ROOT_ONLY = {'daemon', 'install', 'uninstall', 'doctor', 'inbox', 'update', 'ver
 
 
 class ModalDevice(ContainerDevice):
+    docker = 'docker'  # the sandbox's shim, called as root over ssh: no sudo (its host name is not in /etc/hosts until a pair)
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.plain_users.add(SERVICE_USER)  # `-u paperboat`: _flags below adds the service HOME
@@ -34,6 +36,10 @@ class ModalDevice(ContainerDevice):
         if self.user is None and args and str(args[0]) not in ROOT_ONLY and self._service_user_exists():
             return self.as_user(SERVICE_USER)
         return contextlib.nullcontext()
+
+    def enrolled(self):
+        """Inside the block commands are the enrolled user's, as the CLI's own are: a smoke check reads that user's state."""
+        return self.as_user(SERVICE_USER) if self.user is None and self._service_user_exists() else contextlib.nullcontext()
 
     def pb(self, *args, **kwargs):
         with self._as_service(args):

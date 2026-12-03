@@ -124,7 +124,7 @@ def acquire(t, role, platform, among=None, unused=False):
     slots = [claim for claim in reserved if isinstance(claim, hostbudget.Slot)]
     hosts = [claim for claim in reserved if claim not in slots]
     wanted = next(iter(slots if role == 'browser' and slots else hosts), None)
-    if platform in P.CONTAINERS and modal_host.enabled():
+    if among is None and role != 'browser' and modal_host.wants(platform, t.test):  # the browser runner needs Playwright's pool host
         claim = modal_host.take(t, platform, need, purpose)  # a sandbox of its own: no pool host, nothing shared
         try:
             device = prepare(claim.name)

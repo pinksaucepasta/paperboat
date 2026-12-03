@@ -237,7 +237,7 @@ class ContainerDevice(PosixDevice):
             raise V.SetupError(f'no linux build for {machine!r} in {self.platform}')
         source = Path(manifest).parent / BINARIES[machine]
         staged = f'/tmp/pbe2e-bin-{self.container}'
-        stage(source, self.host.alias, staged)
+        stage(source, self.host.alias, staged, self.host.options)
         copied = self._docker(f'cp {staged} {self.container}:/tmp/pb-new', timeout=300)
         self.host.run(f'rm -f {staged}', timeout=60)
         if copied.code:

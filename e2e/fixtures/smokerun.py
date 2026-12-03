@@ -8,6 +8,7 @@ the end of its output and the check's own failure files (paperboat-f1-error-*, k
 """
 import ast
 import base64
+import contextlib
 import io
 import json
 import os
@@ -18,8 +19,12 @@ import sys
 import tarfile
 import tempfile
 
-from e2e.core import config, verdict as V
+from e2e.core import config, platforms as P, verdict as V
 
+APT_PYTHON = ('command -v python3 >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && '
+              'apt-get -qq install -y --no-install-recommends python3 >/dev/null; }')
+PYTHON_PACKAGES = {P.DEBIAN: APT_PYTHON, P.UBUNTU: APT_PYTHON,
+                   P.ALPINE: 'command -v python3 >/dev/null || apk add --no-progress -q python3'}
 DIAGNOSTIC = 'paperboat-f1-error-'  # the smoke's owner-only failure files (pairing_lifecycle.command_diagnostic)
 
 
@@ -54,6 +59,9 @@ def stage(device, *scripts):
     directory = f'{device.workdir}/smoke'  # an f-string: this runs in setup, which must survive fake devices
     device.sh(f'mkdir -p {shlex.quote(directory)} && base64 -d | tar -xzf - -C {shlex.quote(directory)}',
               input=base64.b64encode(packed.getvalue()), timeout=180).ok()
+    if getattr(device, 'os', '') == 'container':  # a stock image has no python3; the smoke checks need it as on a host
+        device.sh(PYTHON_PACKAGES[device.platform], timeout=600).ok()
+        device.sh(f'chmod -R a+rX {shlex.quote(directory)} && chmod 777 {shlex.quote(directory)}', timeout=60).ok()  # the enrolled user runs them
     device.sh('python3 -c "import sys; assert sys.version_info >= (3, 8)" || { echo "no usable python3 for the smoke checks" >&2; exit 1; }',
               timeout=60).ok()
     return directory
@@ -108,6 +116,7 @@ def run(t, device, directory, script, args, check, seconds):
                 output += f'\n--- {path.name}\n' + path.read_text(errors='replace')[:3000]
         t.log(f'{script} exit={code}\n{output[-2500:]}')
     else:
-        result = device.sh(command(directory, script, args), timeout=seconds)
+        with getattr(device, 'enrolled', contextlib.nullcontext)():  # a Modal sandbox: the service user, as pb's own commands
+            result = device.sh(command(directory, script, args), timeout=seconds)
         code, output = result.code, result.output
     return judge(code, output, check)

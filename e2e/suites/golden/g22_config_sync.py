@@ -86,6 +86,10 @@ def mask_worker(t, machine):
     definition path is deterministic instead: the installer refuses it, apply
     fails with the worker unable to start, and nothing is ever written.
     """
+    if machine.platform in P.CONTAINERS:  # the worker is the foreground daemon: with it stopped nothing can be written
+        t.cleanup(machine.daemon_start, 'start the daemon again')
+        machine.daemon_stop()
+        return
     if machine.platform == P.LINUX:
         block = 'systemctl --user mask paperboat-runtime-config.service'
         undo = 'systemctl --user unmask paperboat-runtime-config.service'

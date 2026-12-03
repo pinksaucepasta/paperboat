@@ -14,7 +14,7 @@ Credentials: modal_worker.py runs under the Python of the `modal` tool with the 
 harness never reads, prints or passes a token. Only the harness's own app (modal_worker.APP) is ever touched, and the
 guard (platforms/guard.py) accepts a `modal-*` name only when its ssh alias leads to a modal.host address.
 
-E2E_MODAL        1: container devices run in Modal sandboxes
+E2E_MODAL        1: container devices and Linux hosts run in Modal sandboxes (a vm runtime with systemd for a Linux host)
 E2E_MODAL_MAX    sandboxes one cell process may hold at a time (default 8)
 E2E_MODAL_PYTHON the python of the modal tool (default ~/.local/share/uv/tools/modal/bin/python)
 E2E_MODAL_SSH_KEY the private key the harness's ssh uses for pool hosts (default ~/.ssh/winpool_controller)
@@ -39,7 +39,8 @@ SHIM = Path(__file__).with_name('modal_docker.sh')
 SSH_KEY = Path(os.environ.get('E2E_MODAL_SSH_KEY') or Path.home() / '.ssh' / 'winpool_controller')
 CONF_DIR = guard.MODAL_SSH_DIR
 NAME = guard.MODAL_SANDBOX
-IMAGES = {P.DEBIAN: 'debian:13', P.UBUNTU: 'ubuntu:26.04'}  # = platforms.CONTAINER_IMAGES; alpine has no apt
+IMAGES = {P.DEBIAN: 'debian:13', P.UBUNTU: 'ubuntu:26.04',  # = platforms.CONTAINER_IMAGES; alpine has no apt
+          P.LINUX: 'ubuntu:24.04'}  # a Linux host: systemd, user `runner` (modal_worker.linux_image), as a pool runner is
 MARGIN = 900            # seconds a sandbox lives past the cell's lease need
 CALL_TIMEOUT = 900      # one create: it builds the image the first time (about 90 s) and queues behind other builds
 TERMINATE_TRIES = 3
@@ -51,6 +52,14 @@ _lock = threading.Lock()
 
 def enabled():
     return os.environ.get('E2E_MODAL') == '1'
+
+
+def wants(platform, test=None):
+    """E2E_MODAL=1: a container device (debian, ubuntu) or a Linux host is a sandbox, not a pool runner, unless the row's
+    plan.ROWS entry says it keeps real hosts (`real`)."""
+    from e2e.core import plan
+    row = plan.ROWS.get(test.id) if test is not None else None
+    return enabled() and (platform in P.CONTAINERS or platform == P.LINUX) and not (row and row.real)
 
 
 def limit():
@@ -86,14 +95,18 @@ def conf_path(name):
     return CONF_DIR / f'{name}.conf'
 
 
-def write_alias(name, answer):
+def write_alias(name, answer, user='root'):
     """The ssh alias `name`: root at the tunnel's address, the harness key, the sandbox's own host key pinned (read
     over Modal's API, so nothing is trusted on first use)."""
     CONF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # a Linux host is a pool runner for the rows: G-13 changes its sshd host keys on purpose, and the harness must still
+    # reach it; the key is pinned at the start, a change afterwards is accepted (the tunnel address is this sandbox's alone)
+    strict = 'yes' if user == 'root' else 'no'
     known = CONF_DIR / f'{name}.known'
     private(known, f'[{answer["host"]}]:{answer["port"]} {answer["host_key"]}\n')
-    private(conf_path(name), f'Host {name}\n  HostName {answer["host"]}\n  Port {answer["port"]}\n  User root\n'
-            f'  IdentityFile {SSH_KEY}\n  IdentitiesOnly yes\n  UserKnownHostsFile {known}\n  StrictHostKeyChecking yes\n')
+    private(conf_path(name), f'Host {name}\n  HostName {answer["host"]}\n  Port {answer["port"]}\n  User {user}\n'
+            f'  IdentityFile {SSH_KEY}\n  IdentitiesOnly yes\n  UserKnownHostsFile {known}\n  StrictHostKeyChecking {strict}\n'
+            + ('' if strict == 'yes' else '  LogLevel ERROR\n'))
 
 
 def private(path, text):
@@ -149,7 +162,7 @@ class Sandbox:
                 self.t.log(f'Modal {self.name}: terminated after {minutes:.1f} min')
 
 
-def take(t, platform, need, purpose):
+def take(t, platform, need, purpose, region=''):
     """A started Sandbox whose ssh answers, for a container device of `platform`. SetupError when none can be had
     (over the cap, Modal refused, ssh never answered); a sandbox that was started is ended first."""
     global _held
@@ -161,8 +174,11 @@ def take(t, platform, need, purpose):
         _held += 1
     started = time.monotonic()
     try:
-        answer = call('create', {'image': IMAGES[platform], 'public_key': public_key(), 'docker_shim': str(SHIM),
-                                 'timeout': int(need) + MARGIN, 'purpose': purpose[:100]}, CALL_TIMEOUT)
+        request = {'image': IMAGES[platform], 'public_key': public_key(), 'docker_shim': str(SHIM),
+                   'timeout': int(need) + MARGIN, 'purpose': purpose[:100]}
+        if platform == P.LINUX:
+            request.update(kind='linux', **({'region': region} if region else {}))
+        answer = call('create', request, CALL_TIMEOUT)
     except (OSError, V.SetupError):
         with _lock:
             _held -= 1
@@ -170,7 +186,7 @@ def take(t, platform, need, purpose):
     name = 'modal-' + re.sub(r'[^a-z0-9]', '', answer['id'].lower().removeprefix('sb-'))[-12:]
     claim = Sandbox(t, name, answer['id'])
     try:
-        write_alias(name, answer)
+        write_alias(name, answer, 'runner' if platform == P.LINUX else 'root')
         host = SshHost(name, options=guard.modal_ssh_options(name))
         deadline = time.monotonic() + SSH_WAIT
         while not host.probe():

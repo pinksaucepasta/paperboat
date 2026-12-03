@@ -5,6 +5,7 @@ Credentials: the default Modal profile (~/.modal.toml) through Client.from_env()
 passes a token; nothing here puts one in argv or in the output.
 
 Only the harness's own app is ever touched: every call looks the app up by APP and lists sandboxes by that app's id."""
+import base64
 import json
 import sys
 
@@ -40,13 +41,64 @@ def image_of(request):
         'chmod 755 /usr/local/bin/docker')
 
 
+# A Linux host: what a pool runner is for the Linux driver (platforms/linux.py). systemd is PID 1 of a PID namespace the boot
+# script makes (a vm sandbox's own PID 1 is Modal's agent), with sshd one of its services; the user is `runner` with sudo -n,
+# lingering; a restart of that init (`systemctl reboot`, `shutdown -r now`) comes back as a new boot with a new boot id.
+LINUX_PACKAGES = ('systemd systemd-sysv dbus dbus-user-session libpam-systemd sudo openssh-server procps iproute2 iptables '
+                  'nftables curl ca-certificates python3 git rsync unzip jq cron util-linux kmod docker.io bash-completion zsh fish')
+LINUX_BOOT = r"""#!/bin/sh
+chmod 755 /run; mkdir -p /run/sshd
+h=runnervm$(cut -c1-6 /proc/sys/kernel/random/uuid); hostname "$h"; echo "$h" > /etc/hostname
+# Modal writes /etc/hosts after the entrypoint starts: add the name once it has, or every sudo says it cannot resolve it
+( for i in 1 2 3 4 5 6 7 8 9 10; do sleep 2; grep -q " $h" /etc/hosts || echo "127.0.1.1 $h" >> /etc/hosts; done ) &
+while true; do
+  unshare -fp -m --kill-child sh -c 'mount -t proc proc /proc; cat /proc/sys/kernel/random/uuid > /var/lib/e2e-bootid;
+    mount --bind /var/lib/e2e-bootid /proc/sys/kernel/random/boot_id; exec /sbin/init'
+  sleep 2
+done
+"""
+LINUX_MASKED = ('systemd-resolved systemd-networkd systemd-timesyncd systemd-modules-load getty@tty1 serial-getty@ttyS0 '
+                'multipathd unattended-upgrades apt-daily.timer apt-daily-upgrade.timer')
+
+
+def linux_image(request):
+    steps = ['export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends '
+             + LINUX_PACKAGES + ' >/dev/null',
+             'ssh-keygen -A', 'systemctl enable ssh', f'systemctl mask {LINUX_MASKED}',
+             "printf 'PasswordAuthentication no\\nPermitRootLogin no\\nLogLevel VERBOSE\\n' > /etc/ssh/sshd_config.d/e2e.conf",
+             'id runner >/dev/null 2>&1 || useradd -m -s /bin/bash -u 1001 runner', "usermod -p '*' runner",
+             "echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner && chmod 440 /etc/sudoers.d/runner",
+             'usermod -aG docker runner || true', 'mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/runner',
+             'install -d -m 700 -o runner -g runner /home/runner/.ssh',
+             'echo ' + base64.b64encode((request['public_key'] + '\n').encode()).decode() + ' | base64 -d > '
+             '/home/runner/.ssh/authorized_keys && chown runner:runner /home/runner/.ssh/authorized_keys && '
+             'chmod 600 /home/runner/.ssh/authorized_keys',
+             'echo ' + base64.b64encode(LINUX_BOOT.encode()).decode() + ' | base64 -d > /usr/local/sbin/e2e-boot && '
+             'chmod 755 /usr/local/sbin/e2e-boot']
+    return modal.Image.from_registry(request['image']).run_commands(*steps)
+
+
 def create(request):
     modal_client = client()
     app = app_of(modal_client)
     timeout = min(int(request['timeout']), HARD_TIMEOUT_MAX)
-    sandbox = modal.Sandbox.create('/usr/sbin/sshd', '-D', '-e', app=app, image=image_of(request), timeout=timeout,
-                                   unencrypted_ports=[SSH_PORT], cpu=request.get('cpu', 1),
-                                   memory=request.get('memory', 2048), client=modal_client)
+    if request.get('kind') == 'linux':
+        sandbox = modal.Sandbox.create('/usr/local/sbin/e2e-boot', app=app, image=linux_image(request), timeout=timeout,
+                                       unencrypted_ports=[SSH_PORT], cpu=request.get('cpu', 2),
+                                       memory=request.get('memory', 4096), runtime='vm', client=modal_client,
+                                       **({'region': request['region']} if request.get('region') else {}))
+        return finish(sandbox, request)
+    # runtime='vm': a real kernel. A gVisor sandbox (Modal's default) cannot set its host name, which the foreground daemon
+    # enrolls the machine under, has no iptables or netlink, and cannot run dockerd (measured 2026-12-03). /run is a fresh
+    # tmpfs there, made 1777: pb refuses a world-writable ancestor of its runtime directory, so it is 755 as on a host.
+    sandbox = modal.Sandbox.create('sh', '-c', 'mkdir -p /run/sshd && chmod 755 /run && exec /usr/sbin/sshd -D -e', app=app,
+                                   image=image_of(request), timeout=timeout, unencrypted_ports=[SSH_PORT],
+                                   cpu=request.get('cpu', 1), memory=request.get('memory', 2048),
+                                   runtime=request.get('runtime', 'vm'), client=modal_client)
+    return finish(sandbox, request)
+
+
+def finish(sandbox, request):
     try:
         sandbox.set_tags({'e2e': request.get('purpose', 'e2e')[:100]})
     except Exception:  # tags are only for a human reading `modal` output

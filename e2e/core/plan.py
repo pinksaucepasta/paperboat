@@ -42,18 +42,19 @@ class Row:
     order: int = 0    # LAST rows: the one that ends the fixture has the biggest number
     group: str = ''   # SHARED and LAST rows: the cell they share (names below); OWN rows have none
     box: str = ''     # why the row's checks are the same on a fresh Docker container as on a Linux host ('' = not eligible)
+    real: str = ''    # why the row keeps real Linux hosts when E2E_MODAL=1 makes every other Linux machine a Modal sandbox
 
 
-def shared(group, why, box=''):
-    return Row(SHARED, why, 0, group, box)
+def shared(group, why, box='', real=''):
+    return Row(SHARED, why, 0, group, box, real)
 
 
-def last(group, order, why, box=''):
-    return Row(LAST, why, order, group, box)
+def last(group, order, why, box='', real=''):
+    return Row(LAST, why, order, group, box, real)
 
 
-def own(why, box=''):
-    return Row(OWN, why, 0, '', box)
+def own(why, box='', real=''):
+    return Row(OWN, why, 0, '', box, real)
 
 
 ROWS = {
@@ -88,7 +89,7 @@ ROWS = {
     'G-29': shared('web-account', 'reads /network of the cell account; adds nothing'),
     'G-30': own('asserts the account\'s activity feed from empty in order, which no other row may have touched', box='the machine only has to be added and Online for the activity feed'),
     'G-31': shared('web-pages', 'records and replays a session on a paired machine; the vault it makes stays on the account', box="a recording is the daemon's pty and the console player"),
-    'G-32': own('network cuts, relay and edge failover on hosts placed in EU and US'),
+    'G-32': own('network cuts, relay and edge failover on hosts placed in EU and US', real="hosts placed in the EU and the US (needs placed:2, claimed by name): Modal's region= option exists (docs/guide/region-selection) but the placed-host claim is not built on it yet"),
     'G-33': own('the published one-liner on a Mac/Windows host no pb was ever installed on; uninstalled at its end'),
     'G-34': own('recipe machines pulling a private GitHub config; two fresh machines, revoked at its end, no cell account'),
     'G-35': own('recipe env vault on a fresh target machine that ends uninstalled'),
@@ -100,7 +101,7 @@ ROWS = {
     'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package'),
     'G-45': own('cuts the network of its two machines (the client for a 5 minute blip and a refused-relay window, the target for UDP): its README says OWN'),
     'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers'),
-    'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row'),
+    'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row', real="a real reboot: on a Modal Linux host `systemctl reboot` neither changed the boot id nor brought ssh back within 185 s (measured 2026-12-03); the harness cannot reboot a sandbox's kernel"),
     'G-48': own('plan limits on a throwaway account of its own: refuses oversized transfers and bursts that block sign-in from the host network for about a minute; free_plan.py refuses an account that bought seats'),
     'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host'),
     'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell'),
@@ -359,8 +360,9 @@ def hosts_of(test, platform, box=False):
     from e2e.fixtures import hostbudget
     browser = int(hostbudget.wants_browser(test)) / hostbudget.browser_slots()
     devices = hostbudget.linux_need(test, platform) - int(hostbudget.wants_browser(test))
-    pools = {'linux': (0 if box and MODAL else box_hosts(devices) if box else devices) + browser, 'browser': browser}
-    if box and MODAL and devices:
+    modal = MODAL and not ROWS.get(test.id, Row('', '')).real
+    pools = {'linux': (0 if modal else box_hosts(devices) if box else devices) + browser, 'browser': browser}
+    if modal and devices:  # E2E_MODAL=1: every Linux machine is a Modal sandbox, a Mac's or Windows host's peer too
         pools['modal'] = devices
     if platform in (P.MACOS, P.WINDOWS) and any(need.startswith('devices:') for need in test.needs):
         pools[platform] = 1
@@ -405,11 +407,12 @@ def group_cost(group, table=None, data=None):
     wanted = G.setups(group.tests, group.platform)
     machines = sum(wanted['devices'].values())
     share = int(wanted['account']) / hostbudget.browser_slots()
-    linux = (0 if group.box and MODAL else box_hosts(machines) if group.box
-             else machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)) + share
+    peers = machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)
+    modal = MODAL and not any(test.id in ROWS and ROWS[test.id].real for test in group.tests)
+    linux = (0 if modal else box_hosts(machines) if group.box else peers) + share
     hosts = {'linux': linux, 'browser': share}
-    if group.box and MODAL and machines:
-        hosts['modal'] = machines
+    if modal and peers:
+        hosts['modal'] = peers
     if group.platform in (P.MACOS, P.WINDOWS) and machines:
         hosts[group.platform] = 1
     return {'seconds': fixture + steps + cleanup, 'fixture': fixture, 'steps': steps, 'setup': fixture,

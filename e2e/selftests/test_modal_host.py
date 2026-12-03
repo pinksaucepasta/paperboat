@@ -231,8 +231,15 @@ class Budget(unittest.TestCase):
         with mock.patch.dict('os.environ', {'E2E_MODAL': '1'}):
             on = hostbudget.linux_need(test, P.DEBIAN), hostbudget.linux_need(test, P.LINUX)
         off = hostbudget.linux_need(test, P.DEBIAN), hostbudget.linux_need(test, P.LINUX)
-        self.assertEqual(on, (1, 3))   # the browser runner only; Linux hosts are real hosts
+        self.assertEqual(on, (1, 1))   # the browser runner only: every Linux machine is a sandbox under E2E_MODAL
         self.assertEqual(off, (3, 3))
+        reboot = meta.collect()['G-47']  # a real reboot: the row keeps real hosts (plan.ROWS[...].real)
+        plain = hostbudget.linux_need(reboot, P.LINUX)
+        with mock.patch.dict('os.environ', {'E2E_MODAL': '1'}):
+            self.assertEqual(hostbudget.linux_need(reboot, P.LINUX), plain, 'a real row asks the pool as before')
+            self.assertTrue(modal_host.wants(P.LINUX, meta.collect()['G-13']))
+            self.assertFalse(modal_host.wants(P.LINUX, reboot))
+        self.assertFalse(modal_host.wants(P.LINUX, meta.collect()['G-13']), 'without E2E_MODAL nothing moves')
 
 
 class Plan(unittest.TestCase):
@@ -249,6 +256,13 @@ class Plan(unittest.TestCase):
         self.assertGreater(modal['modal'], 0)
         self.assertLess(modal['linux'], plain['linux'])
         self.assertEqual(plans.pool_sizes()['modal'], plans.MODAL_SLOTS)
+
+    def test_a_row_that_keeps_real_hosts_holds_no_sandbox(self):
+        test = meta.collect()['G-47']
+        self.assertTrue(plans.ROWS['G-47'].real and plans.ROWS['G-32'].real)
+        plans.MODAL = True
+        self.assertNotIn('modal', plans.hosts_of(test, P.LINUX))
+        self.assertIn('modal', plans.hosts_of(meta.collect()['G-13'], P.LINUX))
 
 
 class Shim(unittest.TestCase):

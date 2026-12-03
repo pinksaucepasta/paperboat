@@ -181,6 +181,25 @@ stands for every OS. Container image tags are pinned only in `core/platforms.py`
 containers are the stock official ones, installed with the published one-liner, running
 `pb daemon --foreground` (no systemd).
 
+## Linux hosts on Modal (`E2E_MODAL=1`)
+
+With `E2E_MODAL=1` every machine a row asks for as P.LINUX is a Modal sandbox instead of a pool runner
+(`fixtures/modal_host.py`, `modal_worker.py`); only the browser runner and rows `core/plan.py` marks `real=...` keep pool
+hosts (G-47: a real reboot of a pool runner; G-32: region placement by the server's view of the host's address, not yet proven on a Modal `region` sandbox). The sandbox is a
+`runtime='vm'` one (real kernel: iptables, nft, tc, dockerd) with Ubuntu 24.04, systemd as PID 1 of its own PID namespace,
+user `runner` (sudo -n, linger), sshd, a fresh boot id per boot, and the packages the rows use (`LINUX_PACKAGES`). It is
+a Linux host for the rows: ssh as `runner`, host key pinned at the start (G-13 rotates it on purpose). Measured on one
+host 2026-12-03: systemd, user manager, `systemd-run --user`, journalctl, /proc/<pid>/ns/pid, writes under /etc /var/lib
+/run, apt, tc, iptables, nft netdev egress + the `netblock` apply/present/remove scripts with their systemd timer, docker
+(privileged, build, a systemd container), the server/install host/UDP, 127.100.x listeners, zsh/fish/bash-completion and
+sshd host-key rotation all work. `region` (`us`, `eu`, ...) places a sandbox (egress country measured DE / US).
+
+Start the whole run with Modal (copies 3) and read its cost with `python3 -m e2e plan --copies 3 --modal`. One row:
+
+    E2E_MODAL=1 python3 -m e2e.tools.modal_proof --row G-13 --platform linux
+
+Docker-container rows (G-07 and friends, `container.py`) use the same worker image flavour `container`.
+
 ## Build under test
 
 `E2E_BUILD_SHA=<commit on origin/main>` pins a frozen commit instead of the tip (a release under test); every
