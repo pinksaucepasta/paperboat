@@ -90,10 +90,13 @@ let runtimePromise: Promise<BrowserTerminalAPI> | undefined
 
 /** The shared worker stopped; the next loadBrowserTerminal() starts a fresh one. */
 export class WorkerStopped extends Error {
-  constructor() {
+  constructor(readonly trigger: WorkerStopTrigger) {
     super("The terminal worker stopped. Reconnect to resume.")
   }
 }
+
+/** Which of the ways the worker stopped, so a report names it (the message is the same for all). */
+export type WorkerStopTrigger = "worker-error" | "message-error" | "fatal" | "call-timeout" | "post-failed" | "callback-error"
 
 // When the page last woke from a freeze (Page Lifecycle `resume`).
 let resumedAt = 0
@@ -109,7 +112,7 @@ function nextTask(run: () => void) {
 }
 
 async function startRuntime(): Promise<BrowserTerminalAPI> {
-  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261111-recording`, {
+  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261204-stop-cause`, {
     type: "module",
     name: "paperboat-terminal",
   })
@@ -120,14 +123,17 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
   let sequence = 0
   let pendingBytes = 0
   let stopped = false
-  const fail = () => {
+  let stopTrigger: WorkerStopTrigger = "worker-error"
+  const fail = (trigger: WorkerStopTrigger, detail = "") => {
     if (stopped) return
     stopped = true
+    stopTrigger = trigger
+    console.warn(`paperboat terminal worker stopped: ${trigger}${detail ? `: ${detail}` : ""}`)
     worker.terminate()
     runtimePromise = undefined
     for (const request of pending.values()) {
       window.clearTimeout(request.timer)
-      request.reject(new WorkerStopped())
+      request.reject(new WorkerStopped(trigger))
     }
     pending.clear()
     pendingBytes = 0
@@ -147,10 +153,10 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     }
     callbacks.clear()
   }
-  worker.onerror = fail
-  worker.onmessageerror = fail
+  worker.onerror = (event) => fail("worker-error", event?.message)
+  worker.onmessageerror = () => fail("message-error")
   const call = <T>(method: string, args: unknown[], bytes = 0, callbackID?: number, timeoutMs = 20000): Promise<T> => {
-    if (stopped) return Promise.reject(new WorkerStopped())
+    if (stopped) return Promise.reject(new WorkerStopped(stopTrigger))
     // Include the transferred-but-not-yet-admitted input in the bound, rather
     // than letting the browser's worker mailbox become an unbounded queue.
     if (pending.size >= 32 || pendingBytes + bytes > (1 << 20) + 4096)
@@ -167,7 +173,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
           pending.get(id)!.timer = timer
           return
         }
-        fail()
+        fail("call-timeout", method)
       }
       let timer = window.setTimeout(expire, timeoutMs)
       pending.set(id, { resolve: (value) => resolve(value as T), reject, timer, bytes })
@@ -178,14 +184,14 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
           .map((arg) => arg.buffer as ArrayBuffer)
         worker.postMessage({ type: "call", id, method, args, callbackID }, transfer)
       } catch {
-        fail()
+        fail("post-failed", method)
       }
     })
   }
   worker.onmessage = ({ data }) => {
     if (stopped) return
     if (data.type === "fatal") {
-      fail()
+      fail("fatal", String(data.reason ?? ""))
       return
     }
     if (data.type === "result") {
@@ -217,7 +223,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
               api.leave(event.connection_id ?? "")
           }
         } catch {
-          fail()
+          fail("callback-error")
           return
         }
         worker.postMessage({ type: "consumed", callbackID: data.callbackID, id: data.batch.id })

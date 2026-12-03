@@ -57,6 +57,7 @@ test("a stopped worker rejects with WorkerStopped and the next load starts a fre
     const waiting = first.activity("connection_live")
     workers.at(-1)!.onerror!()
     await expect(waiting).rejects.toBeInstanceOf(WorkerStopped)
+    await expect(waiting).rejects.toMatchObject({ trigger: "worker-error" })
     const second = await loadBrowserTerminal()
     expect(second).not.toBe(first)
     expect(workers.length).toBe(before + 1)

@@ -3,13 +3,13 @@ import { TerminalOutputFlow } from "./output-flow.js"
 const flows = new Map()
 const connections = new Map()
 let ended = false
-function fatal() {
+function fatal(reason) {
   if (ended) return
   ended = true
   for (const flow of flows.values()) flow.close()
   flows.clear()
   connections.clear()
-  self.postMessage({ type: "fatal" })
+  self.postMessage({ type: "fatal", reason: String(reason ?? "") })
   self.close()
 }
 
@@ -19,7 +19,7 @@ async function start() {
   const response = await fetch("./browserterminal.wasm", { cache: "no-cache" })
   if (!response.ok) throw new Error("runtime unavailable")
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject)
-  void go.run(instance).then(fatal, fatal)
+  void go.run(instance).then(() => fatal("runtime exited"), (error) => fatal(`runtime failed: ${error}`))
   for (let attempt = 0; attempt < 200; attempt++) {
     if (globalThis.paperboatBrowserTerminal) return globalThis.paperboatBrowserTerminal
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -27,7 +27,7 @@ async function start() {
   throw new Error("runtime unavailable")
 }
 const ready = start()
-void ready.catch(fatal)
+void ready.catch((error) => fatal(`start failed: ${error}`))
 
 function leave(id, callbackID) {
   const key = callbackID ?? connections.get(id)
