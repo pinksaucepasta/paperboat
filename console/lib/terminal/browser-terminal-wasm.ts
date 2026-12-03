@@ -75,7 +75,6 @@ export type BrowserTerminalAPI = {
   /** Asks the machine for a heartbeat reply, delivered as a `probe` event carrying the returned request id. */
   probe(id: string): Promise<{ request_id: string } | { error: string; message: string }>
   leave(id: string): void
-  dispose(): void
 }
 
 /** The arguments the recording calls pass to the WASM (lib/wasm-boundary.test.ts calls the built module with them). */
@@ -274,12 +273,6 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
       if (callbackID !== undefined) callbacks.delete(callbackID)
       // Cleanup must remain admissible even when the command queue is full.
       if (!stopped) worker.postMessage({ type: "leave", id, callbackID })
-    },
-    dispose: () => {
-      // Clear callbacks before terminating so explicit unmount never reconnects.
-      connections.clear()
-      callbacks.clear()
-      fail()
     },
   }
   await call("ready", [])

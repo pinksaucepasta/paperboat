@@ -955,10 +955,8 @@ export function useTerminalConnection({
       ticketAbortRef.current = controller
       try {
         const browser = await loadBrowserTerminal()
-        if (disposedRef.current) {
-          browser.dispose()
-          return
-        }
+        // The runtime is one worker shared by every terminal on the page: an unmounted view only leaves its own connection.
+        if (disposedRef.current) return
         apiRef.current = browser
         const ticketPath = `terminal-sessions/${encodeURIComponent(current.id)}/${accessMethod === "code" ? "guest-browser-ticket" : "browser-ticket"}`
         const opened = await openBrowserConnection(browser, {
@@ -1034,7 +1032,6 @@ export function useTerminalConnection({
       const finish = () => {
         if (connectionID) browser?.leave(connectionID)
         connectionIDRef.current = ""
-        browser?.dispose()
         if (apiRef.current === browser) apiRef.current = null
       }
       if (filePasteBusyRef.current && browser) void cleanup.finally(finish)
