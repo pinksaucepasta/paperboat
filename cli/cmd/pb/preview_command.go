@@ -101,9 +101,9 @@ func previewTargetArgs(command *cobra.Command, args []string) error {
 	return err
 }
 
-// previewDurationError is a usage failure, so the message reaches the user instead of the generic one.
-func previewDurationError(message string) error {
-	return usageError{err: fmt.Errorf("%w: %s", ErrPreviewInvalidDuration, message), publicMessage: message}
+// previewInvalid is a usage failure wrapping kind, so the message reaches the user instead of the generic one.
+func previewInvalid(kind error, message string) error {
+	return usageError{err: fmt.Errorf("%w: %s", kind, message), publicMessage: message}
 }
 
 func runPreviewCobra(command *cobra.Command, args []string) error {
@@ -121,20 +121,20 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	hostHeader = strings.TrimSpace(hostHeader)
 	if hostHeader != "" {
 		if target.Scheme != "http" && target.Scheme != "https" && target.Scheme != "h2c" || !connectorprotocol.ValidOriginHostName(hostHeader) {
-			return fmt.Errorf("%w: --host-header must be a bare host name (no port) and the target an http, https or h2c address", ErrPreviewInvalidTarget)
+			return previewInvalid(ErrPreviewInvalidTarget, "--host-header must be a bare host name (no port) and the target an http, https or h2c address")
 		}
 		target.HostHeader = strings.ToLower(strings.TrimSpace(hostHeader))
 	}
 	ttl, err := command.Flags().GetDuration("ttl")
 	if err != nil || ttl < 0 {
-		return previewDurationError("ttl must be zero or a positive duration")
+		return previewInvalid(ErrPreviewInvalidDuration, "ttl must be zero or a positive duration")
 	}
 	background, _ := command.Flags().GetBool("background")
 	if background && ttl == 0 {
 		ttl = previewBackgroundDefaultTTL
 	}
 	if ttl > previewMaximumTTL {
-		return previewDurationError("ttl must not exceed 24h")
+		return previewInvalid(ErrPreviewInvalidDuration, "ttl must not exceed 24h")
 	}
 	allowed, err := viewerAllowList(command)
 	if err != nil {
@@ -635,12 +635,12 @@ func previewStopCompletion(command *cobra.Command, args []string, toComplete str
 func parsePreviewTarget(raw string) (preview.LeaseTarget, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" || len(value) > 512 || containsPreviewControl(value) {
-		return preview.LeaseTarget{}, fmt.Errorf("%w: target is empty or contains invalid characters", ErrPreviewInvalidTarget)
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target is empty or contains invalid characters")
 	}
 	if isDecimal(value) {
 		port, err := strconv.ParseUint(value, 10, 16)
 		if err != nil || port == 0 {
-			return preview.LeaseTarget{}, fmt.Errorf("%w: port must be between 1 and 65535", ErrPreviewInvalidTarget)
+			return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "port must be between 1 and 65535")
 		}
 		return preview.LeaseTarget{Scheme: "http", Address: net.JoinHostPort("127.0.0.1", strconv.FormatUint(port, 10))}, nil
 	}
@@ -649,28 +649,28 @@ func parsePreviewTarget(raw string) (preview.LeaseTarget, error) {
 	}
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Scheme == "" {
-		return preview.LeaseTarget{}, fmt.Errorf("%w: use a port, absolute Unix path, or URL", ErrPreviewInvalidTarget)
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "use a port, absolute Unix path, or URL")
 	}
 	scheme := strings.ToLower(parsed.Scheme)
 	if scheme == "unix" {
 		if parsed.Host != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
-			return preview.LeaseTarget{}, fmt.Errorf("%w: Unix targets must be unix:///absolute/path", ErrPreviewInvalidTarget)
+			return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "Unix targets must be unix:///absolute/path")
 		}
 		return parsePreviewUnixPath(parsed.Path)
 	}
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "tcp" {
-		return preview.LeaseTarget{}, fmt.Errorf("%w: unsupported target scheme %q", ErrPreviewInvalidTarget, scheme)
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "unsupported target scheme: use http, https, h2c, tcp or unix")
 	}
 	if parsed.User != nil || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Hostname() == "" || parsed.Path != "" && parsed.Path != "/" || parsed.RawPath != "" {
-		return preview.LeaseTarget{}, fmt.Errorf("%w: target URL must contain only scheme, host, and port", ErrPreviewInvalidTarget)
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target URL must contain only scheme, host, and port")
 	}
 	portText := parsed.Port()
 	if portText == "" {
-		return preview.LeaseTarget{}, fmt.Errorf("%w: target URL must include an explicit port", ErrPreviewInvalidTarget)
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target URL must include an explicit port")
 	}
 	port, err := strconv.ParseUint(portText, 10, 16)
 	if err != nil || port == 0 {
-		return preview.LeaseTarget{}, fmt.Errorf("%w: target port must be between 1 and 65535", ErrPreviewInvalidTarget)
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target port must be between 1 and 65535")
 	}
 	return preview.LeaseTarget{Scheme: scheme, Address: net.JoinHostPort(parsed.Hostname(), strconv.FormatUint(port, 10))}, nil
 }
@@ -678,7 +678,7 @@ func parsePreviewTarget(raw string) (preview.LeaseTarget, error) {
 func parsePreviewUnixPath(path string) (preview.LeaseTarget, error) {
 	path = strings.TrimSpace(path)
 	if !filepath.IsAbs(path) || path == "/" || len(path) > 512 || containsPreviewControl(path) {
-		return preview.LeaseTarget{}, fmt.Errorf("%w: Unix target must be a non-root absolute path", ErrPreviewInvalidTarget)
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "Unix target must be a non-root absolute path")
 	}
 	return preview.LeaseTarget{Scheme: "unix", Address: filepath.Clean(path)}, nil
 }

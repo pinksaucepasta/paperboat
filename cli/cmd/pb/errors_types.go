@@ -186,6 +186,9 @@ func invocationError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if public := (usageError{}); errors.As(err, &public) {
+		return err // already a command-owned usage error: its public message stays
+	}
 	return usageError{err: err}
 }
 

@@ -165,18 +165,28 @@ func TestPreviewAndEphemeralTunnelUseEquivalentLaunchValidation(t *testing.T) {
 	}
 }
 
-// G-48: `pb preview --ttl 25h` names the 24 h maximum, not "could not finish the command".
-func TestPreviewTTLOverMaximumNamesTheMaximum(t *testing.T) {
-	command := previewCobraCommandV1()
-	command.SetOut(io.Discard)
-	command.SetErr(io.Discard)
-	command.SetArgs([]string{"3000", "--ttl", "25h"})
-	err := command.Execute()
-	if !errors.Is(err, ErrPreviewInvalidDuration) {
-		t.Fatalf("err = %v, want ErrPreviewInvalidDuration", err)
-	}
-	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "ttl must not exceed 24h") {
-		t.Fatalf("message = %q, want it to name the 24h maximum", message)
+// G-48: a refused preview ttl or target is told to the user, not "could not finish the command".
+func TestPreviewRefusalsNameTheirLimit(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		kind error
+		want string
+	}{
+		{[]string{"3000", "--ttl", "25h"}, ErrPreviewInvalidDuration, "ttl must not exceed 24h"},
+		{[]string{"70000"}, ErrPreviewInvalidTarget, "port must be between 1 and 65535"},
+		{[]string{"ftp://localhost:21"}, ErrPreviewInvalidTarget, "unsupported target scheme"},
+	} {
+		command := previewCobraCommandV1()
+		command.SetOut(io.Discard)
+		command.SetErr(io.Discard)
+		command.SetArgs(test.args)
+		err := command.Execute()
+		if !errors.Is(err, test.kind) {
+			t.Fatalf("%v: err = %v, want %v", test.args, err, test.kind)
+		}
+		if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, test.want) {
+			t.Fatalf("%v: message = %q, want it to contain %q", test.args, message, test.want)
+		}
 	}
 }
 
