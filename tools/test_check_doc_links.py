@@ -18,6 +18,12 @@ class DocLinksTest(unittest.TestCase):
                               "`[d](nope.md)`\n```\n[e](nope.md)\n```\n![f](logo.png)\n"}
         self.assertEqual(self.check(files, {"logo.png"}), [])
 
+    def test_marketing_root_links_are_site_routes(self):
+        files = {"marketing/src/blog/post.md": "[p](/pricing/) [i](/#install) [img](/hero.webp) [g](/gone/)"}
+        found = self.check(files, {"marketing/src/pages/pricing.astro", "marketing/src/pages/index.astro",
+                                   "marketing/public/hero.webp"})
+        self.assertEqual(found, ["marketing/src/blog/post.md:1: /gone/"])
+
 
 if __name__ == "__main__":
     unittest.main()
