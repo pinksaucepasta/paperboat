@@ -19,7 +19,7 @@ else
 fi
 fails=0
 ok(){ echo "PASS $1"; } ; bad(){ echo "FAIL $1: $2"; fails=$((fails+1)); }
-out=$($P policy schema 2>&1); echo "$out" | python3 -c "import sys,json;d=json.load(sys.stdin);assert d['title']=='Paperboat workspace policy'" 2>/dev/null && ok C250-schema || bad C250-schema "$(echo "$out"|head -2)"
+out=$($P policy schema 2>&1); echo "$out" | python3 -c "import sys,json;d=json.load(sys.stdin);assert d['title']=='Paperboat policy file'" 2>/dev/null && ok C250-schema || bad C250-schema "$(echo "$out"|head -2)"
 out=$($P policy get --workspace personal --json 2>&1); v=$(echo "$out" | python3 -c "import sys,json;d=json.load(sys.stdin);d=d.get('data',d);print(d['version'],d['can_edit'])" 2>/dev/null) && ok "C244-get v=$v" || bad C244-get "$(echo "$out"|head -3)"
 ver=${v%% *}
 out=$($P policy versions --workspace personal --json 2>&1); echo "$out" | python3 -c "import sys,json;d=json.load(sys.stdin);d=d.get('data',d);assert len(d['versions'])>=1" 2>/dev/null && ok C248-versions || bad C248-versions "$(echo "$out"|head -3)"

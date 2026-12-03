@@ -54,7 +54,7 @@ def main():
 
     email = parsed(pb('auth', 'status', '--json')[1])['account']['email']
     rc, out, text = pb('policy', 'schema')
-    step('C250-schema', lambda: json.loads(out)['title'] == 'Paperboat workspace policy', text)
+    step('C250-schema', lambda: json.loads(out)['title'] == 'Paperboat policy file', text)
     rc, out, text = pb('policy', 'get', *WORKSPACE, '--json')
     if not step('C244-get', lambda: 'can_edit' in parsed(out) and parsed(out)['version'] is not None, text):
         print('RESULT FAIL ' + ','.join(fails))

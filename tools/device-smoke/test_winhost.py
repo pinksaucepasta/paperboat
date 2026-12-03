@@ -1743,7 +1743,7 @@ class PolicyFamily(unittest.TestCase):
         version = {'data': {'version': 7, 'can_edit': True}}
         table = {
             'auth status': (0, json.dumps({'account': {'email': 'me@example.test'}})),
-            'policy schema': (0, json.dumps({'title': 'Paperboat workspace policy'})),
+            'policy schema': (0, pathlib.Path(__file__).parents[2].joinpath('shared/policy/schema.json').read_text()),  # the real schema: a title change fails C250
             'policy get --json': (0, json.dumps(version)),
             'policy get': (0, '{\n  // F18 device check: x\n  "tags": {"tag:smoke-ci": []}\n}'),
             'policy versions': (0, json.dumps({'data': {'versions': [{'kind': 'restored'}, {'kind': 'saved'}]}})),
