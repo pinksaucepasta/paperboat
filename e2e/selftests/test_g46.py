@@ -107,6 +107,15 @@ class FakeSmoke(unittest.TestCase):
             code, checks, _ = S.run(t, 'fake.py', ['drill'], results / 'd', {'OUTAGE_L': 'left'}, 60)
         self.assertEqual((code, [(c['check'], c['status'], c['detail']) for c in checks]), (1, [('c1', 'FAIL', 'left drill')]))
 
+    def test_a_script_can_import_its_sibling_module(self):
+        scripts = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scripts)
+        (scripts / 'sibling.py').write_text('X = 7\n')
+        (scripts / 'fake.py').write_text('import sys\nfrom sibling import X\nsys.exit(X)\n')
+        with mock.patch.object(config, 'DEVICE_SMOKE', scripts):
+            code, _, _ = S.run(cell(self), 'fake.py', ['drill'], tempfile.mkdtemp(), None, 60)
+        self.assertEqual(code, 7)
+
     def test_a_script_that_never_ends_is_a_failed_check_not_a_hang(self):
         scripts = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, scripts)

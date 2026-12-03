@@ -107,12 +107,12 @@ def receipts(directory):
 
 
 def run(t, script, arguments, directory, environment=None, timeout=1800):
-    """One smoke script, unchanged. Returns (exit code, receipts). Its output is in the transcript (redacted)."""
+    """One smoke script, unchanged (no -I: the scripts import their siblings, e.g. results_dir). Returns (exit code, receipts). Its output is in the transcript (redacted)."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, SMOKE_RESULTS_DIR=str(directory), **(environment or {}))
     try:
-        done = subprocess.run([sys.executable, '-I', str(config.DEVICE_SMOKE / script), *arguments], capture_output=True,
+        done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / script), *arguments], capture_output=True,
                               text=True, timeout=timeout, env=env, cwd=config.DEVICE_SMOKE, stdin=subprocess.DEVNULL,
                               check=False)
     except subprocess.TimeoutExpired as problem:
