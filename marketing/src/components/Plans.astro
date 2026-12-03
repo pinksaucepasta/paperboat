@@ -22,8 +22,9 @@ const extras = [
 ]
 const actions = [
   { href: "/#install", label: "Install Paperboat" },
-  { href: consoleUrl, label: "Upgrade to Pro" },
-  { href: consoleUrl, label: "Create a team" },
+  { href: `${consoleUrl}/billing`, label: "Upgrade to Pro" },
+  // ?create=1 opens the console's Create team dialog; sign-in keeps the path.
+  { href: `${consoleUrl}/team?create=1`, label: "Create a team" },
 ]
 // A year costs this much less than twelve months (Pro and Team share the ratio).
 const yearlyOff = Math.round((1 - Number(plans[1].yearly.slice(1)) / (12 * Number(plans[1].price.slice(1)))) * 100)
