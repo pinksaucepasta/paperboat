@@ -4,7 +4,7 @@ The marketing site: Astro, static output, light theme only. Served from Cloudfla
 (`wrangler.jsonc`, static assets from `dist/`).
 
 ```sh
-cp .env.example .env     # PAPERBOAT_API_URL, PAPERBOAT_SITE_URL, PAPERBOAT_SOURCE_URL, optional X and PostHog; names and meanings in the file
+cp .env.example .env     # PAPERBOAT_API_URL, PAPERBOAT_SITE_URL, PAPERBOAT_SOURCE_URL, optional X, Discord and PostHog; names and meanings in the file
 bun install
 bun run dev              # dev server; PAPERBOAT_SITE_URL optional here
 bun run build            # needs PAPERBOAT_SITE_URL
