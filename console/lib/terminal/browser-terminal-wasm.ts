@@ -90,7 +90,11 @@ let runtimePromise: Promise<BrowserTerminalAPI> | undefined
 
 /** The shared worker stopped; the next loadBrowserTerminal() starts a fresh one. */
 export class WorkerStopped extends Error {
-  constructor(readonly trigger: WorkerStopTrigger) {
+  /** record: the trigger, its detail, when it fired and the call the worker last answered (method and time). */
+  constructor(
+    readonly trigger: WorkerStopTrigger,
+    readonly record: string,
+  ) {
     super("The terminal worker stopped. Reconnect to resume.")
   }
 }
@@ -116,7 +120,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     type: "module",
     name: "paperboat-terminal",
   })
-  type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: number; bytes: number }
+  type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: number; bytes: number; method: string }
   const pending = new Map<number, Pending>()
   const callbacks = new Map<number, (event: BrowserTerminalEvent) => void>()
   const connections = new Map<string, number>()
@@ -124,16 +128,19 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
   let pendingBytes = 0
   let stopped = false
   let stopTrigger: WorkerStopTrigger = "worker-error"
+  let stopRecord = ""
+  let lastAnswered = "none"
   const fail = (trigger: WorkerStopTrigger, detail = "") => {
     if (stopped) return
     stopped = true
     stopTrigger = trigger
-    console.warn(`paperboat terminal worker stopped: ${trigger}${detail ? `: ${detail}` : ""}`)
+    stopRecord = `${trigger}${detail ? `: ${detail}` : ""} at ${new Date().toISOString()}; last answered ${lastAnswered}`
+    console.warn(`paperboat terminal worker stopped: ${stopRecord}`)
     worker.terminate()
     runtimePromise = undefined
     for (const request of pending.values()) {
       window.clearTimeout(request.timer)
-      request.reject(new WorkerStopped(trigger))
+      request.reject(new WorkerStopped(trigger, stopRecord))
     }
     pending.clear()
     pendingBytes = 0
@@ -156,7 +163,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
   worker.onerror = (event) => fail("worker-error", event?.message)
   worker.onmessageerror = () => fail("message-error")
   const call = <T>(method: string, args: unknown[], bytes = 0, callbackID?: number, timeoutMs = 20000): Promise<T> => {
-    if (stopped) return Promise.reject(new WorkerStopped(stopTrigger))
+    if (stopped) return Promise.reject(new WorkerStopped(stopTrigger, stopRecord))
     // Include the transferred-but-not-yet-admitted input in the bound, rather
     // than letting the browser's worker mailbox become an unbounded queue.
     if (pending.size >= 32 || pendingBytes + bytes > (1 << 20) + 4096)
@@ -176,7 +183,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
         fail("call-timeout", method)
       }
       let timer = window.setTimeout(expire, timeoutMs)
-      pending.set(id, { resolve: (value) => resolve(value as T), reject, timer, bytes })
+      pending.set(id, { resolve: (value) => resolve(value as T), reject, timer, bytes, method })
       pendingBytes += bytes
       try {
         const transfer = args
@@ -198,6 +205,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
       const request = pending.get(data.id)
       if (!request) return
       pending.delete(data.id)
+      lastAnswered = `${request.method} at ${new Date().toISOString()}`
       pendingBytes -= request.bytes
       window.clearTimeout(request.timer)
       if (data.error) request.reject(new Error("The terminal worker could not complete the request."))

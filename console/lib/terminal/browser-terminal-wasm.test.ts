@@ -58,6 +58,8 @@ test("a stopped worker rejects with WorkerStopped and the next load starts a fre
     workers.at(-1)!.onerror!()
     await expect(waiting).rejects.toBeInstanceOf(WorkerStopped)
     await expect(waiting).rejects.toMatchObject({ trigger: "worker-error" })
+    // The ready call was the last one the worker answered before it stopped.
+    await expect(waiting).rejects.toHaveProperty("record", expect.stringMatching(/^worker-error at \S+Z; last answered ready at \S+Z$/))
     const second = await loadBrowserTerminal()
     expect(second).not.toBe(first)
     expect(workers.length).toBe(before + 1)
