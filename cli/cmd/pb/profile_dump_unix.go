@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/signal"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
 
 const (
@@ -23,10 +26,10 @@ const (
 // startProfileDumps is the memory-growth diagnostic: with PAPERBOAT_PROFILE_DIR=<existing directory> set in a service's
 // environment, SIGUSR1 makes this process run a GC and write <dir>/<pid>-<role>-<unix-seconds>.heap (inuse) and
 // .goroutines. `go tool pprof -base a.heap b.heap` diffs two dumps. Profiles hold paths, so the directory must exist and
-// be private (no group or other access) or nothing is installed. It returns the stop function, nil when not installed.
+// be an absolute path and private (no group or other access) or nothing is installed. It returns the stop function, nil when not installed.
 func startProfileDumps() func() {
 	directory := os.Getenv("PAPERBOAT_PROFILE_DIR")
-	if info, err := os.Stat(directory); directory == "" || err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+	if info, err := os.Stat(directory); !filepath.IsAbs(directory) || err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return nil
 	}
 	signals := make(chan os.Signal, 1)
@@ -71,24 +74,13 @@ func (d *profileDumper) dump() {
 	pruneProfiles(d.directory, profileDumpKeep)
 }
 
-// writeProfile writes to a temp file in the directory and renames it into place, so a reader never sees a partial or
-// empty <name>.heap / .goroutines. The temp name matches neither suffix, so pruning ignores it. CreateTemp is mode 0600.
+// writeProfile writes the profile through atomicfile, so a reader never sees a partial or empty .heap/.goroutines.
 func writeProfile(path, name string) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".dump-*.tmp")
-	if err != nil {
+	var buf bytes.Buffer
+	if err := pprof.Lookup(name).WriteTo(&buf, 0); err != nil {
 		return err
 	}
-	err = pprof.Lookup(name).WriteTo(file, 0)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(file.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(file.Name())
-	}
-	return err
+	return atomicfile.Write(path, buf.Bytes(), atomicfile.CurrentOwnerOptions(0o600))
 }
 
 // pruneProfiles removes the oldest .heap and .goroutines files beyond keep.

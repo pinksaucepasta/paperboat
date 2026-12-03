@@ -77,7 +77,7 @@ func TestProfileDumpFilesAreNeverVisibleEmpty(t *testing.T) {
 			}
 			files, _ := filepath.Glob(filepath.Join(directory, "*.*"))
 			for _, path := range files {
-				if info, err := os.Stat(path); err == nil && info.Size() == 0 && !strings.HasSuffix(path, ".tmp") {
+				if info, err := os.Stat(path); err == nil && info.Size() == 0 && (strings.HasSuffix(path, ".heap") || strings.HasSuffix(path, ".goroutines")) {
 					t.Fatalf("round %d: %s visible while empty", round, path)
 				}
 			}
