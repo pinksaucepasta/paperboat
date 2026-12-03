@@ -84,6 +84,10 @@ await ctx.route("**/api/v1/**", async (route) => {
 
 const bell = page.getByRole("button", { name: /^Requests, \d+ waiting$/ })
 const refresh = async () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+// The stub records an answer when its request arrives; the page's own text can change before that (G-42 2026-12-03 read "inv-1 decline" for the machine's Accept).
+const waitAnswer = async (answer) => {
+  for (let i = 0; i < 150 && state.answers.at(-1) !== answer; i++) await page.waitForTimeout(100)
+}
 const waitBell = async (text) => bell.filter({ hasText: text }).waitFor({ timeout: 40000 }).then(() => true, () => false)
 
 state.files = 0, state.invitations = 0, state.machines = []
@@ -119,13 +123,13 @@ log(await waitBell("15"), "count drops to 15 after the answer")
 await tab(/^Invitations 1$/).click()
 log(await pop.getByText("Join stubteam as member").isVisible(), "invitation reads 'Join stubteam as member'")
 await pop.getByRole("button", { name: "Decline" }).first().click()
-await page.waitForFunction(() => !document.body.innerText.includes("Invitations 1"), null, { timeout: 15000 }).catch(() => {})
+await waitAnswer("inv-1 decline")
 log(state.answers.at(-1) === "inv-1 decline", "Decline declines the invitation", state.answers.at(-1))
 
 await tab(/^Machines 2$/).click()
 log(await pop.getByText("m-one").first().isVisible(), "machine request names the machine and team")
 await pop.getByRole("button", { name: "Accept" }).first().click()
-await page.waitForFunction(() => !document.body.innerText.includes("Machines 2"), null, { timeout: 15000 }).catch(() => {})
+await waitAnswer("m-one approve")
 log(state.answers.at(-1) === "m-one approve", "Accept approves the machine", state.answers.at(-1))
 
 // Answer the rest: the bell goes away when nothing waits.
