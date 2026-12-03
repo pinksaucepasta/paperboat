@@ -357,6 +357,15 @@ API and preview wildcard names, then owner IP rules and `--host-header` checked 
 
 - Post-launch, critical auth code (X-29 Windows-client scripted case, found 2026-11-27 by COV-B, receipt clean-smoke-1127/receipts/x29-win-client-agent): run `pb ssh m -- <ssh options> <cmd>` inside pb's own SSH client on Windows (accept -A/-n/-o, pb-side agent forwarding) instead of ssh.exe. Cause: with stdin a PowerShell pipe or job, Win32-OpenSSH ssh.exe gets exit-status and channel close, then stays in chan_shutdown_write and never exits; plain ssh.exe without pb does the same (with or without -n), `cmd /c "... <NUL"` exits. Giving ssh.exe NUL for -n alone did not fix it (pb's own stdin pipe still matters). Documented in cli/README.md and `pb ssh --help`.
 
+### Record `pb exec` like terminals — after launch (user 2026-12-03)
+
+Only terminal sessions are recorded today (`recordingcontrol` + `recordings.Service`); `pb exec` runs in `execprocess` and the recorder never
+sees it. Plan: when the team's recording rule covers the person, the exec manager opens a recording per exec and feeds it stdout/stderr and
+the exit code, so storage, team key, archive and `pb recordings play/export` stay as they are; recordings get a kind (terminal or exec) so
+lists and the console show the command line. Open: record only when a rule covers the person, or always while recording is on; stdin
+left out (can be large or secret) unless decided otherwise. Critical path (host runtime + recording key): Opus writes, Codex reviews,
+device check on all three OSes. About a day.
+
 ### CLI UX review and fixes — before customizable shortcuts
 
 Recorded 2026-09-08 by Codex from the user's direction.
