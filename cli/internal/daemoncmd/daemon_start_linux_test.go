@@ -2,7 +2,13 @@
 
 package daemoncmd
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+)
 
 func TestIsForegroundDaemonCmdline(t *testing.T) {
 	for cmdline, want := range map[string]bool{
@@ -15,5 +21,18 @@ func TestIsForegroundDaemonCmdline(t *testing.T) {
 		if got := isForegroundDaemonCmdline([]byte(cmdline)); got != want {
 			t.Fatalf("%q: %v", cmdline, got)
 		}
+	}
+}
+
+// PB_RECIPE in a container: pb daemon start pairs from the recipe first (it was never refused, and before it paired
+// nothing for root); without a recipe it only starts the daemon.
+func TestSpawnDetachedPairsFromRecipe(t *testing.T) {
+	old := pairFromRecipe
+	t.Cleanup(func() { pairFromRecipe = old })
+	paired := false
+	pairFromRecipe = func(*cobra.Command, string) error { paired = true; return errors.New("stop here") }
+	t.Setenv("PB_RECIPE", "pbr_k7f3q9xa2m_x")
+	if err := spawnDetached(&cobra.Command{}, "", "/dev/null"); !paired || err == nil || !strings.Contains(err.Error(), "PB_RECIPE") {
+		t.Fatalf("recipe start: paired=%v err=%v", paired, err)
 	}
 }

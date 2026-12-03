@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,10 +31,39 @@ func runDetachedDaemonStart(command *cobra.Command) error {
 	env := systemenv.Host(runtime.GOOS)
 	return daemonStarter{
 		running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid()) },
-		spawn:   func() error { return spawnForegroundDaemon(configPath, logPath) },
+		spawn:   func() error { return spawnDetached(command, configPath, logPath) },
 		ready:   func() bool { return recipeEnvReady(keyPath, env) },
 		logPath: logPath,
 	}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500e6)
+}
+
+// spawnDetached pairs from PB_RECIPE first (a no-op on a paired machine): the pairing enrolls this machine as the
+// invoking user and starts its daemon and supervisor detached. Only when none runs after it is one started here.
+func spawnDetached(command *cobra.Command, configPath, logPath string) error {
+	if strings.TrimSpace(os.Getenv("PB_RECIPE")) != "" {
+		if err := pairFromRecipe(command, configPath); err != nil {
+			return fmt.Errorf("pairing from PB_RECIPE failed: %w", err)
+		}
+		if foregroundDaemonRunning("/proc", os.Getpid()) {
+			return nil
+		}
+	}
+	return spawnForegroundDaemon(configPath, logPath)
+}
+
+// pairFromRecipe runs `pb pair` (which reads PB_RECIPE) in this process's terminal; a variable for tests.
+var pairFromRecipe = func(command *cobra.Command, configPath string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	args := []string{"pair"}
+	if configPath != "" {
+		args = append([]string{"--config", configPath}, args...)
+	}
+	pair := exec.CommandContext(command.Context(), self, args...)
+	pair.Stdout, pair.Stderr = command.ErrOrStderr(), command.ErrOrStderr()
+	return pair.Run()
 }
 
 // foregroundDaemonRunning finds a `pb daemon --foreground` process other than self.
