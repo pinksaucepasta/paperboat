@@ -1,4 +1,5 @@
-# Temporary Linux test hosts on CircleCI's free open-source plan: each job is a machine kept alive for HOURS with systemd,
+# Two things. (1) The `test` job: tools/circle-test.sh runs a module's tests here, like tools/ci-test.sh does on GitHub (steps in
+# tools/circle-job.sh). (2) Temporary Linux test hosts on CircleCI's free open-source plan: each job is a machine kept alive for HOURS with systemd,
 # docker and passwordless sudo, whose sshd the controller reaches through a reverse SSH tunnel to our jump host's loopback
 # (tools/device-smoke/circlepool.sh starts, lists and releases them). Same design as .github/workflows/linuxpool.yml, on its
 # own tunnel key and ports 22501-22520. Only the e2e-pool pipeline definition triggers it, by API, with a slot number;
@@ -12,6 +13,18 @@ parameters:
   hours:
     type: integer
     default: 2 # lease: 1-5 (circlepool-host holds the machine this long)
+  module:
+    type: string
+    default: "" # tools/circle-test.sh: shared cli relay edge helper server console admin smoke e2e; "" runs no test
+  run:
+    type: string
+    default: "" # go test -run pattern
+  count:
+    type: string
+    default: "1" # go test -count
+  ref:
+    type: string
+    default: "" # the ci/ branch holding the commit to test (the pipeline itself runs on main)
 
 jobs:
   pool-host:
@@ -87,7 +100,45 @@ jobs:
               CIRCLEPOOL_TUNNEL_HOST="$CIRCLEPOOL_TUNNEL_HOST" CIRCLEPOOL_TUNNEL_KNOWN_HOSTS="$CIRCLEPOOL_TUNNEL_KNOWN_HOSTS" \
               bash /tmp/circlepool-hold.sh
 
+  test:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large # 4 vCPU, like GitHub's ubuntu-latest
+    environment:
+      MODULE: << pipeline.parameters.module >>
+      RUN: << pipeline.parameters.run >>
+      COUNT: << pipeline.parameters.count >>
+      REF: << pipeline.parameters.ref >>
+    steps:
+      - checkout
+      - run:
+          name: the commit under test
+          command: |
+            [[ $REF =~ ^ci/[A-Za-z0-9._/-]+$ ]] || { echo "ref must be a ci/ branch"; exit 1; }
+            git fetch -q origin "refs/heads/$REF" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod # the cache paths exist for every module, Go or not
+      # Each run saves its own entry; the newest one of the module is restored (CircleCI keeps entries for 15 days).
+      - restore_cache:
+          keys:
+            - go-v1-<< pipeline.parameters.module >>-{{ checksum "go.work.sum" }}-
+            - go-v1-<< pipeline.parameters.module >>-
+      - run:
+          name: tools/circle-job.sh
+          no_output_timeout: 60m
+          command: tools/circle-job.sh
+      - save_cache:
+          key: go-v1-<< pipeline.parameters.module >>-{{ checksum "go.work.sum" }}-{{ epoch }}
+          paths:
+            - ~/.cache/go-build
+            - ~/go/pkg/mod
+
 workflows:
+  test:
+    when:
+      not:
+        equal: ["", << pipeline.parameters.module >>]
+    jobs:
+      - test
   circlepool:
     when:
       not:
