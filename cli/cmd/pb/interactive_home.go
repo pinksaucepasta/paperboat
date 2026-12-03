@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,18 +62,18 @@ func actionHomePreviewLaunch(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	access, err := chooseHomeAction(command, "Who can access this app?", []selector.Item{
-		{ID: "private", Title: "Private", Description: "Requires authenticated access"},
-		{ID: "team", Title: "Team", Description: "Requires an explicit team grant"},
-		{ID: "public", Title: "Public", Description: "Anyone with the URL can access it; browser traffic terminates TLS at the edge"},
+	access, err := chooseHomeAction(command, "Who can open it?", []selector.Item{
+		{ID: "private", Title: "Private", Description: "Only you, signed in"},
+		{ID: "team", Title: "Team", Description: "Teammates you grant access"},
+		{ID: "public", Title: "Public", Description: "Anyone with the link; HTTPS ends at the Paperboat edge"},
 	})
 	if err != nil {
 		return err
 	}
 	mode, err := chooseHomeAction(command, "How long should it run?", []selector.Item{
-		{ID: "foreground", Title: "While this terminal is open", Description: "Live preview console with stop and background controls"},
-		{ID: "background", Title: "Keep in background", Description: "Daemon-owned preview with a bounded lifetime; no reboot restoration"},
-		{ID: "durable", Title: "Create a durable tunnel", Description: "Named tunnel managed by the daemon, including after restart"},
+		{ID: "foreground", Title: "Until I close this terminal", Description: "Live view with stop and background keys"},
+		{ID: "background", Title: "In the background (expires)", Description: "Runs up to 24 h; not restored after a reboot"},
+		{ID: "durable", Title: "Permanent tunnel", Description: "A named address that survives restarts"},
 	})
 	if err != nil {
 		return err
@@ -115,10 +116,10 @@ func actionHomePreviewLaunch(command *cobra.Command) error {
 
 func actionHomePreviews(command *cobra.Command) error {
 	for {
-		choice, err := chooseHomeAction(command, "Previews & tunnels", []selector.Item{
-			{ID: "new", Title: "Share a local app", Description: "Guided preview or durable tunnel setup", Action: true},
-			{ID: "previews", Title: "Temporary previews", Description: "View URLs, lifetimes, and stop previews"},
-			{ID: "tunnels", Title: "Durable tunnels", Description: "Inspect readiness, routes, domains, and access"},
+		choice, err := chooseHomeAction(command, "Share a local app", []selector.Item{
+			{ID: "new", Title: "Share a local app", Description: "Pick a port, who can open it and for how long", Action: true},
+			{ID: "previews", Title: "Running previews", Description: "Links, time left, stop"},
+			{ID: "tunnels", Title: "Tunnels", Description: "Permanent addresses: status, routes, domains"},
 		})
 		if err != nil {
 			return err
@@ -152,7 +153,7 @@ func actionHomePreviewList(command *cobra.Command) error {
 	filters := url.Values{}
 	for {
 		var page api.PreviewLeasePage
-		err := homeLoading(command, "Temporary previews", "Loading previews", func(ctx context.Context) error {
+		err := homeLoading(command, "Running previews", "Loading previews", func(ctx context.Context) error {
 			var err error
 			page, err = client.ListPreviewLeasesFiltered(ctx, cursor, 50, filters)
 			return err
@@ -172,7 +173,7 @@ func actionHomePreviewList(command *cobra.Command) error {
 		if page.NextCursor != "" {
 			items = append(items, selector.Item{ID: "next", Title: "Next page", Action: true})
 		}
-		choice, err := chooseHomeAction(command, "Temporary previews", items)
+		choice, err := chooseHomeAction(command, "Running previews", items)
 		if err != nil {
 			return err
 		}
@@ -232,6 +233,22 @@ func actionHomePreviewList(command *cobra.Command) error {
 	}
 }
 
+// tunnelHomeActions lists one tunnel's actions; Pause or Resume follows its state.
+func tunnelHomeActions(paused bool) []selector.Item {
+	toggle := selector.Item{ID: "pause", Title: "Pause", Description: "Stop new traffic; keep its settings"}
+	if paused {
+		toggle = selector.Item{ID: "resume", Title: "Resume", Description: "Serve its routes again"}
+	}
+	return []selector.Item{
+		{ID: "status", Title: "Status", Description: "Health, address and settings"},
+		{ID: "route", Title: "Routes", Description: "Where traffic goes"},
+		{ID: "domain", Title: "Domains", Description: "Hostnames, DNS and certificates"},
+		{ID: "logs", Title: "Activity", Description: "Recent tunnel events"},
+		toggle,
+		{ID: "delete", Title: "Delete tunnel", Description: "Remove it; your DNS records stay"},
+	}
+}
+
 func actionHomeTunnelList(command *cobra.Command) error {
 	client, err := tunnelDependenciesOf(command.Context()).client(command)
 	if err != nil {
@@ -242,7 +259,7 @@ func actionHomeTunnelList(command *cobra.Command) error {
 	filters := url.Values{}
 	for {
 		var page api.TunnelPage
-		err := homeLoading(command, "Durable tunnels", "Loading tunnels", func(ctx context.Context) error {
+		err := homeLoading(command, "Tunnels", "Loading tunnels", func(ctx context.Context) error {
 			var err error
 			page, err = client.ListTunnelsV1Filtered(ctx, cursor, 50, filters)
 			return err
@@ -262,7 +279,7 @@ func actionHomeTunnelList(command *cobra.Command) error {
 		if page.NextCursor != "" {
 			items = append(items, selector.Item{ID: "next", Title: "Next page", Action: true})
 		}
-		choice, err := chooseHomeAction(command, "Durable tunnels", items)
+		choice, err := chooseHomeAction(command, "Tunnels", items)
 		if err != nil {
 			return err
 		}
@@ -297,17 +314,9 @@ func actionHomeTunnelList(command *cobra.Command) error {
 			cursor = page.NextCursor
 			continue
 		}
+		paused := slices.ContainsFunc(page.Items, func(tunnel api.Tunnel) bool { return tunnel.ID == choice.ID && tunnel.DesiredState == "paused" })
 		for {
-			action, err := chooseHomeAction(command, choice.Title, []selector.Item{
-				{ID: "status", Title: "Readiness & health", Description: "Current checks and recovery guidance"},
-				{ID: "show", Title: "Details", Description: "Stable endpoint, visibility, and desired state"},
-				{ID: "logs", Title: "Recent events", Description: "Redacted tunnel activity"},
-				{ID: "route", Title: "Routes", Description: "Origins and matching rules"},
-				{ID: "domain", Title: "Domains", Description: "Hostnames, DNS, and certificates"},
-				{ID: "pause", Title: "Pause", Description: "Stop new traffic; preserve tunnel configuration"},
-				{ID: "resume", Title: "Resume", Description: "Resume serving the configured routes"},
-				{ID: "delete", Title: "Delete tunnel", Description: "Remove the tunnel; external DNS records are preserved"},
-			})
+			action, err := chooseHomeAction(command, choice.Title, tunnelHomeActions(paused))
 			if interactiveCanceled(err) {
 				break
 			}
@@ -317,6 +326,10 @@ func actionHomeTunnelList(command *cobra.Command) error {
 			args := []string{"tunnel", action.ID, choice.ID}
 			run := runHomeResult
 			switch action.ID {
+			case "status":
+				run = func(parent *cobra.Command, _ []string) error {
+					return runHomeResults(parent, "Tunnel "+choice.Title, []string{"tunnel", "show", choice.ID}, []string{"tunnel", "status", choice.ID})
+				}
 			case "route", "domain":
 				if err := actionHomeTunnelInventory(command, client, choice.ID, action.ID); !interactiveCanceled(err) {
 					return err
@@ -339,7 +352,11 @@ func actionHomeTunnelList(command *cobra.Command) error {
 					continue
 				}
 			}
-			if err = run(command, args); err != nil {
+			err = run(command, args)
+			if err == nil && (action.ID == "pause" || action.ID == "resume") {
+				paused = action.ID == "pause"
+			}
+			if err != nil {
 				if errors.Is(err, selector.ErrInterrupted) {
 					return err
 				}
@@ -435,23 +452,25 @@ func (b *homeOutput) String() string {
 }
 
 func runHomeResult(parent *cobra.Command, args []string) error {
-	output := &homeOutput{}
-	child := homeDependenciesOf(parent.Context()).newRoot()
-	child.SetIn(parent.InOrStdin())
-	child.SetOut(output)
-	child.SetErr(parent.ErrOrStderr())
-	resolved, ctx, err := preparePreferences(child, interactiveArgs(parent, args), parent.Context())
-	if err != nil {
-		return err
+	return runHomeResults(parent, "pb "+strings.Join(args[:min(2, len(args))], " "), args)
+}
+
+// runHomeResults runs commands in order and shows their output as one result; it stops at
+// the first failure.
+func runHomeResults(parent *cobra.Command, title string, commands ...[]string) error {
+	var texts []string
+	var err error
+	for _, args := range commands {
+		var text string
+		if text, err = runHomeCapture(parent, args); interactiveCanceled(err) || classifyCommandFailure(err).kind == commandCanceled {
+			return err
+		}
+		texts = append(texts, text)
+		if err != nil {
+			break
+		}
 	}
-	child.SetArgs(resolved)
-	restore := selector.SuspendScreen(parent.ErrOrStderr())
-	err = child.ExecuteContext(ctx)
-	restore()
-	if interactiveCanceled(err) || classifyCommandFailure(err).kind == commandCanceled {
-		return err
-	}
-	text := strings.TrimSpace(output.String())
+	text := strings.Join(texts, "\n\n")
 	if err != nil {
 		if message := homeFailureMessage(parent, err); message != "" {
 			text += "\n\n" + message
@@ -460,7 +479,7 @@ func runHomeResult(parent *cobra.Command, args []string) error {
 		selector.SetNotice(line)
 		return nil
 	}
-	if displayErr := showHomeText(parent, "pb "+strings.Join(args[:min(2, len(args))], " "), text); displayErr != nil {
+	if displayErr := showHomeText(parent, title, text); displayErr != nil {
 		return errors.Join(err, displayErr)
 	}
 	if err != nil {
@@ -468,6 +487,23 @@ func runHomeResult(parent *cobra.Command, args []string) error {
 		return &homeResultError{Err: err}
 	}
 	return nil
+}
+
+func runHomeCapture(parent *cobra.Command, args []string) (string, error) {
+	output := &homeOutput{}
+	child := homeDependenciesOf(parent.Context()).newRoot()
+	child.SetIn(parent.InOrStdin())
+	child.SetOut(output)
+	child.SetErr(parent.ErrOrStderr())
+	resolved, ctx, err := preparePreferences(child, interactiveArgs(parent, args), parent.Context())
+	if err != nil {
+		return "", err
+	}
+	child.SetArgs(resolved)
+	restore := selector.SuspendScreen(parent.ErrOrStderr())
+	err = child.ExecuteContext(ctx)
+	restore()
+	return strings.TrimSpace(output.String()), err
 }
 
 // homeNotice reports a successful command's output as a one-line notice for the next
