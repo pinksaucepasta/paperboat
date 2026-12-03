@@ -90,9 +90,17 @@ class Background:
                 env=dict(smokerun.environment(device), **self.env), stdin=subprocess.DEVNULL)
         else:
             command = smokerun.command(directory, script, [target, self.url])
-            inner = f'({command}) > {shlex.quote(self.out)} 2>&1; echo $? > {shlex.quote(self.rc)}'
-            device.sh(f'cd {shlex.quote(directory)} && nohup sh -c {shlex.quote(inner)} </dev/null >/dev/null 2>&1 &',
-                      timeout=60, env=self.env).ok()
+            self.pid = f'{directory}/{tag}.pid'
+            inner = (f'echo $$ > {shlex.quote(self.pid)}; ({command}) > {shlex.quote(self.out)} 2>&1; '
+                     f'echo $? > {shlex.quote(self.rc)}')
+            # Its own process group, so discard() stops pb login too (macOS has no setsid command).
+            group = 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])'
+            try:
+                device.sh(f'cd {shlex.quote(directory)} && nohup python3 -c {shlex.quote(group)} '
+                          f'sh -c {shlex.quote(inner)} </dev/null >/dev/null 2>&1 &', timeout=60, env=self.env).ok()
+            except BaseException:
+                self.discard()  # a launch that timed out may still have started pb login, which holds the login lock
+                raise
 
     def approval_link(self):
         """The approval link pb printed, or '' while there is none yet."""
@@ -118,3 +126,7 @@ class Background:
                 self.process.wait()
             self.out_file.close()
             shutil.rmtree(self.scratch, ignore_errors=True)
+            return
+        # An approval that never came: stop the whole group (python, pb login) so no live login keeps the lock.
+        pid = shlex.quote(self.pid)
+        self.device.sh(f'p=$(cat {pid} 2>/dev/null) && kill -TERM "-$p" 2>/dev/null; rm -f {pid}; true', timeout=30)
