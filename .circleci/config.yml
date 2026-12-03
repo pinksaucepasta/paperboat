@@ -15,6 +15,7 @@ jobs:
           sudo iptables -L -n | head -3
           ip -6 addr show scope global | head -4
           nproc; free -m; df -h /
+          sleep 300
   windows:
     machine:
       image: windows-server-2022-gui:current
