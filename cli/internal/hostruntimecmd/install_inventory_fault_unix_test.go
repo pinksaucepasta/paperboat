@@ -25,7 +25,7 @@ func TestInventoryFaultWithoutLeftoversIsAuthoredAndRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := exec.CommandContext(t.Context(), "/bin/sh", "-c", "cat "+file+"; exit 1")
-	err := runInventoryCommand(t.Context(), command, "/bin/true")
+	err := runInventoryCommand(t.Context(), command, "/bin/true", os.Stderr)
 	message, authored := FailureMessage(err)
 	if !authored || !strings.Contains(message, "Paperboat is installed") || !strings.Contains(message, "pb install again") {
 		t.Fatalf("inventory fault = %v (authored %t %q), want an authored sentence", err, authored, message)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -65,6 +66,8 @@ type ForegroundConfig struct {
 	ReadyTimeout time.Duration
 	DrainTimeout time.Duration
 	Observe      func(LifecycleEvent)
+	// Stderr receives the session create retry notices; nil means os.Stderr.
+	Stderr io.Writer
 }
 
 type Foreground struct {
@@ -281,6 +284,7 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 				AccessMode: config.AccessMode, UserDeadline: config.UserDeadline,
 				Duration: config.Duration, LeaseLifecycle: lifecycle,
 				Interrupt: ctx, // sessionCtx is detached from Ctrl-C
+				Stderr:    config.Stderr,
 			})
 		}
 	}

@@ -312,9 +312,9 @@ func TestUnfinishedRestoreIsReportedAndRunsNoInventory(t *testing.T) {
 	}
 }
 
-// A slow rollback-supplied (past the notice) is waited for, never cut off: killing its sudo either left the root child
+// A slow rollback-supplied is waited for, never cut off: killing its sudo either left the root child
 // restoring while pb restored over it, or, from a terminal, made sudo hang the child up mid-restore (device check
-// 11-27). pb says once that it is still waiting, then runs the normal recovery with its own live budget.
+// 11-27). pb shows it as a live step, then runs the normal recovery with its own live budget.
 func TestASlowRollbackIsWaitedForNotCutOff(t *testing.T) {
 	executable, source, home := suppliedInstallFixture(t)
 	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
@@ -324,9 +324,6 @@ func TestASlowRollbackIsWaitedForNotCutOff(t *testing.T) {
 	if _, err := os.Lstat(layout.Binary); err == nil {
 		t.Skip("a Paperboat installation exists on this machine; the test must not touch its services")
 	}
-	previousNotice := suppliedRollbackNotice
-	t.Cleanup(func() { suppliedRollbackNotice = previousNotice })
-	suppliedRollbackNotice = 200 * time.Millisecond
 	original := privilegedInstallCommand
 	t.Cleanup(func() { privilegedInstallCommand = original })
 	var operations []string

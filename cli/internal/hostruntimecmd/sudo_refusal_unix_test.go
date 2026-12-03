@@ -70,7 +70,7 @@ func TestSudoRefusalNamesTheStepForEveryKindOfRefusal(t *testing.T) {
 // inventory read sudo's empty stdout as a broken report.
 func TestInventoryUnderARefusedSudoNamesSudoNotAnInvalidResult(t *testing.T) {
 	command := exec.CommandContext(t.Context(), "/bin/sh", "-c", "echo 'pbt2 is not in the sudoers file.' >&2; exit 1")
-	err := runInventoryCommand(t.Context(), command, "/bin/true")
+	err := runInventoryCommand(t.Context(), command, "/bin/true", os.Stderr)
 	requireAdministratorFailure(t, err, "Cleaning up other Paperboat versions (the install inventory)")
 }
 

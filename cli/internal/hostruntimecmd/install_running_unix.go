@@ -209,7 +209,7 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		callCtx, cancel := context.WithTimeout(callCtx, installInventoryTimeout)
 		defer cancel()
 		command := privilegedInstallCommand(callCtx, os.Geteuid(), rootHome, account.Uid, installerExecutable, "__runtime-service", "inventory")
-		return runInventoryCommand(callCtx, command, installerExecutable)
+		return runInventoryCommand(callCtx, command, installerExecutable, childStderr)
 	}
 	if ctx.Err() != nil {
 		// Cancelled before the privileged step: start nothing, with the same authored failure and cause a
@@ -267,23 +267,34 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	}
 	link, err := installWorkerCommand(directory, layout.Binary)
 	var restoreService func(context.Context) error
+	// finishing is the live step over the rest of the install (daemon restart, readiness, commit, inventory,
+	// manuals); G-33 macOS #3 showed 10.7 s of silence there. A rollback ends it first and shows its own step.
+	var finishing *pairStep
 	rollback := func(cause error) (string, error) {
+		if finishing != nil {
+			finishing.end(false)
+		}
 		// rollback-supplied is never cut off where pb's kill would end it (macOS, no systemd-run). Killing its sudo at a bound either left the root child restoring
 		// while pb restored over it, or, from a terminal, made sudo hang up the child mid-restore (device check
 		// 11-27: sudo sends SIGHUP/SIGTERM to a child on its terminal), leaving the failed build and its journal.
-		// It is waited for like a package manager's own rollback; past suppliedRollbackNotice pb says so once.
-		// Ctrl-C still reaches it through the terminal's process group.
-		notice := time.AfterFunc(suppliedRollbackNotice, func() {
-			fmt.Fprintln(os.Stderr, "Still restoring the previous Paperboat version; waiting for it to finish...")
-		})
+		// It is waited for like a package manager's own rollback, under a live step. Ctrl-C still reaches it through
+		// the terminal's process group.
+		restoring := newPairStep(os.Stderr, "Restoring the previous Paperboat version...")
+		if !restoring.tty || authorizeSudoForStep(context.WithoutCancel(ctx)) { // a password prompt never shares the line with the spinner
+			restoring.spin()
+		} else {
+			restoring.plain()
+		}
+		childStderr = restoring.stopOnWrite(os.Stderr)
 		rollbackCtx, cancelRollback := context.WithoutCancel(ctx), context.CancelFunc(func() {})
 		if detachedLauncher([]string{"__runtime-service", "rollback-supplied"}, account.Uid) != nil {
 			// As a service it outlives pb, so a generous bound is safe here and frees unattended callers.
 			rollbackCtx, cancelRollback = context.WithTimeout(rollbackCtx, suppliedRollbackBound)
 		}
 		binaryErr := invoke(rollbackCtx, "rollback-supplied")
+		restoring.end(binaryErr == nil)
+		childStderr = os.Stderr
 		cancelRollback()
-		notice.Stop()
 		if errors.Is(binaryErr, errStepStillRunning) {
 			// Nothing may restore over it: only the user's own command link is put back.
 			var linkErr error
@@ -329,6 +340,14 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		// install-supplied has unpacked it); commit-supplied must verify the installed one.
 		request = suppliedCommitRequest(request, source)
 	}
+	finishing = newPairStep(os.Stderr, "Starting Paperboat and finishing the install...")
+	if !finishing.tty || authorizeSudoForStep(ctx) { // a password prompt never shares the line with the spinner
+		finishing.spin()
+	} else {
+		finishing.plain()
+	}
+	childStderr = finishing.stopOnWrite(os.Stderr)
+	defer func() { finishing.end(false); childStderr = os.Stderr }() // every early return ends the step
 	if restoreService, err = localdaemon.ReplaceCurrentUserService(ctx, layout.Binary, cfg.Path(), server, source.Version); err != nil {
 		return rollback(err)
 	}
@@ -347,6 +366,7 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		}
 		select {
 		case <-readyCtx.Done():
+			finishing.end(false) // the notice below must not print over the spinner
 			return restoreAfterNotReady(os.Stderr, rollback, runtimeContextFailure(readyCtx), lastProbeErr)
 		case <-time.After(200 * time.Millisecond):
 		}
@@ -364,7 +384,7 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	}
 	if runtime.GOOS == "darwin" {
 		manuals := privilegedInstallCommand(ctx, os.Geteuid(), rootHome, account.Uid, layout.Binary, "--no-customization", "__man-pages", "--directory", "/usr/local/share/man")
-		manuals.Stdin, manuals.Stdout, manuals.Stderr = os.Stdin, os.Stderr, os.Stderr
+		manuals.Stdin, manuals.Stdout, manuals.Stderr = os.Stdin, childStderr, childStderr
 		err = manuals.Run()
 	} else {
 		err = documentation.Install(filepath.Join(filepath.Dir(directory), "share", "man"))
@@ -372,6 +392,7 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	if err != nil {
 		return "", runtimeFailure("Paperboat is installed, but its manuals could not be installed; retry pb install to repair them", err)
 	}
+	finishing.end(true)
 	installed := filepath.Join(directory, "pb")
 	return installed, nil
 }
@@ -396,13 +417,11 @@ func suppliedCommitRequest(request hostinstall.Request, installed installsource.
 // unit stops and a TERM/KILL wait, far below it.
 const installInventoryTimeout = 2 * time.Minute
 
-// suppliedRollbackNotice is when pb says it is still waiting for rollback-supplied (an activation lock wait, then
-// stopping and restarting the prior services); suppliedRecoveryBound bounds the user service restore after it.
-// Variables so tests can shorten them.
+// suppliedRollbackBound bounds rollback-supplied when it runs as a service; suppliedRecoveryBound bounds the user
+// service restore after it. Variables so tests can shorten them.
 var (
-	suppliedRollbackNotice = 2 * time.Minute
-	suppliedRollbackBound  = 30 * time.Minute
-	suppliedRecoveryBound  = 45 * time.Second
+	suppliedRollbackBound = 30 * time.Minute
+	suppliedRecoveryBound = 45 * time.Second
 )
 
 // systemdRun is the transient-unit launcher; tests replace it.
@@ -476,7 +495,7 @@ const stillRestoringMessage = "The update failed and Paperboat is still restorin
 // restoreAfterNotReady says the restore starts before running it: the failure printed after it named an "attempt"
 // that had already happened (L46).
 func restoreAfterNotReady(out io.Writer, rollback func(error) (string, error), causes ...error) (string, error) {
-	fmt.Fprintln(out, "The new Paperboat service did not become ready; undoing the update unless it already completed...")
+	fmt.Fprintln(out, "The new Paperboat service did not become ready; undoing the update unless it already completed")
 	return rollback(runtimeFailure("installed Paperboat service did not become ready", causes...))
 }
 

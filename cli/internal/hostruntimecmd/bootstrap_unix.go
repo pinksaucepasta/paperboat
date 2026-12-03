@@ -146,11 +146,13 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			return err
 		}
 		material = *resume.Material
-		fmt.Fprintln(stderr, "Finishing the existing machine enrollment...")
+		fmt.Fprintln(stderr, "Finishing the existing machine enrollment") // the next live step follows at once
 	} else if authenticatedResume {
 		config := bootstrap.Config{ServerURL: *serverURL, Alias: *name, WorkspaceRoot: workspace, Verifier: resume.Verifier, PublicIdentityKey: publicIdentityKey, RuntimeVersions: map[string]string{"pb": buildinfo.Version}, SSHUser: pairingSSHUser, SSHPort: pairingSSHPort}
-		fmt.Fprintln(stderr, "Completing authenticated machine setup...")
+		recovering := newPairStep(stderr, "Completing authenticated machine setup...")
+		recovering.spin()
 		material, err = bootstrap.RecoverMaterial(ctx, config, resume.RuntimeEnrolled)
+		recovering.end(err == nil)
 		if err == nil {
 			err = bootstrap.ValidateAuthenticatedSetupMaterial(resume, material)
 		}

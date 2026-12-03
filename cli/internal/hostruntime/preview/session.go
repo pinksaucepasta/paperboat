@@ -251,7 +251,7 @@ func createLeaseRetryingUnreachable(ctx context.Context, config *SessionConfig, 
 		if keyErr != nil {
 			return lease, err
 		}
-		fmt.Fprintf(stderr, "Preview machine or its edge was not reachable; retrying in %s (attempt %d of %d)...\n", wait, attempt+1, unreachableCreateAttempts)
+		fmt.Fprintf(stderr, "Preview machine or its edge was not reachable; retrying in %s (attempt %d of %d)\n", wait, attempt+1, unreachableCreateAttempts)
 		if !sleep(waitCtx, wait) {
 			return Lease{}, waitCtx.Err() // canceled by the user, not "machine unreachable"
 		}

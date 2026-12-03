@@ -34,6 +34,12 @@ func sudoWithoutPrompt(ctx context.Context) bool {
 	return sudoCommand(ctx, "-n", "true").Run() == nil
 }
 
+// sudoVerifyCommand is `sudo -v` without sudoHome's flags: macOS sudo refuses -H with -v (it prints its usage and
+// exits 1), which left the install step a plain line with no spinner (G-33 macOS #3: 10.7 s of silence).
+func sudoVerifyCommand(ctx context.Context) *exec.Cmd {
+	return exec.CommandContext(ctx, sudoExecutable, "-v")
+}
+
 // authorizeSudoForStep asks for the sudo password up front, on its own clean "Password:" line, so a live step can
 // then spin through the privileged command without drawing over the prompt. It reports whether sudo now runs
 // without a prompt; false (no terminal, declined) leaves the caller's step as a plain line.
@@ -46,7 +52,7 @@ func authorizeSudoForStep(ctx context.Context) bool {
 		return false
 	}
 	_ = tty.Close()
-	command := sudoCommand(ctx, "-v")
+	command := sudoVerifyCommand(ctx)
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stderr, os.Stderr
 	if command.Run() != nil {
 		return false

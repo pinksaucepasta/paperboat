@@ -512,11 +512,11 @@ var inspectInventoryExecutable = installsource.InspectCandidate
 
 // runInventoryCommand runs the privileged inventory with executable and turns what it could not remove
 // into a failure that names each item.
-func runInventoryCommand(ctx context.Context, command *exec.Cmd, executable string) error {
+func runInventoryCommand(ctx context.Context, command *exec.Cmd, executable string, stderr io.Writer) error {
 	var output purgeOutput
 	command.Stdout = &output
 	reason := &tailBuffer{limit: 2048}
-	command.Stderr = io.MultiWriter(os.Stderr, reason)
+	command.Stderr = io.MultiWriter(stderr, reason)
 	command.WaitDelay = privilegedPipeWaitDelay
 	err := command.Run()
 	if errors.Is(err, exec.ErrWaitDelay) {

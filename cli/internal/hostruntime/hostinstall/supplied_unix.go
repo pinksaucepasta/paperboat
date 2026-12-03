@@ -332,7 +332,7 @@ func lockSuppliedNative(ctx context.Context, root, operation string, explicit bo
 	if wait <= 0 {
 		return nil, fmt.Errorf("waiting for the update operation before installing: %w", errors.Join(updated.ErrActivationPending, context.DeadlineExceeded))
 	}
-	fmt.Fprintf(suppliedWaitOutput, "Waiting for %s that is finishing on this computer (at most %d min)...\n", update, int((wait+time.Minute-1)/time.Minute))
+	fmt.Fprintf(suppliedWaitOutput, "Waiting for %s that is finishing on this computer (at most %d min)\n", update, int((wait+time.Minute-1)/time.Minute))
 	bounded, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	return lockNative(bounded, root)

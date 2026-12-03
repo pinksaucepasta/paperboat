@@ -157,12 +157,15 @@ func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Wri
 			}
 			environment = nil
 		}
-		fmt.Fprintln(stderr, "paperboat container: installing openssh-server so pb ssh can reach this container (PAPERBOAT_SSHD=off skips this)...")
+		installing := newPairStep(stderr, "paperboat container: installing openssh-server so pb ssh can reach this container (PAPERBOAT_SSHD=off skips this)...")
+		installing.spin()
 		for _, command := range commands {
 			if err := foregroundRun(installCtx, environment, command[0], command[1:]...); err != nil {
+				installing.end(false)
 				return nil, fmt.Errorf("installing openssh-server failed: %w", err)
 			}
 		}
+		installing.end(true)
 		if sshd, err = foregroundLookSSHD(); err != nil {
 			return nil, errors.New("openssh-server installed without an sshd executable")
 		}
