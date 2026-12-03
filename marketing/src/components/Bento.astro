@@ -28,7 +28,7 @@ const checks = [
       </div>
       <a class="d-link" href="/features/terminal/">Terminals →</a>
     </div>
-    <div class="art water term-art">
+    <div class="art g-kyoto term-art">
       <div class="term">
         <div class="d-dots"><i></i><i></i><i></i><span class="d-mono">studio · default · 3h 12m</span></div>
 <pre><span class="dim">you@macbook ~</span> pb connect studio
@@ -47,7 +47,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
         <a class="d-link" href="/features/private-access/">Private access →</a>
       </div>
     </div>
-    <div class="art clouds addr-art">
+    <div class="art g-fuji addr-art">
       {addresses.map((host, i) => <div class:list={["glass", "d-mono", { shift: i % 2 === 1 }]}><span>https://</span>{host}</div>)}
     </div>
   </article>
@@ -60,7 +60,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
         <a class="d-link" href="/features/previews/">Previews →</a>
       </div>
     </div>
-    <div class="art grass prev-art">
+    <div class="art g-tide prev-art">
       <div class="browser">
         <div class="url"><i></i><code>quiet-river-4821.{previewDomain}</code></div>
         <ul class="d-mono">
@@ -79,7 +79,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       </div>
       <a class="d-link" href="/features/recipes/">Recipes →</a>
     </div>
-    <div class="art sky recipe-art">
+    <div class="art g-ridge recipe-art">
 <pre class="recipe-term"><span class="dim"># in your sandbox template</span>
 <span class="prompt">$</span> curl -fsSL {installerBase} \
     | PB_RECIPE=$TOKEN sh</pre>
@@ -97,7 +97,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       </div>
       <a class="d-link" href="/features/private-access/">Private access →</a>
     </div>
-    <ul class="art water fit-art">
+    <ul class="art g-sage fit-art">
       {fits.map(([title, text]) => <li class="glass"><b>{title}</b><span>{text}</span></li>)}
     </ul>
   </article>
@@ -155,7 +155,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
     margin-top: 0;
   }
 
-  /* The pictures the real site would use are photographs; these are soft colour fields. */
+  /* Colour fields with a faint texture (the g-* palettes in global.css). */
   .art {
     flex: 1;
     min-height: 300px;
@@ -164,21 +164,6 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
     overflow: hidden;
   }
 
-  .water {
-    background: radial-gradient(70% 80% at 20% 10%, #f4f6ff, transparent 70%), radial-gradient(60% 70% at 90% 90%, #c9d2fb, transparent 70%), #e2e6fd;
-  }
-
-  .clouds {
-    background: radial-gradient(70% 60% at 15% 15%, #fbfce9, transparent 70%), radial-gradient(60% 60% at 90% 90%, #dfe8b4, transparent 70%), #eef3d4;
-  }
-
-  .grass {
-    background: radial-gradient(70% 60% at 85% 10%, #f1fbf6, transparent 70%), radial-gradient(60% 70% at 10% 95%, #bfe6d6, transparent 70%), #ddf2ea;
-  }
-
-  .sky {
-    background: radial-gradient(70% 70% at 10% 10%, #fdf1f5, transparent 70%), radial-gradient(60% 70% at 95% 90%, #efc9d8, transparent 70%), #f6e6ec;
-  }
 
   .term-art {
     display: flex;

@@ -4,6 +4,8 @@
  * radio inputs pick the tab, as in Install and Plans. On a phone the two mockups stack.
  */
 import { installerBase, localDomain } from "../site"
+// Each use case has its own colour field (global.css).
+const art: Record<string, string> = { agents: "g-harbor", teams: "g-dunes", lab: "g-kelp" }
 const id = `uc-${Math.random().toString(36).slice(2, 8)}`
 const cases = [
   {
@@ -88,7 +90,7 @@ const activity = [
             </dl>
             <a class="d-link" href={item.href}>{item.more} →</a>
           </div>
-          <div class="stage">
+          <div class={`stage ${art[item.key]}`}>
             {item.key === "agents" && (
               <>
                 <div class="back dark">
