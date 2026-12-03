@@ -287,6 +287,15 @@ type failingReader struct {
 	io.ReadSeeker
 	after int64
 	err   error
+	// starts counts the attempts that began reading the source: the sender seeks to the segment's offset once per attempt.
+	starts atomic.Int32
+}
+
+func (r *failingReader) Seek(offset int64, whence int) (int64, error) {
+	if whence == io.SeekStart {
+		r.starts.Add(1)
+	}
+	return r.ReadSeeker.Seek(offset, whence)
 }
 
 func (r *failingReader) Read(p []byte) (int, error) {
@@ -300,17 +309,19 @@ func (r *failingReader) Read(p []byte) (int, error) {
 func TestNativeSendDoesNotRetryASourceThatFailsMidStream(t *testing.T) {
 	data := make([]byte, 4<<20)
 	item := source(data)
-	item.Reader = &failingReader{ReadSeeker: item.Reader, after: 1 << 20, err: io.ErrClosedPipe}
-	server, state := streamServer(t, latencyManifest(item), nil)
+	reader := &failingReader{ReadSeeker: item.Reader, after: 1 << 20, err: io.ErrClosedPipe}
+	item.Reader = reader
+	server, _ := streamServer(t, latencyManifest(item), nil)
 	_, err := nativeClientFor(t, server).SendBatch(t.Context(), "batch_stream", "", []Source{item})
 	var failure *nativeSourceFailure
 	if !errors.As(err, &failure) {
 		t.Fatalf("err=%v", err)
 	}
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	if state.patches != 1 {
-		t.Fatalf("a failing source was retried: %d patches", state.patches)
+	// Counted at the source, not by the server's handler: the client aborts the request and returns, and the handler
+	// of that aborted request may not have started yet (CI run on 6aa4d9d028 saw 0 patches), while a retry would
+	// have to read the source from its offset again before SendBatch returns.
+	if starts := reader.starts.Load(); starts != 1 {
+		t.Fatalf("a failing source was retried: %d attempts read it", starts)
 	}
 }
 
