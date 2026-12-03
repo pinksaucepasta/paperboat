@@ -1,18 +1,18 @@
 ---
-/** Product moments on a three-column grid: terminals, private access, previews, recipes, and a full-width strip comparing it to a VPN. */
+/** Product moments on a three-column grid: terminals, private access, previews, recipes, and a full-width strip comparing it to Tailscale and NetBird. */
 import { installerBase, localDomain, previewDomain } from "../site"
 const addresses = [`3000.studio.${localDomain}`, `grafana.homelab.${localDomain}`, `jellyfin.${localDomain}`, `studio.${localDomain}`]
 const requests = [
   ["GET", "/", "200"],
   ["GET", "/api/session", "200"],
 ]
-// A typical VPN next to Paperboat, row by row.
+// Tailscale and NetBird in their default setup (a TUN adapter) next to Paperboat, row by row.
 const fits = [
   ["Network adapter", "Adds one", "None"],
   ["Routes and DNS", "Changed", "Untouched"],
   ["Your company VPN", "Can clash", "Keeps running"],
   ["In a container", "Needs /dev/net/tun", "Runs as is"],
-  ["How you reach a machine", "Its VPN IP", "127.100.0.7, or a name"],
+  ["How you reach a machine", "Its 100.x address", "127.100.0.7, or a name"],
 ]
 // Your laptop with its company VPN on: the VPN has its adapter (utun3 on a Mac), Paperboat adds none and still connects.
 const networks = [
@@ -99,14 +99,14 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
   <article class="d-card full">
     <div class="head">
       <div>
-        <h3>Not a VPN. Your network stays as it is.</h3>
-        <p>Paperboat's networking runs inside the <code>pb</code> app (userspace networking), not in your operating system. Each machine gets a local address on your laptop, like 127.100.0.7, and your apps connect to that.</p>
+        <h3>No network adapter. Your network stays as it is.</h3>
+        <p>Tailscale and NetBird add a network adapter to your computer. Paperboat's networking runs inside the <code>pb</code> app instead (userspace networking), so nothing in your operating system changes. Each machine gets a local address like 127.100.0.7, and your apps connect to that.</p>
       </div>
       <a class="d-link" href="/features/private-access/">Private access →</a>
     </div>
     <div class="fit">
       <table class="fit-table">
-        <thead><tr><th scope="col"><span class="visually-hidden">What changes</span></th><th scope="col">A VPN</th><th scope="col">Paperboat</th></tr></thead>
+        <thead><tr><th scope="col"><span class="visually-hidden">What changes</span></th><th scope="col">Tailscale, NetBird</th><th scope="col">Paperboat</th></tr></thead>
         <tbody>
           {fits.map(([title, vpn, pb]) => <tr><th scope="row">{title}</th><td>{vpn}</td><td class="pb">{pb}</td></tr>)}
         </tbody>
