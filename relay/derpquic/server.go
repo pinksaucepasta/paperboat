@@ -855,6 +855,18 @@ func (s *Server) Drain(deadline time.Time) {
 	s.drainLocked(deadline)
 }
 
+// DrainAnnounced drains for a process shutdown: it stops admitting, gives announce (the draining heartbeat, so the
+// control plane drops this node from the relay list) up to a second, then ends every carrier with the operator drain's
+// ErrOverload. Clients then move to their backup relay at once, as for an operator drain, instead of freezing until a
+// replacement process is ready. An account with only this relay still waits for that restart.
+func (s *Server) DrainAnnounced(ctx context.Context, announce func(context.Context) error) {
+	s.Drain(time.Now().Add(5 * time.Second))
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	_ = announce(ctx)
+	cancel()
+	s.Drain(time.Now())
+}
+
 // drainLocked is Drain with s.mu held.
 func (s *Server) drainLocked(deadline time.Time) {
 	if !s.draining || deadline.Before(s.deadline) {

@@ -314,7 +314,8 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		case <-ctx.Done():
 			return
 		case <-signals:
-			server.Drain(time.Now().Add(5 * time.Second))
+			// Process shutdown (pbh swaps the image with docker stop): report draining, then end every carrier.
+			server.DrainAnnounced(ctx, func(ctx context.Context) error { return control.Observe(ctx, server, true) })
 			timer := time.NewTimer(5 * time.Second)
 			defer timer.Stop()
 			select {
