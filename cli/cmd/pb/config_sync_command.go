@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
@@ -529,7 +530,7 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		fmt.Fprintf(cmd.OutOrStdout(), "Repository: %s (chosen by %s rule for %s; choose another with --repository)\n", rule.Repository, workspace, rule.Target)
 	}
 	for _, warning := range projection.Warnings {
-		fmt.Fprintln(cmd.OutOrStdout(), "Warning: "+warning)
+		cliout.Warning(cmd.OutOrStdout(), warning)
 	}
 	if apply {
 		fmt.Fprintln(cmd.OutOrStdout(), "Configuration applied to this machine.")

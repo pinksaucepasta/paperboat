@@ -176,10 +176,10 @@ func TestDoctorColourPaintsOnlyTheMarks(t *testing.T) {
 	var plain, coloured bytes.Buffer
 	renderDoctorReport(&plain, report, doctorRenderOptions{})
 	renderDoctorReport(&coloured, report, doctorRenderOptions{colour: true})
-	if strings.Contains(plain.String(), "\x1b") || !strings.Contains(coloured.String(), "\x1b[32m✓\x1b[0m") {
+	if strings.Contains(plain.String(), "\x1b") || !regexp.MustCompile("\x1b\\[[0-9;]*m✓").MatchString(coloured.String()) {
 		t.Fatalf("plain=%q coloured=%q", plain.String(), coloured.String())
 	}
-	if strings.ReplaceAll(strings.ReplaceAll(coloured.String(), "\x1b[32m", ""), "\x1b[0m", "") != plain.String() {
+	if regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(coloured.String(), "") != plain.String() {
 		t.Fatalf("colour changed the text: %q", coloured.String())
 	}
 	if colour, restore := doctorColour(&plain); colour {

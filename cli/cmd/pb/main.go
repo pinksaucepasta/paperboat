@@ -26,6 +26,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/commandhint"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
@@ -318,7 +319,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
 		message = withGenericCause(message, setupFault)
-		fmt.Fprintln(stderr, "pb:", commandhint.Rewrite(withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference))))
+		fmt.Fprintln(stderr, cliout.Paint(cliout.Color(stderr), "1", "pb:"), commandhint.Rewrite(withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference))))
 	}
 	if failure.execCount == 1 && failure.execCode > 0 && failure.execCode <= 255 {
 		return presentedCommandExitCode(failure)

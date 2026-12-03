@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
@@ -24,7 +25,7 @@ func RetryBrowserTrust(ctx context.Context, stderr io.Writer) error {
 	err := command.Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == TrustPendingExitCode {
-		step.s.finish("warning")
+		step.s.finish(cliout.Warn)
 		return machineguard.ErrTrustPending
 	}
 	step.End(err == nil)

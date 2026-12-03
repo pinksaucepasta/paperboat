@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/session"
@@ -74,21 +75,18 @@ func doctorStatusRank(status string) int {
 }
 
 func doctorSymbol(status string, colour bool) string {
-	symbol, code := "✓", "32"
+	symbol, code := "✓", "2"
 	switch status {
 	case doctorpkg.StatusFail:
-		symbol, code = "✗", "31"
+		symbol, code = "✗", "1"
 	case doctorpkg.StatusWarning:
-		symbol, code = "!", "33"
+		symbol, code = "!", "3"
 	case doctorpkg.StatusPending:
-		symbol, code = "…", "36"
+		symbol, code = "…", "6"
 	case doctorpkg.StatusUnavailable:
-		symbol, code = "?", "2"
+		symbol, code = "?", "8"
 	}
-	if !colour {
-		return symbol
-	}
-	return "\x1b[" + code + "m" + symbol + "\x1b[0m"
+	return cliout.Paint(colour, code, symbol)
 }
 
 func doctorProblem(check doctorpkg.Check) bool {

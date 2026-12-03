@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
@@ -33,6 +34,6 @@ func writeMachineServicesNotice(out io.Writer) {
 		return
 	}
 	if notice := machineServicesNotice(root); notice != "" {
-		_, _ = io.WriteString(out, "Warning: "+notice+"\n")
+		cliout.Warning(out, notice)
 	}
 }

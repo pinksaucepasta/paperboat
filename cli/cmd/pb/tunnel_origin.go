@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/spf13/cobra"
 
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -225,7 +226,7 @@ func applyTunnelRouteOriginFlags(command *cobra.Command, origin api.TunnelRouteO
 		tls.Pin = &pin
 	}
 	if tls.Verification == "insecure" && command.Flags().Changed("tls-verification") && !sharedprotocol.OriginHostIsLoopback(origin.Address) {
-		fmt.Fprintf(command.ErrOrStderr(), "warning: %s is not on this machine; with verification off, anyone on the path can intercept it unnoticed. --tls-verification pinned checks its certificate instead.\n", origin.Address)
+		cliout.Warning(command.ErrOrStderr(), fmt.Sprintf("%s is not on this machine; with verification off, anyone on the path can intercept it unnoticed. --tls-verification pinned checks its certificate instead.", origin.Address))
 	}
 	origin.TLS = &tls
 	return origin, nil

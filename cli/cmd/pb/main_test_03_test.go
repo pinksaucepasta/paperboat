@@ -211,7 +211,7 @@ func TestConnectTelemetryFailsOpenWithWarning(t *testing.T) {
 		t.Fatalf("sink type = %T, want telemetry.NopSink", sink)
 	}
 	message := warnings.String()
-	const prefix = "warning: local event log unavailable; check its storage permissions. Support reference: "
+	const prefix = "Warning: local event log unavailable; check its storage permissions. Support reference: "
 	reference := strings.TrimSuffix(strings.TrimPrefix(message, prefix), ".\n")
 	if !strings.HasPrefix(message, prefix) || !supportref.Valid(reference) || strings.Contains(message, blockedParent) {
 		t.Fatalf("warning = %q", message)

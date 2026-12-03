@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"golang.org/x/term"
@@ -27,6 +28,7 @@ type pairStep struct {
 	w        io.Writer
 	text     string
 	tty      bool
+	color    bool // colour the mark (set by newPairStep from the writer; NO_COLOR and pipes stay plain)
 	started  time.Time
 	frames   []string
 	every    time.Duration // non-terminal "still waiting" interval
@@ -55,7 +57,9 @@ func StartWaitStep(w io.Writer, text string) func(ok bool) {
 }
 
 func newPairStep(w io.Writer, text string) *pairStep {
-	return newPairStepFor(w, text, writerIsTerminal(w))
+	step := newPairStepFor(w, text, writerIsTerminal(w))
+	step.color = step.tty && os.Getenv("NO_COLOR") == ""
+	return step
 }
 
 // terminalReporter is a writer that knows whether its output reaches a terminal (TerminalTee).
@@ -134,26 +138,29 @@ func (s *pairStep) spin() {
 // end stops the progress output and leaves the finished line; later calls do nothing.
 func (s *pairStep) end(ok bool) {
 	if ok {
-		s.finish("ok")
+		s.finish(cliout.OK)
 		return
 	}
-	s.finish("failed")
+	s.finish(cliout.Fail)
 }
 
 // endPending ends with "pending" when the step is left pending (its message follows), else with ok.
 func (s *pairStep) endPending(pending bool) {
 	if pending {
-		s.finish("pending")
+		s.finish(cliout.Pending)
 		return
 	}
-	s.finish("ok")
+	s.finish(cliout.OK)
 }
 
 // plain stops the progress output and leaves the plain line, so a prompt or other output can follow; spin
 // and end do nothing afterwards.
-func (s *pairStep) plain() { s.finish("") }
+func (s *pairStep) plain() { s.finish(plainEnd) }
 
-func (s *pairStep) finish(mark string) {
+// plainEnd leaves the step line as it is, without a mark.
+const plainEnd cliout.Kind = -1
+
+func (s *pairStep) finish(kind cliout.Kind) {
 	s.stopOnce.Do(func() {
 		if s.stop != nil {
 			close(s.stop)
@@ -163,12 +170,12 @@ func (s *pairStep) finish(mark string) {
 		defer s.mu.Unlock()
 		s.settled = true
 		switch {
-		case s.tty && mark == "":
+		case s.tty && kind == plainEnd:
 			fmt.Fprintf(s.w, "\r\x1b[2K%s\n", s.text)
 		case s.tty:
-			fmt.Fprintf(s.w, "\r\x1b[2K  [%s] %s (%ds)\n", mark, s.label(), s.elapsed())
-		case mark != "":
-			fmt.Fprintf(s.w, "  %s (%ds)\n", mark, s.elapsed())
+			fmt.Fprintf(s.w, "\r\x1b[2K  %s %s (%ds)\n", cliout.Mark(kind, s.color), s.label(), s.elapsed())
+		case kind != plainEnd:
+			fmt.Fprintf(s.w, "  %s (%ds)\n", cliout.Word[kind], s.elapsed())
 		}
 	})
 }
@@ -199,9 +206,9 @@ func init() {
 		step.spin()
 		return func(ok bool) {
 			if ok {
-				step.finish("ok")
+				step.finish(cliout.OK)
 			} else {
-				step.finish("warning")
+				step.finish(cliout.Warn)
 			}
 		}
 	}
