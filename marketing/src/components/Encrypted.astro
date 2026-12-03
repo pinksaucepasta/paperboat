@@ -33,7 +33,10 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
       <span class="on-direct"><Fragment set:html={lock} />DIRECT · PEER TO PEER</span>
       <span class="on-relay off">DIRECT · BLOCKED</span>
     </div>
-    <div class="relay d-mono">RELAY ·<span class="on-direct">FALLBACK</span><span class="on-relay">IN USE</span></div>
+    <div class="relay d-mono">
+      <span class="on-direct"><Fragment set:html={lock} />RELAY · FALLBACK</span>
+      <span class="on-relay"><Fragment set:html={lock} />RELAY · IN USE</span>
+    </div>
     <div class="sealed">Only sees encrypted bytes.</div>
     {
       machines.map(([name, os, side]) => (
@@ -184,8 +187,6 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     top: 180px;
     transform: translateX(-50%);
     display: grid;
-    grid-template-columns: auto auto;
-    column-gap: 0.6ch;
     padding: 7px 13px;
     border: 0.5px solid #e3e6ee;
     border-radius: 6px;
@@ -197,8 +198,13 @@ const lock = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     animation: relay-box 10s infinite;
   }
 
+  /* Like the pill: both labels in one cell, each centred, so the box keeps one width. */
   .relay > span {
-    grid-area: 1 / 2;
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
   }
 
   /* One loop: direct for most of it, then direct drops and the relay carries the traffic, then direct is back. */
