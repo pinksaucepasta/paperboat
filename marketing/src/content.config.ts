@@ -11,6 +11,7 @@ const blog = defineCollection({
     description: z.string().min(70).max(125),
     date: z.coerce.date(),
     author: z.string().default("Pujan Modha"),
+    authorUrl: z.string().url().default("https://pujan.pm"),
   }),
 })
 
