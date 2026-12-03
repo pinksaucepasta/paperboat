@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests for browser_canary.py (judging, the console status check, what a run reports) and for how canary.py records and
 collects browser runs. No docker or browser: those are the live runs."""
-import json, os, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, threading, time, unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -53,6 +54,89 @@ class Judge(unittest.TestCase):
         result = seen("paperboat_error", 503, codes=(303,))
         result["hops"].insert(1, {"status": 500, "url": "https://console.example.test/x?…"})
         self.assertEqual(bc.server_errors(result, "tunnel.example.test"), [503])
+
+
+class Trace(unittest.TestCase):
+    def test_the_trace_of_a_failed_or_slow_visit_reaches_the_failure_record(self):
+        trace = {"ready": "complete", "unfinished": ["+330ms document https://tunnel.example.test/.paperboat/access/callback no answer unfinished after 39000ms"]}
+        step = bc.visit_step(bc.Config(ENV), "tunnel", "owner", EDGE, {"chromium": seen("stuck", trace=trace)}, 40, "2026-12-03T14:30:00Z")
+        self.assertEqual(step["scenarios"][0]["trace"], trace)
+        fine = bc.visit_step(bc.Config(ENV), "tunnel", "owner", EDGE, {"chromium": seen("content")}, 5, "2026-12-03T14:30:00Z")
+        self.assertNotIn("trace", fine["scenarios"][0])
+
+
+MARK = "canary-1796308201-139648"
+
+
+class Site(BaseHTTPRequestHandler):
+    """link.test (the edge) and console.test (the console) on one port: the owner's sign-in round trip with a callback that answers after `callback_ms`."""
+    callback_ms, stop = 0, threading.Event()
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, body=b"", **headers):
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name.replace("_", "-"), value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        host, port = self.headers["Host"].split(":")[0], self.server.server_port
+        if host == "console.test":
+            form = f'<form id=f method=post action="http://link.test:{port}/.paperboat/access/callback"></form><script>f.submit()</script>'
+            return self.reply(200, f"<!doctype html><title>Signing in</title>{form}".encode(), Content_Type="text/html")
+        if "edge=1" not in (self.headers.get("Cookie") or ""):
+            return self.reply(303, location=f"http://console.test:{port}/.paperboat/access/login?transaction_id=t")
+        self.reply(200, MARK.encode(), Content_Type="text/html")
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.stop.wait(self.callback_ms / 1000)
+        try:
+            self.reply(303, location="/", Set_Cookie="edge=1; Path=/")
+        except OSError:
+            pass  # the browser gave up on it
+
+
+@unittest.skipUnless(os.environ.get("BROWSER_CANARY_TEST_PW"), "set BROWSER_CANARY_TEST_PW to a playwright-core index.mjs (with its Chromium) to run the page tests")
+class RealBrowser(unittest.TestCase):
+    """browser_canary.mjs against a local site: what a visit does while a navigation is pending or finishing."""
+
+    def setUp(self):
+        Site.stop = threading.Event()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        self.server.daemon_threads = True
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.addCleanup(Site.stop.set)
+
+    def visit(self, timeout_ms):
+        port = self.server.server_port
+        job = {"action": "visit", "console": f"http://console.test:{port}", "state": "/nonexistent/state.json", "timeoutMs": timeout_ms,
+               "hosts": {"link.test": "127.0.0.1", "console.test": "127.0.0.1"},
+               "visits": [{"id": "v", "url": f"http://link.test:{port}/", "who": "owner", "engine": "chromium", "marker": bc.MARKER, "expect": ["content"]}]}
+        started = time.monotonic()
+        done = subprocess.run(["node", str(Path(bc.__file__).with_suffix(".mjs"))], input=json.dumps(job), capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "PW_MODULE": os.environ["BROWSER_CANARY_TEST_PW"]})
+        return json.loads(done.stdout.strip().splitlines()[-1]), time.monotonic() - started
+
+    def test_a_callback_that_answers_late_still_ends_on_the_content(self):
+        Site.callback_ms = 1500
+        result, _ = self.visit(15000)
+        self.assertEqual((result["final"], result["text"], result["title"]), ("content", MARK, ""))
+        self.assertNotIn("trace", result)
+
+    def test_a_callback_that_never_answers_ends_at_the_deadline_with_proof_of_where_it_waited(self):
+        Site.callback_ms = 60000
+        result, took = self.visit(4000)
+        self.assertLess(took, 15)  # the looks cannot hang on the pending navigation: the deadline, one bounded read, the trace
+        self.assertEqual(result["final"], "stuck")
+        self.assertTrue(any("/.paperboat/access/callback no answer unfinished" in line for line in result["trace"]["unfinished"]), result["trace"])
+        self.assertIn("ready", result["trace"])
 
 
 class Step(unittest.TestCase):

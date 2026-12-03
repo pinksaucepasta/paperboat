@@ -49,16 +49,33 @@ function SwitchAccount({ returnTo }: { returnTo: string }) {
   )
 }
 
+/** The handoff may take this long. A POST has no deadline of its own (api.ts `send`), so without one an unanswered request left the spinner up for good. */
+export const handoffTimeoutMs = 30_000
+
+export const issueHandoff = (transaction: string, timeoutMs = handoffTimeoutMs) =>
+  api<Issue>("browser-access/issue", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ transaction_id: transaction }),
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+
+const Spinner = () => <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
+
+/** What the page's HTML holds before its script runs: useSearchParams makes the real page client-only, so without this a slow script left a blank white page. */
+export function AccessLoginFallback() {
+  return (
+    <BrandScreen>
+      <Spinner />
+    </BrandScreen>
+  )
+}
+
 function Handoff({ transaction }: { transaction: string }) {
   const form = useRef<HTMLFormElement>(null)
   const issue = useQuery({
     queryKey: ["browser-access", transaction],
-    queryFn: () =>
-      api<Issue>("browser-access/issue", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ transaction_id: transaction }),
-      }),
+    queryFn: () => issueHandoff(transaction),
     retry: false,
     // One handoff per visit: never fetched again in the background (kept, not refetched, across the
     // development double mount).
@@ -70,7 +87,7 @@ function Handoff({ transaction }: { transaction: string }) {
   }, [callback])
 
   if (issue.isError) return <Problem error={issue.error} />
-  if (!issue.data) return <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
+  if (!issue.data) return <Spinner />
   if (!callback) return <Problem error={new Error("unexpected callback origin")} />
   return (
     <form ref={form} method="post" action={callback} className="flex flex-col gap-6">
@@ -98,7 +115,7 @@ function callbackUrl(origin: string): string | undefined {
 function Problem({ error }: { error: Error }) {
   const status = error instanceof ApiError ? error.status : 0
   // An ended console session is already on its way to sign-in (confirmSession), back to this page.
-  if (status === 401) return <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
+  if (status === 401) return <Spinner />
   if (status === 404 || status === 410 || (error instanceof ApiError && /expired/.test(error.code))) return <Expired />
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="Couldn’t sign you in">

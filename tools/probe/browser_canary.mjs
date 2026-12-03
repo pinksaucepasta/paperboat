@@ -97,19 +97,69 @@ async function session() {
 
 const signInHosts = /(^|\.)(authkit\.app|workos\.com)$/
 
+// Playwright's own calls (page.title(), locator.innerText) can wait on a navigation for as long as it lasts, and they read the
+// title, the url and the text at different moments: at a commit they gave "Loading <callback url>" beside the new page's text
+// (reproduced 8 of 8 times with a slow callback), which judged a good page as stuck. One evaluate reads all three from one
+// document, and a read that does not answer in time throws, so the look is skipped instead of hanging the visit.
+const READ_MS = 1500
+const within = (promise, what) => {
+  let timer
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} did not answer in ${READ_MS} ms`)), READ_MS)))
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
 async function look(page, linkHost, marker, hops) {
-  const url = new URL(page.url())
-  const title = await page.title()
-  const text = (await page.locator("body").innerText({ timeout: 1500 })).trim()
+  const [href, title, body] = await within(
+    page.evaluate(() => [location.href, document.title, document.body?.innerText ?? ""]),
+    "reading the page",
+  )
+  const url = new URL(href)
+  const text = body.trim()
   const doc = [...hops].reverse().find((hop) => hop.status)
   if (url.hostname === linkHost && new RegExp(`^(?:${marker})$`).test(text) && doc?.status < 400) return { final: "content", title, text }
   // The edge's error page (errorpage.go) and the console's both say so in the title or carry a support reference.
   if (/ - Paperboat$/.test(title) && /Reference|Error \d{3}/.test(text)) return { final: "paperboat_error", title, text }
   if (doc?.status >= 400 && url.hostname !== consoleHost) return { final: doc.reference ? "paperboat_error" : "http_error", title, text }
   const emailInput = page.locator('input[type="email"], input[name="email"]').first()
-  if ((signInHosts.test(url.hostname) || url.hostname === consoleHost) && (await emailInput.isVisible().catch(() => false)))
+  if ((signInHosts.test(url.hostname) || url.hostname === consoleHost) && (await within(emailInput.isVisible(), "the sign-in field").catch(() => false)))
     return { final: "signin", title, text }
   return { final: "", title, text }
+}
+
+// What the page did while it was visited: every request with its timings, the ones still unanswered, and what the page said.
+// Only paths and counts are kept (clean() drops queries and fragments), never a header, cookie or body.
+const SLOW_MS = 15000
+function watchPage(page, start) {
+  const requests = new Map()
+  const notes = []
+  const at = () => Date.now() - start
+  const note = (text) => notes.length < 10 && notes.push(`+${at()}ms ${scrub(text, 160)}`)
+  page.on("request", (request) => requests.set(request, { url: clean(request.url()), type: request.resourceType(), from: at() }))
+  page.on("response", (response) => {
+    const entry = requests.get(response.request())
+    if (entry) Object.assign(entry, { status: response.status(), answered: at() })
+  })
+  page.on("requestfinished", (request) => requests.has(request) && (requests.get(request).done = at()))
+  page.on("requestfailed", (request) => requests.has(request) && (requests.get(request).failed = scrub(request.failure()?.errorText ?? "failed", 60)))
+  page.on("console", (message) => ["error", "warning"].includes(message.type()) && note(`console.${message.type()}: ${message.text()}`))
+  page.on("pageerror", (error) => note(`pageerror: ${firstLine(error)}`))
+  const line = (e) => `+${e.from}ms ${e.type} ${e.url} ${e.failed ? "failed " + e.failed : (e.status ?? "no answer") + (e.done === undefined ? " unfinished" : "")}` +
+    (e.done === undefined ? ` after ${at() - e.from}ms` : ` in ${e.done - e.from}ms`)
+  return {
+    async trace(page) {
+      const all = [...requests.values()]
+      const state = await within(page.evaluate(() => [document.readyState, document.body?.innerText.length ?? 0]), "reading the page state").catch((error) => [firstLine(error), 0])
+      return {
+        ready: state[0],
+        body_chars: state[1],
+        requests: all.length,
+        unfinished: all.filter((e) => e.done === undefined && !e.failed).slice(0, 12).map(line),
+        failed: all.filter((e) => e.failed).slice(0, 8).map(line),
+        slowest: all.filter((e) => e.done !== undefined).sort((a, b) => b.done - b.from - (a.done - a.from)).slice(0, 6).map(line),
+        notes,
+      }
+    },
+  }
 }
 
 async function visit(browser, v) {
@@ -118,6 +168,8 @@ async function visit(browser, v) {
   const linkHost = new URL(v.url).hostname
   const hops = []
   const pending = []
+  const start = Date.now()
+  const watch = watchPage(page, start)
   page.on("response", (response) => {
     const request = response.request()
     if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return
@@ -136,7 +188,6 @@ async function visit(browser, v) {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame())
       hops.push({ failed: scrub(request.failure()?.errorText ?? "failed", 120), url: clean(request.url()) })
   })
-  const start = Date.now()
   const deadline = start + (job.timeoutMs ?? 40000)
   let seen = { final: "", title: "", text: "" }
   let gotoError = ""
@@ -170,6 +221,8 @@ async function visit(browser, v) {
       ms: Date.now() - start,
     }
     if (gotoError) result.error = gotoError
+    // Where the time went, for a visit that is not what the caller expects or took long: the next failure carries its own proof.
+    if (!(v.expect ?? []).includes(final) || result.ms > SLOW_MS) result.trace = await watch.trace(page)
     // The caller decides pass or fail; it asks for a picture of every visit that is not what it expects.
     if (job.shots && !(v.expect ?? []).includes(final)) {
       const shot = `${job.shots}/${v.id}.png`

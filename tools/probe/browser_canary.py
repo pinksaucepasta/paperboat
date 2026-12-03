@@ -201,6 +201,8 @@ def visit_step(cfg, link, who, edge, results, seconds, utc):
         why = judge(result, want, edge)
         scenario = {"engine": engine, "ok": not why, "final": result.get("final"), "status": result.get("status", 0),
                     "reference": result.get("reference", ""), "ms": result.get("ms", 0), "hops": chain(result)}
+        if result.get("trace"):  # present for a visit that failed or was slow: where its time went
+            scenario["trace"] = result["trace"]
         if why:
             errors.append(f"{engine}: {why}")
             scenario["screenshot"] = result.get("screenshot", "")
