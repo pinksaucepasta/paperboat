@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"io"
 	"log/slog"
@@ -58,5 +59,26 @@ func TestCredentialLogEmptyWithoutCredentials(t *testing.T) {
 	}
 	if got := claimedID([]byte(`{"machine_id":["x"]}`), "machine_id"); got != "" {
 		t.Fatalf("non-string id accepted: %q", got)
+	}
+}
+
+// The ticket end line names its terminal session, so a browser terminal's tickets can be told apart (G-10).
+func TestAccessLogNamesTerminalSession(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/browser-ticket", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("GET /v1/tunnels/{tunnel_id}", func(http.ResponseWriter, *http.Request) {})
+	handler := accessLog(logger, mux, matchedRoute(mux))
+	for _, target := range []string{"POST /v1/terminal-sessions/terminal_abc/browser-ticket", "GET /v1/tunnels/tun_1"} {
+		method, path, _ := strings.Cut(target, " ")
+		state := &requestState{}
+		r := httptest.NewRequest(method, path, nil)
+		r = r.WithContext(context.WithValue(r.Context(), supportContextKey{}, supportContext{request: state}))
+		handler.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], "session_id=terminal_abc") || strings.Contains(lines[1], "session_id") {
+		t.Fatalf("session_id not logged for the ticket only: %s", buf.String())
 	}
 }

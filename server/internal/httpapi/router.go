@@ -845,6 +845,12 @@ func matchedRoute(mux *http.ServeMux) http.Handler {
 			sc.request.route.Store(&pattern)
 		}
 		mux.ServeHTTP(w, r)
+		// The mux sets path values on r itself; session ids are not secret (they are in the URL).
+		if sc, ok := r.Context().Value(supportContextKey{}).(supportContext); ok && sc.request != nil {
+			if id := r.PathValue("session_id"); id != "" {
+				sc.request.session.Store(&id)
+			}
+		}
 	})
 }
 
@@ -1166,6 +1172,11 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 			attrs = append(attrs, "client_ip", ip)
 		}
 		attrs = append(attrs, creds.attrs()...)
+		if sc.request != nil {
+			if id := sc.request.session.Load(); id != nil {
+				attrs = append(attrs, "session_id", *id)
+			}
+		}
 		attrs = append(attrs, "client", logClient(r.UserAgent()))
 		if code := sc.marks().Code(); code != "" {
 			// The code is otherwise only in the response body, which made account-wide 409s untraceable.

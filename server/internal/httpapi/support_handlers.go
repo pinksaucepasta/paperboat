@@ -31,7 +31,9 @@ type supportContext struct {
 type requestState struct {
 	owner atomic.Pointer[string]
 	route atomic.Pointer[string]
-	marks httpaccess.Marks
+	// session is the {session_id} the route matched: the end line then names the terminal a ticket was for.
+	session atomic.Pointer[string]
+	marks   httpaccess.Marks
 }
 
 // marks is the request's, or nil outside supportMiddleware.
