@@ -107,7 +107,7 @@ export const features: Feature[] = [
     slug: "recipes",
     icon: "list-checks",
     name: "Recipes",
-    line: "Set up one machine or hundreds with one command, ready from the start.",
+    line: "Set up one machine or hundreds with one command.",
     command: "pb recipe create -f ci.jsonc",
     group: "Set up and share",
   },

@@ -209,8 +209,8 @@ export const netbird: Product = {
       a: "NetBird's documentation describes no persistent sessions, so a dropped connection ends the SSH session. Paperboat sessions keep running on the machine and replay what you missed.",
     },
     {
-      q: "Is NetBird's reverse proxy ready for production?",
-      a: "NetBird labels it beta in its documentation. Paperboat previews and tunnels, with inspector and replay, are on every plan.",
+      q: "Does NetBird have a reverse proxy?",
+      a: "Yes, labelled beta in its documentation. Paperboat previews and tunnels, with inspector and replay, are on every plan.",
     },
   ],
 }

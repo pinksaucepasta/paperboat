@@ -83,7 +83,7 @@ $ curl -fsSL {installerBase} \
   <section class="wrap uc-block" aria-labelledby="how-title">
     <div class="d-head">
       <h2 class="d-title" id="how-title">From one recipe to a fleet.</h2>
-      <p>Write the setup once. Every sandbox that starts with it joins your account the same way, and leaves when it goes away.</p>
+      <p>Write the setup once. Every sandbox that starts with it joins your account the same way, and is removed after it goes offline.</p>
     </div>
 
     <div class="rows">
@@ -112,7 +112,7 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="sandbox-title" title="Runs inside any sandbox" flip points={["No network adapter, no <code>/dev/net/tun</code>", "No <code>--privileged</code>, no <code>--cap-add</code>", "Docker, sandbox platforms and CI runners"]}>
+      <Row id="sandbox-title" title="Runs in an unprivileged container" flip points={["No network adapter, no <code>/dev/net/tun</code>", "No <code>--privileged</code>, no <code>--cap-add</code>", "Docker, sandbox platforms and CI runners"]}>
         <p>Paperboat's network runs inside <code>pb</code>, not in the kernel. Put the recipe's install line in your Dockerfile or the container's start command, and the container needs nothing else.</p>
         <Fragment slot="stage">
           <div class="solo">
@@ -179,8 +179,8 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="exec-title" title="Commands a program can't get wrong" points={["Arguments arrive exactly as written", "The real exit code, every time", "<code>--json</code> for events a program can read"]}>
-        <p>No shell quoting to guess and no output to scrape. An agent runs a command on any sandbox and gets back what actually happened.</p>
+      <Row id="exec-title" title="Exact arguments, real exit codes" points={["Arguments arrive exactly as written", "The real exit code, every time", "<code>--json</code> for events a program can read"]}>
+        <p>No shell quoting to guess and no output to scrape. An agent runs a command on a sandbox and gets back what actually happened.</p>
         <Fragment slot="stage">
           <div class="solo">
             <div class="dark exec">
@@ -253,7 +253,7 @@ $ echo $?
   <section class="wrap uc-block" aria-labelledby="reach-title">
     <div class="d-head">
       <h2 class="d-title" id="reach-title">What an agent can reach.</h2>
-      <p>Nothing by default. Everything it gets, you named, and you can take it back.</p>
+      <p>Nothing by default. It gets only what you name, and you can take it back.</p>
     </div>
     <div class="reach">
       <div class="reach-col">

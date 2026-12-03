@@ -78,7 +78,7 @@ export const diy: Product = {
     "A DIY stack is plain ssh through a jump host, tmux or mosh for sessions, scp and rsync for files, sops for secrets and frp for tunnels, each part chosen and run by you. Paperboat covers the same jobs in one install, and your ssh tools keep working with it.",
   pickThem: [
     "You want full control of every part, with no vendor in the path.",
-    "Your stack already works and someone enjoys maintaining it.",
+    "Your stack already works and you're happy maintaining it.",
     "You need little more than ssh, and your hosts already accept it.",
     "You prefer to pick each tool, such as mosh for roaming or sops for secrets.",
   ],

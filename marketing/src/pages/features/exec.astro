@@ -93,7 +93,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="agents-title" title="Safe to hand to an agent" flip points={["A token that expires", "Only the machines and actions you allow", "Anything outside its scope is refused"]}>
+  <Row id="agents-title" title="A scoped token for an agent" flip points={["A token that expires", "Only the machines and actions you allow", "Anything outside its scope is refused"]}>
     <p>Give a coding agent a token that can run commands on the machines you pick, and nothing else.</p>
     <Fragment slot="stage">
       <div class="back d-float">
@@ -113,7 +113,7 @@ const commands: [string, string][] = [
   </Row>
 
   <Row id="typed-title" title="Exactly what you typed" points={["No shell in between, so nothing is split twice", "Your <a href=\"/features/env/\">ENV</a> values are set before it starts", "Input is passed through, pipes work on your side"]}>
-    <p>Everything after <code>--</code> arrives on the other machine as the same words, in the same order. No quoting puzzles.</p>
+    <p>Everything after <code>--</code> arrives on the other machine as the same words, in the same order.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="argv">

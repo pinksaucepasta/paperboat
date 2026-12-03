@@ -26,7 +26,7 @@ const cases = [
     key: "teams",
     tab: "Teams",
     title: "Shared machines for your team.",
-    text: "Stop passing keys around. Give each person what they need on each machine, and take it back in one step.",
+    text: "Give each person what they need on each machine, and take it back in one step.",
     rows: [
       ["Teams and access", "groups, tags and rules"],
       ["Team ENV", "one place for team secrets"],
@@ -67,7 +67,7 @@ const activity = [
 <div class="uc">
   {cases.map((item, i) => <input class="uc-input" type="radio" name={id} id={`${id}-${item.key}`} checked={i === 0} />)}
   <div class="d-head">
-    <h2 class="d-title">Built for how you work.</h2>
+    <h2 class="d-title">Three ways people use it.</h2>
     <div class="tabs" role="group" aria-label="Use case">
       {cases.map((item) => <label for={`${id}-${item.key}`}>{item.tab}</label>)}
     </div>
