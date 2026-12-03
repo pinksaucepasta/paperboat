@@ -183,8 +183,10 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		material = *resume.Material
 	} else {
 		config := bootstrap.Config{ServerURL: resume.ServerURL, EnrollmentToken: token, Alias: resume.Alias, AliasExplicit: resume.AliasExplicit, WorkspaceRoot: home, Verifier: resume.Verifier, PublicIdentityKey: publicIdentityKey, RuntimeVersions: map[string]string{"pb": sourceIdentity.Version}, SSHUser: windowsAccountName(account.Username), SSHPort: sshConfig.Port, CanReuseRuntimeIdentity: reusableIdentityErr == nil, ReplacesMachineID: bootstrap.LoadReplacement(time.Now())}
+		var resuming *pairStep
 		if resume.PairingStarted {
-			fmt.Fprintln(stderr, "Resuming one-shot machine enrollment...")
+			resuming = newPairStep(stderr, "Resuming one-shot machine enrollment...")
+			resuming.spin()
 		}
 		// Poll before creating a pairing whenever a journal exists. This closes
 		// the crash window where CreatePairing committed on the server but the
@@ -195,6 +197,10 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			material, err = bootstrap.RecoverMaterial(ctx, config, resume.RuntimeEnrolled)
 		} else {
 			material, err = bootstrap.WaitForMaterial(ctx, config, resume.PairingExpiresAt, 2*time.Second)
+		}
+		if resuming != nil {
+			// No installation yet is not a failure of the resume: a new pairing follows.
+			resuming.end(err == nil || bootstrap.OnlyOutcome(err, bootstrap.ErrInstallationUnavailable))
 		}
 		if !resume.AuthenticatedSetup && bootstrap.OnlyOutcome(err, bootstrap.ErrInstallationUnavailable) {
 			if resumeExpired && resume.PairingStarted {
@@ -226,8 +232,10 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 					return fmt.Errorf("consume enrollment token file: %w", err)
 				}
 			}
-			fmt.Fprintln(stderr, "Completing one-shot machine enrollment...")
+			completing := newPairStep(stderr, "Completing one-shot machine enrollment...")
+			completing.spin()
 			material, err = bootstrap.WaitForMaterial(ctx, config, pairing.ExpiresAt, 2*time.Second)
+			completing.end(err == nil)
 		}
 		if err != nil {
 			return err
@@ -310,7 +318,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if err := hostinstall.ValidateFresh(request); err != nil {
 		return fmt.Errorf("validate Windows host installation request: %w", err)
 	}
-	fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat Windows services...")
+	fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat Windows services") // the live install step follows at once
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("resolve Paperboat executable for administrator approval: %w", err)

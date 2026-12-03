@@ -106,7 +106,7 @@ func installUpdateSource(ctx context.Context, sourcePath string, source installs
 			resultErr = withCleanup("installation finished or failed, but removing its temporary executable failed", resultErr, err)
 		}
 	}()
-	if err := elevation.RunRuntimeService(ctx, elevatedPath, action, request); err != nil {
+	if err := runElevatedStep(ctx, os.Stderr, "Installing Paperboat's system services...", action, request, elevatedPath); err != nil {
 		if remote, ok := err.(*elevation.RemoteError); ok {
 			switch remote.Code {
 			case "maintenance_busy":

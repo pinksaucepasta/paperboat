@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
-func runPurgeCommand(ctx context.Context, args []string, _ io.Reader, _, _ io.Writer) error {
+func runPurgeCommand(ctx context.Context, args []string, _ io.Reader, _, stderr io.Writer) error {
 	if len(args) != 0 {
 		return errors.New("purge accepts no arguments")
 	}
@@ -21,7 +21,7 @@ func runPurgeCommand(ctx context.Context, args []string, _ io.Reader, _, _ io.Wr
 		if err != nil {
 			return err
 		}
-		return elevation.RunRuntimeService(ctx, executable, elevation.ActionPurge, nil)
+		return runElevatedStep(ctx, stderr, "Removing Paperboat's system services...", elevation.ActionPurge, nil, executable)
 	}
 	ownerSID, err := currentWindowsSID()
 	if err != nil {

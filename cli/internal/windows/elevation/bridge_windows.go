@@ -1559,7 +1559,7 @@ var bridgeProgressInterval = 5 * time.Second
 
 // bridgeProgress says the administrator step is still running; a variable so tests can count the reports.
 var bridgeProgress = func(elapsed time.Duration) {
-	fmt.Fprintf(os.Stderr, "Still working on the administrator step (%s)...\n", elapsed.Round(time.Second))
+	fmt.Fprintf(os.Stderr, "Still working on the administrator step (%s)\n", elapsed.Round(time.Second))
 }
 
 // SuppressProgress silences the "still working" lines while a caller shows its own live step for the administrator

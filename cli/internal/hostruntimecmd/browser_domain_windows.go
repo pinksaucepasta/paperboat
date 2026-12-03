@@ -26,5 +26,5 @@ func ConfigureBrowserDomain(ctx context.Context, domain string) (resultErr error
 			resultErr = withCleanup("browser domain approval or its cleanup failed", resultErr, err)
 		}
 	}()
-	return elevation.RunRuntimeService(ctx, staged, elevation.ActionBrowserDomain, BrowserDomainRequest{Owner: owner, Domain: domain})
+	return runElevatedStep(ctx, os.Stderr, "Setting up browser HTTPS...", elevation.ActionBrowserDomain, BrowserDomainRequest{Owner: owner, Domain: domain}, staged)
 }

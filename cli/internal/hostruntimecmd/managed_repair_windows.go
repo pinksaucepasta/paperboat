@@ -33,5 +33,5 @@ func RepairManagedHost(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return elevation.RunRuntimeService(ctx, executable, elevation.ActionRepair, nil)
+	return runElevatedStep(ctx, os.Stderr, "Repairing Paperboat's system services...", elevation.ActionRepair, nil, executable)
 }

@@ -50,7 +50,7 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		if err != nil {
 			return err
 		}
-		if err := elevation.RunRuntimeService(ctx, executable, elevation.ActionRepair, nil); err != nil {
+		if err := runElevatedStep(ctx, stderr, "Repairing Paperboat's system services...", elevation.ActionRepair, nil, executable); err != nil {
 			return err
 		}
 	}
