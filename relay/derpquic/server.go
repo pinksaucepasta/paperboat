@@ -236,7 +236,7 @@ func (s *Server) Serve(ctx context.Context, socket net.PacketConn, config *tls.C
 		if s.draining {
 			s.mu.Unlock()
 			s.deny(RefusedDraining)
-			c.CloseWithError(3, "relay unavailable")
+			c.CloseWithError(quic.ApplicationErrorCode(ErrDraining.Code), "relay draining")
 			continue
 		}
 		s.mu.Unlock()
@@ -251,7 +251,7 @@ func (s *Server) Serve(ctx context.Context, socket net.PacketConn, config *tls.C
 			s.mu.Unlock()
 			release()
 			s.deny(RefusedDraining)
-			c.CloseWithError(3, "relay unavailable")
+			c.CloseWithError(quic.ApplicationErrorCode(ErrDraining.Code), "relay draining")
 			continue
 		}
 		s.connections[c] = struct{}{}
@@ -458,10 +458,10 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	// The part is merged at the commit below, after every refusal, so a refused part changes nothing.
 	merging := !p.key.IsZero() && p.grant.Generation == g.Generation && p.grant.signedHash != g.signedHash && sameGrantIdentity(p.grant, g)
 	if s.draining && (p.key.IsZero() || !now.Before(s.deadline)) {
-		return ErrOverload
+		return ErrDraining
 	}
 	if s.handedOver(g.AccountID, now) {
-		return ErrOverload
+		return ErrDraining
 	}
 	id := g.AccountID + "\x00" + g.EndpointID
 	// A fence outlives its grant by an hour, so the sweep need not run on every admission (it walked every fence each time).
@@ -857,7 +857,7 @@ func (s *Server) Drain(deadline time.Time) {
 
 // DrainAnnounced drains for a process shutdown: it stops admitting, gives announce (the draining heartbeat, so the
 // control plane drops this node from the relay list) up to a second, then ends every carrier with the operator drain's
-// ErrOverload. Clients then move to their backup relay at once, as for an operator drain, instead of freezing until a
+// ErrDraining. Clients then move to their backup relay at once, as for an operator drain, instead of freezing until a
 // replacement process is ready. An account with only this relay still waits for that restart.
 func (s *Server) DrainAnnounced(ctx context.Context, announce func(context.Context) error) {
 	s.Drain(time.Now().Add(5 * time.Second))
@@ -899,7 +899,7 @@ func (s *Server) closeDrained() {
 		return
 	}
 	for _, p := range s.peers {
-		s.reject(p, ErrOverload)
+		s.reject(p, ErrDraining)
 	}
 }
 func (s *Server) Snapshot() Stats {

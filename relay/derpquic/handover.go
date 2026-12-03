@@ -8,7 +8,7 @@ import (
 
 // Handover is an account whose relay pool no longer includes this relay: its carriers stay up until CloseAt, so
 // clients move to the relays of their new configuration first (make-before-break), then they are closed with the
-// non-fatal ErrOverload and refused until the control plane stops listing the account.
+// non-fatal ErrDraining and refused until the control plane stops listing the account.
 type Handover struct {
 	AccountID string
 	CloseAt   time.Time
@@ -51,7 +51,7 @@ func (s *Server) closeHandedOverLocked(now time.Time) {
 		if s.handedOver(p.grant.AccountID, now) {
 			delete(s.peers, k)
 			s.mesh.announce(meshGone, k) // the deferred cleanup of the carrier no longer finds the entry
-			p.end(ErrOverload.Code, ErrOverload.Message)
+			p.end(ErrDraining.Code, ErrDraining.Message)
 		}
 	}
 	if s.handoverTimer != nil {

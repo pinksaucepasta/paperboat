@@ -47,6 +47,8 @@ func classify(err error) (string, int) {
 		return "protocol_rejected", 83
 	case reporting.SameError(err, derpquic.ErrOverload):
 		return "capacity_exhausted", 83
+	case reporting.SameError(err, derpquic.ErrDraining):
+		return "relay_draining", 82
 	case reporting.SameError(err, derpquic.ErrExpired):
 		return "authority_expired", 83
 	case reporting.SameError(err, derpquic.ErrClosed):

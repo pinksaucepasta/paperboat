@@ -10,7 +10,7 @@ import (
 )
 
 // A relay that left an account's pool keeps its carriers until the handover deadline (make-before-break), then
-// closes them and refuses the account with the non-fatal ErrOverload so clients reconnect through the new relays;
+// closes them and refuses the account with the non-fatal ErrDraining so clients reconnect through the new relays;
 // accounts not listed are untouched and an empty list ends the refusal.
 func TestPoolHandoverKeepsCarriersUntilTheDeadlineThenClosesThemNonFatally(t *testing.T) {
 	f := newFixture(t)
@@ -45,8 +45,8 @@ func TestPoolHandoverKeepsCarriersUntilTheDeadlineThenClosesThemNonFatally(t *te
 	}
 	late := f.client(address, ca, ga)
 	var refused *Error
-	if err := late.Connect(context.Background()); !errors.Is(err, ErrOverload) || !errors.As(err, &refused) || refused.Fatal() {
-		t.Fatalf("admission after the deadline: %v, want the non-fatal ErrOverload", err)
+	if err := late.Connect(context.Background()); !errors.Is(err, ErrDraining) || !errors.As(err, &refused) || refused.Fatal() {
+		t.Fatalf("admission after the deadline: %v, want the non-fatal ErrDraining", err)
 	}
 
 	if err := s.SetPoolHandover([]Handover{{AccountID: "someone-else", CloseAt: time.Now().Add(-time.Second)}}); err != nil {

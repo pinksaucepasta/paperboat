@@ -156,7 +156,11 @@ func measureRelaySwap(t *testing.T, end func(*derpquic.Server, func()), exit fun
 	}
 	assertRegionalBytes(t, ctx, session, "settled")
 	began := time.Now()
-	end(relays[carrier].server, relays[carrier].stop) // no data crosses the old relay from here on
+	end(relays[carrier].server, relays[carrier].stop)
+	// Measure only once the old relay holds no carrier (and, draining or stopped, admits none): the round trip crosses the backup.
+	for relays[carrier].server.Snapshot().Connections != 0 {
+		time.Sleep(time.Millisecond)
+	}
 	if exit != nil {
 		exited := make(chan struct{})
 		go func() { defer close(exited); exit(relays[carrier].stop) }()
@@ -178,6 +182,5 @@ func measureRelaySwap(t *testing.T, end func(*derpquic.Server, func()), exit fun
 		t.Fatalf("bytes after the swap=%q err=%v (client=%+v server=%+v)", got, err, clientAuthority.RegionalStatus(), serverAuthority.RegionalStatus())
 	}
 	pause := time.Since(began)
-	t.Logf("carrier %s; now client=%s server=%s", carrier, clientAuthority.RegionalStatus().NodeID, serverAuthority.RegionalStatus().NodeID)
 	return pause
 }

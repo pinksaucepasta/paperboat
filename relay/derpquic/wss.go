@@ -64,7 +64,7 @@ func (s *Server) WSSHandler() http.Handler {
 		s.mu.Lock()
 		if s.draining {
 			s.mu.Unlock()
-			p.close(3, "relay unavailable")
+			p.close(ErrDraining.Code, "relay draining")
 			return
 		}
 		s.wssConnections[p] = struct{}{}

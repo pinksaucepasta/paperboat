@@ -875,8 +875,15 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				probe, stop := context.WithTimeout(ctx, timeout)
 				defer stop()
 				if probeErr := r.engine.PrepareRelay(probe, regionalID(n.NodeID)); probeErr != nil {
-					if relayRefused(probeErr) {
-						refused.Add(1)
+					var fatal interface{ Fatal() bool }
+					denied := errors.As(probeErr, &fatal) && fatal.Fatal()
+					// A draining relay is leaving service, not refusing this grant: leave it at once (refusedAt makes
+					// the selected node unreachable, not a possibly lost probe kept for regionalHeardWindow), without the
+					// admission-denied fence and grant request. A later successful probe clears it once it serves again.
+					if denied || errors.Is(probeErr, derpquic.ErrDraining) {
+						if denied {
+							refused.Add(1)
+						}
 						failureMu.Lock()
 						refusedAt[n.NodeID] = leaseGeneration
 						failureMu.Unlock()
@@ -1213,12 +1220,4 @@ func regionalUnscoredStatus(prev RegionalStatus, selection *regionalSelection, n
 		return prev
 	}
 	return RegionalStatus{Redundancy: RedundancyNone, Reason: reason, ProbeFailures: failures}
-}
-
-// relayRefused reports a relay that answered no: a fatal refusal, or ErrOverload from a draining relay (operator drain
-// or process shutdown) or a full one. Either way the selected node is left at once, not kept for regionalHeardWindow
-// as a possibly lost probe; a later successful probe clears it, so the node is used again once it is ready.
-func relayRefused(err error) bool {
-	var fatal interface{ Fatal() bool }
-	return errors.As(err, &fatal) && fatal.Fatal() || errors.Is(err, derpquic.ErrOverload)
 }
