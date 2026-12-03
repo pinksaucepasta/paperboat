@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
@@ -140,9 +141,7 @@ func waitMachineRecipeValues(ctx context.Context, env systemenv.Env, budget, int
 	if _, err := env.ReadRecord(); err == nil {
 		return env.Values()
 	}
-	start := time.Now()
-	fmt.Fprint(progress, "Waiting for the Paperboat daemon to load the recipe ENV")
-	defer func() { fmt.Fprintf(progress, " (%ds)\n", int(time.Since(start).Round(time.Second).Seconds())) }()
+	end := hostruntimecmd.StartWaitStep(progress, "Waiting for the Paperboat daemon to load the recipe ENV...")
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	timeout := time.NewTimer(budget)
@@ -150,13 +149,15 @@ func waitMachineRecipeValues(ctx context.Context, env systemenv.Env, budget, int
 	for {
 		select {
 		case <-ctx.Done():
+			end(false)
 			return nil
 		case <-timeout.C:
-			fmt.Fprint(progress, ": not ready, running without it")
+			end(false)
+			fmt.Fprintln(progress, "The recipe ENV is not ready; running without it")
 			return nil
 		case <-ticker.C:
-			fmt.Fprint(progress, ".")
 			if _, err := env.ReadRecord(); err == nil {
+				end(true)
 				return env.Values()
 			}
 		}

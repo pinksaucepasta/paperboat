@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	bugreportpkg "github.com/pinksaucepasta/paperboat/cli/internal/bugreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
 )
@@ -41,9 +42,10 @@ func bugreportCommand() *cobra.Command {
 				}
 			}
 			promptOutput := command.ErrOrStderr()
+			endUpload := func(bool) {}
 			beforeUpload := func(result bugreportpkg.Result) error {
-				_, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Uploading redacted categories: %s (%d bytes)\n", strings.Join(result.Categories, ", "), result.Bytes)
-				return writeErr
+				endUpload = hostruntimecmd.StartWaitStep(command.ErrOrStderr(), fmt.Sprintf("Uploading redacted categories: %s (%d bytes)...", strings.Join(result.Categories, ", "), result.Bytes))
+				return nil
 			}
 			if jsonOutput {
 				promptOutput = io.Discard
@@ -54,6 +56,7 @@ func bugreportCommand() *cobra.Command {
 				Local: localClient, Server: server,
 				BeforeUpload: beforeUpload,
 			})
+			endUpload(runErr == nil)
 			if jsonOutput {
 				if runErr != nil {
 					result.Error = bugreportJSONFailure(runErr, result)

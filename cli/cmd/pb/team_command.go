@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/spf13/cobra"
 )
 
@@ -236,19 +237,23 @@ func waitForPaidTeam(c *cobra.Command, client *api.Client, team string, timeout 
 	defer cancel()
 	ticker := time.NewTicker(timingsOf(ctx).teamCreatePoll)
 	defer ticker.Stop()
+	endWait := func(bool) {}
 	if !jsonOutput {
-		fmt.Fprintln(c.ErrOrStderr(), "Waiting for payment... (Ctrl+C stops waiting; the team is still created once you pay)")
+		endWait = hostruntimecmd.StartWaitStep(c.ErrOrStderr(), "Waiting for payment (Ctrl+C stops waiting; the team is still created once you pay)...")
 	}
 	for {
 		found, err := client.GetTeam(ctx, team)
 		switch {
 		case err == nil:
+			endWait(true)
 			return writeTeamOutput(c, jsonOutput, found)
 		case !api.IsNotFound(err) && ctx.Err() == nil:
+			endWait(false)
 			return err
 		}
 		select {
 		case <-ctx.Done():
+			endWait(false)
 			return fmt.Errorf("stopped waiting before team %s was created; after paying, check with `pb team get %s`", team, team)
 		case <-ticker.C:
 		}

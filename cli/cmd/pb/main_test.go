@@ -156,7 +156,7 @@ func TestUpdateWithProgressReportsHumanProgressOnStderr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command.SetContext(withTimings(context.Background(), func(timings *commandTimings) { timings.updateProgress = time.Millisecond }))
+	command.SetContext(context.Background())
 	stderr := &progressBuffer{}
 	command.SetErr(stderr)
 	started := make(chan struct{})
@@ -165,7 +165,7 @@ func TestUpdateWithProgressReportsHumanProgressOnStderr(t *testing.T) {
 		response, updateErr := updateWithProgress(command, command.Context(), func(context.Context) (updated.ControlResponse, error) {
 			close(started)
 			// Finish only after a progress line was written; a fixed sleep races the ticker on a loaded machine.
-			for deadline := time.Now().Add(10 * time.Second); !strings.Contains(stderr.String(), "still in progress") && time.Now().Before(deadline); {
+			for deadline := time.Now().Add(10 * time.Second); !strings.Contains(stderr.String(), "still waiting") && time.Now().Before(deadline); {
 				time.Sleep(time.Millisecond)
 			}
 			return updated.ControlResponse{Version: "2026.08.27.47"}, nil
@@ -180,7 +180,7 @@ func TestUpdateWithProgressReportsHumanProgressOnStderr(t *testing.T) {
 	if response.Version != "2026.08.27.47" {
 		t.Fatalf("response = %+v", response)
 	}
-	if !strings.Contains(stderr.String(), "Processing the signed Paperboat update") || !strings.Contains(stderr.String(), "still in progress") {
+	if !strings.Contains(stderr.String(), "Processing the signed Paperboat update") || !strings.Contains(stderr.String(), "still waiting") {
 		t.Fatalf("progress output = %q", stderr.String())
 	}
 }
@@ -211,7 +211,7 @@ func TestUpdateWithProgressDoesNotWriteJSONStdout(t *testing.T) {
 	if err := command.Flags().Set("json", "true"); err != nil {
 		t.Fatal(err)
 	}
-	command.SetContext(withTimings(context.Background(), func(timings *commandTimings) { timings.updateProgress = time.Millisecond }))
+	command.SetContext(context.Background())
 	var stdout, stderr bytes.Buffer
 	command.SetOut(&stdout)
 	command.SetErr(&stderr)

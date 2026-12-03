@@ -17,12 +17,14 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/spf13/cobra"
@@ -308,26 +310,27 @@ func writeUpdateStatusResult(command *cobra.Command, result updateStatusResult) 
 	if jsonOutput {
 		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": result})
 	}
-	fmt.Fprintf(command.OutOrStdout(), "CLI: %s\n", result.CLIVersion)
-	writeOwnerMaintenanceNotice(command.OutOrStdout(), result.OwnerMaintenance)
+	rows := []cliout.KV{{Key: "CLI", Value: result.CLIVersion}}
 	if result.Settings != nil {
 		if result.Settings.Enabled {
-			fmt.Fprintf(command.OutOrStdout(), "Automatic updates: on, at %s machine local time\n", result.Settings.LocalTime)
+			rows = append(rows, cliout.KV{Key: "Automatic updates", Value: "on, at " + result.Settings.LocalTime + " machine local time"})
 		} else {
-			fmt.Fprintln(command.OutOrStdout(), "Automatic updates: off")
+			rows = append(rows, cliout.KV{Key: "Automatic updates", Value: "off"})
 		}
 	}
 	if !result.NextMaintenance.IsZero() {
-		fmt.Fprintf(command.OutOrStdout(), "Next maintenance: %s\n", result.NextMaintenance.Local().Format(time.RFC3339))
+		rows = append(rows, cliout.KV{Key: "Next maintenance", Value: result.NextMaintenance.Local().Format(time.RFC3339)})
 	}
 	if result.RuntimeAvailable {
-		fmt.Fprintf(command.OutOrStdout(), "Runtime: %s\n", result.RuntimeVersion)
+		rows = append(rows, cliout.KV{Key: "Runtime", Value: result.RuntimeVersion})
 	} else {
-		fmt.Fprintln(command.OutOrStdout(), "Runtime: unavailable")
+		rows = append(rows, cliout.KV{Key: "Runtime", Value: "unavailable"})
 	}
 	if result.RuntimeState != "" {
-		fmt.Fprintf(command.OutOrStdout(), "Runtime state: %s\n", result.RuntimeState)
+		rows = append(rows, cliout.KV{Key: "Runtime state", Value: result.RuntimeState})
 	}
+	cliout.KeyValues(command.OutOrStdout(), rows...)
+	writeOwnerMaintenanceNotice(command.OutOrStdout(), result.OwnerMaintenance)
 	switch result.HostService {
 	case "not_running":
 		fmt.Fprintln(command.OutOrStdout(), "Host service: not running; exec, files and terminals are unavailable. Run `pb doctor`.")
@@ -586,40 +589,33 @@ func updateWithProgress(command *cobra.Command, ctx context.Context, update func
 	if updateJSON(command) {
 		return update(ctx)
 	}
-	fmt.Fprintln(command.ErrOrStderr(), "Processing the signed Paperboat update...")
+	endStep := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Processing the signed Paperboat update...")
 	type result struct {
 		response updated.ControlResponse
 		err      error
 	}
 	resultCh := make(chan result, 1)
-	started := time.Now()
 	go func() {
 		response, err := update(ctx)
 		resultCh <- result{response: response, err: err}
 	}()
-	interval := timingsOf(ctx).updateProgress
-	if interval <= 0 {
-		interval = 5 * time.Second
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
 	for {
 		select {
 		case result := <-resultCh:
+			endStep(result.err == nil)
 			return result.response, result.err
 		case <-ctx.Done():
 			// The control client closes its connection on cancellation, so its result follows at once; a call
 			// that does not is abandoned after the grace instead of holding the CLI past its deadline.
 			grace := time.NewTimer(timingsOf(ctx).updateCancelGrace)
 			defer grace.Stop()
+			defer endStep(false)
 			select {
 			case finished := <-resultCh:
 				return finished.response, errors.Join(finished.err, ctx.Err())
 			case <-grace.C:
 				return updated.ControlResponse{}, ctx.Err()
 			}
-		case <-ticker.C:
-			fmt.Fprintf(command.ErrOrStderr(), "Update is still in progress (%s)...\n", time.Since(started).Round(time.Second))
 		}
 	}
 }

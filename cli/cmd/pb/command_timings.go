@@ -37,9 +37,7 @@ type commandTimings struct {
 	// doctorClock bounds each of the (at most two) unauthenticated server requests that read the server's clock; both
 	// and the pause between them stay inside the probe's 10 s deadline.
 	doctorClock time.Duration
-	// updateProgress is how often the human update output says it is still working; updateCancelGrace is how long a
-	// canceled or expired update waits for the control call to report its own cause.
-	updateProgress    time.Duration
+	// updateCancelGrace is how long a canceled or expired update waits for the control call to report its own cause.
 	updateCancelGrace time.Duration
 	// accessTunnelHeartbeat: hostd closes the listener of a session that has not beaten within its TTL (a CLI killed
 	// without Release); both numbers live in preview.
@@ -75,7 +73,6 @@ func defaultCommandTimings() commandTimings {
 		waitServerPoll:          3 * time.Second,
 		teamCreatePoll:          time.Duration(config.DefaultPollIntervalSeconds) * time.Second,
 		doctorClock:             4 * time.Second,
-		updateProgress:          5 * time.Second,
 		updateCancelGrace:       2 * time.Second,
 		accessTunnelHeartbeat:   preview.PrivateTCPAccessHeartbeatInterval,
 		logoutRevocation:        10 * time.Second,

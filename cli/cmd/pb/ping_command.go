@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -232,12 +233,15 @@ func preparePing(ctx context.Context, notices io.Writer, prepare func(context.Co
 	}()
 	notice := time.NewTimer(pingPrepareNotice)
 	defer notice.Stop()
+	endNotice := func(bool) {}
+	defer func() { endNotice(false) }() // a no-op once the step ended with the outcome
 	for {
 		select {
 		case result := <-done:
+			endNotice(result.err == nil)
 			return result.prepared, result.err
 		case <-notice.C:
-			fmt.Fprintln(notices, "Still preparing: finding the machine and starting the local Paperboat service...")
+			endNotice = hostruntimecmd.StartWaitStep(notices, "Still preparing: finding the machine and starting the local Paperboat service...")
 		case <-prepareCtx.Done():
 			select {
 			case result := <-done:
