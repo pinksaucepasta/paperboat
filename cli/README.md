@@ -67,11 +67,10 @@ between those resources automatically. Redirected and JSON output do not start a
 
 ## Make the CLI yours
 
-Open **Customize** from the home screen, or run `pb config customize`. The guided
-editor covers shortcuts, command defaults, themes and accent colors, keybindings,
+Open **Settings** from the home screen, or run `pb config customize`. Settings
+covers your account, workspace and CLI configuration, and its preference editors cover shortcuts, command defaults, themes and accent colors, keybindings,
 list density, mouse on/off, home order/visibility, favorite shortcut actions, list detail columns,
-and live preview panels. Changes remain in a draft until **Save changes**; the home
-preview never runs an action. Escape returns to the previous screen. Leaving a changed
+and live preview panels. Changes remain in a draft until **Save changes**. Escape returns to the previous screen. Leaving a changed
 draft offers to discard it. Saving checks for edits made by another process.
 
 Preferences are local to this machine. Find the editable JSON file with
@@ -144,8 +143,8 @@ Themes are `terminal`, `dark`, `light`, and `mono`; accents accept `#RRGGBB` or 
 color numbers 0–255. Arrow keys, Enter, Escape, and Ctrl+C remain available. Navigation
 bindings accept supported modifier/function keys without consuming ordinary filter text;
 preview actions can use letters. The editor validates conflicting and reserved keys.
-Hidden home sections remain available as explicit commands; **Customize** and **All
-commands** cannot be hidden. An explicit empty column/panel array hides optional details;
+Hidden home sections remain available as explicit commands; **Settings** cannot be
+hidden. An explicit empty column/panel array hides optional details;
 preview URL, status, errors, and controls remain visible. Preferences are bounded to
 128 KiB, 64 shortcuts and 64 command-default entries. The adjacent `.lock` file is an
 OS-managed concurrency lock; its presence does not mean an editor is still running.
