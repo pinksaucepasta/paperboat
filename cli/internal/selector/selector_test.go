@@ -722,3 +722,24 @@ func TestNoticeShowsInFooterAndFades(t *testing.T) {
 		t.Fatal("a stale notice was shown")
 	}
 }
+
+func TestChooserShowsHowManyItemsAreOffScreen(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	items := []Item{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}, {ID: "e"}}
+	model := chooserModel{options: Options{Title: "Menu"}, choices: NewModel(items, 2), width: 80, height: 24}
+	view := ansi.Strip(model.render())
+	if !strings.Contains(view, "↓ 3 more") || strings.Contains(view, " ↑ ") {
+		t.Fatalf("top of list: %q", view)
+	}
+	for range 4 {
+		model.choices.Move(1)
+	}
+	view = ansi.Strip(model.render())
+	if !strings.Contains(view, "↑ 3 more") || strings.Contains(view, " ↓ ") {
+		t.Fatalf("bottom of list: %q", view)
+	}
+	model.choices = NewModel(items[:2], 2)
+	if view = ansi.Strip(model.render()); strings.Contains(view, "more") {
+		t.Fatalf("a list that fits shows a hint: %q", view)
+	}
+}

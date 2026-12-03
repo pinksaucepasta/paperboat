@@ -3,12 +3,12 @@
 
    Machines
    [2mConnect, send files, and manage your computers[m
+
  [1;34m│[m [1;34mTerminal sessions[m
- [1;34m│[m [34mAttach, rename, share, or close durable sessions[m
+   [34mAttach, rename, share, or close durable sessions[m
+
    Customize
    [2mMake this CLI yours: shortcuts, appearance, keys, and layout[m
-
-
 
  Filter  [7m [m                                                              
 [2m↑/↓ move  Enter select  type filter  Esc back  Ctrl+C interrupt[m

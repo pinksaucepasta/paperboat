@@ -4,6 +4,7 @@ package selector
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"runtime"
@@ -660,7 +661,7 @@ func (m chooserModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.width, m.height = viewWidth(message.Width), viewHeight(message.Height)
 		m.input.SetWidth(filterInputWidth(m.width, m.options.RequireFilter))
-		bodyLines := headerLineCount(m.options.Header) + 2
+		bodyLines := headerLineCount(m.options.Header) + 3 // title, blank, and the "↓ N more" line
 		if m.options.Subtitle != "" {
 			bodyLines++
 		}
@@ -805,12 +806,16 @@ func (m chooserModel) render() string {
 	if subtitle := m.options.Subtitle; subtitle != "" {
 		body = append(body, styles.subtitle.Render(truncateLine(subtitle, lineWidth)))
 	}
-	body = append(body, "")
 	end := min(len(m.choices.visible), m.choices.offset+m.choices.rows)
 	compact := isCompact(m.options.Context)
-	bar := "|" // the selection marker, ASCII off UTF-8
+	bar, up, down := "|", "^", "v" // the selection marker and scroll hints, ASCII off UTF-8
 	if UTF8Locale(os.Getenv) {
-		bar = "│"
+		bar, up, down = "│", "↑", "↓"
+	}
+	if m.choices.offset > 0 {
+		body = append(body, styles.subtitle.Render(fmt.Sprintf(" %s %d more", up, m.choices.offset)))
+	} else {
+		body = append(body, "")
 	}
 	for visibleIndex := m.choices.offset; visibleIndex < end; visibleIndex++ {
 		item := m.choices.items[m.choices.visible[visibleIndex]]
@@ -842,6 +847,9 @@ func (m chooserModel) render() string {
 				body = append(body, "", "")
 			}
 		}
+	}
+	if hidden := len(m.choices.visible) - end; hidden > 0 {
+		body = append(body, styles.subtitle.Render(fmt.Sprintf(" %s %d more", down, hidden)))
 	}
 	if len(m.choices.visible) == 0 {
 		if m.choices.requireFilter && m.choices.Filter() == "" {
