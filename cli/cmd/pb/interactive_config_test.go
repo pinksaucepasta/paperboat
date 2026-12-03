@@ -27,9 +27,9 @@ func TestConfigSyncMenuFollowsAuthoritativeAssignment(t *testing.T) {
 		wantConfigure string
 		disable       bool
 	}{
-		{"disabled", api.ConfigAssignment{}, "Enable sync", false},
-		{"pull", api.ConfigAssignment{PullRepositoryID: &repo, Mode: "pull_only"}, "Configure sync", true},
-		{"push", api.ConfigAssignment{PushRepositoryID: &repo, Mode: "push_only"}, "Configure sync", true},
+		{"disabled", api.ConfigAssignment{}, "Turn on sync", false},
+		{"pull", api.ConfigAssignment{PullRepositoryID: &repo, Mode: "pull_only"}, "Change sync settings", true},
+		{"push", api.ConfigAssignment{PushRepositoryID: &repo, Mode: "push_only"}, "Change sync settings", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			items := configSyncMenuItems(tc.assignment)

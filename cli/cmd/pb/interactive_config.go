@@ -157,9 +157,16 @@ func actionHomeConfigSync(command *cobra.Command) error {
 		if err != nil {
 			return friendlyCommandError(err)
 		}
-		choice, err := chooseHomeAction(command, "Config sync · this machine", configSyncMenuItems(assignment))
+		choice, err := chooseHomeAction(command, "Config sync", configSyncMenuItems(assignment))
 		if err != nil {
 			return err
+		}
+		if choice.ID == "repositories" {
+			if choice.ID, err = configRepositoryChoice(command); interactiveCanceled(err) {
+				continue
+			} else if err != nil {
+				return err
+			}
 		}
 		switch choice.ID {
 		case "status":
@@ -184,7 +191,7 @@ func actionHomeConfigSync(command *cobra.Command) error {
 			}
 		case "custom-repository":
 			_, err = connectCustomConfigRepositoryInteractive(command, client)
-		case "repositories":
+		case "add-repository":
 			_, err = connectConfigRepositoryInteractive(command, client)
 		case "github":
 			err = connectGitHubInteractive(command, client)
@@ -212,18 +219,34 @@ func actionHomeConfigSync(command *cobra.Command) error {
 }
 
 func configSyncMenuItems(assignment api.ConfigAssignment) []selector.Item {
-	items := []selector.Item{{ID: "status", Title: "Status", Description: "Worker state, managed paths, pending changes and conflicts"}}
+	items := []selector.Item{{ID: "status", Title: "Status", Description: "Worker, synced paths, pending changes, conflicts"}}
+	if !configAssignmentEnabled(assignment) {
+		items = append(items, selector.Item{ID: "configure", Title: "Turn on sync", Description: "Choose repositories, direction and updates", Action: true})
+	} else {
+		items = append(items,
+			selector.Item{ID: "review", Title: "Review pending updates", Description: "See changes before you approve them"},
+			selector.Item{ID: "conflicts", Title: "Resolve conflicts", Description: "Compare this machine with the repository"},
+			selector.Item{ID: "configure", Title: "Change sync settings", Description: strings.ReplaceAll(assignment.Mode, "_", " ") + " · automatic updates " + onOff(assignment.AutomaticUpdates)})
+	}
+	items = append(items,
+		selector.Item{ID: "repositories", Title: "Repositories", Description: "Add a repository or connect GitHub"},
+		selector.Item{ID: "credentials", Title: "Repository credentials", Description: "HTTPS login or SSH key on this machine"})
 	if configAssignmentEnabled(assignment) {
 		items = append(items,
-			selector.Item{ID: "configure", Title: "Configure sync", Description: strings.ReplaceAll(assignment.Mode, "_", " ") + " · automatic updates " + onOff(assignment.AutomaticUpdates)},
-			selector.Item{ID: "conflicts", Title: "Compare and resolve conflicts", Description: "Read this machine and repository versions through an encrypted connection"},
-			selector.Item{ID: "review", Title: "Review pending updates", Description: "Inspect changes before approving a repository revision"},
-			selector.Item{ID: "repair", Title: "Start or repair worker", Description: "Retry local worker installation without changing repositories"},
-			selector.Item{ID: "disable", Title: "Disable sync", Description: "Stop this machine's worker and remove its assignment; keep repository content", Action: true})
-	} else {
-		items = append(items, selector.Item{ID: "configure", Title: "Enable sync", Description: "Choose repositories, sync direction and update behavior", Action: true})
+			selector.Item{ID: "repair", Title: "Repair worker", Description: "Restart the local sync worker"},
+			selector.Item{ID: "disable", Title: "Turn off sync", Description: "Stop syncing here; repository content stays"})
 	}
-	return append(items, selector.Item{ID: "credentials", Title: "Repository credentials", Description: "Private machine-local HTTPS credentials or SSH key/agent and trusted hosts"}, selector.Item{ID: "custom-repository", Title: "Add custom Git repository", Description: "HTTPS, SSH, or an explicit local repository; GitHub is optional"}, selector.Item{ID: "repositories", Title: "Add repository", Description: "Choose a repository from your connected provider account"}, selector.Item{ID: "github", Title: "Connect GitHub", Description: "Approve account access in your browser, then return here"})
+	return items
+}
+
+// configRepositoryChoice opens the Repositories submenu and returns the chosen action id.
+func configRepositoryChoice(command *cobra.Command) (string, error) {
+	choice, err := chooseHomeAction(command, "Repositories", []selector.Item{
+		{ID: "add-repository", Title: "Add from your account", Description: "Pick a repository from a connected provider"},
+		{ID: "custom-repository", Title: "Add any Git repository", Description: "HTTPS, SSH or a local path"},
+		{ID: "github", Title: "Connect GitHub", Description: "Approve access in your browser"},
+	})
+	return choice.ID, err
 }
 
 // runConfirmingHomeResult runs a command whose mutation confirmation is asked

@@ -203,7 +203,7 @@ func actionHomeDoctor(command *cobra.Command) error {
 		if err != nil {
 			return err
 		}
-		choice, err := selector.Choose(selector.Options{Title: "Diagnostics", Subtitle: "Local setup and Paperboat connectivity", Items: items, Footer: "enter view details · esc back", Context: command.Context(), Output: command.ErrOrStderr()})
+		choice, err := selector.Choose(selector.Options{Title: "Diagnostics", Subtitle: doctorSummary(items), Items: items, Footer: "enter view details · esc back", Context: command.Context(), Output: command.ErrOrStderr()})
 		if err != nil {
 			return err
 		}
@@ -277,10 +277,28 @@ func homeDoctorItems(command *cobra.Command) ([]selector.Item, error) {
 	if err != nil {
 		items = append(items, selector.Item{ID: "auth", Title: "Account", Description: "saved sign-in could not be inspected"})
 	}
+	problems := make([]selector.Item, 0, len(report.RecoveryActions))
 	for index, recovery := range report.RecoveryActions {
-		items = append(items, selector.Item{ID: fmt.Sprintf("recovery-%d", index), Title: "Needs attention", Description: recovery})
+		problems = append(problems, selector.Item{ID: fmt.Sprintf("recovery-%d", index), Title: "Needs attention", Description: recovery})
 	}
-	return items, nil
+	return append(problems, items...), nil // problems first, each with what to do
+}
+
+// doctorSummary is the Diagnostics subtitle: all good, or how many problems are listed first.
+func doctorSummary(items []selector.Item) string {
+	problems := 0
+	for _, item := range items {
+		if strings.HasPrefix(item.ID, "recovery-") || item.ID == "backend" && item.Description != "authenticated" {
+			problems++
+		}
+	}
+	switch problems {
+	case 0:
+		return "All good"
+	case 1:
+		return "1 problem · listed first"
+	}
+	return fmt.Sprintf("%d problems · listed first", problems)
 }
 
 func showInformation(command *cobra.Command, title, subtitle string, items []selector.Item) error {
