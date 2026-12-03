@@ -78,7 +78,15 @@ func actionHomeOwnedSessions(command *cobra.Command) error {
 		if listErr != nil {
 			return friendlyCommandError(listErr)
 		}
-		selected, selectErr := selectMachineSession(command, sessions, favorites)
+		selected, selectErr := selectMachineSession(command, sessions, favorites, true)
+		if errors.Is(selectErr, errOpenSharedSessions) {
+			if err := actionHomeSharedSessions(command); err != nil && !interactiveCanceled(err) {
+				if err := showHomeFailure(command, err); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if errors.Is(selectErr, errFavoriteToggle) {
 			if favoriteErr := homeLoading(command, "Favorites", "Saving favorite", func(ctx context.Context) error {
 				return setFavorite(ctx, client, "session", machineSessionFavoriteID(selected), !favorites.IsFavorite("session", machineSessionFavoriteID(selected)))
@@ -156,7 +164,13 @@ func (s machineSession) activity() time.Time {
 	return s.session.CreatedAt
 }
 
-func selectMachineSession(command *cobra.Command, sessions []machineSession, favorites favoriteSet) (machineSession, error) {
+// sharedWithMeItem ends the all-sessions list: sessions teammates shared with you.
+var sharedWithMeItem = selector.Item{ID: "shared-with-me", Title: "Shared with me", Description: "Sessions teammates shared with you", Action: true}
+
+// errOpenSharedSessions reports that the Shared with me row was chosen.
+var errOpenSharedSessions = errors.New("open shared sessions")
+
+func selectMachineSession(command *cobra.Command, sessions []machineSession, favorites favoriteSet, withShared bool) (machineSession, error) {
 	slices.SortStableFunc(sessions, func(a, b machineSession) int {
 		return compareFavorites(favorites.IsFavorite("session", machineSessionFavoriteID(a)), favorites.IsFavorite("session", machineSessionFavoriteID(b)))
 	})
@@ -166,6 +180,9 @@ func selectMachineSession(command *cobra.Command, sessions []machineSession, fav
 		item := machineSessionIdentificationItem(command.Context(), entry, favorites)
 		items = append(items, item)
 		byID[item.ID] = entry
+	}
+	if withShared {
+		items = append(items, sharedWithMeItem)
 	}
 	client, clientErr := backendForCommand(command)
 	if clientErr != nil {
@@ -184,10 +201,16 @@ func selectMachineSession(command *cobra.Command, sessions []machineSession, fav
 			}
 			updated = append(updated, machineSessionIdentificationItem(command.Context(), entry, favorites))
 		}
+		if withShared {
+			updated = append(updated, sharedWithMeItem)
+		}
 		return updated, nil
 	}
-	selected, err := selector.ChooseWithAction(selector.Options{Context: command.Context(), Refresh: refresh, Title: "Terminal sessions", Subtitle: "All machine sessions, newest first", Items: items, Empty: "no terminal sessions are available", Footer: "↑/↓ move  enter open  ctrl+f favorite  esc back", Actions: map[string]string{"ctrl+f": "favorite"}, Stdin: os.Stdin, Output: os.Stderr})
+	selected, err := selector.ChooseWithAction(selector.Options{Context: command.Context(), Refresh: refresh, Title: "Terminal sessions", Subtitle: "Your sessions on every machine, newest first", Items: items, Empty: "No sessions yet. Open a terminal from Machines to start one.", Footer: "↑/↓ move  enter open  ctrl+f favorite  esc back", Actions: map[string]string{"ctrl+f": "favorite"}, Stdin: os.Stdin, Output: os.Stderr})
 	entry := byID[selected.Item.ID]
+	if err == nil && selected.Item.ID == sharedWithMeItem.ID {
+		return entry, errOpenSharedSessions
+	}
 	if err == nil && selected.Action == "favorite" {
 		err = errFavoriteToggle
 	}
@@ -569,7 +592,7 @@ func actionHomeMachineSessions(command *cobra.Command, client *api.Client, machi
 		for _, session := range records {
 			sessions = append(sessions, machineSession{target: target, session: session})
 		}
-		selected, err := selectMachineSession(command, sessions, favorites)
+		selected, err := selectMachineSession(command, sessions, favorites, false)
 		if errors.Is(err, errFavoriteToggle) {
 			id := machineSessionFavoriteID(selected)
 			if err := homeLoading(command, "Favorites", "Saving favorite", func(ctx context.Context) error {

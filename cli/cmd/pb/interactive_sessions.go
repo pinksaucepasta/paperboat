@@ -12,27 +12,7 @@ import (
 	"strings"
 )
 
-func actionHomeSessions(command *cobra.Command) error {
-	for {
-		choice, err := chooseHomeAction(command, "Terminal sessions", []selector.Item{
-			{ID: "owned", Title: "Machine sessions", Description: "Attach, rename, share, close or delete sessions"},
-			{ID: "shared", Title: "Shared sessions", Description: "Discover and join explicitly shared sessions"},
-		})
-		if err != nil {
-			return err
-		}
-		if choice.ID == "owned" {
-			err = actionHomeOwnedSessions(command)
-		} else {
-			err = actionHomeSharedSessions(command)
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
-}
+func actionHomeSessions(command *cobra.Command) error { return actionHomeOwnedSessions(command) }
 
 func actionHomeSessionActions(command *cobra.Command, target environmentTarget, session api.TerminalSession) error {
 	for {
@@ -98,14 +78,14 @@ func actionHomeSharedSessions(command *cobra.Command) error {
 			items = append(items, selector.Item{ID: session.ID, Title: session.Name, Description: session.Target.Name + " · " + session.Role + " · " + session.Sharing.Audience})
 		}
 		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true})
-		choice, err := chooseHomeAction(command, "Shared sessions", items)
+		choice, err := chooseHomeAction(command, "Shared with me", items)
 		if err != nil {
 			return err
 		}
 		if choice.ID == "refresh" {
 			continue
 		}
-		action, err := chooseHomeAction(command, choice.Title, []selector.Item{{ID: "join", Title: "Join session", Description: terminalSharingNotice}, {ID: "sharing", Title: "Sharing & participants"}})
+		action, err := chooseHomeAction(command, choice.Title, []selector.Item{{ID: "join", Title: "Join", Description: terminalSharingNotice}, {ID: "sharing", Title: "Who has access"}})
 		if interactiveCanceled(err) {
 			continue
 		}
@@ -232,13 +212,13 @@ func actionHomeSessionSharing(command *cobra.Command, sessionID string) error {
 func homeSessionActions(session api.TerminalSession) []selector.Item {
 	actions := []selector.Item{}
 	if session.State != "closed" {
-		actions = append(actions, selector.Item{ID: "attach", Title: "Attach", Description: "Open this durable terminal session"}, selector.Item{ID: "sharing", Title: "Sharing & participants", Description: "Grant, inspect or end explicit teammate access"})
+		actions = append(actions, selector.Item{ID: "attach", Title: "Attach", Description: "Reopen this session"}, selector.Item{ID: "sharing", Title: "Share…", Description: "Give teammates access or see who has it"})
 	}
-	actions = append(actions, selector.Item{ID: "rename", Title: "Rename", Description: "Change the name shown in the session catalog"})
+	actions = append(actions, selector.Item{ID: "rename", Title: "Rename", Description: "Change the name shown in lists"})
 	if session.State != "closed" {
-		actions = append(actions, selector.Item{ID: "close", Title: "Close", Description: "Stop its process and delete recent output"})
+		actions = append(actions, selector.Item{ID: "close", Title: "Close", Description: "End its process and clear recent output"})
 	} else if !session.IsDefault {
-		actions = append(actions, selector.Item{ID: "delete", Title: "Delete", Description: "Permanently remove this closed terminal record"})
+		actions = append(actions, selector.Item{ID: "delete", Title: "Delete record", Description: "Remove this closed session from lists"})
 	}
 	return actions
 }
