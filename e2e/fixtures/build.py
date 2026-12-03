@@ -402,7 +402,7 @@ def build_in(host, remote, commit, api, sabotage, old_version=''):
     version = host.run(f'basename "$(echo {remote}/out/dev-*)"', timeout=60).stdout.strip()
     if not version.startswith('dev-'):
         raise V.SetupError(f'no build directory on {host.alias}: {version!r}')
-    patched = host.run(f'git -C {remote}/src rev-parse HEAD', timeout=60).stdout.strip() if sabotage else ''
+    patched = sabotage_commit(host, remote) if sabotage else ''
     destination = cache_of(commit, sabotage) / version
     shutil.rmtree(destination, ignore_errors=True)
     destination.mkdir(parents=True)
@@ -423,6 +423,17 @@ def build_in(host, remote, commit, api, sabotage, old_version=''):
     verify(manifest, commit, sabotage)
     say(f'ready: {manifest}')
     return manifest
+
+
+def sabotage_commit(host, remote):
+    """The sabotage commit the builder's clone is at. One ssh round trip that comes back empty (as in the G-25 run whose
+    build was fine) is retried; a probe that never answers says why."""
+    for delay in (0, 2, 5, 10):
+        time.sleep(delay)
+        probe = host.run(f'git -C {remote}/src rev-parse HEAD', timeout=60)
+        if probe.code == 0 and probe.stdout.strip():
+            return probe.stdout.strip()
+    raise V.SetupError(f'could not read the sabotage commit on {host.alias} (exit {probe.code}): {probe.stderr[-500:]}')
 
 
 def mark_sabotaged(path, commit, patched, sabotage, old_version=''):

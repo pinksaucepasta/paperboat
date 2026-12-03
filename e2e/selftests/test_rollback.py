@@ -4,6 +4,7 @@ is the real one; the machine, the peer and the clock are made up."""
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import tempfile
 import unittest
@@ -107,6 +108,16 @@ class Cache(unittest.TestCase):
             with mock.patch.dict(os.environ, {'E2E_BUILD': str(good), 'E2E_BUILD_BROKEN': value}), \
                     self.assertRaises(V.SetupError):
                 build.broken()
+
+    def test_the_sabotage_commit_probe_retries_an_empty_answer_and_names_a_dead_one(self):
+        answers = [SimpleNamespace(code=0, stdout='', stderr=''), SimpleNamespace(code=255, stdout='', stderr='reset'),
+                   SimpleNamespace(code=0, stdout=PATCHED + '\n', stderr='')]
+        host = SimpleNamespace(alias='h', run=lambda command, timeout: answers.pop(0))
+        with mock.patch.object(build.time, 'sleep'):
+            self.assertEqual(build.sabotage_commit(host, 'r'), PATCHED)
+            dead = SimpleNamespace(alias='h', run=lambda command, timeout: SimpleNamespace(code=255, stdout='', stderr='reset'))
+            with self.assertRaisesRegex(V.SetupError, r'exit 255\): reset'):
+                build.sabotage_commit(dead, 'r')
 
     def test_the_manifest_is_filed_under_the_commit_it_was_patched_on(self):
         path = self.root / 'manifest.json'
