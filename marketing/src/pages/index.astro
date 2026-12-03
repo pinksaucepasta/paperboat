@@ -5,6 +5,7 @@ import Plans from "../components/Plans.astro"
 import UseCases from "../components/UseCases.astro"
 import Bento from "../components/Bento.astro"
 import Encrypted from "../components/Encrypted.astro"
+import OpenSource from "../components/OpenSource.astro"
 import FeatureCells from "../components/FeatureCells.astro"
 import NightEnd from "../components/NightEnd.astro"
 import { softwareSchema } from "../schema"
@@ -53,6 +54,10 @@ const versus = [
 
     <section id="security" class="wrap block sec-block" aria-labelledby="security-title">
       <Encrypted />
+    </section>
+
+    <section id="open-source" class="wrap block" aria-labelledby="oss-title">
+      <OpenSource />
     </section>
 
     <section class="wrap block" aria-labelledby="all-title">

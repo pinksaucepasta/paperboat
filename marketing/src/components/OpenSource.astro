@@ -1,0 +1,217 @@
+---
+/**
+ * "Open source": the repository as GitHub shows it (each top-level folder with its licence, from LICENSE) beside what
+ * that means for a user. Only folders and licences that are in the repository; no self-host claim for the control plane.
+ */
+import { githubPath, sourceUrl } from "../site"
+const repo = new URL(sourceUrl).pathname.slice(1)
+const folders = [
+  ["cli", "pb and the daemon on your machines", "MIT"],
+  ["relay", "Fallback relay, sees only sealed bytes", "MIT"],
+  ["edge", "Serves previews and tunnels", "MIT"],
+  ["helper", "pbh, sets up your own relays and edges", "MIT"],
+  ["shared", "Wire protocols and common code", "MIT"],
+  ["server", "Control plane: accounts, teams, policy", "AGPL-3.0"],
+  ["console", "The web console", "AGPL-3.0"],
+]
+const points: [string, string, string?][] = [
+  ["Read what runs on your machines", "pb, the relay and the edge are MIT. Audit them, build them yourself, fork them."],
+  ["The server stays open too", "The control plane and console are AGPL-3.0, so a changed copy run as a service has to publish its changes."],
+  ["Run your own relays and edges", "pbh sets them up on servers you choose, and traffic through them is never metered.", "/features/self-hosting/"],
+]
+---
+
+<div class="d-head">
+  <h2 class="d-title" id="oss-title">Open source.<br />Check every claim.</h2>
+  <p>Everything this page promises is code you can read. The source is public, and the parts on your machines are MIT.</p>
+</div>
+
+<div class="oss">
+  <div class="repo">
+    <div class="repo-bar">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d={githubPath} /></svg>
+      <span class="d-mono repo-name">{repo}</span>
+      <span class="d-mono public">Public</span>
+    </div>
+    <ul class="tree">
+      {
+        folders.map(([name, line, licence]) => (
+          <li>
+            <a href={`${sourceUrl}/tree/main/${name}`} target="_blank" rel="noopener">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z" /></svg>
+              <span class="d-mono dir">{name}/</span>
+              <span class="what">{line}</span>
+              <span class:list={["d-mono", "lic", { agpl: licence !== "MIT" }]}>{licence}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+
+  <div class="oss-side">
+    <ul class="oss-points">
+      {
+        points.map(([title, line, href]) => (
+          <li>
+            <b>{title}</b>
+            <p>{line}</p>
+            {href && <a class="d-link more" href={href}>Self-hosting →</a>}
+          </li>
+        ))
+      }
+    </ul>
+    <div class="oss-actions">
+      <a class="button button-primary" href={sourceUrl} target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d={githubPath} /></svg>
+        View on GitHub
+      </a>
+      <a class="d-link" href="/security/">How it's secured →</a>
+    </div>
+  </div>
+</div>
+
+<style>
+  .oss {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: var(--s5);
+    margin-top: var(--s7);
+  }
+
+  .repo {
+    border: 0.5px solid var(--rule);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--paper);
+  }
+
+  .repo-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px var(--s5);
+    border-bottom: 0.5px solid var(--rule);
+    background: #f5f7fb;
+    color: var(--ink);
+  }
+
+  .repo-name {
+    font-size: var(--text-code);
+    font-weight: 500;
+  }
+
+  .public {
+    padding: 1px 8px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 0.5px #c3c7cf;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .tree li + li {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .tree a {
+    display: grid;
+    grid-template-columns: 15px 92px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 12px var(--s5);
+    color: var(--ink);
+  }
+
+  .tree a:hover {
+    background: #fafbfd;
+  }
+
+  .tree svg {
+    color: #8fa6e8;
+  }
+
+  .dir {
+    font-size: var(--text-code);
+  }
+
+  .what {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-ui);
+    color: var(--fog);
+  }
+
+  .lic {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: #f1f1ef;
+    font-size: var(--text-tiny);
+    color: #4a4a4a;
+  }
+
+  .lic.agpl {
+    background: var(--hull);
+    color: var(--cobalt);
+  }
+
+  .oss-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--s5);
+  }
+
+  .oss-points li {
+    padding: 18px 0;
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .oss-points li:first-child {
+    padding-top: 4px;
+    border-top: 0;
+  }
+
+  .oss-points b {
+    font-weight: 500;
+  }
+
+  .more {
+    display: inline-block;
+    margin-top: var(--s2);
+  }
+
+  .oss-points p {
+    margin-top: var(--s1);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  .oss-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s3) var(--s5);
+  }
+
+  .oss-actions .button {
+    gap: 8px;
+  }
+
+  @media (max-width: 900px) {
+    .oss {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 560px) {
+    .tree a {
+      grid-template-columns: 15px minmax(0, 1fr) auto;
+    }
+
+    .what {
+      display: none;
+    }
+  }
+</style>

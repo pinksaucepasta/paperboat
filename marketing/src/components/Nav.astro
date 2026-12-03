@@ -3,7 +3,7 @@ import Lockup from "../../../brand/src/components/Lockup.astro"
 import Icon from "./Icon.astro"
 import { posts } from "../blog"
 import { boatPath } from "../site"
-import { consoleUrl } from "../site"
+import { consoleUrl, githubPath, sourceUrl } from "../site"
 import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
 const here = Astro.url.pathname
@@ -37,6 +37,10 @@ const menuColumns = [work, setup, online]
       }
     </nav>
     <div class="nav-actions">
+      <a class="gh" href={sourceUrl} target="_blank" rel="noopener" aria-label="Paperboat on GitHub (open source)">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d={githubPath} /></svg>
+        <span>GitHub</span>
+      </a>
       <a class="button button-primary nav-cta signed-out" href={consoleUrl}>Get started</a>
       <a class="button button-primary nav-cta signed-in" href={consoleUrl}>Console</a>
       <button type="button" class="nav-burger" aria-expanded="false" aria-controls="nav-menu" aria-label="Menu" data-menu-button>
@@ -208,6 +212,32 @@ const menuColumns = [work, setup, online]
   :global(:root[data-signed-in]) .signed-out,
   :global(:root:not([data-signed-in])) .signed-in {
     display: none;
+  }
+
+  /* The open source pill: the GitHub mark and name, quieter than the CTA beside it. */
+  .gh {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding-inline: 12px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 0.5px var(--rule), 0 1px 2px rgb(20 20 20 / 0.04);
+    background: rgb(255 255 255 / 0.7);
+    font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .gh:hover {
+    background: var(--paper);
+    box-shadow: inset 0 0 0 0.5px #cfd2d8, 0 1px 2px rgb(20 20 20 / 0.06);
+  }
+
+  @media (max-width: 420px) {
+    .gh span {
+      display: none;
+    }
   }
 
   .nav-cta {
