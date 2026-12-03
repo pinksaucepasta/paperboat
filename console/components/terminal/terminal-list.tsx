@@ -135,32 +135,40 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     `terminals-empty:${scope ?? ""}`,
     counts.data ? Number(counts.data.open + counts.data.closed === 0) : undefined,
   )
-  if (view !== "recordings" && (counts.data ? counts.data.open + counts.data.closed === 0 : lastEmpty === 1)) {
-    return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <TerminalIcon />
-          </EmptyMedia>
-          <EmptyTitle>No terminals yet</EmptyTitle>
-          <EmptyDescription>
-            {machine ? `Open a shell on ${machine.alias}.` : "Open a shell on any of your machines."} The shell keeps
-            running after you close the tab, and you can share it.
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <NewTerminalButton machine={machine} />
-        </EmptyContent>
-      </Empty>
-    )
-  }
-
   // Recordings are the team's, across machines: only on the Terminals page, where the machine page has its own tab.
   const views = [
     { value: "open" as const, label: "Open", count: counts.data?.open },
     { value: "closed" as const, label: "Closed", count: counts.data?.closed },
     ...(tabMachine ? [] : [{ value: "recordings" as const, label: "Recordings" }]),
   ]
+  if (view !== "recordings" && (counts.data ? counts.data.open + counts.data.closed === 0 : lastEmpty === 1)) {
+    return (
+      <section className="flex flex-col gap-3">
+        {/* A member with no terminals of their own still reaches the team's recordings. */}
+        {!tabMachine && (
+          <div className="flex">
+            <ViewToggle value={view} onChange={setView} views={views} />
+          </div>
+        )}
+        <Empty className="py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <TerminalIcon />
+            </EmptyMedia>
+            <EmptyTitle>No terminals yet</EmptyTitle>
+            <EmptyDescription>
+              {machine ? `Open a shell on ${machine.alias}.` : "Open a shell on any of your machines."} The shell keeps
+              running after you close the tab, and you can share it.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <NewTerminalButton machine={machine} />
+          </EmptyContent>
+        </Empty>
+      </section>
+    )
+  }
+
   if (view === "recordings")
     return (
       <section className="flex flex-col gap-3">
