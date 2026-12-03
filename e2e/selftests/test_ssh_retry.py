@@ -44,12 +44,21 @@ class Retry(unittest.TestCase):
         self.assertEqual(slept, [2] * 5)
 
     def test_no_other_255_is_retried(self):
-        for err in (b'Connection closed by UNKNOWN port 65535\n', b'Connection timed out during banner exchange\n',
-                    b'ssh: connect to host x port 22: Connection refused\n',
-                    b'channel 0: open failed: connect failed: Connection refused\nstdio forwarding failed\n',
+        for err in (b'Connection closed by UNKNOWN port 65535\n', b'client_loop: send disconnect: Broken pipe\n',
+                    b'Connection to x closed by remote host.\n',
                     b'channel 0: open failed: administratively prohibited: open failed\n'):  # without the second line
             result, calls, _ = self.run_host([done(255, b'', err)])
             self.assertEqual((result.code, len(calls)), (255, 1), err)
+
+    def test_a_connection_that_never_opened_is_asked_again_three_times_with_backoff(self):
+        for err in (b'ssh: connect to host x port 22: Connection refused\n',
+                    b'channel 0: open failed: connect failed: Connection refused\nstdio forwarding failed\n',
+                    b'Connection timed out during banner exchange\n'):
+            result, calls, slept = self.run_host([done(255, b'', err)])
+            self.assertEqual((result.code, len(calls), slept), (255, 4, [2, 5, 10]), err)
+        result, calls, slept = self.run_host([done(255, b'', b'ssh: connect to host x port 22: Connection refused\n'),
+                                              done(0, b'ok')])
+        self.assertEqual((result.code, result.stdout, slept), (0, 'ok', [2]))
 
     def test_other_exit_codes_and_a_timeout_are_never_retried(self):
         for answer in (done(1, b'', REFUSED), done(0, b'', REFUSED), done(127, b'', b'not found')):

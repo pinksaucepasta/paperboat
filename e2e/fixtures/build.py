@@ -399,9 +399,10 @@ def build_in(host, remote, commit, api, sabotage, old_version=''):
     if done.code:
         raise V.SetupError(f'build failed on {host.alias} (exit {done.code}): {done.stdout[-1500:]}\n{done.stderr[-2500:]}')
     say(done.stdout.strip().replace('\n', '; ')[-600:])
-    version = host.run(f'basename "$(echo {remote}/out/dev-*)"', timeout=60).stdout.strip()
-    if not version.startswith('dev-'):
-        raise V.SetupError(f'no build directory on {host.alias}: {version!r}')
+    named = host.run(f'basename "$(echo {remote}/out/dev-*)"', timeout=60)
+    version = named.stdout.strip()
+    if named.code or not version.startswith('dev-'):
+        raise V.SetupError(f'no build directory on {host.alias} (exit {named.code}): {version!r} {named.stderr[-300:]}')
     patched = sabotage_commit(host, remote) if sabotage else ''
     destination = cache_of(commit, sabotage) / version
     shutil.rmtree(destination, ignore_errors=True)

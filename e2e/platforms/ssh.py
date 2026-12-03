@@ -25,6 +25,16 @@ REFUSED_BACKOFF = 2
 REFUSED_WITHIN = 10  # seconds: a refusal comes at once; a command that ran for long and ended so was started
 
 
+# ssh could not open the session at all (the host or the jump host refused or reset the connection, or never sent its banner):
+# the remote command was never started, so asking again repeats nothing. A drop in the middle of a session is not here.
+CONNECT_FAILED = (b'ssh: connect to host', b'open failed: connect failed', b'during banner exchange', b'kex_exchange_identification')
+CONNECT_BACKOFF = (2, 5, 10)  # seconds before each of the three asks
+
+
+def connect_failed(code, err):
+    return code == 255 and any(text in err for text in CONNECT_FAILED)
+
+
 def refused_channel(code, err, seconds):
     """ssh's own refusal of the channel, before anything ran on the host."""
     return code == 255 and seconds < REFUSED_WITHIN and all(text in err for text in REFUSED)
@@ -32,7 +42,9 @@ def refused_channel(code, err, seconds):
 
 def run_argv(argv, data, timeout, log=lambda text: None):
     """(code, stdout, stderr) of one ssh command line, as bytes; a timeout is code 124. A refused channel is retried up
-    to REFUSED_RETRIES times, REFUSED_BACKOFF s apart; no other failure is."""
+    to REFUSED_RETRIES times, REFUSED_BACKOFF s apart; a connection that never opened up to three times, CONNECT_BACKOFF
+    apart; no other failure is."""
+    connects = 0
     for attempt in range(REFUSED_RETRIES + 1):
         started = time.monotonic()
         try:
@@ -41,11 +53,17 @@ def run_argv(argv, data, timeout, log=lambda text: None):
             code, out, err = done.returncode, done.stdout, done.stderr
         except subprocess.TimeoutExpired as error:
             return 124, error.stdout or b'', (error.stderr or b'') + f'\ntimed out after {timeout}s'.encode()
-        if attempt == REFUSED_RETRIES or not refused_channel(code, err, time.monotonic() - started):
+        if refused_channel(code, err, time.monotonic() - started) and attempt < REFUSED_RETRIES:
+            log(f'ssh {argv[-2] if len(argv) > 1 else ""}: the jump host refused the channel, asking again '
+                f'({attempt + 1}/{REFUSED_RETRIES})')
+            time.sleep(REFUSED_BACKOFF)
+        elif connect_failed(code, err) and connects < len(CONNECT_BACKOFF):
+            log(f'ssh {argv[-2] if len(argv) > 1 else ""}: no connection, asking again ({connects + 1}/{len(CONNECT_BACKOFF)})')
+            time.sleep(CONNECT_BACKOFF[connects])
+            connects += 1
+        else:
             return code, out, err
-        log(f'ssh {argv[-2] if len(argv) > 1 else ""}: the jump host refused the channel, asking again '
-            f'({attempt + 1}/{REFUSED_RETRIES})')
-        time.sleep(REFUSED_BACKOFF)
+    return code, out, err
 
 
 class SshHost:

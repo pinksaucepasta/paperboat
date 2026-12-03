@@ -158,6 +158,22 @@ class Cache(unittest.TestCase):
                 self.assertIn(f'--revision {COMMIT} ', script)
                 self.assertNotIn('sabotage', script)
 
+    def test_a_failed_ssh_after_the_build_names_its_exit_and_stderr(self):
+        class Builder:
+            alias = 'linuxpool-1'
+
+            def run(self, command, timeout=60, input=None):
+                failed = command.startswith('basename')
+                return base.Result(255 if failed else 0, '', 'ssh: connect to host x port 22: Connection refused' if failed else '',
+                                   1.0, command)
+        dsn = self.root / 'dsn'
+        dsn.write_text('unused')
+        done = mock.Mock(returncode=0, stdout=COMMIT, stderr='')
+        with mock.patch.object(build, 'DSN_FILE', dsn), mock.patch.object(build, 'git'), \
+                mock.patch.object(build.subprocess, 'run', return_value=done), \
+                self.assertRaisesRegex(V.SetupError, r'no build directory on linuxpool-1 \(exit 255\).*Connection refused'):
+            build.build_on(Builder(), COMMIT, 'https://api.example.test', '')
+
     def test_only_a_run_with_a_row_that_needs_it_builds_the_candidate(self):
         self.addCleanup(build._broken.clear)
         for tests, wanted in (('G-25', list(candidate.VARIANTS)), ('G-04', [])):
