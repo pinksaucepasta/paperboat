@@ -146,6 +146,27 @@ class Client(unittest.TestCase):
         self.assertIn('code=operation_failed category=local_io', str(raised.exception))
         self.assertNotIn('token-abc', str(raised.exception))
 
+    def test_a_login_that_fails_after_the_approval_names_pbs_error_fields(self):
+        class Process:
+            stdout = io.StringIO('{"ok":true,"data":{"approval_url":"https://example.test/a?x=1"}}\n'
+                                 '{"ok":false,"error":{"code":"operation_failed","category":"local_io","message":"m"}}\n')
+
+            def wait(self, timeout):
+                return 1
+
+            def poll(self):
+                return 1
+        client = controller_pb.Client.__new__(controller_pb.Client)
+        client.t = SimpleNamespace(secret=lambda value: value)
+        client.account = SimpleNamespace(approve_cli_login=lambda url: None)
+        client.binary, client.home = Path('/nonexistent/pb'), Path('/tmp/x')
+        with mock.patch.object(controller_pb.subprocess, 'Popen', lambda *a, **k: Process()):
+            with self.assertRaises(V.CheckFailed) as raised:
+                client.sign_in()
+        self.assertIn('exit 1', str(raised.exception))
+        self.assertIn('code=operation_failed category=local_io', str(raised.exception))
+        self.assertNotIn('example.test', str(raised.exception))
+
     def test_approval_link_is_registered_as_a_secret_and_returned(self):
         client = controller_pb.Client.__new__(controller_pb.Client)
         client.t = SimpleNamespace(secret=lambda value: value)

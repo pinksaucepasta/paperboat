@@ -77,8 +77,11 @@ class Client:
         try:
             url = self._approval_url(process)
             self.account.approve_cli_login(url)
-            if process.wait(120) != 0:
-                raise V.CheckFailed('pb login on the controller did not finish after the approval')
+            code = process.wait(120)
+            self._pump.join(5)
+            if code != 0:
+                raise V.CheckFailed(f'pb login on the controller did not finish after the approval (exit {code}): '
+                                    f'{_errors("".join(self._output))}')
         finally:
             if process.poll() is None:
                 process.kill()
@@ -90,13 +93,16 @@ class Client:
 
     def _approval_url(self, process):
         lines, text = queue.Queue(), ''
+        self._output = []  # everything pb printed, for _errors() when it ends badly
 
         def pump():
             for line in process.stdout:
+                self._output.append(line)
                 lines.put(line)
             lines.put(None)
 
-        threading.Thread(target=pump, daemon=True).start()
+        self._pump = threading.Thread(target=pump, daemon=True)
+        self._pump.start()
         deadline = time.monotonic() + LOGIN_SECONDS
         while True:
             try:
