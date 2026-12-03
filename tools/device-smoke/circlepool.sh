@@ -2,13 +2,13 @@
 # Temporary Linux test hosts on CircleCI's free open-source plan (.circleci/config.yml, pipeline definition e2e-pool), see README.md.
 # Same design as linuxpool.sh (and the same controller key and jump host), on its own tunnel key and ports 22501-22520.
 #
-#   circlepool.sh start N [HOURS]   start N machines (HOURS 1-5, default 2), wait until SSH answers, print their targets
+#   circlepool.sh start N [HOURS]   start N machines (HOURS is 1: CircleCI's free plan ends a job after 60 minutes), wait until SSH answers, print their targets
 #   circlepool.sh list              machines whose tunnel is up, and who started them
 #   circlepool.sh ssh N [COMMAND]   SSH into machine N
 #   circlepool.sh release N...      give up your claim but leave the machine running for the next worktree (stop does the same;
 #                                   POOL_END=1 stop really ends one)
 #   circlepool.sh adopt [N]         claim a running machine nobody claims (default: the first one), print its target
-#   circlepool.sh keep N [HOURS]    foreground loop: keep N machines up with more than 70 minutes of lease left (one per slot, started
+#   circlepool.sh keep N [HOURS]    foreground loop: keep N machines up with more than 30 minutes of lease left (one per slot, started
 #                                   as `start` does); run it as a systemd user unit, ctrl-c ends only the loop
 #   circlepool.sh sweep             revoke the machine records of machines that are no longer up
 #
@@ -29,7 +29,7 @@ KNOWN=$HOME/.ssh/circlepool_known_hosts
 CLAIMS=$HOME/.ssh/circlepool-claims # N: who started machine N; N.lease: "<epoch> <hours>" of its dispatch
 CIRCLE_DIR=${CIRCLEPOOL_CONFIG_DIR:-$HOME/.config/paperboat-dev}
 OWNER=${CIRCLEPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
-LEAD=${CIRCLEPOOL_KEEP_LEAD:-4200}     # keep: seconds of lease a machine needs left to count (a golden cell needs 50 min)
+LEAD=${CIRCLEPOOL_KEEP_LEAD:-1800}     # keep: seconds of lease a machine needs left to count (hosts live 60 min)
 INTERVAL=${CIRCLEPOOL_KEEP_INTERVAL:-120}
 
 POOL=circlepool
@@ -72,9 +72,9 @@ dispatch() {
 }
 
 start() {
-  local count=${1:-} hours=${2:-2} busy free=() n deadline
+  local count=${1:-} hours=${2:-1} busy free=() n deadline
   [[ $count =~ ^$SLOT_RE$ ]] || die "usage: circlepool.sh start N [HOURS] (N 1-$MAX)"
-  [[ $hours =~ ^[1-5]$ ]] || die "HOURS must be 1-5"
+  [[ $hours =~ ^1$ ]] || die "HOURS must be 1: the free plan ends a job after 60 minutes"
   # One start at a time on this controller, and a machine that was just started is taken before its tunnel is up.
   mkdir -p "$CLAIMS"
   exec 9>"$CLAIMS/lock"; flock 9
@@ -154,7 +154,7 @@ lease_left() { # SLOT: seconds of lease left from the dispatch note; 0 without o
 }
 
 keep() { # N [HOURS]: one round per INTERVAL until killed
-  local want=${1:-} hours=${2:-2} have n coming running
+  local want=${1:-} hours=${2:-1} have n coming running
   [[ $want =~ ^$SLOT_RE$ ]] || die "usage: circlepool.sh keep N [HOURS]"
   mkdir -p "$CLAIMS"
   while true; do

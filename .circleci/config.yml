@@ -12,7 +12,7 @@ parameters:
     default: 0 # 1-20; 0 runs nothing
   hours:
     type: integer
-    default: 2 # lease: 1-5 (circlepool-host holds the machine this long)
+    default: 1 # lease: CircleCI's free plan ends a job after 60 minutes (measured 2026-12-03: 10 jobs, all stopped at 60:05)
   module:
     type: string
     default: "" # tools/circle-test.sh: shared cli relay edge helper server console admin smoke e2e; "" runs no test
@@ -41,7 +41,7 @@ jobs:
           command: |
             set -euo pipefail
             [[ $SLOT =~ ^([1-9]|1[0-9]|20)$ ]] || { echo 'slot must be 1-20'; exit 1; }
-            [[ $HOURS =~ ^[1-5]$ ]] || { echo 'hours must be 1-5'; exit 1; }
+            [[ $HOURS =~ ^1$ ]] || { echo 'hours must be 1: the free plan ends a job after 60 minutes'; exit 1; }
             for v in CIRCLEPOOL_CONTROLLER_PUBKEY CIRCLEPOOL_TUNNEL_KEY_B64 CIRCLEPOOL_TUNNEL_HOST CIRCLEPOOL_TUNNEL_KNOWN_HOSTS; do
               [ -n "${!v:-}" ] || { echo "$v is not set in the CircleCI project"; exit 1; }
             done

@@ -206,8 +206,8 @@ Docker-container rows (G-07 and friends, `container.py`) use the same worker ima
 of a `linuxpool-N` one (one name, `core/platforms.py`; claims, lease probe, warm pool, host budget and the golden guard
 follow it). Leave `E2E_MODAL` unset. The hosts are CircleCI machines of the free open-source plan (2 vCPU, 7.7 GB, systemd,
 Docker) held by `tools/device-smoke/circlepool.sh` (`.circleci/config.yml`, tunnel to the jump host on ports 22501-22520);
-`runner take circlepool ...` locks them like any pool. Start them only for the run: `circlepool.sh start N HOURS`
-(`keep N` holds a floor), and end them with `POOL_END=1 circlepool.sh stop N` or by cancelling the CircleCI job.
+`runner take circlepool ...` locks them like any pool. A host lives 60 minutes at most (CircleCI's free plan ends a job then;
+measured: ten jobs stopped at 60:05), so start them right before the run: `circlepool.sh start N` (`keep N` holds a floor), and end them with `POOL_END=1 circlepool.sh stop N` or by cancelling the CircleCI job.
 One-time controller setup: tunnel key `~/.config/paperboat-dev/circlepool_tunnel` (its public half in
 `/etc/ssh/pool-tunnel/authorized_keys` with `permitlisten=` 22501-22520, `PermitListen` in `61-pool-tunnel.conf`, and
 `permitopen=` 22501-22520 on the `pool-jump-self` key in `~/.ssh/authorized_keys`), project variables
