@@ -132,4 +132,11 @@ export async function signUpForm(page, { email, password, mailToken }, seen = ne
   if ((await boxes.count()) > 1) (await boxes.first().click(), await page.keyboard.type(code))
   else await boxes.first().fill(code)
   await page.keyboard.press("Enter").catch(() => {})
+  await skipPasskey(page)
+}
+
+/** AuthKit may offer passkey enrollment after the code (seen 2026-12-01, G-42 2026-12-03 sat on it for 420 s): skip it, so the caller's wait for the console ends. */
+export async function skipPasskey(page) {
+  await page.waitForURL(/passkey\/enroll/, { timeout: 30000 }).catch(() => {})
+  if (/passkey\/enroll/.test(page.url())) await page.getByText(/skip for now/i).first().click({ timeout: 15000 })
 }
