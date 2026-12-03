@@ -353,6 +353,7 @@ API and preview wildcard names, then owner IP rules and `--host-header` checked 
 - Reason: v3 fixes v1's loss blindness and unfairness.
 
 ## Terminal, console and CLI
+- Post-launch (user 2026-12-04): pane-style TUI at opencode / lazygit / neovim / Claude Code level: split view (machines with live status on the left; sessions, previews and transfers of the selected one on the right), a key for every action, a command palette, live status bar. Today's TUI is a menu of questions. Mockups for the user to approve before any code.
 
 - Post-launch, critical auth code (X-29 Windows-client scripted case, found 2026-11-27 by COV-B, receipt clean-smoke-1127/receipts/x29-win-client-agent): run `pb ssh m -- <ssh options> <cmd>` inside pb's own SSH client on Windows (accept -A/-n/-o, pb-side agent forwarding) instead of ssh.exe. Cause: with stdin a PowerShell pipe or job, Win32-OpenSSH ssh.exe gets exit-status and channel close, then stays in chan_shutdown_write and never exits; plain ssh.exe without pb does the same (with or without -n), `cmd /c "... <NUL"` exits. Giving ssh.exe NUL for -n alone did not fix it (pb's own stdin pipe still matters). Documented in cli/README.md and `pb ssh --help`.
 
