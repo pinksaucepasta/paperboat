@@ -4,7 +4,8 @@
 Usage: tools/check_doc_links.py          (run by tools/gate.sh)
 
 Links to other sites, to anchors within the same page, and mailto: are ignored.
-A link to a file may carry an #anchor; only the file must exist.
+A link to a file may carry an #anchor; only the file must exist. In marketing/ a root link (/pricing/) is a site
+route: it must match a page under marketing/src/pages or a file under marketing/public.
 """
 import re
 import subprocess
@@ -15,6 +16,7 @@ from urllib.parse import unquote
 REPO = Path(__file__).resolve().parent.parent
 LINK = re.compile(r"(?<!\!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|(?<=\!)\[[^\]\n]*\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^\s*(```|~~~)")
+SITE = "marketing/"
 
 
 def targets(text: str):
@@ -39,6 +41,14 @@ def broken(files: dict[str, str], exists) -> list[str]:
                 continue
             relative = unquote(target.split("#", 1)[0])
             if not relative:
+                continue
+            if relative.startswith("/") and path.startswith(SITE):
+                # A site page links to a route of the marketing site, not to a repository file.
+                route = relative.strip("/") or "index"
+                candidates = [f"{SITE}public/{route}"] + [f"{SITE}src/pages/{route}{end}" for end in
+                                                           (".astro", ".md", ".ts", "/index.astro")]
+                if not any(exists(Path(c)) for c in candidates):
+                    found.append(f"{path}:{number}: {target}")
                 continue
             resolved = (Path(path).parent / relative) if not relative.startswith("/") else Path(relative.lstrip("/"))
             if not exists(Path(resolved.as_posix())):
