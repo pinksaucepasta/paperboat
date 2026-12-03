@@ -260,26 +260,45 @@ func actionHomeInbox(command *cobra.Command) error {
 			return request.RecipientAccount != me.ID || request.Status != "pending"
 		})
 		if len(pending) == 0 {
-			return showInformation(command, "Team Inbox", "No file requests are waiting for your approval.", nil)
+			return showInformation(command, "Team Inbox", "Nothing waiting for approval.", nil)
 		}
 		items := make([]selector.Item, len(pending))
 		for i, request := range pending {
 			items[i] = selector.Item{ID: request.RequestID, Title: fmt.Sprintf("%d file(s) from %s", len(request.Files), request.SenderAccount), Description: "Expires " + relativeTimestamp(request.ExpiresAt)}
 		}
-		selection, selectErr := selector.ChooseWithAction(selector.Options{Title: "Team Inbox approvals", Subtitle: "Approval applies only to the listed names, sizes, hashes, recipient and transfer", Items: items, Footer: "enter review  esc back", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
+		selection, selectErr := selector.ChooseWithAction(selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: items, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
 		if selectErr != nil {
 			return selectErr
 		}
 		request := pending[slices.IndexFunc(pending, func(request api.TeamInboxRequest) bool { return request.RequestID == selection.Item.ID })]
 		lines := make([]string, len(request.Files))
+		var total int64
 		for i, file := range request.Files {
 			lines[i] = fmt.Sprintf("%s — %d bytes — SHA-256 %s", file.Basename, file.Size, file.SHA256)
+			total += file.Size
 		}
-		action, actionErr := chooseHomeAction(command, "File request from "+request.SenderAccount, []selector.Item{{ID: "approve", Title: "Approve exact files", Description: strings.Join(lines, "; ")}, {ID: "decline", Title: "Decline", Description: "No file bytes will be accepted"}})
-		if actionErr != nil {
-			if errors.Is(actionErr, selector.ErrCanceled) {
-				continue
+		var action selector.Item
+		var actionErr error
+		for {
+			action, actionErr = chooseHomeAction(command, "File request from "+request.SenderAccount, []selector.Item{
+				{ID: "approve", Title: "Approve", Description: fmt.Sprintf("Accept exactly these %d file(s), %d bytes", len(request.Files), total)},
+				{ID: "decline", Title: "Decline", Description: "No file bytes will be accepted"},
+				{ID: "details", Title: "Details", Description: "Names, sizes and SHA-256 hashes"},
+			})
+			if actionErr != nil {
+				break
 			}
+			if action.ID != "details" {
+				break
+			}
+			if err := showHomeText(command, "Files from "+request.SenderAccount, strings.Join(lines, "\n")); err != nil {
+				return err
+			}
+		}
+		if errors.Is(actionErr, selector.ErrCanceled) {
+			continue
+		}
+		if actionErr != nil {
 			return actionErr
 		}
 		machineID, _ := configuredMachineID()
