@@ -34,7 +34,7 @@ go_module() {
     if [ "$module" = server ]; then
       step "server policy checks and static analysis"
       sudo apt-get install -y -qq --no-install-recommends python3-yaml python3-cryptography ripgrep >/dev/null
-      python3 -m unittest discover -s ../.github/tests -p 'test_*.py'
+      /usr/bin/python3 -m unittest discover -s ../.github/tests -p 'test_*.py'
       make policy-checks static-analysis
     else
       step "source policy and static analysis"
