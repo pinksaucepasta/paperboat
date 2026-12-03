@@ -12,9 +12,12 @@ Limits: exec 5 s, ssh 10 s. Measured cold after a restart (p50/max, d0b4dc735): 
 Pool Macs share the image's SSH host keys: regenerate them before installing, or ssh legs fail on a host-key mismatch."""
 import argparse
 import json
+import os
 import random
 import subprocess
+import tempfile
 import time
+import uuid
 
 from collect import run_all
 from install_lifecycle import registration
@@ -66,10 +69,41 @@ def attempt(binary, command, target, argv, expected, started, now=time.monotonic
         time.sleep(0.25)
 
 
-def cold(binary, command, target, argv, expected):
-    """One leg from its own daemon restart; the 5 s start the moment the restart returns."""
-    restart_local(binary)
-    attempt(binary, command, target, argv, expected, time.monotonic())
+# What the machine itself logged during a failed leg, taken at once: the next leg restarts the daemon, and the next
+# step of a caller may reboot the host. head -c 3000 of each diagnostics file is printed by the caller (e2e smoke_g47).
+LEG_LOGS = (
+    ('sshd', "sudo -n journalctl -u ssh -u sshd --since @%d --no-pager -o short-iso 2>&1 | tail -c 1200"),
+    ('daemon', "{ journalctl --user --since @%d --no-pager -o short-iso; sudo -n journalctl --since @%d --no-pager -o short-iso; } 2>&1"
+               " | grep -iE 'paperboat|hostd|carrier' | tail -c 1700"),
+)
+
+
+def leg_logs(label, since, run=None):
+    """Write the machine's sshd and daemon log lines since `since` to an owner-only diagnostics file; -> its path."""
+    run, parts = run or subprocess.run, []
+    for name, script in LEG_LOGS:
+        try:
+            done = run(['sh', '-c', script.replace('%d', str(int(since)))], capture_output=True, text=True, timeout=20)
+            parts.append('== %s\n%s' % (name, (done.stdout + done.stderr).strip()))
+        except (subprocess.SubprocessError, OSError) as problem:
+            parts.append('== %s\nnot collected: %s' % (name, problem))
+    path = os.path.join(tempfile.gettempdir(), 'paperboat-f1-error-leg-' + uuid.uuid4().hex)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w') as output:
+        output.write('leg %s since @%d\n%s\n' % (label, since, '\n'.join(parts)))
+    return path
+
+
+def cold(binary, command, target, argv, expected, label=''):
+    """One leg from its own daemon restart; the 5 s start the moment the restart returns. A failed leg keeps the
+    machine's own logs of its time before the next leg restarts the daemon."""
+    since = time.time()
+    try:
+        restart_local(binary)
+        attempt(binary, command, target, argv, expected, time.monotonic())
+    except Exception:
+        leg_logs(label or command, since)
+        raise
 
 
 def restart_local(binary):
@@ -143,7 +177,7 @@ def main():
     steps = []
     for command, label, target in leg_order(own, args.peer):
         argv, expected = probe(binary, target, command)
-        steps.append(('%s %s' % (command, label), lambda c=command, t=target, a=argv, e=expected: cold(binary, c, t, a, e)))
+        steps.append(('%s %s' % (command, label), lambda c=command, t=target, a=argv, e=expected, n='%s %s' % (command, label): cold(binary, c, t, a, e, n)))
     # One after the other, each from its own restart with its own 5 s: a blackout after any restart fails its leg; four at once
     # contend for the same connections and are slower than any one.
     run_all(*steps)

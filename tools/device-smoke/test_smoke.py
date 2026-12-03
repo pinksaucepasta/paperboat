@@ -823,6 +823,28 @@ TLIST=($DEVICES)
         with self.assertRaisesRegex(RuntimeError, 'still failing 5s after the restart'):
             e.attempt(None, 'exec', 'peer', argv, expected, 0, now=lambda: next(clock))
 
+    def test_a_failed_exec_ssh_leg_keeps_the_sshd_and_daemon_log_before_the_next_restart(self):
+        import exec_ssh_after_restart as e
+        seen = []
+
+        def run(argv, **options):
+            seen.append(argv[-1])
+            return SimpleNamespace(stdout='log of ' + str(len(seen)), stderr='')
+        with patch.object(e, 'restart_local', lambda binary: None), \
+                patch.object(e, 'attempt', lambda *a: (_ for _ in ()).throw(RuntimeError('ssh self: still failing'))), \
+                patch.object(e.subprocess, 'run', run):
+            with self.assertRaisesRegex(RuntimeError, 'still failing'):
+                e.cold(None, 'ssh', 'self', ['x'], '1', 'ssh self')
+        self.assertTrue(any('-u ssh -u sshd' in script for script in seen) and any('paperboat' in script for script in seen))
+        found = [p for p in Path(tempfile.gettempdir()).glob('paperboat-f1-error-leg-*') if 'log of 1' in p.read_text()]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].stat().st_mode & 0o777, 0o600)
+        self.assertIn('leg ssh self', found[0].read_text())
+        found[0].unlink()
+        text = e.leg_logs('x', 5, run=lambda *a, **k: (_ for _ in ()).throw(OSError('no sh')))
+        self.assertIn('not collected: no sh', Path(text).read_text())
+        Path(text).unlink()
+
     def test_ssh_port_change_puts_the_port_back_and_waits_for_a_remote_answer(self):
         import ssh_port_change as p
         calls = []
