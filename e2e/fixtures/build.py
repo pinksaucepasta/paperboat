@@ -329,7 +329,7 @@ def claim_builder(commit, purpose):
             raise V.SetupError(f'no Go toolchain: {check.output[-300:]}')
         return host
 
-    return pool.claim_prepared('linuxpool', BUILD_SECONDS + 600, purpose, prepare, log=say)
+    return pool.claim_prepared(P.LINUX_POOL, BUILD_SECONDS + 600, purpose, prepare, log=say)
 
 
 def build(commit, sabotage='', old_version=''):
