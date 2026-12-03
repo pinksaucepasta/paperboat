@@ -266,7 +266,7 @@ func setupCommand() *cobra.Command {
 			if err != nil || strings.TrimSpace(account.Username) == "" {
 				return commandPreparationFailure{step: prepareMachineUser, cause: err}
 			}
-			sshUser := account.Username
+			sshUser := bareWindowsAccountName(account.Username)
 			ctx := actionContext(command, nil)
 			client, err := installDependenciesOf(ctx.Context).setupBackend(ctx)
 			if err != nil {
@@ -575,12 +575,17 @@ func keptWindowsSSHTarget(registered api.MachineSSH, user string, port uint) (st
 	return user, port
 }
 
+// bareWindowsAccountName drops the HOST\ or DOMAIN\ prefix of user.Current()'s Windows name, the rule token pairing
+// already uses (windowsAccountName, hostruntimecmd/bootstrap_windows.go): OpenSSH 9.6+ refuses a backslash in a
+// command-line user ("remote username contains invalid characters", valid_ruser in ssh.c), and Windows OpenSSH
+// signs the account in by its bare name.
+func bareWindowsAccountName(username string) string {
+	return username[strings.LastIndex(username, `\`)+1:]
+}
+
 // sameWindowsAccount compares a registered bare user name with user.Current()'s HOST\\user form.
 func sameWindowsAccount(registered, current string) bool {
-	if i := strings.LastIndex(current, `\`); i >= 0 {
-		current = current[i+1:]
-	}
-	return strings.EqualFold(registered, current)
+	return strings.EqualFold(registered, bareWindowsAccountName(current))
 }
 
 // registeredSSHTargetIn finds the machine in the inventory list and returns its registered target; found says

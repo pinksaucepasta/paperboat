@@ -85,3 +85,13 @@ func TestResolveRegisteredSSHTargetReadsATeamEnrolledMachineById(t *testing.T) {
 		t.Fatal("a failed read was hidden")
 	}
 }
+
+// G-35: an account registered as HOST\user made `pb ssh` fail, since OpenSSH refuses a backslash in the command-line
+// user. Setup registers the bare name, as token pairing does.
+func TestBareWindowsAccountName(t *testing.T) {
+	for user, want := range map[string]string{`runnervmop6rv\runneradmin`: "runneradmin", `CORP\alice`: "alice", "carol": "carol"} {
+		if got := bareWindowsAccountName(user); got != want {
+			t.Fatalf("bareWindowsAccountName(%q) = %q, want %q", user, got, want)
+		}
+	}
+}
