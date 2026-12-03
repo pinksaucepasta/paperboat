@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -689,12 +690,32 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 }
 
 func actionHomeTeams(command *cobra.Command) error {
+	client, err := backendForCommand(command)
+	if err != nil {
+		return err
+	}
 	for {
-		choice, err := chooseHomeAction(command, "Teams", []selector.Item{{ID: "invitations", Title: "Received invitations", Description: "Accept or decline pending invitations bound to your account"}, {ID: "sent", Title: "Sent invitations", Description: "Review or cancel invitations you administer"}})
+		var teams []api.Team
+		var received []api.TeamInvitation
+		if err := homeLoading(command, "Teams", "Loading teams", func(ctx context.Context) (err error) {
+			if teams, err = client.ListTeams(ctx); err == nil {
+				received, err = client.TeamInvitations(ctx, "")
+			}
+			return err
+		}); err != nil {
+			return err
+		}
+		items := teamHomeItems(teams, len(received))
+		choice, err := selector.Choose(selector.Options{Context: command.Context(), Title: "Teams", Items: items, Empty: "You are not in a team yet.", Stdin: os.Stdin, Output: command.ErrOrStderr()})
 		if err != nil {
 			return err
 		}
-		err = actionHomeInvitations(command, choice.ID == "sent")
+		if choice.ID == "invitations" {
+			err = actionHomeInvitations(command, "", false)
+		} else {
+			index := slices.IndexFunc(teams, func(team api.Team) bool { return team.TeamID == choice.ID })
+			err = actionHomeTeam(command, teams[index])
+		}
 		if err != nil && !interactiveCanceled(err) {
 			if err := showHomeFailure(command, err); err != nil {
 				return err
@@ -702,30 +723,62 @@ func actionHomeTeams(command *cobra.Command) error {
 		}
 	}
 }
-func actionHomeInvitations(command *cobra.Command, sent bool) error {
-	client, err := backendForCommand(command)
-	if err != nil {
-		return err
+
+// teamHomeItems lists your teams, then received invitations when there are any.
+func teamHomeItems(teams []api.Team, invitations int) []selector.Item {
+	items := make([]selector.Item, 0, len(teams)+1)
+	for _, team := range teams {
+		items = append(items, selector.Item{ID: team.TeamID, Title: firstNonEmpty(team.Name, team.TeamID), Description: fmt.Sprintf("%s · %d members", firstNonEmpty(team.MyRole, "member"), team.MemberCount)})
 	}
-	team := ""
-	if sent {
-		var teams []api.Team
-		if err := homeLoading(command, "Invitations", "Loading teams", func(loadCtx context.Context) error {
-			var listErr error
-			teams, listErr = client.ListTeams(loadCtx)
-			return listErr
-		}); err != nil {
-			return err
-		}
-		items := []selector.Item{}
-		for _, item := range teams {
-			items = append(items, selector.Item{ID: item.TeamID, Title: item.TeamID})
-		}
-		choice, err := chooseHomeAction(command, "Choose team", items)
+	if invitations > 0 {
+		items = append(items, selector.Item{ID: "invitations", Title: fmt.Sprintf("Invitations (%d)", invitations), Description: "Teams that invited you", Action: true})
+	}
+	return items
+}
+
+func actionHomeTeam(command *cobra.Command, team api.Team) error {
+	teamID, name := team.TeamID, firstNonEmpty(team.Name, team.TeamID)
+	for {
+		action, err := chooseHomeAction(command, name, []selector.Item{
+			{ID: "members", Title: "Members", Description: "Who is in the team and their roles"},
+			{ID: "invite", Title: "Invite", Description: "Invite someone by email"},
+			{ID: "sent", Title: "Sent invitations", Description: "Review or cancel invitations"},
+			{ID: "leave", Title: "Leave team", Description: "Remove yourself from this team"},
+		})
 		if err != nil {
 			return err
 		}
-		team = choice.ID
+		switch action.ID {
+		case "members":
+			err = runHomeResult(command, []string{"team", "get", teamID})
+		case "invite":
+			var email string
+			email, err = prompt.Text(prompt.TextOptions{Title: "Invite to " + name, Description: "Email address", Placeholder: "name@example.test", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()}) // pb team invite validates it
+			if err == nil {
+				err = runHomeResult(command, []string{"team", "invite", teamID, strings.TrimSpace(email)})
+			}
+		case "sent":
+			err = actionHomeInvitations(command, teamID, true)
+		case "leave":
+			if err = runConfirmingHomeResult(command, []string{"team", "leave", teamID, "--generation", fmt.Sprint(team.Generation)}); err == nil {
+				return nil
+			}
+		}
+		if errors.Is(err, selector.ErrInterrupted) {
+			return err
+		}
+		if err != nil && !interactiveCanceled(err) {
+			if err := showHomeFailure(command, err); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func actionHomeInvitations(command *cobra.Command, team string, sent bool) error {
+	client, err := backendForCommand(command)
+	if err != nil {
+		return err
 	}
 	for {
 		var invitations []api.TeamInvitation
@@ -742,8 +795,12 @@ func actionHomeInvitations(command *cobra.Command, sent bool) error {
 			items = append(items, selector.Item{ID: item.InvitationID, Title: item.TeamID, Description: item.AccountID + " · expires " + relativeTimestamp(item.ExpiresAt)})
 			byID[item.InvitationID] = item
 		}
+		title := "Invitations"
+		if sent {
+			title = "Sent invitations"
+		}
 		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true})
-		choice, err := chooseHomeAction(command, "Invitations", items)
+		choice, err := chooseHomeAction(command, title, items)
 		if err != nil {
 			return err
 		}
@@ -757,7 +814,7 @@ func actionHomeInvitations(command *cobra.Command, sent bool) error {
 			action = "cancel"
 			args = []string{"team", "cancel-invite", item.TeamID, item.InvitationID}
 		} else {
-			choice, err := chooseHomeAction(command, "Invitation to "+item.TeamID, []selector.Item{{ID: "accept", Title: "Accept invitation"}, {ID: "decline", Title: "Decline invitation"}})
+			choice, err := chooseHomeAction(command, "Invitation to "+item.TeamID, []selector.Item{{ID: "accept", Title: "Accept", Description: "Join this team"}, {ID: "decline", Title: "Decline"}})
 			if interactiveCanceled(err) {
 				continue
 			}
