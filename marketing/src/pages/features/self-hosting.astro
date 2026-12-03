@@ -2,7 +2,7 @@
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 import Install from "../../components/Install.astro"
-import { selfhostInstallUrl } from "../../site"
+import { selfhostInstallUrl, sourceUrl } from "../../site"
 
 const faq = [
   {
@@ -24,6 +24,10 @@ const faq = [
   {
     q: "How do I upgrade?",
     a: "Run the install line again. It upgrades in place and keeps its data.",
+  },
+  {
+    q: "Can I host the server and console myself?",
+    a: "Not yet. Both are open source under AGPL-3.0, and pbh will install them the same way it installs relays and tunnel servers. It isn't ready yet, and we're working on it.",
   },
   {
     q: "Which plans include it?",
@@ -150,6 +154,26 @@ const commands: [string, string][] = [
       </div>
     </Fragment>
   </Row>
+
+  <Row id="stack-title" title="Your own server and console, next" points={["The server and console are open source (AGPL-3.0)", "pbh will install them like relays and tunnel servers", "Not ready yet: we're working on it"]}>
+    <p>
+      Soon you'll be able to run the whole thing yourself: the server that holds accounts, teams and policy, and the web console on top of it. Until then,
+      the code is <a href={sourceUrl} target="_blank" rel="noopener">public on GitHub</a>.
+    </p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>pbh</b><span>what it installs</span></div>
+          <ul class="kv">
+            <li><span>Relay</span><code class="zero">available</code></li>
+            <li><span>Tunnel server</span><code class="zero">available</code></li>
+            <li><span>Server</span><code class="soon">in progress</code></li>
+            <li><span>Console</span><code class="soon">in progress</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 </Feature>
 
 <style>
@@ -260,6 +284,10 @@ const commands: [string, string][] = [
 
   .zero {
     color: #127a45 !important;
+  }
+
+  .soon {
+    color: var(--cobalt) !important;
   }
 
   .relays li {
