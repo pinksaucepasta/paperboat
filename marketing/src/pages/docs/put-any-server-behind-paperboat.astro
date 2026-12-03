@@ -33,7 +33,7 @@ const origins = [
   ["HTTP/2 without TLS (gRPC servers)", "--to h2c://localhost:50051"],
   ["Caddy tls internal, or an origin with its own private CA", "--to https://localhost:443 --tls-ca <root.crt>"],
   ["A long-lived self-signed certificate (NAS, Proxmox, router)", "--to https://localhost:8006 --tls-verification pinned"],
-  ["Any certificate on the same machine, when you don't need to pin it", "--to https://localhost:443 --tls-verification insecure"],
+  ["Any certificate on the same machine, when you just want it to work", "--to https://localhost:443 --tls-verification insecure"],
   ["A real certificate from a DNS-01 challenge", "--to https://localhost:443 (the default verification)"],
 ]
 

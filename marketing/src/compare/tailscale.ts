@@ -29,7 +29,7 @@ export const tailscale: Product = {
   tagline: "Keep Tailscale for the network; add terminals, previews, files and secrets.",
   description: "Tailscale connects your devices. Paperboat adds terminals that keep running, previews, files and secrets.",
   verdict:
-    "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat covers that work: terminals that keep running, files, secrets, previews and tunnels, and it runs next to Tailscale.",
+    "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets, previews and tunnels, and it runs next to Tailscale.",
   pickThem: [
     "You need phones and tablets on the network: Tailscale has iOS and Android apps.",
     "You need to reach devices that can't run an app, through subnet routers and exit nodes.",
