@@ -33,15 +33,22 @@ const peerStreamOpenTimeout = 10 * time.Second
 type peerStreamOpenTimeoutError struct {
 	cause error
 	exec  bool
+	step  string // the dial step it was in (admission_ack, quic_handshake, ...), "" when untraced
 }
 
 func (e peerStreamOpenTimeoutError) Error() string {
-	if e.cause != nil { // what the aborted dial was doing, e.g. the host refusing admission while its worker starts
-		return "the stream to the machine did not open within 10 s: " + e.cause.Error()
+	message := "the stream to the machine did not open within 10 s"
+	if e.step != "" {
+		message += " (waiting in " + e.step + ")"
 	}
-	return "the stream to the machine did not open within 10 s"
+	if e.cause != nil { // what the aborted dial was doing, e.g. the host refusing admission while its worker starts
+		message += ": " + e.cause.Error()
+	}
+	return message
 }
 func (e peerStreamOpenTimeoutError) Unwrap() error            { return e.cause }
+func (e peerStreamOpenTimeoutError) DiagnosticCause() string  { return "deadline_exceeded" } // not the abort's cancel
+func (e peerStreamOpenTimeoutError) DiagnosticErrno() int     { return 0 }
 func (e peerStreamOpenTimeoutError) TransportRetryable() bool { return true }
 func (e peerStreamOpenTimeoutError) LocalAPICode() string {
 	if e.exec {
@@ -67,6 +74,19 @@ func dialWithin(timeout time.Duration, consumer string, abort func(), dial func(
 	}
 	var notStarted *tunnel.ExecNotStartedError
 	return nil, peerStreamOpenTimeoutError{cause: err, exec: consumer == "exec" && !errors.As(err, &notStarted)}
+}
+
+// reportStreamOpenFailure reports a failed open once. A stalled one (the 10 s watchdog) is a real failure with no
+// other owner, because the caller gives up first, so it is captured with the dial step it waited in; any other failure is
+// an attempt its caller owns. Both go through errorreport's rate limit.
+func reportStreamOpenFailure(ctx, lifetime context.Context, err error) error {
+	if timeout, ok := err.(peerStreamOpenTimeoutError); ok {
+		timeout.step = diagnostics.ReconnectLastStep(lifetime)
+		errorreport.Current().CaptureFailure(ctx, "paperboatd", "peer_stream", "peer_connect", "stream_open_timeout", timeout)
+		return timeout
+	}
+	errorreport.Current().ObserveFailure(ctx, "paperboatd", "peer_stream", "peer_connect", "transport_failed", err)
+	return err
 }
 
 // tracedDial gives an exec, ssh or config-compare dial the step records a terminal redial has (peer_descriptor,
@@ -160,8 +180,7 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 		}
 		if err != nil {
 			staged.Abort()
-			errorreport.Current().ObserveFailure(ctx, "paperboatd", "peer_stream", "peer_connect", "transport_failed", err)
-			return nil, err
+			return nil, reportStreamOpenFailure(ctx, lifetime, err)
 		}
 		if _, err := staged.Accept(); err != nil {
 			staged.Abort()
