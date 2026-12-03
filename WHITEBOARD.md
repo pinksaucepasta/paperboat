@@ -477,6 +477,16 @@ Release builds are ad-hoc signed only (`.github/workflows/release.yml`), so macO
 - `policy_store.go` recomputes per member on every membership change (recording_key_grants, vault re-grant): O(members) work inside the request. Batch it and move it to background work.
 - The console team page and `pb team` read the full team eagerly (members, grants, machines: up to 100 pages of 200). Make them lazy: page on scroll or on demand.
 
+### Teammate file sends: seal the file list — after launch (user 2026-12-03)
+
+Every teammate send (live and offline) is a team inbox request whose file list (`basename`, `size`, plaintext `sha256`,
+`server/internal/teaminbox/service.go:47`) the server stores in the clear; the security page states it. The server only needs the
+encrypted parts' sizes and hashes (`stored.go` presigns PUTs with those). Step 1, about half a day, no UI change: move the plaintext
+SHA-256 into a blob sealed to the recipient machines' keys (like `SealedKeys`), so the server can no longer confirm a known file was
+sent. Step 2, only if a customer or security review asks (about 1-2 days, ~10 server, ~8 CLI, ~8 console files, ~50 tests): seal the
+names too; `pb` shows them, the console and notification emails show "3 files, 2.1 MB from alice". Crypto/protocol: Opus writes,
+review before push, send check on all three OSes; update the security page row with it.
+
 ### Self-hosted control server through pbh — after launch (user 2026-11-19)
 
 - `pbh` already installs self-hosted relays and edges. Extend it to install the whole server (API, database, console), so a company can run Paperboat entirely on its own machines.
