@@ -122,6 +122,11 @@ func terminateIfRunningFrom(pid uint32, executable string) error {
 	buffer := make([]uint16, windows.MAX_PATH*128)
 	size := uint32(len(buffer))
 	if err := windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size); err != nil {
+		// An exited process whose object is still referenced fails with
+		// ERROR_GEN_FAILURE; it no longer runs, so there is nothing to stop.
+		if event, _ := windows.WaitForSingleObject(handle, 0); event == windows.WAIT_OBJECT_0 {
+			return nil
+		}
 		return fmt.Errorf("inspect process %d: %w", pid, err)
 	}
 	if !sameExecutablePath(windows.UTF16ToString(buffer[:size]), executable) {
