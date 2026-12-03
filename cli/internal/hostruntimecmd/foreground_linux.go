@@ -503,15 +503,40 @@ func applyUserForegroundLayout(environ func(string) string) error {
 	foregroundState, foregroundWorkspace = state, filepath.Clean(home)
 	foregroundHostdDir, foregroundUpdatedDir = filepath.Join(runBase, "hostd"), filepath.Join(runBase, "updated")
 	foregroundHost = filepath.Join(state, "host")
-	runtimeRoot, err := helperconfig.DefaultStateRoot(environ)
+	runtimeRoot, err := userForegroundRuntime(environ)
 	if err != nil {
 		return err
+	}
+	foregroundRuntime = runtimeRoot
+	return os.Setenv(usermode.Env, "1")
+}
+
+func userForegroundRuntime(environ func(string) string) (string, error) {
+	runtimeRoot, err := helperconfig.DefaultStateRoot(environ)
+	if err != nil {
+		return "", err
 	}
 	if root := environ("PAPERBOAT_RUNTIME_STATE_ROOT"); filepath.IsAbs(root) {
 		runtimeRoot = root
 	}
-	foregroundRuntime = filepath.Clean(runtimeRoot)
-	return os.Setenv(usermode.Env, "1")
+	return filepath.Clean(runtimeRoot), nil
+}
+
+// ForegroundCannotEnroll reports that pb daemon --foreground, started now, could only exit: no machine is enrolled
+// in its state and environ gives no PAPERBOAT_ENROLLMENT_CREDENTIAL.
+func ForegroundCannotEnroll(environ func(string) string) bool {
+	if strings.TrimSpace(environ("PAPERBOAT_ENROLLMENT_CREDENTIAL")) != "" {
+		return false
+	}
+	root := foregroundRuntime
+	if os.Geteuid() != 0 {
+		var err error
+		if root, err = userForegroundRuntime(environ); err != nil {
+			return false // the daemon itself names a bad HOME
+		}
+	}
+	_, err := enrollment.LoadRuntimeIdentityForRenewal(root, serverclock.Now().UTC())
+	return err != nil
 }
 
 // loginShellPath is the shell written into the runtime account: the path itself, not its resolved target, because

@@ -73,11 +73,17 @@ func pairCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if jsonOutput {
-					return writeCLIJSON(command.OutOrStdout(), map[string]any{"paired": false, "reason": "no_systemd"})
+				// Nothing was paired: exit non-zero so a script never takes this for success (G-35).
+				message := hostruntimecmd.ForegroundHint(executable)
+				if _, fromRecipe, _ := recipeTokenFromPair(args, false); fromRecipe {
+					message = "A recipe token cannot pair a machine without systemd; nothing was paired.\n" + message
 				}
-				_, err = fmt.Fprintln(command.ErrOrStderr(), hostruntimecmd.ForegroundHint(executable))
-				return err
+				if jsonOutput {
+					if err := writeCLIJSON(command.OutOrStdout(), map[string]any{"paired": false, "reason": "no_systemd"}); err != nil {
+						return err
+					}
+				}
+				return usageError{err: errors.New("no systemd"), publicMessage: message, refusal: true}
 			}
 			enrollmentToken, _ := command.Flags().GetString("enrollment-token")
 			enrollmentFile, _ := command.Flags().GetString("enrollment-token-file")

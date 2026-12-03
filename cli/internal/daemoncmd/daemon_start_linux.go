@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,9 +14,13 @@ import (
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
+
+// foregroundCannotEnroll is a variable so tests choose the answer.
+var foregroundCannotEnroll = hostruntimecmd.ForegroundCannotEnroll
 
 func hasServiceManager() bool { return systemenv.Host(runtime.GOOS).Systemd() }
 
@@ -25,6 +30,10 @@ func runDetachedDaemonStart(command *cobra.Command) error {
 	keyPath := configPath
 	if keyPath == "" {
 		keyPath, _ = config.DefaultPath()
+	}
+	// An unenrolled daemon with no token only exits; never report it as running (G-35).
+	if !foregroundDaemonRunning("/proc", os.Getpid()) && foregroundCannotEnroll(os.Getenv) {
+		return errors.New("this machine is not paired and no enrollment token was given, so Paperboat was not started. Run: PAPERBOAT_ENROLLMENT_CREDENTIAL=<token from pb machine add> pb daemon start")
 	}
 	logPath := filepath.Join(os.TempDir(), "paperboat-daemon.log")
 	env := systemenv.Host(runtime.GOOS)

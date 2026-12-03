@@ -2,7 +2,25 @@
 
 package daemoncmd
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+)
+
+// G-35: with no enrolled machine and no token, pb daemon start reported success while the daemon could only exit.
+func TestDaemonStartWithoutEnrollmentOrTokenFails(t *testing.T) {
+	old := foregroundCannotEnroll
+	foregroundCannotEnroll = func(func(string) string) bool { return true }
+	t.Cleanup(func() { foregroundCannotEnroll = old })
+	command := &cobra.Command{}
+	command.Flags().String("config", "", "")
+	err := runDetachedDaemonStart(command)
+	if err == nil || !strings.Contains(err.Error(), "PAPERBOAT_ENROLLMENT_CREDENTIAL") {
+		t.Fatalf("err = %v", err)
+	}
+}
 
 func TestIsForegroundDaemonCmdline(t *testing.T) {
 	for cmdline, want := range map[string]bool{
