@@ -63,7 +63,7 @@ for _ in $(seq 50); do api_port=$(sed -n '1s/^\([0-9]*\)$/\1/p' "$d/api.log"); [
 mkdir -p "$d/home/.config/paperboat/credentials/profiles" "$d/home/.config/paperboat/credentials/secrets"
 echo "{\"issuer\":\"http://127.0.0.1:$api_port\",\"access_secret_ref\":\"canary-access\",\"updated_at\":\"2026-12-01T00:00:00Z\"}" >"$d/home/.config/paperboat/credentials/profiles/canary.json"
 printf TOKENFIXTURE >"$d/home/.config/paperboat/credentials/secrets/canary-access.secret"
-export RUN_A="env PATH=$d/bin:$PATH HOME=$d/home XDG_CONFIG_HOME=$d/home/.config CANARY_T=fixture" RUN_B="env PATH=$d/bin:$PATH HOME=$d/home CANARY_T=fixture" PB=pb
+export RUN_A="env PATH=$d/bin:$PATH HOME=$d/home XDG_CONFIG_HOME=$d/home/.config CANARY_T=fixture" RUN_B="env PATH=$d/bin:$PATH HOME=$d/home XDG_CONFIG_HOME=$d/home/.config CANARY_T=fixture" PB=pb
 export CANARY_A=a CANARY_B=b CANARY_PORT=$port CANARY_TUNNEL_URL=http://127.0.0.1:$port PROBE_STEP_TIMEOUT=10 CANARY_ENV_NAME=CANARY_T CANARY_ENV_VALUE=fixture
 out=$("$here/probe.sh") || { echo "healthy run failed: $out"; exit 1; }
 [ "$(grep -c '"ok":true' <<<"$out")" = 10 ] || { echo "healthy run: $out"; exit 1; }
