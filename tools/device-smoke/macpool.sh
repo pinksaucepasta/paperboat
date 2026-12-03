@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Temporary macOS test machines on GitHub-hosted runners (.github/workflows/macpool.yml), see README.md.
-# Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22301-22315.
-# GitHub runs 5 macOS jobs per repository owner at once, so the 15 slots are three owners' runner repositories:
+# Same design as winpool.sh (and the same controller key and tunnel secrets), on its own ports 22301-22330.
+# GitHub runs 5 macOS jobs per repository owner at once, so slots 1-15 are three owners' runner repositories (16-30: Blacksmith only):
 #   1-5 linuxpool-gh (second account), 6-10 winpool-gh (third owner), 11-15 this checkout's repository (shares its 5 with CI)
 # Blacksmith Macs are paid by the minute: neither start nor keep ever requests one. With linuxpool-gh switched off they
-# are on demand in slots 1-5 and then 15, 14, 13 when those are idle, destroyed as soon as they are freed, and they end
+# are on demand in slots 16-30, then 1-5 and 15, 14, 13 when those are idle, destroyed as soon as they are freed, and they end
 # by themselves after 20 idle minutes.
 #
 #   macpool.sh ondemand [HOURS]  one Blacksmith Mac (lease HOURS 1-3, default 2), waits for SSH (`runner take --blacksmith`)
@@ -28,8 +28,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 
 JUMP=${WINPOOL_JUMP:-$(python3 "$(dirname "$0")/dev_targets.py" pool_jump)}
 [ -n "$JUMP" ] || { echo 'configure pool_jump in local development targets' >&2; exit 2; }
-MAX=15
-SLOT_RE='([1-9]|1[0-5])' # 1-MAX
+MAX=30
+KEEP_MAX=15 # 16-30 are Blacksmith on demand only
+SLOT_RE='([1-9]|[12][0-9]|30)' # 1-MAX
 CONF=$HOME/.ssh/macpool.conf
 KNOWN=$HOME/.ssh/macpool_known_hosts
 PORT_BASE=22300
@@ -41,7 +42,9 @@ POOL=macpool
 . "$HERE/pool_keep.sh"
 . "$HERE/pool_ondemand.sh"
 BLACKSMITH_LABEL=blacksmith-6vcpu-macos-26
-ONDEMAND_SLOTS='1 2 3 4 5 15 14 13' # 1-5: the linuxpool-gh account's, while it is switched off; the rest only when idle
+# 16-30 are Blacksmith's alone (keep and start never use them); 1-5: the linuxpool-gh account's, while it is switched off;
+# 13-15 only when idle
+ONDEMAND_SLOTS='16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 1 2 3 4 5 15 14 13'
 ondemand_check() { pool_off linuxpool-gh || die "on-demand Macs use slots 1-5, which are the linuxpool-gh account's unless it is switched off"; }
 
 die() { echo "macpool: $*" >&2; exit 1; }
@@ -67,7 +70,7 @@ configure() {
 up() { # machine numbers whose tunnel port listens on the jump host
   local listening
   listening=$(timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
-  grep -oE '127\.0\.0\.1:223(0[1-9]|1[0-5]) ' <<<"$listening" | sed -E 's/.*:223([0-9]{2}) /\1/; s/^0//' | sort -n || true
+  grep -oE '127\.0\.0\.1:223(0[1-9]|[12][0-9]|30) ' <<<"$listening" | sed -E 's/.*:223([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
 pending() { # machine numbers whose GitHub job is still queued or starting: GitHub's Mac queue can outlast any claim age

@@ -11,6 +11,8 @@
 #   sudo install -o root -g root -m 644 OUTDIR/authorized_keys /etc/ssh/pool-tunnel/authorized_keys
 #   sudo install -o root -g root -m 644 OUTDIR/61-pool-tunnel.conf /etc/ssh/sshd_config.d/61-pool-tunnel.conf
 #   sudo sshd -t && sudo systemctl reload ssh      # `sshd -T -C user=...` must not change for any other user
+# The controller's own login to the jump host (ProxyJump) is limited by `permitopen="127.0.0.1:PORT"` options on its key in
+# that host's ~/.ssh/authorized_keys: a new port is refused there ("administratively prohibited") until it is added too.
 # Then from another host check that exec, shell, sftp, -W, -L and any -R outside the ports are refused.
 # In every runner repository set the secrets WINPOOL_TUNNEL_KEY (a new private key, from stdin, then destroyed),
 # WINPOOL_TUNNEL_HOST and WINPOOL_TUNNEL_KNOWN_HOSTS (that host and its ed25519 host key). Never commit them. Point the
@@ -18,8 +20,8 @@
 # Runners already up keep the old address and key: cancel their runs and start new ones.
 set -euo pipefail
 
-# The loopback ports of winpool (1-14), macpool (1-15) and linuxpool (1-80).
-ports() { seq 22201 22214; seq 22301 22315; seq 22401 22480; }
+# The loopback ports of winpool (1-30), macpool (1-30) and linuxpool (1-80).
+ports() { seq 22201 22230; seq 22301 22330; seq 22401 22480; }
 
 die() { echo "pool_jump_host: $*" >&2; exit 1; }
 

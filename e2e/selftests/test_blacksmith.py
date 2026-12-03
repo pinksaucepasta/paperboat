@@ -354,7 +354,7 @@ class Cap(unittest.TestCase):
 
     def test_the_default_is_two_and_a_bad_value_is_a_setup_error(self):
         with mock.patch.dict('os.environ', {'E2E_BLACKSMITH_MAX': ''}):
-            self.assertEqual(blacksmith.limit(), 2)
+            self.assertEqual(blacksmith.limit(), blacksmith.DEFAULT_MAX)
         with mock.patch.dict('os.environ', {'E2E_BLACKSMITH_MAX': '-1'}), self.assertRaises(V.SetupError):
             blacksmith.limit()
 

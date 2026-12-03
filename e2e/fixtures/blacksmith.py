@@ -13,7 +13,7 @@ host that no pool host could be (only when E2E_BLACKSMITH_MAX is set: a Linux VM
 
 Every take, and how it ended, is in the cell's result.json under `blacksmith`.
 
-E2E_BLACKSMITH_MAX    VMs one run may hold at a time, of every OS (default 2 for macOS and Windows; 0 turns the
+E2E_BLACKSMITH_MAX    VMs one run may hold at a time, of every OS (default 31 for macOS and Windows; 0 turns the
                       feature off; Linux VMs are asked for only when it is set)
 E2E_BLACKSMITH_TOOL   the runner tool for take, renew and free (default ~/bin/runner). Never E2E_RUNNER_TOOL: a
                       wrapper that tries a failed command again could start a second paid VM.
@@ -37,7 +37,7 @@ from e2e.fixtures import pool
 KIND = {P.MACOS: 'macos', P.WINDOWS: 'windows'}  # the platforms whose one machine is claimed on demand
 KINDS = dict(KIND, **{P.LINUX: 'linux'})
 PREFIX = {'macos': 'macpool', 'windows': 'winpool', 'linux': 'linuxpool'}
-DEFAULT_MAX = 2
+DEFAULT_MAX = 31  # the Blacksmith-only slots: winpool 15-30 and macpool 16-30 (tools/device-smoke/*pool.sh ONDEMAND_SLOTS)
 MAX_RUN_MINUTES = 155    # the most `runner take --min` accepts: a Blacksmith lease is at most 3 h
 TAKE_TIMEOUT = 2400      # one take, queued behind the other cells' takes (the tool starts one VM at a time, ~35 s each); the
                          # tool itself waits 240 s for SSH after its start lock, which it gives up on after 600 s

@@ -20,8 +20,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 
 JUMP=${WINPOOL_JUMP:-$(python3 "$(dirname "$0")/dev_targets.py" pool_jump)}
 [ -n "$JUMP" ] || { echo 'configure pool_jump in local development targets' >&2; exit 2; }
-SLOTS=(1 2 3 4 5 6 7 8 9 10 11 12 13 14)
+SLOTS=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30)
 MAX=${#SLOTS[@]}
+KEEP_MAX=14 # 15-30 are Blacksmith on demand only
 PORT_BASE=22200
 CONF=$HOME/.ssh/winpool.conf
 KNOWN=$HOME/.ssh/winpool_known_hosts
@@ -33,8 +34,10 @@ POOL=winpool
 . "$HERE/pool_keep.sh"
 . "$HERE/pool_ondemand.sh"
 BLACKSMITH_LABEL=blacksmith-4vcpu-windows-2025 # GitHub's windows-latest has 4 vCPUs
-SLOT_RE='([1-9]|1[0-4])'
-ONDEMAND_SLOTS='13 14 12 11 10 9 8 7 6 5 4 3 2 1' # 13 and 14 are never keep's, so two can always be had
+SLOT_RE='([1-9]|[12][0-9]|30)'
+# 15-30 are Blacksmith's alone (no GitHub-hosted runner is ever started there, `start` and keep never use them), so 16 can
+# always be had at once; 13 and 14 are never keep's either, the rest are tried last
+ONDEMAND_SLOTS='15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 13 14 12 11 10 9 8 7 6 5 4 3 2 1'
 ondemand_check() { :; }
 
 die() { echo "winpool: $*" >&2; exit 1; }
@@ -65,7 +68,7 @@ configure() {
 up() { # machine numbers whose tunnel port listens on the jump host
   local listening
   listening=$(timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
-  grep -oE '127\.0\.0\.1:222(0[1-9]|1[0-4]) ' <<<"$listening" | sed -E 's/.*:222([0-9]{2}) /\1/; s/^0//' | sort -n || true
+  grep -oE '127\.0\.0\.1:222(0[1-9]|[12][0-9]|30) ' <<<"$listening" | sed -E 's/.*:222([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
 # keep's slot ranges: 1-5 in the runner repository win_gh names, 6-12 in this repository (own). 13-14 are left for
@@ -83,11 +86,11 @@ pool_range_gh() { # KEY ARGS...
 
 answers() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=15 "winpool-$1" 'cmd /c exit 0' 2>/dev/null </dev/null; }
 
-slot() { [[ ${1:-} =~ ^([1-9]|1[0-4])$ ]] || die "machine number must be 1-14"; }
+slot() { [[ ${1:-} =~ ^$SLOT_RE$ ]] || die "machine number must be 1-$MAX"; }
 
 start() {
   local count=${1:-} hours=${2:-2} busy free=() n deadline
-  [[ $count =~ ^([1-9]|1[0-4])$ ]] || die "usage: winpool.sh start N [HOURS] (N 1-14)"
+  [[ $count =~ ^([1-9]|1[0-4])$ ]] || die "usage: winpool.sh start N [HOURS] (N 1-14)" # 15-30 are Blacksmith's
   [[ $hours =~ ^[1-5]$ ]] || die "HOURS must be 1-5"
   # One start at a time on this controller, and a machine that was just started is taken before its tunnel is up:
   # two worktrees starting seconds apart otherwise pick the same numbers.
@@ -95,9 +98,9 @@ start() {
   exec 9>"$CLAIMS/lock"
   echo "winpool: waiting for the start lock…" >&2
   flock -w 60 9 || die "start lock held by another start for >60s"
-  busy=$(up; find "$CLAIMS" -regextype posix-extended -regex '.*/([1-9]|1[0-4])' -mmin -15 -printf '%f\n')
-  for n in "${SLOTS[@]}"; do grep -qx "$n" <<<"$busy" || free+=("$n"); done
-  [ "${#free[@]}" -ge "$count" ] || die "only ${#free[@]} of ${#SLOTS[@]} machines are free (winpool.sh list)"
+  busy=$(up; find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n')
+  for n in "${SLOTS[@]:0:14}"; do grep -qx "$n" <<<"$busy" || free+=("$n"); done
+  [ "${#free[@]}" -ge "$count" ] || die "only ${#free[@]} of 14 machines are free (winpool.sh list)"
   free=("${free[@]:0:count}")
   for n in "${free[@]}"; do ssh-keygen -q -R "[127.0.0.1]:$((22200 + n))" -f "$KNOWN" >/dev/null 2>&1 || true; done
   echo "winpool: dispatching the GitHub workflow for slots ${free[*]} (holding the start lock)…" >&2
@@ -161,7 +164,7 @@ sweep() { # runners that are not up (lease over) leave their machine records onl
   mkdir -p "$CLAIMS"
   # A caller may run this with errexit off (keep does): without the jump host's answer every slot would look dead.
   ups=$(up) || return 1
-  busy=$(echo "$ups"; find "$CLAIMS" -regextype posix-extended -regex '.*/([1-9]|1[0-4])' -mmin -15 -printf '%f\n') # a runner still starting is not dead
+  busy=$(echo "$ups"; find "$CLAIMS" -regextype posix-extended -regex ".*/$SLOT_RE" -mmin -15 -printf '%f\n') # a runner still starting is not dead
   for n in "${SLOTS[@]}"; do grep -qx "$n" <<<"$busy" || dead+=("$n"); done
   pool_revoke "${dead[@]}"
 }

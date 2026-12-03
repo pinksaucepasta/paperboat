@@ -153,7 +153,7 @@ VM gets no further host, and that VM is freed first, like a Mac. It is destroyed
 prepare, deadline, SIGTERM; both signals wait while a VM is being taken or freed), and `runner free` exit 5, 7 or
 anything unexpected is tried again for 5 minutes (3 times at least). Exit 3 or another cell's lock is left alone. If the
 cell process dies, the run's process frees what the cell's `blacksmith.json` lists; the last backstop is the VM ending
-after 20 minutes without an SSH session. `E2E_BLACKSMITH_MAX` (default **2**, `0` = off) caps the VMs one run holds at a
+after 20 minutes without an SSH session. `E2E_BLACKSMITH_MAX` (default **31**: the Blacksmith-only slots, winpool 15-30 and macpool 16-30; `0` = off) caps the VMs one run holds at a
 time. `result.json` has `blacksmith`: per take the host, `minutes` and `state` (`freed`, `not started`, or
 `unconfirmed`, which is also a loud `leftovers` entry and heads the report's Blacksmith section). Take, renew and free
 use `E2E_BLACKSMITH_TOOL` (default `~/bin/runner`), never `E2E_RUNNER_TOOL`: a wrapper that tries a failed command

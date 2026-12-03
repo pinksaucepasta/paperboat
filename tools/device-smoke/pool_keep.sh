@@ -25,7 +25,7 @@
 # silent before it counts as dead, POOL_KEEP_SWEEP (600) between record sweeps (0: none). POOL_KEEP_SLOTS="3 4 9" limits
 # keep to those slots: it counts, starts and looks for holders only there.
 #
-# The caller defines HERE, POOL, CLAIMS, KNOWN, PORT_BASE, MAX, up(), owner(), die(), sweep() and
+# The caller defines HERE, POOL, CLAIMS, KNOWN, PORT_BASE, MAX (KEEP_MAX when keep holds fewer slots than exist), up(), owner(), die(), sweep() and
 #   pool_ranges            one line per slot range: KEY FIRST-LAST asc|desc (KEY "-" is the default runner repository)
 #   pool_range_gh KEY ...  gh against that range's runner repository
 
@@ -461,7 +461,7 @@ pool_keep_tick() {
     [ $((KEEP_HELD + extra)) -le "$want" ] || want=$((KEEP_HELD + extra))
     floor=" free-floor=$KEEP_FREE static-free=$static"
   fi
-  [ "$want" -le "$MAX" ] || want=$MAX
+  [ "$want" -le "${KEEP_MAX:-$MAX}" ] || want=${KEEP_MAX:-$MAX}
 
   # A range on the main owner without room has no free slot: nothing is requested there, nor moved there.
   local -A ismain=()
@@ -621,7 +621,7 @@ pool_keep() {
   local count=${1:-} hours=${2:-5}
   mkdir -p "$CLAIMS"
   [ "$count" != stop ] || { pool_keep_stop; return; }
-  [[ $count =~ ^[1-9][0-9]?$ ]] && [ "$count" -le "$MAX" ] || die "usage: $POOL.sh keep N [HOURS] (N 1-$MAX) | keep stop"
+  [[ $count =~ ^[1-9][0-9]?$ ]] && [ "$count" -le "${KEEP_MAX:-$MAX}" ] || die "usage: $POOL.sh keep N [HOURS] (N 1-${KEEP_MAX:-$MAX}) | keep stop"
   [[ $hours =~ ^[1-5]$ ]] || die "HOURS must be 1-5"
   KEEP_LEAD=${POOL_KEEP_LEAD:-3600} KEEP_IDLE=${POOL_KEEP_IDLE:-1200} KEEP_STUCK=${POOL_KEEP_STUCK:-1200}
   KEEP_GRACE=${POOL_KEEP_GRACE:-180} KEEP_INTERVAL=${POOL_KEEP_INTERVAL:-120} KEEP_SWEEP=${POOL_KEEP_SWEEP:-600}

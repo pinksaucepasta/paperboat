@@ -673,7 +673,7 @@ class KeepTest(unittest.TestCase):
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').unlink()
         done = self.env.run('start', '11', '1', pool='macpool', MACPOOL_OWNER='/work/a')
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn('only 10 of 15', done.stderr)
+        self.assertIn('only 10 of 30', done.stderr)
 
     def test_mac_and_windows_pools(self):
         # one Mac up and one queued: the third goes to the next owner (macpool) or the one Windows repository
@@ -734,13 +734,13 @@ class KeepTest(unittest.TestCase):
         self.env.up(1, base=22300)
         self.env.github({'own': [{'id': 4, 'jobs': [job('macpool', 2, 'queued')]}]})  # one on its way there
         done = self.ondemand()
-        self.assertEqual((done.returncode, done.stdout), (0, 'macpool-3\n'), done.stderr)
+        self.assertEqual((done.returncode, done.stdout), (0, 'macpool-16\n'), done.stderr)
         self.assertEqual(self.dispatch_lines(),
-                         ['own workflow run macpool.yml -f slots=3 -f hours=2 -f runner=blacksmith-6vcpu-macos-26 --ref main'])
+                         ['own workflow run macpool.yml -f slots=16 -f hours=2 -f runner=blacksmith-6vcpu-macos-26 --ref main'])
         claims = self.env.claims('macpool')
-        self.assertEqual((claims / '3').read_text().strip(), '/work/a')
-        self.assertEqual((claims / '3.lease').read_text().split()[1], '2')
-        self.assertAlmostEqual(int((claims / '3.ondemand').read_text()) - time.time(), 7200, delta=60)
+        self.assertEqual((claims / '16').read_text().strip(), '/work/a')
+        self.assertEqual((claims / '16.lease').read_text().split()[1], '2')
+        self.assertAlmostEqual(int((claims / '16.ondemand').read_text()) - time.time(), 7200, delta=60)
 
     def test_on_demand_refuses_long_leases_and_a_switched_on_slot_owner(self):
         self.assertNotEqual(self.ondemand().returncode, 0)  # slots 1-5 are the linuxpool-gh account's
@@ -754,13 +754,13 @@ class KeepTest(unittest.TestCase):
 
     def test_an_on_demand_mac_that_never_answers_is_cancelled(self):
         self.switch_off_the_default_account()
-        self.env.github({'own': [dict(self.mac_run(11, 1), after_dispatch=True)]})
+        self.env.github({'own': [dict(self.mac_run(11, 16), after_dispatch=True)]})
         done = self.ondemand(POOL_ONDEMAND_WAIT='0', STUB_SSH_DEAD='1')
         self.assertNotEqual(done.returncode, 0)
         self.assertEqual(done.stdout, '')
         self.assertIn('did not answer', done.stderr)
         self.assertEqual(self.env.cancelled(), [11])
-        self.assertEqual((self.env.claims('macpool') / '1.ondemand').read_text(), '')
+        self.assertEqual((self.env.claims('macpool') / '16.ondemand').read_text(), '')
 
     def test_destroy_cancels_only_the_blacksmith_run_of_that_slot(self):
         self.switch_off_the_default_account()
@@ -802,19 +802,19 @@ class KeepTest(unittest.TestCase):
 
     def test_an_on_demand_windows_runner_takes_the_reserved_slot_then_any_free_one(self):
         done = self.windows_ondemand()
-        self.assertEqual((done.returncode, done.stdout), (0, 'winpool-13\n'), done.stderr)
+        self.assertEqual((done.returncode, done.stdout), (0, 'winpool-15\n'), done.stderr)
         self.assertEqual(self.dispatch_lines(),
-                         ['own workflow run winpool.yml -f slots=13 -f hours=2 -f runner=blacksmith-4vcpu-windows-2025 --ref main'])
-        self.assertEqual((self.env.claims('winpool') / '13.lease').read_text().split()[1], '2')
+                         ['own workflow run winpool.yml -f slots=15 -f hours=2 -f runner=blacksmith-4vcpu-windows-2025 --ref main'])
+        self.assertEqual((self.env.claims('winpool') / '15.lease').read_text().split()[1], '2')
         self.env.log.write_text('')
-        self.env.up(14, 12, base=22200)
+        self.env.up(13, 14, 12, *range(16, 31), base=22200)
         self.env.github({'b/r': [self.windows_run(5, 11, 'queued', 'windows-latest')]})  # on its way to 11
         (self.env.home / '.config' / 'paperboat-dev' / 'winpool-gh.repo').write_text('b/r')
-        done = self.windows_ondemand()  # 13 was just claimed, 14 and 12 are up, 11 has a request
+        done = self.windows_ondemand()  # 15 was just claimed, 16-30, 13, 14 and 12 are up, 11 has a request
         self.assertEqual(done.stdout, 'winpool-10\n', done.stderr)
 
     def test_no_on_demand_runner_without_a_free_slot_or_a_full_view(self):
-        self.env.up(*range(1, 15), base=22200)
+        self.env.up(*range(1, 31), base=22200)
         done = self.windows_ondemand()
         self.assertNotEqual(done.returncode, 0)
         self.assertIn('no free slot', done.stderr)
@@ -826,7 +826,7 @@ class KeepTest(unittest.TestCase):
         self.assertEqual(self.dispatch_lines(), [])
 
     def test_a_windows_on_demand_runner_that_never_answers_is_cancelled(self):
-        self.env.github({'own': [dict(self.windows_run(11, 13), after_dispatch=True)]})
+        self.env.github({'own': [dict(self.windows_run(11, 15), after_dispatch=True)]})
         done = self.windows_ondemand(POOL_ONDEMAND_WAIT='0', STUB_SSH_DEAD='1')
         self.assertIn('did not answer', done.stderr)
         self.assertNotEqual(done.returncode, 0)
@@ -850,7 +850,7 @@ class KeepTest(unittest.TestCase):
 
     def test_on_demand_and_destroy_work_from_outside_any_checkout(self):
         self.switch_off_the_default_account()
-        for pool, slot in (('macpool', '1'), ('winpool', '13')):
+        for pool, slot in (('macpool', '16'), ('winpool', '15')):
             with self.subTest(pool=pool):
                 outside = str(self.env.home)
                 done = self.env.run('ondemand', pool=pool, cwd=outside)

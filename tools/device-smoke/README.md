@@ -356,13 +356,13 @@ stops or releases a runner. A second `keep N` names the running pid and only cha
   have in that range's repository; read every round.
 - Blacksmith runners are never kept: they are on demand (the user's rule, their minutes are few).
   `runner take --blacksmith linux|macos|windows "lane: purpose"` (`--min M` for a longer run, lease 2 h, at most 3) requests
-  one with `<pool>.sh ondemand` (Linux in slots 1-20, 4 vCPU, many at once; Macs in slots 1-5; Windows in 13 or 14, which keep leaves free, else any
+  one with `<pool>.sh ondemand` (Linux in slots 1-20, 4 vCPU, many at once; Macs in slots 16-30, then 1-5; Windows in 15-30, then 13 or 14, which keep leaves free, else any
   free slot), waits for SSH and locks it; `take macpool|winpool` never hands one out. `runner free NAME`
   cancels its GitHub run (`<pool>.sh destroy N`), which destroys the VM. A job on a Blacksmith label also ends by itself after 20 min without an SSH session; `renew` and a
   running test's `keep` log in to it, so a held and used one stays.
 - Each start is one workflow run for one slot, in the range with the fewest jobs queued over 5 minutes and then the fewest
   runners (linuxpool: 1-20, `winpool-gh` 21-40, `linuxpool-org-gh` 41-60, `linuxpool-4-gh` 61-80; macpool: `linuxpool-gh` 1-5, `winpool-gh` 6-10,
-  this repository 11-15; winpool: `winpool-gh` 1-5, this repository 6-12).
+  this repository 11-15; winpool: `winpool-gh` 1-5, this repository 6-12; slots 15-30 of winpool and 16-30 of macpool are Blacksmith only).
 - Only a request still waiting for a runner is cancelled: never a run with a running job, or with a slot held on the board
   or claimed by a lane (both are asked again right before the cancel). A runner that is silent while its job runs is left
   alone and made up for on another slot. If 3 or more runners are silent and they outnumber the answering ones, the jump

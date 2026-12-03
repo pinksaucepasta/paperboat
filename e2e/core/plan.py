@@ -420,7 +420,7 @@ def group_cost(group, table=None, data=None):
 
 POOL_SCRIPTS = {'linux': ('linuxpool.sh', r'^MAX=(\d+)'), 'macos': ('macpool.sh', r'^MAX=(\d+)'),
                 'windows': ('winpool.sh', r'^SLOTS=\(([\d ]+)\)')}
-POOL_DEFAULT = {'linux': 60, 'macos': 15, 'windows': 14}  # what the scripts said on 2026-12-02, if they cannot be read
+POOL_DEFAULT = {'linux': 60, 'macos': 30, 'windows': 30}  # what the scripts said on 2026-12-03, if they cannot be read
 # Blacksmith/pool hosts that serve browser runners at once (TIMINGS.md: the board showed about 24 in use)
 BROWSER_HOSTS = int(os.environ.get('E2E_BROWSER_HOSTS') or 24)
 
