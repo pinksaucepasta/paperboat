@@ -3,28 +3,30 @@
  * The three plans as cards, monthly or yearly (a switch above; no script). Every card has the same
  * rows in the same order, then what the plan adds, then its action at the bottom. Team is the blue card.
  */
-import { auditRetention, consoleUrl, plans, publicTcp, addonPrices, topUp } from "../site"
+import { auditRetention, consoleUrl, plans, publicTcp, topUp } from "../site"
 
 const forWhom = ["For personal use", "For heavy users", "For teams"]
 const rows: [string, (i: number) => string][] = [
-  ["Bandwidth", (i) => `${plans[i].bandwidth.replace(" a seat", "/seat")}/mo`],
+  ["Hosted bandwidth", (i) => `${plans[i].bandwidth.replace(" a seat", "/seat")}/mo`],
   ["Machines", (i) => plans[i].machines],
   ["Previews and tunnels", (i) => plans[i].publications],
-  ["Public TCP addresses", (i) => publicTcp[i].replace(" per seat", "/seat")],
   ["Console terminals", (i) => plans[i].browserTerminals],
+  ["Public TCP addresses", (i) => publicTcp[i].replace(" per seat", "/seat")],
   // Free has no audit log, only the activity page in the console.
   ["Audit log", (i) => auditRetention[i]],
 ]
 const extras = [
   ["Every feature", "Self-hosted relays and edges"],
   ["Everything in Free", `Extra bandwidth, ${topUp.price} per ${topUp.size}`, "Invoices"],
-  ["Members and roles", "Session recordings in your S3 bucket", addonPrices, "Audit log export"],
+  ["Members and roles", "SSO and SCIM add-ons", "Recordings to S3", "Audit log export"],
 ]
 const actions = [
   { href: "/#install", label: "Install Paperboat" },
   { href: consoleUrl, label: "Upgrade to Pro" },
   { href: consoleUrl, label: "Create a team" },
 ]
+// A year costs this much less than twelve months (Pro and Team share the ratio).
+const yearlyOff = Math.round((1 - Number(plans[1].yearly.slice(1)) / (12 * Number(plans[1].price.slice(1)))) * 100)
 const id = `plans-${Math.random().toString(36).slice(2, 8)}`
 ---
 
@@ -33,7 +35,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
   <input class="period-input" type="radio" name={id} id={`${id}-y`} />
   <div class="period" role="group" aria-label="Billing period">
     <label for={`${id}-m`}>Monthly</label>
-    <label for={`${id}-y`}>Yearly <span class="save">2 months free</span></label>
+    <label for={`${id}-y`}>Yearly <span class="save">{yearlyOff}% off</span></label>
   </div>
   <div class="plans">
     {
@@ -52,7 +54,17 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
           <dl class="rows">
             {rows.map(([label, value]) => (
               <div>
-                <dt>{label}</dt>
+                <dt>
+                  {label}
+                  {label === "Hosted bandwidth" && (
+                    <span class="info">
+                      <button type="button" aria-label="About hosted bandwidth" aria-describedby={`${id}-tip-${i}`}>i</button>
+                      <span class="tip" role="tooltip" id={`${id}-tip-${i}`}>
+                        Traffic through our edges and relays. Direct traffic between your machines, and your own relays and edges, stay unlimited.
+                      </span>
+                    </span>
+                  )}
+                </dt>
                 <dd>{value(i)}</dd>
               </div>
             ))}
@@ -197,7 +209,52 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
   }
 
   .rows dt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     color: var(--fog);
+  }
+
+  .info {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .info button {
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px currentColor;
+    font: italic 600 10px/1 var(--font-brand);
+    color: inherit;
+    cursor: help;
+  }
+
+  .tip {
+    position: absolute;
+    z-index: 5;
+    left: -8px;
+    bottom: calc(100% + 8px);
+    width: 240px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--ink);
+    color: #fff;
+    font-size: var(--text-small);
+    font-weight: 400;
+    line-height: 1.45;
+    white-space: normal;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+
+  .info:hover .tip,
+  .info:focus-within .tip {
+    visibility: visible;
+    opacity: 1;
   }
 
   .rows dd {
