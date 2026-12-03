@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -17,11 +18,13 @@ func HostManager(e Env) Manager {
 	switch {
 	case e.GOOS == "darwin":
 		return commandManager{set: func(n, v string) []string { return []string{"launchctl", "setenv", n, v} }, unset: func(n string) []string { return []string{"launchctl", "unsetenv", n} }}
-	case e.Systemd():
+	case e.Systemd() && e.Home == "": // a plain user cannot change the system manager
 		return systemdManager{}
 	}
 	return nil
 }
+
+func admin() bool { return os.Geteuid() == 0 }
 
 func run(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -153,7 +153,7 @@ func foregroundRecipeEnv(command *cobra.Command) foregroundChild {
 	env := systemenv.Host(goruntime.GOOS)
 	run := pbRunner(configPath)
 	return foregroundChild{
-		values: waitRecipeValues(keyPath, env, run),
+		values: waitRecipeValues(keyPath, env, run, command.ErrOrStderr()),
 		// In a container the recipe loop may not run: rewrite the values on a timer (pb removes them if
 		// the recipe declines).
 		refresh: func(ctx context.Context) {

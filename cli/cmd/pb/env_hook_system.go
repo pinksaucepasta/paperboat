@@ -7,7 +7,9 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -50,7 +52,7 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 		} else if recipeWantsMachineEnv(spec) {
 			written, err := env.Install(values, manager)
 			if err != nil {
-				return err
+				return fmt.Errorf("install the recipe ENV: %w; make those files writable by this user, then run `pb env hook --install --system`", err)
 			}
 			_, err = fmt.Fprintf(out, "Machine-wide recipe ENV (%d values) in %s.\n", len(values), strings.Join(written, ", "))
 			return err
@@ -81,9 +83,25 @@ func systemEnvironmentHookStatus(env systemenv.Env) string {
 	return fmt.Sprintf("Machine-wide recipe ENV: %d values in %s, the service manager and pb exec/ssh. Running services see changes after they restart.", len(record.Values), strings.Join(record.Files, ", "))
 }
 
+// isRecipeMachine reports whether this machine was paired from a recipe.
+func isRecipeMachine(command *cobra.Command) bool {
+	cfg, err := config.Load(configPathFlag(command))
+	if err != nil {
+		return false
+	}
+	_, ok, _ := recipekey.Load(cfg.Path())
+	return ok
+}
+
 // doctorSystemEnvHookCheck reports the machine-wide ENV of a recipe machine.
 func doctorSystemEnvHookCheck(_ context.Context, env systemenv.Env) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "env", Code: "env_system_hook", Status: doctorpkg.StatusPass, Summary: systemEnvironmentHookStatus(env)}
+	if _, err := env.ReadRecord(); err != nil { // a recipe machine whose install never succeeded
+		check.Status = doctorpkg.StatusFail
+		check.Summary = "The recipe's ENV is not installed on this machine."
+		check.Recovery = "Run `pb env hook --install --system` to see why, fix it, then restart the Paperboat daemon."
+		return check
+	}
 	if record, err := env.ReadRecord(); err == nil && len(record.Values) == 0 && len(record.Files) == 0 {
 		check.Summary = "Machine-wide recipe ENV: off (the recipe declines it or has no vault values)."
 		return check

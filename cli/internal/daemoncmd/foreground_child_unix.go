@@ -96,18 +96,22 @@ var foregroundSignals = []os.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIG
 
 // waitRecipeValues installs the machine-wide recipe ENV once the machine is paired from a recipe and
 // returns it. Without a recipe (no key, no PB_RECIPE) it returns at once.
-func waitRecipeValues(configPath string, env systemenv.Env, run recipeRunner) func(context.Context) []string {
+func waitRecipeValues(configPath string, env systemenv.Env, run recipeRunner, stderr io.Writer) func(context.Context) []string {
 	return func(ctx context.Context) []string {
 		deadline := time.Now().Add(recipeEnvWait)
+		var installErr error
 		for {
 			if _, isRecipe, _ := recipekey.Load(configPath); isRecipe {
-				if _, err := run(ctx, "env", "hook", "--install", "--system"); err == nil {
+				if _, installErr = run(ctx, "env", "hook", "--install", "--system"); installErr == nil {
 					return env.Values()
 				}
 			} else if strings.TrimSpace(os.Getenv("PB_RECIPE")) == "" {
 				return env.Values()
 			}
 			if time.Now().After(deadline) || ctx.Err() != nil {
+				if installErr != nil {
+					_, _ = fmt.Fprintf(stderr, "pb: install the recipe ENV: %v\nThe command starts without it; run `pb doctor` for details.\n", installErr)
+				}
 				return env.Values() // the last values, if an earlier start installed them
 			}
 			select {

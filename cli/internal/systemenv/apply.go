@@ -51,7 +51,7 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
 	body, err := json.Marshal(Record{Schema: RecordSchema, Files: written, Values: values})
 	if err == nil {
-		err = writeIfChanged(e.RecordPath(), body, 0o644)
+		err = writeIfChanged(e.RecordPath(), body, e.fileMode())
 	}
 	if err != nil {
 		failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
@@ -122,7 +122,7 @@ func (e Env) Decline(manager Manager) ([]string, error) {
 	removed, err := e.Remove(manager)
 	body, marshalErr := json.Marshal(Record{Schema: RecordSchema, Files: []string{}, Values: map[string]string{}})
 	if marshalErr == nil {
-		marshalErr = writeIfChanged(e.RecordPath(), body, 0o644)
+		marshalErr = writeIfChanged(e.RecordPath(), body, e.fileMode())
 	}
 	return removed, errors.Join(err, marshalErr)
 }
@@ -183,7 +183,16 @@ func (e Env) writeFile(file File, values map[string]string) error {
 		}
 		return writeIfChanged(file.Path, []byte(kept+e.Render(file, values)), modeOr(file.Path, 0o644))
 	}
-	return writeIfChanged(file.Path, []byte(e.Render(file, values)), 0o644)
+	return writeIfChanged(file.Path, []byte(e.Render(file, values)), e.fileMode())
+}
+
+// fileMode: machine files are readable by every local user (they all get the values); a plain user's
+// copy carries secrets in their home, so it is theirs alone.
+func (e Env) fileMode() fs.FileMode {
+	if e.Home != "" {
+		return 0o600
+	}
+	return 0o644
 }
 
 // writeSharedLine puts line in a shared startup file once, first or last, keeping every other byte.

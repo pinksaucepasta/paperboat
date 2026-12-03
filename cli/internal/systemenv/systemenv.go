@@ -44,11 +44,28 @@ type Env struct {
 	Root   string
 	Getenv func(string) string
 	Exists func(string) bool
+	// Home is set when pb runs as a plain user: the ENV goes to that user's startup files and config
+	// dir (rustup's ~/.profile, ~/.bashrc, ~/.zshenv; fish conf.d) instead of /etc.
+	Home string
 }
 
 // Host is the real environment of this process.
 func Host(goos string) Env {
-	return Env{GOOS: goos, Getenv: os.Getenv, Exists: func(path string) bool { _, err := os.Stat(path); return err == nil }}
+	e := Env{GOOS: goos, Getenv: os.Getenv, Exists: func(path string) bool { _, err := os.Stat(path); return err == nil }}
+	if !admin() {
+		home, _ := os.UserHomeDir()
+		return e.forUser(home)
+	}
+	return e
+}
+
+// forUser is a plain user's scope: the system one when root installed the ENV there (the user reads
+// it), else the user's own home.
+func (e Env) forUser(home string) Env {
+	if !e.Exists(e.RecordPath()) {
+		e.Home = home
+	}
+	return e
 }
 
 func (e Env) unix(parts ...string) string {
@@ -60,6 +77,12 @@ func (e Env) unix(parts ...string) string {
 }
 
 func (e Env) dataDir() string {
+	if e.Home != "" {
+		if e.GOOS == "windows" {
+			return filepath.Join(e.Home, "AppData", "Local", "Paperboat")
+		}
+		return filepath.Join(e.Home, ".config", "paperboat")
+	}
 	if e.GOOS == "windows" {
 		dir := e.Getenv("ProgramData")
 		if dir == "" {
@@ -102,6 +125,9 @@ func (e Env) Systemd() bool { return e.GOOS == "linux" && e.Exists(e.unix("run",
 
 // ExportsPath is the sh exports file the shared startup files source.
 func (e Env) ExportsPath() string {
+	if e.Home != "" {
+		return filepath.Join(e.dataDir(), "env.sh")
+	}
 	if e.GOOS == "darwin" {
 		return e.unix("etc", "paperboat", "env.sh") // macOS has no /etc/profile.d
 	}
@@ -117,6 +143,9 @@ func (e Env) Files() []File {
 		return files
 	}
 	files = append(files, File{Path: e.ExportsPath(), Kind: KindShellExports})
+	if e.Home != "" {
+		return append(files, e.userFiles()...)
+	}
 	if e.GOOS == "darwin" {
 		files = append(files, File{Path: e.unix("etc", "bashrc"), Kind: KindSourceLine, Shell: "bash", First: true})
 		files = append(files, File{Path: e.unix("etc", "zshenv"), Kind: KindSourceLine, Shell: "zsh"})
@@ -153,6 +182,27 @@ func (e Env) Files() []File {
 	files = append(files, File{Path: e.unix("etc", "environment"), Kind: KindEnvironmentBlock})
 	if e.Systemd() {
 		files = append(files, File{Path: e.unix("etc", "systemd", "system.conf.d", "paperboat-env.conf"), Kind: KindSystemd})
+	}
+	return files
+}
+
+// userFiles are a plain user's startup files, the ones rustup writes (src/cli/self_update/shell.rs):
+// ~/.profile for login shells, ~/.bashrc first (it returns early when not interactive), ~/.bash_profile
+// when it exists (bash then skips ~/.profile), ~/.zshenv, and fish conf.d when fish is set up.
+func (e Env) userFiles() []File {
+	home := func(parts ...string) string { return filepath.Join(append([]string{e.Home}, parts...)...) }
+	files := []File{
+		{Path: home(".profile"), Kind: KindSourceLine, Shell: "sh"},
+		{Path: home(".bashrc"), Kind: KindSourceLine, Shell: "bash", First: true},
+	}
+	if e.Exists(home(".bash_profile")) {
+		files = append(files, File{Path: home(".bash_profile"), Kind: KindSourceLine, Shell: "bash"})
+	}
+	if e.GOOS == "darwin" || e.Exists(home(".zshenv")) || e.Exists(e.unix("usr", "bin", "zsh")) || e.Exists(e.unix("bin", "zsh")) {
+		files = append(files, File{Path: home(".zshenv"), Kind: KindSourceLine, Shell: "zsh"})
+	}
+	if dir := home(".config", "fish"); e.Exists(dir) {
+		files = append(files, File{Path: filepath.Join(dir, "conf.d", "paperboat-env.fish"), Kind: KindFishExports})
 	}
 	return files
 }
@@ -319,13 +369,15 @@ func RemoveBlock(content string) (string, bool) {
 	return content[:begin] + content[end:], true
 }
 
-// RemoveMarkedLines takes every line ending with Marker out of content.
+// RemoveMarkedLines takes the recipe source lines (ending with Marker) out of content.
 func RemoveMarkedLines(content string) (string, int) {
 	lines := strings.SplitAfter(content, "\n")
 	kept := make([]string, 0, len(lines))
 	found := 0
 	for _, line := range lines {
-		if strings.HasSuffix(strings.TrimRight(line, "\r\n"), Marker) {
+		// Only the recipe's "[ -r … ] && . …" line: a user's own `pb env hook` line in ~/.bashrc has the
+		// same marker and is not ours.
+		if strings.HasPrefix(line, "[ -r ") && strings.HasSuffix(strings.TrimRight(line, "\r\n"), Marker) {
 			found++
 			continue
 		}

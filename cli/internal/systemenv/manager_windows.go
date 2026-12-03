@@ -14,12 +14,23 @@ const machineEnvironmentKey = `SYSTEM\CurrentControlSet\Control\Session Manager\
 
 // HostManager is the Windows machine environment: every process started from now on (new ssh
 // sessions, services after a restart) gets the values.
-func HostManager(Env) Manager { return machineEnvironment{} }
+// A plain user gets their own environment (HKCU\Environment) instead.
+func HostManager(e Env) Manager {
+	if e.Home != "" {
+		return machineEnvironment{root: registry.CURRENT_USER, path: "Environment"}
+	}
+	return machineEnvironment{root: registry.LOCAL_MACHINE, path: machineEnvironmentKey}
+}
 
-type machineEnvironment struct{}
+type machineEnvironment struct {
+	root registry.Key
+	path string
+}
 
-func (machineEnvironment) Set(values map[string]string) error {
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, machineEnvironmentKey, registry.SET_VALUE|registry.QUERY_VALUE)
+func admin() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+func (m machineEnvironment) Set(values map[string]string) error {
+	key, err := registry.OpenKey(m.root, m.path, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err != nil {
 		return err
 	}
@@ -35,8 +46,8 @@ func (machineEnvironment) Set(values map[string]string) error {
 	return errors.Join(failures...)
 }
 
-func (machineEnvironment) Unset(names []string) error {
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, machineEnvironmentKey, registry.SET_VALUE)
+func (m machineEnvironment) Unset(names []string) error {
+	key, err := registry.OpenKey(m.root, m.path, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}

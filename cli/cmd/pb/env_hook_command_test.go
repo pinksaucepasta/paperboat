@@ -370,3 +370,11 @@ func TestPowerShellAssignmentIsASCIIOnly(t *testing.T) {
 		}
 	}
 }
+
+// `pb env hook --uninstall` keeps the recipe ENV's source line, which shares the marker.
+func TestRemoveEnvHookLinesKeepsRecipeLine(t *testing.T) {
+	recipe := "[ -r '/h/.config/paperboat/env.sh' ] && . '/h/.config/paperboat/env.sh' " + envHookMarker + "\n"
+	if kept, n := removeEnvHookLines(recipe + envHookLine("bash", "/usr/bin/pb") + "\n"); kept != recipe || n != 1 {
+		t.Fatalf("kept %q (%d)", kept, n)
+	}
+}

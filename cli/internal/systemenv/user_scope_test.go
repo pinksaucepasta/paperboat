@@ -1,0 +1,80 @@
+//go:build !windows
+
+package systemenv
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A plain user (pb in a container as uid 1000) gets the ENV in their own startup files and config
+// dir, never /etc; a file it cannot write is reported, not skipped.
+func TestInstallUserScope(t *testing.T) {
+	e := testEnv(t, "linux", map[string]string{"home/.bashrc": "case $- in *i*) ;; *) return;; esac\n"}, "etc", "run/systemd/system")
+	e.Home = filepath.Join(e.Root, "home")
+	written, err := e.Install(map[string]string{"API_KEY": "s3cret"}, HostManager(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(rel(t, e, e.Files()), ","); got != "home/.config/paperboat/env.sh,home/.profile,home/.bashrc" {
+		t.Fatalf("files = %s", got)
+	}
+	if len(written) != 3 {
+		t.Fatalf("written = %v", written)
+	}
+	if HostManager(e) != nil {
+		t.Fatal("a plain user must not touch the systemd manager")
+	}
+	exports := filepath.Join(e.Home, ".config", "paperboat", "env.sh")
+	if info, err := os.Stat(exports); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("exports: %v %v", info, err)
+	}
+	if bashrc, _ := os.ReadFile(filepath.Join(e.Home, ".bashrc")); !strings.HasPrefix(string(bashrc), "[ -r '"+exports+"' ] && . ") {
+		t.Fatalf("bashrc = %q", bashrc)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(e.Root, "etc")); len(entries) != 0 {
+		t.Fatalf("/etc touched: %v", entries)
+	}
+	if got := e.Values(); len(got) != 1 || got[0] != "API_KEY=s3cret" {
+		t.Fatalf("values = %v", got)
+	}
+	if left := e.Leftovers(); len(left) != 4 {
+		t.Fatalf("leftovers = %v", left)
+	}
+	if _, err := e.Remove(nil); err != nil || len(e.Leftovers()) != 0 {
+		t.Fatalf("remove: %v, left %v", err, e.Leftovers())
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes a read-only dir")
+	}
+	if err := os.Chmod(e.Home, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(e.Home, 0o755) })
+	if _, err := e.Install(map[string]string{"API_KEY": "s3cret"}, nil); err == nil || !strings.Contains(err.Error(), ".profile") {
+		t.Fatalf("a write failure must be reported, got %v", err)
+	}
+}
+
+// A plain user on a machine where root installed the ENV reads the system record, never a copy.
+func TestForUserKeepsSystemScope(t *testing.T) {
+	e := testEnv(t, "linux", map[string]string{"etc/paperboat/env-hook.json": `{"schema":"x","files":[],"values":{"A":"1"}}`})
+	if got := e.forUser(filepath.Join(e.Root, "home")); got.Home != "" || got.RecordPath() != e.RecordPath() {
+		t.Fatalf("scope = %q", got.Home)
+	}
+	if got := testEnv(t, "linux", nil).forUser("/home/u"); got.Home != "/home/u" {
+		t.Fatalf("no system record: scope = %q", got.Home)
+	}
+}
+
+// The recipe line and a user's own `pb env hook` line share the marker; each removal keeps the other.
+func TestRemoveMarkedLinesKeepsAccountHook(t *testing.T) {
+	account := `[ -x '/usr/bin/pb' ] && eval "$('/usr/bin/pb' env hook --emit bash 2>/dev/null)"; pb() { :; } ` + Marker + "\n"
+	recipe := "[ -r '/h/.config/paperboat/env.sh' ] && . '/h/.config/paperboat/env.sh' " + Marker + "\n"
+	if kept, n := RemoveMarkedLines(recipe + account); kept != account || n != 1 {
+		t.Fatalf("kept %q (%d)", kept, n)
+	}
+}

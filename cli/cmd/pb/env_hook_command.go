@@ -297,7 +297,8 @@ func removeEnvHookLines(content string) (string, int) {
 	kept := make([]string, 0, len(lines))
 	found := 0
 	for _, line := range lines {
-		if strings.HasSuffix(strings.TrimRight(line, "\r\n"), envHookMarker) {
+		// A "[ -r … ] && . …" line is the recipe ENV's (systemenv), not this hook's.
+		if !strings.HasPrefix(line, "[ -r ") && strings.HasSuffix(strings.TrimRight(line, "\r\n"), envHookMarker) {
 			found++
 			continue
 		}

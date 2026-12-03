@@ -24,6 +24,6 @@ func (f foregroundChild) run(ctx context.Context) int { return f.service(ctx) }
 
 var foregroundSignals []os.Signal
 
-func waitRecipeValues(string, systemenv.Env, recipeRunner) func(context.Context) []string {
+func waitRecipeValues(string, systemenv.Env, recipeRunner, io.Writer) func(context.Context) []string {
 	return func(context.Context) []string { return nil }
 }
