@@ -13,6 +13,7 @@ import type { components } from "@/lib/api-schema"
 import { openBrowserConnection, type Ticket, type TerminalRole } from "@/lib/terminal/inbox-upload"
 import {
   loadBrowserTerminal,
+  WorkerStopped,
   type BrowserTerminalAPI,
   type BrowserTerminalEvent,
 } from "@/lib/terminal/browser-terminal-wasm"
@@ -996,6 +997,10 @@ export function useTerminalConnection({
             if (outcome.phase === "denied" && accessMethod === "code")
               setError("Your code has stopped working. It may have expired or been replaced; ask for a new one.")
           }
+        } else if (reason instanceof WorkerStopped) {
+          // Never a dead end: the next attempt starts a fresh worker.
+          setError(reconnectReason(reason.message))
+          scheduleReconnect()
         } else if (retry) {
           setError("The terminal service could not be reached. Retrying with a fresh key and ticket.")
           scheduleReconnect()

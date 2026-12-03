@@ -88,6 +88,13 @@ export const recordingArgs = {
 // thread. Only authenticated terminal bytes cross this boundary.
 let runtimePromise: Promise<BrowserTerminalAPI> | undefined
 
+/** The shared worker stopped; the next loadBrowserTerminal() starts a fresh one. */
+export class WorkerStopped extends Error {
+  constructor() {
+    super("The terminal worker stopped. Reconnect to resume.")
+  }
+}
+
 // When the page last woke from a freeze (Page Lifecycle `resume`).
 let resumedAt = 0
 if (typeof document !== "undefined") document.addEventListener("resume", () => (resumedAt = performance.now()))
@@ -120,7 +127,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     runtimePromise = undefined
     for (const request of pending.values()) {
       window.clearTimeout(request.timer)
-      request.reject(new Error("The terminal worker stopped. Reconnect to resume."))
+      request.reject(new WorkerStopped())
     }
     pending.clear()
     pendingBytes = 0
@@ -143,7 +150,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
   worker.onerror = fail
   worker.onmessageerror = fail
   const call = <T>(method: string, args: unknown[], bytes = 0, callbackID?: number, timeoutMs = 20000): Promise<T> => {
-    if (stopped) return Promise.reject(new Error("The terminal worker stopped. Reconnect to resume."))
+    if (stopped) return Promise.reject(new WorkerStopped())
     // Include the transferred-but-not-yet-admitted input in the bound, rather
     // than letting the browser's worker mailbox become an unbounded queue.
     if (pending.size >= 32 || pendingBytes + bytes > (1 << 20) + 4096)

@@ -29,3 +29,38 @@ test("consumers share one runtime and none of them can terminate it", async () =
     Object.assign(globalThis, saved)
   }
 })
+
+// G-10 webkit after reload: a stopped worker left the terminal in transport-error for good. The rejection is
+// typed so the terminal reconnects, and the next load starts a fresh worker.
+test("a stopped worker rejects with WorkerStopped and the next load starts a fresh one", async () => {
+  const workers: { onerror: (() => void) | null }[] = []
+  class FakeWorker {
+    onmessage: ((event: { data: unknown }) => void) | null = null
+    onerror: (() => void) | null = null
+    onmessageerror: unknown = null
+    constructor() {
+      workers.push(this)
+    }
+    postMessage(message: { type: string; id: number; method: string }) {
+      if (message.type !== "call" || message.method === "activity") return
+      queueMicrotask(() => this.onmessage?.({ data: { type: "result", id: message.id, value: null } }))
+    }
+    terminate() {}
+  }
+  const saved = { Worker: globalThis.Worker, window: (globalThis as { window?: unknown }).window }
+  Object.assign(globalThis, { Worker: FakeWorker, window: globalThis })
+  try {
+    // A fresh module instance: the first test left its runtime in the module-level singleton.
+    const { loadBrowserTerminal, WorkerStopped } = (await import("./browser-terminal-wasm?stopped" as string)) as typeof import("./browser-terminal-wasm")
+    const first = await loadBrowserTerminal()
+    const before = workers.length
+    const waiting = first.activity("connection_live")
+    workers.at(-1)!.onerror!()
+    await expect(waiting).rejects.toBeInstanceOf(WorkerStopped)
+    const second = await loadBrowserTerminal()
+    expect(second).not.toBe(first)
+    expect(workers.length).toBe(before + 1)
+  } finally {
+    Object.assign(globalThis, saved)
+  }
+})
