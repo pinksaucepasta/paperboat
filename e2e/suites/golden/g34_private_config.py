@@ -147,7 +147,8 @@ def run(t):
         located = common.payload(common.document(target.pb('config', 'sync', 'path', '--json', timeout=60).stdout))
         machine_file = located.get('path') if isinstance(located, dict) else None
         t.check(machine_file and target.exists(machine_file), f'no machine config file: {located}')
-        current = json.loads(target.read(machine_file).decode() or '{}')
+        # The machine file is HuJSON: the recipe applier leaves a leading `//` comment line.
+        current = json.loads(re.sub(r'(?m)^\s*//.*$', '', target.read(machine_file).decode()).strip() or '{}')
         current.update({'version': 1, 'enabled': True, 'mode': 'pull_only',
                         'pull': {'repository_id': repository_id}})
         current['paths'] = {tracked: {'local_path': landing, 'kind': 'file'}}

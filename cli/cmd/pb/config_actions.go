@@ -662,7 +662,9 @@ func resolveConfigRepository(items []api.ConfigRepository, requested string) (ap
 	}
 	matches := make([]api.ConfigRepository, 0, 1)
 	for _, item := range items {
-		if strings.EqualFold(item.DisplayName, requested) || strings.EqualFold(item.ExternalRef, requested) {
+		// A recipe names its repository by "owner/name" or by "name" (server recipes.repositoryNamesTx).
+		_, short, _ := strings.Cut(item.DisplayName, "/")
+		if strings.EqualFold(item.DisplayName, requested) || strings.EqualFold(item.ExternalRef, requested) || (short != "" && strings.EqualFold(short, requested)) {
 			matches = append(matches, item)
 		}
 	}
