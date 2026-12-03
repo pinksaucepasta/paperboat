@@ -6,9 +6,10 @@
 //   E2E-FAIL <json>     exit 10   fail()/check(), or any error while driving the product
 //   E2E-SETUP <json>    exit 11   the harness itself could not run (no browser, third-party rate limit)
 // Any other ending is harness trouble to the caller.
-// Screenshots and a HAR of every context are always written under `out`; the HAR is sanitised before it exists
+// Screenshots, a HAR and the page console (console.*, uncaught page and worker errors, as `<stamp>-console.ndjson`, scrubbed)
+// of every context are always written under `out`; the HAR is sanitised before it exists
 // under a name the caller pulls (no cookies, no credential headers, no bodies, no query values).
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 
 export class CheckFailed extends Error {}
 export class HarnessError extends Error {}
@@ -92,6 +93,8 @@ class Harness {
     this.contexts = []
     this.serverErrors = [] // every response >= 500 any page of this run received
     this.pageErrors = [] // uncaught exceptions in the page
+    this.consoleErrors = [] // console.error/warning and uncaught page or worker errors, for the failure message
+    this.consoleLines = 0
     this.stage = "start" // the part of the driver that was running, added to a failure
   }
 
@@ -129,6 +132,8 @@ class Harness {
       this.serverErrors.push({ status: response.status(), method: response.request().method(), url: bareURL(response.url()), reference: response.headers()["x-paperboat-reference"] ?? "" })
     })
     context.on("page", (page) => page.on("pageerror", (error) => this.pageErrors.push({ url: bareURL(page.url()), error: scrub(error.message).slice(0, 300) })))
+    context.on("console", (message) => this.console(name, message.type(), message.text(), message.location()?.url))
+    context.on("weberror", (webError) => this.console(name, "pageerror", webError.error()?.message, webError.page()?.url()))
     this.contexts.push({ context, name, raw, state: save ? state : null })
     return context
   }
@@ -137,6 +142,15 @@ class Harness {
   async page(options = {}) {
     if (!this.main) this.main = await this.context({ state: this.input.state, save: true, ...options })
     return this.main.newPage()
+  }
+
+  /** One console line of a context into `<stamp>-console.ndjson` (bounded: 5000 lines of 1000 characters). */
+  console(context, type, text, url) {
+    if (this.consoleLines >= 5000) return
+    this.consoleLines++
+    const line = { at: new Date().toISOString(), context, type, text: scrub(text).slice(0, 1000), url: bareURL(url ?? "") }
+    if (type === "error" || type === "warning" || type === "pageerror") this.consoleErrors.push(line)
+    appendFileSync(`${this.out}/${this.stamp}-console.ndjson`, JSON.stringify(line) + "\n", { mode: 0o600 })
   }
 
   async shot(page, name) {
@@ -223,6 +237,7 @@ export async function drive(body) {
       message: `[${harness?.stage ?? "start"}] ${message}`,
       serverErrors: harness?.serverErrors.slice(0, 10) ?? [],
       pageErrors: harness?.pageErrors.slice(0, 10) ?? [],
+      consoleErrors: (harness?.consoleErrors ?? []).slice(-10).map(({ type, text, url }) => ({ type, text: text.slice(0, 200), url })),
     })
   }
   try {

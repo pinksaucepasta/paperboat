@@ -242,12 +242,13 @@ class RowT:
                 self.log(f'LEFT BEHIND {what}: {problem}')
 
     def evidence(self):
-        """What the row's failure left on the cell's machines since the row began; the cell's own evidence (and the Mac's
-        release) comes with the cell's end."""
+        """What the row's failure left on the cell's machines since the row began (with the cell's collectors, such as the
+        browser's screenshots, HAR and console, so a failed row in a passing cell keeps them); the cell's own evidence
+        (and the Mac's release) comes with the cell's end."""
         directory = self.dir / 'evidence'
         directory.mkdir(exist_ok=True)
         jobs = [(f'device {device.label}', lambda path, device=device: device.collect(path, self.started))
-                for device in self.base.devices] + list(self._collectors)
+                for device in self.base.devices] + list(self.base._collectors) + list(self._collectors)  # the cell's: its browser
         try:
             from e2e.fixtures import serverlogs
             jobs.append(('server, edge and relay logs',

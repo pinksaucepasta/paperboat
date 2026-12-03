@@ -185,7 +185,7 @@ class BrowserHost:
         if not re.fullmatch(r'/[A-Za-z0-9._/-]+', self.root) or not self.root.endswith(name):
             raise V.SetupError(f'browser runner {self.alias}: unusable directory {self.root!r}')
         self.t.cleanup(self._remove, f'the browser directory on {self.alias}')
-        self.t.collector('browser screenshots and HAR', self.pull)
+        self.t.collector('browser screenshots, console and HAR', self.pull)
         self.stage()
         self.engine('chromium')
         self.t.note('browser_host', self.alias)
@@ -254,8 +254,10 @@ class BrowserHost:
             errors = [f'{e.get("status")} {e.get("method")} {e.get("url")} {e.get("reference", "")}'
                       for e in body.get('serverErrors', [])]
             thrown = [f'{e.get("url")}: {e.get("error")}' for e in body.get('pageErrors', [])]
+            logged = [f'{e.get("type")} {e.get("text")}' for e in body.get('consoleErrors', [])]
             extras = ((' | server errors: ' + '; '.join(errors[:5])) if errors else '') + (
-                (' | page errors: ' + '; '.join(thrown[:3])) if thrown else '')
+                (' | page errors: ' + '; '.join(thrown[:3])) if thrown else '') + (
+                (' | console: ' + '; '.join(logged[-3:])) if logged else '')
         for reference in SUPPORT_REF.findall(message + extras + stderr):
             if reference not in self.t.support_refs:
                 self.t.support_refs.append(reference)
@@ -272,7 +274,7 @@ class BrowserHost:
 
     # ---- evidence and cleanup
     def pull(self, directory):
-        """Screenshots and sanitised HARs. A raw HAR never leaves the runner."""
+        """Screenshots, the page console and sanitised HARs. A raw HAR never leaves the runner."""
         code, out, err = self.ssh(f'cd {shlex.quote(self.root)} && tar --exclude="*.raw" --exclude="*.tmp-*" -czf - out | base64',
                                   timeout=240)
         if code:

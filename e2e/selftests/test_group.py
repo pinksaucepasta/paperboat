@@ -107,6 +107,19 @@ class SharedFixture(World):
         self.assertEqual((code, cell['verdict']), (V.EXIT[V.FAIL], V.PASS))
         self.assertEqual(rows['G-90']['group'], 'GROUP-g/linux/1')
 
+    def test_a_failed_row_in_a_passing_cell_collects_the_cells_collectors_into_its_own_evidence(self):
+        pulled = []
+
+        def body(t):
+            if t.test.id == 'G-90':
+                t.base.collector('browser', lambda path: pulled.append(Path(path)))
+            t.check(t.test.id != 'G-91', 'this row fails')
+        self.row('G-90', body)
+        self.row('G-91', body)
+        code, rows, cell = self.go(['G-90', 'G-91'])
+        self.assertEqual((rows['G-90']['verdict'], rows['G-91']['verdict'], cell['verdict']), (V.PASS, V.FAIL, V.PASS))
+        self.assertEqual(pulled, [group.row_directory(self.directory, 'G-91', P.LINUX, 1) / 'evidence'])
+
     def test_a_row_has_its_own_transcript_notes_and_cleanups(self):
         cleaned = []
 
