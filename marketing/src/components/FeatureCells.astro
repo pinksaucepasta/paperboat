@@ -135,7 +135,12 @@ const items = cells.map(([slug, line]) => {
     color: #a2a5ab;
   }
 
+  /* inline-flex: Safari breaks before the arrow icon even under nowrap. */
   .free-top a {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.3em;
     font-size: var(--text-small);
     font-weight: 500;
     white-space: nowrap;
