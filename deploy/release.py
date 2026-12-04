@@ -19,7 +19,7 @@ Steps, in order; a red step rolls back that step and stops, nothing goes further
 Exit: 0 done, 1 a step was red and rolled back, 2 a rollback failed or the post-deploy migrations failed (act by hand),
 3 refused before anything changed (commit not on main, deploy lock held).
 """
-import argparse, importlib.util, json, shlex, subprocess, sys, time
+import argparse, importlib.util, json, re, shlex, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,6 +37,11 @@ SERVER_5XX = ("select count(*) from paperboat.support_report_groups where last_s
               "and code <> 'edge_error_page' and stage <> 'http_unreported';")  # check-edges.sh's server5xx
 
 
+# The serving container: server-rollout.json's active one, or the bootstrap Compose server before the first rollout.
+SERVING_IMAGE = ("cd {d} && c=$(python3 -c \"import json;print(json.load(open('server-rollout.json'))['active'])\" 2>/dev/null "
+                 "|| docker compose ps -q server) && docker inspect --format '{{{{.Config.Image}}}}' \"$c\"")
+
+
 class Red(Exception):
     """A step failed; the message says why."""
 
@@ -52,6 +57,7 @@ class Release:
         self.state = {"commit": args.commit, "steps": {}}
         self.state_path = Path(cfg.get("state_dir", Path.home() / ".local/state/paperboat-release")) / f"{args.commit}.json"
         self.migrated = False  # pre-deploy migrations may have run: a restore needs the backup
+        self.since = ""
         self.regions_before = {}
 
     def save(self):
@@ -71,18 +77,18 @@ class Release:
     # Steps: each returns nothing or raises Red.
     def backup(self):
         db = self.c["database_host"]
-        rc, out = self.sh(db, self.c["backup"])  # prints the new dump's path last
-        path = out.strip().splitlines()[-1] if out.strip() else ""
+        rc, out = self.sh(db, self.c["backup"])  # prints the new dump's path (stdout and stderr come back together)
+        path = next((line.strip() for line in reversed(out.splitlines()) if line.strip().endswith(".dump")), "")
         self.must(rc if path.endswith(".dump") else 1, out, "the database backup")
         rc, out = self.sh(db, f"{self.c['verify_backup']} {shlex.quote(path)}")
         self.must(rc, out, f"verifying backup {path}")
         self.state["backup"] = {"host": db, "path": path}
 
     def migrations(self):
-        rc, image = self.sh(self.c["server_host"], gate.SERVER_IMAGE.format(d=self.c["directory"]))
+        rc, image = self.sh(self.c["server_host"], SERVING_IMAGE.format(d=shlex.quote(self.c["directory"])))
         rc2, serving = self.sh(self.c["server_host"], gate.REVISION.format(shlex.quote(image.strip())))
         serving = serving.strip()
-        self.must(rc or rc2 or len(serving) != 40, f"{image} {serving}", "reading the serving server's commit")
+        self.must(rc or rc2 or not re.fullmatch(r"[0-9a-f]{40}", serving), f"{image} {serving}", "reading the serving server's commit")
         self.state["serving"] = {"image": image.strip(), "commit": serving}
         rc, out = self.local(f"python3 {shlex.quote(str(HERE / 'migration_check.py'))} {serving} {self.a.commit}")
         self.say(out.strip())
@@ -90,6 +96,7 @@ class Release:
 
     def canary(self):
         self.migrated = True  # from here a failure leaves pre-deploy migrations applied
+        self.since = self.state["since"] = iso(self.wall())  # server 5xx count from the pre-deploy migrations on
         rc, out = self.server(f"--canary --image {shlex.quote(self.a.server_image)} --commit {self.a.commit}")
         self.must(rc, out, "starting the canary")
 
@@ -117,7 +124,7 @@ class Release:
         self.hold(self.c.get("probe_seconds", 600), "canary probes", canary_api=True)
 
     def traffic(self):
-        since = iso(self.wall())
+        since = self.since
         rc, out = self.server(f"--canary-weight {int(self.c.get('share', 5))}")
         self.must(rc, out, "routing the canary share")
         self.hold(self.c.get("traffic_seconds", 1800), "canary with real traffic", canary_api=True, since=since)
@@ -127,23 +134,30 @@ class Release:
         self.must(rc, out, "taking the canary share off")
         self.server("--reap")
         rc, out = self.server(f"--image {shlex.quote(self.a.server_image)} --commit {self.a.commit}")
+        if rc not in (0, POST_DEPLOY_FAILED):  # a failure after the switch still serves the new build: never "rolled back"
+            rc2, serving = self.sh(self.c["server_host"], SERVING_IMAGE.format(d=shlex.quote(self.c["directory"])))
+            if rc2 == 0 and serving.strip() == self.a.server_image:
+                rc = POST_DEPLOY_FAILED
         if rc == POST_DEPLOY_FAILED:
             self.migrated = False  # the new server serves; nothing to restore, fix forward
-            raise Fatal(f"post-deploy migrations failed; the new server serves: {out.strip()[-300:]}")
+            raise Fatal(f"the new server serves, but the rollout failed after the switch: {out.strip()[-300:]}")
         self.must(rc, out, "the server rollout (the previous server keeps serving)")
         self.migrated = False
 
     def regions(self):
         for region in self.c["regions"]:
             host = region["host"]
-            rc, out = self.sh(host, gate.EDGE_IMAGES)
+            rc, out = self.sh(host, region.get("images", gate.EDGE_IMAGES))
             before = gate.parse_edge(out)
             self.must(rc or set(before) != {"relay", "edge"}, out, f"reading {region['name']}'s relay and edge images")
             self.regions_before[region["name"]] = before
+            for image in (self.a.relay_image, self.a.edge_image):  # a stale tag must not ship an old build to a region
+                rc, label = self.sh(host, region.get("revision", "sudo -n " + gate.REVISION).format(shlex.quote(image)))
+                self.must(rc or label.strip() != self.a.commit, label,
+                          f"{region['name']}: {image} must be built from {self.a.commit} (its revision label)")
             self.state.setdefault("regions", {})[region["name"]] = {"before": before}
             self.save()
-            rc, out = self.sh(host, f"sudo -n {gate.PBH} install --relay-image {shlex.quote(self.a.relay_image)} "
-                                    f"--edge-image {shlex.quote(self.a.edge_image)}")
+            rc, out = self.sh(host, install(region, self.a.relay_image, self.a.edge_image))
             try:
                 self.must(rc, out, f"installing on {region['name']}")
                 others = [v for v in self.c["vantages"] if v["name"] != region["vantage"]]
@@ -166,8 +180,7 @@ class Release:
             ok = rc == 0
         if step == "regions" and getattr(self, "current_region", None):
             region, before = self.current_region, self.regions_before[self.current_region["name"]]
-            rc, out = self.sh(region["host"], f"sudo -n {gate.PBH} install --relay-image {shlex.quote(before['relay'])} "
-                                              f"--edge-image {shlex.quote(before['edge'])}")
+            rc, out = self.sh(region["host"], install(region, before["relay"], before["edge"]))
             self.say(f"rollback: {region['name']} back to {before} (exit {rc})")
             ok = rc == 0
         if self.migrated and "backup" in self.state:
@@ -204,6 +217,13 @@ class Release:
                     self.say(f"STOPPED at {step}: {fatal}")
                     self.state["steps"][step] = f"stopped: {str(fatal)[:300]}"
                     return 2
+                except BaseException as error:  # a crash or an interrupt: undo this step (a canary share), then stop
+                    self.say(f"CRASHED at {step}: {error!r}; rolling back this step")
+                    self.state["steps"][step] = f"crashed: {error!r}"[:300]
+                    self.state["steps"][step] += "; rolled back" if self.rollback(step) else "; ROLLBACK FAILED"
+                    if not isinstance(error, Exception):
+                        raise
+                    return 2
                 finally:
                     self.save()
                 self.state["steps"][step] = "ok"
@@ -216,6 +236,12 @@ class Release:
 
 class Fatal(Exception):
     """A step failed in a way no rollback undoes; a person acts."""
+
+
+def install(region, relay, edge):
+    """The region's install command: pbh install unless the config names another (a staging stand-in)."""
+    template = region.get("install", f"sudo -n {gate.PBH} install --relay-image {{relay}} --edge-image {{edge}}")
+    return template.format(relay=shlex.quote(relay), edge=shlex.quote(edge))
 
 
 def restore_advice(backup, cfg):

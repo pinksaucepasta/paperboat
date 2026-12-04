@@ -20,11 +20,11 @@ class Fake:
         if "support_report_groups" in script:
             return 0, "0\n"
         if "paperboat-backup" in script:
-            return 0, "/var/backups/paperboat/database-1.dump\n"
+            return 0, "/var/backups/paperboat/database-1.dump\nDatabase backup completed.\n"
         if "server-rollout.json" in script:
             return 0, "paperboat-server:old\n"
         if "image.revision" in script:
-            return 0, SERVING + "\n"
+            return 0, (COMMIT if "relay:new" in script or "edge:new" in script else SERVING) + "\n"
         if "docker ps --filter" in script:
             return 0, "paperboat-pbh-relay relay:old\npaperboat-pbh-edge edge:old\n"
         return 0, ""
@@ -129,6 +129,39 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(any("--canary-stop" in s for _, s in fake.calls))
         self.assertNotIn("restore-database.sh", said)
 
+    def test_a_failed_rollout_that_already_switched_is_not_called_rolled_back(self):
+        fake = Fake(red="paperboat --image srv:new")
+        original = fake.sh
+        fake.sh = lambda h, s: (0, "srv:new\n") if "server-rollout.json" in s and any("paperboat --image srv:new" in c for _, c in fake.calls) else original(h, s)
+        code, state, said = run(fake)
+        self.assertEqual(code, 2)
+        self.assertTrue(state["steps"]["promote"].startswith("stopped"))
+        self.assertNotIn("restore-database.sh", said)
+
+    def test_an_interrupt_during_traffic_takes_the_share_off(self):
+        fake = Fake()
+        original = fake.sh
+
+        def sh(host, script):
+            if "support_report_groups" in script:
+                raise KeyboardInterrupt
+            return original(host, script)
+        fake.sh = sh
+        with self.assertRaises(KeyboardInterrupt):
+            run(fake)
+        self.assertTrue(any("--canary-stop" in s for _, s in fake.calls))
+
+    def test_a_region_image_from_another_commit_is_refused_before_install(self):
+        fake = Fake()
+        out = []
+        with tempfile.TemporaryDirectory() as d:
+            r = release.Release({**CFG, "state_dir": d}, SimpleNamespace(commit=COMMIT, server_image="srv:new",
+                                relay_image="relay:stale", edge_image="edge:new"), fake.sh, fake.local, wall=fake.wall,
+                                sleep=fake.sleep, say=out.append, require_main=lambda c: None)
+            self.assertEqual(r.run(), 1)
+        self.assertEqual(list(r.state["steps"])[-1], "regions")
+        self.assertFalse(any("install --relay-image" in s for _, s in fake.calls))
+
     def test_a_held_lock_changes_nothing(self):
         fake = Fake(red="noclobber")
         code, state, said = run(fake)
@@ -137,11 +170,20 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(any("paperboat-backup" in s for _, s in fake.calls))
 
 
+class Install(unittest.TestCase):
+    def test_pbh_by_default_and_a_configured_command_otherwise(self):
+        self.assertEqual(release.install({}, "r:1", "e:1"),
+                         "sudo -n /usr/local/lib/paperboat-selfhost/pbh install --relay-image r:1 --edge-image e:1")
+        self.assertEqual(release.install({"install": "stand-in {relay} {edge}"}, "r 1", "e:1"), "stand-in 'r 1' e:1")
+
+
 class Files(unittest.TestCase):
     def test_the_example_config_has_every_key_the_release_reads(self):
-        import json, pathlib
-        example = json.loads((pathlib.Path(release.__file__).parent / "release.example.json").read_text())
-        self.assertEqual(set(CFG) - set(example), set())
+        import json, pathlib, re
+        here = pathlib.Path(release.__file__).parent
+        example = json.loads((here / "release.example.json").read_text())
+        read = set(re.findall(r'self\.c(?:\.get\(|\[)"(\w+)"', (here / "release.py").read_text())) - {"state_dir"}
+        self.assertEqual(read - set(example), set())
 
     def test_the_caddyfile_imports_the_canary_route_and_keeps_two_rollout_upstreams(self):
         import pathlib, re

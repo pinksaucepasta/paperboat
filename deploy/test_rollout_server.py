@@ -226,6 +226,8 @@ class ServerRolloutTest(unittest.TestCase):
         stop = self.operations.index(['docker', 'stop', '--time', '30', module.CANARY])
         start = next(i for i, a in enumerate(self.operations) if module.CANARY in a and 'run' in a)
         self.assertLess(stop, start)
+        migrate = next(i for i, a in enumerate(self.operations) if a[-2:] == ['migrate', '--pre-deploy'])
+        self.assertLess(migrate, start)
         self.assertEqual(json.loads(self.rollout.state_path.read_text() if self.rollout.state_path.exists() else '{}'), {})
 
     def test_canary_refuses_a_stale_image_before_anything_changes(self):

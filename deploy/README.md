@@ -229,7 +229,7 @@ The state (each step's result, the backup's path, each region's previous images)
 | probes | every vantage runs its checks of the API host against the canary host (`status_report.py --check <api> <canary>`), each `interval`, for `probe_seconds` | canary removed |
 | traffic | `--canary-weight <share>`: that percent of new API clients, sticky by cookie, for `traffic_seconds`; also red on any server 5xx in `support_report_groups` since the share started | share off, canary removed |
 | promote | share off, `rollout-server.py --image` (drained handover), then the post-deploy migrations; the canary keeps running as the next release's canary slot | the previous server keeps serving, canary removed; a failed post-deploy migration stops the release with the new server serving (fix forward) |
-| regions | India, then EU, then US: `pbh install` of the new relay and edge, then the other regions' vantages (`status_report.py --check`) stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
+| regions | India, then EU, then US: both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the other regions' vantages (`status_report.py --check`) stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
 | console | `PB_CONSOLE_COMMIT=<sha> tools/console-prod.sh`: the slot swap keeps the old slot when the new one does not answer | reported; the old slot serves |
 
 Exit 0 done, 1 red and rolled back, 2 a rollback or a post-deploy migration failed (act by hand), 3 refused before any
@@ -250,8 +250,8 @@ path. Restore only if the previous server fails because of them: stop every serv
 (`server-rollout.json`'s active and retired ones, and `paperboat-server-canary`), then on the database host run
 `restore-database.sh <dump>` (install it as `/usr/local/sbin/paperboat-restore-database`). It refuses while the
 application role (`PAPERBOAT_DATABASE_ROLE`, default `paperboat`) holds a connection, restores into a scratch database,
-and swaps it in, keeping the old one as `<database>_before_<time>`. Then start the previous image with
-`rollout-server.py --rollback --image <previous>`.
+and swaps both names in one transaction, keeping the old one as `<database>_before_<time>`. Then start the previous
+image with `rollout-server.py --rollback --schema-skew-ok --image <previous>` (the restored schema is that server's own).
 
 ### Server setup for releases (once per server host)
 

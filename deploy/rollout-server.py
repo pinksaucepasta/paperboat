@@ -299,7 +299,9 @@ class Rollout:
 
     def stop_canary(self):
         """Take the canary out of the API route and remove its container (its logs are kept as a retired server's)."""
-        self.route_canary(0)
+        # Always written and reloaded: after a failed reload the file can say "off" while Caddy still routes a share.
+        (self.root / CANARY_ROUTE).write_text(canary_route(0))
+        self.reload()
         if self.run(['docker', 'container', 'ls', '-a', '--filter', f'name=^/{CANARY}$', '--format', '{{.Names}}']).strip():
             self.run(['docker', 'stop', '--time', '30', CANARY], timeout=40)
             self.keep_logs(CANARY)
@@ -406,10 +408,10 @@ class Rollout:
         # Post-deploy migrations run once the new server serves every new request. A failure keeps it serving: fix forward.
         try:
             self.migrate(image, pre_deploy=False)
-        except RolloutError as error:
+            schema_after = self.schema()
+        except (RolloutError, subprocess.SubprocessError, ValueError) as error:
             raise PostDeployFailed(f'The new server is serving, but its post-deploy migrations failed: {error} '
                                    'Fix forward with a new migration; nothing was rolled back.') from None
-        schema_after = self.schema()
         if schema_after != schema:
             state['schema'] = schema_after
             state.setdefault('migrated_from', schema_before)

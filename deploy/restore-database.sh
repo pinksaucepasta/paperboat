@@ -28,7 +28,8 @@ if ! timeout 3600 runuser -u postgres -- pg_restore -d "$scratch" --exit-on-erro
 fi
 refuse_connected  # again: a server may have started during the restore
 kept=${database}_before_$(date -u +%Y%m%dT%H%M%SZ)
-pg -v db="$database" -v kept="$kept" -v scratch="$scratch" <<'SQL'
+# One transaction: both renames or neither, so a failed second one never leaves no database.
+pg -1 -v db="$database" -v kept="$kept" -v scratch="$scratch" <<'SQL'
 ALTER DATABASE :"db" RENAME TO :"kept";
 ALTER DATABASE :"scratch" RENAME TO :"db";
 SQL
