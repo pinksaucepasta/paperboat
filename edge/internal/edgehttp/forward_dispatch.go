@@ -290,6 +290,11 @@ func (l *SharedTLSListener) Admit(host string) error {
 		return forward.ErrDraining // as Inject: an ended listener is draining, not a holder that lost the name
 	}
 	adm, ok := l.resolveHost(host)
+	// The carrier is attached here but the server's answer timed out: take the visitor, dispatch waits for that
+	// answer (awaitAdmission); refusing gave the forwarding node's 503 (12-03 anvit 17:36Z, us-west-1 authority=timeout).
+	if ok && adm.https && adm.authority == "timeout" {
+		return nil
+	}
 	if !ok || !(adm.selected != nil || adm.authorizedHTTPS || adm.infrastructureHTTPS) {
 		if l.holdableName != nil && l.holdableName(host) {
 			logUnserved("forward_refused", host, "resolved", ok, "carrier_route", adm.https, "decisions", len(adm.decisions), "sync_age_ms", syncAge(l.authority))

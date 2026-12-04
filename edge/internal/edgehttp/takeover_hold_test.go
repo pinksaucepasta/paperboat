@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 func TestHoldSetBoundsOverallPerNameAndKeepsAReserve(t *testing.T) {
@@ -229,5 +230,29 @@ func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("status %d, want 204 once the carrier's name is confirmed", response.StatusCode)
+	}
+}
+
+// A peer forwarding a visitor of a name whose carrier is attached here is not refused because the server's answer
+// timed out: dispatch waits for it. Before, Admit refused and the forwarding edge answered 503 (12-03 anvit 17:36Z).
+func TestSharedTLSAdmitTakesAttachedCarrierAfterAuthorityTimeout(t *testing.T) {
+	match, _ := browserTestMatch()
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	defer registry.Close()
+	slow := func(context.Context, string) error { return context.DeadlineExceeded }
+	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return false }, slow, nil)
+	defer shared.Close()
+	if err := shared.Admit(match.Host); err != nil {
+		t.Fatalf("Admit after an authority timeout with the carrier here: %v, want taken", err)
+	}
+	denied := func(context.Context, string) error { return connectorprotocol.ErrIngressDenied }
+	refusing := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return false }, denied, nil)
+	defer refusing.Close()
+	if err := refusing.Admit(match.Host); err == nil {
+		t.Fatal("Admit took a name the server denied")
 	}
 }
