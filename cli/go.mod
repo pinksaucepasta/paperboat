@@ -29,7 +29,7 @@ require (
 	github.com/google/renameio/v2 v2.0.2
 	github.com/google/uuid v1.6.0
 	github.com/hinshun/vt10x v0.0.0-20220301184237-5011da428d02
-	github.com/junegunn/fzf v0.73.1
+	github.com/junegunn/fzf v0.74.5
 	github.com/klauspost/compress v1.20.3
 	github.com/libp2p/go-yamux/v5 v5.1.0
 	github.com/pinksaucepasta/paperboat/relay v0.20261120.0
