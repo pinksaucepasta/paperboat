@@ -39,8 +39,8 @@ func portsLabel(ps []PortRange) string {
 }
 
 // Changes lists the enforced access that differs between before and after: grants added,
-// removed, or with different ports (shown as lost then gained). Owner access never changes
-// with the policy and is not listed.
+// removed, or with different ports (shown as lost then gained). The owner's default access is
+// listed only where a deny takes it away or gives it back.
 func Changes(before, after Compiled) []Change {
 	var out []Change
 	b, a := before.unowned(before.Enforced()), after.unowned(after.Enforced())
@@ -58,6 +58,19 @@ func Changes(before, after Compiled) []Change {
 				out = append(out, Change{Change: "lost", Access: before.access(b[i])}, Change{Change: "gained", Access: after.access(a[j])})
 			}
 			i, j = i+1, j+1
+		}
+	}
+	for _, m := range after.x.inv.Machines {
+		t := Target{Kind: "machine", ID: m.ID}
+		for _, action := range MachineCapabilities {
+			if !after.owns(m.PersonalOwner, t, action) {
+				continue
+			}
+			was, is := before.Decide(m.PersonalOwner, t, action, 0).Allowed, after.Decide(m.PersonalOwner, t, action, 0).Allowed
+			if was != is {
+				change := map[bool]string{true: "gained", false: "lost"}[is]
+				out = append(out, Change{Change: change, Access: Access{Subject: after.x.userLabel(m.PersonalOwner), Target: after.x.targetLabel(t), Action: action, Reason: "owner"}})
+			}
 		}
 	}
 	return out

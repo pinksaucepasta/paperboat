@@ -154,8 +154,10 @@ func (c *machineCapabilityController) Enabled(capability string) bool {
 		return desired.PreviewManage
 	case "private.access.v1":
 		return desired.PrivateAccess
+	case "config.compare.v1", "inspector.v1", "recording.v1":
+		return true // not services the policy turns off: config sync, the preview inspector, session recording
 	default:
-		return true
+		return false // a capability nobody named here is never admitted by accident
 	}
 }
 

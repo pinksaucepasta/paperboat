@@ -337,8 +337,9 @@ device bearer, `machines:connect`, no new scope. Scoped API tokens and recipe
 sessions are refused, as for the inbox route; the workspace selector is
 validated but does not scope the inbox request.
 Incoming terminal/exec, managed SSH, file receiving, preview/tunnel serving, keep-awake and
-ENV injection default on. Disabling an incoming capability does not disable outgoing
-access. Capabilities never replace exact-resource authorization, revocation or readiness.
+ENV injection default on; a deny rule in the machine's home access policy turns a service off
+(for its owner too). Turning an incoming service off does not disable outgoing access, and it
+never replaces exact-resource authorization, revocation or readiness.
 
 ### Preview Leases
 

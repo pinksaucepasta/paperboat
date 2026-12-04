@@ -341,9 +341,9 @@ Finite operations finish before replacement, and previews and tunnels restart.
 The initial migration from an older runtime requires its existing work to stop.
 
 A machine can initiate
-authorized operations and can receive the incoming services enabled in its capability
-settings. Terminal, managed SSH, native file receiving, and preview/tunnel serving are
-enabled by default.
+authorized operations and can receive the incoming services its access policy allows.
+Terminal, managed SSH, native file receiving, and preview/tunnel serving are on by
+default; a deny rule in the policy turns one off (pb policy set).
 
 `pb pair` performs the same unified-machine enrollment when invoked by a dashboard-issued
 one-shot install command. It does not select a permanent host or client role.

@@ -6,7 +6,7 @@ Manage machines
 
 List and manage the machines enrolled in your account: print the command that enrolls a new
 one (add), rename it, choose whether it may sleep (availability), tag it, or revoke it. To turn
-a service off on a machine, deny it in the policy (pb policy edit: src ["*"], dst the machine). These commands name any enrolled machine by name
+a service off on a machine, deny it in the policy (a rule {"src": ["*"], "dst": ["machine:NAME"], "deny": [...]} saved with pb policy set). These commands name any enrolled machine by name
 or ID; pb setup is what configures the machine you are sitting at. Revoking disconnects the
 enrollment, it does not just hide the machine from the list.
 

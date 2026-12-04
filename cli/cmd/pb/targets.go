@@ -51,7 +51,7 @@ func selectEnvironment(ctx context.Context, client *api.Client, title string) (s
 	machines = terminalHostMachines(machines)
 	items := make([]selector.Item, 0, len(machines))
 	for _, machine := range machines {
-		if !machine.Capabilities.TerminalHost.Configured || !machine.Capabilities.TerminalHost.Observed {
+		if !machine.Capabilities.TerminalHost.Configured || !machine.Capabilities.TerminalHost.Observed || machine.PolicyOff("terminal") {
 			continue
 		}
 		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: "machine " + machineStatusSearch(machine)})
@@ -212,6 +212,9 @@ func terminalHostMachines(machines []api.UserMachine) []api.UserMachine {
 func terminalHostError(machine api.UserMachine) error {
 	if !machine.Capabilities.TerminalHost.Configured {
 		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to host terminals."}
+	}
+	if machine.PolicyOff("terminal") {
+		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy gives you no terminal on this machine; see pb policy explain."}
 	}
 	if !machine.Online || !machine.Capabilities.TerminalHost.Observed {
 		return &api.APIError{Code: "machine_offline", Message: "This terminal host is offline."}

@@ -116,6 +116,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	if sessionID == "" && !destination.Capabilities.FileReceive.Configured {
 		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
 	}
+	if sessionID == "" && destination.PolicyOff("files") {
+		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
+	}
 
 	if !jsonOutput {
 		fmt.Fprintf(cobraCommand.ErrOrStderr(), "Sending to %s (%s)\n", destination.Alias, destination.ID)

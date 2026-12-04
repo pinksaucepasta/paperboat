@@ -49,6 +49,18 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	if !slices.Equal(ids, []string{"terminal", "sessions", "send", "environment-variables", "keep-awake", "rename"}) {
 		t.Fatalf("host actions=%v", ids)
 	}
+	// A policy deny aimed at the viewer hides what the switches alone would still offer.
+	machine.Permissions = []string{"exec"}
+	ids = ids[:0]
+	for _, action := range machineHomeActions(machine) {
+		ids = append(ids, action.ID)
+	}
+	if !slices.Equal(ids, []string{"environment-variables", "keep-awake", "rename"}) {
+		t.Fatalf("policy-denied actions=%v", ids)
+	}
+	if err := terminalHostError(machine); err == nil {
+		t.Fatal("a terminal the policy denies must not be offered")
+	}
 }
 
 func TestMachineStatusSummaryShowsIncomingCapabilityCount(t *testing.T) {
@@ -276,6 +288,7 @@ func TestCompatibilityOnlyCommandsAreAbsent(t *testing.T) {
 	}
 	for parentName, removed := range map[string][]string{
 		"config":   {"enable", "disable"},
+		"machine":  {"capabilities"}, // the access policy is the one way to turn a service off
 		"preview":  {"create", "revoke"},
 		"session":  {"purge"},
 		"sessions": {"purge"},

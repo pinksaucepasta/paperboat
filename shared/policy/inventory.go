@@ -35,6 +35,9 @@ type Machine struct {
 	Alias string
 	// PersonalOwner is the account that owns a personal machine; empty for a team-owned one.
 	PersonalOwner string
+	// Off lists the actions the machine's own personal policy turns off there for everyone, read in a
+	// team workspace (the server's machine_policy_denies); a personal workspace sees its own denies.
+	Off []string
 }
 
 // Resource is a preview or tunnel, the target of inspect and replay.

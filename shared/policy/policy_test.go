@@ -205,6 +205,32 @@ func TestDenyBeatsOwnerOnTheirMachine(t *testing.T) {
 	}
 }
 
+// Saving a deny that takes the owner's terminal away lists that loss, so the save asks to confirm it.
+func TestChangesListTheOwnerLosingAServiceToADeny(t *testing.T) {
+	before := mustCompile(t, `{"rules": []}`, personal())
+	after := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:laptop"], "deny": ["terminal"]}]}`, personal())
+	got := Changes(before, after)
+	if len(got) != 1 || got[0].Change != "lost" || got[0].Action != ActionTerminal || got[0].Reason != "owner" {
+		t.Fatalf("changes=%+v", got)
+	}
+	if back := Changes(after, before); len(back) != 1 || back[0].Change != "gained" {
+		t.Fatalf("removing the deny gives it back: %+v", back)
+	}
+}
+
+// A service a shared machine's own personal policy turns off is off in the team too, whatever the team grants.
+func TestTeamDecideSeesTheMachinesOwnOff(t *testing.T) {
+	inv := team()
+	inv.Machines[2].Off = []string{ActionTerminal}
+	c := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "allow": ["terminal", "files"]}]}`, inv)
+	if d := c.Decide("bo", machine("m-web1"), ActionTerminal, 0); d.Allowed {
+		t.Fatalf("the machine's own deny beats a team grant: %+v", d)
+	}
+	if d := c.Decide("bo", machine("m-web1"), ActionFiles, 0); !d.Allowed {
+		t.Fatalf("a service the machine keeps on follows the team rule: %+v", d)
+	}
+}
+
 func TestTeamOwnershipGivesOnlyInspectorRights(t *testing.T) {
 	c := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["inspect", "replay"]}]}`, team())
 	pv := Target{Kind: "preview", ID: "pv-1"}

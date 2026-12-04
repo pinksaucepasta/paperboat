@@ -367,13 +367,13 @@ func actionHomeMachines(command *cobra.Command) error {
 
 func machineHomeActions(machine api.UserMachine) []selector.Item {
 	actions := make([]selector.Item, 0, 6)
-	if machine.Capabilities.TerminalHost.Configured {
+	if machine.Capabilities.TerminalHost.Configured && !machine.PolicyOff("terminal") {
 		actions = append(actions,
 			selector.Item{ID: "terminal", Title: "Open terminal", Description: "Start a new session and attach"},
 			selector.Item{ID: "sessions", Title: "Sessions on this machine", Description: "Reattach, rename or close"},
 		)
 	}
-	if machine.Capabilities.FileReceive.Configured {
+	if machine.Capabilities.FileReceive.Configured && !machine.PolicyOff("files") {
 		if sourceMachineID, err := configuredMachineID(); err != nil || sourceMachineID != machine.ID {
 			actions = append(actions, selector.Item{ID: "send", Title: "Send files", Description: "Search, drop or paste files to send"})
 		}

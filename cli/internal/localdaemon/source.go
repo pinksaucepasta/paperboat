@@ -167,7 +167,7 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 			items = append(items, localapi.CompletionItem{Kind: "machine", Value: machine.Alias, Description: description, EnvironmentID: machine.EnvironmentID})
 		}
 		items = append(items, localapi.CompletionItem{Kind: "machine", Value: machine.ID, Description: description, EnvironmentID: machine.EnvironmentID})
-		if machine.Capabilities.FileReceive.Configured && machine.State != "revoked" && machine.State != "deleted" {
+		if machine.Capabilities.FileReceive.Configured && !machine.PolicyOff("files") && machine.State != "revoked" && machine.State != "deleted" {
 			if machine.Alias != "" {
 				items = append(items, localapi.CompletionItem{Kind: "transfer_target", Value: machine.Alias, Description: description, EnvironmentID: machine.EnvironmentID})
 			}

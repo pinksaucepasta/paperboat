@@ -14,7 +14,6 @@ import (
 func TestLocalCommandArgumentsFailBeforeAuthenticationWithoutFaultCapture(t *testing.T) {
 	for _, args := range [][]string{
 		{"machine", "availability", "PRIVATE_MACHINE", "--mode", "PRIVATE_MODE", "--json"},
-		{"machine", "capabilities", "PRIVATE_MACHINE", "--json"},
 		{"session", "rename", "PRIVATE_MACHINE", "PRIVATE_SESSION", "default", "--json"}, // "default" is reserved; any other text is a valid name since 7f83cc386
 		{"env", "init", "--json"},
 		{"env", "recover", "--json"},

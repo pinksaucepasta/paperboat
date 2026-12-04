@@ -693,7 +693,7 @@ the device, its approval link is approved as the owner (`approve_cli_login`), an
 The row is LAST: the network cut, the logout and the reset sign the shared machine out or change its setup, so they run after the
 non-destructive checks, and the machine is signed in as the owner again before the row ends (also in cleanup).
 
-Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, `--managed-ssh`, `--recovery-output`, foreground, machine-guard)
+Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, `--recovery-output`, foreground, machine-guard)
 have no smoke check on main beyond the interrupted and recovered setup above; `auth_lifecycle.py`'s signed-out commands run after its
 logout on the shared machine rather than under a throwaway HOME, because the check's own logout is what makes them signed out.
 

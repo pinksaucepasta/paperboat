@@ -20,6 +20,9 @@ func TestMachineCapabilityControllerClosesAdmissionBeforeCleanup(t *testing.T) {
 	if !controller.Enabled("ssh.v1") || !controller.Enabled("exec.v1") || !controller.Enabled("private.access.v1") {
 		t.Fatal("applied policy did not gate capabilities")
 	}
+	if controller.Enabled("unknown.v1") || !controller.Enabled("config.compare.v1") || !controller.Enabled("recording.v1") || !controller.Enabled("inspector.v1") {
+		t.Fatal("unknown capabilities must stay closed; config compare, recording and the inspector are not policy services")
+	}
 
 	cleanupStarted := false
 	controller.SetReconciler(func(_ context.Context, previous, next machineCapabilitySelection) error {

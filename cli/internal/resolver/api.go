@@ -342,6 +342,9 @@ func terminalCapabilityError(machine api.UserMachine) error {
 	if !machine.Capabilities.TerminalHost.Configured {
 		return &api.APIError{Status: http.StatusConflict, Code: "machine_capability_unavailable", Message: "This machine is not configured to host terminals."}
 	}
+	if machine.PolicyOff("terminal") {
+		return &api.APIError{Status: http.StatusConflict, Code: "machine_capability_unavailable", Message: "The access policy gives you no terminal on this machine; see pb policy explain."}
+	}
 	if slices.Contains([]string{"revoked", "disconnected", "deleted"}, machine.State) {
 		return nil
 	}

@@ -35,7 +35,7 @@ func (c Compiled) Enforced() []Grant {
 	return out
 }
 
-// owns is the owner guardrail, which no rule can take away: a personal machine's owner may
+// owns is the owner default, which only a full-port deny on a machine service takes away: a personal machine's owner may
 // do everything on it in the personal workspace, and the owner of a preview or tunnel, or of
 // the personal machine it runs on, may always inspect and replay it, and the team owner keeps
 // the team ENV.
@@ -103,12 +103,13 @@ func portsContain(ps []PortRange, port int) bool {
 // machine (the owner can still edit the policy, so nobody locks themselves out). port is used for
 // private_access; 0 asks whether any port is allowed. Guardrails outside the policy (suspension,
 // membership state, entitlement) are the server's.
-// shortcut: a team workspace's Decide does not see a deny in a member's personal policy that turns a
-// service off on their machine for everyone; the server enforces it (machine_policy_denies), explain
-// does not name it yet.
+// A service a shared machine's own personal policy turns off (Machine.Off) is off in a team too.
 func (c Compiled) Decide(account string, t Target, action string, port int) Decision {
 	if _, ok := c.x.byAccount[account]; !ok {
 		return Decision{Reason: "unknown_subject"}
+	}
+	if m, ok := c.x.byMachineID[t.ID]; ok && t.Kind == "machine" && slices.Contains(m.Off, action) {
+		return Decision{Reason: "denied_by_rule"}
 	}
 	allows, denies := c.matching(c.Allows, account, t, action), c.matching(c.Denies, account, t, action)
 	denied := len(denies) > 0 && (action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port)))

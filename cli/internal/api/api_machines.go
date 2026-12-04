@@ -79,10 +79,10 @@ type HostKeyConflict struct {
 	MachineName string `json:"machine_name,omitempty"`
 }
 
-// ManagedSSHOff reports that the policy gives the viewer no managed SSH on this machine (a deny turns it off for
-// the owner too). A listing without permissions says nothing.
-func (m UserMachine) ManagedSSHOff() bool {
-	return m.Permissions != nil && !slices.Contains(m.Permissions, "managed_ssh")
+// PolicyOff reports that the policy gives the viewer no action (terminal, files, managed_ssh...) on this machine
+// (a deny turns it off for the owner too). A listing without permissions says nothing.
+func (m UserMachine) PolicyOff(action string) bool {
+	return m.Permissions != nil && !slices.Contains(m.Permissions, action)
 }
 
 // CurrentSSH returns the listed SSH target when it is complete and belongs to the machine's
