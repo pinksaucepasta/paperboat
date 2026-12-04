@@ -1,4 +1,5 @@
 ---
+import Icon from "./Icon.astro"
 /**
  * "Built for how you work": three use cases behind tabs, each a short list and a mockup. No script:
  * radio inputs pick the tab, as in Install and Plans. On a phone the two mockups stack.
@@ -88,7 +89,7 @@ const activity = [
                 </div>
               ))}
             </dl>
-            <a class="d-link" href={item.href}>{item.more} →</a>
+            <a class="d-link" href={item.href}>{item.more} <Icon name="arrow-right" class="link-arrow" /></a>
           </div>
           <div class={`stage ${art[item.key]}`}>
             {item.key === "agents" && (

@@ -1,4 +1,5 @@
 ---
+import Icon from "../../components/Icon.astro"
 /**
  * One comparison, in the order Tailscale, NetBird and Pangolin use: the verdict, who should pick
  * which, the rows that matter at a glance, what Paperboat adds, what the other product does better,
@@ -132,7 +133,7 @@ const schema = [
         <div class="price-col">
           <h3>Paperboat</h3>
           <ul>{paperboat.pricing.map((line) => <li>{line}</li>)}</ul>
-          <a class="price-src" href="/pricing/">Paperboat pricing →</a>
+          <a class="price-src" href="/pricing/">Paperboat pricing <Icon name="arrow-right" class="link-arrow" /></a>
         </div>
       </div>
     </section>

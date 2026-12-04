@@ -1,4 +1,5 @@
 ---
+import Icon from "./Icon.astro"
 /** Product moments on a three-column grid: terminals, private access, previews, recipes, and a full-width strip comparing it to Tailscale and NetBird. */
 import { installerBase, localDomain, previewDomain } from "../site"
 const addresses = [`3000.studio.${localDomain}`, `grafana.homelab.${localDomain}`, `jellyfin.${localDomain}`, `studio.${localDomain}`]
@@ -33,7 +34,7 @@ const checks = [
         <h3>Close the laptop. Keep the shell.</h3>
         <p>Terminals run on the machine, not on your laptop. Come back hours later, from any computer, and pick up where you left off.</p>
       </div>
-      <a class="d-link" href="/features/terminal/">Terminals →</a>
+      <a class="d-link" href="/features/terminal/">Terminals <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="art g-harbor term-art">
       <div class="term">
@@ -51,7 +52,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       <div>
         <h3>Every port gets its own address.</h3>
         <p>Real HTTPS, by name. Only you can reach it.</p>
-        <a class="d-link" href="/features/private-access/">Private access →</a>
+        <a class="d-link" href="/features/private-access/">Private access <Icon name="arrow-right" class="link-arrow" /></a>
       </div>
     </div>
     <div class="art g-fuji addr-art">
@@ -64,7 +65,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       <div>
         <h3>Share what you're building.</h3>
         <p>Localhost on a public link in one command. Turn on capture and every request is kept, so you can replay it.</p>
-        <a class="d-link" href="/features/previews/">Previews →</a>
+        <a class="d-link" href="/features/previews/">Previews <Icon name="arrow-right" class="link-arrow" /></a>
       </div>
     </div>
     <div class="art g-tide prev-art">
@@ -84,7 +85,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
         <h3>Every new machine, ready from the start.</h3>
         <p>Spin up one sandbox or a hundred, for development, agents, pull request reviews or tests. Each joins set up your way.</p>
       </div>
-      <a class="d-link" href="/features/recipes/">Recipes →</a>
+      <a class="d-link" href="/features/recipes/">Recipes <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="art g-ridge recipe-art">
 <pre class="recipe-term"><span class="dim"># in your sandbox template</span>
@@ -102,7 +103,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
         <h3>No network adapter. Your network stays as it is.</h3>
         <p>Tailscale and NetBird add a network adapter to your computer. Paperboat's networking runs inside the <code>pb</code> app instead (userspace networking), so nothing in your operating system changes. Each machine gets a local address like 127.100.0.7, and your apps connect to that.</p>
       </div>
-      <a class="d-link" href="/features/private-access/">Private access →</a>
+      <a class="d-link" href="/features/private-access/">Private access <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="fit">
       <table class="fit-table">

@@ -1,4 +1,5 @@
 ---
+import Icon from "../../components/Icon.astro"
 import UseCase from "../../layouts/UseCase.astro"
 import Row from "../../components/Row.astro"
 import { addonPrices, installerBase, plans } from "../../site"
@@ -274,7 +275,7 @@ $ curl -fsSL {installerBase} \
         ))
       }
     </ol>
-    <a class="d-link sec-link" href="/security/">How access and revocation work →</a>
+    <a class="d-link sec-link" href="/security/">How access and revocation work <Icon name="arrow-right" class="link-arrow" /></a>
   </section>
 </UseCase>
 

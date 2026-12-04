@@ -1,4 +1,5 @@
 ---
+import Icon from "../../components/Icon.astro"
 import { Image } from "astro:assets"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
@@ -125,7 +126,7 @@ const commands: [string, string][] = [
           <span class="d-float src d-mono">https://127.0.0.1:8443</span>
           <span class="d-float src d-mono">/tmp/app.sock</span>
         </div>
-        <span class="arrow" aria-hidden="true">→</span>
+        <span class="arrow" aria-hidden="true"><Icon name="arrow-right" class="link-arrow" /></span>
         <span class="d-float link d-mono">https://…{previewDomain}</span>
       </div>
     </Fragment>

@@ -1,4 +1,5 @@
 ---
+import Icon from "./Icon.astro"
 /**
  * "Open source": the repository as GitHub shows it (each top-level folder with its licence, from LICENSE) beside what
  * that means for a user. Only folders and licences that are in the repository; no self-host claim for the control plane.
@@ -56,7 +57,7 @@ const points: [string, string, string?][] = [
           <li>
             <b>{title}</b>
             <p>{line}</p>
-            {href && <a class="d-link more" href={href}>Self-hosting →</a>}
+            {href && <a class="d-link more" href={href}>Self-hosting <Icon name="arrow-right" class="link-arrow" /></a>}
           </li>
         ))
       }
@@ -66,7 +67,7 @@ const points: [string, string, string?][] = [
         <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d={githubPath} /></svg>
         View on GitHub
       </a>
-      <a class="d-link" href="/security/">How it's secured →</a>
+      <a class="d-link" href="/security/">How it's secured <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
   </div>
 </div>

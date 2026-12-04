@@ -1,4 +1,5 @@
 ---
+import Icon from "../components/Icon.astro"
 import Page from "../layouts/Page.astro"
 import Install from "../components/Install.astro"
 import Plans from "../components/Plans.astro"
@@ -33,7 +34,7 @@ const versus = [
   <div class="home">
     <section class="hero">
       <div class="hero-inner">
-        <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span><span>Recipes: set up <span class="announce-long">a hundred </span>machines<span class="announce-tail"> in one command</span></span><span aria-hidden="true">→</span></a>
+        <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span><span>Recipes: set up <span class="announce-long">a hundred </span>machines<span class="announce-tail"> in one command</span></span><Icon name="arrow-right" class="link-arrow" /></a>
         <h1 class="hero-title">Use every machine like it's right in front of you</h1>
         <p class="hero-lede">
           Paperboat connects your computers so you can run terminals, share files, create tunnels, and sync secrets and config across them.
@@ -82,7 +83,7 @@ const versus = [
       <div class="versus-head">
         <h2 class="d-title price-title" id="versus-title">Coming from another tool?</h2>
         <p>See what you keep, what you gain, and how to move over.</p>
-        <a class="button button-primary all" href="/compare/">All comparisons <span aria-hidden="true">→</span></a>
+        <a class="button button-primary all" href="/compare/">All comparisons <Icon name="arrow-right" class="link-arrow" /></a>
         <p class="also">Also: <a href="/compare/netbird/">vs NetBird</a></p>
       </div>
       <ul class="versus">

@@ -1,4 +1,5 @@
 ---
+import Icon from "./Icon.astro"
 /** Every feature as one cell of a hairline grid, tagged by what it is for, then the free-plan cell. */
 import Install from "./Install.astro"
 import { features } from "../features"
@@ -44,7 +45,7 @@ const items = cells.map(([slug, line]) => {
         <b>Every feature, free for personal use.</b>
         <p>$0 forever. No card needed. Nothing ever cut off.</p>
       </div>
-      <a href="/pricing/">See pricing →</a>
+      <a href="/pricing/">See pricing <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <Install tone="dark" />
   </div>

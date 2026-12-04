@@ -865,3 +865,10 @@ footer {
     radial-gradient(55% 50% at 10% 100%, #08130f, transparent 70%),
     linear-gradient(195deg, #e2d7a4 0%, #a5a30e 12%, #51664d 38%, #15332f 70%, #08130f 100%);
 }
+
+/* Link arrows are an icon: the text fonts' Latin subset has no →, so phones drew a fallback glyph. */
+.link-arrow {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}

@@ -125,7 +125,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                           ].map(([port, name]) => (
                             <div class="port d-mono">
                               <span class="port-n">:{port}</span>
-                              <span class="arrow" aria-hidden="true">→</span>
+                              <span class="arrow" aria-hidden="true"><Icon name="arrow-right" class="link-arrow" /></span>
                               <span class="port-name">{name}</span>
                             </div>
                           ))}
@@ -295,7 +295,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                 </span>
                 <b>{item.name}</b>
                 <span class="use-line">{item.line}</span>
-                <span class="use-go" aria-hidden="true">→</span>
+                <span class="use-go" aria-hidden="true"><Icon name="arrow-right" class="link-arrow" /></span>
               </a>
             </li>
           ))
