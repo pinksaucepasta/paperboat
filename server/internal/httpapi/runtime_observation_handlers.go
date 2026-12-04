@@ -50,7 +50,6 @@ type updateObservationRepository interface {
 type machineCapabilitiesRepository interface {
 	MachineCapabilitiesEnabled() bool
 	ResolveMachineCapabilities(context.Context, string, string) (usermachines.MachineCapabilityPolicy, error)
-	RecordMachineCapabilitiesObservation(context.Context, string, string, usermachines.MachineCapabilitiesObservation) error
 }
 
 type machineServicesRepository interface {
@@ -124,17 +123,16 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		var req struct {
-			MachineServices     *wire.Snapshot                               `json:"machine_services,omitempty"`
-			TerminalJoin        *usermachines.TerminalJoinObservation        `json:"terminal_join,omitempty"`
-			LazyRuntime         *lazyaccess.RuntimeObservation               `json:"lazy_runtime,omitempty"`
-			EnvironmentID       string                                       `json:"environment_id"`
-			ResourceID          string                                       `json:"resource_id"`
-			ReporterVersion     string                                       `json:"reporter_version"`
-			ReporterSHA256      string                                       `json:"reporter_sha256"`
-			SampledAt           time.Time                                    `json:"sampled_at"`
-			Availability        *usermachines.AvailabilityObservation        `json:"availability"`
-			MachineCapabilities *usermachines.MachineCapabilitiesObservation `json:"machine_capabilities"`
-			RuntimeDiagnostics  *struct {
+			MachineServices    *wire.Snapshot                        `json:"machine_services,omitempty"`
+			TerminalJoin       *usermachines.TerminalJoinObservation `json:"terminal_join,omitempty"`
+			LazyRuntime        *lazyaccess.RuntimeObservation        `json:"lazy_runtime,omitempty"`
+			EnvironmentID      string                                `json:"environment_id"`
+			ResourceID         string                                `json:"resource_id"`
+			ReporterVersion    string                                `json:"reporter_version"`
+			ReporterSHA256     string                                `json:"reporter_sha256"`
+			SampledAt          time.Time                             `json:"sampled_at"`
+			Availability       *usermachines.AvailabilityObservation `json:"availability"`
+			RuntimeDiagnostics *struct {
 				Capabilities        []string  `json:"capabilities"`
 				WorkerGeneration    uint64    `json:"worker_generation"`
 				OSBootID            string    `json:"os_boot_id"`
@@ -185,7 +183,7 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 		}
 		if req.Offline {
 			offline, ok := repo.(runtimeOfflineRepository)
-			if req.TerminalJoin != nil || req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.MachineCapabilities != nil || req.RuntimeDiagnostics != nil || req.Update != nil {
+			if req.TerminalJoin != nil || req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.RuntimeDiagnostics != nil || req.Update != nil {
 				writeError(w, r, http.StatusBadRequest, "invalid_request", "An offline goodbye carries no other observation.")
 				return
 			}
@@ -211,7 +209,7 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 				writeError(w, r, http.StatusForbidden, "terminal_join_denied", "Current signed host identity is required to record attachment.")
 				return
 			}
-			if req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.MachineCapabilities != nil || req.RuntimeDiagnostics != nil || req.Update != nil {
+			if req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.RuntimeDiagnostics != nil || req.Update != nil {
 				writeError(w, r, http.StatusBadRequest, "invalid_request", "Terminal join must be reported separately from presence.")
 				return
 			}
@@ -322,21 +320,6 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 						}
 					}
 				}
-			}
-		}
-		if req.MachineCapabilities != nil {
-			if machineCapabilities == nil {
-				auxiliaryRejections = append(auxiliaryRejections, runtimeAuxiliaryRejection{Observation: "machine_capabilities", Code: "capabilities_observation_unavailable"})
-			} else if err := machineCapabilities.RecordMachineCapabilitiesObservation(r.Context(), req.ResourceID, req.EnvironmentID, *req.MachineCapabilities); err != nil {
-				code := "capabilities_observation_unavailable"
-				if errors.Is(err, usermachines.ErrCapabilitiesInvalid) {
-					code = "capabilities_observation_invalid"
-				} else if errors.Is(err, usermachines.ErrCapabilitiesObservationStale) {
-					code = "capabilities_observation_stale"
-				} else {
-					captureRuntimeObservationFailure(r, "capabilities_observation_unavailable", err)
-				}
-				auxiliaryRejections = append(auxiliaryRejections, runtimeAuxiliaryRejection{Observation: "machine_capabilities", Code: code})
 			}
 		}
 		updateRecorded := false

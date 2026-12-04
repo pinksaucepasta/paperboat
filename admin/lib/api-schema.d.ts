@@ -2820,30 +2820,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/machines/{machine_id}/capabilities": {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                machine_id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set incoming machine capabilities
-         * @description Updates the authoritative desired capability set. Peer relay is opt-in and disabled unless explicitly selected.
-         */
-        put: operations["put_v1_machines_machine_id_capabilities"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/machines/{machine_id}/availability-policy": {
         parameters: {
             query?: never;
@@ -14002,28 +13978,6 @@ export interface components {
             enrolled_at?: string;
             /** Format: date-time */
             last_seen_at?: string;
-            machine_capabilities: {
-                /** @constant */
-                schema: "paperboat.machine-capabilities/v1";
-                desired: {
-                    terminal: boolean;
-                    managed_ssh: boolean;
-                    file_receive: boolean;
-                    preview_tunnel: boolean;
-                };
-                applied: {
-                    terminal: boolean;
-                    managed_ssh: boolean;
-                    file_receive: boolean;
-                    preview_tunnel: boolean;
-                };
-                /** Format: int64 */
-                desired_version: number;
-                /** Format: int64 */
-                applied_version: number;
-                status: string;
-                error_code?: string;
-            };
             installation?: {
                 /** Format: uri */
                 control_url: string;
@@ -22147,49 +22101,6 @@ export interface operations {
                 };
                 content?: never;
             };
-        };
-    };
-    put_v1_machines_machine_id_capabilities: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                machine_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: int64 */
-                    expected_version: number;
-                    desired: {
-                        terminal: boolean;
-                        managed_ssh: boolean;
-                        file_receive: boolean;
-                        preview_tunnel: boolean;
-                    };
-                };
-            };
-        };
-        responses: {
-            /** @description Machine capability policy accepted. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
         };
     };
     put_v1_user_machines_machine_id_availability_policy: {

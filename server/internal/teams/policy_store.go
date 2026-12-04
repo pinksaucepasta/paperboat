@@ -350,6 +350,14 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	if err = publishTagChangesTx(ctx, tx, cur.id, tagsBefore); err != nil {
 		return cur, nil, err
 	}
+	// A src ["*"] deny turns a service off on the machines this policy is home to: their switch column follows the new
+	// rules (its change revokes sessions and refreshes peers), and their next runtime observation answer carries the
+	// new on/off set, so they observe now.
+	if _, err = tx.Exec(ctx, `WITH home AS (SELECT array_agg(id) AS ids FROM live_user_machines
+ WHERE CASE WHEN $1::text = '' THEN user_id=$2 AND owner_team_id IS NULL ELSE owner_team_id=$1 END)
+ SELECT paperboat.refresh_machine_switches(coalesce(ids, '{}')), paperboat.publish_machine_topic(coalesce(ids, '{}'), 'config') FROM home`, w.TeamID, w.Owner); err != nil {
+		return cur, nil, err
+	}
 	err = tx.QueryRow(ctx, `UPDATE workspace_policies SET version=$2,source=$3,digest=$4,allow_private_access=$8,updated_at=now(),updated_by=nullif($5,''),updated_with_recipe=nullif($6,''),message=$7 WHERE id=$1 RETURNING updated_at`,
 		cur.id, next0.version, next0.source, next0.digest, in.actor, in.recipe, in.message, next0.allowPrivateAccess).Scan(&next0.updatedAt)
 	if err != nil {

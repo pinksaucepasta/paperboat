@@ -134,6 +134,16 @@ func localNativePrivateValidator(target interface {
 	}
 }
 
+// gateNativePrivate refuses a private-access binding while gate has private.access.v1 off.
+func gateNativePrivate(gate server.CapabilityGate, validator productionNativePrivateValidator) productionNativePrivateValidator {
+	return func(ctx context.Context, binding nativeprivate.Binding) error {
+		if gate != nil && !gate.Enabled("private.access.v1") {
+			return server.ErrNativePrivateBinding
+		}
+		return validator(ctx, binding)
+	}
+}
+
 func productionNativeCurrent(validators ...productionNativePrivateValidator) server.NativePrivateTCPCurrent {
 	if len(validators) == 0 {
 		return nil

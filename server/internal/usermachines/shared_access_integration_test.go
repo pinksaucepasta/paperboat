@@ -278,10 +278,6 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	desired := MachineCapabilitySelection{Terminal: true, FileReceive: true}
-	if _, err = service.SetMachineCapabilities(ctx, member, machine, "admin-capabilities", desired, managed.CapabilitiesDesiredVersion); err != nil {
-		t.Fatal(err)
-	}
 	if _, err = service.SetAvailabilityPolicy(ctx, member, machine, "admin-availability", "allow_sleep", managed.AvailabilityDesiredVersion); err != nil {
 		t.Fatal(err)
 	}
@@ -295,9 +291,6 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	_, err = authority.Mutate(ctx, owner, team, teams.MutationRequest{OperationID: "remove-admin", ExpectedGeneration: current.Generation, Action: "remove", AccountID: member})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if _, err = service.SetMachineCapabilities(ctx, member, machine, "admin-capabilities", desired, managed.CapabilitiesDesiredVersion); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("removed administrator replayed capabilities: %v", err)
 	}
 	if _, err = service.SetAvailabilityPolicy(ctx, member, machine, "admin-availability", "allow_sleep", managed.AvailabilityDesiredVersion); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("removed administrator replayed availability: %v", err)

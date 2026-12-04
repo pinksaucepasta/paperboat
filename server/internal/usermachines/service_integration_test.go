@@ -133,13 +133,8 @@ func TestSetupIsIdempotentAndPreservesCapabilities(t *testing.T) {
 	if first.Availability.DesiredMode != "allow_sleep" {
 		t.Fatalf("default availability mode=%q, want allow_sleep", first.Availability.DesiredMode)
 	}
-	if !first.Capabilities.TerminalHost.Configured || !first.MachineCapabilities.Desired.ManagedSSH {
-		t.Fatalf("unified defaults: %+v", first.MachineCapabilities)
-	}
-	selection := first.MachineCapabilities.Desired
-	selection.Terminal = false
-	if _, err := service.SetMachineCapabilities(ctx, userID, first.ID, "setup-capability-"+suffix, selection, first.MachineCapabilities.DesiredVersion); err != nil {
-		t.Fatal(err)
+	if !first.Capabilities.TerminalHost.Configured {
+		t.Fatalf("unified defaults: %+v", first.Capabilities)
 	}
 
 	var firstVersion int64
@@ -157,7 +152,7 @@ func TestSetupIsIdempotentAndPreservesCapabilities(t *testing.T) {
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines WHERE public_identity_key=$1`, input.PublicIdentityKey).Scan(&machineCount); err != nil {
 		t.Fatal(err)
 	}
-	if second.ID != first.ID || secondVersion != firstVersion || machineCount != 1 || second.MachineCapabilities.Desired.Terminal {
+	if second.ID != first.ID || secondVersion != firstVersion || machineCount != 1 {
 		t.Fatalf("first=%+v second=%+v versions=%d/%d count=%d", first, second, firstVersion, secondVersion, machineCount)
 	}
 	keepAwakeInput := input

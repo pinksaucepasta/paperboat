@@ -50,7 +50,7 @@ claiming that its outcome is known.
 
 ## Dashboard and CLI access
 
-Machine inventory and enrollment use `/v1/machines` and `/v1/machines/setup`.
+Incoming services are governed by the access policy (`/v1/workspaces/{ws}/policy`; a deny rule turns a service off on a machine);
 Incoming services are governed by `/v1/machines/{machine_id}/capabilities`;
 every machine can still initiate authorized outgoing access. Enrollment installs one
 runtime with incoming terminal/exec, managed SSH, file receiving and preview/tunnel

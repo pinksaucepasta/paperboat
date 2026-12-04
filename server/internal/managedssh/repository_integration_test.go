@@ -32,7 +32,7 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { store.Close() }) // the first cleanup runs last: later cleanups still use store
 	ctx := context.Background()
 	if err := db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
@@ -306,7 +306,10 @@ func testSharedSSHAuthority(t *testing.T, ctx context.Context, store *db.DB, ser
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',3,$3,$4)`, "billing_"+teamID, teamID, now.Add(-time.Hour), now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, teamID)
+	// Until the whole test ends: the caller keeps using SSH on the machine, now the paid team's (by policy, not management).
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, teamID)
+	})
 	// The entitlement transition fences outstanding team decisions.
 	team, err = authority.Get(ctx, owner, teamID)
 	if err != nil {
@@ -365,6 +368,11 @@ func testSharedSSHAuthority(t *testing.T, ctx context.Context, store *db.DB, ser
 	team, err = authority.Machine(ctx, owner, teamID, teams.MachineRequest{OperationID: "ssh-team-owned", ExpectedGeneration: team.Generation, MachineID: machine, Action: "transfer_to_team", Confirmation: machine})
 	if err != nil {
 		t.Fatalf("transfer SSH machine ownership: %v", err)
+	}
+	// Managing a team machine is not using SSH on it: the team policy grants that (the owner reads host keys below).
+	team, err = authority.GrantMachine(ctx, owner, teamID, teams.MachineGrantRequest{OperationID: "ssh-team-grant", ExpectedGeneration: team.Generation, MachineID: machine, Audience: "all_members", Capabilities: []string{"managed_ssh"}, Active: true})
+	if err != nil {
+		t.Fatalf("grant SSH use on the team machine: %v", err)
 	}
 	team, err = authority.Mutate(ctx, owner, teamID, teams.MutationRequest{OperationID: "ssh-admin", ExpectedGeneration: team.Generation, Action: "role", AccountID: member, Role: "admin"})
 	if err != nil {

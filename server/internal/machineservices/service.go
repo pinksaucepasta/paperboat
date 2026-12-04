@@ -166,6 +166,7 @@ const grantedPortsSQL = `WITH pair AS (
  WHERE m.id=ANY($2) AND m.revoked_at IS NULL AND m.deleted_at IS NULL
  AND m.state NOT IN ('pending','revoked','deleted') AND m.seat_state='occupied'
  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active')
+ AND NOT paperboat.machine_policy_denies($1, m.id, 'private_access')
 ), team AS MATERIALIZED (
  SELECT t.team_id,CASE WHEN t.owner_account=$1 THEN 'owner' ELSE member.role END AS role,
   paperboat.team_member_sso_ok(t.team_id,$1) AS sso_ok,p.id AS policy_id
@@ -323,7 +324,7 @@ func (s *Service) RuntimePolicy(ctx context.Context, environment, machine string
 		return p, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	e = tx.QueryRowContext(ctx, `SELECT (owner_team_id IS NULL AND personal_auto_enabled) OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.team_members member ON member.team_id=b.team_id AND member.active WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND paperboat.team_machine_capability_allowed(member.account_id,b.team_id,m.id,'private_access')) FROM paperboat.user_machines m WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL AND revoked_at IS NULL FOR UPDATE`, machine, environment).Scan(&p.AutomaticDiscoveryEnabled)
+	e = tx.QueryRowContext(ctx, `SELECT NOT paperboat.machine_policy_denies('',m.id,'private_access') AND ((owner_team_id IS NULL AND personal_auto_enabled) OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.team_members member ON member.team_id=b.team_id AND member.active WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND paperboat.team_machine_capability_allowed(member.account_id,b.team_id,m.id,'private_access'))) FROM paperboat.user_machines m WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL AND revoked_at IS NULL FOR UPDATE`, machine, environment).Scan(&p.AutomaticDiscoveryEnabled)
 	if machineServiceRowMissing(e) {
 		return p, ErrDenied
 	}
@@ -495,7 +496,7 @@ candidates AS (SELECT m.id FROM paperboat.user_machines m WHERE m.user_id=$1
  UNION SELECT t.created_by_host_id FROM paperboat.tunnels t JOIN bound ON bound.resource_kind='tunnel' AND bound.resource_id=t.id)
 SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy_generation,s.generation,s.expires_at,s.services,
  (m.user_id=$1 AND m.owner_team_id IS NULL AND m.personal_auto_enabled AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')
-  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active')) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation WHERE m.id IN (SELECT id FROM candidates) AND s.expires_at>now() AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL ORDER BY m.id LIMIT $2`, actor, MaxCandidateMachines()+1)
+  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active') AND NOT paperboat.machine_policy_denies($1,m.id,'private_access')) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation WHERE m.id IN (SELECT id FROM candidates) AND s.expires_at>now() AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL ORDER BY m.id LIMIT $2`, actor, MaxCandidateMachines()+1)
 	if e != nil {
 		return nil, e
 	}

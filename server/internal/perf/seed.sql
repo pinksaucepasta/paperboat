@@ -62,8 +62,8 @@ SELECT pg_temp.pid('machine', mi), owner, pg_temp.pid('env', mi),
        CASE WHEN mi % 10 = 0 THEN 'offline' WHEN mi % 97 = 0 THEN 'revoked' ELSE 'online' END,
        'occupied', mi % 10 <> 0, now() - interval '30 days', now() - ((mi % 60) || ' seconds')::interval,
        'm' || mi, team, 1, 1, 'ready',
-       ARRAY['file_receive','preview_launch','terminal_host','session_host','ssh_host'],
-       ARRAY['file_receive','preview_launch','terminal_host','session_host','ssh_host'],
+       ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'],
+       ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'],
        now() - ((mi % 400) || ' days')::interval, now() - ((mi % 60) || ' seconds')::interval, '2026.10.20.1',
        -- A revoked machine is a tombstone (migration 211 user_machines_revoked_tombstone).
        CASE WHEN mi % 10 <> 0 AND mi % 97 = 0 THEN now() - interval '1 day' END

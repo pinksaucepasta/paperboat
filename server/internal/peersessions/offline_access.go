@@ -50,7 +50,10 @@ func offlineAccessPeers(ctx context.Context, tx *sql.Tx, self networkBinding, no
  WHERE m.id=$1 AND m.user_id=$2 AND m.revoked_at IS NULL AND m.deleted_at IS NULL
 ), host_teams AS (
  -- A suspended team keeps its online sessions cut by a trigger; an offline right has none behind it, so it is left out.
- SELECT b.team_id,b.generation AS binding_generation,coalesce(policy.version,1) AS policy_version FROM host h
+ -- A personal host's owner policy decides it for every team too (a src ["*"] deny turns a service off): its version
+ -- moves the members' generation, on both sides (teamHostPeers).
+ SELECT b.team_id,b.generation AS binding_generation,coalesce(policy.version,1) AS policy_version,
+  coalesce((SELECT o.version FROM paperboat.workspace_policies o WHERE o.owner_account=h.user_id AND h.owner_team_id IS NULL),1) AS owner_policy_version FROM host h
  JOIN paperboat.team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=h.id AND b.active
  JOIN paperboat.teams t ON t.team_id=b.team_id AND NOT t.suspended AND t.deleted_at IS NULL
  LEFT JOIN paperboat.workspace_policies policy ON policy.team_id=b.team_id
@@ -60,7 +63,7 @@ func offlineAccessPeers(ctx context.Context, tx *sql.Tx, self networkBinding, no
  -- like any other, so its scopes carry the generation its CLI's dial scopes do (teamHostPeers), which the relay pairs
  -- exactly (derpquic reciprocalScopes). The personal policy's version there made every owner dial unanswered.
  SELECT h.user_id AS account_id,coalesce((SELECT policy.version FROM paperboat.workspace_policies policy WHERE policy.owner_account=h.user_id),1) AS generation FROM host h WHERE h.owner_team_id IS NULL
- UNION ALL SELECT member.account_id,greatest(ht.binding_generation,ht.policy_version,member.membership_generation)
+ UNION ALL SELECT member.account_id,greatest(ht.binding_generation,ht.policy_version,ht.owner_policy_version,member.membership_generation)
  FROM host_teams ht JOIN paperboat.team_members member ON member.team_id=ht.team_id AND member.active
 ), endpoints AS (
  SELECT id,user_id,generation FROM (
@@ -122,7 +125,7 @@ func teamHostPeers(ctx context.Context, tx *sql.Tx, account string, now time.Tim
 	// The generation is taken over every team that shares the host with the member, allowed or not, as the host's own
 	// document does (offlineAccessPeers accounts): the relay pairs the two scopes only at one generation.
 	rows, err := tx.QueryContext(ctx, `SELECT n.endpoint_id,m.user_id,array_to_json(array_agg(DISTINCT cap.network ORDER BY cap.network) FILTER (WHERE allowed)),
- max(greatest(b.generation,coalesce(policy.version,1),member.membership_generation))
+ max(greatest(b.generation,coalesce(policy.version,1),coalesce(owner_policy.version,1),member.membership_generation))
 FROM paperboat.team_members member
 JOIN paperboat.teams t ON t.team_id=member.team_id AND NOT t.suspended AND t.deleted_at IS NULL
 JOIN paperboat.team_resource_bindings b ON b.team_id=member.team_id AND b.resource_kind='machine' AND b.active
@@ -131,6 +134,7 @@ JOIN paperboat.users owner ON owner.id=m.user_id AND owner.status='active'
 JOIN paperboat.control_environments environment ON environment.id=m.environment_id AND environment.desired_state='active' AND environment.revoked_at IS NULL
 JOIN paperboat.peer_network_identities n ON n.machine_id=m.id AND n.user_id=m.user_id AND n.role='machine' AND n.revoked_at IS NULL
 LEFT JOIN paperboat.workspace_policies policy ON policy.team_id=member.team_id
+LEFT JOIN paperboat.workspace_policies owner_policy ON owner_policy.owner_account=m.user_id AND m.owner_team_id IS NULL
 -- The binding check does not depend on the capability: once per (member, host), not once per capability (OFFSET 0
 -- keeps the planner from flattening it into the capability rows).
 CROSS JOIN LATERAL (SELECT paperboat.team_machine_bound_for(member.account_id,member.team_id,m.id) AS bound OFFSET 0) gate

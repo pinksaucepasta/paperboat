@@ -19,11 +19,11 @@ func TestStaticPolicyBindsInboxCredentialsToTheirOperationAndSingleUse(t *testin
 			t.Errorf("%s policy = %+v", capability, policy)
 		}
 	}
-	controller := &machineCapabilityController{desired: machineCapabilitySelection{FileReceive: true}}
+	controller := &machineCapabilityController{desired: machineCapabilitySelection{Files: true}}
 	if !controller.Enabled("inbox.list.v1") || !controller.Enabled("inbox.read.v1") || !controller.Enabled("inbox.delete.v1") {
 		t.Error("inbox capabilities follow file receive")
 	}
-	controller.desired.FileReceive = false
+	controller.desired.Files = false
 	if controller.Enabled("inbox.list.v1") || controller.Enabled("inbox.read.v1") || controller.Enabled("inbox.delete.v1") {
 		t.Error("inbox capabilities must stop when file receive is off")
 	}

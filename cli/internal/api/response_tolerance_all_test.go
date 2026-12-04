@@ -81,7 +81,7 @@ func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 		Favorite{}, ConfigRepository{}, ConfigRepositoryCandidate{}, ConfigAssignment{}, ConfigMachineRule{}, ConfigTeamDefault{},
 		ConfigWarningFacts{}, ConfigOperation{}, E2EEBootstrapResult{}, PendingEndpointIdentity{},
 		MachineEnrollmentStart{}, UserMachine{}, AuthenticatedMachineInstallation{}, MachineControlCredential{}, Me{},
-		AvailabilityPolicy{}, MachineCapabilityPolicy{}, ManagedSSHTarget{}, ManagedSSHHostKeySet{}, ManagedSSHUserCAs{},
+		AvailabilityPolicy{}, ManagedSSHTarget{}, ManagedSSHHostKeySet{}, ManagedSSHUserCAs{},
 		ManagedSSHCertificate{}, SendPrepareResponse{}, TransferDestinationDefault{}, ConnectionDescriptor{}, ExecDescriptor{},
 		FileTransfer{}, TerminalSession{}, TerminalSessionCloseResult{}, HostedEdgePage{},
 		EnvironmentVariableCollection{}, EnvVault{}, GitHubNativeLink{}, InspectorCredential{}, IPRules{}, LazyPolicy{},

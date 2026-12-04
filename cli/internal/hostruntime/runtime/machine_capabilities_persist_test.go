@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // F5-08 / F21-11: the last applied capability policy holds across a restart while Paperboat is
@@ -18,7 +17,7 @@ func TestMachineCapabilitiesPersistAcrossRestartForThisInstallationOnly(t *testi
 	if first.Enabled("ssh.v1") {
 		t.Fatal("a fresh installation opened managed SSH before any policy")
 	}
-	on := machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, DesiredVersion: 7, Desired: machineCapabilitySelection{Terminal: true, ManagedSSH: true}}
+	on := machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: machineCapabilitySelection{Terminal: true, ManagedSSH: true}}
 	if err := first.Apply(context.Background(), on); err != nil {
 		t.Fatal(err)
 	}
@@ -28,9 +27,6 @@ func TestMachineCapabilitiesPersistAcrossRestartForThisInstallationOnly(t *testi
 	if !restarted.Enabled("ssh.v1") || !restarted.Enabled("terminal.v1") || restarted.Enabled("file-transfer.v1") {
 		t.Fatal("a restart did not keep the last applied policy")
 	}
-	if restarted.Observation(time.Now()) != nil {
-		t.Fatal("a loaded policy was reported as applied before the server answered")
-	}
 
 	otherInstallation := newMachineCapabilityController(nil)
 	otherInstallation.Persist(path, 5)
@@ -38,7 +34,7 @@ func TestMachineCapabilitiesPersistAcrossRestartForThisInstallationOnly(t *testi
 		t.Fatal("a policy saved by another installation generation was used")
 	}
 
-	off := machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, DesiredVersion: 7, Desired: machineCapabilitySelection{Terminal: true}}
+	off := machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: machineCapabilitySelection{Terminal: true}}
 	if err := restarted.Apply(context.Background(), off); err != nil {
 		t.Fatal(err)
 	}

@@ -59,7 +59,6 @@ SELECT id
 FROM user_machines
 WHERE id = sqlc.arg(host_id)
   AND machine_capability_allowed(sqlc.arg(account_id)::text,id,'tunnel_manage')
-  AND configured_capabilities @> ARRAY['preview_launch']::text[]
   AND deleted_at IS NULL
   AND revoked_at IS NULL
   AND public_identity_key IS NOT NULL

@@ -644,7 +644,7 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 		} else if !machine.Online && generation > 0 {
 			status.Health = []localapi.HealthItem{{Code: "runtime_offline", Severity: "warning", Title: "Machine runtime is offline", Recovery: "Check the Paperboat service on the machine", ETag: "runtime_offline"}}
 		} else if generation > 0 && machine.ManagedSSHOff() {
-			status.Health = []localapi.HealthItem{{Code: "ssh_turned_off", Severity: "info", Title: "Managed SSH is turned off for this machine", Recovery: "Turn it on with pb machine capabilities " + machine.Alias + " --managed-ssh=true", ETag: "ssh_turned_off"}}
+			status.Health = []localapi.HealthItem{{Code: "ssh_turned_off", Severity: "info", Title: "Managed SSH is turned off for you on this machine", Recovery: "The policy denies it; see pb policy explain --dst machine:" + machine.Alias + " --action managed_ssh", ETag: "ssh_turned_off"}}
 		} else if generation > 0 && !machine.SSHLocalReady && machine.SSHLocalCode != "" {
 			// Without a code this computer's managed SSH is still starting: nothing to report or refuse yet.
 			code := machine.SSHLocalCode

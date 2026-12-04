@@ -364,20 +364,6 @@ func setupCommand() *cobra.Command {
 			if err := saveSetupMachineControl(command.Context(), client, identityStore, machine, key.ID); err != nil {
 				return setupFailure(err)
 			}
-			desiredCapabilities := machine.MachineCapabilities.Desired
-			for flag, value := range map[string]*bool{
-				"terminal":       &desiredCapabilities.Terminal,
-				"managed-ssh":    &desiredCapabilities.ManagedSSH,
-				"file-receive":   &desiredCapabilities.FileReceive,
-				"preview-tunnel": &desiredCapabilities.PreviewTunnel,
-			} {
-				if command.Flags().Changed(flag) {
-					*value, _ = command.Flags().GetBool(flag)
-				}
-			}
-			if _, err := client.SetUserMachineCapabilities(command.Context(), machine.ID, newIdempotencyKey(), desiredCapabilities, machine.MachineCapabilities.DesiredVersion); err != nil {
-				return setupFailure(fmt.Errorf("save incoming machine capabilities: %w", err))
-			}
 			if machine.Installation == nil {
 				return setupFailure(errors.New("server did not return installation material"))
 			}
@@ -431,10 +417,6 @@ func setupCommand() *cobra.Command {
 	command.Flags().String("name", "", "machine name")
 	command.Flags().String("state-root", "", "runtime state directory")
 	command.Flags().Uint("ssh-port", 22, "existing loopback sshd port")
-	command.Flags().Bool("terminal", true, "accept Paperboat terminal and exec")
-	command.Flags().Bool("managed-ssh", true, "accept managed SSH tools")
-	command.Flags().Bool("file-receive", true, "accept native Inbox transfers")
-	command.Flags().Bool("preview-tunnel", true, "serve previews and tunnels")
 	command.Flags().String("recovery-output", "", "new absolute file for the account recovery key")
 	command.Flags().Bool("json", false, "print JSON")
 	return command

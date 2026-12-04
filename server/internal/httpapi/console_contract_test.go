@@ -39,7 +39,7 @@ func TestOpenAPIConsoleIdentityAndMachineResponses(t *testing.T) {
 	}
 	for schema, fields := range map[string][]string{
 		"Me":      {"id", "email", "display_name", "status", "role", "workos_subject"},
-		"Machine": {"id", "alias", "platform", "ownership", "permissions", "can_manage", "machine_capabilities", "availability"},
+		"Machine": {"id", "alias", "platform", "ownership", "permissions", "can_manage", "availability"},
 	} {
 		properties, _ := doc.Components.Schemas[schema]["properties"].(map[string]any)
 		for _, field := range fields {

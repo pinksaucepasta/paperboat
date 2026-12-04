@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise normal machine rename and policy commands, restoring original settings."""
+"""Exercise machine rename, availability and turning services off by policy, restoring the original settings."""
 import argparse
 import json
 import sys
@@ -55,9 +55,7 @@ def wait_policy(pb, machine_id, kind, version, expected):
     deadline = time.monotonic() + POLICY_APPLY_TIMEOUT
     while time.monotonic() < deadline:
         policy = machine(pb, machine_id, max(1, deadline - time.monotonic()))[kind]
-        observed = (('applied_version', 'applied') if kind == 'machine_capabilities'
-                    else ('observed_version', 'observed_mode'))
-        if policy['status'] == 'applied' and policy[observed[0]] == version and policy[observed[1]] == expected:
+        if policy['status'] == 'applied' and policy['observed_version'] == version and policy['observed_mode'] == expected:
             return
         if policy['status'] == 'error':
             raise RuntimeError(kind + ' rejected by runtime: ' + str(policy.get('error_code')))
@@ -75,24 +73,46 @@ def availability(pb, machine_id, mode):
     wait_policy(pb, machine_id, 'availability', policy['desired_version'], mode)
 
 
-def capabilities(pb, machine_id, selection):
-    args = ['machine', 'capabilities', machine_id, '--json']
-    args += ['--' + key.replace('_', '-') + '=' + str(value).lower()
-             for key, value in selection.items()]
-    policy = invoke(pb, *args, timeout=COMMAND_TIMEOUT)['machine_capabilities']
-    wait_policy(pb, machine_id, 'machine_capabilities', policy['desired_version'], selection)
+# A service is turned off on a machine by a deny rule in its owner's personal policy (src "*", dst the machine); the
+# deny beats the owner too. The deny is added to the saved policy and the saved version is restored afterwards.
+SERVICES = {'terminal': ('terminal', 'exec'), 'managed_ssh': ('managed_ssh',), 'files': ('files',),
+            'preview_tunnel': ('preview_manage', 'tunnel_manage', 'private_access')}
+
+
+def saved_policy(pb):
+    return invoke(pb, '--workspace', 'personal', 'policy', 'get', '--json', timeout=COMMAND_TIMEOUT)
+
+
+def deny(pb, original, actions):
+    saved = saved_policy(pb)
+    try:
+        document = json.loads(saved['policy'] or '{}')
+    except ValueError:
+        raise RuntimeError('the personal policy has comments; this check only edits a plain JSON policy') from None
+    rule = {'src': ['*'], 'dst': ['machine:' + original['alias']], 'deny': list(actions), 'note': 'smoke ' + uuid.uuid4().hex[:8]}
+    document['rules'] = document.get('rules', []) + [rule]
+    invoke(pb, '--workspace', 'personal', 'policy', 'set', '-', '--yes', '--message', 'machine lifecycle smoke',
+           input=json.dumps(document), raw=True, timeout=COMMAND_TIMEOUT)
+    allowed = set(machine(pb, original['id'])['permissions'])
+    if allowed & set(actions):
+        raise RuntimeError('the owner still has %s after the deny was saved' % sorted(allowed & set(actions)))
+    return saved['version']
+
+
+def restore(pb, version):
+    invoke(pb, '--workspace', 'personal', 'policy', 'restore', str(version), '--yes', '--message', 'machine lifecycle smoke restore',
+           raw=True, timeout=COMMAND_TIMEOUT)
 
 
 def settings(pb, original):
-    machine_id = original['id']
     availability_only(pb, original)
+    invoke(pb, 'exec', original['alias'], '--', *winhost.true_argv(), raw=True, timeout=COMMAND_TIMEOUT)
+    version = saved_policy(pb)['version']
     try:
-        invoke(pb, 'exec', original['alias'], '--', *winhost.true_argv(), raw=True, timeout=COMMAND_TIMEOUT)
-        capabilities(pb, machine_id, {key: False for key in original['machine_capabilities']['desired']})
+        deny(pb, original, [action for actions in SERVICES.values() for action in actions])
         denied_exec(pb, original['alias'], {'transport_unavailable'})
     finally:
-        restore_all(sys.exc_info()[1],
-                    lambda: capabilities(pb, machine_id, original['machine_capabilities']['desired']))
+        restore_all(sys.exc_info()[1], lambda: restore(pb, version))
     invoke(pb, 'exec', original['alias'], '--', *winhost.true_argv(), raw=True, timeout=COMMAND_TIMEOUT)
 
 
@@ -106,19 +126,19 @@ def availability_only(pb, original):
 
 
 def individual_capabilities(pb, original):
-    baseline = original['machine_capabilities']['desired']
-    if not all(baseline.values()):
-        raise RuntimeError('individual capability check requires the enabled baseline; nothing changed')
+    """Each service turned off on its own by a policy deny, then the saved policy restored."""
     invoke(pb, 'exec', original['alias'], '--json', '--', *winhost.true_argv(),
            raw=True, timeout=COMMAND_TIMEOUT)
-    for name in baseline:
-        selection = dict(baseline, **{name: False})
+    for name, actions in SERVICES.items():
+        version = saved_policy(pb)['version']
         try:
-            capabilities(pb, original['id'], selection)
+            deny(pb, original, actions)
             if name == 'terminal':
                 denied_exec(pb, original['alias'], {'transport_unavailable'})
         finally:
-            restore_all(sys.exc_info()[1], lambda: capabilities(pb, original['id'], baseline))
+            restore_all(sys.exc_info()[1], lambda: restore(pb, version))
+        if not set(actions) <= set(machine(pb, original['id'])['permissions']):
+            raise RuntimeError('restoring the policy did not give the owner %s back' % name)
         print(json.dumps({'check': 'individual-capability', 'name': name,
                           'status': 'PASS', 'original_selection_restored': True}), flush=True)
     invoke(pb, 'exec', original['alias'], '--json', '--', *winhost.true_argv(),

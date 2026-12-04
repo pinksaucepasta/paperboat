@@ -195,10 +195,13 @@ func TestDefaultDenyAndNoImpliedInspector(t *testing.T) {
 	}
 }
 
-func TestOwnerGuardrailBeatsDeny(t *testing.T) {
-	c := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["*"]}]}`, personal())
-	if d := c.Decide("ana", machine("m-laptop"), ActionTerminal, 0); !d.Allowed || d.Reason != "owner" {
-		t.Fatalf("an owner cannot deny themselves out of their own machine: %+v", d)
+func TestDenyBeatsOwnerOnTheirMachine(t *testing.T) {
+	c := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:laptop"], "deny": ["terminal", "exec"]}]}`, personal())
+	if d := c.Decide("ana", machine("m-laptop"), ActionTerminal, 0); d.Allowed || d.Reason != "denied_by_rule" {
+		t.Fatalf("a deny turns the service off for the owner too: %+v", d)
+	}
+	if d := c.Decide("ana", machine("m-laptop"), ActionFiles, 0); !d.Allowed || d.Reason != "owner" {
+		t.Fatalf("a service the policy does not deny stays the owner's: %+v", d)
 	}
 }
 

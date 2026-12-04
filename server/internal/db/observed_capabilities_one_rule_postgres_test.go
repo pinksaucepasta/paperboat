@@ -11,10 +11,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// The runtime observation (every heartbeat) and the capability-apply report both write observed
-// capabilities. They used to write different sets, which flipped the column and stormed the inventory
-// topic (prod 2026-10-23, 23:12Z). With one rule, alternating writes leave the value and the topic still,
-// and ssh_host comes from the applied selection.
+// The runtime observation (every heartbeat) is the one writer of observed capabilities (two writers with
+// different sets flipped the column and stormed the inventory topic, prod 2026-10-23, 23:12Z). The machine
+// reports ssh_host itself while the policy leaves managed SSH on; repeated heartbeats leave the value and the
+// topic still.
 func TestObservedCapabilitiesHaveOneRuleForBothWritersOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -49,14 +49,8 @@ VALUES($1,$2,$3,'oc-'||$4,'linux','amd64','/w','online','occupied',true,ARRAY['f
 	q := store.Queries()
 	heartbeat := func() {
 		t.Helper()
-		if _, err := q.MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: machine, EnvironmentID: env, ObservedCapabilities: []string{"file_receive", "preview_launch", "terminal_host", "session_host", "keep_awake"}}); err != nil {
+		if _, err := q.MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: machine, EnvironmentID: env, ObservedCapabilities: []string{"terminal_host", "file_receive", "ssh_host", "preview_launch", "session_host", "keep_awake"}}); err != nil {
 			t.Fatal(err)
-		}
-	}
-	applied := func() {
-		t.Helper()
-		if rows, err := q.RecordUserMachineCapabilitiesObservation(ctx, dbsqlc.RecordUserMachineCapabilitiesObservationParams{AppliedCapabilities: []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host"}, ObservedVersion: 1, Status: "applied", ID: machine, EnvironmentID: env}); err != nil || rows != 1 {
-			t.Fatalf("apply report rows=%d err=%v", rows, err)
 		}
 	}
 	observed := func() (caps string) {
@@ -75,20 +69,18 @@ VALUES($1,$2,$3,'oc-'||$4,'linux','amd64','/w','online','occupied',true,ARRAY['f
 		return g
 	}
 	heartbeat()
-	applied() // ssh_host is now applied: one real change
 	want := "file_receive,keep_awake,preview_launch,session_host,ssh_host,terminal_host"
 	if got := observed(); got != want {
-		t.Fatalf("observed after apply = %v, want %v", got, want)
+		t.Fatalf("observed after heartbeat = %v, want %v", got, want)
 	}
 	before := generation()
 	for range 5 {
 		heartbeat()
-		applied()
 	}
 	if got := observed(); got != want {
-		t.Fatalf("observed after alternating writers = %v, want %v", got, want)
+		t.Fatalf("observed after repeated heartbeats = %v, want %v", got, want)
 	}
 	if after := generation(); after != before {
-		t.Fatalf("alternating writers moved the inventory topic %d -> %d", before, after)
+		t.Fatalf("repeated heartbeats moved the inventory topic %d -> %d", before, after)
 	}
 }

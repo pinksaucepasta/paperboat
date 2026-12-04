@@ -703,11 +703,17 @@ parts (no per-role login lists, no conditions language).
 1. **Guardrails, outside the policy, unchanged:** account active; signed-in session or an
    unexpired, unrevoked API token; team not deleted or suspended; team paid entitlement where
    it applies today (`team_paid_entitled`; no new plan gate); membership active; machine
-   enrolled and bound to this workspace; the machine's own service switches (`pb machine
-   capabilities`). Any guardrail fails → denied, and explain names the guardrail.
-2. **Owner guard:** the owner of a personal machine may do everything on it in the personal
-   workspace, and the owner of a preview or tunnel (or of the personal machine it runs on) may
-   always `inspect`/`replay` it. No rule can deny this, so nobody locks themselves out.
+   enrolled and bound to this workspace. Any guardrail fails → denied, and explain names the guardrail.
+2. **Deny on the machine's services, then the owner default:** a deny rule beats the owner of a
+   personal machine too (user decision 2026-12-04: one way to turn a service off, the policy; the
+   per-machine switch `pb machine capabilities` is gone). A deny with `src ["*"]` in the machine's
+   home policy (its owner's personal policy, or the owning team's) turns the service off on that
+   machine for everyone, every team included, and the machine closes what runs of it; a deny naming
+   the owner takes it from the owner alone. Otherwise the owner of a personal machine may do
+   everything on it, and the owner of a preview or tunnel (or of the personal machine it runs on)
+   may always `inspect`/`replay` it. Nobody locks themselves out: the owner can always edit the
+   policy. Prior art: Tailscale's node applies the tailnet policy to its own owner too, with no owner
+   bypass (ref/tailscale tailcfg/tailcfg.go:2767 `SSHAction.Reject`, ssh/tailssh/tailssh.go:389).
 3. **Explicit deny:** a matching deny rule → denied (for `private_access`: when the port is
    in the deny's ports).
 4. **Allow:** a matching allow rule → allowed.

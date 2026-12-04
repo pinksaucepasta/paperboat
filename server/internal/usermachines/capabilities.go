@@ -1,220 +1,43 @@
 package usermachines
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/json"
 	"errors"
-	"slices"
-	"strings"
-	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/audit"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/jackc/pgx/v5"
 )
 
 const MachineCapabilitiesSchemaV1 = "paperboat.machine-capabilities/v1"
 
-var (
-	ErrCapabilitiesInvalid             = errors.New("machine capabilities are invalid")
-	ErrCapabilitiesVersionConflict     = errors.New("machine capabilities version conflict")
-	ErrCapabilitiesIdempotencyConflict = errors.New("machine capabilities idempotency conflict")
-	ErrCapabilitiesObservationStale    = errors.New("machine capabilities observation is stale")
-)
-
+// MachineCapabilitySelection is which services the machine's home policy (its owner's personal policy, or the owning
+// team's) leaves on for everyone: a src ["*"] deny turns one off. The machine refuses what is off and closes what
+// runs (cli hostruntime machineCapabilityController); who may use what is decided by the policy at admission.
 type MachineCapabilitySelection struct {
 	Terminal      bool `json:"terminal"`
+	Exec          bool `json:"exec"`
 	ManagedSSH    bool `json:"managed_ssh"`
-	FileReceive   bool `json:"file_receive"`
-	PreviewTunnel bool `json:"preview_tunnel"`
+	Files         bool `json:"files"`
+	PreviewManage bool `json:"preview_manage"`
+	PrivateAccess bool `json:"private_access"`
 }
 
 type MachineCapabilityPolicy struct {
-	Schema         string                     `json:"schema"`
-	Desired        MachineCapabilitySelection `json:"desired"`
-	DesiredVersion int64                      `json:"desired_version"`
-	Applied        MachineCapabilitySelection `json:"applied"`
-	AppliedVersion int64                      `json:"applied_version"`
-	Status         string                     `json:"status"`
-	ErrorCode      string                     `json:"error_code,omitempty"`
+	Schema  string                     `json:"schema"`
+	Desired MachineCapabilitySelection `json:"desired"`
 }
-
-type CapabilitiesVersionError struct{ CurrentVersion int64 }
-
-func (e *CapabilitiesVersionError) Error() string { return ErrCapabilitiesVersionConflict.Error() }
-func (e *CapabilitiesVersionError) Unwrap() error { return ErrCapabilitiesVersionConflict }
 
 func (s *Service) MachineCapabilitiesEnabled() bool { return s != nil && s.db != nil }
 
-func (s *Service) SetMachineCapabilities(ctx context.Context, userID, machineID, idempotencyKey string, desired MachineCapabilitySelection, expectedVersion int64) (MachineCapabilityPolicy, error) {
-	userID, machineID, idempotencyKey = strings.TrimSpace(userID), strings.TrimSpace(machineID), strings.TrimSpace(idempotencyKey)
-	if userID == "" || machineID == "" || len(idempotencyKey) < 8 || len(idempotencyKey) > 128 || expectedVersion < 1 {
-		return MachineCapabilityPolicy{}, ErrCapabilitiesInvalid
-	}
-	names := capabilityNames(desired)
-	body, _ := json.Marshal(struct {
-		ExpectedVersion int64                      `json:"expected_version"`
-		Desired         MachineCapabilitySelection `json:"desired"`
-	}{expectedVersion, desired})
-	hash := sha256.Sum256(body)
-	var result MachineCapabilityPolicy
-	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
-			return err
-		}
-		machine, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: machineID, UserID: userID})
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		op, err := tx.Queries().GetUserMachineCapabilityOperation(ctx, dbsqlc.GetUserMachineCapabilityOperationParams{UserID: userID, UserMachineID: machineID, IdempotencyKey: idempotencyKey})
-		if err == nil {
-			if !bytes.Equal(op.RequestHash, hash[:]) || json.Unmarshal(op.Result, &result) != nil {
-				return ErrCapabilitiesIdempotencyConflict
-			}
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if machine.CapabilitiesDesiredVersion != expectedVersion {
-			return &CapabilitiesVersionError{CurrentVersion: machine.CapabilitiesDesiredVersion}
-		}
-		// Preserve capabilities owned by other tasks (ENV and availability).
-		for _, name := range machine.ConfiguredCapabilities {
-			if name == "environment_injection" || name == "keep_awake" {
-				names = append(names, name)
-			}
-		}
-		slices.Sort(names)
-		names = slices.Compact(names)
-		rows, err := tx.Queries().SetUserMachineCapabilities(ctx, dbsqlc.SetUserMachineCapabilitiesParams{ConfiguredCapabilities: names, ID: machineID, UserID: userID, ExpectedVersion: expectedVersion})
-		if err != nil {
-			return err
-		}
-		if rows != 1 {
-			return &CapabilitiesVersionError{CurrentVersion: machine.CapabilitiesDesiredVersion}
-		}
-		machine.ConfiguredCapabilities = names
-		machine.CapabilitiesDesiredVersion++
-		if machine.Online {
-			machine.CapabilitiesStatus = "pending"
-		} else {
-			machine.CapabilitiesStatus = "offline"
-		}
-		machine.CapabilitiesErrorCode = sql.NullString{}
-		result = mapMachineCapabilityPolicy(machine)
-		encoded, err := json.Marshal(result)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Queries().CreateUserMachineCapabilityOperation(ctx, dbsqlc.CreateUserMachineCapabilityOperationParams{UserMachineID: machineID, UserID: userID, IdempotencyKey: idempotencyKey, RequestHash: hash[:], ExpectedVersion: expectedVersion, ResultingVersion: expectedVersion + 1, ConfiguredCapabilities: names, Result: encoded})
-		if err != nil {
-			return err
-		}
-		// The policy travels in the response to the machine's next observation; this topic makes it send one now
-		// instead of at its 4 min heartbeat.
-		if err := machineevents.Publish(ctx, tx, []string{machineID}, machineevents.TopicConfig); err != nil {
-			return err
-		}
-		if s.audit == nil {
-			return nil
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.capabilities_updated", ResourceType: "user_machine", ResourceID: machineID, IdempotencyKey: "user_machine.capabilities_updated:" + machineID + ":" + idempotencyKey, Metadata: map[string]any{"version": expectedVersion + 1}})
-	})
-	return result, err
-}
-
 func (s *Service) ResolveMachineCapabilities(ctx context.Context, machineID, environmentID string) (MachineCapabilityPolicy, error) {
-	machine, err := s.db.Queries().GetUserMachineForEnvironmentBandwidthUpdate(ctx, environmentID)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && machine.ID != machineID {
+	policy := MachineCapabilityPolicy{Schema: MachineCapabilitiesSchemaV1}
+	d := &policy.Desired
+	err := s.db.Pool().QueryRow(ctx, `SELECT NOT paperboat.machine_policy_denies('',m.id,'terminal'),NOT paperboat.machine_policy_denies('',m.id,'exec'),
+ NOT paperboat.machine_policy_denies('',m.id,'managed_ssh'),NOT paperboat.machine_policy_denies('',m.id,'files'),
+ NOT paperboat.machine_policy_denies('',m.id,'preview_manage'),NOT paperboat.machine_policy_denies('',m.id,'private_access')
+ FROM paperboat.user_machines m WHERE m.id=$1 AND m.environment_id=$2 AND m.deleted_at IS NULL`, machineID, environmentID).
+		Scan(&d.Terminal, &d.Exec, &d.ManagedSSH, &d.Files, &d.PreviewManage, &d.PrivateAccess)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return MachineCapabilityPolicy{}, ErrNotFound
 	}
-	if err != nil {
-		return MachineCapabilityPolicy{}, err
-	}
-	return mapMachineCapabilityPolicy(machine), nil
-}
-
-type MachineCapabilitiesObservation struct {
-	Schema     string                     `json:"schema"`
-	Version    int64                      `json:"version"`
-	Applied    MachineCapabilitySelection `json:"applied"`
-	Status     string                     `json:"status"`
-	ErrorCode  string                     `json:"error_code,omitempty"`
-	ObservedAt time.Time                  `json:"observed_at"`
-}
-
-func (s *Service) RecordMachineCapabilitiesObservation(ctx context.Context, machineID, environmentID string, in MachineCapabilitiesObservation) error {
-	if machineID == "" || environmentID == "" || in.Schema != MachineCapabilitiesSchemaV1 || in.Version < 1 || in.ObservedAt.IsZero() || !slices.Contains([]string{"applied", "error"}, in.Status) || in.Status == "applied" && in.ErrorCode != "" || in.Status == "error" && !safeAvailabilityCode.MatchString(in.ErrorCode) {
-		return ErrCapabilitiesInvalid
-	}
-	// Every heartbeat repeats the last report: one read answers it, without a transaction or a row lock. A report that
-	// changes something, or a failed read, goes on to the locked decision.
-	var configured []string
-	if err := s.db.Pool().QueryRow(ctx, `SELECT configured_capabilities FROM user_machines WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL
- AND state NOT IN ('revoked','deleted') AND capabilities_desired_version=$3 AND capabilities_observed_version=$3
- AND capabilities_status=$4 AND coalesce(capabilities_error_code,'')=$5 AND capabilities_applied=$6`,
-		machineID, environmentID, in.Version, in.Status, in.ErrorCode, capabilityNames(in.Applied)).Scan(&configured); err == nil &&
-		(in.Status != "applied" || in.Applied == selectionFromNames(configured)) {
-		return nil
-	}
-	// Read committed: the report decides on the machine row it locks (FOR UPDATE reads its newest version) and writes
-	// under that lock, so a heartbeat that queues behind another write to the machine beats a 40001 replay.
-	return s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		machine, err := tx.Queries().GetUserMachineForEnvironmentBandwidthUpdate(ctx, environmentID)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && machine.ID != machineID {
-			return ErrCapabilitiesObservationStale
-		}
-		if err != nil {
-			return err
-		}
-		if in.Status == "applied" && in.Applied != selectionFromNames(machine.ConfiguredCapabilities) {
-			return ErrCapabilitiesObservationStale
-		}
-		// Every heartbeat repeats the last report; an unchanged one writes nothing.
-		if machine.State != "revoked" && machine.State != "deleted" && !machine.DeletedAt.Valid && machine.CapabilitiesDesiredVersion == in.Version && machine.CapabilitiesObservedVersion == in.Version && machine.CapabilitiesStatus == in.Status && machine.CapabilitiesErrorCode.String == in.ErrorCode && slices.Equal(machine.CapabilitiesApplied, capabilityNames(in.Applied)) {
-			return nil
-		}
-		rows, err := tx.Queries().RecordUserMachineCapabilitiesObservation(ctx, dbsqlc.RecordUserMachineCapabilitiesObservationParams{AppliedCapabilities: capabilityNames(in.Applied), ObservedVersion: in.Version, Status: in.Status, ErrorCode: sql.NullString{String: in.ErrorCode, Valid: in.ErrorCode != ""}, ID: machineID, EnvironmentID: environmentID})
-		if err != nil {
-			return err
-		}
-		if rows != 1 {
-			return ErrCapabilitiesObservationStale
-		}
-		return nil
-	})
-}
-
-func capabilityNames(value MachineCapabilitySelection) []string {
-	result := []string{}
-	if value.FileReceive {
-		result = append(result, "file_receive")
-	}
-	if value.PreviewTunnel {
-		result = append(result, "preview_launch")
-	}
-	if value.Terminal {
-		result = append(result, "terminal_host", "session_host")
-	}
-	if value.ManagedSSH {
-		result = append(result, "ssh_host")
-	}
-	return result
-}
-
-func selectionFromNames(names []string) MachineCapabilitySelection {
-	return MachineCapabilitySelection{Terminal: slices.Contains(names, "terminal_host"), ManagedSSH: slices.Contains(names, "ssh_host"), FileReceive: slices.Contains(names, "file_receive"), PreviewTunnel: slices.Contains(names, "preview_launch")}
-}
-
-func mapMachineCapabilityPolicy(machine dbsqlc.UserMachine) MachineCapabilityPolicy {
-	return MachineCapabilityPolicy{Schema: MachineCapabilitiesSchemaV1, Desired: selectionFromNames(machine.ConfiguredCapabilities), DesiredVersion: machine.CapabilitiesDesiredVersion, Applied: selectionFromNames(machine.CapabilitiesApplied), AppliedVersion: machine.CapabilitiesObservedVersion, Status: machine.CapabilitiesStatus, ErrorCode: machine.CapabilitiesErrorCode.String}
+	return policy, err
 }

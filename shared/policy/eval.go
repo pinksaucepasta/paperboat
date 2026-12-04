@@ -97,19 +97,32 @@ func portsContain(ps []PortRange, port int) bool {
 	return false
 }
 
-// Decide answers whether a member may perform action on t: owner guardrail, then an explicit
-// deny, then an allow, else denied. port is used for private_access; 0 asks whether any port
-// is allowed. Guardrails outside the policy (suspension, membership state, entitlement,
-// on-device switches) are the server's.
+// Decide answers whether a member may perform action on t: an explicit deny on a machine
+// service, then the owner default, then any other deny, then an allow, else denied. A deny beats
+// the owner of a personal machine too: the policy is the one way to turn a service off on a
+// machine (the owner can still edit the policy, so nobody locks themselves out). port is used for
+// private_access; 0 asks whether any port is allowed. Guardrails outside the policy (suspension,
+// membership state, entitlement) are the server's.
+// shortcut: a team workspace's Decide does not see a deny in a member's personal policy that turns a
+// service off on their machine for everyone; the server enforces it (machine_policy_denies), explain
+// does not name it yet.
 func (c Compiled) Decide(account string, t Target, action string, port int) Decision {
 	if _, ok := c.x.byAccount[account]; !ok {
 		return Decision{Reason: "unknown_subject"}
 	}
-	if c.owns(account, t, action) {
-		return Decision{Allowed: true, Reason: "owner"}
-	}
 	allows, denies := c.matching(c.Allows, account, t, action), c.matching(c.Denies, account, t, action)
-	if len(denies) > 0 && (action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port))) {
+	denied := len(denies) > 0 && (action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port)))
+	// The owner loses a service on their machine to a deny that covers every port, as the server decides it
+	// (machine_policy_denies): a partial private_access deny does not limit the owner.
+	ownerDenied := len(denies) > 0 && t.Kind == "machine" && action != ActionInspect && action != ActionReplay &&
+		(action != ActionPrivateAccess || len(subtractPorts(allPorts, ports(denies))) == 0)
+	if c.owns(account, t, action) {
+		if !ownerDenied {
+			return Decision{Allowed: true, Reason: "owner"}
+		}
+		return Decision{Reason: "denied_by_rule", Rules: rulePaths(denies)}
+	}
+	if denied {
 		return Decision{Reason: "denied_by_rule", Rules: rulePaths(denies)}
 	}
 	if len(allows) == 0 {

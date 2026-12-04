@@ -314,7 +314,7 @@ func inventoryDifferential(t *testing.T, store *db.DB, service *Service, users [
         WHEN $4::text IS NULL THEN m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
         ELSE team_machine_capability_allowed($1,$4,m.id,capability) END),'[]'::json),
  m.state NOT IN ('revoked','disconnected','deleted') AND ((m.owner_team_id IS NULL AND m.user_id=$1 AND m.revoked_at IS NULL AND m.deleted_at IS NULL)
-  OR machine_capability_allowed($1,m.id,'managed_ssh') OR machine_management_allowed($1,m.id))
+  OR machine_capability_allowed($1,m.id,'managed_ssh'))
  FROM user_machines m WHERE m.id=$2`, actor, id, scoped, teamID).Scan(&manage, &raw, &ssh); err != nil {
 					t.Fatal(err)
 				}

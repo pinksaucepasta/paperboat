@@ -173,7 +173,7 @@ RETURNING *;
 -- name: ResolveMachineSSHUseAuthorityForUpdate :one
 SELECT m.id FROM user_machines m WHERE m.id=sqlc.arg(machine_id)
 AND m.installation_generation=sqlc.arg(machine_generation)
-AND (machine_capability_allowed(sqlc.arg(user_id),m.id,'managed_ssh') OR machine_management_allowed(sqlc.arg(user_id),m.id))
+AND machine_capability_allowed(sqlc.arg(user_id),m.id,'managed_ssh')
 AND m.state NOT IN ('revoked','disconnected','deleted') FOR UPDATE;
 
 -- name: ResolveMachineSSHManagementAuthorityForUpdate :one
@@ -184,12 +184,11 @@ AND m.state NOT IN ('revoked','disconnected','deleted') FOR UPDATE;
 
 -- Reads for GET ssh-target / ssh-host-keys: one read-only snapshot, no row locks. Every daemon polls these for
 -- every reachable machine, so the locking variants above serialized ~50 transactions/s on user_machines.
--- The account's own personal machine is answered by machine_management_allowed's first branch without calling it.
+-- Using managed SSH is the policy's managed_ssh right (a deny beats the owner too); managing the machine is not.
 -- name: ResolveMachineSSHUseAuthority :one
 SELECT m.id FROM user_machines m WHERE m.id=sqlc.arg(machine_id)
 AND m.installation_generation=sqlc.arg(machine_generation)
-AND ((m.owner_team_id IS NULL AND m.user_id=sqlc.arg(user_id) AND m.deleted_at IS NULL)
-  OR machine_capability_allowed(sqlc.arg(user_id),m.id,'managed_ssh') OR machine_management_allowed(sqlc.arg(user_id),m.id))
+AND machine_capability_allowed(sqlc.arg(user_id),m.id,'managed_ssh')
 AND m.state NOT IN ('revoked','disconnected','deleted');
 
 -- name: GetMachineSSHTarget :one
@@ -209,8 +208,7 @@ JOIN machine_ssh_targets t ON t.user_machine_id = m.id AND t.machine_generation 
 JOIN cli_client_sessions session ON session.id = sqlc.arg(cli_client_session_id) AND session.user_id = sqlc.arg(user_id)
   AND session.state = 'active' AND session.revoked_at IS NULL
 WHERE m.id = sqlc.arg(machine_id) AND m.installation_generation = sqlc.arg(machine_generation)
-AND ((m.owner_team_id IS NULL AND m.user_id = sqlc.arg(user_id) AND m.deleted_at IS NULL)
-  OR machine_capability_allowed(sqlc.arg(user_id), m.id, 'managed_ssh') OR machine_management_allowed(sqlc.arg(user_id), m.id))
+AND machine_capability_allowed(sqlc.arg(user_id), m.id, 'managed_ssh')
 AND m.state NOT IN ('revoked', 'disconnected', 'deleted');
 
 -- name: CreateFirstManagedSSHUserCA :exec
@@ -251,8 +249,7 @@ JOIN user_machines m ON m.id = h.machine_id
 LEFT JOIN cli_client_sessions session ON session.id = h.cli_client_session_id AND session.user_id = h.user_id
   AND session.state = 'active' AND session.revoked_at IS NULL
 WHERE h.machine_id = sqlc.arg(machine_id) AND h.valid_before > sqlc.arg(now)
-AND (session.id IS NULL OR NOT ((m.owner_team_id IS NULL AND m.user_id = h.user_id AND m.deleted_at IS NULL)
-  OR machine_capability_allowed(h.user_id, m.id, 'managed_ssh') OR machine_management_allowed(h.user_id, m.id)))
+AND (session.id IS NULL OR NOT machine_capability_allowed(h.user_id, m.id, 'managed_ssh'))
 ORDER BY h.cli_client_session_id;
 
 -- name: DeleteExpiredManagedSSHCertificateHolders :exec

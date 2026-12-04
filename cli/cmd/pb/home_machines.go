@@ -428,13 +428,7 @@ func machineListState(machine api.UserMachine) string {
 }
 
 func machineCapabilityLabel(machine api.UserMachine) string {
-	count := 0
-	for _, enabled := range []bool{machine.MachineCapabilities.Desired.Terminal, machine.MachineCapabilities.Desired.ManagedSSH, machine.MachineCapabilities.Desired.FileReceive, machine.MachineCapabilities.Desired.PreviewTunnel} {
-		if enabled {
-			count++
-		}
-	}
-	return fmt.Sprintf("%d incoming services", count)
+	return fmt.Sprintf("%d services allowed", len(machine.Permissions))
 }
 
 func machinesSubtitle(count int) string {

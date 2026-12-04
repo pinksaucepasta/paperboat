@@ -238,10 +238,11 @@ assignment, approval, and runtime API bodies remain JSON.
 - `POST /v1/runtime-observations` accepts authenticated runtime presence: `environment_id`,
   `resource_id` and `sampled_at` are required, and the native runtime also sends its
   `reporter_version`. It may carry the optional objects `runtime_diagnostics`, `availability`,
-  `machine_capabilities`, `machine_services`, `lazy_runtime` and `update`. The body is strict
+  `machine_services`, `lazy_runtime` and `update`. The body is strict
   (unknown fields return 400) and at most 1 MiB. It requires the current signed machine
   proof. Success returns HTTP 202 with `{data:{accepted:true,update_observation_recorded,...}}`
-  plus the machine's current `machine_capabilities`, `machine_services_policy` and
+  plus the machine's current `machine_capabilities` (which services its home policy leaves on
+  for everyone: a `src ["*"]` deny turns one off), `machine_services_policy` and
   `file_transfer_policy` when they apply.
 - The same endpoint accepts a join-only `terminal_join` observation containing
   `access_session_id`, `terminal_session_id`, and `attachment_id` alongside the required
@@ -302,7 +303,6 @@ credential reports disconnected and requires reconnecting GitHub.
 
 - `GET /v1/machines`
 - `POST /v1/machines/setup`
-- `PUT /v1/machines/{machine_id}/capabilities`
 - `POST /v1/machines/{machine_id}/connection-descriptor`
 - `GET /v1/machines/{machine_id}/connection-readiness`
 - `GET|POST /v1/machines/{machine_id}/terminal-sessions`

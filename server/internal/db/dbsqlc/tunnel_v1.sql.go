@@ -47,7 +47,6 @@ SELECT id
 FROM user_machines
 WHERE id = $1
   AND machine_capability_allowed($2::text,id,'tunnel_manage')
-  AND configured_capabilities @> ARRAY['preview_launch']::text[]
   AND deleted_at IS NULL
   AND revoked_at IS NULL
   AND public_identity_key IS NOT NULL

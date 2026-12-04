@@ -5,8 +5,8 @@ Manage machines
 ### Synopsis
 
 List and manage the machines enrolled in your account: print the command that enrolls a new
-one (add), rename it, choose whether it may sleep (availability), choose which incoming services
-it accepts (capabilities), tag it, or revoke it. These commands name any enrolled machine by name
+one (add), rename it, choose whether it may sleep (availability), tag it, or revoke it. To turn
+a service off on a machine, deny it in the policy (pb policy edit: src ["*"], dst the machine). These commands name any enrolled machine by name
 or ID; pb setup is what configures the machine you are sitting at. Revoking disconnects the
 enrollment, it does not just hide the machine from the list.
 
@@ -48,7 +48,6 @@ pb machine [flags]
 * [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
 * [pb machine add](pb_machine_add.md)	 - Print Linux/macOS and Windows machine enrollment commands
 * [pb machine availability](pb_machine_availability.md)	 - Set machine sleep availability
-* [pb machine capabilities](pb_machine_capabilities.md)	 - Set incoming services for a machine
 * [pb machine list](pb_machine_list.md)	 - List enrolled machines
 * [pb machine rename](pb_machine_rename.md)	 - Rename a machine
 * [pb machine revoke](pb_machine_revoke.md)	 - Disconnect and revoke a machine

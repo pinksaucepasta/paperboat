@@ -12,7 +12,7 @@ pb-setup - Set up this machine for Paperboat
 .SH DESCRIPTION
 Enroll this machine in the signed-in account and set it up: create its Inbox, install the
 running executable as the Paperboat service, and register its managed SSH target. Sign in with
-pb login first. Flags choose the machine name and which incoming services it accepts, and
+pb login first. --name chooses the machine name (the policy decides who may use what on it), and
 --ssh-port names the loopback port of the SSH server already running here (default 22). A recovery key is written only where
 --recovery-output says; store it carefully.
 
@@ -25,10 +25,6 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--file-receive\fP[=true]
-	accept native Inbox transfers
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for setup
 
@@ -37,16 +33,8 @@ JSON output is supported with --json.
 	print JSON
 
 .PP
-\fB--managed-ssh\fP[=true]
-	accept managed SSH tools
-
-.PP
 \fB--name\fP=""
 	machine name
-
-.PP
-\fB--preview-tunnel\fP[=true]
-	serve previews and tunnels
 
 .PP
 \fB--recovery-output\fP=""
@@ -59,10 +47,6 @@ JSON output is supported with --json.
 .PP
 \fB--state-root\fP=""
 	runtime state directory
-
-.PP
-\fB--terminal\fP[=true]
-	accept Paperboat terminal and exec
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -85,7 +69,7 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb setup --name studio
-  pb setup --name studio --ssh-port 2222 --managed-ssh=false
+  pb setup --name studio --ssh-port 2222
   pb setup --recovery-output /root/pb-recovery.txt --json
 .EE
 

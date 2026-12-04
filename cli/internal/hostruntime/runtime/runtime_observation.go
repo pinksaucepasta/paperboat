@@ -358,23 +358,21 @@ type runtimeObservationSender struct {
 }
 
 func (s *runtimeObservationSender) Send(ctx context.Context) error {
-	return s.send(ctx, true)
+	return s.send(ctx)
 }
 
 // observationSnapshot is the body of one observation and a digest of it without its timestamps: two observations
 // of an unchanged machine differ only in the times they were taken.
 type observationSnapshot struct {
-	body         []byte
-	digest       [32]byte
-	now          time.Time
-	capabilities *machineCapabilitiesObservation
+	body   []byte
+	digest [32]byte
+	now    time.Time
 }
 
 // snapshot reads the local state an observation carries; the port scan it reuses is at most within old.
 func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Duration) (observationSnapshot, error) {
 	// The server compares these times with its own clock (X-27): a machine whose clock is off reports the server's.
 	now := serverclock.Now().UTC()
-	observedCapabilities := s.capabilitiesController.Observation(now)
 	availabilityState := availabilityObservation(ctx, s.availability)
 	if availabilityState != nil {
 		shifted := *availabilityState
@@ -392,34 +390,32 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		}
 	}
 	body, err := json.Marshal(struct {
-		MachineServices     *clientapi.MachineServicesSnapshot `json:"machine_services,omitempty"`
-		LazyRuntime         *lazyRuntimeObservation            `json:"lazy_runtime,omitempty"`
-		EnvironmentID       string                             `json:"environment_id"`
-		ResourceID          string                             `json:"resource_id"`
-		ReporterVersion     string                             `json:"reporter_version"`
-		ReporterSHA256      string                             `json:"reporter_sha256,omitempty"`
-		SampledAt           time.Time                          `json:"sampled_at"`
-		Availability        *availability.Observation          `json:"availability,omitempty"`
-		RuntimeDiagnostics  *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
-		Update              *runtimeUpdateObservation          `json:"update,omitempty"`
-		MachineCapabilities *machineCapabilitiesObservation    `json:"machine_capabilities,omitempty"`
+		MachineServices    *clientapi.MachineServicesSnapshot `json:"machine_services,omitempty"`
+		LazyRuntime        *lazyRuntimeObservation            `json:"lazy_runtime,omitempty"`
+		EnvironmentID      string                             `json:"environment_id"`
+		ResourceID         string                             `json:"resource_id"`
+		ReporterVersion    string                             `json:"reporter_version"`
+		ReporterSHA256     string                             `json:"reporter_sha256,omitempty"`
+		SampledAt          time.Time                          `json:"sampled_at"`
+		Availability       *availability.Observation          `json:"availability,omitempty"`
+		RuntimeDiagnostics *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
+		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
 	}{
-		MachineServices:     s.machineServicesObservationWithin(ctx, within),
-		LazyRuntime:         s.lazyRuntimeObservation(),
-		EnvironmentID:       s.environmentID,
-		ResourceID:          s.machineID,
-		ReporterVersion:     s.reporterVersion,
-		ReporterSHA256:      s.reporterSHA256,
-		SampledAt:           now,
-		Availability:        availabilityState,
-		RuntimeDiagnostics:  s.runtimeDiagnostics(now, s.layers != nil),
-		Update:              s.updateObservationFrom(now, availabilityState, updaterState, updaterErr),
-		MachineCapabilities: observedCapabilities,
+		MachineServices:    s.machineServicesObservationWithin(ctx, within),
+		LazyRuntime:        s.lazyRuntimeObservation(),
+		EnvironmentID:      s.environmentID,
+		ResourceID:         s.machineID,
+		ReporterVersion:    s.reporterVersion,
+		ReporterSHA256:     s.reporterSHA256,
+		SampledAt:          now,
+		Availability:       availabilityState,
+		RuntimeDiagnostics: s.runtimeDiagnostics(now, s.layers != nil),
+		Update:             s.updateObservationFrom(now, availabilityState, updaterState, updaterErr),
 	})
 	if err != nil {
 		return observationSnapshot{}, err
 	}
-	return observationSnapshot{body: body, digest: timelessDigest(body), now: now, capabilities: observedCapabilities}, nil
+	return observationSnapshot{body: body, digest: timelessDigest(body), now: now}, nil
 }
 
 // observationChanged reports whether the local state differs from the last observation the server accepted.
@@ -470,7 +466,7 @@ func dropTimestamps(value any) any {
 	return value
 }
 
-func (s *runtimeObservationSender) send(ctx context.Context, mayConfirm bool) error {
+func (s *runtimeObservationSender) send(ctx context.Context) error {
 	if s.layers != nil {
 		s.observeEnvironmentFailure(ctx, 0, s.layers.FlushLayerObservations(ctx))
 	}
@@ -478,7 +474,7 @@ func (s *runtimeObservationSender) send(ctx context.Context, mayConfirm bool) er
 	if err != nil {
 		return err
 	}
-	body, now, observedCapabilities := snapshot.body, snapshot.now, snapshot.capabilities
+	body := snapshot.body
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -535,21 +531,14 @@ func (s *runtimeObservationSender) send(ctx context.Context, mayConfirm bool) er
 		}
 	}
 	if s.capabilitiesController != nil {
-		acknowledged, err := applyRuntimeMachineCapabilities(ctx, responseBody, s.capabilitiesController)
-		if err != nil {
+		sshBefore := s.capabilitiesController.Enabled("ssh.v1")
+		if err := applyRuntimeMachineCapabilities(ctx, responseBody, s.capabilitiesController); err != nil {
 			return err
 		}
-		applied := s.capabilitiesController.Observation(now)
-		if observedCapabilities == nil || applied.Version != observedCapabilities.Version || applied.Applied != observedCapabilities.Applied || applied.Status != observedCapabilities.Status {
-			// Presence accepts the policy fetch before the local reconciliation.
-			// Confirm the applied revision before publishing the readiness receipt.
-			if !mayConfirm {
-				return errors.New("machine capability policy changed during confirmation")
-			}
-			return s.send(ctx, false)
-		}
-		if !acknowledged {
-			return errors.New("server has not accepted applied machine capabilities")
+		// The observation reports ssh_host while managed SSH is on: send the changed one now, not at the next poll
+		// (the server routes SSH by it). The second answer carries the same policy, so this runs once.
+		if s.capabilitiesController.Enabled("ssh.v1") != sshBefore {
+			return s.send(ctx)
 		}
 	}
 	if s.receiptPath == "" {
@@ -732,6 +721,10 @@ func (s *runtimeObservationSender) runtimeDiagnostics(observedAt time.Time, envi
 	}
 	if s.sshUnreachable != nil && s.sshUnreachable() {
 		capabilities = append(capabilities, "ssh_unreachable")
+	}
+	// Managed SSH is offered only while the policy leaves it on here (the server routes SSH operations by it).
+	if s.capabilitiesController.Enabled("ssh.v1") && !slices.Contains(capabilities, "ssh_host") {
+		capabilities = append(capabilities, "ssh_host")
 	}
 	return &runtimeDiagnosticsObservation{Capabilities: capabilities, WorkerGeneration: s.workerGeneration, OSBootID: s.osBootID, ConnectorState: state, WorkerServiceScope: s.serviceScope, ObservedAt: observedAt}
 }

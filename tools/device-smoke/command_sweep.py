@@ -53,7 +53,7 @@ MISSING = {
     'exec': [NOPE, '--', 'true'], 'ping': [NOPE], 'wait': [NOPE, '--timeout', '10s'], 'ssh': [NOPE, 'true'],
     'ssh doctor': [NOPE], 'ssh trust-host': [NOPE], 'connect': [NOPE], 'scp': [NOPE + ':/x', 'pbsweep-x'], 'resolve': [NOPE],
     'access machine': [NOPE, '--port', '80'], 'access tunnel': [NOPE],
-    'machine rename': [NOPE, 'pbsweep-new-name'], 'machine revoke': [NOPE], 'machine capabilities': [NOPE],
+    'machine rename': [NOPE, 'pbsweep-new-name'], 'machine revoke': [NOPE],
     'machine availability': [NOPE], 'machine tag': [NOPE],
     'session attach': [NOPE], 'session close': [NOPE], 'session delete': [NOPE], 'session join': [NOPE],
     'session participants': [NOPE], 'session rename': [NOPE, 'x'], 'session share': [NOPE], 'session unshare': [NOPE],

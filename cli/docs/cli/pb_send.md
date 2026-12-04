@@ -9,8 +9,8 @@ Send files or folders to a machine's Paperboat Inbox. Name the machine with --to
 session, that session's destination; it refuses to guess when more than one machine fits.
 
 A folder arrives as a folder of the same name. Links and special files are not sent and are
-listed as skipped. The destination must be enrolled, not revoked, and accept incoming files
-(pb machine capabilities --file-receive). Sending to this computer copies into its own Inbox.
+listed as skipped. The destination must be enrolled, not revoked, and the policy must allow you
+files on it (pb policy explain). Sending to this computer copies into its own Inbox.
 
 On a team that approves incoming files, the command waits for the recipient's decision and
 exits with an error if it is declined. The command succeeds only once the receiver has verified

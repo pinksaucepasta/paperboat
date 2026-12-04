@@ -707,7 +707,6 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/machines/{machine_id}/maintenance-approvals/{approval_id}/approve", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineMaintenanceApprovalDecision(opts.Machines, "approved"))))
 			mux.Handle("POST /v1/machines/{machine_id}/maintenance-approvals/{approval_id}/reject", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineMaintenanceApprovalDecision(opts.Machines, "rejected"))))
 			mux.Handle("PUT /v1/machines/{machine_id}/availability-policy", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineAvailabilityPolicy(opts.Machines))))
-			mux.Handle("PUT /v1/machines/{machine_id}/capabilities", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineCapabilities(opts.Machines))))
 			if opts.DeviceAuth != nil {
 				mux.Handle("POST /v1/machines/{machine_id}/connection-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineConnectionDescriptor(opts.Machines)))))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/connection-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, sharedTerminalConnectionDescriptor(opts.Machines)))))

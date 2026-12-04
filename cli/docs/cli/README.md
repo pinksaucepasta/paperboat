@@ -140,7 +140,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb machine](pb_machine.md) | Manage machines |
 | [pb machine add](pb_machine_add.md) | Print Linux/macOS and Windows machine enrollment commands |
 | [pb machine availability](pb_machine_availability.md) | Set machine sleep availability |
-| [pb machine capabilities](pb_machine_capabilities.md) | Set incoming services for a machine |
 | [pb machine list](pb_machine_list.md) | List enrolled machines |
 | [pb machine rename](pb_machine_rename.md) | Rename a machine |
 | [pb machine revoke](pb_machine_revoke.md) | Disconnect and revoke a machine |

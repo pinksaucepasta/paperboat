@@ -4,23 +4,20 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
-	"time"
 )
 
-func TestMachineCapabilityControllerClosesAdmissionBeforeAcknowledging(t *testing.T) {
+func TestMachineCapabilityControllerClosesAdmissionBeforeCleanup(t *testing.T) {
 	controller := newMachineCapabilityController(nil)
 	if controller.Enabled("terminal.v1") {
 		t.Fatal("terminal admission must remain closed before authenticated policy")
 	}
-	enabled := machineCapabilitySelection{Terminal: true, ManagedSSH: true, FileReceive: true, PreviewTunnel: true}
-	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: enabled, DesiredVersion: 1}); err != nil {
+	enabled := machineCapabilitySelection{Terminal: true, Exec: true, ManagedSSH: true, Files: true, PreviewManage: true, PrivateAccess: true}
+	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: enabled}); err != nil {
 		t.Fatal(err)
 	}
-	if !controller.Enabled("ssh.v1") {
+	if !controller.Enabled("ssh.v1") || !controller.Enabled("exec.v1") || !controller.Enabled("private.access.v1") {
 		t.Fatal("applied policy did not gate capabilities")
 	}
 
@@ -30,51 +27,36 @@ func TestMachineCapabilityControllerClosesAdmissionBeforeAcknowledging(t *testin
 		if controller.Enabled("terminal.v1") {
 			t.Error("new terminal admission remained open during disable cleanup")
 		}
-		if !previous.Terminal || next.Terminal {
+		if !previous.Terminal || next.Terminal || !next.Exec {
 			t.Error("reconciler received incorrect transition")
 		}
 		return nil
 	})
-	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, DesiredVersion: 2}); err != nil {
+	execOnly := enabled
+	execOnly.Terminal = false
+	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: execOnly}); err != nil {
 		t.Fatal(err)
 	}
-	if !cleanupStarted {
-		t.Fatal("disable did not reconcile active resources")
-	}
-	observation := controller.Observation(time.Unix(10, 0))
-	if observation.Status != "applied" || observation.Version != 2 || observation.Applied.Terminal {
-		t.Fatalf("unexpected observation: %#v", observation)
+	if !cleanupStarted || controller.Enabled("terminal.v1") || !controller.Enabled("exec.v1") {
+		t.Fatal("a policy turning terminal off (exec on) was not applied per service")
 	}
 }
 
-func TestMachineCapabilitySelectionOmitsDeviceRelay(t *testing.T) {
-	encoded, err := json.Marshal(machineCapabilitySelection{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), "peer_relay") {
-		t.Fatalf("device relay capability remains in runtime policy: %s", encoded)
-	}
-}
-
-func TestMachineCapabilityControllerReportsCleanupFailureAndRejectsStalePolicy(t *testing.T) {
+func TestMachineCapabilityControllerRetriesFailedCleanup(t *testing.T) {
 	controller := newMachineCapabilityController(nil)
 	enabled := machineCapabilitySelection{Terminal: true}
-	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: enabled, DesiredVersion: 2}); err != nil {
+	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: enabled}); err != nil {
 		t.Fatal(err)
 	}
 	controller.SetReconciler(func(context.Context, machineCapabilitySelection, machineCapabilitySelection) error {
 		return errors.New("cleanup failed")
 	})
-	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, DesiredVersion: 3}); err == nil {
+	off := machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1}
+	if err := controller.Apply(context.Background(), off); err == nil {
 		t.Fatal("expected cleanup failure")
 	}
-	observation := controller.Observation(time.Now())
-	if observation.Status != "error" || observation.ErrorCode != "capability_cleanup_failed" || !observation.Applied.Terminal {
-		t.Fatalf("failed cleanup was incorrectly acknowledged: %#v", observation)
-	}
-	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: enabled, DesiredVersion: 2}); err == nil {
-		t.Fatal("expected stale policy rejection")
+	if controller.Enabled("terminal.v1") {
+		t.Fatal("a failed cleanup reopened admission")
 	}
 	retried := false
 	controller.SetReconciler(func(_ context.Context, previous, desired machineCapabilitySelection) error {
@@ -84,11 +66,10 @@ func TestMachineCapabilityControllerReportsCleanupFailureAndRejectsStalePolicy(t
 		}
 		return nil
 	})
-	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, DesiredVersion: 3}); err != nil {
-		t.Fatal(err)
+	if err := controller.Apply(context.Background(), off); err != nil || !retried {
+		t.Fatalf("same policy did not retry the cleanup: err=%v retried=%v", err, retried)
 	}
-	observation = controller.Observation(time.Now())
-	if !retried || observation.Status != "applied" || observation.ErrorCode != "" || observation.Applied.Terminal {
-		t.Fatalf("same-policy recovery was not applied: retried=%v observation=%#v", retried, observation)
+	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: "other"}); err == nil {
+		t.Fatal("a policy of another schema was applied")
 	}
 }

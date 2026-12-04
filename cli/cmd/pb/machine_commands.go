@@ -30,8 +30,7 @@ func userMachineCobraCommand() *cobra.Command {
 	rename := machineRenameCommand()
 	revoke := machineRevokeCommand()
 	availability := machineAvailabilityCommand()
-	capabilities := machineCapabilitiesCommand()
-	machine.AddCommand(add, list, rename, revoke, availability, capabilities, machineTagCommand())
+	machine.AddCommand(add, list, rename, revoke, availability, machineTagCommand())
 	return machine
 }
 
@@ -222,55 +221,6 @@ func machineAvailabilityCommand() *cobra.Command {
 	availability.Flags().String("confirm", "", "six-character confirmation code for keep-awake mode")
 	availability.Flags().Bool("json", false, "print JSON")
 	return availability
-}
-
-func machineCapabilitiesCommand() *cobra.Command {
-	capabilities := &cobra.Command{Use: "capabilities <machine>", Short: "Set incoming services for a machine", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
-		overrides := make(map[string]bool, 4)
-		for _, name := range []string{"terminal", "managed-ssh", "file-receive", "preview-tunnel"} {
-			if command.Flags().Changed(name) {
-				value, err := command.Flags().GetBool(name)
-				if err != nil {
-					return invocationError(err)
-				}
-				overrides[name] = value
-			}
-		}
-		if len(overrides) == 0 {
-			return localArgumentError("set at least one capability flag")
-		}
-		ctx := actionContext(command, args)
-		client, err := backendClient(ctx)
-		if err != nil {
-			return err
-		}
-		machineValue, err := resolveUserMachine(ctx.Context, client, args[0])
-		if err != nil {
-			return friendlyCommandError(err)
-		}
-		desired := machineValue.MachineCapabilities.Desired
-		for name, destination := range map[string]*bool{"terminal": &desired.Terminal, "managed-ssh": &desired.ManagedSSH, "file-receive": &desired.FileReceive, "preview-tunnel": &desired.PreviewTunnel} {
-			if value, changed := overrides[name]; changed {
-				*destination = value
-			}
-		}
-		policy, err := client.SetUserMachineCapabilities(ctx.Context, machineValue.ID, newIdempotencyKey(), desired, machineValue.MachineCapabilities.DesiredVersion)
-		if err != nil {
-			return friendlyCommandError(err)
-		}
-		jsonOutput, _ := command.Flags().GetBool("json")
-		if jsonOutput {
-			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"version": "1", "machine": map[string]string{"id": machineValue.ID, "alias": machineValue.Alias}, "machine_capabilities": policy})
-		}
-		fmt.Fprintf(command.OutOrStdout(), "Incoming capabilities saved for %s; application is %s.\n", machineValue.Alias, policy.Status)
-		return nil
-	}}
-	capabilities.Flags().Bool("terminal", false, "accept Paperboat terminal and exec")
-	capabilities.Flags().Bool("managed-ssh", false, "accept managed SSH/SCP/SFTP/rsync")
-	capabilities.Flags().Bool("file-receive", false, "accept native Inbox transfers")
-	capabilities.Flags().Bool("preview-tunnel", false, "serve preview and tunnel routes")
-	capabilities.Flags().Bool("json", false, "print JSON")
-	return capabilities
 }
 
 // findDisconnectedMachine looks requested up, by exact ID or name, among the machines already disconnected.

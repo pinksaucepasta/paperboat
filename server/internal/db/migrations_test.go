@@ -342,7 +342,7 @@ func TestPopulatedSchema45To61Upgrade(t *testing.T) {
  AND (SELECT display_name IS NULL FROM paperboat.teams WHERE team_id='upgrade-team')
  AND to_regclass('paperboat.account_network_preferences') IS NULL
  AND to_regclass('paperboat.team_network_preferences') IS NULL
- AND (SELECT configured_capabilities=ARRAY['preview_launch'] AND observed_capabilities=ARRAY['preview_launch'] AND capabilities_desired_version=5 AND capabilities_status='pending' FROM paperboat.user_machines WHERE id='upgrade-machine')
+ AND (SELECT configured_capabilities=ARRAY['preview_launch','tunnel_host'] AND observed_capabilities=ARRAY['preview_launch'] AND capabilities_desired_version=5 AND capabilities_status='pending' FROM paperboat.user_machines WHERE id='upgrade-machine')
  AND (SELECT owner_team_id IS NULL FROM paperboat.tunnels WHERE id='upgrade-tunnel')
  AND (SELECT owner_team_id IS NULL FROM paperboat.preview_leases WHERE id='upgrade-preview')
  AND paperboat.workspace_tunnel_management_allowed('upgrade-owner',NULL,'upgrade-tunnel')

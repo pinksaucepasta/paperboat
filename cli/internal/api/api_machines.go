@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,15 +40,14 @@ type UserMachine struct {
 	Architecture  string   `json:"architecture"`
 	WorkspaceRoot string   `json:"workspace_root"`
 
-	Capabilities           MachineCapabilities     `json:"capabilities"`
-	MachineCapabilities    MachineCapabilityPolicy `json:"machine_capabilities"`
-	PublicIdentityKey      string                  `json:"public_identity_key"`
-	AssignedIP             string                  `json:"assigned_ip,omitempty"`
-	NetworkApproved        bool                    `json:"network_approved"`
-	InstallationGeneration int64                   `json:"installation_generation"`
-	Availability           AvailabilityPolicy      `json:"availability"`
-	RuntimeDiagnostics     RuntimeDiagnostics      `json:"runtime_diagnostics"`
-	Installation           *ClientInstallation     `json:"installation,omitempty"`
+	Capabilities           MachineCapabilities `json:"capabilities"`
+	PublicIdentityKey      string              `json:"public_identity_key"`
+	AssignedIP             string              `json:"assigned_ip,omitempty"`
+	NetworkApproved        bool                `json:"network_approved"`
+	InstallationGeneration int64               `json:"installation_generation"`
+	Availability           AvailabilityPolicy  `json:"availability"`
+	RuntimeDiagnostics     RuntimeDiagnostics  `json:"runtime_diagnostics"`
+	Installation           *ClientInstallation `json:"installation,omitempty"`
 	// SSH is the machine's managed SSH target for its current installation, listed only when
 	// the caller may use managed SSH there.
 	SSH           *MachineSSH  `json:"ssh,omitempty"`
@@ -79,9 +79,10 @@ type HostKeyConflict struct {
 	MachineName string `json:"machine_name,omitempty"`
 }
 
-// ManagedSSHOff reports that managed SSH is turned off for this machine. A listing without the policy says nothing.
+// ManagedSSHOff reports that the policy gives the viewer no managed SSH on this machine (a deny turns it off for
+// the owner too). A listing without permissions says nothing.
 func (m UserMachine) ManagedSSHOff() bool {
-	return m.MachineCapabilities.Schema != "" && !m.MachineCapabilities.Desired.ManagedSSH
+	return m.Permissions != nil && !slices.Contains(m.Permissions, "managed_ssh")
 }
 
 // CurrentSSH returns the listed SSH target when it is complete and belongs to the machine's
@@ -94,23 +95,6 @@ func (m UserMachine) CurrentSSH() (MachineSSH, bool) {
 		return MachineSSH{}, false
 	}
 	return *m.SSH, true
-}
-
-type MachineCapabilitySelection struct {
-	Terminal      bool `json:"terminal"`
-	ManagedSSH    bool `json:"managed_ssh"`
-	FileReceive   bool `json:"file_receive"`
-	PreviewTunnel bool `json:"preview_tunnel"`
-}
-
-type MachineCapabilityPolicy struct {
-	Schema         string                     `json:"schema"`
-	Desired        MachineCapabilitySelection `json:"desired"`
-	DesiredVersion int64                      `json:"desired_version"`
-	Applied        MachineCapabilitySelection `json:"applied"`
-	AppliedVersion int64                      `json:"applied_version"`
-	Status         string                     `json:"status"`
-	ErrorCode      string                     `json:"error_code,omitempty"`
 }
 
 type SSHAuthority struct {
@@ -375,16 +359,6 @@ func (c *Client) SetUserMachineAvailability(ctx context.Context, machineID, mode
 	var out AvailabilityPolicy
 	path := "/v1/machines/" + url.PathEscape(machineID) + "/availability-policy"
 	err := c.doWithHeaders(ctx, http.MethodPut, path, map[string]any{"expected_version": expectedVersion, "mode": mode}, &out, http.Header{"Idempotency-Key": []string{idempotencyKey}})
-	return out, err
-}
-
-func (c *Client) SetUserMachineCapabilities(ctx context.Context, machineID, idempotencyKey string, desired MachineCapabilitySelection, expectedVersion int64) (MachineCapabilityPolicy, error) {
-	if strings.TrimSpace(machineID) == "" || strings.TrimSpace(idempotencyKey) == "" || expectedVersion < 1 {
-		return MachineCapabilityPolicy{}, errors.New("valid machine capability input is required")
-	}
-	var out MachineCapabilityPolicy
-	path := "/v1/machines/" + url.PathEscape(machineID) + "/capabilities"
-	err := c.doWithHeaders(ctx, http.MethodPut, path, map[string]any{"expected_version": expectedVersion, "desired": desired}, &out, http.Header{"Idempotency-Key": []string{idempotencyKey}})
 	return out, err
 }
 

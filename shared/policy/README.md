@@ -35,11 +35,14 @@ to the file. Design: PLAN.md F18.
 ## How a request is decided
 
 1. **Guardrails** outside the policy: signed in, account active, team not suspended, member
-   active, machine enrolled and in this workspace, the machine's own service switches
-   (`pb machine capabilities`). Any of them failing denies.
+   active, machine enrolled and in this workspace. Any of them failing denies.
 2. **Owner:** the owner of a personal machine may do everything on it in the personal
-   workspace, and the owner of a preview or tunnel (or of the personal machine it runs on) may
-   always `inspect` and `replay` it. No rule can take this away.
+   workspace unless a deny rule matches, and the owner of a preview or tunnel (or of the
+   personal machine it runs on) may always `inspect` and `replay` it. The policy is the one way
+   to turn a service off on a machine: `{"src": ["*"], "dst": ["machine:db"], "deny": ["terminal", "exec"]}`
+   in the machine's home policy (its owner's personal policy, or the owning team's) turns it off
+   there for everyone, every team included, and the machine closes what runs of it. The owner
+   can always edit the policy, so nobody locks themselves out.
 3. **Deny:** a deny rule that matches decides: denied.
 4. **Allow:** an allow rule that matches decides: allowed.
 5. Otherwise denied.

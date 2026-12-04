@@ -98,7 +98,7 @@ func (c Compiled) WhatCan(account string) []Access {
 	for _, m := range c.x.inv.Machines {
 		t := Target{Kind: "machine", ID: m.ID}
 		for _, action := range MachineActions {
-			if c.owns(account, t, action) {
+			if c.Decide(account, t, action, 0).Reason == "owner" {
 				out = append(out, Access{Subject: c.x.userLabel(account), Target: c.x.targetLabel(t), Action: action, Reason: "owner"})
 			}
 		}

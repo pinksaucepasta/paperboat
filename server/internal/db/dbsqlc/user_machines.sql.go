@@ -1161,51 +1161,6 @@ func (q *Queries) CreateUserMachineBandwidthTopup(ctx context.Context, arg Creat
 	return result.RowsAffected(), nil
 }
 
-const createUserMachineCapabilityOperation = `-- name: CreateUserMachineCapabilityOperation :one
-INSERT INTO user_machine_capability_operations
-  (user_machine_id,user_id,idempotency_key,request_hash,expected_version,resulting_version,configured_capabilities,result)
-VALUES
-  ($1,$2,$3,$4,$5,$6,$7,$8)
-RETURNING user_machine_id, user_id, idempotency_key, request_hash, expected_version, resulting_version, configured_capabilities, result, created_at
-`
-
-type CreateUserMachineCapabilityOperationParams struct {
-	UserMachineID          string
-	UserID                 string
-	IdempotencyKey         string
-	RequestHash            []byte
-	ExpectedVersion        int64
-	ResultingVersion       int64
-	ConfiguredCapabilities []string
-	Result                 []byte
-}
-
-func (q *Queries) CreateUserMachineCapabilityOperation(ctx context.Context, arg CreateUserMachineCapabilityOperationParams) (UserMachineCapabilityOperation, error) {
-	row := q.db.QueryRow(ctx, createUserMachineCapabilityOperation,
-		arg.UserMachineID,
-		arg.UserID,
-		arg.IdempotencyKey,
-		arg.RequestHash,
-		arg.ExpectedVersion,
-		arg.ResultingVersion,
-		arg.ConfiguredCapabilities,
-		arg.Result,
-	)
-	var i UserMachineCapabilityOperation
-	err := row.Scan(
-		&i.UserMachineID,
-		&i.UserID,
-		&i.IdempotencyKey,
-		&i.RequestHash,
-		&i.ExpectedVersion,
-		&i.ResultingVersion,
-		&i.ConfiguredCapabilities,
-		&i.Result,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const createUserMachinePairing = `-- name: CreateUserMachinePairing :one
 INSERT INTO user_machine_pairings (
   id, verifier_hash, user_code, requested_alias, platform, architecture,
@@ -2512,35 +2467,6 @@ func (q *Queries) GetUserMachineByPublicIdentityForUpdate(ctx context.Context, p
 		&i.CapabilitiesApplied,
 		&i.ReporterVersion,
 		&i.ReporterSha256,
-	)
-	return i, err
-}
-
-const getUserMachineCapabilityOperation = `-- name: GetUserMachineCapabilityOperation :one
-SELECT user_machine_id, user_id, idempotency_key, request_hash, expected_version, resulting_version, configured_capabilities, result, created_at FROM user_machine_capability_operations
-WHERE user_id = $1 AND user_machine_id = $2
-  AND idempotency_key = $3
-`
-
-type GetUserMachineCapabilityOperationParams struct {
-	UserID         string
-	UserMachineID  string
-	IdempotencyKey string
-}
-
-func (q *Queries) GetUserMachineCapabilityOperation(ctx context.Context, arg GetUserMachineCapabilityOperationParams) (UserMachineCapabilityOperation, error) {
-	row := q.db.QueryRow(ctx, getUserMachineCapabilityOperation, arg.UserID, arg.UserMachineID, arg.IdempotencyKey)
-	var i UserMachineCapabilityOperation
-	err := row.Scan(
-		&i.UserMachineID,
-		&i.UserID,
-		&i.IdempotencyKey,
-		&i.RequestHash,
-		&i.ExpectedVersion,
-		&i.ResultingVersion,
-		&i.ConfiguredCapabilities,
-		&i.Result,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -4914,7 +4840,7 @@ const markUserMachineOnlineFromHelper = `-- name: MarkUserMachineOnlineFromHelpe
 WITH present AS (
   SELECT um.id AS machine_id, um.state AS prior_state, um.online AS prior_online,
     um.observed_capabilities AS prior_capabilities, um.last_seen_at AS prior_seen_at,
-    paperboat.machine_observed_capabilities(COALESCE($1, '{}'::text[]), um.capabilities_applied) AS next_capabilities,
+    paperboat.machine_observed_capabilities(COALESCE($1, '{}'::text[])) AS next_capabilities,
     um.reporter_version AS prior_reporter, COALESCE(NULLIF($2::text, ''), um.reporter_version) AS next_reporter,
     um.reporter_sha256 AS prior_sha256, COALESCE(NULLIF($3::text, ''), um.reporter_sha256) AS next_sha256
   FROM user_machines um
@@ -5165,44 +5091,6 @@ func (q *Queries) RecordUserMachineAvailabilityObservation(ctx context.Context, 
 		arg.HostServiceScope,
 		arg.UpdateRollbacks,
 		arg.UpdateHealth,
-		arg.ID,
-		arg.EnvironmentID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const recordUserMachineCapabilitiesObservation = `-- name: RecordUserMachineCapabilitiesObservation :execrows
-UPDATE user_machines
-SET capabilities_applied = $1::text[],
-    observed_capabilities = paperboat.machine_observed_capabilities(observed_capabilities, $1::text[]),
-    capabilities_observed_version = $2,
-    capabilities_status = $3,
-    capabilities_error_code = $4,
-    updated_at = now(), version = version + 1
-WHERE id = $5 AND environment_id = $6
-  AND capabilities_desired_version = $2
-  AND capabilities_observed_version <= $2
-  AND deleted_at IS NULL AND revoked_at IS NULL
-`
-
-type RecordUserMachineCapabilitiesObservationParams struct {
-	AppliedCapabilities []string
-	ObservedVersion     int64
-	Status              string
-	ErrorCode           sql.NullString
-	ID                  string
-	EnvironmentID       string
-}
-
-func (q *Queries) RecordUserMachineCapabilitiesObservation(ctx context.Context, arg RecordUserMachineCapabilitiesObservationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recordUserMachineCapabilitiesObservation,
-		arg.AppliedCapabilities,
-		arg.ObservedVersion,
-		arg.Status,
-		arg.ErrorCode,
 		arg.ID,
 		arg.EnvironmentID,
 	)
@@ -5997,38 +5885,6 @@ type SetUserMachineAvailabilityPolicyParams struct {
 func (q *Queries) SetUserMachineAvailabilityPolicy(ctx context.Context, arg SetUserMachineAvailabilityPolicyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setUserMachineAvailabilityPolicy,
 		arg.Mode,
-		arg.ID,
-		arg.UserID,
-		arg.ExpectedVersion,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const setUserMachineCapabilities = `-- name: SetUserMachineCapabilities :execrows
-UPDATE user_machines
-SET configured_capabilities = $1,
-    capabilities_desired_version = capabilities_desired_version + 1,
-    capabilities_status = CASE WHEN online THEN 'pending' ELSE 'offline' END,
-    capabilities_error_code = NULL,
-    updated_at = now(), version = version + 1
-WHERE id = $2 AND machine_management_allowed($3,id)
-  AND capabilities_desired_version = $4
-  AND deleted_at IS NULL AND revoked_at IS NULL
-`
-
-type SetUserMachineCapabilitiesParams struct {
-	ConfiguredCapabilities []string
-	ID                     string
-	UserID                 string
-	ExpectedVersion        int64
-}
-
-func (q *Queries) SetUserMachineCapabilities(ctx context.Context, arg SetUserMachineCapabilitiesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setUserMachineCapabilities,
-		arg.ConfiguredCapabilities,
 		arg.ID,
 		arg.UserID,
 		arg.ExpectedVersion,

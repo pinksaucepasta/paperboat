@@ -27,7 +27,7 @@ var ErrAmbiguousTeamAccess = errors.New("multiple teams authorize machine access
 // The account's own live personal machines are answered by the first branch of machine_management_allowed /
 // machine_capability_allowed (own, personal, not revoked or deleted) without calling them: in Personal no other
 // branch can apply, and elsewhere that branch already decides true. Eight function calls per row made a page of
-// 100 machines cost seconds under load.
+// 100 machines cost seconds under load. With a deny in the account's personal policy they take the policy path.
 func (s *Service) describeMachineAccess(ctx context.Context, account string, machines ...*UserMachine) error {
 	if len(machines) == 0 {
 		return nil
@@ -59,10 +59,13 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
    CASE WHEN team_machine_bound_for($1,$4,m.id) THEN (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
     NOT isempty(CASE WHEN capability='private_access' THEN workspace_policy_ports($1,$4,m.id,capability) ELSE workspace_policy_rule_ports($1,$4,m.id,capability) END)) END
   ELSE (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
-   CASE WHEN NOT $3::boolean THEN (m.owner_team_id IS NULL AND m.user_id=$1 AND m.revoked_at IS NULL AND m.deleted_at IS NULL) OR machine_capability_allowed($1,m.id,capability)
-        ELSE m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL END) END,'[]'::json),
+   CASE WHEN own.clean THEN true WHEN NOT $3::boolean THEN machine_capability_allowed($1,m.id,capability)
+        ELSE m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND NOT machine_policy_denies($1,m.id,capability) END) END,'[]'::json),
  coalesce(l.address_slot, 0), EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL)
- FROM user_machines m LEFT JOIN paperboat.control_sync_leases l ON l.account_id=$1 AND l.machine_id=m.id WHERE m.id=ANY($2::text[])`, account, ids, scoped, teamID)
+ FROM user_machines m LEFT JOIN paperboat.control_sync_leases l ON l.account_id=$1 AND l.machine_id=m.id
+ CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
+  AND NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1) AS clean) own
+ WHERE m.id=ANY($2::text[])`, account, ids, scoped, teamID)
 	if err != nil {
 		return err
 	}
@@ -188,6 +191,16 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 		if machine.State != "online" || !machine.Online {
 			return ErrMachineOffline
 		}
+		// Every capability of the session is the policy's to give, not only the first (a deny beats the owner too).
+		for _, capability := range in.Capabilities[1:] {
+			var allowed bool
+			if err := tx.QueryRow(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,$3)`, in.UserID, in.UserMachineID, capability).Scan(&allowed); err != nil {
+				return err
+			}
+			if !allowed {
+				return ErrMachineCapabilityUnavailable
+			}
+		}
 		for _, capability := range in.Capabilities {
 			incoming := ""
 			switch capability {
@@ -198,7 +211,8 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 			case "files":
 				incoming = "file_receive"
 			}
-			if incoming != "" && (!slices.Contains(machine.ConfiguredCapabilities, incoming) || !slices.Contains(machine.ObservedCapabilities, incoming)) {
+			// exec is its own policy action (checked above); the terminal_host switch is the terminal's.
+			if incoming != "" && ((capability != "exec" && !slices.Contains(machine.ConfiguredCapabilities, incoming)) || !slices.Contains(machine.ObservedCapabilities, incoming)) {
 				return ErrMachineCapabilityUnavailable
 			}
 		}

@@ -45,9 +45,9 @@ func waitSSHHealth(t *testing.T, s *managedSSHService, state health.State, reaso
 		}
 	}
 }
-func applySSHSelection(t *testing.T, gate *machineCapabilityController, version uint64, enabled bool) {
+func applySSHSelection(t *testing.T, gate *machineCapabilityController, enabled bool) {
 	t.Helper()
-	if err := gate.Apply(t.Context(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, DesiredVersion: version, Desired: machineCapabilitySelection{ManagedSSH: enabled}}); err != nil {
+	if err := gate.Apply(t.Context(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: machineCapabilitySelection{ManagedSSH: enabled}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -72,7 +72,7 @@ func TestOptionalSSHDoesNotInitializeDisabledCapability(t *testing.T) {
 
 func TestOptionalSSHFailureKeepsUnifiedRuntimeUsableAndRecovers(t *testing.T) {
 	gate := newMachineCapabilityController(nil)
-	applySSHSelection(t, gate, 1, true)
+	applySSHSelection(t, gate, true)
 	authority := &optionalSSHAuthority{}
 	var allowRecovery atomic.Bool
 	service := &managedSSHService{gate: gate, interval: time.Millisecond, timeout: time.Second, initialize: func(context.Context) (Service, error) {
@@ -101,7 +101,7 @@ func TestOptionalSSHFailureKeepsUnifiedRuntimeUsableAndRecovers(t *testing.T) {
 	allowRecovery.Store(true)
 	waitSSHHealth(t, service, health.Ready, "")
 	authority.failCleanup.Store(true)
-	if err := gate.Apply(t.Context(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, DesiredVersion: 2}); err == nil {
+	if err := gate.Apply(t.Context(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1}); err == nil {
 		t.Fatal("SSH disable acknowledged failed key cleanup")
 	}
 	authority.failCleanup.Store(false)
@@ -109,7 +109,7 @@ func TestOptionalSSHFailureKeepsUnifiedRuntimeUsableAndRecovers(t *testing.T) {
 		t.Fatal("cleanup failure reopened admission")
 	}
 	waitSSHHealth(t, service, health.Unavailable, "disabled")
-	applySSHSelection(t, gate, 3, true)
+	applySSHSelection(t, gate, true)
 	waitSSHHealth(t, service, health.Ready, "")
 	if authority.starts.Load() != 2 {
 		t.Fatalf("authority starts=%d want2", authority.starts.Load())
@@ -124,7 +124,7 @@ func TestOptionalSSHFailureKeepsUnifiedRuntimeUsableAndRecovers(t *testing.T) {
 
 func TestOptionalSSHDisableCancelsPendingInitialization(t *testing.T) {
 	gate := newMachineCapabilityController(nil)
-	applySSHSelection(t, gate, 1, true)
+	applySSHSelection(t, gate, true)
 	entered := make(chan struct{})
 	authority := &optionalSSHAuthority{}
 	service := &managedSSHService{gate: gate, interval: time.Millisecond, timeout: time.Second, initialize: func(ctx context.Context) (Service, error) { close(entered); <-ctx.Done(); return nil, ctx.Err() }}
@@ -136,7 +136,7 @@ func TestOptionalSSHDisableCancelsPendingInitialization(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("SSH initialization did not start")
 	}
-	applySSHSelection(t, gate, 2, false)
+	applySSHSelection(t, gate, false)
 	if err := service.Disable(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestOptionalSSHFirstDisabledPolicyCleansCrashLeftGrants(t *testing.T) {
 // restarted) reports nothing; two in a row do, and two good ones take it back.
 func TestManagedSSHReportsAServerThatStoppedAnsweringOnTheSecondProbe(t *testing.T) {
 	gate := newMachineCapabilityController(nil)
-	applySSHSelection(t, gate, 1, true)
+	applySSHSelection(t, gate, true)
 	down, probes := false, 0
 	service := &managedSSHService{gate: gate, answered: true, probe: func(context.Context) (bool, error) {
 		probes++
@@ -212,7 +212,7 @@ func TestManagedSSHReportsAServerThatStoppedAnsweringOnTheSecondProbe(t *testing
 		now = now.Add(sshProbeInterval)
 		service.observeServer(t.Context(), now)
 	}
-	applySSHSelection(t, gate, 2, false)
+	applySSHSelection(t, gate, false)
 	service.observeServer(t.Context(), now)
 	if service.ServerUnreachable() {
 		t.Fatal("disabled SSH is still reported as not answering")

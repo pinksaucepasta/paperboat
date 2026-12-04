@@ -16071,8 +16071,7 @@
           "runtime_versions",
           "capabilities",
           "availability",
-          "runtime_diagnostics",
-          "machine_capabilities"
+          "runtime_diagnostics"
         ],
         "properties": {
           "ownership": {
@@ -16158,82 +16157,6 @@
           "last_seen_at": {
             "type": "string",
             "format": "date-time"
-          },
-          "machine_capabilities": {
-            "type": "object",
-            "required": [
-              "schema",
-              "desired",
-              "desired_version",
-              "applied",
-              "applied_version",
-              "status"
-            ],
-            "properties": {
-              "schema": {
-                "const": "paperboat.machine-capabilities/v1"
-              },
-              "desired": {
-                "type": "object",
-                "required": [
-                  "terminal",
-                  "managed_ssh",
-                  "file_receive",
-                  "preview_tunnel"
-                ],
-                "properties": {
-                  "terminal": {
-                    "type": "boolean"
-                  },
-                  "managed_ssh": {
-                    "type": "boolean"
-                  },
-                  "file_receive": {
-                    "type": "boolean"
-                  },
-                  "preview_tunnel": {
-                    "type": "boolean"
-                  }
-                }
-              },
-              "applied": {
-                "type": "object",
-                "required": [
-                  "terminal",
-                  "managed_ssh",
-                  "file_receive",
-                  "preview_tunnel"
-                ],
-                "properties": {
-                  "terminal": {
-                    "type": "boolean"
-                  },
-                  "managed_ssh": {
-                    "type": "boolean"
-                  },
-                  "file_receive": {
-                    "type": "boolean"
-                  },
-                  "preview_tunnel": {
-                    "type": "boolean"
-                  }
-                }
-              },
-              "desired_version": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "applied_version": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "status": {
-                "type": "string"
-              },
-              "error_code": {
-                "type": "string"
-              }
-            }
           },
           "installation": {
             "type": "object",
@@ -34552,116 +34475,6 @@
           }
         },
         "operationId": "post_v1_user_machines_machine_id_disconnect",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      }
-    },
-    "/v1/machines/{machine_id}/capabilities": {
-      "parameters": [
-        {
-          "name": "machine_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "$ref": "#/components/parameters/IdempotencyKey"
-        }
-      ],
-      "put": {
-        "summary": "Set incoming machine capabilities",
-        "description": "Updates the authoritative desired capability set. Peer relay is opt-in and disabled unless explicitly selected.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "expected_version",
-                  "desired"
-                ],
-                "properties": {
-                  "expected_version": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 0
-                  },
-                  "desired": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "terminal",
-                      "managed_ssh",
-                      "file_receive",
-                      "preview_tunnel"
-                    ],
-                    "properties": {
-                      "terminal": {
-                        "type": "boolean"
-                      },
-                      "managed_ssh": {
-                        "type": "boolean"
-                      },
-                      "file_receive": {
-                        "type": "boolean"
-                      },
-                      "preview_tunnel": {
-                        "type": "boolean"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Machine capability policy accepted."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "put_v1_machines_machine_id_capabilities",
         "parameters": [
           {
             "name": "workspace",

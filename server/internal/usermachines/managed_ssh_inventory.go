@@ -56,10 +56,9 @@ func (s *Service) describeManagedSSH(ctx context.Context, account string, machin
  LEFT JOIN machine_ssh_host_key_conflicts c ON c.user_machine_id=m.id
  LEFT JOIN user_machines o ON o.id=c.other_machine_id
  WHERE m.id=ANY($2::text[]) AND m.state NOT IN ('revoked','disconnected','deleted')
- AND ((m.owner_team_id IS NULL AND m.user_id=$1 AND m.revoked_at IS NULL AND m.deleted_at IS NULL)
-  OR machine_management_allowed($1,m.id)
-  OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id
-   AND NOT isempty(workspace_policy_rule_ports($1,b.team_id,m.id,'managed_ssh')) AND team_machine_bound_for($1,b.team_id,m.id)))`, account, ids)
+ AND ((m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1
+  FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1))
+  OR machine_capability_allowed($1,m.id,'managed_ssh'))`, account, ids)
 	if err != nil {
 		return err
 	}

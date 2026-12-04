@@ -436,7 +436,14 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	if scope, selected := workspace.FromContext(ctx); selected {
 		personal = personal && scope.TeamID == ""
 	}
-	includeFiles := personal && slices.Contains(row.ConfiguredCapabilities, "file_receive") && slices.Contains(row.ObservedCapabilities, "file_receive")
+	// Files and private access ride along only where the policy gives them (a deny beats the owner too).
+	var filesAllowed, privateAllowed bool
+	if personal {
+		if err := s.db.Pool().QueryRow(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'files'),paperboat.machine_capability_allowed($1,$2,'private_access')`, userID, row.ID).Scan(&filesAllowed, &privateAllowed); err != nil {
+			return ConnectionDescriptor{}, err
+		}
+	}
+	includeFiles := filesAllowed && slices.Contains(row.ConfiguredCapabilities, "file_receive") && slices.Contains(row.ObservedCapabilities, "file_receive")
 	credentials, err := s.issueUserMachineCredentials(ctx, input, terminalSession.ID, includeFiles)
 	if err != nil {
 		return ConnectionDescriptor{}, err
@@ -455,7 +462,7 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	if includeFiles {
 		capabilities = append(capabilities, "files")
 	}
-	if personal && slices.Contains(row.ConfiguredCapabilities, "preview_launch") {
+	if privateAllowed {
 		capabilities = append(capabilities, "private_access")
 	}
 	if err := s.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{

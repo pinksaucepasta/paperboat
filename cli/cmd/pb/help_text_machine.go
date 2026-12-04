@@ -3,8 +3,8 @@ package main
 var machineHelpTexts = map[string]helpText{
 	"pb machine": {
 		Long: `List and manage the machines enrolled in your account: print the command that enrolls a new
-one (add), rename it, choose whether it may sleep (availability), choose which incoming services
-it accepts (capabilities), tag it, or revoke it. These commands name any enrolled machine by name
+one (add), rename it, choose whether it may sleep (availability), tag it, or revoke it. To turn
+a service off on a machine, deny it in the policy (pb policy edit: src ["*"], dst the machine). These commands name any enrolled machine by name
 or ID; pb setup is what configures the machine you are sitting at. Revoking disconnects the
 enrollment, it does not just hide the machine from the list.
 
@@ -69,20 +69,6 @@ while the machine is offline).
   pb machine availability db --mode keep-awake
   pb machine availability db --mode keep-awake --confirm K3M9QX
   pb machine availability db --mode allow-sleep`},
-	"pb machine capabilities": {
-		Long: `Choose which incoming services a machine accepts. Each flag is true or false; at least one
-is required and the others stay as they are:
-
-  --terminal        Paperboat terminal and pb exec
-  --managed-ssh     managed SSH, SCP, SFTP and rsync
-  --file-receive    files sent to its Inbox with pb send
-  --preview-tunnel  serving previews and tunnels
-
-A disabled service stays unavailable even while the machine is online. The command saves the
-setting and reports how far it has been applied.`,
-		Example: `
-  pb machine capabilities db --terminal=true --managed-ssh=true
-  pb machine capabilities db --file-receive=false`},
 	"pb access": {
 		Long: `Open private access to something that is never published: a service on one of your
 enrolled machines (machine) or an existing private tunnel route (tunnel). Each command opens a

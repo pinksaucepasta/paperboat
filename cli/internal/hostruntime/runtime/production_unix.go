@@ -423,6 +423,11 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	}
 	nativePrivateValidators := []productionNativePrivateValidator{localNativePrivateValidator(previewAssembly.dispatcher)}
 	nativePrivateValidators = append(nativePrivateValidators, machineServiceObserver.validateMachineService)
+	// Private access is open only while the policy leaves it on here: checked at admission and at every lease poll, so
+	// turning it off also ends the connections that run (both dispatch paths use these validators).
+	for index, validator := range nativePrivateValidators {
+		nativePrivateValidators[index] = gateNativePrivate(capabilityController, validator)
+	}
 	dependencies.EngineTunnels = engineTunnels
 	if nativeDispatch == nil {
 		dependencies.NativePeerFactory = func(serve func(net.Conn) error, transferHandler http.Handler) (Service, error) {

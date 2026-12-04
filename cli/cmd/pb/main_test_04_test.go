@@ -59,18 +59,18 @@ func TestMachineStatusSummaryShowsIncomingCapabilityCount(t *testing.T) {
 	}{
 		{
 			name:    "online defaults",
-			machine: api.UserMachine{Online: true, MachineCapabilities: api.MachineCapabilityPolicy{Desired: api.MachineCapabilitySelection{Terminal: true, ManagedSSH: true, FileReceive: true, PreviewTunnel: true}}},
-			want:    "Online  ·  4 incoming services",
+			machine: api.UserMachine{Online: true, Permissions: []string{"terminal", "exec", "managed_ssh", "files"}},
+			want:    "Online  ·  4 services allowed",
 		},
 		{
 			name:    "offline disabled",
 			machine: api.UserMachine{},
-			want:    "Offline  ·  0 incoming services",
+			want:    "Offline  ·  0 services allowed",
 		},
 		{
-			name:    "partial incoming services",
-			machine: api.UserMachine{MachineCapabilities: api.MachineCapabilityPolicy{Desired: api.MachineCapabilitySelection{Terminal: true, FileReceive: true}}},
-			want:    "Offline  ·  2 incoming services",
+			name:    "partial services",
+			machine: api.UserMachine{Permissions: []string{"terminal", "files"}},
+			want:    "Offline  ·  2 services allowed",
 		},
 	}
 	for _, test := range tests {
@@ -142,18 +142,8 @@ func TestDroppedFilePathsParsesQuotedAndEscapedPaths(t *testing.T) {
 	}
 }
 
-func TestFailedUnifiedSetupPreservesMachineControlCapabilitiesAndRecovery(t *testing.T) {
-	for _, test := range []struct {
-		name              string
-		flags             []string
-		failCapabilities  bool
-		initial, expected api.MachineCapabilitySelection
-	}{
-		{name: "retry preserves explicit choices", initial: api.MachineCapabilitySelection{Terminal: true, FileReceive: true}, expected: api.MachineCapabilitySelection{Terminal: true, FileReceive: true}},
-		{name: "explicit flags override selected choices", flags: []string{"--terminal=true", "--managed-ssh=false"}, initial: api.MachineCapabilitySelection{ManagedSSH: true, FileReceive: true}, expected: api.MachineCapabilitySelection{Terminal: true, FileReceive: true}},
-		{name: "server defaults remain enabled", initial: api.MachineCapabilitySelection{Terminal: true, ManagedSSH: true, FileReceive: true, PreviewTunnel: true}, expected: api.MachineCapabilitySelection{Terminal: true, ManagedSSH: true, FileReceive: true, PreviewTunnel: true}},
-		{name: "capability save failure is retryable", failCapabilities: true, initial: api.MachineCapabilitySelection{FileReceive: true}, expected: api.MachineCapabilitySelection{FileReceive: true}},
-	} {
+func TestFailedUnifiedSetupPreservesMachineControlAndRecovery(t *testing.T) {
+	for _, test := range []struct{ name string }{{name: "source verification fails"}} {
 		t.Run(test.name, func(t *testing.T) {
 			root := commandRuntimeTestRoot(t)
 			stateRoot := filepath.Join(root, "identity")
@@ -166,8 +156,7 @@ func TestFailedUnifiedSetupPreservesMachineControlCapabilitiesAndRecovery(t *tes
 			key := store.Current()
 			publicKey := base64.RawURLEncoding.EncodeToString(key.Public())
 			inboxPath := filepath.Join(root, "Inbox")
-			var setupCalls, controlCalls, capabilitiesCalls atomic.Int32
-			desired := test.initial
+			var setupCalls, controlCalls atomic.Int32
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch {
@@ -175,30 +164,11 @@ func TestFailedUnifiedSetupPreservesMachineControlCapabilitiesAndRecovery(t *tes
 					setupCalls.Add(1)
 					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.UserMachine{
 						ID: "machine_preserved", EnvironmentID: "machine_preserved", Alias: "studio", PublicIdentityKey: publicKey, InstallationGeneration: 5,
-						MachineCapabilities: api.MachineCapabilityPolicy{Desired: desired, DesiredVersion: 3},
-						Installation:        &api.ClientInstallation{ControlURL: "https://control.example.test", HelperListenAddress: "127.0.0.1:38080"},
+						Installation: &api.ClientInstallation{ControlURL: "https://control.example.test", HelperListenAddress: "127.0.0.1:38080"},
 					}})
 				case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/machine_preserved/control-credentials":
 					controlCalls.Add(1)
 					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.MachineControlCredential{Credential: strings.Repeat("c", 48), ExpiresAt: time.Now().Add(time.Hour)}})
-				case r.Method == http.MethodPut && r.URL.Path == "/v1/machines/machine_preserved/capabilities":
-					capabilitiesCalls.Add(1)
-					var input struct {
-						Desired         api.MachineCapabilitySelection `json:"desired"`
-						ExpectedVersion int64                          `json:"expected_version"`
-					}
-					if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-						t.Error(err)
-					}
-					if input.Desired != test.expected || input.ExpectedVersion != 3 {
-						t.Errorf("capabilities changed unexpectedly: %+v", input)
-					}
-					if test.failCapabilities {
-						w.WriteHeader(http.StatusServiceUnavailable)
-						_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "unavailable", "message": "capability save failed"}})
-						return
-					}
-					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.MachineCapabilityPolicy{Desired: test.expected, DesiredVersion: 4}})
 				case r.Method == http.MethodGet && r.URL.Path == "/v1/machines":
 					// Windows setup reads the registered SSH target back (a read, not a mutation).
 					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": []api.UserMachine{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}}})
@@ -244,10 +214,9 @@ func TestFailedUnifiedSetupPreservesMachineControlCapabilitiesAndRecovery(t *tes
 			command := newRootCommand()
 			command.SetOut(io.Discard)
 			command.SetErr(io.Discard)
-			command.SetArgs(append([]string{"--config", configPath, "setup", "--state-root", stateRoot, "--name", "studio"}, test.flags...))
+			command.SetArgs([]string{"--config", configPath, "setup", "--state-root", stateRoot, "--name", "studio"})
 			err = command.ExecuteContext(ctx)
-			var capabilityErr *api.APIError
-			if err == nil || (!test.failCapabilities && !errors.Is(err, sourceFailure)) || (test.failCapabilities && (!errors.As(err, &capabilityErr) || capabilityErr.Status != http.StatusServiceUnavailable)) || !strings.Contains(err.Error(), "retry `pb setup`") {
+			if err == nil || !errors.Is(err, sourceFailure) || !strings.Contains(err.Error(), "retry `pb setup`") {
 				t.Fatalf("failure=%v", err)
 			}
 			registration, err := store.Registration()
@@ -266,8 +235,8 @@ func TestFailedUnifiedSetupPreservesMachineControlCapabilitiesAndRecovery(t *tes
 			if err != nil || string(custodyAfter) != "existing protected custody" {
 				t.Fatalf("custody changed: %v", err)
 			}
-			if setupCalls.Load() != 1 || controlCalls.Load() != 1 || capabilitiesCalls.Load() != 1 {
-				t.Fatalf("unexpected repeated mutations setup=%d control=%d capabilities=%d", setupCalls.Load(), controlCalls.Load(), capabilitiesCalls.Load())
+			if setupCalls.Load() != 1 || controlCalls.Load() != 1 {
+				t.Fatalf("unexpected repeated mutations setup=%d control=%d", setupCalls.Load(), controlCalls.Load())
 			}
 		})
 	}

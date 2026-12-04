@@ -688,8 +688,7 @@ JOIN user_machines m ON m.id = h.machine_id
 LEFT JOIN cli_client_sessions session ON session.id = h.cli_client_session_id AND session.user_id = h.user_id
   AND session.state = 'active' AND session.revoked_at IS NULL
 WHERE h.machine_id = $1 AND h.valid_before > $2
-AND (session.id IS NULL OR NOT ((m.owner_team_id IS NULL AND m.user_id = h.user_id AND m.deleted_at IS NULL)
-  OR machine_capability_allowed(h.user_id, m.id, 'managed_ssh') OR machine_management_allowed(h.user_id, m.id)))
+AND (session.id IS NULL OR NOT machine_capability_allowed(h.user_id, m.id, 'managed_ssh'))
 ORDER BY h.cli_client_session_id
 `
 
@@ -880,8 +879,7 @@ JOIN machine_ssh_targets t ON t.user_machine_id = m.id AND t.machine_generation 
 JOIN cli_client_sessions session ON session.id = $1 AND session.user_id = $2
   AND session.state = 'active' AND session.revoked_at IS NULL
 WHERE m.id = $3 AND m.installation_generation = $4
-AND ((m.owner_team_id IS NULL AND m.user_id = $2 AND m.deleted_at IS NULL)
-  OR machine_capability_allowed($2, m.id, 'managed_ssh') OR machine_management_allowed($2, m.id))
+AND machine_capability_allowed($2, m.id, 'managed_ssh')
 AND m.state NOT IN ('revoked', 'disconnected', 'deleted')
 `
 
@@ -969,8 +967,7 @@ func (q *Queries) ResolveMachineSSHManagementAuthorityForUpdate(ctx context.Cont
 const resolveMachineSSHUseAuthority = `-- name: ResolveMachineSSHUseAuthority :one
 SELECT m.id FROM user_machines m WHERE m.id=$1
 AND m.installation_generation=$2
-AND ((m.owner_team_id IS NULL AND m.user_id=$3 AND m.deleted_at IS NULL)
-  OR machine_capability_allowed($3,m.id,'managed_ssh') OR machine_management_allowed($3,m.id))
+AND machine_capability_allowed($3,m.id,'managed_ssh')
 AND m.state NOT IN ('revoked','disconnected','deleted')
 `
 
@@ -982,7 +979,7 @@ type ResolveMachineSSHUseAuthorityParams struct {
 
 // Reads for GET ssh-target / ssh-host-keys: one read-only snapshot, no row locks. Every daemon polls these for
 // every reachable machine, so the locking variants above serialized ~50 transactions/s on user_machines.
-// The account's own personal machine is answered by machine_management_allowed's first branch without calling it.
+// Using managed SSH is the policy's managed_ssh right (a deny beats the owner too); managing the machine is not.
 func (q *Queries) ResolveMachineSSHUseAuthority(ctx context.Context, arg ResolveMachineSSHUseAuthorityParams) (string, error) {
 	row := q.db.QueryRow(ctx, resolveMachineSSHUseAuthority, arg.MachineID, arg.MachineGeneration, arg.UserID)
 	var id string
@@ -993,7 +990,7 @@ func (q *Queries) ResolveMachineSSHUseAuthority(ctx context.Context, arg Resolve
 const resolveMachineSSHUseAuthorityForUpdate = `-- name: ResolveMachineSSHUseAuthorityForUpdate :one
 SELECT m.id FROM user_machines m WHERE m.id=$1
 AND m.installation_generation=$2
-AND (machine_capability_allowed($3,m.id,'managed_ssh') OR machine_management_allowed($3,m.id))
+AND machine_capability_allowed($3,m.id,'managed_ssh')
 AND m.state NOT IN ('revoked','disconnected','deleted') FOR UPDATE
 `
 

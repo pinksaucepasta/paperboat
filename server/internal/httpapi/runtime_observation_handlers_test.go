@@ -217,13 +217,11 @@ func TestRuntimeObservationRecordsPresenceWhenAuxiliaryObservationIsRejected(t *
 func TestRuntimeObservationAcceptsHeartbeatWhenOptionalSinksAreMissing(t *testing.T) {
 	const (
 		availabilityBody = `{"environment_id":"prj_test","resource_id":"machine_test","sampled_at":"2026-08-29T12:00:01Z","availability":{"schema":"paperboat.availability-policy/v1","mode":"allow_sleep","version":1,"status":"applied","observed_at":"2026-08-29T12:00:00Z","host_service_version":"2026.08.29.1","host_service_scope":"system","update_rollbacks":0,"update_health":"healthy"}}`
-		capabilitiesBody = `{"environment_id":"prj_test","resource_id":"machine_test","sampled_at":"2026-08-29T12:00:01Z","machine_capabilities":{"schema":"paperboat.machine-capabilities/v1","version":1,"applied":{"terminal":true},"status":"applied","observed_at":"2026-08-29T12:00:00Z"}}`
 		updateBody       = `{"environment_id":"prj_test","resource_id":"machine_test","sampled_at":"2026-08-29T12:00:01Z","update":{"schema":"paperboat.update-observation/v1","state":"healthy","current_version":"2026.08.29.1","channel":"stable","operation_id":"update-op-0001","installation_generation":2,"worker_generation":4,"os_boot_id":"boot-1","rollback_count":0,"observed_at":"2026-08-29T12:00:00Z"}}`
 	)
 
 	for _, tc := range []struct{ name, body, code string }{
 		{name: "availability", body: availabilityBody, code: "availability_observation_unavailable"},
-		{name: "machine capabilities", body: capabilitiesBody, code: "capabilities_observation_unavailable"},
 		{name: "update", body: updateBody, code: "update_observation_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -568,10 +566,6 @@ func (*fakeMachineCapabilitiesRepository) MachineCapabilitiesEnabled() bool { re
 
 func (f *fakeMachineCapabilitiesRepository) ResolveMachineCapabilities(context.Context, string, string) (usermachines.MachineCapabilityPolicy, error) {
 	return usermachines.MachineCapabilityPolicy{}, f.err
-}
-
-func (*fakeMachineCapabilitiesRepository) RecordMachineCapabilitiesObservation(context.Context, string, string, usermachines.MachineCapabilitiesObservation) error {
-	return nil
 }
 
 // A machine removed while its heartbeat is in flight is an expected 404 at every later read, never a service failure.

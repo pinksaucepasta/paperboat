@@ -439,19 +439,18 @@ type UserMachine struct {
 	RuntimeVersions json.RawMessage `json:"runtime_versions"`
 	// InstalledRuntimeVersions is what the installation declared at pairing; installation matching
 	// compares it with the pairing's own copy, so a heartbeat never changes that match.
-	InstalledRuntimeVersions json.RawMessage         `json:"-"`
-	Capabilities             MachineCapabilities     `json:"capabilities"`
-	MachineCapabilities      MachineCapabilityPolicy `json:"machine_capabilities"`
-	PublicIdentityKey        string                  `json:"public_identity_key"`
-	AssignedIP               string                  `json:"assigned_ip,omitempty"`
-	NetworkApproved          bool                    `json:"network_approved"`
-	InstallationGeneration   int64                   `json:"installation_generation"`
-	EnrolledAt               *time.Time              `json:"enrolled_at,omitempty"`
-	LastSeenAt               *time.Time              `json:"last_seen_at,omitempty"`
-	Availability             AvailabilityPolicy      `json:"availability"`
-	RuntimeDiagnostics       RuntimeDiagnostics      `json:"runtime_diagnostics"`
-	Installation             *ClientInstallation     `json:"installation,omitempty"`
-	SSH                      *MachineSSH             `json:"ssh,omitempty"`
+	InstalledRuntimeVersions json.RawMessage     `json:"-"`
+	Capabilities             MachineCapabilities `json:"capabilities"`
+	PublicIdentityKey        string              `json:"public_identity_key"`
+	AssignedIP               string              `json:"assigned_ip,omitempty"`
+	NetworkApproved          bool                `json:"network_approved"`
+	InstallationGeneration   int64               `json:"installation_generation"`
+	EnrolledAt               *time.Time          `json:"enrolled_at,omitempty"`
+	LastSeenAt               *time.Time          `json:"last_seen_at,omitempty"`
+	Availability             AvailabilityPolicy  `json:"availability"`
+	RuntimeDiagnostics       RuntimeDiagnostics  `json:"runtime_diagnostics"`
+	Installation             *ClientInstallation `json:"installation,omitempty"`
+	SSH                      *MachineSSH         `json:"ssh,omitempty"`
 }
 
 type ClientInstallation struct {
@@ -814,7 +813,7 @@ func (s *Service) operationDescriptor(ctx context.Context, kind operationKind, u
 		return ExecDescriptor{}, err
 	}
 	incoming := kind.incoming
-	if row.State != "online" || row.SeatState != "occupied" || !row.Online || !slices.Contains(row.ObservedCapabilities, incoming) || !slices.Contains(row.ConfiguredCapabilities, incoming) {
+	if row.State != "online" || row.SeatState != "occupied" || !row.Online || !slices.Contains(row.ObservedCapabilities, incoming) || kind.capability != "exec" && !slices.Contains(row.ConfiguredCapabilities, incoming) {
 		return ExecDescriptor{}, ErrMachineCapabilityUnavailable
 	}
 	// A client that can do without the edge route (nativeOnly) must not wait for it.
