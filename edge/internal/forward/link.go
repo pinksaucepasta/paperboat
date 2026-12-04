@@ -257,8 +257,8 @@ func (m *Mesh) install(l *link) (*link, bool) {
 			return old, false
 		}
 	}
-	if old != nil { // a duplicate's half-sent snapshot must not survive into the kept link's
-		m.dir.DropLink(key)
+	if old != nil { // a duplicate's half-sent snapshot must not survive into the kept link's; a complete one stays
+		m.dir.DropPartial(key)
 	}
 	m.links[key] = l
 	m.wg.Go(func() { m.runLink(ctx, l) })

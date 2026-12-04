@@ -122,6 +122,9 @@ func (d *Directory) ApplyWatch(peer Source, w nodemesh.Watch) error {
 			state.snapshotting, state.complete = false, true
 		}
 	case nodemesh.WatchEnd:
+		if !state.snapshotting { // an empty snapshot: no frame came before its end, so nothing is held now
+			d.clearNamesLocked(peer, state)
+		}
 		state.snapshotting, state.complete = false, true
 	case nodemesh.WatchDraining:
 		state.draining = true
@@ -180,6 +183,17 @@ func (d *Directory) dropLinkLocked(src Source) {
 	if state := d.watch[src]; state != nil {
 		d.clearNamesLocked(src, state)
 		delete(d.watch, src)
+	}
+}
+
+// DropPartial forgets src's watch only while a snapshot of it is half-sent: a replacing link of the same process starts
+// its own snapshot, which must not extend that partial list. A complete list stays until the replacing link's first
+// snapshot replaces it, so the process's names never vanish between the two links.
+func (d *Directory) DropPartial(src Source) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if state := d.watch[src]; state != nil && state.snapshotting {
+		d.dropLinkLocked(src)
 	}
 }
 

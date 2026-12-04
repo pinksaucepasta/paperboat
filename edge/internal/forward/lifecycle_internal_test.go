@@ -442,3 +442,52 @@ func TestStopWaitsForLinksAcceptedDuringStop(t *testing.T) {
 		_ = far.Close()
 	}
 }
+
+// TestEmptySnapshotClearsKeptWatch: a replacing link whose process now holds nothing sends an empty snapshot (only
+// its end); the list kept from the replaced link is cleared, not left listed.
+func TestEmptySnapshotClearsKeptWatch(t *testing.T) {
+	m := internalMesh(t, &stubHolders{}, nil)
+	b := testPeer("b", 1, "")
+	setPeers(t, m, b)
+	src := Source{Node: "b", Instance: "p1"}
+	for _, w := range []nodemesh.Watch{
+		{Kind: nodemesh.WatchSnapshot, Names: []string{"app.example.test"}, More: true}, {Kind: nodemesh.WatchEnd},
+		{Kind: nodemesh.WatchEnd}, // the replacing link's empty snapshot
+	} {
+		if err := m.dir.ApplyWatch(src, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(m.dir.Holders("app.example.test")) != 0 {
+		t.Fatal("an empty snapshot left the kept list listed")
+	}
+}
+
+// TestReplacedLinkKeepsCompleteWatch: a link that replaces another of the same process keeps that process's complete
+// name list until its own snapshot replaces it; only a half-sent snapshot is forgotten. Before, every replacement
+// dropped the names, and a visitor in the gap skipped that holder (TestForwardAckOnlyAfterAuthority, 5 in 200).
+func TestReplacedLinkKeepsCompleteWatch(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		m := internalMesh(t, &stubHolders{}, nil)
+		b := testPeer("b", 1, "") // b < z: b's link replaces ours
+		setPeers(t, m, b)
+		old, _ := testLink(t, m, b)
+		old.dialer, old.instance = "z", "p1"
+		if _, ok := m.install(old); !ok {
+			t.Fatal("first link not installed")
+		}
+		src := Source{Node: "b", Instance: "p1"}
+		if err := m.dir.ApplyWatch(src, nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"app.example.test"}, More: partial}); err != nil {
+			t.Fatal(err)
+		}
+		l, _ := testLink(t, m, b)
+		l.dialer, l.instance = "b", "p1"
+		if _, ok := m.install(l); !ok {
+			t.Fatal("the lower id's link was not installed")
+		}
+		listed := len(m.dir.Holders("app.example.test")) != 0
+		if listed == partial {
+			t.Fatalf("partial snapshot %v: listed after the replacement = %v", partial, listed)
+		}
+	}
+}
