@@ -245,8 +245,12 @@ func (m *Mesh) install(l *link) (*link, bool) {
 	old := m.links[key]
 	if old != nil && !old.sess.IsClosed() {
 		lower := min(m.cfg.NodeID, l.peer.NodeID)
-		if l.dialer != lower || old.dialer == lower {
-			// The peer may have installed l first and forwarded visitors over it: serve them, then close it.
+		// A second link from the same dialer is its redial: a dialer redials only once its old link died, so the old one
+		// here is half-open and the new one wins at once (it may already carry the dialer's visitors). Keeping the old
+		// one stalled recovery until it was noticed dead (TestForwardIdleLinkReconnects).
+		if l.dialer != old.dialer && (l.dialer != lower || old.dialer == lower) {
+			// Dialled from both sides at once: the peer may have installed l first and forwarded visitors over it:
+			// serve them, then close it.
 			m.wg.Go(func() { m.runLink(ctx, l) })
 			m.wg.Go(func() { m.drainLink(ctx, l) })
 			m.mu.Unlock()

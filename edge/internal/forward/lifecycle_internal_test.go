@@ -251,8 +251,8 @@ func TestInstallPerInstance(t *testing.T) {
 		{"another process coexists, old was our dial", "z", "z", "p1", "p2", false, true, true},
 		{"same process: lower id's link replaces ours", "z", "b", "p1", "p1", false, true, false},
 		{"same process: ours loses to the lower id's", "b", "z", "p1", "p1", false, false, false},
-		{"same process: peer's second link", "b", "b", "p1", "p1", false, false, false},
-		{"same process: our second link", "z", "z", "p1", "p1", false, false, false},
+		{"same process: peer's redial replaces its half-open link", "b", "b", "p1", "p1", false, true, false},
+		{"same process: our redial replaces our half-open link", "z", "z", "p1", "p1", false, true, false},
 		{"dead link redialled at once", "b", "z", "p1", "p1", true, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
