@@ -24,6 +24,7 @@ type browserAuthorityTest struct {
 	calls    atomic.Int32
 	decision connectorprotocol.IngressDecision
 	failure  error
+	moved    atomic.Pointer[connectorprotocol.IngressDecision] // when set, the decision control answers now
 }
 
 func (a *browserAuthorityTest) Begin(context.Context, string, string) (control.BrowserBegin, error) {
@@ -49,6 +50,9 @@ func (a *browserAuthorityTest) Authorize(context.Context, control.BrowserAuthori
 		return connectorprotocol.IngressDecision{}, control.ErrBrowserDenied
 	}
 	next := a.decision
+	if moved := a.moved.Load(); moved != nil {
+		next = *moved
+	}
 	next.IssuedAt = time.Now().UTC()
 	next.ExpiresAt = next.IssuedAt.Add(150 * time.Millisecond)
 	next.VisitorAssertion = "visitor-jwt-" + next.IssuedAt.Format(time.RFC3339Nano) // fresh per answer, never a revocation
@@ -378,5 +382,50 @@ func TestBrowserBeginRedirectsToTheServersLoginOrigin(t *testing.T) {
 		if want == "" && (w.Code != 503 || w.Header().Get("Location") != "") || want != "" && (w.Code != 303 || w.Header().Get("Location") != want) {
 			t.Fatalf("login origin %q: status %d location %q", origin, w.Code, w.Header().Get("Location"))
 		}
+	}
+}
+
+// A private preview's open stream survives the same machine's newer carrier taking the route (it drains on the old
+// one), and still closes within a poll when its viewer is revoked or its access mode changes during the drain.
+func TestBrowserAuthorizationFollowsSuccessorCarrierOnlyForSameAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*browserAuthorityTest)
+	}{
+		{"viewer revoked", func(a *browserAuthorityTest) { a.revoked.Store(true) }},
+		{"access mode changed", func(a *browserAuthorityTest) {
+			d := *a.moved.Load()
+			d.Binding.Audience = "public"
+			a.moved.Store(&d)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, d := browserTestMatch()
+			a := &browserAuthorityTest{decision: d}
+			b := BrowserAccess{Authority: a}
+			r := httptest.NewRequest("GET", "https://"+m.Host+"/", nil)
+			r.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "token"})
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+			allowed, finish, ok := b.authorize(httptest.NewRecorder(), r, m)
+			if !ok {
+				t.Fatal("not admitted")
+			}
+			defer finish()
+			successor := d
+			successor.Binding.TunnelID, successor.ConnectorID, successor.SessionID = "tun_next", "con_next", "ses_next"
+			successor.ProcessGeneration, successor.ConfigGeneration = d.ProcessGeneration+1, d.ConfigGeneration+1
+			a.moved.Store(&successor)
+			select {
+			case <-allowed.Context().Done():
+				t.Fatal("a newer carrier of the same route closed the draining stream")
+			case <-time.After(500 * time.Millisecond):
+			}
+			tc.change(a)
+			select {
+			case <-allowed.Context().Done():
+			case <-time.After(time.Second + 500*time.Millisecond):
+				t.Fatal("change during the drain kept the stream open")
+			}
+		})
 	}
 }

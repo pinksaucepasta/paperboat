@@ -499,9 +499,9 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		if e != nil {
 			return e
 		}
-		prior := d
-		prior.IssuedAt, prior.ExpiresAt, prior.DecisionID, prior.VisitorAssertion = next.IssuedAt, next.ExpiresAt, next.DecisionID, next.VisitorAssertion
-		if !browserDecisionMatches(next, m) || prior != next {
+		// Only the carrier may differ: a replaced carrier's open streams finish on it while it drains (at most
+		// previewDrainGrace); a changed route, access mode, policy or viewer revokes at once.
+		if next.Validate(time.Now().UTC()) != nil || !d.SameAccess(next) {
 			return runtimeadmission.ErrRevoked
 		}
 		d = next

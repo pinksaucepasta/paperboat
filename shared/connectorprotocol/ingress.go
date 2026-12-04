@@ -320,6 +320,19 @@ func (d IngressDecision) Revalidate(authority IngressDecision, open StreamOpen, 
 	return d.authorize(authority, open, edgeNodeID, edgeEpoch, now, true)
 }
 
+// SameAccess reports whether next admits exactly what d admits (route, binding, audience, policy, edge, viewer
+// grant) and differs at most in the carrier that serves it: the same machine's successor carrier after a handover,
+// while d's carrier drains its open streams. Never for native authority, whose signature names one carrier session.
+// Prior art: cloudflared connection/control.go:137 serves in-flight streams on an unregistered connection.
+func (d IngressDecision) SameAccess(next IngressDecision) bool {
+	if d.NativeAuthorization != nil || next.NativeAuthorization != nil {
+		return false
+	}
+	next.Binding.TunnelID, next.ConnectorID, next.SessionID, next.ProcessGeneration, next.ConfigGeneration = d.Binding.TunnelID, d.ConnectorID, d.SessionID, d.ProcessGeneration, d.ConfigGeneration
+	next.DecisionID, next.IssuedAt, next.ExpiresAt, next.VisitorAssertion = d.DecisionID, d.IssuedAt, d.ExpiresAt, d.VisitorAssertion
+	return d == next
+}
+
 func (d IngressDecision) authorize(authority IngressDecision, open StreamOpen, edgeNodeID, edgeEpoch string, now time.Time, admitted bool) error {
 	current := authority.Binding
 	if d.validate(now, admitted) != nil || authority.validate(now, admitted) != nil || d.Binding != current || open.Validate() != nil ||

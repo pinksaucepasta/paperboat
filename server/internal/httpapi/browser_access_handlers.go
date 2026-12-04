@@ -327,12 +327,26 @@ func (h *BrowserAccessHandlers) MachineRequest(w http.ResponseWriter, r *http.Re
 		browserAccessError(w, r, err)
 		return
 	}
-	d.IssuedAt, d.ExpiresAt = current.IssuedAt, current.ExpiresAt
-	if d.Revalidate(current, input.Open, current.EdgeNodeID, current.EdgeProcessEpoch, time.Now().UTC()) != nil {
-		browserAccessError(w, r, connectorprotocol.ErrIngressDenied)
+	current, err = refreshedMachineDecision(d, current, input.Open, time.Now().UTC())
+	if err != nil {
+		browserAccessError(w, r, err)
 		return
 	}
 	writeJSON(w, 200, SuccessResponse{Data: current})
+}
+
+// refreshedMachineDecision answers a machine's refresh of stream decision d with the current one. When the route
+// moved to this machine's successor carrier, the draining carrier's open stream keeps its own carrier identity,
+// refreshed in time only; any other difference is a revocation.
+func refreshedMachineDecision(d, current connectorprotocol.IngressDecision, open connectorprotocol.StreamOpen, now time.Time) (connectorprotocol.IngressDecision, error) {
+	d.IssuedAt, d.ExpiresAt = current.IssuedAt, current.ExpiresAt
+	if d.SameAccess(current) {
+		current = d
+	}
+	if d.Revalidate(current, open, current.EdgeNodeID, current.EdgeProcessEpoch, now) != nil {
+		return current, connectorprotocol.ErrIngressDenied
+	}
+	return current, nil
 }
 
 func (h *BrowserAccessHandlers) MachineCredential(w http.ResponseWriter, r *http.Request) {

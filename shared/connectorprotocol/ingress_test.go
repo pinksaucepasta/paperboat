@@ -266,3 +266,34 @@ func TestIngressDecisionOnTheStreamCarriesOnlyWhatTheAgentChecks(t *testing.T) {
 		t.Fatalf("stream decision = %s", body[4:])
 	}
 }
+
+// A draining carrier's open stream may follow the same machine's successor carrier only: any other change revokes.
+func TestIngressSameAccessAllowsOnlyACarrierChange(t *testing.T) {
+	now := time.Now().UTC()
+	d, _ := ingressFixture(now)
+	d.Binding.Audience, d.PrincipalID, d.GrantID, d.GrantGeneration = "private", "viewer-1", "grant-1", 1
+	successor := d
+	successor.Binding.TunnelID, successor.ConnectorID, successor.SessionID = "tunnel-2", "connector-2", "session-2"
+	successor.ProcessGeneration, successor.ConfigGeneration = 2, 2
+	successor.DecisionID, successor.IssuedAt, successor.ExpiresAt, successor.VisitorAssertion = "decision-2", now.Add(time.Second), now.Add(2*time.Second), "visitor"
+	if !d.SameAccess(successor) {
+		t.Fatal("a successor carrier of the same route and viewer was refused")
+	}
+	for name, mutate := range map[string]func(*IngressDecision){
+		"audience":   func(x *IngressDecision) { x.Binding.Audience = "public" },
+		"host":       func(x *IngressDecision) { x.Binding.HostID = "host-2" },
+		"route":      func(x *IngressDecision) { x.Binding.RouteID = "route-2" },
+		"generation": func(x *IngressDecision) { x.Binding.RouteGeneration++ },
+		"policy":     func(x *IngressDecision) { x.PolicyGeneration++ },
+		"grant":      func(x *IngressDecision) { x.GrantGeneration++ },
+		"viewer":     func(x *IngressDecision) { x.PrincipalID = "viewer-2" },
+		"edge":       func(x *IngressDecision) { x.EdgeProcessEpoch = "epoch-other" },
+		"native":     func(x *IngressDecision) { x.NativeAuthorization = &PrivateAccessOpen{} },
+	} {
+		next := successor
+		mutate(&next)
+		if d.SameAccess(next) {
+			t.Fatalf("%s change was accepted as a carrier handover", name)
+		}
+	}
+}
