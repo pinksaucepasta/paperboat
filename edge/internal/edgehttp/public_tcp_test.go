@@ -318,7 +318,20 @@ func TestForwardPublicTCPOnAnEngineCarrierSendsNoDecisionPreface(t *testing.T) {
 	current := func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
 		return decision, nil
 	}
-	go func() { _ = registry.ForwardPublicTCP(context.Background(), accepted, decision, current) }()
+	forwarded := make(chan struct{})
+	go func() {
+		defer close(forwarded)
+		_ = registry.ForwardPublicTCP(context.Background(), accepted, decision, current)
+	}()
+	// The forward logs its end through package globals the next test swaps: it ends before this test does.
+	t.Cleanup(func() {
+		_ = accepted.Close()
+		select {
+		case <-forwarded:
+		case <-time.After(5 * time.Second):
+			t.Error("the forward did not end")
+		}
+	})
 	stream, open, err := connector.AcceptStream(context.Background())
 	if err != nil {
 		t.Fatal(err)
