@@ -195,5 +195,6 @@ test("read-only, public: OPTIONS answers CORS, writes and unknown paths are refu
   assert.equal(post.status, 405)
   assert.equal(post.headers.get("access-control-allow-origin"), "*")
   assert.equal((await get("/api/v2/nope.json")).status, 404)
+  assert.equal((await get("/api/status")).status, 404) // renamed /api/page, no alias
   assert.equal((await get("/api/v2/summary.json", { method: "HEAD" })).status, 200)
 })

@@ -14,7 +14,7 @@ RED_LIMIT, GREEN_LIMIT, POLL = 420, 900, 5
 def states(url):
     """(delayed, {component: state}); a failed poll is reported as delayed with no states, never as a crash or a pass."""
     try:
-        with urllib.request.urlopen(url + "/api/status", timeout=10) as r:
+        with urllib.request.urlopen(url + "/api/page", timeout=10) as r:
             d = json.load(r)
         return d["delayed"], {c["id"]: c["state"] for c in d["public"]["components"]}
     except (OSError, ValueError, KeyError, TypeError):

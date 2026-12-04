@@ -4,7 +4,7 @@ import { renderBanner, renderHistory, renderMaintenance, renderSystem } from "./
 
 async function fetchStatus(): Promise<Payload | null> {
   try {
-    const res = await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout(10_000) }) // a hung request is a failure, never "keep the last green"
+    const res = await fetch("/api/page", { cache: "no-store", signal: AbortSignal.timeout(10_000) }) // a hung request is a failure, never "keep the last green"
     return res.ok ? ((await res.json()) as Payload) : null
   } catch { return null }
 }

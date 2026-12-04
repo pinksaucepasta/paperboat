@@ -122,11 +122,11 @@ test("public status is delayed when the last decision is older than 3 minutes, n
   await saveReport(db, "vantage-b", stale, stale, true, "t", report("vantage-b"))
   await evaluate(db, stale)
   await buildSnapshot(db, Date.now())
-  const res = (await (await call(new Request("https://status.test/api/status"), env())).json()) as { delayed: boolean }
+  const res = (await (await call(new Request("https://status.test/api/page"), env())).json()) as { delayed: boolean }
   assert.equal(res.delayed, true)
   await evaluate(db, Date.now())
   await buildSnapshot(db, Date.now())
-  const fresh = (await (await call(new Request("https://status.test/api/status"), env())).json()) as { delayed: boolean }
+  const fresh = (await (await call(new Request("https://status.test/api/page"), env())).json()) as { delayed: boolean }
   assert.equal(fresh.delayed, false)
 })
 
@@ -523,7 +523,7 @@ test("an admin write refreshes incident text but never makes old decisions look 
   await buildSnapshot(db, old)
   const r = await admin("/api/admin/incidents", { title: "Noted", body: "Looking.", components: ["api"] })
   assert.equal(r.status, 201)
-  const res = (await (await call(new Request("https://status.test/api/status"), env())).json()) as { delayed: boolean; at: number }
+  const res = (await (await call(new Request("https://status.test/api/page"), env())).json()) as { delayed: boolean; at: number }
   assert.equal(res.at, old)
   assert.equal(res.delayed, true)
 })

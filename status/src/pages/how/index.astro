@@ -15,14 +15,11 @@ import Base from "../../layouts/Base.astro"
   </section>
   <section class="card how" id="api">
     <h1 class="card-title">API</h1>
-    <p>Public, read-only, no sign-in, CORS open, cached for 15 seconds. The same JSON as <a href="https://developer.statuspage.io/">Atlassian Statuspage's v2 API</a>, so the tools that read other status pages work here unchanged.</p>
+    <p>Public, read-only, no sign-in, CORS open, cached for 15 seconds. <a href="/api/v2/summary.json"><code>/api/v2/summary.json</code></a> has everything: the overall status, every component, open incidents and upcoming maintenance. It is the same JSON as <a href="https://developer.statuspage.io/">Atlassian Statuspage's v2 API</a>, so the tools that read other status pages work here unchanged.</p>
     <ul>
-      <li><a href="/api/v2/summary.json"><code>/api/v2/summary.json</code></a>: everything below in one response.</li>
-      <li><a href="/api/v2/status.json"><code>/api/v2/status.json</code></a>: <code>status.indicator</code> is <code>none</code>, <code>minor</code>, <code>major</code>, <code>critical</code> or <code>maintenance</code>, with a description.</li>
-      <li><a href="/api/v2/components.json"><code>/api/v2/components.json</code></a>: <code>operational</code>, <code>degraded_performance</code>, <code>major_outage</code> or <code>under_maintenance</code>.</li>
-      <li><a href="/api/v2/incidents.json"><code>/api/v2/incidents.json</code></a> and <a href="/api/v2/incidents/unresolved.json"><code>/api/v2/incidents/unresolved.json</code></a></li>
-      <li><a href="/api/v2/scheduled-maintenances.json"><code>/api/v2/scheduled-maintenances.json</code></a>, <a href="/api/v2/scheduled-maintenances/upcoming.json"><code>/upcoming.json</code></a> and <a href="/api/v2/scheduled-maintenances/active.json"><code>/active.json</code></a></li>
-      <li>No data for 3 minutes answers <code>503</code>, never "operational". Also: <a href="/api/feed.xml">RSS</a>, and <a href="/api/status"><code>/api/status</code></a> for this page.</li>
+      <li><code>status.indicator</code> is <code>none</code>, <code>minor</code>, <code>major</code>, <code>critical</code> or <code>maintenance</code>; a component's <code>status</code> is <code>operational</code>, <code>degraded_performance</code>, <code>major_outage</code> or <code>under_maintenance</code>. No data for 3 minutes answers <code>503</code>, never "operational".</li>
+      <li><a href="/api/feed.xml">RSS feed</a> for feed readers.</li>
+      <li>The other <code>/api/v2/*.json</code> endpoints are subsets of summary.json, served for tools that expect the Statuspage API.</li>
     </ul>
   </section>
   <div class="center"><a class="btn btn-quiet" href="/">Back to status</a></div>

@@ -149,7 +149,7 @@ async function subscribe(request: Request, env: Env, now: number): Promise<Respo
 
 async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
   const url = new URL(request.url), path = url.pathname, now = Date.now()
-  if (path === "/api/status" && request.method === "GET") {
+  if (path === "/api/page" && request.method === "GET") {
     const snap = await readSnapshot(env.DB)
     if (!snap) return json({ now, at: null, delayed: true, public: null }, 200, "no-store")
     return json({ now, at: snap.at, delayed: now - snap.at > FRESH_MS, public: snap.public }, 200, "public, max-age=15")
