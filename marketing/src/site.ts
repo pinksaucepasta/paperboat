@@ -70,10 +70,15 @@ type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1" | "helper/
 export const installScriptUrl = (path: InstallScript) => `${sourceUrl}/blob/${releaseTag}/${path}`
 
 /**
- * A file schema (policy, recipe or config-sync) as the Latest release publishes it: one stable address
- * whose bytes are the schema of that release, the same as `pb <name> schema` prints.
+ * A file schema (policy, recipe or config-sync) at the Latest release tag, the same as `pb <name> schema`
+ * prints. GitHub's file view, not the release asset: GitHub serves assets as a download.
  */
-export const schemaUrl = (name: "policy" | "recipe" | "config-sync") => `${sourceUrl}/releases/latest/download/${name}.schema.json`
+const schemaPaths = {
+  policy: "shared/policy/schema.json",
+  recipe: "shared/recipe/schema.json",
+  "config-sync": "cli/internal/hostruntime/configsync/schema.json",
+}
+export const schemaUrl = (name: keyof typeof schemaPaths) => `${sourceUrl}/blob/${releaseTag}/${schemaPaths[name]}`
 
 /** Links that leave the site open in a new tab; the console stays in this one. */
 export const linkTarget = (href: string) =>
