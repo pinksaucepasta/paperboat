@@ -204,42 +204,6 @@ func TestPagesEscapeHostileNames(t *testing.T) {
 	}
 }
 
-// TestRenderPageFixtures writes sample pages under a real zone for screenshots:
-// PB_PAGE_FIXTURE_DIR=dir PB_PAGE_FIXTURE_DOMAIN=<zone> go test -run TestRenderPageFixtures.
-func TestRenderPageFixtures(t *testing.T) {
-	dir, domain := os.Getenv("PB_PAGE_FIXTURE_DIR"), os.Getenv("PB_PAGE_FIXTURE_DOMAIN")
-	if dir == "" || domain == "" {
-		t.Skip("set PB_PAGE_FIXTURE_DIR and PB_PAGE_FIXTURE_DOMAIN to render screenshot fixtures")
-	}
-	laptop, homelab := netip.MustParseAddr("127.100.0.2"), netip.MustParseAddr("127.100.0.3")
-	routes := map[string]BrowserRoute{
-		"3000.laptop." + domain: {Address: laptop, Port: 3000}, "5173.laptop." + domain: {Address: laptop, Port: 5173},
-		"8080.laptop." + domain: {Address: laptop, Port: 8080}, "api.laptop." + domain: {Address: laptop, Port: 8080},
-		"web.laptop." + domain: {Address: laptop, Port: 3000}, "8096.homelab." + domain: {Address: homelab, Port: 8096},
-		"jellyfin.homelab." + domain: {Address: homelab, Port: 8096}, "443.homelab." + domain: {Address: homelab, Port: 443, HTTPS: true},
-	}
-	proxy, err := NewProxy(ProxyConfig{Domain: domain, Routes: routes, DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("none") }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, host := range map[string]string{"machine.html": "laptop." + domain, "root.html": domain} {
-		recorder := getPage(t, proxy, host)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("%s: %d", name, recorder.Code)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), recorder.Body.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, data := range map[string]pageData{"machine-empty.html": machinePageData("laptop."+domain, domain, nil, nil), "root-empty.html": rootPageData(domain, "https://console.example.test/", nil, nil)} {
-		recorder := httptest.NewRecorder()
-		writePage(recorder, httptest.NewRequest(http.MethodGet, "http://"+domain+"/", nil), data)
-		if err := os.WriteFile(filepath.Join(dir, name), recorder.Body.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func TestProxyAdmitsTheBareDomainForTLS(t *testing.T) {
 	proxy := pageTestProxy(t, "")
 	if _, page := proxy.routedName(testBrowserDomain); !page {

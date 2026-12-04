@@ -10,19 +10,24 @@ import (
 	"time"
 )
 
-// Helper: a worker stand-in that reads its control input to the end, then exits 7 (a kill would
-// not give 7). The stop must be a graceful one: the worker's deferred shutdown sends the offline goodbye (G-09).
-func TestWorkerStopHelper(t *testing.T) {
-	if os.Getenv("PAPERBOAT_TEST_WORKER_STOP_HELPER") != "1" {
-		t.Skip("helper process")
+// runWorkerStopHelper is the re-executed worker stand-in, run from TestMain before any test, so it never
+// reaches the test runner (the TestMain re-exec pattern, as tailscale's tailssh tests use).
+// The stop helper reads its control input to the end, then exits 7 (a kill would not give 7). The stop must
+// be a graceful one: the worker's deferred shutdown sends the offline goodbye (G-09).
+func runWorkerStopHelper() {
+	switch {
+	case os.Getenv("PAPERBOAT_TEST_WORKER_STOP_HELPER") == "1":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(7)
+	case os.Getenv("PAPERBOAT_TEST_WORKER_HANG_HELPER") == "1":
+		time.Sleep(time.Minute)
+		os.Exit(0)
 	}
-	_, _ = io.Copy(io.Discard, os.Stdin)
-	os.Exit(7)
 }
 
 func TestWorkerContextEndClosesControlInsteadOfKilling(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWorkerStopHelper$")
+	command := exec.CommandContext(ctx, os.Args[0])
 	command.Env = append(os.Environ(), "PAPERBOAT_TEST_WORKER_STOP_HELPER=1")
 	control, err := command.StdinPipe()
 	if err != nil {
@@ -47,7 +52,7 @@ func TestWorkerContextEndClosesControlInsteadOfKilling(t *testing.T) {
 func TestWorkerStopKillsAfterGrace(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	// The helper ignores its stdin, so only the kill after the grace ends it.
-	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWorkerStopHangHelper$")
+	command := exec.CommandContext(ctx, os.Args[0])
 	command.Env = append(os.Environ(), "PAPERBOAT_TEST_WORKER_HANG_HELPER=1")
 	control, err := command.StdinPipe()
 	if err != nil {
@@ -63,13 +68,6 @@ func TestWorkerStopKillsAfterGrace(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > 20*time.Second {
 		t.Fatalf("a worker ignoring its stop was not killed after the grace: %v", elapsed)
 	}
-}
-
-func TestWorkerStopHangHelper(t *testing.T) {
-	if os.Getenv("PAPERBOAT_TEST_WORKER_HANG_HELPER") != "1" {
-		t.Skip("helper process")
-	}
-	time.Sleep(time.Minute)
 }
 
 func TestServiceInputCloseStopsOnlyWhenTheServiceAskedForIt(t *testing.T) {
