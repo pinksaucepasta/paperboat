@@ -28,6 +28,7 @@ type link struct {
 	// notAfter is when the peer's certificate expires; the link ends then and the dial loop reconnects (zero: none).
 	notAfter time.Time
 	active   atomic.Int64 // inbound forwarded visitors
+	outbound atomic.Int64 // visitors this node forwarded over it, still open
 }
 
 // errLinkRefused: install did not keep the link (the mesh stopped, or the peer left the directory or changed while
@@ -211,7 +212,7 @@ func (m *Mesh) accept(ctx context.Context, raw net.Conn) error {
 		return err
 	}
 	l := &link{peer: peer, sess: sess, remote: raw.RemoteAddr(), dialer: peer.NodeID, instance: instance, started: time.Now(), notAfter: certEnd(conn)}
-	if _, installed := m.install(l); !installed {
+	if won, installed := m.install(l); !installed && won == l { // a losing duplicate is kept until it drains
 		return errors.New("link not installed: peer already linked, no longer in the directory, or mesh stopped")
 	}
 	return nil
@@ -233,31 +234,73 @@ func (m *Mesh) install(l *link) (*link, bool) {
 		_ = l.sess.Close()
 		return l, false
 	}
-	old := m.links[key]
-	if old != nil && !old.sess.IsClosed() {
-		lower := min(m.cfg.NodeID, l.peer.NodeID)
-		if l.dialer != lower || old.dialer == lower {
-			m.mu.Unlock()
-			_ = l.sess.Close()
-			return old, false
-		}
-	}
 	if m.ctx == nil || m.ctx.Err() != nil || m.released.Load() {
 		m.mu.Unlock()
 		_ = l.sess.Close()
 		return l, false
 	}
+	ctx := m.ctx
+	old := m.links[key]
+	if old != nil && !old.sess.IsClosed() {
+		lower := min(m.cfg.NodeID, l.peer.NodeID)
+		if l.dialer != lower || old.dialer == lower {
+			// The peer may have installed l first and forwarded visitors over it: serve them, then close it.
+			m.wg.Go(func() { m.runLink(ctx, l) })
+			m.wg.Go(func() { m.drainLink(ctx, l) })
+			m.mu.Unlock()
+			return old, false
+		}
+	}
 	if old != nil { // a duplicate's half-sent snapshot must not survive into the kept link's
 		m.dir.DropLink(key)
 	}
 	m.links[key] = l
-	ctx := m.ctx
 	m.wg.Go(func() { m.runLink(ctx, l) })
-	m.mu.Unlock()
 	if old != nil {
-		_ = old.sess.Close()
+		m.wg.Go(func() { m.drainLink(ctx, old) })
 	}
+	m.mu.Unlock()
 	return l, true
+}
+
+// duplicateDrain bounds how long the losing one of two links to the same process (dialled from both sides at once)
+// stays open for the visitors already forwarded over it, either way. Closing it at once cut them (EOF, or the
+// forwarder's not-found page) right after a mesh came up: TestMeshSwapZeroFailedForwards failed about 4 in 100.
+const duplicateDrain = 30 * time.Second
+
+// duplicateQuiet is how long a losing duplicate must carry no visitor before it closes: the peer may still open one
+// on it until it installs the kept link itself, a handshake later.
+const duplicateQuiet = time.Second
+
+// drainLink closes a losing duplicate once no visitor forwarded over it in either direction has been open for
+// duplicateQuiet, at most
+// duplicateDrain, at once when the mesh stops or its peer leaves the directory or changes. It is never current, so
+// nothing new is forwarded over it from this side; the peer moves to the kept link when it installs it.
+// Prior art: Tailscale DERP keeps a replaced connection of a key serving until it closes (derpserver.go dupClientSet).
+func (m *Mesh) drainLink(ctx context.Context, l *link) {
+	deadline := time.NewTimer(duplicateDrain)
+	defer deadline.Stop()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	quietSince := time.Now()
+	for {
+		if l.active.Load() > 0 || l.outbound.Load() > 0 {
+			quietSince = time.Now()
+		} else if time.Since(quietSince) >= duplicateQuiet {
+			break
+		}
+		if cur, ok := m.peerSet().Lookup(l.peer.NodeID); !ok || !peerMatches(cur, l.peer) {
+			break
+		}
+		select {
+		case <-deadline.C:
+		case <-ctx.Done():
+		case <-tick.C:
+			continue
+		}
+		break
+	}
+	_ = l.sess.Close()
 }
 
 // runLink serves one link until it closes: its inbound streams and its outbound watch.

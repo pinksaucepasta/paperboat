@@ -57,7 +57,12 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 				continue
 			}
 			tried[src] = true
-			stream, failure := m.openStream(ctx, h, key, visitor, hello)
+			stream, used, sent, failure := m.openStream(ctx, h, key, visitor, hello)
+			if failure != nil && !sent && m.replacedLink(src, used) {
+				// The stream never opened on a losing duplicate closed under it: once more on the kept link. Nothing
+				// reached the holder, so the visitor cannot arrive twice.
+				stream, used, _, failure = m.openStream(ctx, h, key, visitor, hello)
+			}
 			if failure != nil {
 				last = failure
 				continue
@@ -70,6 +75,7 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 			m.outcome(OutcomeForwarded)
 			pipe(life, conn, stream, &m.bytesOut, &m.bytesIn)
 			_ = stream.Close()
+			used.outbound.Add(-1)
 			return nil
 		}
 	}
@@ -83,13 +89,14 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 
 // openStream opens a forward stream to node id and waits for its ack. It returns the stream when the holder took
 // the visitor, a nil stream and nil failure when the holder refused (the refusal is counted), and a failure when
-// the node could not be reached or did not answer.
-func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, hello []byte) (*streamConn, *Failure) {
+// the node could not be reached or did not answer. sent is false when no stream opened, so nothing reached the
+// holder. A stream counts in its link's outbound from the moment it opens, so a draining duplicate is not closed under it.
+func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, hello []byte) (_ *streamConn, _ *link, sent bool, _ *Failure) {
 	l, err := m.linkTo(ctx, h)
 	if err != nil {
 		m.unreachable.Add(1)
 		m.outcome(OutcomeUnreachable)
-		return nil, &Failure{Stage: StageDial, Err: err}
+		return nil, nil, false, &Failure{Stage: StageDial, Err: err}
 	}
 	octx, cancel := context.WithTimeout(ctx, m.cfg.OpenTimeout)
 	defer cancel()
@@ -97,8 +104,9 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 	if err != nil {
 		m.unreachable.Add(1)
 		m.outcome(OutcomeUnreachable)
-		return nil, &Failure{Stage: StageOpen, Err: err}
+		return nil, l, false, &Failure{Stage: StageOpen, Err: err}
 	}
+	l.outbound.Add(1)
 	deadline := time.Now().Add(m.cfg.OpenTimeout)
 	_ = st.SetDeadline(deadline)
 	var ack nodemesh.OpenAck
@@ -111,15 +119,17 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 	}
 	if err != nil {
 		_ = st.Reset()
+		l.outbound.Add(-1)
 		m.unreachable.Add(1)
 		m.outcome(OutcomeUnreachable)
-		return nil, &Failure{Stage: StageOpen, Err: err}
+		return nil, l, true, &Failure{Stage: StageOpen, Err: err}
 	}
 	_ = st.SetDeadline(time.Time{})
 	if ack.OK {
-		return newStreamConn(st, nil, l.remote, nil, nil), nil
+		return newStreamConn(st, nil, l.remote, nil, func() { l.outbound.Add(-1) }), l, true, nil
 	}
 	_ = st.Close()
+	l.outbound.Add(-1)
 	switch ack.Refusal {
 	case nodemesh.RefusalNotHolder:
 		m.holderMiss.Add(1)
@@ -131,7 +141,23 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 	default: // draining, busy, bad_request: this holder is not used for this visitor
 		m.outcome(OutcomeRefused)
 	}
-	return nil, nil
+	return nil, l, true, nil
+}
+
+// replacedLink reports whether used is no longer src's current link and a live one replaced it (a losing duplicate).
+func (m *Mesh) replacedLink(src Source, used *link) bool {
+	if used == nil {
+		return false
+	}
+	var cur *link
+	if src.Instance == "" { // a holder only the server seed lists: its node's live link
+		cur = m.liveLink(src.Node)
+	} else {
+		m.mu.Lock()
+		cur = m.links[src]
+		m.mu.Unlock()
+	}
+	return cur != nil && cur != used && !cur.sess.IsClosed()
 }
 
 // helloConn is a visitor connection that remembers the ClientHello bytes it replays.

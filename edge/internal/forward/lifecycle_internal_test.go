@@ -282,8 +282,52 @@ func TestInstallPerInstance(t *testing.T) {
 			if c.installed {
 				want, loser = l, old
 			}
-			if m.liveLink("b") != want || !loser.sess.IsClosed() {
-				t.Fatal("the losing link must be closed and the winner current")
+			if m.liveLink("b") != want {
+				t.Fatal("the winner must be current")
+			}
+			// The loser carries no visitor: it drains at once.
+			for deadline := time.Now().Add(2 * time.Second); !loser.sess.IsClosed(); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the losing link was not closed")
+				}
+			}
+		})
+	}
+}
+
+// TestDuplicateLinkDrainsItsVisitors: the losing one of two links to the same process stays open while a visitor
+// forwarded over it (either way) is open, then closes. Before, it was closed at once and cut the visitor (EOF), which
+// made TestMeshSwapZeroFailedForwards fail about 4 in 100.
+func TestDuplicateLinkDrainsItsVisitors(t *testing.T) {
+	for _, way := range []string{"inbound", "outbound"} {
+		t.Run(way, func(t *testing.T) {
+			m := internalMesh(t, &stubHolders{}, nil)
+			b := testPeer("b", 1, "") // b < z: b's link wins
+			setPeers(t, m, b)
+			old, _ := testLink(t, m, b)
+			old.dialer, old.instance = "z", "p1"
+			if _, ok := m.install(old); !ok {
+				t.Fatal("first link not installed")
+			}
+			visitors := &old.active
+			if way == "outbound" {
+				visitors = &old.outbound
+			}
+			visitors.Add(1)
+			l, _ := testLink(t, m, b)
+			l.dialer, l.instance = "b", "p1"
+			if _, ok := m.install(l); !ok {
+				t.Fatal("the lower id's link was not installed")
+			}
+			time.Sleep(200 * time.Millisecond)
+			if old.sess.IsClosed() {
+				t.Fatal("the losing link was closed under its open visitor")
+			}
+			visitors.Add(-1)
+			for deadline := time.Now().Add(2 * time.Second); !old.sess.IsClosed(); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the losing link was not closed once its visitor ended")
+				}
 			}
 		})
 	}
