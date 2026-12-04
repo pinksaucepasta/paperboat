@@ -1,4 +1,5 @@
 ---
+import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 import { tunnelDomain, publicTcp } from "../../site"
@@ -105,9 +106,9 @@ const commands: [string, string][] = [
         <div class="d-float">
           <div class="fhead"><b>Routes · api</b><span>3</span></div>
           <ul class="routes">
-            <li><code class="d-mono">/</code><span class="to">→</span><code class="d-mono">localhost:3000</code><em>http</em></li>
-            <li><code class="d-mono">/api</code><span class="to">→</span><code class="d-mono">localhost:8080</code><em>http</em></li>
-            <li><code class="d-mono">:41532</code><span class="to">→</span><code class="d-mono">localhost:5432</code><em>tcp</em></li>
+            <li><code class="d-mono">/</code><span class="to"><Icon name="arrow-right" class="link-arrow" /></span><code class="d-mono">localhost:3000</code><em>http</em></li>
+            <li><code class="d-mono">/api</code><span class="to"><Icon name="arrow-right" class="link-arrow" /></span><code class="d-mono">localhost:8080</code><em>http</em></li>
+            <li><code class="d-mono">:41532</code><span class="to"><Icon name="arrow-right" class="link-arrow" /></span><code class="d-mono">localhost:5432</code><em>tcp</em></li>
           </ul>
         </div>
       </div>

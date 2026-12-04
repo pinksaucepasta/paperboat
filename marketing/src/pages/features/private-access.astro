@@ -1,4 +1,5 @@
 ---
+import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 import { localDomain } from "../../site"
@@ -107,9 +108,9 @@ const commands: [string, string][] = [
       </div>
       <div class="front d-float flow">
         <p><code class="d-mono">jellyfin.homelab.{localDomain}</code></p>
-        <p class="step">→ homelab, port 80</p>
-        <p class="step">→ Coolify's proxy</p>
-        <p class="step good">→ jellyfin, port 8096</p>
+        <p class="step"><Icon name="arrow-right" class="link-arrow" /> homelab, port 80</p>
+        <p class="step"><Icon name="arrow-right" class="link-arrow" /> Coolify's proxy</p>
+        <p class="step good"><Icon name="arrow-right" class="link-arrow" /> jellyfin, port 8096</p>
       </div>
     </Fragment>
   </Row>

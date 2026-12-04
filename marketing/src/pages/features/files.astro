@@ -1,4 +1,5 @@
 ---
+import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 
@@ -67,7 +68,7 @@ const commands: [string, string][] = [
       </ul>
     </div>
     <div class="d-float send">
-      <p class="d-mono label">dataset.tar → gpu-box</p>
+      <p class="d-mono label">dataset.tar <Icon name="arrow-right" class="link-arrow" /> gpu-box</p>
       <div class="track" aria-hidden="true"><span></span></div>
       <p class="sub">Resumed after the Wi-Fi dropped</p>
       <ul class="kv">
@@ -102,7 +103,7 @@ const commands: [string, string][] = [
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float progress">
-          <div class="fhead"><b>dataset.tar → gpu-box</b><span>Unlimited</span></div>
+          <div class="fhead"><b>dataset.tar <Icon name="arrow-right" class="link-arrow" /> gpu-box</b><span>Unlimited</span></div>
           <ol class="stops">
             <li><span class="d-mono t">0%</span>Sending, straight to gpu-box</li>
             <li class="cut"><span class="d-mono t">61%</span>Connection lost</li>
