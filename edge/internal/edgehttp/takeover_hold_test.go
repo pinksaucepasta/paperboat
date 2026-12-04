@@ -197,3 +197,37 @@ func TestSharedTLSNameHasNoConnectionLimit(t *testing.T) {
 	}
 	t.Fatal("a flood from one address was never refused")
 }
+
+// A name whose carrier is attached here waits for the server's slow first answer outside a takeover too; before, a
+// far edge (12-03 us-west-1, authority=timeout after 2 s) answered the first visitor of a live preview with a 404.
+func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
+	match, _ := browserTestMatch()
+	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS.ServerName = match.Host
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	defer registry.Close()
+	var admitted atomic.Bool
+	time.AfterFunc(2500*time.Millisecond, func() { admitted.Store(true) })
+	slow := func(context.Context, string) error { return context.DeadlineExceeded }
+	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return admitted.Load() }, slow, nil)
+	shared.ServeUnknownNamesWithPage(serverTLS)
+	shared.routeGrace = func() time.Duration { return 0 }
+	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })}
+	defer server.Close()
+	go server.ServeTLS(shared, "", "")
+	client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
+	}}}
+	response, err := client.Get("https://" + match.Host + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("status %d, want 204 once the carrier's name is confirmed", response.StatusCode)
+	}
+}

@@ -104,6 +104,10 @@ func (h *holdSet) acquire(name string, known bool) (release func(), ok bool) {
 	}, true
 }
 
+// carrierAuthorityWait bounds the wait for the server to confirm a name whose carrier is attached here after
+// its first lookup timed out.
+const carrierAuthorityWait = 10 * time.Second
+
 // takeoverHoldMax, takeoverHoldPerName and takeoverHoldReserve size the TLS holds: 256 at once, at most 16 per
 // name, the last 64 for names the authority knows.
 const (
@@ -240,7 +244,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	if !authorizedHTTPS && !infrastructureHTTPS {
-		if l.awaitAdmission(conn, host, hostInDecisions(decisions, host)) {
+		if l.awaitAdmission(conn, host, hostInDecisions(decisions, host), https && adm.authority == "timeout") {
 			authorizedHTTPS = true
 		} else {
 			if l.holdableName != nil && l.holdableName(host) {
@@ -270,17 +274,27 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 
 // awaitAdmission waits, within the takeover grace, for host to be authorized for HTTPS: admitted by its attached
 // carrier, or a public preview whose attachment the server confirms with a current ingress decision (the same two
-// ways dispatch authorizes a name; the first only covers restricted routes).
-func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known bool) bool {
-	if l.routeGrace == nil || l.routeGrace() <= 0 || !known && (l.holdableName == nil || !l.holdableName(host)) {
+// ways dispatch authorizes a name; the first only covers restricted routes). A name whose carrier is attached here
+// and whose server lookup timed out (carrierHere) waits up to carrierAuthorityWait outside a takeover too: the
+// lookup can outlast the 2 s dispatch bound on a far edge (12-03 us-west-1, authority=timeout). A server that
+// answered (denied, withdrawn, unavailable) is final: no wait.
+func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, carrierHere bool) bool {
+	grace := time.Duration(0)
+	if l.routeGrace != nil {
+		grace = l.routeGrace()
+	}
+	if carrierHere {
+		grace = max(grace, carrierAuthorityWait)
+	}
+	if grace <= 0 || !known && !carrierHere && (l.holdableName == nil || !l.holdableName(host)) {
 		return false
 	}
-	release, ok := l.held.acquire(host, known)
+	release, ok := l.held.acquire(host, known || carrierHere)
 	if !ok {
 		return false
 	}
 	defer release()
-	ctx, cancel := context.WithTimeout(l.ctx, l.routeGrace())
+	ctx, cancel := context.WithTimeout(l.ctx, grace)
 	defer cancel()
 	gone, stopWatching := watchClient(conn)
 	defer stopWatching()
