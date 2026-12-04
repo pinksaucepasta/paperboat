@@ -3,6 +3,7 @@ import { esc, mailEnabled, sendConfirmation, sendIncident } from "./mail.ts"
 import { loadNodes } from "./nodes.ts"
 import { verifyNodesRequest, verifyProbe } from "./probe.ts"
 import { feed } from "./rss.ts"
+import { statuspage } from "./statuspage.ts"
 import { fanout, subscribeWebhook, unsubscribeWebhook } from "./webhook.ts"
 import { FRESH_MS } from "./decide.ts"
 import { admitProbe, buildSnapshot, catalog, readSnapshot, saveReport } from "./store.ts"
@@ -37,6 +38,12 @@ async function incidentRow(db: D1Database, id: string): Promise<Incident | null>
 const componentIds = (v: unknown): string[] | null =>
   Array.isArray(v) && v.every((x) => typeof x === "string" && catalog.components.some((c) => c.id === x)) ? (v as string[]) : null
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.length <= max ? v.trim() : null)
+
+/** The public API's impact: major once an affected component is a major outage, else minor; it never goes down while the incident is open. */
+async function impactOf(db: D1Database, components: string[], before: Incident["impact"] = "minor"): Promise<Incident["impact"]> {
+  const snap = await readSnapshot(db)
+  return before === "major" || snap?.public.components.some((c) => c.state === "major" && components.includes(c.id)) ? "major" : "minor"
+}
 
 const MAIL_LIMIT = 500
 /** Mail the confirmed subscribers and report what happened: the admin is told when mail failed or the list was cut off. */
@@ -76,7 +83,7 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
     return once(db, request, now, async () => {
     const id = crypto.randomUUID()
     await db.batch([
-      db.prepare("INSERT INTO incidents (id, title, status, components, created, updated, resolved) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, title, status, JSON.stringify(components), now, now, status === "resolved" ? now : null),
+      db.prepare("INSERT INTO incidents (id, title, status, components, created, updated, resolved, impact) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, title, status, JSON.stringify(components), now, now, status === "resolved" ? now : null, await impactOf(db, components)),
       db.prepare("INSERT INTO incident_updates (id, incident_id, status, body, ts) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), id, status, message, now),
     ])
     await buildSnapshot(db, now)
@@ -94,7 +101,7 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
     return once(db, request, now, async () => {
     await db.batch([
       db.prepare("INSERT INTO incident_updates (id, incident_id, status, body, ts) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), incident.id, status, message, now),
-      db.prepare("UPDATE incidents SET status = ?, updated = ?, resolved = ? WHERE id = ?").bind(status, now, status === "resolved" ? now : null, incident.id),
+      db.prepare("UPDATE incidents SET status = ?, updated = ?, resolved = ?, impact = ? WHERE id = ?").bind(status, now, status === "resolved" ? now : null, status === "resolved" ? incident.impact : await impactOf(db, incident.components, incident.impact), incident.id),
     ])
     await buildSnapshot(db, now)
     const next = (await incidentRow(db, incident.id))!
@@ -108,7 +115,7 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
     const id = crypto.randomUUID(), message = typeof body.body === "string" ? body.body.slice(0, 2000) : ""
     await db.prepare("INSERT INTO maintenance (id, title, body, components, starts, ends, created) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, title, message, JSON.stringify(components), starts, ends, now).run()
     await buildSnapshot(db, now)
-    return json({ id, webhooks: await fanout(env, { type: "maintenance.created", data: { id, title, body: message, components, starts, ends } }, now) }, 201)
+    return json({ id, webhooks: await fanout(env, { type: "maintenance.created", data: { id, title, body: message, components, starts, ends, created: now } }, now) }, 201)
   }
   const cancel = path.match(/^\/api\/admin\/maintenance\/([\w-]+)\/cancel$/)
   if (cancel) {
@@ -147,6 +154,7 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
     if (!snap) return json({ now, at: null, delayed: true, public: null }, 200, "no-store")
     return json({ now, at: snap.at, delayed: now - snap.at > FRESH_MS, public: snap.public }, 200, "public, max-age=15")
   }
+  if (path.startsWith("/api/v2/")) return statuspage(request, env.DB, env.PUBLIC_ORIGIN || url.origin, path, now)
   if (path === "/api/feed.xml" && request.method === "GET") {
     const snap = await readSnapshot(env.DB)
     return new Response(feed(env.PUBLIC_ORIGIN ?? "", snap?.public.incidents ?? []), { headers: { "content-type": "application/rss+xml; charset=utf-8", "cache-control": "public, max-age=60" } })

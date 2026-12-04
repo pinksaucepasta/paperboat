@@ -13,5 +13,17 @@ import Base from "../../layouts/Base.astro"
       <li><b>Uptime:</b> a major-outage minute counts as down, a degraded minute as 30% down; minutes without data are left out.</li>
     </ul>
   </section>
+  <section class="card how" id="api">
+    <h1 class="card-title">API</h1>
+    <p>Public, read-only, no sign-in, CORS open, cached for 15 seconds. The same JSON as <a href="https://developer.statuspage.io/">Atlassian Statuspage's v2 API</a>, so the tools that read other status pages work here unchanged.</p>
+    <ul>
+      <li><a href="/api/v2/summary.json"><code>/api/v2/summary.json</code></a>: everything below in one response.</li>
+      <li><a href="/api/v2/status.json"><code>/api/v2/status.json</code></a>: <code>status.indicator</code> is <code>none</code>, <code>minor</code>, <code>major</code>, <code>critical</code> or <code>maintenance</code>, with a description.</li>
+      <li><a href="/api/v2/components.json"><code>/api/v2/components.json</code></a>: <code>operational</code>, <code>degraded_performance</code>, <code>major_outage</code> or <code>under_maintenance</code>.</li>
+      <li><a href="/api/v2/incidents.json"><code>/api/v2/incidents.json</code></a> and <a href="/api/v2/incidents/unresolved.json"><code>/api/v2/incidents/unresolved.json</code></a></li>
+      <li><a href="/api/v2/scheduled-maintenances.json"><code>/api/v2/scheduled-maintenances.json</code></a>, <a href="/api/v2/scheduled-maintenances/upcoming.json"><code>/upcoming.json</code></a> and <a href="/api/v2/scheduled-maintenances/active.json"><code>/active.json</code></a></li>
+      <li>No data for 3 minutes answers <code>503</code>, never "operational". Also: <a href="/api/feed.xml">RSS</a>, and <a href="/api/status"><code>/api/status</code></a> for this page.</li>
+    </ul>
+  </section>
   <div class="center"><a class="btn btn-quiet" href="/">Back to status</a></div>
 </Base>

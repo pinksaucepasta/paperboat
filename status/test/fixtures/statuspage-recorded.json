@@ -1,0 +1,720 @@
+{
+ "_source": "Recorded 2026-12-05 from https://www.githubstatus.com/api/v2/<endpoint>.json, lists cut to two items. unresolved, upcoming and active were empty at GitHub that day: recorded from https://www.cloudflarestatus.com (also Statuspage) instead.",
+ "summary": {
+  "page": {
+   "id": "kctbh9vrtdwd",
+   "name": "GitHub",
+   "url": "https://www.githubstatus.com",
+   "time_zone": "Etc/UTC",
+   "updated_at": "2026-12-04T21:25:15.975Z"
+  },
+  "components": [
+   {
+    "id": "8l4ygp009s5s",
+    "name": "Git Operations",
+    "status": "operational",
+    "created_at": "2017-01-31T20:05:05.370Z",
+    "updated_at": "2026-11-25T16:25:34.166Z",
+    "position": 1,
+    "description": "Performance of git clones, pulls, pushes, and associated operations",
+    "showcase": true,
+    "start_date": null,
+    "group_id": null,
+    "page_id": "kctbh9vrtdwd",
+    "group": false,
+    "only_show_if_degraded": false
+   },
+   {
+    "id": "4230lsnqdsld",
+    "name": "Webhooks",
+    "status": "operational",
+    "created_at": "2019-11-13T18:00:24.256Z",
+    "updated_at": "2026-12-02T19:08:18.664Z",
+    "position": 2,
+    "description": "Real time HTTP callbacks of user-generated and system events",
+    "showcase": true,
+    "start_date": null,
+    "group_id": null,
+    "page_id": "kctbh9vrtdwd",
+    "group": false,
+    "only_show_if_degraded": false
+   }
+  ],
+  "incidents": [],
+  "scheduled_maintenances": [],
+  "status": {
+   "indicator": "none",
+   "description": "All Systems Operational"
+  }
+ },
+ "status": {
+  "page": {
+   "id": "kctbh9vrtdwd",
+   "name": "GitHub",
+   "url": "https://www.githubstatus.com",
+   "time_zone": "Etc/UTC",
+   "updated_at": "2026-12-04T21:25:15.975Z"
+  },
+  "status": {
+   "indicator": "none",
+   "description": "All Systems Operational"
+  }
+ },
+ "components": {
+  "page": {
+   "id": "kctbh9vrtdwd",
+   "name": "GitHub",
+   "url": "https://www.githubstatus.com",
+   "time_zone": "Etc/UTC",
+   "updated_at": "2026-12-04T21:25:15.975Z"
+  },
+  "components": [
+   {
+    "id": "8l4ygp009s5s",
+    "name": "Git Operations",
+    "status": "operational",
+    "created_at": "2017-01-31T20:05:05.370Z",
+    "updated_at": "2026-11-25T16:25:34.166Z",
+    "position": 1,
+    "description": "Performance of git clones, pulls, pushes, and associated operations",
+    "showcase": true,
+    "start_date": null,
+    "group_id": null,
+    "page_id": "kctbh9vrtdwd",
+    "group": false,
+    "only_show_if_degraded": false
+   },
+   {
+    "id": "4230lsnqdsld",
+    "name": "Webhooks",
+    "status": "operational",
+    "created_at": "2019-11-13T18:00:24.256Z",
+    "updated_at": "2026-12-02T19:08:18.664Z",
+    "position": 2,
+    "description": "Real time HTTP callbacks of user-generated and system events",
+    "showcase": true,
+    "start_date": null,
+    "group_id": null,
+    "page_id": "kctbh9vrtdwd",
+    "group": false,
+    "only_show_if_degraded": false
+   }
+  ]
+ },
+ "incidents": {
+  "page": {
+   "id": "kctbh9vrtdwd",
+   "name": "GitHub",
+   "url": "https://www.githubstatus.com",
+   "time_zone": "Etc/UTC",
+   "updated_at": "2026-12-04T21:25:15.975Z"
+  },
+  "incidents": [
+   {
+    "id": "1hp0szvgfvx1",
+    "name": "Disruption with some GitHub services",
+    "status": "resolved",
+    "created_at": "2026-12-03T11:29:40.634Z",
+    "updated_at": "2026-12-03T11:57:59.011Z",
+    "monitoring_at": "2026-12-03T11:56:03.609Z",
+    "resolved_at": "2026-12-03T11:57:58.987Z",
+    "impact": "critical",
+    "shortlink": "https://stspg.io/44r0zc0cdyxh",
+    "started_at": "2026-12-03T11:29:40.624Z",
+    "page_id": "kctbh9vrtdwd",
+    "incident_updates": [
+     {
+      "id": "lp3z9tp4v7dj",
+      "status": "resolved",
+      "body": "This incident has been resolved. Thank you for your patience and understanding as we addressed this issue. A detailed root cause analysis will be shared as soon as it is available.",
+      "incident_id": "1hp0szvgfvx1",
+      "created_at": "2026-12-03T11:57:58.987Z",
+      "updated_at": "2026-12-03T11:57:58.987Z",
+      "display_at": "2026-12-03T11:57:58.987Z",
+      "affected_components": [
+       {
+        "code": "cnnb39dkkk82",
+        "name": "Copilot AI Model Providers",
+        "old_status": "operational",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     },
+     {
+      "id": "d2tj1h0vv29v",
+      "status": "monitoring",
+      "body": "The degradation affecting Copilot AI Model Providers has been mitigated. We are monitoring to ensure stability.",
+      "incident_id": "1hp0szvgfvx1",
+      "created_at": "2026-12-03T11:56:03.609Z",
+      "updated_at": "2026-12-03T11:56:03.609Z",
+      "display_at": "2026-12-03T11:56:03.609Z",
+      "affected_components": [
+       {
+        "code": "cnnb39dkkk82",
+        "name": "Copilot AI Model Providers",
+        "old_status": "degraded_performance",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     },
+     {
+      "id": "pfrl9cjk1lw3",
+      "status": "investigating",
+      "body": "Error rates affecting MAI Code 2 have declined significantly and are now near normal. We\u2019re continuing to monitor for sustained recovery.",
+      "incident_id": "1hp0szvgfvx1",
+      "created_at": "2026-12-03T11:53:53.767Z",
+      "updated_at": "2026-12-03T11:53:53.767Z",
+      "display_at": "2026-12-03T11:53:53.767Z",
+      "affected_components": [
+       {
+        "code": "cnnb39dkkk82",
+        "name": "Copilot AI Model Providers",
+        "old_status": "degraded_performance",
+        "new_status": "degraded_performance"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     }
+    ],
+    "components": [
+     {
+      "id": "cnnb39dkkk82",
+      "name": "Copilot AI Model Providers",
+      "status": "operational",
+      "created_at": "2026-04-17T12:33:08.827Z",
+      "updated_at": "2026-12-03T11:56:03.575Z",
+      "position": 12,
+      "description": null,
+      "showcase": true,
+      "start_date": "2026-04-17",
+      "group_id": null,
+      "page_id": "kctbh9vrtdwd",
+      "group": false,
+      "only_show_if_degraded": false
+     }
+    ],
+    "reminder_intervals": null
+   },
+   {
+    "id": "v78mpshn6902",
+    "name": "Incident with Actions",
+    "status": "resolved",
+    "created_at": "2026-12-04T01:00:28.085Z",
+    "updated_at": "2026-12-04T02:30:11.534Z",
+    "monitoring_at": "2026-12-04T01:37:23.514Z",
+    "resolved_at": "2026-12-04T02:30:11.506Z",
+    "impact": "minor",
+    "shortlink": "https://stspg.io/ty2lj8g7ps5q",
+    "started_at": "2026-12-04T01:00:28.078Z",
+    "page_id": "kctbh9vrtdwd",
+    "incident_updates": [
+     {
+      "id": "l03qbr5vf11w",
+      "status": "resolved",
+      "body": "This incident has been resolved. Thank you for your patience and understanding as we addressed this issue. A detailed root cause analysis will be shared as soon as it is available.",
+      "incident_id": "v78mpshn6902",
+      "created_at": "2026-12-04T02:30:11.506Z",
+      "updated_at": "2026-12-04T02:30:11.506Z",
+      "display_at": "2026-12-04T02:30:11.506Z",
+      "affected_components": [
+       {
+        "code": "br0l2tvcx85d",
+        "name": "Actions",
+        "old_status": "operational",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     },
+     {
+      "id": "b1wwfx7nzny9",
+      "status": "monitoring",
+      "body": "All service have recovered and are operational. Users may observe stale Actions logs while the system processes a backlog.",
+      "incident_id": "v78mpshn6902",
+      "created_at": "2026-12-04T01:37:57.062Z",
+      "updated_at": "2026-12-04T01:37:57.062Z",
+      "display_at": "2026-12-04T01:37:57.062Z",
+      "affected_components": [
+       {
+        "code": "br0l2tvcx85d",
+        "name": "Actions",
+        "old_status": "operational",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     },
+     {
+      "id": "482hlm62g28p",
+      "status": "monitoring",
+      "body": "The degradation has been mitigated. We are monitoring to ensure stability.",
+      "incident_id": "v78mpshn6902",
+      "created_at": "2026-12-04T01:37:23.514Z",
+      "updated_at": "2026-12-04T01:37:23.514Z",
+      "display_at": "2026-12-04T01:37:23.514Z",
+      "affected_components": [
+       {
+        "code": "br0l2tvcx85d",
+        "name": "Actions",
+        "old_status": "operational",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     }
+    ],
+    "components": [
+     {
+      "id": "br0l2tvcx85d",
+      "name": "Actions",
+      "status": "operational",
+      "created_at": "2019-11-13T18:02:19.432Z",
+      "updated_at": "2026-12-04T01:31:01.712Z",
+      "position": 7,
+      "description": "Workflows, Compute and Orchestration for GitHub Actions",
+      "showcase": true,
+      "start_date": null,
+      "group_id": null,
+      "page_id": "kctbh9vrtdwd",
+      "group": false,
+      "only_show_if_degraded": false
+     }
+    ],
+    "reminder_intervals": null
+   }
+  ]
+ },
+ "maintenances": {
+  "page": {
+   "id": "kctbh9vrtdwd",
+   "name": "GitHub",
+   "url": "https://www.githubstatus.com",
+   "time_zone": "Etc/UTC",
+   "updated_at": "2026-12-04T21:25:15.975Z"
+  },
+  "scheduled_maintenances": [
+   {
+    "id": "nwjwwhj118sf",
+    "name": "Codespaces Scheduled Maintenance",
+    "status": "completed",
+    "created_at": "2025-05-29T21:01:34.877Z",
+    "updated_at": "2025-05-31T04:30:21.150Z",
+    "monitoring_at": null,
+    "resolved_at": "2025-05-31T04:30:21.135Z",
+    "impact": "maintenance",
+    "shortlink": "https://stspg.io/p98lyhp53nzj",
+    "started_at": "2025-05-29T21:01:34.872Z",
+    "page_id": "kctbh9vrtdwd",
+    "incident_updates": [
+     {
+      "id": "g9klg93swk1p",
+      "status": "completed",
+      "body": "The scheduled maintenance has been completed.",
+      "incident_id": "nwjwwhj118sf",
+      "created_at": "2025-05-31T04:30:21.135Z",
+      "updated_at": "2025-05-31T04:30:21.135Z",
+      "display_at": "2025-05-31T04:30:21.135Z",
+      "affected_components": [
+       {
+        "code": "h2ftsgbw7kmk",
+        "name": "Codespaces",
+        "old_status": "under_maintenance",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     },
+     {
+      "id": "pqynvqjx8jn1",
+      "status": "in_progress",
+      "body": "Scheduled maintenance is currently in progress. We will provide updates as necessary.",
+      "incident_id": "nwjwwhj118sf",
+      "created_at": "2025-05-29T21:30:21.445Z",
+      "updated_at": "2025-05-29T21:30:21.445Z",
+      "display_at": "2025-05-29T21:30:21.445Z",
+      "affected_components": [
+       {
+        "code": "h2ftsgbw7kmk",
+        "name": "Codespaces",
+        "old_status": "operational",
+        "new_status": "under_maintenance"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     },
+     {
+      "id": "b0xtrdw7gy7x",
+      "status": "scheduled",
+      "body": "Codespaces will be undergoing global maintenance from May 29, 2025 21:30 UTC to May 31, 2025 4:30 UTC. Maintenance will begin in our Europe, Asia, and Australia regions. Once it is complete, maintenance will start in our US regions. Each batch of regions will take approximately three to four hours to complete.\n\nDuring this time period, users may experience intermittent connectivity issues when creating new Codespaces or accessing existing ones.\n\nTo avoid disruptions, ensure that any uncommitted changes are committed and pushed before the maintenance starts. Codespaces with uncommitted changes will remain accessible as usual after the maintenance is complete.",
+      "incident_id": "nwjwwhj118sf",
+      "created_at": "2025-05-29T21:01:34.929Z",
+      "updated_at": "2025-05-29T21:01:34.929Z",
+      "display_at": "2025-05-29T21:01:34.929Z",
+      "affected_components": [
+       {
+        "code": "h2ftsgbw7kmk",
+        "name": "Codespaces",
+        "old_status": "operational",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     }
+    ],
+    "components": [
+     {
+      "id": "h2ftsgbw7kmk",
+      "name": "Codespaces",
+      "status": "operational",
+      "created_at": "2021-08-11T16:02:09.505Z",
+      "updated_at": "2026-07-14T09:51:08.862Z",
+      "position": 11,
+      "description": "Orchestration and Compute for GitHub Codespaces",
+      "showcase": true,
+      "start_date": "2021-08-11",
+      "group_id": null,
+      "page_id": "kctbh9vrtdwd",
+      "group": false,
+      "only_show_if_degraded": false
+     }
+    ],
+    "scheduled_for": "2025-05-29T21:30:00.000Z",
+    "scheduled_until": "2025-05-31T04:30:00.000Z"
+   },
+   {
+    "id": "67vdd3b7d1zq",
+    "name": "Codespaces Scheduled Maintenance",
+    "status": "completed",
+    "created_at": "2025-05-22T15:26:23.906Z",
+    "updated_at": "2025-05-29T16:30:21.560Z",
+    "monitoring_at": null,
+    "resolved_at": "2025-05-29T16:30:21.191Z",
+    "impact": "maintenance",
+    "shortlink": "https://stspg.io/w4zyvrpjpfxj",
+    "started_at": "2025-05-22T15:26:23.900Z",
+    "page_id": "kctbh9vrtdwd",
+    "incident_updates": [
+     {
+      "id": "zzsrh4y24zzy",
+      "status": "completed",
+      "body": "The scheduled maintenance has been completed.",
+      "incident_id": "67vdd3b7d1zq",
+      "created_at": "2025-05-29T16:30:21.191Z",
+      "updated_at": "2025-05-29T16:30:21.553Z",
+      "display_at": "2025-05-29T16:30:21.191Z",
+      "affected_components": [
+       {
+        "code": "h2ftsgbw7kmk",
+        "name": "Codespaces",
+        "old_status": "under_maintenance",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": 1928126778092179948
+     },
+     {
+      "id": "l8hb18l6bd7j",
+      "status": "in_progress",
+      "body": "Scheduled maintenance is currently in progress. We will provide updates as necessary.",
+      "incident_id": "67vdd3b7d1zq",
+      "created_at": "2025-05-28T16:30:21.885Z",
+      "updated_at": "2025-05-28T16:30:22.325Z",
+      "display_at": "2025-05-28T16:30:21.885Z",
+      "affected_components": [
+       {
+        "code": "h2ftsgbw7kmk",
+        "name": "Codespaces",
+        "old_status": "operational",
+        "new_status": "under_maintenance"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": 1927764393468817675
+     },
+     {
+      "id": "jv3m2b3qdh63",
+      "status": "scheduled",
+      "body": "Maintenance will begin as scheduled in 60 minutes.",
+      "incident_id": "67vdd3b7d1zq",
+      "created_at": "2025-05-28T15:30:21.349Z",
+      "updated_at": "2025-05-28T15:30:21.784Z",
+      "display_at": "2025-05-28T15:30:21.349Z",
+      "affected_components": null,
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": 1927749291717870034
+     },
+     {
+      "id": "pfzr3jgm2yhz",
+      "status": "scheduled",
+      "body": "Codespaces will be undergoing global maintenance from 16:30 UTC on Wednesday, May 28 to 16:30 UTC on Thursday, May 29. Maintenance will begin in our Europe, Asia, and Australia regions. Once it is complete, maintenance will start in our US regions. Each batch of regions will take approximately three to four hours to complete.\n\nDuring this time period, users may experience intermittent connectivity issues when creating new Codespaces or accessing existing ones.\n\nTo avoid disruptions, ensure that any uncommitted changes are committed and pushed before the maintenance starts. Codespaces with uncommitted changes will remain accessible as usual after the maintenance is complete.",
+      "incident_id": "67vdd3b7d1zq",
+      "created_at": "2025-05-22T15:26:23.961Z",
+      "updated_at": "2025-05-22T15:26:24.288Z",
+      "display_at": "2025-05-22T15:26:23.961Z",
+      "affected_components": [
+       {
+        "code": "h2ftsgbw7kmk",
+        "name": "Codespaces",
+        "old_status": "operational",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": 1925573968393871642
+     }
+    ],
+    "components": [
+     {
+      "id": "h2ftsgbw7kmk",
+      "name": "Codespaces",
+      "status": "operational",
+      "created_at": "2021-08-11T16:02:09.505Z",
+      "updated_at": "2026-07-14T09:51:08.862Z",
+      "position": 11,
+      "description": "Orchestration and Compute for GitHub Codespaces",
+      "showcase": true,
+      "start_date": "2021-08-11",
+      "group_id": null,
+      "page_id": "kctbh9vrtdwd",
+      "group": false,
+      "only_show_if_degraded": false
+     }
+    ],
+    "scheduled_for": "2025-05-28T16:30:00.000Z",
+    "scheduled_until": "2025-05-29T16:30:00.000Z"
+   }
+  ]
+ },
+ "unresolved": {
+  "page": {
+   "id": "yh6f0r4529hb",
+   "name": "Cloudflare Status",
+   "url": "https://www.cloudflarestatus.com",
+   "time_zone": "Etc/UTC",
+   "updated_at": "2026-12-04T22:40:03.907Z"
+  },
+  "incidents": [
+   {
+    "id": "8xps7rlanp4j",
+    "name": "Workers for Platforms deploy errors in Wrangler",
+    "status": "identified",
+    "created_at": "2026-12-04T22:39:46.603Z",
+    "updated_at": "2026-12-04T22:40:03.907Z",
+    "monitoring_at": null,
+    "resolved_at": null,
+    "impact": "minor",
+    "shortlink": "https://www.cloudflarestatus.com/incidents/8xps7rlanp4j",
+    "started_at": "2026-12-04T22:39:46.602Z",
+    "page_id": "yh6f0r4529hb",
+    "incident_updates": [
+     {
+      "id": "ag0pukv8t72m",
+      "status": "identified",
+      "body": "Cloudflare has identified an issue impacting new Workers for Platforms scripts being deployed through Wrangler. We are working to mitigate the issue.",
+      "incident_id": "8xps7rlanp4j",
+      "created_at": "2026-12-04T22:39:46.603Z",
+      "updated_at": "2026-12-04T22:39:46.603Z",
+      "display_at": "2026-12-04T22:39:46.603Z",
+      "affected_components": [
+       {
+        "code": "57srcl8zcn7c",
+        "name": "Developer Services - Workers",
+        "old_status": "degraded_performance",
+        "new_status": "degraded_performance"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     }
+    ],
+    "components": [
+     {
+      "id": "57srcl8zcn7c",
+      "name": "Workers",
+      "status": "degraded_performance",
+      "created_at": "2019-01-24T16:49:08.000Z",
+      "updated_at": "2026-12-04T22:39:46.603Z",
+      "position": 1,
+      "description": "Cloudflare Workers provides a serverless execution environment that allows you to create new applications or augment existing ones without configuring or maintaining infrastructure",
+      "showcase": false,
+      "start_date": null,
+      "group_id": "1km35smx8p41",
+      "page_id": "yh6f0r4529hb",
+      "group": false,
+      "only_show_if_degraded": false
+     }
+    ],
+    "reminder_intervals": null
+   }
+  ]
+ },
+ "upcoming": {
+  "page": {
+   "id": "yh6f0r4529hb",
+   "name": "Cloudflare Status",
+   "url": "https://www.cloudflarestatus.com",
+   "time_zone": "Etc/UTC",
+   "updated_at": "2026-12-04T22:40:03.907Z"
+  },
+  "scheduled_maintenances": [
+   {
+    "id": "itcdywff4fng",
+    "name": "IAD (Ashburn) on 2026-12-07",
+    "status": "scheduled",
+    "created_at": "2026-12-04T16:51:12.280Z",
+    "updated_at": "2026-12-04T16:51:12.280Z",
+    "monitoring_at": null,
+    "resolved_at": null,
+    "impact": "maintenance",
+    "shortlink": "https://www.cloudflarestatus.com/incidents/itcdywff4fng",
+    "started_at": "2026-12-07T07:00:00.000Z",
+    "page_id": "yh6f0r4529hb",
+    "incident_updates": [
+     {
+      "id": "qi5i60rwkzp8",
+      "status": "scheduled",
+      "body": "We will be performing scheduled maintenance in IAD (Ashburn) datacenter on 2026-12-07 between 07:00 and 11:00 UTC.\n\nTraffic might be re-routed from this location, hence there is a possibility of a slight increase in latency during this maintenance window for end-users in the affected region. For PNI / CNI customers connecting with us in this location, please make sure you are expecting this traffic to fail over elsewhere during this maintenance window as network interfaces in this datacentre may become temporarily unavailable.",
+      "incident_id": "itcdywff4fng",
+      "created_at": "2026-12-04T16:51:12.280Z",
+      "updated_at": "2026-12-04T16:51:12.280Z",
+      "display_at": "2026-12-04T16:51:12.280Z",
+      "affected_components": [
+       {
+        "code": "3t0npclljyyg",
+        "name": "North America - Ashburn, United States - (IAD)",
+        "old_status": "operational",
+        "new_status": "operational"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     }
+    ],
+    "components": [
+     {
+      "id": "3t0npclljyyg",
+      "name": "Ashburn, United States - (IAD)",
+      "status": "operational",
+      "created_at": "2014-10-27T20:30:01.000Z",
+      "updated_at": "2026-11-26T11:00:13.054Z",
+      "position": 3,
+      "description": null,
+      "showcase": false,
+      "start_date": null,
+      "group_id": "4l01sk5cdn5c",
+      "page_id": "yh6f0r4529hb",
+      "group": false,
+      "only_show_if_degraded": false
+     }
+    ],
+    "scheduled_for": "2026-12-07T07:00:00.000Z",
+    "scheduled_until": "2026-12-07T11:00:00.000Z"
+   }
+  ]
+ },
+ "active": {
+  "page": {
+   "id": "yh6f0r4529hb",
+   "name": "Cloudflare Status",
+   "url": "https://www.cloudflarestatus.com",
+   "time_zone": "Etc/UTC",
+   "updated_at": "2026-12-04T22:40:03.907Z"
+  },
+  "scheduled_maintenances": [
+   {
+    "id": "2cqqujtdujck",
+    "name": "BOM (Mumbai) on 2026-12-04",
+    "status": "in_progress",
+    "created_at": "2026-11-23T23:00:54.931Z",
+    "updated_at": "2026-12-04T21:00:20.975Z",
+    "monitoring_at": null,
+    "resolved_at": null,
+    "impact": "maintenance",
+    "shortlink": "https://www.cloudflarestatus.com/incidents/2cqqujtdujck",
+    "started_at": "2026-12-04T21:00:00.000Z",
+    "page_id": "yh6f0r4529hb",
+    "incident_updates": [
+     {
+      "id": "pcoi0osl91p6",
+      "status": "in_progress",
+      "body": "Scheduled maintenance is currently in progress. We will provide updates as necessary.",
+      "incident_id": "2cqqujtdujck",
+      "created_at": "2026-12-04T21:00:20.975Z",
+      "updated_at": "2026-12-04T21:00:20.975Z",
+      "display_at": "2026-12-04T21:00:20.975Z",
+      "affected_components": [
+       {
+        "code": "t3d07wlg67nl",
+        "name": "Asia - Mumbai, India - (BOM)",
+        "old_status": "under_maintenance",
+        "new_status": "under_maintenance"
+       }
+      ],
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     },
+     {
+      "id": "9r08c23k7hlm",
+      "status": "scheduled",
+      "body": "Maintenance will begin soon as scheduled.",
+      "incident_id": "2cqqujtdujck",
+      "created_at": "2026-12-04T20:00:13.240Z",
+      "updated_at": "2026-12-04T20:00:13.240Z",
+      "display_at": "2026-12-04T20:00:13.240Z",
+      "affected_components": null,
+      "deliver_notifications": true,
+      "custom_tweet": null,
+      "tweet_id": null
+     }
+    ],
+    "components": [
+     {
+      "id": "t3d07wlg67nl",
+      "name": "Mumbai, India - (BOM)",
+      "status": "under_maintenance",
+      "created_at": "2015-10-27T20:12:43.000Z",
+      "updated_at": "2026-12-04T21:00:20.975Z",
+      "position": 49,
+      "description": null,
+      "showcase": false,
+      "start_date": null,
+      "group_id": "77867vxkttgw",
+      "page_id": "yh6f0r4529hb",
+      "group": false,
+      "only_show_if_degraded": false
+     }
+    ],
+    "scheduled_for": "2026-12-04T21:00:00.000Z",
+    "scheduled_until": "2026-12-05T01:00:00.000Z"
+   }
+  ]
+ }
+}

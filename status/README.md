@@ -26,5 +26,20 @@ Public status for Paperboat, built to never show a wrong status.
 ## Canary alerts
 The node probes' canary posts its alert and recovery lines to `POST /api/probe/alert` (`lib/alerts.ts`): signed exactly like a report (same vantage key, 2 minute skew), ≤20 lines and ≤8 KB per post, one line `{id, kind: red|recovered, step, text ≤300, at}`. A line is stored once by `(vantage, id)`, one mail per post goes to the secret `ALERT_MAIL_TO` through the `MAIL_*` provider, a vantage may add 120 lines an hour (429 + `Retry-After`), a bad line is `rejected` by itself. `GET /api/alerts?after=<seq>&limit=<n>` with `ALERTS_TOKEN` (its own read-only secret; the route does not exist without it) returns the log, newest 1000 rows within 30 days, for the relay that forwards them to the coordinator thread.
 
+## Public API (Atlassian Statuspage v2)
+`lib/statuspage.ts` serves the same JSON as the v2 API of githubstatus.com or cloudflarestatus.com, so tools that read those read this page unchanged. Read-only, no auth, `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=15` (the same as `/api/status`); `OPTIONS` answers 204, other methods 405. `/api/status` and `/api/feed.xml` stay as they are. Linked from the page: footer "API", `src/pages/how/`.
+
+| Endpoint | Body |
+|---|---|
+| `/api/v2/summary.json` | `page`, `components`, `incidents` (unresolved), `scheduled_maintenances` (upcoming, as on cloudflarestatus.com), `status` |
+| `/api/v2/status.json` | `page`, `status` (`indicator`: none, minor, major, critical, maintenance; `description`) |
+| `/api/v2/components.json` | `page`, `components` |
+| `/api/v2/incidents.json`, `/api/v2/incidents/unresolved.json` | `page`, `incidents` (latest 50) |
+| `/api/v2/scheduled-maintenances.json`, `.../upcoming.json`, `.../active.json` | `page`, `scheduled_maintenances` (latest 50) |
+
+Mapping: our components, incidents and maintenance windows. Component `status`: operational, degraded -> `degraded_performance`, major -> `major_outage`, in a maintenance window -> `under_maintenance`; no data yet -> `degraded_performance` (never operational); a component still "collecting data" is left out. `partial_outage` is never sent. Indicator: any major component -> `major` (all of them -> `critical`); any degraded component or an open incident -> `minor`; an active window and nothing else -> `maintenance`. Incident `impact` is stored (`incidents.impact`): `major` once an affected component was a major outage while the incident was open, else `minor`; it survives the resolve. Maintenance `status` follows the clock: scheduled, in_progress, completed. Ids are our own opaque strings; `shortlink` is the page origin. Stale or missing data (rule 5) is a `503 {"error":"status data delayed"}`, never a green answer.
+
+`test/statuspage.test.ts` compares every endpoint key for key (names, order, JSON types) with `test/fixtures/statuspage-recorded.json`, recorded from the live githubstatus.com and cloudflarestatus.com responses; re-record when Statuspage changes its shape.
+
 ## Local run
 `bun install && bun run test`; `bun run check` type-checks the Worker and the page. `wrangler dev --config dev/wrangler.staging.jsonc --local --test-scheduled` runs the staging catalog (trigger the cron with `GET /cdn-cgi/handler/scheduled`); `dev/seed.mjs` fills a demo database and `node dev/serve.mjs` serves `dist/` against it.

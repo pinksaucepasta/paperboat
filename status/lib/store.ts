@@ -129,9 +129,9 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const [states, days, incidents, updates, maint, evid, heart, subs, evaluated] = await Promise.all([
     db.prepare("SELECT unit, state, since FROM unit_state").all<{ unit: string; state: UnitState; since: number }>(),
     db.prepare("SELECT component, day, up, degraded, down, delayed FROM uptime_day WHERE day >= ? ORDER BY day").bind(dayOf(since)).all<UptimeDay & { component: string }>(),
-    db.prepare("SELECT * FROM incidents WHERE resolved IS NULL OR resolved >= ? ORDER BY created DESC LIMIT 200").bind(since).all<{ id: string; title: string; status: string; components: string; created: number; updated: number; resolved: number | null }>(),
+    db.prepare("SELECT * FROM incidents WHERE resolved IS NULL OR resolved >= ? ORDER BY created DESC LIMIT 200").bind(since).all<{ id: string; title: string; status: string; components: string; created: number; updated: number; resolved: number | null; impact: Incident["impact"] }>(),
     db.prepare("SELECT incident_id, status, body, ts FROM incident_updates WHERE ts >= ? ORDER BY ts DESC").bind(since).all<{ incident_id: string; status: string; body: string; ts: number }>(),
-    db.prepare("SELECT * FROM maintenance WHERE ends >= ? ORDER BY starts").bind(now - 7 * DAY).all<{ id: string; title: string; body: string; components: string; starts: number; ends: number }>(),
+    db.prepare("SELECT * FROM maintenance WHERE ends >= ? ORDER BY starts").bind(now - 7 * DAY).all<{ id: string; title: string; body: string; components: string; starts: number; ends: number; created: number }>(),
     db.prepare("SELECT v FROM kv WHERE k = 'evidence'").first<{ v: string }>(),
     db.prepare("SELECT vantage, MAX(ts) AS last, build, net_ok FROM reports GROUP BY vantage").all<{ vantage: string; last: number; build: string; net_ok: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM subscribers WHERE confirmed = 1").first<{ n: number }>(),

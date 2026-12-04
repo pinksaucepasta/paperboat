@@ -40,10 +40,10 @@ export interface Catalog { vantages: string[]; regions?: Record<string, string>;
 export type Shown = UnitState | "maintenance"
 export interface Incident {
   id: string; title: string; status: string; components: string[]
-  created: number; updated: number; resolved: number | null
+  created: number; updated: number; resolved: number | null; impact: "minor" | "major"
   updates: { status: string; body: string; ts: number }[]
 }
-export interface Maintenance { id: string; title: string; body: string; components: string[]; starts: number; ends: number }
+export interface Maintenance { id: string; title: string; body: string; components: string[]; starts: number; ends: number; created: number }
 export interface PublicComponent {
   id: string; name: string; note: string; state: Shown; since: number
   units: { id: string; name: string; state: UnitState }[]
