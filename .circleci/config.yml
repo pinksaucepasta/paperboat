@@ -1,21 +1,16 @@
-# Two things. (1) The `test` job: tools/circle-test.sh runs a module's tests here, like tools/ci-test.sh does on GitHub (steps in
-# tools/circle-job.sh). (2) Temporary Linux test hosts on CircleCI's free open-source plan: each job is a machine kept alive for HOURS with systemd,
-# docker and passwordless sudo, whose sshd the controller reaches through a reverse SSH tunnel to our jump host's loopback
-# (tools/device-smoke/circlepool.sh starts, lists and releases them). Same design as .github/workflows/linuxpool.yml, on its
-# own tunnel key and ports 22501-22520. Only the e2e-pool pipeline definition triggers it, by API, with a slot number;
-# the secrets are project environment variables (CIRCLEPOOL_*), which CircleCI never gives to a fork's pipeline.
+# Every Linux test of the repository. The steps are in tools/ci-job.sh (one place: GitHub Actions runs the macOS and Windows jobs through the
+# same script); this file only says which jobs run, where and in what order. CircleCI's GitHub integration reports each job back as a
+# commit status `ci/circleci: <job>`; `gate` is the one that says whether all of them passed. "Everything passed" is this pipeline and
+# .github/workflows/test.yml (macOS and Windows) green on the same commit.
+#   - workflow `test`: every push to main and to a ci/** branch (tools/ci-test.sh pushes one for a worktree's commit).
+#   - workflow `narrow`: started by tools/ci-test.sh through the API with a job, a go test -run pattern and a count, on a commit
+#     that is not pushed with a run of its own (its message has "[skip ci]").
 version: 2.1
 
 parameters:
-  slot:
-    type: integer
-    default: 0 # 1-20; 0 runs nothing
-  hours:
-    type: integer
-    default: 1 # lease: CircleCI's free plan ends a job after 60 minutes (measured 2026-12-03: 10 jobs, all stopped at 60:05)
   module:
     type: string
-    default: "" # tools/circle-test.sh: shared cli relay edge helper server console admin smoke e2e; "" runs no test
+    default: "" # tools/ci-job.sh job to run alone (shared cli relay edge helper server console admin smoke policy e2e e2e-multi); "" = the full `test` workflow
   run:
     type: string
     default: "" # go test -run pattern
@@ -24,124 +19,111 @@ parameters:
     default: "1" # go test -count
   ref:
     type: string
-    default: "" # the ci/ branch holding the commit to test (the pipeline itself runs on main)
+    default: "" # the ci/ branch holding the commit to test (an API run uses main's config and fetches it)
 
 jobs:
-  pool-host:
+  ci:
+    parameters:
+      job:
+        type: string
+      size:
+        type: string
+        default: large # 4 vCPU, like GitHub's ubuntu-latest; medium (2 vCPU) for jobs that are not CPU bound
+      run:
+        type: string
+        default: ""
+      count:
+        type: string
+        default: "1"
+      ref:
+        type: string
+        default: ""
+      events:
+        type: boolean
+        default: false # the skip audit reads the go test events every Go job leaves in the workspace
     machine:
       image: ubuntu-2404:current
-    resource_class: medium # 2 vCPU, 7.7 GB
+    resource_class: << parameters.size >>
     environment:
-      SLOT: << pipeline.parameters.slot >>
-      HOURS: << pipeline.parameters.hours >>
-    steps:
-      - run:
-          name: circlepool host, sshd behind a reverse tunnel
-          no_output_timeout: 6h
-          command: |
-            set -euo pipefail
-            [[ $SLOT =~ ^([1-9]|1[0-9]|20)$ ]] || { echo 'slot must be 1-20'; exit 1; }
-            [[ $HOURS =~ ^1$ ]] || { echo 'hours must be 1: the free plan ends a job after 60 minutes'; exit 1; }
-            for v in CIRCLEPOOL_CONTROLLER_PUBKEY CIRCLEPOOL_TUNNEL_KEY_B64 CIRCLEPOOL_TUNNEL_HOST CIRCLEPOOL_TUNNEL_KNOWN_HOSTS; do
-              [ -n "${!v:-}" ] || { echo "$v is not set in the CircleCI project"; exit 1; }
-            done
-            # The user the controller logs in as, as on a linuxpool runner: passwordless sudo, docker.
-            sudo useradd -m -s /bin/bash -G docker runner
-            echo 'runner ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-runner >/dev/null
-            sudo chmod 440 /etc/sudoers.d/90-runner
-            sudo install -d -m 700 -o runner -g runner /home/runner/.ssh
-            printf '%s\n' "$CIRCLEPOOL_CONTROLLER_PUBKEY" | sudo -u runner tee /home/runner/.ssh/authorized_keys >/dev/null
-            sudo chmod 600 /home/runner/.ssh/authorized_keys
-            # Playwright (the E2E browser runner) needs node: the image has none; the GitHub runner's is LTS 22.
-            [ -x /usr/local/bin/node ] || { # not `command -v`: the image's own node (nvm) is the circleci user's only
-              v=$(curl -fsSL https://nodejs.org/dist/index.json | jq -r '[.[] | select(.lts != false and (.version | startswith("v22")))][0].version')
-              [[ $v =~ ^v22\.[0-9]+\.[0-9]+$ ]] || { echo "no node 22 LTS in the index"; exit 1; }
-              curl -fsSL "https://nodejs.org/dist/$v/node-$v-linux-x64.tar.xz" | sudo tar -xJ -C /usr/local --strip-components=1 --no-same-owner
-            }
-            for tool in rsync gcc curl; do command -v $tool >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq rsync gcc curl; break; }; done
-
-            # Our own sshd, not the image's: loopback only and keys only.
-            dir=/etc/circlepool-sshd; sudo install -d -m 755 $dir
-            sudo ssh-keygen -q -t ed25519 -N '' -f $dir/host_ed25519
-            printf '%s\n' 'Port 2222' 'ListenAddress 127.0.0.1' "HostKey $dir/host_ed25519" "PidFile $dir/sshd.pid" \
-              'AuthenticationMethods publickey' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \
-              'AllowUsers runner' 'UsePAM yes' 'Subsystem sftp /usr/lib/openssh/sftp-server' | sudo tee $dir/sshd_config >/dev/null
-            sudo mkdir -p /run/sshd
-            sudo /usr/sbin/sshd -T -f $dir/sshd_config > /tmp/circlepool-sshd-effective
-            [ "$(grep -c '^listenaddress ' /tmp/circlepool-sshd-effective)" = 1 ] && grep -qx 'listenaddress 127.0.0.1:2222' /tmp/circlepool-sshd-effective &&
-              grep -qx 'passwordauthentication no' /tmp/circlepool-sshd-effective && grep -qx 'kbdinteractiveauthentication no' /tmp/circlepool-sshd-effective ||
-              { echo "sshd would listen beyond loopback or accept passwords"; exit 1; }
-            sudo /usr/sbin/sshd -f $dir/sshd_config
-
-            # The lease: this process runs as `runner` with HOURS in its environment and the deadline counts from its
-            # start, which is what the E2E harness's lease probe reads (e2e/fixtures/pool.py).
-            cat > /tmp/circlepool-hold.sh \<<'HOLD'
-            set -euo pipefail
-            key=~/.ssh/circlepool_tunnel; known=~/.ssh/circlepool_known_hosts
-            (umask 077; printf '%s' "$CIRCLEPOOL_TUNNEL_KEY_B64" | base64 -d > "$key")
-            printf '%s\n' "$CIRCLEPOOL_TUNNEL_KNOWN_HOSTS" > "$known"
-            port=$((22500 + SLOT)); stop=/tmp/circlepool-stop # circlepool.sh stop creates it
-            deadline=$((SECONDS + HOURS * 3600))
-            running() { [ $SECONDS -lt $deadline ] && [ ! -e "$stop" ]; }
-            trap 'rm -f "$key"' EXIT
-            while running; do
-              ssh -N -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-                -o UserKnownHostsFile="$known" -o ExitOnForwardFailure=yes -o ConnectTimeout=20 \
-                -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-                -R "127.0.0.1:${port}:127.0.0.1:2222" "winpool@$CIRCLEPOOL_TUNNEL_HOST" &
-              tunnel=$!
-              echo "circlepool-$SLOT is up"
-              while running && kill -0 "$tunnel" 2>/dev/null; do sleep 5; done
-              if kill -0 "$tunnel" 2>/dev/null; then kill "$tunnel"; else echo 'tunnel closed; again in 10 s'; sleep 10; fi
-              wait "$tunnel" 2>/dev/null || true
-            done
-            HOLD
-            sudo -u runner -H env HOURS="$HOURS" SLOT="$SLOT" CIRCLEPOOL_TUNNEL_KEY_B64="$CIRCLEPOOL_TUNNEL_KEY_B64" \
-              CIRCLEPOOL_TUNNEL_HOST="$CIRCLEPOOL_TUNNEL_HOST" CIRCLEPOOL_TUNNEL_KNOWN_HOSTS="$CIRCLEPOOL_TUNNEL_KNOWN_HOSTS" \
-              bash /tmp/circlepool-hold.sh
-
-  test:
-    machine:
-      image: ubuntu-2404:current
-    resource_class: large # 4 vCPU, like GitHub's ubuntu-latest
-    environment:
-      MODULE: << pipeline.parameters.module >>
-      RUN: << pipeline.parameters.run >>
-      COUNT: << pipeline.parameters.count >>
-      REF: << pipeline.parameters.ref >>
+      RUN: << parameters.run >>
+      COUNT: << parameters.count >>
+      REF: << parameters.ref >>
     steps:
       - checkout
       - run:
           name: the commit under test
           command: |
+            [ -z "$REF" ] && { git log --oneline -1; exit 0; }
             [[ $REF =~ ^ci/[A-Za-z0-9._/-]+$ ]] || { echo "ref must be a ci/ branch"; exit 1; }
             git fetch -q origin "refs/heads/$REF" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod # the cache paths exist for every module, Go or not
-      # Each run saves its own entry; the newest one of the module is restored (CircleCI keeps entries for 15 days).
+      - when:
+          condition: << parameters.events >>
+          steps:
+            - attach_workspace:
+                at: .
+      - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod # the cache paths exist for every job, Go or not
+      # Each run saves its own entry; the newest one of the job is restored (CircleCI keeps entries for 15 days).
       - restore_cache:
           keys:
-            - go-v1-<< pipeline.parameters.module >>-{{ checksum "go.work.sum" }}-
-            - go-v1-<< pipeline.parameters.module >>-
+            - go-<< parameters.job >>-{{ checksum "go.work.sum" }}-
+            - go-<< parameters.job >>-
       - run:
-          name: tools/circle-job.sh
+          name: tools/ci-job.sh << parameters.job >>
           no_output_timeout: 60m
-          command: tools/circle-job.sh
+          command: tools/ci-job.sh << parameters.job >>
       - save_cache:
-          key: go-v1-<< pipeline.parameters.module >>-{{ checksum "go.work.sum" }}-{{ epoch }}
+          key: go-<< parameters.job >>-{{ checksum "go.work.sum" }}-{{ epoch }}
           paths:
             - ~/.cache/go-build
             - ~/go/pkg/mod
+      - store_artifacts: # every go test event, for the skip audit and for comparing runs; kept after a failure too
+          path: gotest-events
+          destination: gotest-events
+      - persist_to_workspace:
+          root: .
+          paths:
+            - gotest-events
+  gate:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+    steps:
+      - run: echo "every job of this pipeline passed"
 
 workflows:
   test:
     when:
+      and:
+        - equal: ["", << pipeline.parameters.module >>]
+        - matches: {pattern: "^(main|ci/.*)$", value: << pipeline.git.branch >>}
+    jobs:
+      - ci: {name: shared, job: shared}
+      - ci: {name: cli, job: cli}
+      - ci: {name: relay, job: relay}
+      - ci: {name: edge, job: edge}
+      - ci: {name: helper, job: helper}
+      - ci: {name: server, job: server}
+      - ci: {name: console, job: console}
+      - ci: {name: admin, job: admin}
+      - ci: {name: smoke, job: smoke, size: medium}
+      - ci: {name: policy, job: policy, size: medium}
+      - ci: {name: e2e, job: e2e}
+      - ci:
+          name: skip-audit
+          job: skip-audit
+          size: medium
+          events: true
+          requires: [shared, cli, relay, edge, helper, server]
+      - gate:
+          requires: [shared, cli, relay, edge, helper, server, console, admin, smoke, policy, e2e, skip-audit]
+  narrow:
+    when:
       not:
         equal: ["", << pipeline.parameters.module >>]
     jobs:
-      - test
-  circlepool:
-    when:
-      not:
-        equal: [0, << pipeline.parameters.slot >>]
-    jobs:
-      - pool-host
+      - ci:
+          name: << pipeline.parameters.module >>
+          job: << pipeline.parameters.module >>
+          run: << pipeline.parameters.run >>
+          count: << pipeline.parameters.count >>
+          ref: << pipeline.parameters.ref >>

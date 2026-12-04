@@ -1,11 +1,11 @@
 #!/bin/bash
-# Runs ON a Mac with ONE network interface (a GitHub macpool runner): the network service is switched DHCP -> a manual address of
+# Runs ON a Mac with ONE network interface (a GitHub macOS runner): the network service is switched DHCP -> a manual address of
 # another network configuration (new source address, same link) and back, under a Mac-initiated exec to $1 (a paired machine).
 # macOS "network switch" as an application sees it: its local address changes while sessions run. Detached; log /tmp/x38r-as.log, marker /tmp/x38r-as.done.
-# Needs passwordless sudo (macpool runner). A watchdog restores DHCP after 7 min whatever happens.
+# Needs passwordless sudo (macOS runner). A watchdog restores DHCP after 7 min whatever happens.
 PB=${PB:-$HOME/.local/bin/pb}; PEER=${1:?peer}; N=150; exec >/tmp/x38r-as.log 2>&1
 rm -f /tmp/x38r-as.done
-# a macpool runner has one network service ("Ethernet"): the first one listed after the header line
+# a macOS runner has one network service ("Ethernet"): the first one listed after the header line
 SVC=$(networksetup -listallnetworkservices | sed -n '2p' | sed 's/^\*//'); DEV=$(route -n get default | awk '/interface:/{print $2}')
 IP=$(ipconfig getifaddr $DEV); MASK=$(ipconfig getoption $DEV subnet_mask); GW=$(route -n get default | awk '/gateway:/{print $2}')
 echo "service='$SVC' dev=$DEV ip=$IP mask=$MASK gw=$GW"

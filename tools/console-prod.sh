@@ -1,7 +1,7 @@
 #!/bin/sh
 # Redeploys the production console (its own host, behind that host's Caddy) to origin/main.
 #
-# The build runs on a GitHub runner (.github/workflows/console-build.yml: Go for the terminal WASM, then next build) into
+# The build runs on a GitHub runner (.github/workflows/release.yml, action console-build: Go for the terminal WASM, then next build) into
 # the slot the host is NOT serving from; the host installs the production dependencies for its own platform and starts
 # the new slot. A new slot that does not answer leaves the previous build running.
 # Usage: tools/console-prod.sh   (any worktree; PB_CONSOLE_PROD_HOST overrides the ssh target, the `console_host` target;
@@ -31,13 +31,13 @@ trap 'rm -rf "$work"' EXIT
 # The browser-public build values (NEXT_PUBLIC_*) of the host's console.env; nothing else of it leaves the host.
 public() { ssh "$host" "sed -n 's/^$1=//p' /etc/paperboat-console/console.env" | tr -d '"'"'"; }
 nonce="$(printf %.7s "$want")-$(date +%s)-$$"
-gh workflow run console-build.yml --ref main -f commit="$want" -f slot="$new" -f nonce="$nonce" \
+gh workflow run release.yml --ref main -f action=console-build -f commit="$want" -f slot="$new" -f nonce="$nonce" \
   -f posthog_key="$(public NEXT_PUBLIC_POSTHOG_KEY)" -f posthog_host="$(public NEXT_PUBLIC_POSTHOG_HOST)" \
   -f sentry_dsn="$(public NEXT_PUBLIC_SENTRY_DSN)" \
   -f docs_url="$(public NEXT_PUBLIC_PAPERBOAT_DOCS_URL)" -f support_email="$(public NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL)"
 run=
 for _ in $(seq 60); do
-  run=$(gh run list --workflow console-build.yml --limit 20 --json databaseId,displayTitle \
+  run=$(gh run list --workflow release.yml --event workflow_dispatch --limit 20 --json databaseId,displayTitle \
     --jq "first(.[] | select(.displayTitle == \"Console build $nonce\") | .databaseId)" 2>/dev/null || true)
   [ -n "$run" ] && break
   sleep 5

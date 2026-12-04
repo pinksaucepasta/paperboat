@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Release rehearsal (deploy/README.md "Release deploy"): the whole deploy/release.py flow on one throwaway CircleCI machine
-# (tools/circle-job.sh module `release`; tools/circle-test.sh release). Everything is built here and gone with the job:
+# (tools/ci-job.sh job `release`; tools/circle-test.sh release). Everything is built here and gone with the job:
 # PostgreSQL, the current and the new server (rollout-server.py, the real compose.yaml and Caddyfile with the weighted
 # sticky canary route), three stand-in edge+relay "regions" (india, eu, us; containers replaced the way pbh install
 # replaces them) and a two-slot console. Three runs, each checked:

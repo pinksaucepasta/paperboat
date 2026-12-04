@@ -236,7 +236,7 @@ def read_targets(path, label):
     targets = signed.get("targets")
     if not isinstance(targets, dict) or not targets:
         raise SystemExit(f"{label} TUF targets metadata does not contain the exact release asset set")
-    # pb's targets plus, once published, the self-host bundle's (selfhost-release.yml), which pbh verifies.
+    # pb's targets plus, once published, the self-host bundle's (release.yml's selfhost-release job), which pbh verifies.
     products = {name for name in targets if not name.startswith("selfhost/")}
     if label == "candidate" and products != set(expected):
         raise SystemExit(f"{label} TUF targets metadata does not contain the exact release asset set")

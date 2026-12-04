@@ -56,7 +56,7 @@ The embedded release key and GitHub (repository and release write access) are th
 5. The TUF signer updates the signed targets with their GitHub URLs and inline release policy.
 6. The workflow stages the TUF metadata for atomic activation on the server origin, verifies the public `SHA256SUMS` and its signature against each installer's key, and only then marks the release Latest.
 
-The release workflow runs no test suite of its own: pull requests and `main` run the cross-platform and server checks, and the release builds are smoke-tested with `--version` before publication. No separate binary transfer or checksum-file handoff is part of the release.
+The release workflow runs no test suite of its own: every push to `main` runs the CircleCI pipeline and `test.yml` (every module, macOS and Windows, the server checks), and the release builds are smoke-tested with `--version` before publication. No separate binary transfer or checksum-file handoff is part of the release.
 
 ## Installers
 

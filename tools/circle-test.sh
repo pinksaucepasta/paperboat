@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
-# Like tools/ci-test.sh (same arguments, output and exit status), but on CircleCI's free Linux machines instead of GitHub's queue.
+# One Linux job (or several) of .circleci/config.yml on CircleCI, narrowed: what tools/ci-test.sh runs for a Linux module. The steps are tools/ci-job.sh.
 #   tools/circle-test.sh [module...] [-run PATTERN] [-count N]
 #   tools/circle-test.sh cli -run TestX        # vet + go test -race for cli, narrowed
 #   tools/circle-test.sh server -run 'TestTeams'   # server incl. its PostgreSQL suites (a postgres:17 container on the machine)
 #   tools/circle-test.sh console               # bun run check
-#   tools/circle-test.sh                       # every module, the console and the admin panel
-# Modules: shared cli relay edge helper server console admin smoke e2e, and release (tools/release-rehearsal.sh: the whole
-# release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before
-# each release). Only committed work is tested. One CircleCI pipeline per
-# module, all started at once (up to 30 jobs run together). The steps are tools/circle-job.sh, a copy of the GitHub `test` workflow.
+#   tools/circle-test.sh                       # every Linux job (the full suite is tools/ci-test.sh with no argument)
+# Modules: shared cli relay edge helper server console admin smoke policy e2e e2e-multi, and release (tools/release-rehearsal.sh: the whole
+# release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before each release).
+# Only committed work is tested. One CircleCI pipeline per module, all started at once (up to 30 jobs run together).
 # HEAD is pushed to a throwaway branch ci/<worktree>-<sha>-<time> (no build here, "[skip ci]") that is deleted at the end; the
 # pipeline itself runs the .circleci/config.yml of main and its job fetches the ci branch (CIRCLE_TEST_CONFIG_BRANCH=self uses the tested commit's config, to change the job).
 # Prints a pass/fail line and duration per module and the failing tests; the full log of each module is in the file named at the end.
 # The CircleCI token (~/.config/circleci/token) is handed to curl on stdin and never printed.
 set -euo pipefail
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 modules=() run="" count=1
 while [ $# -gt 0 ]; do
@@ -23,13 +22,11 @@ while [ $# -gt 0 ]; do
     -run | --run) [ $# -ge 2 ] || usage; run=$2; shift 2 ;;
     -count | --count) [ $# -ge 2 ] || usage; count=$2; shift 2 ;;
     -h | --help) usage ;;
-    shared | cli | relay | edge | helper | server | console | admin | smoke | e2e | release) modules+=("$1"); shift ;;
+    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | release) modules+=("$1"); shift ;;
     *) echo "circle-test: unknown argument '$1'" >&2; usage ;;
   esac
 done
-[ ${#modules[@]} -gt 0 ] || modules=(shared cli relay edge helper server console admin smoke e2e)
-case " ${modules[*]} " in *" e2e "*) [ -z "$run$count" ] || [ "$run$count" = 1 ] ||
-  echo "circle-test: note: -run and -count do not apply to e2e (it runs TestE2ECore once)" >&2 ;; esac
+[ ${#modules[@]} -gt 0 ] || modules=(shared cli relay edge helper server console admin smoke policy e2e)
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"

@@ -74,12 +74,10 @@ step() { # NAME TIMEOUT command...
 # GitHub's macOS runner images share one set of SSH host keys, which pb rightly refuses ("This machine was cloned with
 # its SSH host keys"): such a runner gets keys of its own, and the controller forgets the old one for its tunnel port.
 prepare_mac() {
-  case $XPLAT_MAC_SSH in macpool-*) ;; *) return 0 ;; esac
   "${SSH[@]}" -n "$XPLAT_MAC_SSH" '$HOME/.local/bin/pb ssh doctor '"$XPLAT_M_NAME"' --json 2>&1; $HOME/.local/bin/pb status --json' |
     grep -q 'cloned with its SSH host keys' || return 0
   echo "$XPLAT_MAC_SSH shares its SSH host keys with another runner image: new keys"
   "${SSH[@]}" -n "$XPLAT_MAC_SSH" 'sudo -n sh -c "rm -f /etc/ssh/ssh_host_* && ssh-keygen -A >/dev/null"' || return 1
-  ssh-keygen -q -R "[127.0.0.1]:$((22300 + ${XPLAT_MAC_SSH##*-}))" -f "$HOME/.ssh/macpool_known_hosts" >/dev/null 2>&1
   sleep 75 # pb publishes the new keys within a minute
 }
 

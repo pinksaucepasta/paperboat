@@ -1660,8 +1660,8 @@ class SkewCheckScript(unittest.TestCase):
     def test_a_fresh_runner_a_private_cache_and_a_preflight_that_fails_before_anything_runs(self):
         # Three host problems held 2026.11.20.0 three times: a full disk, a shared Go cache cleaned mid-build, a 80/443 clash.
         text = (HERE / 'skew_check.sh').read_text()
-        self.assertIn('linuxpool.sh', text)  # no host argument: a runner started for this run
-        self.assertIn('"$pool" stop', text)  # and stopped on every exit path
+        self.assertNotIn('linuxpool', text)  # the host is given (argument, SKEW_HOST or targets.json), never started here
+        self.assertIn('SKEW_HOST', text)
         self.assertIn('export GOCACHE=$(mktemp -d', text)
         for need in ('docker info', '.pb-test-pg-dsn', '(80|443)', '-ge 20'):
             self.assertIn(need, text)

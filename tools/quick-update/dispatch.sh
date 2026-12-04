@@ -2,7 +2,7 @@
 # dispatch.sh [--no-web] <ref>...   Run the quick update run for each ref on its own GitHub runner, in parallel.
 #   tools/quick-update/dispatch.sh origin/main fix-a fix-b
 # Pushes each ref's commit to a throwaway branch ci/quick-<sha8>-<time> (so the runner can fetch it), dispatches
-# .github/workflows/quick-update.yml from main, prints each job's per-feature table, then deletes the branches.
+# .github/workflows/release.yml (action quick-update) from main, prints each job's per-feature table, then deletes the branches.
 # Needs gh. The harness always comes from main: merge harness changes first.
 set -euo pipefail
 web=true; refs=()
@@ -17,11 +17,11 @@ for r in "${refs[@]}"; do
   git push -q --no-verify origin "$sha:refs/heads/$b" || { echo "dispatch: could not push $b" >&2; exit 1; }
   branches+=("$b"); shas+=("$sha")
 done
-gh workflow run quick-update.yml --ref main -f "refs=${shas[*]}" -f "web=$web"
+gh workflow run release.yml --ref main -f action=quick-update -f "refs=${shas[*]}" -f "web=$web"
 id=""
 for _ in $(seq 8); do
-  id=$(gh run list --workflow quick-update.yml --branch main --event workflow_dispatch -L1 --json databaseId,createdAt \
-    --jq "map(select(.createdAt > \"$(date -u -d '-2 minutes' +%Y-%m-%dT%H:%M:%SZ)\")) | .[0].databaseId // empty")
+  id=$(gh run list --workflow release.yml --branch main --event workflow_dispatch -L5 --json databaseId,createdAt,displayTitle \
+    --jq "map(select(.displayTitle == \"Quick update run\" and .createdAt > \"$(date -u -d '-2 minutes' +%Y-%m-%dT%H:%M:%SZ)\")) | .[0].databaseId // empty")
   [ -n "$id" ] && break; sleep 15
 done
 [ -n "$id" ] || { echo "dispatch: the run did not start" >&2; exit 1; }

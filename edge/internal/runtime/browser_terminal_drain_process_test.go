@@ -32,7 +32,7 @@ import (
 // console's browser terminal client). The machine asserts what the browser sees: no close and no pause through two
 // consecutive handovers, then exactly one 4301 reattach at the drain cap with no output lost or repeated.
 //
-// CI builds the machine test binary and sets PAPERBOAT_DRAIN_MACHINE_TEST_BINARY (workflow terminal-drain.yml).
+// CI builds the machine test binary and sets PAPERBOAT_DRAIN_MACHINE_TEST_BINARY (tools/ci-job.sh edge).
 func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	binary := os.Getenv("PAPERBOAT_DRAIN_MACHINE_TEST_BINARY")
 	if binary == "" {

@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Tests for ci_gate: waits for every CircleCI job, fails on a failed job, a missing gate, no pipeline and a timeout."""
+import json, sys, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_gate  # noqa: E402
+
+
+def api(statuses=(), runs=()):
+    def fetch(path):
+        if "/status" in path:
+            return json.dumps({"statuses": [{"context": c, "state": s} for c, s in statuses]})
+        return json.dumps({"check_runs": [{"name": n, "status": st, "conclusion": c, "app": {"slug": "circleci"}} for n, st, c in runs]})
+    return fetch
+
+
+class Gate(unittest.TestCase):
+    def run_gate(self, answers, timeout=600, start_wait=120):
+        """Each poll answers with the next fetch; the clock advances one minute per poll."""
+        clock = [0]
+        polls = iter(answers)
+        last = [None]
+        def fetch(path):
+            if "/status" in path:
+                last[0] = next(polls, last[0])
+            return last[0](path)
+        argv = ["--repo", "o/r", "--sha", "abc", "--timeout", str(timeout), "--start-wait", str(start_wait)]
+        return ci_gate.main(argv, fetch=fetch, now=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + 60))
+
+    def test_green_when_every_job_and_the_gate_passed_as_statuses(self):
+        done = api(statuses=[("ci/circleci: shared", "success"), ("ci/circleci: gate", "success")])
+        self.assertEqual(self.run_gate([api(statuses=[("ci/circleci: shared", "pending")]), done]), 0)
+
+    def test_green_as_check_runs_too(self):
+        self.assertEqual(self.run_gate([api(runs=[("ci/circleci: cli", "completed", "success"), ("ci/circleci: gate", "completed", "success")])]), 0)
+
+    def test_a_failed_job_fails_once_the_others_finished_and_names_it(self):
+        self.assertEqual(self.run_gate([api(statuses=[("ci/circleci: cli", "failure"), ("ci/circleci: server", "pending")]),
+                                        api(statuses=[("ci/circleci: cli", "failure"), ("ci/circleci: server", "success")])]), 1)
+        jobs = ci_gate.circle_jobs("o/r", "abc", api(statuses=[("ci/circleci: cli", "failure"), ("other", "success")]))
+        self.assertEqual(jobs, {"ci/circleci: cli": "failure"})
+
+    def test_all_jobs_green_but_no_gate_yet_keeps_waiting_then_times_out(self):
+        self.assertEqual(self.run_gate([api(statuses=[("ci/circleci: shared", "success")])], timeout=300), 1)
+
+    def test_no_circleci_job_at_all_fails_after_the_start_wait(self):
+        self.assertEqual(self.run_gate([api(statuses=[("something else", "success")])], timeout=3600, start_wait=120), 1)
+
+    def test_a_failing_api_is_retried(self):
+        def broken(path):
+            raise OSError("rate limited")
+        self.assertEqual(self.run_gate([broken, api(statuses=[("ci/circleci: gate", "success")])]), 0)
+
+    def test_paginated_output_is_read_page_by_page_even_when_a_string_holds_braces(self):
+        def fetch(path):
+            if "/status" in path:
+                return json.dumps({"statuses": [{"context": "ci/circleci: a", "state": "success"}]}) + "\n" + json.dumps({"statuses": [{"context": "ci/circleci: b", "state": "pending"}]})
+            return json.dumps({"check_runs": [{"name": "x", "output": {"summary": "a }{ b\nline"}}]}) + json.dumps({"check_runs": []})
+        self.assertEqual(ci_gate.circle_jobs("o/r", "abc", fetch), {"ci/circleci: a": "success", "ci/circleci: b": "pending"})
+
+    def test_cancelled_or_errored_counts_as_failure(self):
+        jobs = ci_gate.circle_jobs("o/r", "abc", api(statuses=[("ci/circleci: a", "error")], runs=[("ci/circleci: b", "completed", "cancelled")]))
+        self.assertEqual(set(jobs.values()), {"failure"})
+
+
+if __name__ == "__main__":
+    unittest.main()

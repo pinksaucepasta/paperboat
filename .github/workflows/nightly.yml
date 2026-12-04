@@ -1,6 +1,6 @@
 name: Nightly
 
-# Checks too slow for every push (tools/nightly.sh, which also runs them on a pool runner): every fuzz target for a
+# Checks too slow for every push (tools/nightly.sh, which also runs them on a host of our own): every fuzz target for a
 # bounded time, and the Docker network-fault topology tests. A failure fails its job. Nothing here runs on a push.
 
 on:
@@ -57,7 +57,7 @@ jobs:
           NIGHTLY_OUT: ${{ runner.temp }}/nightly
         run: tools/nightly.sh topology
 
-  # govulncheck of every Go module in go.work (server-ci.yml still runs the server's own check on push and PR).
+  # govulncheck of every Go module in go.work (tools/ci-job.sh server still runs the server's own check on every push).
   # One job per module; fail-fast is off so a finding in one module does not hide another.
   vulncheck:
     name: govulncheck ${{ matrix.module }}

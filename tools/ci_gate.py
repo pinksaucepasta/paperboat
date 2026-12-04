@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""The CI check of a commit: waits until CircleCI's jobs for the commit have all reported, and fails unless every one of them, and CircleCI's own
+`gate` job, passed. Run by the `CI` job of .github/workflows/test.yml after the macOS and Windows jobs, so one check means "every Linux job and every
+macOS and Windows job of this commit is green".
+
+  tools/ci_gate.py --repo OWNER/NAME --sha SHA [--timeout SECONDS] [--start-wait SECONDS]
+
+CircleCI reports each job to GitHub as a commit status or a check run named `ci/circleci: <job>` (read with `gh api`, the GH_TOKEN of the
+job). Every job is waited for, so one run reports every failure; the exit status is 1 on a failure, on a gate that never ran and on a timeout.
+No job reported within --start-wait (default 600) means CircleCI did not start for this commit, which is a failure too."""
+import argparse, json, subprocess, sys, time
+
+PREFIX = "ci/circleci"
+
+
+def gh(path):
+    out = subprocess.run(["gh", "api", "--paginate", path], capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        raise OSError(out.stderr.strip()[-200:] or f"gh api exited {out.returncode}")
+    return out.stdout
+
+
+def pages(text):
+    """The JSON documents of `gh api --paginate` output: one per page, back to back (a string may hold any text, so no splitting on it)."""
+    decoder, at, docs = json.JSONDecoder(), 0, []
+    while True:
+        while at < len(text) and text[at].isspace():
+            at += 1
+        if at >= len(text):
+            return docs
+        doc, at = decoder.raw_decode(text, at)
+        docs.append(doc)
+
+
+def circle_jobs(repo, sha, fetch=gh):
+    """{job name: 'pending' | 'success' | 'failure'} of the CircleCI jobs reported for the commit, from statuses and check runs."""
+    jobs = {}
+    for page in pages(fetch(f"repos/{repo}/commits/{sha}/status?per_page=100")):
+        for s in page.get("statuses", []):
+            if s.get("context", "").startswith(PREFIX):
+                jobs[s["context"]] = {"success": "success", "pending": "pending"}.get(s.get("state"), "failure")
+    for page in pages(fetch(f"repos/{repo}/commits/{sha}/check-runs?per_page=100")):
+        for run in page.get("check_runs", []):
+            if run.get("name", "").startswith(PREFIX) or (run.get("app") or {}).get("slug") == "circleci":
+                done = run.get("status") == "completed"
+                jobs[run["name"]] = ("success" if run.get("conclusion") in ("success", "neutral", "skipped") else "failure") if done else "pending"
+    return jobs
+
+
+def verdict(jobs, waited, start_wait):
+    """(done, ok, message). Not done: keep waiting."""
+    if not jobs:
+        return (waited >= start_wait), False, "no CircleCI job reported for this commit (is the pipeline running for it?)"
+    if any(v == "pending" for v in jobs.values()):
+        return False, False, f"waiting for {sorted(n for n, v in jobs.items() if v == 'pending')}"
+    failed = sorted(n for n, v in jobs.items() if v == "failure")
+    if failed:
+        return True, False, f"CircleCI jobs failed: {failed}"
+    if not any(n.endswith("gate") for n in jobs):
+        return False, False, "every reported job passed, the gate job has not reported yet"
+    return True, True, f"all {len(jobs)} CircleCI jobs passed"
+
+
+def main(argv=None, fetch=gh, now=time.monotonic, sleep=time.sleep):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--sha", required=True)
+    parser.add_argument("--timeout", type=int, default=8400)
+    parser.add_argument("--start-wait", type=int, default=600)
+    parser.add_argument("--interval", type=int, default=60)
+    args = parser.parse_args(argv)
+    begin, message = now(), ""
+    while True:
+        waited = now() - begin
+        try:
+            done, ok, message = verdict(circle_jobs(args.repo, args.sha, fetch), waited, args.start_wait)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:  # a failed poll (rate limit, network) is retried until the timeout
+            done, ok, message = False, False, f"could not read the commit's statuses: {error}"
+        print(f"ci gate ({int(waited)} s): {message}", flush=True)
+        if done:
+            return 0 if ok else 1
+        if waited >= args.timeout:
+            print(f"ci gate: gave up after {args.timeout} s: {message}", file=sys.stderr)
+            return 1
+        sleep(args.interval)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

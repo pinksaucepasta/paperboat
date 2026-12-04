@@ -16,7 +16,7 @@ const (
 	throughputBudget = 150.0 // Mbit/s, PR-06: one tunnel stream at 50 ms RTT
 )
 
-// assertTunnelThroughput is PR-06 on a quiet runner (PAPERBOAT_E2E_THROUGHPUT=1, e2e.yml dispatch input throughput):
+// assertTunnelThroughput is PR-06 on a quiet runner (PAPERBOAT_E2E_THROUGHPUT=1, tools/ci-job.sh e2e, THROUGHPUT=1):
 // one tunnel stream through the real edge sustains throughputBudget at 50 ms RTT. The delay is delayOrigin's netem
 // on the origin container; the visitor is this process, on the host next to the edge.
 func (e *e2eCore) assertTunnelThroughput() {

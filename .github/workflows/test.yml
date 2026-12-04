@@ -1,18 +1,19 @@
 name: Test
 
-# Heavy suites for worktrees, so the shared build host only builds and runs single packages.
-# Run it with tools/ci-test.sh, or push any commit to a ci/** branch (every module, the console).
-# workflow_dispatch narrows it: `modules` (space separated; default all) and `run` (go test -run).
-# The nightly run on main keeps the Go build caches warm for the ci/** branches (caches are only
-# written from main; other refs read them).
+# macOS and Windows: build and test shared and cli on GitHub-hosted runners. Every Linux test runs on CircleCI (.circleci/config.yml); both call
+# the same steps, tools/ci-job.sh. The `CI` job at the end is the one check that says whether everything passed on a commit: these two jobs
+# and every CircleCI job (it waits for CircleCI's commit statuses, bounded by a timeout). Runs on every push to main and to a ci/** branch
+# and on dispatch (tools/ci-test.sh and tools/ci-shards.py dispatch it for a worktree's commit).
 
 on:
   push:
-    branches: ['ci/**']
+    branches: [main, 'ci/**']
+    # Tracker and doc-only pushes start no CI (they queued behind each other, 2026-11-04).
+    paths-ignore: ['CHECKLIST.md', 'PLAN.md', 'WHITEBOARD.md', 'docs/**/*.md', '**/README.md']
   workflow_dispatch:
     inputs:
-      modules:
-        description: 'Modules to test: shared cli relay edge helper server console admin smoke e2e (empty = all)'
+      packages:
+        description: 'cli packages to test (default all), for example ./internal/hostruntime/hostdproto'
         default: ''
       run:
         description: 'go test -run pattern (empty = all tests)'
@@ -20,351 +21,111 @@ on:
       count:
         description: 'go test -count: repeat each test (flake check)'
         default: '1'
-  schedule:
-    - cron: '17 3 * * *'
+      norace:
+        description: 'Run without the race detector (timing measurements are skipped under it)'
+        type: boolean
+        default: false
+      winrace:
+        description: 'Also run Windows with the race detector (adds about 12 min; session TestRunPrefersAReadyRemoteExitOverCancellation hangs under it until fixed)'
+        type: boolean
+        default: false
+      native:
+        description: 'Also run the Windows OpenSSH native qualification (installs OpenSSH machine-wide; fine on a hosted runner)'
+        type: boolean
+        default: false
+      shared:
+        description: 'Also run the shared module and go build and go vet (false for a package shard, tools/ci-shards.py)'
+        type: boolean
+        default: true
+      shard:
+        description: 'Label of a package shard, shown in the run title'
+        default: ''
+
+# A package shard (tools/ci-shards.py dispatches several at once) is named by its label.
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.shard != '' && format('Test {0}', inputs.shard) || '' }}
 
 permissions:
   contents: read
 
 concurrency:
-  # Main runs get a group per commit and are never cancelled: a shared group replaced queued main runs before they started.
-  group: test-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+  # Tailscale's test.yml: a group per run, so no push or dispatch preempts another (a shared group per ref replaced queued
+  # main runs before they started, and with five worktrees pushing it cancelled every main run before it ended, 2026-11-09).
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: true
 
 jobs:
-  plan:
-    name: Plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      go: ${{ steps.plan.outputs.go }}
-      console: ${{ steps.plan.outputs.console }}
-      admin: ${{ steps.plan.outputs.admin }}
-      smoke: ${{ steps.plan.outputs.smoke }}
-      e2e: ${{ steps.plan.outputs.e2e }}
-    steps:
-      - id: plan
-        env:
-          MODULES: ${{ inputs.modules }}
-        run: |
-          all="shared cli relay edge helper server console admin smoke e2e"
-          want="${MODULES:-$all}"
-          for m in $want; do
-            case " $all " in *" $m "*) ;; *) echo "unknown module '$m' (modules: $all)" >&2; exit 1 ;; esac
-          done
-          # server and edge also run their PostgreSQL suites (a service container below).
-          go=$(for m in $want; do [ "$m" = console ] || [ "$m" = admin ] || [ "$m" = smoke ] || [ "$m" = e2e ] || echo "$m"; done |
-            jq -R '{module: ., pg: (. == "server" or . == "edge")}' | jq -sc .)
-          echo "go=$go" >> "$GITHUB_OUTPUT"
-          case " $want " in *" console "*) echo "console=true" ;; *) echo "console=false" ;; esac >> "$GITHUB_OUTPUT"
-          case " $want " in *" admin "*) echo "admin=true" ;; *) echo "admin=false" ;; esac >> "$GITHUB_OUTPUT"
-          case " $want " in *" smoke "*) echo "smoke=true" ;; *) echo "smoke=false" ;; esac >> "$GITHUB_OUTPUT"
-          case " $want " in *" e2e "*) echo "e2e=true" ;; *) echo "e2e=false" ;; esac >> "$GITHUB_OUTPUT"
-
-  go:
-    name: go ${{ matrix.module }}
-    needs: plan
-    if: needs.plan.outputs.go != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  # Build and test shared and cli on macOS and Windows (Windows through tools/win-test.sh, without the race detector unless winrace is set).
+  platform:
+    name: ${{ matrix.module }} on ${{ matrix.os }}
+    # macOS runs on Blacksmith: hosted macos-latest gave this repo a runner to one of two simultaneous
+    # jobs and cancelled the other after 15-20 min unacquired ("capacity constraints", runs 47134143163, 47125216259, 2026-12-03).
+    runs-on: ${{ matrix.os == 'macos-latest' && 'blacksmith-6vcpu-macos-26' || matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.go) }}
-    services:
-      # An isolated, empty database that exists only for this job; the *_test names are what the
-      # tests' ValidateIsolatedTestDSN requires. PostgreSQL suites run only for modules with pg=true.
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: lane_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+        os: [macos-latest, windows-latest]
+        # A package shard (shared=false) tests cli only: every shard would otherwise repeat the shared module on the scarce macOS runners.
+        module: ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.shared && '["cli"]' || '["shared","cli"]') }}
     defaults:
       run:
+        shell: bash
         working-directory: ${{ matrix.module }}
-    env:
-      RUN: ${{ inputs.run }}
-      COUNT: ${{ inputs.count || '1' }}
-      PAPERBOAT_TEST_DATABASE_DSN: ${{ matrix.pg && 'postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable&statement_timeout=600000' || '' }}
-      # Every go test step saves its -json events here; the skip audit job reads them all (no silent skips).
-      GOTEST_EVENTS: ${{ github.workspace }}/gotest-events
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
-          cache: false
-      - id: paths
-        run: |
-          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ steps.paths.outputs.build }}
-            ${{ steps.paths.outputs.mod }}
-          # One entry per module and dependency set: the Go build cache is content addressed, so an
-          # entry from an older commit still serves everything that did not change.
-          key: go-cache-go-${{ matrix.module }}-${{ hashFiles('go.work.sum', '*/go.sum') }}
-          restore-keys: |
-            go-cache-go-${{ matrix.module }}-
-      - name: Check shared import boundary
-        if: matrix.module == 'shared'
-        run: ../tools/check-shared-imports.sh
-      - run: go vet ./...
-      # The same non-test checks as main's Server checks job (make check; Makefile policy-checks), so a green
-      # full-module worktree run means main goes green too. Narrowed -run runs skip them to stay fast.
-      - name: server policy checks and static analysis
-        if: matrix.module == 'server' && inputs.run == ''
-        run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml python3-cryptography ripgrep
-          python3 -m unittest discover -s ../.github/tests -p 'test_*.py'
-          make policy-checks static-analysis
-      - name: source policy and static analysis
-        if: matrix.module != 'server' && inputs.run == ''
-        run: |
-          sudo apt-get install -y --no-install-recommends ripgrep
-          ../tools/verify-source-policy.sh ${{ matrix.module }}
-          ../tools/verify-static-analysis.sh ${{ matrix.module }}
-      # The packaged-helper enrollment tests run a real pbh: build it so they run here instead of skipping.
-      - name: build pbh for the packaged-helper tests
-        if: matrix.module == 'server'
-        run: |
-          (cd ../helper && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/pbh" ./cmd/pbh)
-          echo "PBH_TEST_BINARY=$RUNNER_TEMP/pbh" >> "$GITHUB_ENV"
-      # TestPasteAndDropIntoShells/zsh needs /bin/zsh, which ubuntu-latest lacks (no silent skips).
-      - name: install zsh for the cli shell tests
-        if: matrix.module == 'cli'
-        run: sudo apt-get install -y --no-install-recommends zsh >/dev/null
-      - name: go test -race
-        run: |
-          set -o pipefail
-          mkdir -p "$GOTEST_EVENTS"
-          run=(); v=(); [ -z "$RUN" ] || { run=(-run "$RUN"); v=(--verbose); }
-          # tools/testwrapper.py: a failed test runs once more; the step still fails unless tools/flaky-tests.txt lists it.
-          # Every package gets its own empty database (tools/pg-test-exec.sh); every failing package is reported.
-          python3 "$GITHUB_WORKSPACE/tools/testwrapper.py" --save "$GOTEST_EVENTS/main.jsonl" "${v[@]}" \
-            go test -race -count="$COUNT" -timeout 30m -exec "$GITHUB_WORKSPACE/tools/pg-test-exec.sh" "${run[@]}" ./...
-      # F21-15: the server behind a real PgBouncer in transaction mode (PlanetScale's pooler), with its own role,
-      # because the test stores role defaults (ALTER ROLE ... SET) that must not reach the other packages' role.
-      - name: server behind PgBouncer (transaction pooling)
-        if: matrix.module == 'server' && !cancelled() && (inputs.run == '' || contains(inputs.run, 'PgBouncer'))
-        run: |
-          set -o pipefail
-          export PGPASSWORD=postgres
-          psql -h localhost -U postgres -qc "create role pgb_app login superuser password 'pgb_app_test'"
-          psql -h localhost -U postgres -qc "create database lane_pgbouncer_test owner pgb_app"
-          sudo apt-get install -y --no-install-recommends pgbouncer >/dev/null
-          # The package starts its own service on 6432; stop it so this job's bouncer owns the port.
-          sudo systemctl stop pgbouncer
-          pgbouncer --version
-          cat > /tmp/pgbouncer.ini <<'INI'
-          [databases]
-          lane_pgbouncer_test = host=127.0.0.1 port=5432 dbname=lane_pgbouncer_test
-          [pgbouncer]
-          listen_addr = 127.0.0.1
-          listen_port = 6432
-          auth_type = scram-sha-256
-          auth_file = /tmp/pgbouncer-users.txt
-          pool_mode = transaction
-          max_prepared_statements = 1000
-          default_pool_size = 20
-          logfile = /tmp/pgbouncer.log
-          pidfile = /tmp/pgbouncer.pid
-          INI
-          sed -i 's/^          //' /tmp/pgbouncer.ini
-          # PgBouncer logs in to PostgreSQL with SCRAM, so its auth file holds the role's SCRAM secret (PgBouncer docs).
-          secret=$(psql -h localhost -U postgres -Atc "select rolpassword from pg_authid where rolname='pgb_app'")
-          printf '"pgb_app" "%s"\n' "$secret" > /tmp/pgbouncer-users.txt
-          pgbouncer -d /tmp/pgbouncer.ini
-          sleep 1
-          trap 'tail -20 /tmp/pgbouncer.log; cp /tmp/pgbouncer.log "$GOTEST_EVENTS/" 2>/dev/null || true' EXIT
-          PAPERBOAT_TEST_PGBOUNCER_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:6432/lane_pgbouncer_test?sslmode=disable" \
-          PAPERBOAT_TEST_DATABASE_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:5432/lane_pgbouncer_test?sslmode=disable" \
-            python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/pgbouncer.jsonl" --verbose \
-            go test -race -count=1 -run '^TestServerRunsBehindTransactionPoolingPgBouncerOnPostgres$' ./internal/db
-      # F21-15: every endpoint in server/internal/perf/budgets.json within its latency and query budget, on its own
-      # seeded database (it skipped everywhere before, and its seed had drifted). No -race: it measures latency.
-      - name: server performance budgets (seeded PostgreSQL)
-        if: matrix.module == 'server' && !cancelled() && (inputs.run == '' || contains(inputs.run, 'Performance'))
-        run: |
-          set -o pipefail
-          PGPASSWORD=postgres psql -h localhost -U postgres -qc "create database lane_perf_test"
-          PAPERBOAT_PERF_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_perf_test?sslmode=disable" \
-            python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/perf.jsonl" --verbose \
-            go test -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app
-      - name: cli tests that need root (under sudo)
-        if: matrix.module == 'cli' && !cancelled()
-        run: |
-          mkdir -p "$GOTEST_EVENTS" # before sudo, which would otherwise own it
-          run=(); [ -z "$RUN" ] || run=(-run "$RUN" -v)
-          PB_TESTWRAPPER_SAVE="$GOTEST_EVENTS/root.jsonl" ../tools/cli-root-tests.sh "${run[@]}"
-      # Both skipped in every step here before: the installer test pulls images and installs OpenSSH in them, the
-      # Windows resource test cross-compiles cmd/pb for two architectures (minutes).
-      - name: cli container installs and Windows executable branding
-        if: matrix.module == 'cli' && !cancelled() && inputs.run == ''
+          cache: true
+          cache-dependency-path: |
+            cli/go.sum
+            shared/go.sum
+            go.work.sum
+      - name: tools/ci-job.sh platform
+        shell: bash
+        working-directory: .
         env:
-          PB_CONTAINER_TESTS: "1"
-          PB_WINRES_BUILD_CHECK: "1"
-        run: |
-          set -o pipefail
-          failed=0 # both run even when the first fails
-          python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/container-install.jsonl" --verbose \
-            go test -count=1 -timeout 30m -run '^TestInstallerInstallsOpenSSHInMinimalContainers$' ./tools || failed=1
-          python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/winres.jsonl" --verbose \
-            go test -count=1 -timeout 30m -run '^TestBuiltWindowsExecutableNamesPaperboat$' ./tools/mkwinres || failed=1
-          exit $failed
-      # The browser terminal drain check needs the machine side as a compiled test binary (built in cli, a separate
-      # module); it skipped in every step here before. terminal-drain.yml runs the same pair on its own trigger.
-      - name: browser terminal drain across updates (edge + machine)
-        if: matrix.module == 'edge' && !cancelled() && (inputs.run == '' || contains(inputs.run, 'Drain'))
-        env:
-          PAPERBOAT_DRAIN_MACHINE_TEST_BINARY: ${{ runner.temp }}/drain-machine.test
-        run: |
-          set -o pipefail
-          (cd ../cli && go test -c -o "$PAPERBOAT_DRAIN_MACHINE_TEST_BINARY" ./cmd/browserterminal-wasm)
-          python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/drain.jsonl" --verbose \
-            go test -race -count=1 -timeout 10m -run '^TestBrowserTerminalDrainAcrossUpdates$' ./internal/runtime
-      # The Docker edge handover test builds its serving and replacement images from any local /bin/sh image.
-      - name: docker edge handover (local fixture image)
-        if: matrix.module == 'helper' && !cancelled() && (inputs.run == '' || contains(inputs.run, 'DockerEdge'))
-        env:
-          PAPERBOAT_TEST_DOCKER_BASE_IMAGE: alpine:3.21
-        run: |
-          set -o pipefail
-          docker pull "$PAPERBOAT_TEST_DOCKER_BASE_IMAGE"
-          python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/docker-handover.jsonl" --verbose \
-            go test -race -count=1 -timeout 10m -run '^(TestDockerEdgeInstallHandsOverWithoutStoppingTheServingContainer|TestDockerEdgeOnlyUpgradeAdoptsRelayAndHandsOverEdge)$' ./internal/containers
-      # The predicate-lock pool is a restart-only setting, so these two tests get their own PostgreSQL started with the
-      # tiny pool their skip message names (tinyPoolFlags in pred_lock_pool_helpers_postgres_test.go).
-      - name: usermachines on a tiny predicate-lock pool
-        if: matrix.module == 'server' && !cancelled() && (inputs.run == '' || contains(inputs.run, 'PredicateLockPool'))
-        run: |
-          set -o pipefail
-          docker run -d --name predpool -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=lane_predpool_test -p 5433:5432 postgres:17 \
-            -c max_pred_locks_per_transaction=10 -c max_connections=60 -c max_wal_senders=0 -c wal_level=minimal -c max_worker_processes=2 -c autovacuum_max_workers=2
-          for i in $(seq 60); do docker exec predpool pg_isready -U postgres -d lane_predpool_test >/dev/null 2>&1 && break; sleep 1; done
-          PAPERBOAT_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5433/lane_predpool_test?sslmode=disable&statement_timeout=600000" \
-            python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/predpool.jsonl" --verbose \
-            go test -race -count=1 -timeout 15m -run 'PredicateLockPoolIsSmallOnPostgres$' ./internal/usermachines
-      - name: migration tests (each on its own empty database)
-        if: matrix.module == 'server' && !cancelled()
-        run: |
-          set -o pipefail
-          # These tests start from an empty database and leave it migrated, so each gets a fresh one.
-          export PGPASSWORD=postgres
-          tests=$(grep -l PAPERBOAT_MIGRATION_TEST_DATABASE_DSN internal/db/*_test.go | xargs grep -ho '^func Test[A-Za-z0-9_]*' | sed 's/^func //')
-          [ -z "$RUN" ] || tests=$(grep -E -- "$RUN" <<<"$tests" || true)
-          n=0 failed=0
-          for t in $tests; do
-            n=$((n + 1))
-            psql -h localhost -U postgres -qc "create database lane_migration_${n}_test"
-            PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
-              python3 ../tools/testwrapper.py --save "$GOTEST_EVENTS/migrations.jsonl" \
-              go test -race -count=1 -run "^${t}\$" ./internal/db || failed=1
-          done
-          exit $failed
-      # Tailscale's tree-clean check: a test that changes a tracked file or leaves an untracked one (not in .gitignore) fails here.
-      - name: tests left the tree clean
-        if: "!cancelled()"
-        run: |
-          status=$(git status --porcelain)
-          if [ -n "$status" ]; then
-            echo "::error::tests changed tracked files or left untracked files behind:"
-            echo "$status"
-            exit 1
-          fi
-      - name: keep go test events for the skip audit
-        if: always()
+          MODULE: ${{ matrix.module }}
+          # A package list given by hand names cli packages.
+          PACKAGES: ${{ (matrix.module == 'cli' && inputs.packages) || './...' }}
+          # A package shard leaves go build and go vet to shard 1.
+          SHARED_STEPS: ${{ github.event_name != 'workflow_dispatch' || inputs.shared }}
+          # A narrowed run is -v, so its log shows each test that ran (--- PASS).
+          RUN: ${{ inputs.run }}
+          COUNT: ${{ inputs.count || '1' }}
+          NATIVE: ${{ inputs.native && '1' || '' }}
+          RACE: ${{ !inputs.norace && (matrix.os != 'windows-latest' || inputs.winrace) && '-race' || '' }}
+        run: tools/ci-job.sh platform
+      # Every test's result, readable without the log (go test -json lines). Not named gotest-events-*: the skip audit reads those
+      # from the Linux go jobs only.
+      - name: Test events
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: gotest-events-${{ strategy.job-index }}
-          path: gotest-events
-          retention-days: 3
-      - if: github.ref == 'refs/heads/main' && !cancelled()
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ steps.paths.outputs.build }}
-            ${{ steps.paths.outputs.mod }}
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          name: platform-events-${{ matrix.module }}-${{ matrix.os == 'windows-latest' && 'windows' || 'macos' }}
+          path: ${{ runner.temp }}/gotest-events
 
-  console:
-    name: console check
-    needs: plan
-    if: needs.plan.outputs.console == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: console
+  # The one check for a commit: both jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes wait.
+  ci:
+    name: CI
+    needs: platform
+    if: ${{ always() && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      statuses: read
+      checks: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2.1.2
-        with:
-          bun-version-file: console/package.json
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-
-  admin:
-    name: admin check
-    needs: plan
-    if: needs.plan.outputs.admin == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: admin
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2.1.2
-        with:
-          bun-version-file: admin/package.json
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-
-  # The device harness's own unit tests (no devices, no network): a harness regression fails here, not on a device.
-  smoke:
-    name: device-smoke unittest
-    needs: plan
-    if: needs.plan.outputs.smoke == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: python3 -m unittest discover -s tools/device-smoke -p 'test_*.py' -v
-      - run: python3 -m unittest discover -s tools/quick-update -p 'test_*.py' -v
-
-  # The core end-to-end (e2e.yml core job): real server, two real pb daemons, a server restart.
-  e2e:
-    name: e2e
-    needs: plan
-    if: needs.plan.outputs.e2e == 'true'
-    uses: ./.github/workflows/e2e.yml
-    with:
-      core_only: true
-
-  # No silent skips: a Go test that skipped in every step above (missing DSN, not root, no PgBouncer) and ran in
-  # none fails the run, unless tools/skip-allowlist.txt names the job that runs it. tools/skip-baseline.txt holds
-  # the ones known at the start and only shrinks. Full runs only: a narrowed
-  # -run or module subset skips most tests by design.
-  skip-audit:
-    name: skip audit
-    needs: go
-    if: inputs.run == '' && inputs.modules == '' && !cancelled()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: gotest-events-*
-          path: gotest-events
-      - run: python3 tools/skip-audit.py tools/skip-allowlist.txt tools/skip-baseline.txt gotest-events/*/*.jsonl
+      - name: wait for the CircleCI jobs of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ needs.platform.result }}
+          SHA: ${{ github.sha }}
+        run: |
+          [ "$PLATFORM" = success ] || { echo "macOS or Windows: $PLATFORM" >&2; exit 1; }
+          python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400
 
   notify-main-red:
     # When a job fails on main, open "main is red: <workflow>" (or comment on it
@@ -372,13 +133,8 @@ jobs:
     # Pull requests and cancelled runs are skipped.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
     needs:
-      - plan
-      - go
-      - console
-      - admin
-      - smoke
-      - e2e
-      - skip-audit
+      - platform
+      - ci
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

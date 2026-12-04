@@ -32,7 +32,7 @@ custom builds is independent of this publication and needs no server release rec
 The console and the admin panel run on their own host: `paperboat-console.service` (:3100) and `paperboat-admin.service`
 (:3101) listen on 172.18.0.1, the gateway of the `pb0` bridge that `console-host/compose.yaml` creates for its Caddy
 (`console-host/Caddyfile` names the console and admin domains; ufw allows 22, 80, 443 and `pb0` to 3100-3101). Deploy with
-`tools/console-prod.sh` (built on a GitHub runner by `console-build.yml`) and `tools/admin-prod.sh`; both take the host from
+`tools/console-prod.sh` (built on a GitHub runner by the `console-build` action of `release.yml`) and `tools/admin-prod.sh`; both take the host from
 the `console_host` development target.
 
 ## Database host
@@ -710,19 +710,14 @@ The shared submission lock preserves worktree ordering and the migration-number 
 force pushes. Fetch the landed tooling before submitting from an older worktree checkout.
 `PB_PUSH_BASE` selects a protected throwaway target for testing the same submission path.
 
-Required checks are `Go format and vet`, `Repository policy checks`, `Console lint and types`, `Targeted Go checks` and
-`End-to-end core`. GitHub's native per-PR merge queue uses five concurrent speculative builds
-(user decision 2026-11-12), rebase merges and no collection delay. Each queued PR gets its own
-integration build, including preceding queue entries; merge limits do not combine those builds
-or provide bors-style batching. The heavy checks run only on the queue's `merge_group` event:
-`Targeted Go checks` (vet and -race tests of the changed packages and their importers, every package on its own fresh
-PostgreSQL database via `tools/pg-test-exec.sh`; the group's diff selects the packages) and `End-to-end core` (the real
-server, edge, relay and two daemons: exec, ssh, send, preview, tunnel, restarts; green three times in a row before it was
-required). On a pull request those two jobs are skipped, which GitHub reports as passed, so a PR can enter the queue;
-pull requests run only the fast `Go format and vet` (gofmt of the changed files, go vet of the changed
-packages), the policy checks and the console checks. Every change is tested on its speculative
-integration tree before it lands. PostgreSQL and race checks run on GitHub, never on build-host. Pushes to main run only the newest tip's health runs (CI, Cross-platform, Terminal drain;
-older runs are cancelled), and the Go cache is warmed only when the dependency set changes. `PB_PUSH_BASE` selects a
+The one required check is `CI` (`tools/branch-protection.json`): the `CI` job of `.github/workflows/test.yml`, which is green only when every
+CircleCI Linux job (`.circleci/config.yml`: every Go module, the PostgreSQL suites, console, admin, smoke unit tests, policy checks, the end-to-end
+core and the skip audit; its `gate` job) and the macOS and Windows jobs passed on the same commit. Both services call the same steps,
+`tools/ci-job.sh`. They run on every push to main and to a `ci/**` branch (`tools/ci-test.sh` pushes one for a worktree's commit). Before this
+PR and merge-queue path is switched on (at launch, on the new repository) both need `pull_request` and `merge_group` triggers: today a pull request
+would wait forever for `CI`. A red run of test.yml (so also of CircleCI) or nightly.yml on main, and a failed tuf-refresh.yml run, open a
+`main is red: <workflow>` issue that `tools/probe/alerts_relay.py` sends to the alert watcher.
+PostgreSQL and race checks run on CircleCI, never on build-host. `PB_PUSH_BASE` selects a
 protected throwaway target for testing the same submission path.
 
 Prior art: GitHub's [auto-merge requirements](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository)

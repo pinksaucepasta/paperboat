@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # selfhost_rows.sh HOST VERSION    CHECKLIST S4-01..S4-05, S4-07, in smoke.sh's result-line format.
-# HOST: an SSH name of a disposable Linux machine with Docker and passwordless sudo (a linuxpool runner) on which pbh is
+# HOST: an SSH name of a disposable Linux machine with Docker and passwordless sudo on which pbh is
 # not installed and TCP 80, 443 and 7277 are free. VERSION: the release under test. The published installer takes the
 # newest self-host release; VERSION is the other side of the upgrade-in-place step and the image set that is checked.
 # Everything pbh creates is removed again. Every row runs; exit 1 when any failed.
@@ -14,7 +14,7 @@ PUBLISHED=${SMOKE_SELFHOST_ORIGIN:?set SMOKE_SELFHOST_ORIGIN to the published se
 IMAGES=${SMOKE_SELFHOST_IMAGES:-ghcr.io/pinksaucepasta/paperboat}
 LOGS=${SMOKE_RESULTS_DIR:-$HERE/results}/selfhost; mkdir -p "$LOGS"; chmod 700 "$LOGS"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=20 "$HOST")
-[[ $HOST =~ ^(linuxpool-[0-9]+|(smoke|test|test)-[A-Za-z0-9._-]+)$ ]] || { echo "'$HOST' is not a throwaway host: these rows remove pbh with its data" >&2; exit 2; }
+[[ $HOST =~ ^((smoke|test|test)-[A-Za-z0-9._-]+)$ ]] || { echo "'$HOST' is not a throwaway host: these rows remove pbh with its data" >&2; exit 2; }
 # refused unless the host answers and has no pbh and no node data: everything removed below is what these rows installed
 state=$("${SSH[@]}" 'if command -v pbh >/dev/null || sudo -n test -e /var/lib/paperboat-selfhost; then echo present; else echo absent; fi' </dev/null) || { echo "cannot check $HOST" >&2; exit 2; }
 [ "$state" = absent ] || { echo "$HOST already has pbh or node data: not touching it" >&2; exit 2; }

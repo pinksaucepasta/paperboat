@@ -88,7 +88,7 @@ class CITestScript(unittest.TestCase):
             (root / "bin" / name).chmod(0o755)
         env = dict(os.environ, PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", FAKE_STATE=str(state),
                    PB_DEV_TARGETS_FILE=str(root / "targets.json"), FAKE_LOG=str(log), FAKE_ROOT=str(root), FAKE_REMOTE=str(remote))
-        result = subprocess.run(["bash", str(root / "tools/ci-test.sh"), "smoke"], env=env, capture_output=True,
+        result = subprocess.run(["bash", str(root / "tools/ci-test.sh"), "platform"], env=env, capture_output=True,
                                 text=True, stdin=subprocess.DEVNULL)
         calls = log.read_text().splitlines()
         return result, calls, sleeps.read_text().split(), json.loads(state.read_text())["lookups"]

@@ -3,19 +3,7 @@
     "strict": false,
     "checks": [
       {
-        "context": "Targeted Go checks"
-      },
-      {
-        "context": "Repository policy checks"
-      },
-      {
-        "context": "Console lint and types"
-      },
-      {
-        "context": "End-to-end core"
-      },
-      {
-        "context": "Go format and vet"
+        "context": "CI"
       }
     ]
   },

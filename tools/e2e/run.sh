@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# CI end-to-end, 3 server instances (e2e.yml multi): the real server services (server/internal/app TestE2EServe,
+# CI end-to-end, 3 server instances (tools/ci-job.sh e2e-multi): the real server services (server/internal/app TestE2EServe,
 # identity provider faked) on PostgreSQL, systemd containers each running a real `pb` that pairs, then the stages in
 # E2E_STAGES (pair exec multi; multi = 3 server instances behind TestE2EProxy, one SIGKILLed). Any failing step fails
-# the run. Every other core path is TestE2ECore (e2e.yml core).
+# the run. Every other core path is TestE2ECore (tools/ci-job.sh e2e).
 #   PAPERBOAT_TEST_DATABASE_DSN  isolated *_test database (CI service container)
 set -euo pipefail
 cd "$(dirname "$0")/../.."

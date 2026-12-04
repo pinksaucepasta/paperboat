@@ -3,22 +3,73 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      action:
+        description: 'What to run: the release itself (release_tag and qualification_run below), or one of the manual runs that need the release environment: console-build, quick-update, final-recheck'
+        type: choice
+        options: [release, console-build, quick-update, final-recheck]
+        default: release
       release_tag:
-        description: 'Exact already-qualified immutable release tag'
-        required: true
+        description: 'release: exact already-qualified immutable release tag'
+        required: false
         type: string
       qualification_run:
-        description: 'Original tag-push Release run with six successful qualification jobs'
-        required: true
+        description: 'release: original tag-push Release run with six successful qualification jobs'
+        required: false
         type: string
+      # console-build: builds the production console for tools/console-prod.sh (the browser terminal and vault WASM, then
+      # `next build` into the slot the server is not serving from). The build-time public values (NEXT_PUBLIC_*, shipped to
+      # every browser) come from the console host's console.env through these inputs. The artifact holds what the host needs
+      # besides its own `bun install --production`.
+      commit: {description: 'console-build: 40-hex commit to build', required: false, type: string}
+      slot: {description: 'console-build: .next-a or .next-b', required: false, type: string}
+      nonce: {description: 'console-build: names this run for the dispatcher', required: false, type: string}
+      posthog_key: {description: 'console-build: NEXT_PUBLIC_POSTHOG_KEY', required: false, type: string, default: ''}
+      posthog_host: {description: 'console-build: NEXT_PUBLIC_POSTHOG_HOST', required: false, type: string, default: ''}
+      sentry_dsn: {description: 'console-build: NEXT_PUBLIC_SENTRY_DSN', required: false, type: string, default: ''}
+      docs_url: {description: 'console-build: NEXT_PUBLIC_PAPERBOAT_DOCS_URL', required: false, type: string, default: ''}
+      support_email: {description: 'console-build: NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL', required: false, type: string, default: ''}
+      # quick-update: the all-rows `pb update` run for one or more refs in parallel, one runner each (tools/quick-update/dispatch.sh).
+      refs:
+        description: 'quick-update: space separated refs (branch or sha) to test, one runner each; empty = the dispatched ref'
+        default: ''
+      web:
+        description: 'quick-update: run the browser-terminal row (needs QUICK_UPDATE_CONSOLE_ORIGIN)'
+        type: boolean
+        default: true
+      # final-recheck: the final re-check of the Linux checklist on clean GitHub-hosted VMs against an official release and
+      # the live console, sharded over several VMs.
+      build:
+        description: 'final-recheck: official release under test, as published (e.g. 2026.10.27.1)'
+        required: false
+      previous:
+        description: 'final-recheck: previous official release the update-with-history check starts from'
+        required: false
+      origin:
+        description: 'final-recheck: live console origin the console checks run against (https://...)'
+        required: false
+      shards:
+        description: 'final-recheck: number of VMs to split the checks over'
+        default: '3'
+      only:
+        description: 'final-recheck: optional subset for a dry run: ROW,ROW|CHECK,CHECK (empty = everything)'
+        default: ''
+      devbuild:
+        description: 'final-recheck: also build pb from this commit and give it to the checks that install a supplied build ({binary}); dry runs of unreleased fixes'
+        type: boolean
+        default: false
+      fixtures:
+        description: 'final-recheck: create the fixtures team (final_fixtures.py); off only for dry runs that need no team'
+        type: boolean
+        default: true
   push:
     tags:
       - '20[0-9][0-9].[0-9][0-9].[0-9][0-9].*'
 
-run-name: Release ${{ github.ref_name }}
+run-name: ${{ inputs.action == 'console-build' && format('Console build {0}', inputs.nonce) || inputs.action == 'quick-update' && 'Quick update run' || inputs.action == 'final-recheck' && format('Final Linux re-check {0}', inputs.build) || format('Release {0}', github.ref_name) }}
 
 concurrency:
-  group: paperboat-release-${{ github.repository }}
+  # A release (and tuf-refresh and tuf-rollout) takes the one release group; the manual runs have a group of their own each.
+  group: ${{ (inputs.action == 'release' || github.event_name == 'push') && format('paperboat-release-{0}', github.repository) || format('release-{0}-{1}', inputs.action, github.run_id) }}
   cancel-in-progress: false
 
 permissions:
@@ -37,6 +88,8 @@ defaults:
 jobs:
   release-authority:
     name: Validate trusted source and read-only origin access
+    # The manual runs (console-build, quick-update, final-recheck) skip this job and everything that needs it.
+    if: ${{ github.event_name == 'push' || inputs.action == 'release' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 8
     environment: paperboat-tuf-published
@@ -60,9 +113,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           QUALIFICATION_RUN: ${{ inputs.qualification_run }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
+          [ "$GITHUB_EVENT_NAME" = push ] || [ -n "$RELEASE_TAG_INPUT" ] || { echo "release_tag and qualification_run are required for action release" >&2; exit 1; }
           ../tools/release-version.sh validate-format "$RELEASE_VERSION"
           tag_ref="refs/tags/$RELEASE_VERSION"
           source_sha=$(git ls-remote origin "$tag_ref" "$tag_ref^{}" | awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { commit=$1 } END { print peeled ? peeled : commit }')
@@ -945,7 +1000,7 @@ jobs:
           set -euo pipefail
           python3 - "$RUNNER_TEMP/tuf-candidate/metadata/targets.json" "$RUNNER_TEMP/candidate-artifacts" "$RUNNER_TEMP/paperboat-update-candidate-inputs/manifest.json" <<'PYCOMMITTED' >> "$GITHUB_OUTPUT"
           import hashlib, json, os, pathlib, sys
-          # The self-host bundle's targets (selfhost-release.yml) are not part of pb's release.
+          # The self-host bundle's targets (the selfhost-release job) are not part of pb's release.
           targets = {name: target for name, target in json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets'].items() if not name.startswith('selfhost/')}
           artifacts = pathlib.Path(sys.argv[2])
           version = os.environ['RELEASE_VERSION']
@@ -999,7 +1054,7 @@ jobs:
           gh release download "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --dir "$published" --pattern 'pb-*'
           python3 - "$RUNNER_TEMP/tuf-candidate/metadata/targets.json" "$published" <<'PYPUBLISHED'
           import hashlib, json, pathlib, sys
-          # The self-host bundle's targets (selfhost-release.yml) are not part of pb's release.
+          # The self-host bundle's targets (the selfhost-release job) are not part of pb's release.
           targets = {name: target for name, target in json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets'].items() if not name.startswith('selfhost/')}
           published = pathlib.Path(sys.argv[2])
           names = sorted(path.name for path in published.iterdir())
@@ -1095,23 +1150,575 @@ jobs:
   # Every release also ships its service images and the signed self-host packages, no manual step
   # (prior art: ~/ref/headscale/.github/workflows/release.yml publishes ghcr images in the tag's goreleaser run).
   service-containers:
+    name: Service images ${{ matrix.service }}
     # !cancelled(): a dispatched rerun skips the qualification jobs, which would otherwise skip this one.
     if: ${{ !cancelled() && needs.release-publication.result == 'success' }}
     needs: release-publication
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/server-container.yml
-    with:
-      release_tag: ${{ inputs.release_tag || github.ref_name }}
-    secrets: inherit
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: server
+            sentry_variable: SENTRY_DSN_SERVER
+            context: .
+            dockerfile: server/deploy/Dockerfile
+          - service: relay
+            sentry_variable: SENTRY_DSN_RELAY
+            context: .
+            dockerfile: relay/deploy/Dockerfile
+          - service: edge
+            sentry_variable: SENTRY_DSN_EDGE
+            context: .
+            dockerfile: edge/deploy/Dockerfile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref_name }}
+          fetch-depth: 0
+      - name: Validate release source
+        id: source
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./tools/release-version.sh validate-format "$RELEASE_TAG"
+          tag_ref="refs/tags/$RELEASE_TAG"
+          source_sha=$(git ls-remote origin "$tag_ref" "$tag_ref^{}" | awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { commit=$1 } END { print peeled ? peeled : commit }')
+          test -n "$source_sha"
+          test "$(git rev-parse HEAD)" = "$source_sha"
+          # Images are built only from commits on main (deploy/main_commit.py).
+          python3 deploy/main_commit.py check "$source_sha"
+          printf 'sha=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository }}/${{ matrix.service }}:${{ inputs.release_tag || github.ref_name }}
+          build-args: |
+            PAPERBOAT_VERSION=${{ inputs.release_tag || github.ref_name }}
+            PAPERBOAT_COMMIT=${{ steps.source.outputs.sha }}
+            PAPERBOAT_SENTRY_DSN=${{ vars[matrix.sentry_variable] }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
+
+  service-containers-public:
+    name: Relay and edge images pull without credentials
+    needs: service-containers
+    if: ${{ !cancelled() && needs.service-containers.result == 'success' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+    steps:
+      # No docker login in this job: self-hosters and Paperboat nodes pull anonymously.
+      - shell: bash
+        run: |
+          set -uo pipefail
+          failed=0
+          for service in relay edge; do
+            image="ghcr.io/$GITHUB_REPOSITORY/$service:$RELEASE_TAG"
+            if ! docker buildx imagetools inspect "$image" >/dev/null; then
+              echo "::error::$image cannot be pulled without credentials. Set the GHCR package visibility of $service to public (GitHub > Packages > $service > Package settings > Change visibility), then rerun this workflow."
+              failed=1
+            fi
+          done
+          exit "$failed"
 
   selfhost-release:
-    if: ${{ !cancelled() && needs.service-containers.result == 'success' }}
-    needs: service-containers
+    if: ${{ !cancelled() && needs.service-containers.result == 'success' && needs.service-containers-public.result == 'success' }}
+    needs: [service-containers, service-containers-public]
+    defaults:
+      run:
+        working-directory: .
+    name: Build, sign and publish the self-host packages
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    environment: paperboat-tuf-published
     permissions:
       contents: write
-    uses: ./.github/workflows/selfhost-release.yml
-    with:
-      release_tag: ${{ inputs.release_tag || github.ref_name }}
-    secrets: inherit
+    env:
+      RELEASE_URL: ${{ vars.PAPERBOAT_DEFAULT_RELEASE_URL }}
+      RELEASE_HOST: ${{ vars.PAPERBOAT_RELEASE_HOST }}
+      SERVER_URL: ${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
+      PAPERBOAT_TUF_CI: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref_name }}
+          # package-selfhost.sh builds only a commit on main, which needs main's history.
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: helper/go.mod
+          cache: true
+          cache-dependency-path: |
+            helper/go.sum
+            cli/go.sum
+      - name: Validate the release tag and protected endpoints
+        id: endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./tools/release-version.sh validate-format "$RELEASE_VERSION"
+          tag_ref="refs/tags/$RELEASE_VERSION"
+          source_sha=$(git ls-remote origin "$tag_ref" "$tag_ref^{}" | awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { commit=$1 } END { print peeled ? peeled : commit }')
+          test -n "$source_sha" && test "$(git rev-parse HEAD)" = "$source_sha"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, re
+          from urllib.parse import urlsplit
+          release = urlsplit(os.environ.get('RELEASE_URL', ''))
+          if release.scheme != 'https' or not release.hostname or release.path != '/tuf' or release.port not in (None, 443) or release.username or release.query or release.fragment:
+              raise SystemExit('PAPERBOAT_DEFAULT_RELEASE_URL must be https://HOST/tuf')
+          # The address probe is the API server's: the release host sits behind a CDN, so it never sees the caller's IP.
+          server = urlsplit(os.environ.get('SERVER_URL', ''))
+          if server.scheme != 'https' or not server.hostname or server.path not in ('', '/') or server.port not in (None, 443) or server.username or server.query or server.fragment:
+              raise SystemExit('PAPERBOAT_DEFAULT_SERVER_URL must be an HTTPS origin')
+          print(f'server=https://{server.hostname.lower()}')
+          PY
+      - name: Require multi-architecture relay and edge images for this tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in relay edge; do
+            docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY/$service:$RELEASE_VERSION" --raw > "$RUNNER_TEMP/$service.json"
+            python3 - "$RUNNER_TEMP/$service.json" "$service" <<'PY'
+          import json, sys
+          index = json.load(open(sys.argv[1]))
+          platforms = {(m['platform']['os'], m['platform']['architecture']) for m in index.get('manifests', []) if 'platform' in m}
+          if not {('linux', 'amd64'), ('linux', 'arm64')} <= platforms:
+              raise SystemExit(f'{sys.argv[2]} image is not published for linux/amd64 and linux/arm64')
+          PY
+          done
+      - name: Build both packages
+        id: build
+        env:
+          SERVER: ${{ steps.endpoints.outputs.server }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PAPERBOAT_SELFHOST_ADDRESS_URL="$SERVER/selfhost/address"
+          export PAPERBOAT_SELFHOST_RELAY_IMAGE="ghcr.io/$GITHUB_REPOSITORY/relay:$RELEASE_VERSION"
+          export PAPERBOAT_SELFHOST_EDGE_IMAGE="ghcr.io/$GITHUB_REPOSITORY/edge:$RELEASE_VERSION"
+          out="$GITHUB_WORKSPACE/.build/selfhost"
+          for arch in amd64 arm64; do helper/deploy/package-selfhost.sh "$RELEASE_VERSION" "$arch" "$out"; done
+      - name: Sign SHA256SUMS with the release key
+        env:
+          PAPERBOAT_RELEASE_SIGNING_KEY: ${{ secrets.PAPERBOAT_RELEASE_SIGNING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PAPERBOAT_RELEASE_SIGNING_KEY"
+          key="$RUNNER_TEMP/release-signing-key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$PAPERBOAT_RELEASE_SIGNING_KEY" > "$key")
+          # Refuses a release the embedded key in the installer cannot verify.
+          sh cli/tools/sign-release-assets.sh "$GITHUB_WORKSPACE/.build/selfhost" "selfhost-$RELEASE_VERSION" "$key" helper/deploy/install.sh
+          rm -f "$key"
+      - name: Publish the signed GitHub release (never Latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/.build/selfhost"
+          tag="selfhost-$RELEASE_VERSION"
+          source_sha=$(git rev-parse HEAD)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # An immutable release is never changed: re-running is fine only when every byte is identical.
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/existing.json"
+            python3 - "$RUNNER_TEMP/existing.json" "$out" <<'PY'
+          import hashlib, json, pathlib, sys
+          assets = {a['name']: a for a in json.load(open(sys.argv[1]))['assets']}
+          files = {p.name: p for p in pathlib.Path(sys.argv[2]).iterdir() if p.is_file()}
+          if set(assets) != set(files):
+              raise SystemExit(f'published self-host release has assets {sorted(assets)}, expected {sorted(files)}')
+          for name, path in files.items():
+              if assets[name].get('digest') != 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest():
+                  raise SystemExit(f'published self-host asset differs from this build: {name}')
+          PY
+            echo "$tag is already published with identical bytes."
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$source_sha" --title "Paperboat self-host $RELEASE_VERSION" \
+              --notes "Self-host packages for release $RELEASE_VERSION; installed by the fixed helper/deploy/install.sh." --latest=false --draft
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$out"/*
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          fi
+      - name: Verify the public release serves exactly what was built
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/.build/selfhost"
+          tag="selfhost-$RELEASE_VERSION"
+          for file in "$out"/*; do
+            curl --fail --silent --show-error --location --proto '=https' --max-time 120 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$file")" -o "$RUNNER_TEMP/served"
+            cmp "$RUNNER_TEMP/served" "$file"
+          done
+          # The installer verifies this public copy with the key it embeds: prove it will.
+          grep -o 'paperboat-release namespaces="paperboat-release" ssh-ed25519 [A-Za-z0-9+/=]*' helper/deploy/install.sh | head -n 1 > "$RUNNER_TEMP/allowed_signers"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 60 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/SHA256SUMS" -o "$RUNNER_TEMP/public-SHA256SUMS"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 60 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/SHA256SUMS.sig" -o "$RUNNER_TEMP/public-SHA256SUMS.sig"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I paperboat-release -n paperboat-release -s "$RUNNER_TEMP/public-SHA256SUMS.sig" < "$RUNNER_TEMP/public-SHA256SUMS" > /dev/null
+          test "$(sed -n 1p "$RUNNER_TEMP/public-SHA256SUMS")" = "# paperboat-release $tag"
+          # The CLI installer follows /releases/latest: this release must not have taken it over.
+          latest=$(curl --silent --location --head --output /dev/null --write-out '%{url_effective}' "https://github.com/$GITHUB_REPOSITORY/releases/latest")
+          case "$latest" in */releases/tag/selfhost-*) echo "$tag became the Latest release" >&2; exit 1 ;; esac
+      - name: Sign the packages into the TUF targets and publish the metadata to the origin
+        # pbh's Update verifies the bundle against these targets with the same root pb update trusts.
+        env:
+          PAPERBOAT_TUF_ONLINE_KEY: ${{ secrets.PAPERBOAT_TUF_ONLINE_KEY }}
+          PAPERBOAT_RELEASE_SSH_KEY: ${{ secrets.PAPERBOAT_RELEASE_SSH_KEY }}
+          PAPERBOAT_RELEASE_KNOWN_HOSTS: ${{ secrets.PAPERBOAT_RELEASE_KNOWN_HOSTS }}
+          PAPERBOAT_GITHUB_REPOSITORY: ${{ github.repository }}
+        working-directory: cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in PAPERBOAT_TUF_ONLINE_KEY PAPERBOAT_RELEASE_SSH_KEY PAPERBOAT_RELEASE_KNOWN_HOSTS RELEASE_HOST; do
+            test -n "${!name}" || { echo "$name is required" >&2; exit 1; }
+          done
+          case "$RELEASE_HOST" in */*|*:*|*' '*) echo 'PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address' >&2; exit 1 ;; esac
+          install -d -m 0700 "$HOME/.ssh"
+          printf '%s\n' "$PAPERBOAT_RELEASE_SSH_KEY" > "$HOME/.ssh/paperboat-release"
+          printf '%s\n' "$PAPERBOAT_RELEASE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 0600 "$HOME/.ssh/paperboat-release" "$HOME/.ssh/known_hosts"
+          remote() { ssh -i "$HOME/.ssh/paperboat-release" -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$RELEASE_HOST" "$@"; }
+          out="$GITHUB_WORKSPACE/.build/selfhost"
+          repository="$RUNNER_TEMP/tuf-selfhost"
+          mkdir -p "$repository/targets"
+          remote 'tar -C /opt/paperboat/releases/current/tuf -cf - metadata' | tar -C "$repository" -xf -
+          go run ./tools/tuf-repository validate-signers -repository "$repository" \
+            -trusted-root "$GITHUB_WORKSPACE/shared/tufroot/trusted-root.json"
+          go run ./tools/tuf-repository verify-published -repository "$repository"
+          # A re-run after a successful publication finds the same bundle already signed and changes nothing.
+          if python3 - "$repository/metadata/targets.json" "$out" "$RELEASE_VERSION" "$GITHUB_REPOSITORY" <<'PY'
+          import hashlib, json, pathlib, sys
+          targets = json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets']
+          for arch in ('amd64', 'arm64'):
+              file = pathlib.Path(sys.argv[2]) / f'paperboat-selfhost-linux-{arch}.tar.gz'
+              target = targets.get(f'selfhost/{sys.argv[3]}/{file.name}')
+              url = f'https://github.com/{sys.argv[4]}/releases/download/selfhost-{sys.argv[3]}/{file.name}'
+              if not target or target['hashes']['sha256'] != hashlib.sha256(file.read_bytes()).hexdigest() or target['length'] != file.stat().st_size or target.get('custom') != {'repository': sys.argv[4], 'url': url}:
+                  raise SystemExit(1)
+          PY
+          then
+            echo "selfhost/$RELEASE_VERSION is already signed with identical bytes."
+            exit 0
+          fi
+          go run ./tools/tuf-repository add-selfhost -repository "$repository" -version "$RELEASE_VERSION" -artifacts "$out"
+          go run ./tools/tuf-repository verify-published -repository "$repository"
+          staged="$RUNNER_TEMP/tuf-selfhost-origin"
+          mkdir -p "$staged"
+          remote 'tar -C /opt/paperboat/releases/current -cf - tuf' | tar -C "$staged" -xf -
+          rm -rf "$staged/tuf/metadata"
+          cp -R "$repository/metadata" "$staged/tuf/metadata"
+          bundle="$RUNNER_TEMP/paperboat-tuf-selfhost-$RELEASE_VERSION.tgz"
+          tar -C "$staged" -czf "$bundle" tuf
+          digest=$(sha256sum "$bundle" | awk '{print $1}')
+          remote_bundle="/opt/paperboat/releases/staging/paperboat-tuf-selfhost-$RELEASE_VERSION-$GITHUB_RUN_ID.tgz"
+          remote_script="/opt/paperboat/releases/staging/publish-tuf-origin-selfhost-$GITHUB_RUN_ID.sh"
+          scp -i "$HOME/.ssh/paperboat-release" -o BatchMode=yes -o StrictHostKeyChecking=yes "$bundle" "root@$RELEASE_HOST:$remote_bundle"
+          scp -i "$HOME/.ssh/paperboat-release" -o BatchMode=yes -o StrictHostKeyChecking=yes tools/publish-tuf-origin.sh "root@$RELEASE_HOST:$remote_script"
+          remote "chmod 0700 '$remote_script' && '$remote_script' '$remote_bundle' /opt/paperboat/releases '$RELEASE_VERSION' '$digest'"
+      - name: Verify the public TUF targets name both packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 --max-filesize 1048576 \
+            --header 'Cache-Control: no-cache' "$RELEASE_URL/metadata/targets.json" -o "$RUNNER_TEMP/public-targets.json"
+          python3 - "$RUNNER_TEMP/public-targets.json" "$GITHUB_WORKSPACE/.build/selfhost" "$RELEASE_VERSION" "$GITHUB_REPOSITORY" <<'PY'
+          import hashlib, json, pathlib, sys
+          targets = json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets']
+          for arch in ('amd64', 'arm64'):
+              file = pathlib.Path(sys.argv[2]) / f'paperboat-selfhost-linux-{arch}.tar.gz'
+              target = targets.get(f'selfhost/{sys.argv[3]}/{file.name}')
+              if not target or target['hashes']['sha256'] != hashlib.sha256(file.read_bytes()).hexdigest() or target['length'] != file.stat().st_size:
+                  raise SystemExit(f'public TUF targets do not sign {file.name} of {sys.argv[3]}')
+              if target['custom']['url'] != f'https://github.com/{sys.argv[4]}/releases/download/selfhost-{sys.argv[3]}/{file.name}':
+                  raise SystemExit(f'public TUF target for {file.name} names the wrong download URL')
+          PY
+
+  # The production console for tools/console-prod.sh (action console-build); never runs tests.
+  console-build:
+    name: Console build
+    if: ${{ inputs.action == 'console-build' }}
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check inputs
+        env: {COMMIT: '${{ inputs.commit }}', SLOT: '${{ inputs.slot }}'}
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be 40 hex characters" >&2; exit 1; }
+          [[ "$SLOT" == .next-a || "$SLOT" == .next-b ]] || { echo "slot must be .next-a or .next-b" >&2; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {ref: '${{ inputs.commit }}'}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with: {go-version-file: cli/go.mod, cache: false}
+      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2.1.2
+        with: {bun-version-file: console/package.json}
+      - name: Build
+        working-directory: console
+        env:
+          NEXT_DIST_DIR: '${{ inputs.slot }}'
+          NEXT_PUBLIC_POSTHOG_KEY: '${{ inputs.posthog_key }}'
+          NEXT_PUBLIC_POSTHOG_HOST: '${{ inputs.posthog_host }}'
+          NEXT_PUBLIC_SENTRY_DSN: '${{ inputs.sentry_dsn }}'
+          NEXT_PUBLIC_PAPERBOAT_DOCS_URL: '${{ inputs.docs_url }}'
+          NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL: '${{ inputs.support_email }}'
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          rm -rf "$NEXT_DIST_DIR/cache"
+          tar -czf ../console-build.tgz package.json bun.lock bunfig.toml next.config.ts patches public "$NEXT_DIST_DIR"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: {name: console-build, path: console-build.tgz, retention-days: 3, if-no-files-found: error}
+
+  # The all-rows `pb update` run for one or more refs in parallel, one runner each (action quick-update; tools/quick-update/dispatch.sh).
+  # Each job: builds the ref, makes the runner itself the update target (user runner, real systemd, like a test VM) and a
+  # systemd container the controller, pairs both under the throwaway prefix lanegapgh<run id>x<n>- (cleanup_test_account.py accepts
+  # no hyphen inside a prefix), runs tools/quick-update/run.sh and uploads the per-feature table (table + summary only: the
+  # repository is public). Secret QUICK_UPDATE_API_TOKEN (the `secret` of a test-account API token, never printed) mints the jobs'
+  # one-shot enrollment tokens. Variables: PAPERBOAT_DEFAULT_SERVER_URL (API base) and QUICK_UPDATE_CONSOLE_ORIGIN (console origin
+  # for the browser-terminal row). The jobs' machines go stale when the runner ends; revoke them with
+  # tools/device-smoke/cleanup_test_account.py --prefix lanegapgh<run id>x<n>- (operator ssh, so not from here).
+  quick-update-plan:
+    name: Quick update plan
+    if: ${{ inputs.action == 'quick-update' }}
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      refs: ${{ steps.plan.outputs.refs }}
+    steps:
+      - id: plan
+        env:
+          REFS: ${{ inputs.refs }}
+        run: |
+          refs="${REFS:-$GITHUB_SHA}"
+          for r in $refs; do
+            [[ $r =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "bad ref '$r'" >&2; exit 1; }
+          done
+          echo "refs=$(printf '%s\n' $refs | jq -R . | jq -sc 'to_entries | map({n: .key, ref: .value})')" >> "$GITHUB_OUTPUT"
+
+  quick-update:
+    name: update ${{ matrix.ref }}
+    needs: quick-update-plan
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.quick-update-plan.outputs.refs) }}
+    env:
+      QV_N: ${{ matrix.n }}
+      QV_SERVER: ${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
+      QV_SRC: ${{ github.workspace }}/src
+    steps:
+      - run: echo "QV_OUT=$RUNNER_TEMP/qu-out" >> "$GITHUB_ENV"
+      # The harness comes from the dispatched ref (main); the code under test is checked out beside it in src/.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: src
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: src/cli/go.mod
+          cache: false
+      - id: paths
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ steps.paths.outputs.build }}
+            ${{ steps.paths.outputs.mod }}
+          key: go-cache-go-cli-${{ hashFiles('src/go.work.sum', 'src/*/go.sum') }}
+          restore-keys: |
+            go-cache-go-cli-
+      - name: Headless browser for the browser-terminal row
+        if: inputs.web
+        env:
+          ORIGIN: ${{ vars.QUICK_UPDATE_CONSOLE_ORIGIN }}
+        run: |
+          [ -n "$ORIGIN" ] || { echo "set the repository variable QUICK_UPDATE_CONSOLE_ORIGIN or run with web=false" >&2; exit 1; }
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
+          echo "PW_MODULE=$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PW_CHROMIUM=$(node -e "import('$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs').then(m => console.log(m.chromium.executablePath()))")" >> "$GITHUB_ENV"
+          echo "PB_CONSOLE_ORIGIN=$ORIGIN" >> "$GITHUB_ENV"
+      - name: Quick update run
+        env:
+          API_TOKEN: ${{ secrets.QUICK_UPDATE_API_TOKEN }}
+          NO_WEB: ${{ inputs.web && '0' || '1' }}
+        run: |
+          [ -n "$API_TOKEN" ] || { echo "the secret QUICK_UPDATE_API_TOKEN is not set" >&2; exit 1; }
+          (umask 077; jq -n --arg s "$API_TOKEN" '{secret: $s}' > "$RUNNER_TEMP/qu-token.json")
+          export QV_WEBTOKEN="$RUNNER_TEMP/qu-token.json"
+          tools/quick-update/run.sh
+      - name: Table
+        if: always()
+        run: |
+          { echo "### $QV_N: ${{ matrix.ref }}"; echo '```'; cat "$QV_OUT/table.txt" 2>/dev/null || tail -20 "$QV_OUT/features.out" 2>/dev/null || echo "no table"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: quick-update-${{ matrix.n }}
+          path: |
+            ${{ runner.temp }}/qu-out/table.txt
+            ${{ runner.temp }}/qu-out/summary.json
+            ${{ runner.temp }}/qu-out/update.raw
+            ${{ runner.temp }}/qu-out/events.jsonl
+            ${{ runner.temp }}/qu-out/gen-watch.txt
+            ${{ runner.temp }}/qu-out/features.out
+            ${{ runner.temp }}/qu-out/run/web.out
+            ${{ runner.temp }}/qu-out/run/web-events.jsonl
+          if-no-files-found: ignore
+
+  # The final re-check of the Linux checklist on clean GitHub-hosted VMs (action final-recheck). Every VM builds its own
+  # disposable machines: it signs up two throwaway console accounts, installs Ubuntu containers with the published one-liner
+  # (the official release under test), runs its share of the checks against the live console and tears everything down again.
+  # Shards split the checks over several VMs (one VM is limited to 6 hours); the merge job joins their result files into one
+  # table (artifact final-recheck-merged). One secret, never printed: FINAL_FIXTURES_TOKEN, and one variable, FINAL_FIXTURES_URL
+  # (the server's /v1/test-fixtures base). The Go tests are not part of this run (they test the commit, not a build).
+  final-recheck-plan:
+    name: Final re-check plan
+    if: ${{ inputs.action == 'final-recheck' }}
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - id: plan
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          n = int(os.environ["SHARDS"])
+          assert 1 <= n <= 20, "shards must be 1..20"
+          print("shards=" + json.dumps(list(range(1, n + 1))))
+          PY
+
+  final-recheck:
+    needs: final-recheck-plan
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.final-recheck-plan.outputs.shards) }}
+    env:
+      BUILD: ${{ inputs.build }}
+      PREVIOUS: ${{ inputs.previous }}
+      ORIGIN: ${{ inputs.origin }}
+      ONLY: ${{ inputs.only }}
+      FIXTURES: ${{ inputs.fixtures }}
+      DEVBUILD: ${{ inputs.devbuild }}
+      SHARD: ${{ matrix.shard }}/${{ inputs.shards }}
+      SMOKE_CT_DOCKER: docker
+      FINAL_FIXTURES_URL: ${{ vars.FINAL_FIXTURES_URL }}
+      FINAL_FIXTURES_TOKEN: ${{ secrets.FINAL_FIXTURES_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The machines' image and the official pb (only used to mint enrollment commands)
+        run: |
+          docker build -q -t test-systemd -f tools/device-smoke/test-systemd.Dockerfile tools/device-smoke
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o "$HOME/.local/bin/pb" "https://github.com/$GITHUB_REPOSITORY/releases/download/$BUILD/pb-linux-amd64"
+          chmod 755 "$HOME/.local/bin/pb"
+          "$HOME/.local/bin/pb" --version | sed -n 's/.*Version //p' | grep -qx "$BUILD"
+
+      - name: The commit's own pb (devbuild only)
+        if: inputs.devbuild
+        run: |
+          V=dev-$(git rev-parse --short HEAD)
+          URL=$(sed -n 's/^DEFAULT_SERVER_URL ?= //p' cli/Makefile)
+          L="-X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=$V -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Commit=$(git rev-parse HEAD) -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=1 -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultServerURL=$URL -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultReleaseURL=$URL"
+          (cd cli && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$L" -o "$RUNNER_TEMP/pb-linux-amd64" ./cmd/pb)
+          echo "DEV_BINARY=$RUNNER_TEMP/pb-linux-amd64" >> "$GITHUB_ENV"
+
+      - name: Headless browser for the console checks
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
+          echo "PW_MODULE=$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PW_CHROMIUM=$(node -e "import('$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs').then(m => console.log(m.chromium.executablePath()))")" >> "$GITHUB_ENV"
+
+      - name: Final re-check, shard ${{ matrix.shard }} of ${{ inputs.shards }}
+        run: |
+          flags=(--build "$BUILD" --previous "$PREVIOUS" --origin "$ORIGIN" --host local --shard "$SHARD" --skip-go)
+          [ -z "$ONLY" ] || flags+=(--only "$ONLY")
+          [ -z "${DEV_BINARY:-}" ] || flags+=(--binary "$DEV_BINARY")
+          [ "$FIXTURES" = true ] || flags+=(--no-fixtures)
+          PATH="$PWD/tools/device-smoke/localssh:$PATH" python3 tools/device-smoke/final_recheck.py run "${flags[@]}"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: final-recheck-shard-${{ matrix.shard }}
+          path: |
+            tools/device-smoke/results/final-recheck-*
+            tools/device-smoke/results/diagnostics/
+          if-no-files-found: warn
+
+  final-recheck-merge:
+    name: Final re-check merge
+    needs: final-recheck
+    if: ${{ always() && inputs.action == 'final-recheck' }}
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    env:
+      BUILD: ${{ inputs.build }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: One table from the shards
+        run: |
+          gh run download "$GITHUB_RUN_ID" --pattern 'final-recheck-shard-*' --dir shards
+          python3 tools/device-smoke/final_recheck.py merge --build "$BUILD" shards/*/final-recheck-*.json
+          cat tools/device-smoke/results/final-recheck-"$BUILD"-*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: final-recheck-merged
+          path: tools/device-smoke/results/final-recheck-*

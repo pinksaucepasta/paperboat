@@ -3,8 +3,8 @@
 # TestE2ECore in skew mode (server/internal/app, PAPERBOAT_E2E_PREVIOUS): machines on the previous pb pair with
 # the HEAD server through the previous edge and relay; every core (pair, exec, ssh, send), edge (tunnel, preview)
 # and team path runs; then the edge, relay and each machine's pb move to HEAD in place and everything runs again.
-# Runs on a Linux host with Docker and PostgreSQL. Without a host argument, use the configured
-# skew host or start a disposable Linux CI runner for the duration of the check.
+# Runs on a Linux host with Docker and PostgreSQL: the host is the second argument, else $SKEW_HOST, else the
+# skew_host of tools/device-smoke/targets.json.
 #   tools/device-smoke/skew_check.sh [previous-ref] [host]
 #   tools/device-smoke/skew_check.sh --preflight <host>  # only check the specified host
 # previous-ref is any git ref (a release tag, or origin/main before the first release exists).
@@ -38,15 +38,10 @@ if [ "${1:-}" = --preflight ]; then
   preflight "$host"
   exit
 fi
-prev=${1:-$(gh release view --json tagName -q .tagName)} host=${2:-}
+prev=${1:-$(gh release view --json tagName -q .tagName)} host=${2:-${SKEW_HOST:-}}
 [ -n "$host" ] || host=$(python3 "$targets" skew_host)
 if [ -n "$host" ]; then host=$(python3 "$targets" ssh "$host"); fi
-if [ -z "$host" ]; then
-  pool=$root/tools/device-smoke/linuxpool.sh
-  n=$("$pool" start 1 2 | tail -n1) && [[ $n =~ ^linuxpool-[0-9]+$ ]] || { echo "skew-check: no linuxpool runner started" >&2; exit 1; }
-  host=$n
-  trap '"$pool" stop "${host#linuxpool-}" >&2 || true' EXIT
-fi
+[ -n "$host" ] || { echo "skew-check: no Linux host: pass one as the second argument or set SKEW_HOST" >&2; exit 2; }
 preflight "$host"
 git fetch -q origin --tags
 prev_sha=$(git rev-parse --verify "$prev^{commit}")
@@ -58,7 +53,7 @@ keep_logs() {
   keep=$root/tools/device-smoke/results/diagnostics/skew-$worktree
   mkdir -p "$keep" && rsync -az -e 'ssh -o BatchMode=yes' --include='*.log' --exclude='*' "$host:$dest/" "$keep/" || echo "skew-check: could not copy the logs from $host:$dest" >&2
 }
-trap 'keep_logs; [ -z "${pool:-}" ] || "$pool" stop "${host#linuxpool-}" >&2 || true; rm -rf "$stage"' EXIT
+trap 'keep_logs; rm -rf "$stage"' EXIT
 mkdir -p "$stage/head" "$stage/previous-src" "$stage/previous"
 git archive HEAD -- . ':!console' ':!marketing' ':!admin' | tar x -C "$stage/head"
 git archive "$prev_sha" -- . ':!console' ':!marketing' ':!admin' | tar x -C "$stage/previous-src"
@@ -90,7 +85,7 @@ cd "$dest/previous-src/helper" && go build -trimpath -o "$dest/previous/pbh" ./c
 if grep -q "func TestPbhServerProbe" "$dest"/previous-src/helper/internal/containers/*_test.go; then
   cd "$dest/previous-src/helper" && go test -c -o "$dest/previous/pbh-probe.test" ./internal/containers
 fi
-# Host prep e2e.yml does on its runner: the server's test name and low ports for the edge.
+# Host prep tools/ci-job.sh e2e does on its machine: the server's test name and low ports for the edge.
 grep -q ' e2e-server.example.test$' /etc/hosts || echo "127.0.0.1 e2e-server.example.test" | sudo -n tee -a /etc/hosts >/dev/null
 sudo -n sysctl -q net.ipv4.ip_unprivileged_port_start=80
 # A fresh database for this run, like tools/remote-test.sh.

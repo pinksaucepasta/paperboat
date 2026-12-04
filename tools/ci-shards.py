@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Split the cli packages into shards balanced by recorded test seconds and run one cross-platform workflow per shard at once.
+"""Split the cli packages into shards balanced by recorded test seconds and run test.yml's macOS and Windows jobs once per shard at once.
 
   tools/ci-shards.py [--shards 5] [--ref main] [--weights tools/ci-shard-weights.json] [--dry] [--timeout 1500]
 
-A cross-platform dispatch has its own concurrency group, so shards run in parallel; each takes the `packages` list of its shard
-and shared=false (the shared module and the harness unit tests run once, with shard 1). The packages are listed from the cli
+Every test.yml run has its own concurrency group, so shards run in parallel; each takes the `packages` list of its shard
+and shared=false (the shared module runs once, with shard 1). A shard runs only the macOS and Windows jobs. The packages are listed from the cli
 module (those with test files). A package missing from the weights file weighs DEFAULT seconds.
 Waits for every run and prints one line per shard: packages, result, wall seconds, failing jobs. Exit 1 if any shard failed.
 The weights file maps a cli package path (./internal/x) to its slowest seconds over the macOS and Windows jobs (median of three runs, 2026-11-20);
@@ -14,7 +14,7 @@ import argparse, json, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKFLOW = "cross-platform.yml"
+WORKFLOW = "test.yml"
 DEFAULT = 2  # seconds of a package not in the weights file
 FIRST_SHARD_OVERHEAD = 230  # go build + go vet, which only the first shard runs
 
@@ -66,15 +66,15 @@ def dispatch(ref, label, pkgs, first):
 
 
 def find_runs(labels, since, wait=120):
-    """Run ids by shard label (the run title is 'Cross-platform <label>')."""
+    """Run ids by shard label (the run title is 'Test <label>')."""
     found, deadline = {}, time.time() + wait
     while len(found) < len(labels) and time.time() < deadline:
         runs = json.loads(gh("run", "list", "--workflow", WORKFLOW, "--event", "workflow_dispatch", "--limit", "40",
                              "--json", "databaseId,displayTitle,createdAt"))
         for run in runs:
             title = run["displayTitle"]
-            if run["createdAt"] >= since and title.startswith("Cross-platform ") and title[15:] in labels:
-                found[title[15:]] = run["databaseId"]
+            if run["createdAt"] >= since and title.startswith("Test ") and title[5:] in labels:
+                found[title[5:]] = run["databaseId"]
         time.sleep(3)
     return found
 

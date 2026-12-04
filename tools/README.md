@@ -9,17 +9,17 @@ gate, hook, doc or other script names it. Add a row when you add a file.
 | File | What | Called by |
 |---|---|---|
 | `gate.sh` | the regression gate (`make gate`) | `Makefile`, AGENTS.md; stubbed by `.github/tests/test_gate.py` |
-| `check-shared-imports.sh` | `shared/` imports nothing from cli or relay | `gate.sh`, `test.yml` |
-| `check_domains.py`, `test_check_domains.py` | no hardcoded domains | `gate.sh`, `server-ci.yml` |
-| `check_doc_links.py`, `check_doc_envvars.py` and their `test_*` | docs link and env-var lint | `gate.sh`; links also `server-ci.yml` |
+| `check-shared-imports.sh` | `shared/` imports nothing from cli or relay | `gate.sh`, `ci-job.sh` |
+| `check_domains.py`, `test_check_domains.py` | no hardcoded domains | `gate.sh`, `ci-job.sh policy` |
+| `check_doc_links.py`, `check_doc_envvars.py` and their `test_*` | docs link and env-var lint | `gate.sh`; links also `ci-job.sh policy` |
 | `check_duplicate_packages.py`, `check_migrations.py` and their `test_*` | duplicate-package guard, migration lint | `gate.sh` |
 | `check_server_deployed.py`, `test_check_server_deployed.py` | warns when a client push is ahead of the deployed server | `gate.sh`, `release.yml` |
-| `pr-checks.py`, `test_pr_checks.py` | fast and heavy PR checks | `pr-checks.yml`; the test in `server-ci.yml` |
-| `skip-audit.py`, `skip-allowlist.txt`, `skip-baseline.txt` | a test skipped in every CI step fails the run | `test.yml`, `.github/tests/test_skip_audit.py` |
-| `gotest-json.py` | `go test -json` to JUnit/JSONL for the sharded runs | `test.yml`, `skip-audit.py` |
+| `pr-checks.py`, `test_pr_checks.py` | fast and heavy PR checks | `hooks/pre-push`; the test in `ci-job.sh policy` |
+| `skip-audit.py`, `skip-allowlist.txt`, `skip-baseline.txt` | a test skipped in every CI step fails the run | `ci-job.sh skip-audit`, `.github/tests/test_skip_audit.py` |
+| `gotest-json.py` | `go test -json` to JUnit/JSONL for the sharded runs | `ci-job.sh`, `skip-audit.py` |
 | `testwrapper.py`, `flaky-tests.txt`, `test_testwrapper.py` | `go test` that reruns failed tests once; a pass on rerun still fails unless listed | the workflows that run `go test`, `pr-checks.py`, `remote-test.sh`, `win-test.sh`, `cli-root-tests.sh`, `server/Makefile` (`TESTWRAP`); the test in `server-ci.yml` |
-| `nightly.sh` | every fuzz target for a bounded time, and the Docker network-fault topology tests | `nightly.yml`; manual on a pool runner (`--host`) |
-| `cli-root-tests.sh` | cli tests that need root | `test.yml`, `server-ci.yml` |
+| `nightly.sh` | every fuzz target for a bounded time, and the Docker network-fault topology tests | `nightly.yml`; manual on a Linux test host (`--host`) |
+| `cli-root-tests.sh` | cli tests that need root | `ci-job.sh` |
 | `hooks/pre-push`, `hooks/test_pre_push.py` | gofmt and rollback checks here, go build and vet on a remote host ([below](#pre-push-hook)); the test compiles, so run it off oracle | `make hooks` installs it |
 
 ## Pre-push hook
@@ -32,7 +32,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 - **Remote:** `go build` and `go vet` of the changed Go packages in the pushed commit (and the CLI docs test when
   `cli/cmd/pb` changed), run by `remote-test.sh <host> prepush`. A failed or unfinished run refuses the push.
   A module that passed with the same Go sources is not checked again.
-- **Host:** `PB_PREPUSH_HOST=<name>` if set. Otherwise a `FREE` linuxpool runner from `runner board` with at least
+- **Host:** `PB_PREPUSH_HOST=<name>` if set. Otherwise a `FREE` Linux host from `runner board` with at least
   30 minutes of lease left, then `pbvm2`, `pbvm3` or `hermes`. The run holds the board lock and never uses a host
   another lane holds. If a host cannot start the check, the hook tries the next one (up to 4). Without a board,
   set `PB_PREPUSH_HOST`.
@@ -43,11 +43,13 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 
 | File | What | Called by |
 |---|---|---|
-| `ci-test.sh` | heavy suites on GitHub Actions for the committed HEAD | manual (AGENTS.md); `.github/tests/test_ci_test.py` |
+| `ci-job.sh` | every CI check, written once: the Linux jobs of `.circleci/config.yml` and the macOS and Windows jobs of `test.yml` call it | CircleCI, `test.yml` |
+| `ci_gate.py`, `test_ci_gate.py` | the `CI` check of a commit: waits for every CircleCI job | `test.yml` |
+| `ci-test.sh`, `circle-test.sh` | the committed HEAD on CI: the full suite (CircleCI and GitHub) or a narrowed job | manual (AGENTS.md); `.github/tests/test_ci_test.py` |
 | `remote-test.sh` | one module's tests on a spare host | manual (AGENTS.md) |
-| `win-test.sh` | cli/shared Go tests on Windows as a normal user's session runs them (unelevated token, elevated pass, ran-check) | `cross-platform.yml`; `win-remote-test.sh` |
-| `win-remote-test.sh` | one module's Windows tests on a winpool machine, in the console session (not the SSH logon) | manual (device-smoke README) |
-| `push.sh`, `test_push.py` | the shared-branch push path | manual (AGENTS.md); test in `server-ci.yml` |
+| `win-test.sh` | cli/shared Go tests on Windows as a normal user's session runs them (unelevated token, elevated pass, ran-check) | `test.yml` (platform job); `win-remote-test.sh` |
+| `win-remote-test.sh` | one module's Windows tests on a Windows test machine, in the console session (not the SSH logon) | manual (device-smoke README) |
+| `push.sh`, `test_push.py` | the shared-branch push path | manual (AGENTS.md); test in `ci-job.sh policy` |
 | `build-slot.sh` | fair queue for compiles on the shared build host | manual |
 | `perfdb.sh` | prints the isolated PostgreSQL DSN for the performance budgets | manual; named by `gate.sh` |
 
@@ -55,12 +57,12 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 
 | File | What | Called by |
 |---|---|---|
-| `branch-protection.sh`, `branch-protection.json`, `merge-queue.json` | the required-checks and merge-queue rule | manual (repo admin); `deploy/README.md`, `e2e.yml` cite the json |
+| `branch-protection.sh`, `branch-protection.json`, `merge-queue.json` | the required-checks and merge-queue rule | manual (repo admin); `deploy/README.md` cites the json |
 | `verify-main-protection.py` | checks the rule on GitHub | **unreferenced** |
 | `sentry-release.py` | creates a Sentry release and deploy | manual (`cli/docs/release-deployment.md`) |
 | `test_sentry_release.py` | its tests | **unreferenced**: `python3 tools/test_sentry_release.py` |
-| `release-version.sh` | release version format check | `release.yml`, `selfhost-release.yml`, `server-container.yml` |
-| `console-prod.sh` | production console deploy (build: `console-build.yml` on a GitHub runner); `PB_CONSOLE_COMMIT` builds a given commit | the release script (`release.sh`, outside the repo), manual; `deploy/console-host/`, `deploy/paperboat-console.service` mention it |
+| `release-version.sh` | release version format check | `release.yml` |
+| `console-prod.sh` | production console deploy (build: the `console-build` action of `release.yml` on a GitHub runner); `PB_CONSOLE_COMMIT` builds a given commit | the release script (`release.sh`, outside the repo), manual; `deploy/console-host/`, `deploy/paperboat-console.service` mention it |
 
 ## Device qualification (manual, on test machines)
 
@@ -74,10 +76,10 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 
 | Directory | What | Called by |
 |---|---|---|
-| `device-smoke/` | the device suite and its unit tests | `make smoke`, `cross-platform.yml`, `test.yml`, `final-recheck.yml`; see its README |
-| `quick-update/` | parallel feature runs after a build | `quick-update.yml`, `gate.sh` |
-| `probe/` | production canary and console probes | `server-ci.yml`, `deploy/*canary*` units, `deploy/staging.py` |
-| `e2e/` | core end-to-end (`TestE2ECore`) | `e2e.yml` |
+| `device-smoke/` | the device suite and its unit tests | `make smoke`, `ci-job.sh smoke`, `release.yml` (final-recheck); see its README |
+| `quick-update/` | parallel feature runs after a build | `release.yml` (quick-update), `gate.sh` |
+| `probe/` | production canary and console probes | `ci-job.sh policy`, `deploy/*canary*` units, `deploy/staging.py` |
+| `e2e/` | core end-to-end (`TestE2ECore`) | `ci-job.sh e2e` |
 | `loadtest/` | scale and failover runs | manual; cited by `server/internal/app/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
 | `compat/` | decodes upgrade artifacts with an older release | manual; named by a comment in `server/internal/peersessions/compat_emit_test.go`; its tests are **unreferenced** |
 
@@ -91,5 +93,5 @@ and name private test machines, so they never ship. Readers:
   worktrees, symlink `tools/device-smoke/results` to one directory.
 - `device-smoke/green_list.py` (checks that ever passed), `last_green.py` and `release_run.py`
   read the same directory (`last_green.py` also takes `--results-dir`).
-- `smoke.sh` and the other device scripts write there; `final-recheck.yml` uploads its own
+- `smoke.sh` and the other device scripts write there; the final-recheck run of `release.yml` uploads its own
   `final-recheck-*` files as CI artifacts.

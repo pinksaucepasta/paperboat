@@ -30,7 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// TestE2ECore is the core end-to-end check (e2e.yml "End-to-end core"; before a push: tools/ci-test.sh e2e).
+// TestE2ECore is the core end-to-end check (tools/ci-job.sh e2e; before a push: tools/ci-test.sh e2e).
 // The real server (this test binary run again as TestE2EServe, on PostgreSQL, behind TLS) and two real `pb`
 // daemons, each in its own systemd container with its own state, paired like a user pairs them. It asserts
 // exec both ways and managed SSH with a command, a team-owned machine (e2e_core_team_test.go); then restarts the server like a deploy (SIGTERM, start again
@@ -45,7 +45,7 @@ import (
 // per-run id, so two runs on one host never share or remove each other's containers).
 func TestE2ECore(t *testing.T) {
 	if os.Getenv("PAPERBOAT_E2E_CORE") == "" {
-		t.Skip("core end-to-end only: e2e.yml End-to-end core (PAPERBOAT_E2E_CORE=1, docker, PostgreSQL)")
+		t.Skip("core end-to-end only: tools/ci-job.sh e2e (PAPERBOAT_E2E_CORE=1, docker, PostgreSQL)")
 	}
 	if err := db.ValidateIsolatedTestDSN(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"), os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)

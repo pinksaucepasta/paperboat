@@ -55,7 +55,7 @@ exec 8>"${TMPDIR:-/tmp}/pb-remote-test-$host-$worktree.lock"
 flock 8
 . "$tools/runner-board.sh"
 [ "$module" != prepush ] || board_may_take=1 # the pre-push hook picks a free host itself
-# How long this run may take (minutes): the guard refuses a pool host that ends within that plus 20. Set PB_RUN_MIN to
+# How long this run may take (minutes): the guard refuses a host that ends within that plus 20. Set PB_RUN_MIN to
 # what it really takes.
 if [ -z "${PB_RUN_MIN:-}" ]; then
   case "$module $*" in prepush*) PB_RUN_MIN=15 ;; *' -run'*) PB_RUN_MIN=20 ;; cli\ * | server\ *) PB_RUN_MIN=60 ;; *) PB_RUN_MIN=30 ;; esac
@@ -91,7 +91,7 @@ shift 2
 if [ "$module" = cli ] && ! sudo -n true 2>/dev/null; then
   echo "remote-test: warning: $(hostname) has no passwordless sudo; cli root-updater and isolated-filesystem tests will fail here, run cli on tools/ci-test.sh or a host with passwordless sudo" >&2
 fi
-# Pool runners (GitHub hosted images) keep Go in the tool cache instead.
+# GitHub hosted runner images keep Go in the tool cache instead.
 for toolcache in "$HOME"/hostedtoolcache/go/1.27.4/*/bin; do [ -d "$toolcache" ] && PATH=$toolcache:$PATH; done
 export PATH=$HOME/.local/go1.27.4/bin:$HOME/go-sdk-1.27.4/bin:$PATH GOTOOLCHAIN=local
 if [ "$module" = prepush ]; then

@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# The one place the CI checks are written down. .circleci/config.yml runs every Linux job through it and .github/workflows/test.yml runs
+# the macOS and Windows jobs through it, so a step exists once. Nothing here is specific to a CI service except the Go install, which only
+# CircleCI's bare machine needs.
+#   tools/ci-job.sh <job>        env: RUN (go test -run pattern; narrows the run and skips the policy checks), COUNT (go test -count)
+# Jobs:
+#   shared cli relay edge helper server   one Go module: vet, policy and static analysis, go test -race, and the module's extra suites
+#   console admin                         bun run check
+#   smoke                                 the device harness's and quick-update's Python unit tests
+#   policy                                the repository's own checks (tools, deploy, probe, migration numbers, domains, doc links)
+#   e2e | e2e-multi                       the end-to-end core / three server instances
+#   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
+#   skip-audit                            tools/skip-audit.py over the events of every Go job (gotest-events/<job>/*.jsonl)
+#   platform                              macOS or Windows: MODULE=shared|cli; SHARED_STEPS=false skips go build and go vet;
+#                                         PACKAGES, RACE, NATIVE as in .github/workflows/test.yml
+# Every check of a job runs even after one fails; the exit status is 1 when any failed.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1}
+[ -n "$job" ] || { sed -n '2,3p;5,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+events=$root/gotest-events/$job; mkdir -p "$events"
+export GOTEST_EVENTS=$events PATH=/usr/local/go/bin:$HOME/.bun/bin:$PATH
+wrapper=$root/tools/testwrapper.py
+failed=0
+step() { printf '\n=== %s ===\n' "$*"; }
+# check cmd...: a step that must not stop the others
+check() { "$@" || failed=1; }
+in_dir() { (cd "$1" && shift && "$@") || failed=1; } # in_dir DIR cmd...: check, in another directory
+
+install_go() { # CircleCI's machine image has no Go of the repo's version; GitHub's runners get theirs from actions/setup-go
+  [ -n "${CIRCLECI:-}" ] || return 0
+  local v; v=$(awk '$1 == "go" {print $2; exit}' go.work)
+  curl -fsSL "https://go.dev/dl/go$v.linux-amd64.tar.gz" | sudo tar -xz -C /usr/local
+  go version
+}
+apt_install() { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends "$@" >/dev/null; }
+install_pwsh() { # GitHub's runners ship PowerShell; this machine does not (the TestInstallPowerShell* and real-shell tests skip without it)
+  command -v pwsh >/dev/null && return
+  curl -fsSL -o /tmp/packages-microsoft-prod.deb "https://packages.microsoft.com/config/ubuntu/$(. /etc/os-release && echo "$VERSION_ID")/packages-microsoft-prod.deb" &&
+    sudo dpkg -i /tmp/packages-microsoft-prod.deb >/dev/null && apt_install powershell || echo "WARNING: PowerShell was not installed; its tests will skip and the skip audit fails"
+}
+start_postgres() { # NAME PORT DB [postgres args...]: an empty PostgreSQL in a container, ready
+  local name=$1 port=$2 db=$3; shift 3
+  docker run -d --name "$name" -p "$port:5432" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB="$db" postgres:17 "$@" >/dev/null
+  for _ in $(seq 60); do docker exec "$name" pg_isready -U postgres -d "$db" -q 2>/dev/null && return 0; sleep 1; done
+  docker logs "$name"; return 1
+}
+# run_go FILE [--verbose] [go test args...]: go test through the flaky-test wrapper, its events saved for the skip audit. --verbose (and
+# any narrowed run) prints every test, so a run's log shows each test that ran (--- PASS).
+run_go() {
+  local file=$1 verbose=(); shift
+  [ "${1:-}" != --verbose ] || { verbose=(--verbose); shift; }
+  python3 "$wrapper" --save "$events/$file.jsonl" ${RUN:+--verbose} "${verbose[@]}" go test "$@"
+}
+
+go_module() {
+  local module=$job run=() pg=false
+  [ "$module" = server ] || [ "$module" = edge ] && pg=true
+  [ -z "$RUN" ] || run=(-run "$RUN")
+  install_go
+  if $pg; then
+    start_postgres pg 5432 lane_test || failed=1
+    apt_install postgresql-client
+    export PGPASSWORD=postgres
+    export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable&statement_timeout=600000'
+  fi
+  if [ "$module" = cli ]; then
+    apt_install zsh libnss3-tools # TestPasteAndDropIntoShells/zsh and the NSS trust tests (certutil) must run, not skip
+    install_pwsh
+  fi
+  cd "$root/$module" || exit 2
+  [ "$module" != shared ] || check ../tools/check-shared-imports.sh
+  step "gofmt"; unformatted=$(gofmt -l .); [ -z "$unformatted" ] || { echo "gofmt: $unformatted"; failed=1; }
+  step "go vet"; check go vet ./...
+  if [ -z "$RUN" ]; then
+    if [ "$module" = server ]; then
+      step "server policy checks, static analysis, reproducible build, binary size, vulnerabilities, licenses"
+      apt_install python3-yaml python3-cryptography ripgrep
+      check /usr/bin/python3 -m unittest discover -s ../.github/tests -p 'test_*.py'
+      check make -k policy-checks static-analysis reproducible-builds binary-size-check vulnerability-check license-check
+    else
+      step "source policy and static analysis"
+      apt_install ripgrep
+      check ../tools/verify-source-policy.sh "$module"; check ../tools/verify-static-analysis.sh "$module"
+    fi
+  fi
+  if [ "$module" = server ]; then # the packaged-helper enrollment tests run a real pbh
+    (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh
+  fi
+  step "go test -race"
+  check run_go main -race -count="$COUNT" -timeout 30m -exec "$root/tools/pg-test-exec.sh" "${run[@]}" ./...
+  case $module in
+    server) server_extras ;; cli) cli_extras ;; edge) edge_extras ;; helper) helper_extras ;;
+  esac
+  step "tests left the tree clean" # a test that changes a tracked file or leaves an untracked one fails here
+  status=$(git -C "$root" status --porcelain); [ -z "$status" ] || { echo "tests changed tracked files or left untracked files behind:"; echo "$status"; failed=1; }
+}
+
+# wants PATTERN: the extra suite runs in a full run, or in a narrowed one whose -run names it
+wants() { [ -z "$RUN" ] || [[ $RUN == *$1* ]]; }
+
+server_extras() {
+  local t n=0 tests
+  if wants PgBouncer; then
+    step "server behind PgBouncer (transaction pooling)" # its own role: the test stores role defaults (ALTER ROLE ... SET)
+    psql -h localhost -U postgres -qc "create role pgb_app login superuser password 'pgb_app_test'"
+    psql -h localhost -U postgres -qc "create database lane_pgbouncer_test owner pgb_app"
+    apt_install pgbouncer
+    sudo systemctl stop pgbouncer # the package starts its own service on 6432
+    printf '%s\n' '[databases]' 'lane_pgbouncer_test = host=127.0.0.1 port=5432 dbname=lane_pgbouncer_test' '[pgbouncer]' \
+      'listen_addr = 127.0.0.1' 'listen_port = 6432' 'auth_type = scram-sha-256' 'auth_file = /tmp/pgbouncer-users.txt' \
+      'pool_mode = transaction' 'max_prepared_statements = 1000' 'default_pool_size = 20' 'logfile = /tmp/pgbouncer.log' \
+      'pidfile = /tmp/pgbouncer.pid' > /tmp/pgbouncer.ini
+    printf '"pgb_app" "%s"\n' "$(psql -h localhost -U postgres -Atc "select rolpassword from pg_authid where rolname='pgb_app'")" > /tmp/pgbouncer-users.txt
+    pgbouncer -d /tmp/pgbouncer.ini; sleep 1
+    PAPERBOAT_TEST_PGBOUNCER_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:6432/lane_pgbouncer_test?sslmode=disable" \
+    PAPERBOAT_TEST_DATABASE_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:5432/lane_pgbouncer_test?sslmode=disable" \
+      check run_go pgbouncer --verbose -race -count=1 -run '^TestServerRunsBehindTransactionPoolingPgBouncerOnPostgres$' ./internal/db
+    tail -20 /tmp/pgbouncer.log || true
+  fi
+  if wants Performance; then
+    step "server performance budgets (seeded PostgreSQL)" # no -race: it measures latency
+    psql -h localhost -U postgres -qc "create database lane_perf_test"
+    PAPERBOAT_PERF_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_perf_test?sslmode=disable" \
+      check run_go perf --verbose -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app
+  fi
+  if wants PredicateLockPool; then
+    step "usermachines on a tiny predicate-lock pool" # restart-only setting: its own PostgreSQL with the pool the tests' skip message names
+    start_postgres predpool 5433 lane_predpool_test -c max_pred_locks_per_transaction=10 -c max_connections=60 -c max_wal_senders=0 \
+      -c wal_level=minimal -c max_worker_processes=2 -c autovacuum_max_workers=2 || failed=1
+    PAPERBOAT_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5433/lane_predpool_test?sslmode=disable&statement_timeout=600000" \
+      check run_go predpool --verbose -race -count=1 -timeout 15m -run 'PredicateLockPoolIsSmallOnPostgres$' ./internal/usermachines
+    # A skip exits 0, and the skip audit allows this one: the tests must have passed here.
+    for t in TestRevokeCompletesWhenThePredicateLockPoolIsSmallOnPostgres TestFinalDeleteOfAMachineWithManySessionsCompletesWhenThePredicateLockPoolIsSmallOnPostgres; do
+      [ -n "$RUN" ] || grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/predpool.jsonl" || { echo "the tiny-pool test $t skipped or did not run"; failed=1; }
+    done
+  fi
+  step "migration tests (each on its own empty database)"
+  tests=$(grep -l PAPERBOAT_MIGRATION_TEST_DATABASE_DSN internal/db/*_test.go | xargs grep -ho '^func Test[A-Za-z0-9_]*' | sed 's/^func //')
+  [ -z "$RUN" ] || tests=$(grep -E -- "$RUN" <<<"$tests" || true)
+  for t in $tests; do
+    n=$((n + 1))
+    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test"
+    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
+      check python3 "$wrapper" --save "$events/migrations.jsonl" go test -race -count=1 -run "^${t}\$" ./internal/db
+  done
+}
+
+cli_extras() {
+  local run=(); [ -z "$RUN" ] || run=(-run "$RUN" -v)
+  step "cli tests that need root (under sudo)"
+  PB_TESTWRAPPER_SAVE="$events/root.jsonl" check ../tools/cli-root-tests.sh "${run[@]}"
+  [ -z "$RUN" ] || return 0
+  step "cli container installs and Windows executable branding" # pulls images and installs OpenSSH in them; cross-compiles cmd/pb twice
+  PB_CONTAINER_TESTS=1 PB_WINRES_BUILD_CHECK=1 check run_go container-install --verbose -count=1 -timeout 30m -run '^TestInstallerInstallsOpenSSHInMinimalContainers$' ./tools
+  PB_CONTAINER_TESTS=1 PB_WINRES_BUILD_CHECK=1 check run_go winres --verbose -count=1 -timeout 30m -run '^TestBuiltWindowsExecutableNamesPaperboat$' ./tools/mkwinres
+}
+
+edge_extras() {
+  wants Drain || return 0
+  step "browser terminal drain across updates (edge + machine)" # the machine side is a compiled test binary built in cli
+  (cd ../cli && go test -c -o /tmp/drain-machine.test ./cmd/browserterminal-wasm) || { failed=1; return; }
+  PAPERBOAT_DRAIN_MACHINE_TEST_BINARY=/tmp/drain-machine.test \
+    run_go drain --verbose -race -count=1 -timeout 10m -run '^TestBrowserTerminalDrainAcrossUpdates$' ./internal/runtime | tee /tmp/drain.log
+  [ "${PIPESTATUS[0]}" = 0 ] || failed=1
+  # A skipped test passes silently: both sides must show their PASS line.
+  grep -q -- '--- PASS: TestBrowserTerminalDrainAcrossUpdates' /tmp/drain.log && grep -q -- '--- PASS: TestBrowserTerminalDrainMachine' /tmp/drain.log ||
+    { echo "the browser terminal drain check did not pass on both sides"; failed=1; }
+}
+
+helper_extras() {
+  wants DockerEdge || return 0
+  step "docker edge handover (local fixture image)"
+  docker pull alpine:3.21 >/dev/null
+  PAPERBOAT_TEST_DOCKER_BASE_IMAGE=alpine:3.21 check run_go docker-handover --verbose -race -count=1 -timeout 10m \
+    -run '^(TestDockerEdgeInstallHandsOverWithoutStoppingTheServingContainer|TestDockerEdgeOnlyUpgradeAdoptsRelayAndHandsOverEdge)$' ./internal/containers
+}
+
+bun_module() { # console and admin
+  local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' "$job/package.json")
+  [ -n "${CIRCLECI:-}" ] && { curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null; install_go; } # the console's WASM builds need Go
+  cd "$job" && step "bun install" && check bun install --frozen-lockfile && step "bun run check" && check bun run check
+}
+
+smoke_job() {
+  export PATH=/usr/bin:$PATH # the system python3 (the image's pyenv one has no apt packages)
+  apt_install sshpass python3-pexpect
+  check python3 -m unittest discover -s tools/device-smoke -p 'test_*.py' -v
+  check python3 -m unittest discover -s tools/quick-update -p 'test_*.py' -v
+}
+
+policy_job() {
+  export PATH=/usr/bin:$PATH
+  install_go; apt_install python3-yaml python3-cryptography ripgrep
+  check python3 -m unittest discover -s tools -p test_pr_checks.py
+  check python3 -m unittest discover -s tools -p test_push.py
+  check python3 -m unittest discover -s tools -p test_ci_gate.py
+  check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
+  check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
+  check python3 tools/check_doc_links.py; in_dir tools python3 -m unittest test_check_doc_links
+  in_dir tools python3 -m unittest test_check_server_deployed
+  check python3 -m unittest discover -s deploy -p 'test_*.py'
+  d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)
+  [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
+  check python3 -m unittest discover -s tools/probe -p 'test_*.py'; check bash tools/probe/test_probe.sh
+  in_dir tools python3 -m unittest test_progress
+}
+
+e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is set) or e2e-multi (tools/e2e/run.sh)
+  install_go
+  start_postgres pg 5432 e2e_test || failed=1
+  export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/e2e_test?sslmode=disable'
+  if [ "$job" = e2e-multi ]; then E2E_STAGES='pair exec multi' check tools/e2e/run.sh; return; fi
+  echo "127.0.0.1 e2e-server.example.test" | sudo tee -a /etc/hosts >/dev/null # the edge's control client dials the server by name
+  sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null # the edge serves HTTP and HTTPS on 80 and 443
+  cd server || exit 2
+  PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 ../tools/testwrapper.py go test -count=1 -timeout 45m -v -run '^TestE2ECore$' ./internal/app | tee /tmp/core.log
+  [ "${PIPESTATUS[0]}" = 0 ] || failed=1
+  grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
+}
+
+skip_audit() { # No silent skips: a Go test that skipped in every step and ran in none fails, unless tools/skip-allowlist.txt names where it runs.
+  # A narrowed run skips most tests by design, so only full runs are audited (a narrowed one has RUN set).
+  [ -z "$RUN" ] || { echo "skip audit: a narrowed run is not audited"; return 0; }
+  check python3 tools/skip-audit.py tools/skip-allowlist.txt tools/skip-baseline.txt gotest-events/*/*.jsonl
+}
+
+platform_job() { # macOS and Windows: build, vet and test shared or cli; Go comes from actions/setup-go
+  local module=${MODULE:?} packages=${PACKAGES:-./...}
+  cd "$root/$module" || exit 2
+  if [ "${SHARED_STEPS:-true}" = true ]; then step "go build"; check go build ./...; step "go vet"; check go vet ./...; fi
+  step "tests"
+  if [ "${RUNNER_OS:-}" = Windows ]; then
+    EVENTS="$RUNNER_TEMP/gotest-events" check "$root/tools/win-test.sh" # the unelevated token plus an elevated pass
+    return
+  fi
+  # A package list given by hand (a shard of tools/ci-shards.py) may name packages this OS excludes by build constraints, which go test
+  # refuses as "setup failed": keep the packages that have tests here. No package left means nothing to run.
+  if [ "$packages" != "./..." ]; then
+    packages=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $packages)
+    [ -n "$packages" ] || { echo "no test packages for ${RUNNER_OS:-this OS} in this shard"; return 0; }
+  fi
+  # shellcheck disable=SC2086 # RACE and the package list are word lists
+  check python3 "$wrapper" --save "$RUNNER_TEMP/gotest-events/${RUNNER_OS:-local}.jsonl" go test ${RACE:-} -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $packages
+}
+
+case $job in
+  shared | cli | relay | edge | helper | server) go_module ;;
+  console | admin) bun_module ;;
+  smoke) smoke_job ;;
+  policy) policy_job ;;
+  e2e | e2e-multi) e2e_job ;;
+  skip-audit) skip_audit ;;
+  platform) platform_job ;;
+  release) check tools/release-rehearsal.sh ;; # the whole release deploy, three runs (deploy/README.md "Release deploy"); only when named
+  *) echo "ci-job: unknown job '$job'" >&2; exit 2 ;;
+esac
+exit $failed

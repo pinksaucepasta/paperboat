@@ -1,5 +1,5 @@
 #!/bin/bash
-# run.sh: the quick all-rows `pb update` run on a GitHub-hosted runner (the .github/workflows/quick-update.yml job).
+# run.sh: the quick all-rows `pb update` run on a GitHub-hosted runner (the quick-update job of .github/workflows/release.yml).
 # The runner is the target (user runner, real systemd, like a VM); the controller is a systemd container beside it.
 # Builds QV_SRC's HEAD twice (baseline dev-<sha8>-gh<run>-<n>, candidate <same>-r1), pairs both under the throwaway prefix
 # lanegapgh<run>x<n>-, runs features.py (held CLI + browser terminals, exec, ssh, send, preview, tunnel) and

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Run one module's Go tests for the committed HEAD on a winpool machine, in the same kind of session CI uses.
-#   tools/win-remote-test.sh <winpool-N> <cli|shared> [package...]       env: RUN (-run regexp) COUNT RACE (-race) NATIVE=1 (OpenSSH native qualification, see win-test.sh)
+# Run one module's Go tests for the committed HEAD on a Windows test machine (an SSH host name), in the same kind of session CI uses.
+#   tools/win-remote-test.sh <host> <cli|shared> [package...]       env: RUN (-run regexp) COUNT RACE (-race) NATIVE=1 (OpenSSH native qualification, see win-test.sh)
 # A raw SSH logon is a network session in session 0: the suite shows over a hundred failures there that are not product
 # bugs (no console, pipes, child processes; git cannot create folders). So this starts tools/win-test.sh as a scheduled
 # task of the machine's own user, interactive and highest: it runs in the logged-on console session, as the GitHub
-# runner's steps do (cross-platform.yml). Only committed files are tested. Each host runs one job at a time,
+# runner's steps do (test.yml's platform job). Only committed files are tested. Each host runs one job at a time,
 # and a host on the runner board is refused unless you hold its lock (tools/runner-board.sh).
 # Prints the log; the go test -json events and the log are copied to ${WIN_TEST_OUT:-$TMPDIR/pb-win-test-<host>-<sha>}.
 set -euo pipefail
@@ -13,7 +13,6 @@ set -euo pipefail
 host=$1 module=$2
 shift 2
 case $module in cli | shared) ;; *) echo "win-remote-test: module must be cli or shared (the others have no Windows code)" >&2; exit 2 ;; esac
-case $host in winpool-*) ;; *) echo "win-remote-test: host must be a winpool machine (tools/device-smoke/winpool.sh start)" >&2; exit 2 ;; esac
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
@@ -23,7 +22,7 @@ worktree=$(printf %s "${root##*/}" | tr -c 'A-Za-z0-9._-' _)
 exec 8>"${TMPDIR:-/tmp}/pb-win-remote-test-$host.lock"
 flock 8
 . tools/runner-board.sh
-export PB_RUN_MIN="${PB_RUN_MIN:-60}" # the guard refuses a pool host that ends within this plus 20
+export PB_RUN_MIN="${PB_RUN_MIN:-60}" # the guard refuses a host that ends within this plus 20
 board_guard "win-remote-test: $worktree $module $sha" "$host"
 trap board_release EXIT
 

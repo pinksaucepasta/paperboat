@@ -6,7 +6,7 @@
 #             (tc netem) and blocked UDP (iptables). Needs Docker; runs through tools/testwrapper.py.
 #
 #   tools/nightly.sh [fuzz] [topology]               run here (default both)
-#   tools/nightly.sh --host HOST [fuzz] [topology]   run the committed HEAD on a Linux test host (a linuxpool runner)
+#   tools/nightly.sh --host HOST [fuzz] [topology]   run the committed HEAD on a Linux test host
 # Every target and check runs even after a failure; the exit status is 1 if any failed.
 set -uo pipefail
 
@@ -28,7 +28,7 @@ if [ -n "$host" ]; then
   worktree=$(printf %s "${root##*/}" | tr -c 'A-Za-z0-9._-' _)-nightly
   sha=$(git rev-parse --short HEAD) || exit 2
   . tools/runner-board.sh
-  export PB_RUN_MIN="${PB_RUN_MIN:-90}" # the guard refuses a pool host that ends within this plus 20
+  export PB_RUN_MIN="${PB_RUN_MIN:-90}" # the guard refuses a host that ends within this plus 20
   board_guard "nightly: $worktree $sha" "$alias" "$host"
   stage=$(mktemp -d "${TMPDIR:-/tmp}/pb-nightly.XXXXXX") || exit 2
   trap 'rm -rf "$stage"; board_release' EXIT

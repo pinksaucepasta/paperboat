@@ -44,7 +44,7 @@ def assign(job_list, hosts, no_sudo=(), no_server=()):
 
 
 def reachable(hosts):
-    """Hosts that answer ssh now: a linuxpool runner's tunnel can be down (22405/22406 refused), which failed jobs at start."""
+    """Hosts that answer ssh now: a host's tunnel can be down, which failed jobs at start."""
     up = []
     for host in hosts:
         ok = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, "true"], capture_output=True).returncode == 0

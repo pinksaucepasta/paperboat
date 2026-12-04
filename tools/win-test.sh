@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run a module's Go tests on Windows the way a normal user's session does. Run it from the module directory
-# (cli or shared) in an INTERACTIVE session: a GitHub Actions step, or tools/win-remote-test.sh on a winpool machine.
+# (cli or shared) in an INTERACTIVE session: a GitHub Actions step, or tools/win-remote-test.sh on a Windows test machine.
 # A raw SSH logon is a network session (no console, no pipes or child processes for some tests, git cannot create
 # folders): its results are not signal.
 #   env: PACKAGES (default ./...)  RUN (go test -run)  COUNT (default 1)  RACE (-race or empty)  EVENTS (dir for go test -json logs)

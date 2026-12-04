@@ -1,4 +1,4 @@
-"""The controller's runner board (`~/bin/runner`, or PB_RUNNER_TEST): lease ends, dead hosts, and pools-keep.sh (mocks only).
+"""The controller's runner board (`~/bin/runner`, or PB_RUNNER_TEST): lease ends, dead hosts and the static host list (mocks only).
 
 The board tool lives on the controller, not in this repository: without it its tests are skipped.
 """
@@ -375,42 +375,6 @@ class StaticHostsTest(Base):
         begun = time.time()
         self.assertEqual(self.board()['az-12'], 'az-12 down FREE')
         self.assertLess(time.time() - begun, 10, 'one after another would take 24 s')
-
-
-class SupervisorTest(Base):
-    def supervisor(self, *args, **extra):
-        return subprocess.run(['bash', str(HERE / 'pools-keep.sh'), *args], env=self.env(**extra), capture_output=True,
-                              text=True, timeout=60)
-
-    def test_start_runs_keep_in_a_unit_that_restarts_it_and_passes_no_tokens(self):
-        done = self.supervisor('start', 'linuxpool', '12', '4', GH_TOKEN='sekrit', POOL_KEEP_IDLE='900')
-        self.assertEqual(done.returncode, 0, done.stderr)
-        call = next(line for line in self.log.read_text().splitlines() if line.startswith('systemd-run'))
-        for part in ('[--unit=pb-keep-linuxpool]', '[--property=Restart=on-failure]', '[--setenv=POOL_KEEP_IDLE=900]',
-                     f'[{HERE}/pools-keep.sh] [run] [linuxpool]', 'pools-keep.sh exited linuxpool'):
-            self.assertIn(part, call)
-        self.assertNotIn('sekrit', call)
-        self.assertEqual((self.claims / 'keep.target').read_text(), '12 4\n')
-
-    def test_an_unsupervised_keep_is_named_and_no_second_one_is_started(self):
-        (self.claims / 'keep.pid').write_text('4242\n')
-        with open(self.claims / 'keep.lock', 'w') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            done = self.supervisor('start', 'linuxpool', '12')
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn('unsupervised linuxpool keep runs as pid 4242', done.stderr)
-        self.assertNotIn('systemd-run', self.log.read_text())
-
-    def test_why_the_unit_ended_is_logged(self):
-        self.supervisor('exited', 'macpool', SERVICE_RESULT='signal', EXIT_CODE='killed', EXIT_STATUS='KILL')
-        self.assertIn('macpool supervisor: keep ended: result=signal code=killed status=KILL: systemd restarts it',
-                      (self.root / 'keep.log').read_text())
-
-    def test_bad_arguments_are_refused(self):
-        for args in (('start', 'linuxpool'), ('start', 'nopool', '3'), ('start', 'linuxpool', '3', '9'), ('stop', 'x')):
-            with self.subTest(args=args):
-                self.assertNotEqual(self.supervisor(*args).returncode, 0)
-        self.assertNotIn('systemd-run', self.log.read_text())
 
 
 @unittest.skipUnless(RUNNER.exists(), f'no {RUNNER}')
