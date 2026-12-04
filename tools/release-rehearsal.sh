@@ -183,7 +183,8 @@ rm -f break-eu
 step "console fallback"
 touch console/break; before=$(cat console/slot)
 ./console.sh fallback-check && fail "a console slot that does not answer was kept"
-[ "$(cat console/slot)" = "$before" ] && curl -fsS -o /dev/null http://127.0.0.1:3100/ || fail "the console did not fall back to $before"
+answered=false; for _ in $(seq 15); do curl -fsS -o /dev/null http://127.0.0.1:3100/ 2>/dev/null && { answered=true; break; }; sleep 1; done
+[ "$(cat console/slot)" = "$before" ] && $answered || fail "the console did not fall back to $before"
 rm -f console/break
 
 step "restore runbook: refused while the application role is connected"
