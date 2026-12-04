@@ -188,7 +188,7 @@ answered=false; for _ in $(seq 15); do curl -fsS -o /dev/null http://127.0.0.1:3
 rm -f console/break
 
 step "restore runbook: refused while the application role is connected"
-dump=$(ls -1t backups/database-*.dump | head -n1)
+dump=$(sudo ls -1t backups | grep "^database-.*\.dump$" | head -n1)
 docker exec -e PGUSER=paperboat -e PAPERBOAT_DATABASE_ROLE=paperboat paperboat-postgres-1 /dbscripts/restore-database.sh "/var/backups/paperboat/${dump##*/}" &&
   fail "restore ran while a server was connected"
 echo "REHEARSAL PASSED: bad build stopped at canary, good build through every step, EU red rolled back alone, console fell back"
