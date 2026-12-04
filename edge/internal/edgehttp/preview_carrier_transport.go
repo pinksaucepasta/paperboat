@@ -317,16 +317,15 @@ func (r *DataCarrierPreviewRegistry) Detach(routeID string, identity datacarrier
 	if r.closed {
 		return nil
 	}
-	if r.removeStandbyLocked(routeID, func(standby *dataCarrierPreviewRouteEntry) bool {
-		return standby.route.Revision == revision && standby.route.Identity == identity
-	}) {
-		return nil
-	}
+	// The current entry first: after a redial its standby has the same identity and revision, and matching the
+	// standby alone left the live carrier serving a withdrawn route.
 	entry := r.byRoute[routeID]
-	if entry == nil {
-		return nil
-	}
-	if entry.route.Revision != revision || entry.route.Identity != identity {
+	if entry == nil || entry.route.Revision != revision || entry.route.Identity != identity {
+		if r.removeStandbyLocked(routeID, func(standby *dataCarrierPreviewRouteEntry) bool {
+			return standby.route.Revision == revision && standby.route.Identity == identity
+		}) || entry == nil {
+			return nil
+		}
 		return ErrDataCarrierPreviewRegistryStale
 	}
 	r.dropStandbyLocked(routeID)
@@ -351,14 +350,11 @@ func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.Expec
 	matches := func(route DataCarrierPreviewRoute) bool {
 		return route.OperationID == admission.OperationID && route.AttachmentGeneration == admission.AttachmentGeneration && route.Identity == admission.Identity && route.Revision == admission.RouteRevision && route.EdgeProcessEpoch == admission.EdgeProcessEpoch
 	}
-	if r.removeStandbyLocked(admission.RouteID, func(standby *dataCarrierPreviewRouteEntry) bool { return matches(standby.route) }) {
-		return nil
-	}
 	entry := r.byRoute[admission.RouteID]
-	if entry == nil {
-		return nil
-	}
-	if !matches(entry.route) {
+	if entry == nil || !matches(entry.route) { // the current entry first, as in Detach
+		if r.removeStandbyLocked(admission.RouteID, func(standby *dataCarrierPreviewRouteEntry) bool { return matches(standby.route) }) || entry == nil {
+			return nil
+		}
 		return ErrDataCarrierPreviewRegistryStale
 	}
 	r.dropStandbyLocked(admission.RouteID)

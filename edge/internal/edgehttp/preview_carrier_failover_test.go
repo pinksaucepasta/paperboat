@@ -109,3 +109,36 @@ func TestPreviewPostOnAClosingCarrierIsNotRetried(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+// Withdrawing a route that redialed (its standby has the same identity and revision as the live entry) closes the
+// live carrier and every standby. Before, the withdrawal matched the standby first and the live carrier kept serving
+// the withdrawn route.
+func TestPreviewWithdrawAfterRedialClosesLiveCarrier(t *testing.T) {
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = registry.Close() })
+	identity := testEdgePreviewIdentity(1, 1)
+	oldServer, _ := testEdgePreviewCarrierPair(t, identity)
+	newServer, _ := testEdgePreviewCarrierPair(t, identity)
+	if err := registry.Attach(failoverRoute(oldServer, 7)); err != nil {
+		t.Fatal(err)
+	}
+	redial := failoverRoute(newServer, 7)
+	if err := registry.Attach(redial); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := registry.Lookup(redial.Hostname); !ok || got.Server != newServer {
+		t.Fatal("the redialed carrier did not take the route")
+	}
+	if err := registry.Detach(redial.RouteID, identity, redial.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := registry.Lookup(redial.Hostname); ok {
+		t.Fatal("a withdrawn route is still served by its live carrier")
+	}
+	if candidates := registry.candidates(redial.Hostname); len(candidates) != 0 {
+		t.Fatalf("withdrawn route keeps %d carriers", len(candidates))
+	}
+}
