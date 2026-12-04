@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io/fs"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,7 +23,34 @@ var migrationsFS embed.FS
 
 const migrationsDir = "migrations"
 
-func Migrate(ctx context.Context, d *DB) error {
+// postDeployMarker on a migration's first line makes it a post-deployment migration: a canary or rollout applies only
+// the migrations before the first pending one (MigratePreDeploy), and the full Migrate after the promote runs the rest.
+// GitLab's post-deployment migrations: https://docs.gitlab.com/development/database/post_deployment_migrations/
+const postDeployMarker = "-- +paperboat post-deploy"
+
+// Migrate applies every pending migration, post-deployment ones included.
+func Migrate(ctx context.Context, d *DB) error { return migrate(ctx, d, false) }
+
+// MigratePreDeploy applies pending migrations up to, not including, the first post-deployment one.
+func MigratePreDeploy(ctx context.Context, d *DB) error { return migrate(ctx, d, true) }
+
+// postDeployPending is true when the next migration after version is a post-deployment migration.
+func postDeployPending(fsys fs.FS, version int64) (bool, error) {
+	migrations, err := goose.CollectMigrations(migrationsDir, version, goose.MaxVersion)
+	if err != nil || len(migrations) == 0 {
+		if errors.Is(err, goose.ErrNoMigrationFiles) {
+			err = nil
+		}
+		return false, err
+	}
+	body, err := fs.ReadFile(fsys, migrations[0].Source)
+	if err != nil {
+		return false, fmt.Errorf("read migration %d: %w", migrations[0].Version, err)
+	}
+	return strings.HasPrefix(string(body), postDeployMarker), nil
+}
+
+func migrate(ctx context.Context, d *DB, preDeployOnly bool) error {
 	if err := d.Direct().Ping(ctx); err != nil {
 		return fmt.Errorf("ping direct database: %w", err)
 	}
@@ -62,6 +91,15 @@ func Migrate(ctx context.Context, d *DB) error {
 		return err
 	}
 	for failures := 0; ; {
+		if preDeployOnly {
+			version, err := goose.GetDBVersionContext(ctx, migrations)
+			if err != nil {
+				return fmt.Errorf("read migration version: %w", err)
+			}
+			if post, err := postDeployPending(migrationsFS, version); err != nil || post {
+				return err
+			}
+		}
 		err := goose.UpByOneContext(ctx, migrations, migrationsDir)
 		if errors.Is(err, goose.ErrNoNextVersion) {
 			break

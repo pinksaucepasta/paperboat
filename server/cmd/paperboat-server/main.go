@@ -167,6 +167,10 @@ func runAdminProvisionUsageKey(args []string, stdout, stderr io.Writer) error {
 }
 
 func runMigrate(args []string, stdout, stderr io.Writer) error {
+	run := db.Migrate
+	if len(args) > 0 && args[0] == "--pre-deploy" { // the canary and rollout phase: post-deployment migrations wait for the promote
+		run, args = db.MigratePreDeploy, args[1:]
+	}
 	cfg, err := loadCommandConfig(args, stderr)
 	if err != nil {
 		return err
@@ -176,7 +180,7 @@ func runMigrate(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	if err := db.Migrate(context.Background(), store); err != nil {
+	if err := run(context.Background(), store); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(stdout, "database migrations applied")
@@ -290,7 +294,7 @@ func printUsage(w io.Writer) {
 
 Usage:
   paperboat-server serve [-config path] [-dump-config]
-  paperboat-server migrate
+  paperboat-server migrate [--pre-deploy] [-config path]
   paperboat-server db-role-defaults [-config path]
   paperboat-server admin usage-key provision [flags]
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
