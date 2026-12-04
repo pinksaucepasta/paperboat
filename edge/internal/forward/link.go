@@ -253,6 +253,11 @@ func (m *Mesh) install(l *link) (*link, bool) {
 			// serve them, then close it.
 			m.wg.Go(func() { m.runLink(ctx, l) })
 			m.wg.Go(func() { m.drainLink(ctx, l) })
+			if old.dialer == m.cfg.NodeID {
+				// The peer dials us only when it has no live link: ours may be half-open (dead at the peer). Check it
+				// now instead of waiting for keepalive, so the peer's next dial is installed.
+				m.wg.Go(func() { probeLink(old) })
+			}
 			m.mu.Unlock()
 			return old, false
 		}
@@ -277,6 +282,15 @@ const duplicateDrain = 30 * time.Second
 // duplicateQuiet is how long a losing duplicate must carry no visitor before it closes: the peer may still open one
 // on it until it installs the kept link itself, a handshake later.
 const duplicateQuiet = time.Second
+
+// probeLink pings l now, as keepalive would on its next round (15 s away), and closes it when the ping fails (no
+// answer within yamux's write timeout): it is half-open, and closing it lets linkDown withdraw it so the peer's next
+// dial is installed. A live link answers and nothing changes. Ping ends when the link closes, so Stop waits for it.
+func probeLink(l *link) {
+	if _, err := l.sess.Ping(); err != nil {
+		_ = l.sess.Close()
+	}
+}
 
 // drainLink closes a losing duplicate once no visitor forwarded over it in either direction has been open for
 // duplicateQuiet, at most

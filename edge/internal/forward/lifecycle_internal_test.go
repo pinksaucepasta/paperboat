@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"slices"
 	"sync/atomic"
@@ -488,6 +489,37 @@ func TestReplacedLinkKeepsCompleteWatch(t *testing.T) {
 		listed := len(m.dir.Holders("app.example.test")) != 0
 		if listed == partial {
 			t.Fatalf("partial snapshot %v: listed after the replacement = %v", partial, listed)
+		}
+	}
+}
+
+// TestHalfOpenKeptLinkIsProbed: when the peer dials us while we keep our own link to it (ours wins the duplicate
+// check), ours is pinged; a half-open one (the peer no longer answers) is closed and withdrawn once its ping fails so
+// the peer's next dial is installed. Before, it lived until keepalive noticed (up to 25 s).
+func TestHalfOpenKeptLinkIsProbed(t *testing.T) {
+	m := internalMesh(t, &stubHolders{}, nil)
+	y := testPeer("zz", 1, "") // z < zz: our link wins the duplicate check
+	setPeers(t, m, y)
+	near, far := net.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, far) }() // the peer side is gone: nothing answers
+	t.Cleanup(func() { _ = near.Close(); _ = far.Close() })
+	sess, err := yamux.Server(near, m.yamuxConfig(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &link{peer: y, sess: sess, remote: near.RemoteAddr(), dialer: "z", instance: "p1", started: time.Now()}
+	if _, ok := m.install(old); !ok {
+		t.Fatal("our link not installed")
+	}
+	l, _ := testLink(t, m, y)
+	l.dialer, l.instance = "zz", "p1"
+	if _, ok := m.install(l); ok {
+		t.Fatal("the peer's link must lose to ours")
+	}
+	// The probe's ping fails within yamux's write timeout (10 s), sooner than keepalive (15 s plus that).
+	for deadline := time.Now().Add(13 * time.Second); m.liveLink("zz") == old; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the half-open link was kept")
 		}
 	}
 }
