@@ -226,7 +226,8 @@ const grantedPortsSQL = `WITH pair AS (
  UNION ALL
  SELECT pair.machine,pair.port,reach.team_id FROM pair JOIN reach ON reach.machine=pair.machine AND reach.ports@>pair.port
 )
-SELECT machine,port FROM authority GROUP BY 1,2 HAVING bool_or(team_id IS NULL) OR count(DISTINCT team_id)=1`
+SELECT machine,port FROM authority WHERE NOT paperboat.machine_policy_denies_port($1,machine,'private_access',port)
+ GROUP BY 1,2 HAVING bool_or(team_id IS NULL) OR count(DISTINCT team_id)=1`
 
 // grantedPortsTx makes ResolveTx's decision for many machine ports in one query.
 func grantedPortsTx(ctx context.Context, tx *sql.Tx, actor string, machines []string, ports []int32) (granted map[machinePort]bool, resultErr error) {
@@ -496,7 +497,8 @@ candidates AS (SELECT m.id FROM paperboat.user_machines m WHERE m.user_id=$1
  UNION SELECT t.created_by_host_id FROM paperboat.tunnels t JOIN bound ON bound.resource_kind='tunnel' AND bound.resource_id=t.id)
 SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy_generation,s.generation,s.expires_at,s.services,
  (m.user_id=$1 AND m.owner_team_id IS NULL AND m.personal_auto_enabled AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')
-  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active') AND NOT paperboat.machine_policy_denies($1,m.id,'private_access')) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation WHERE m.id IN (SELECT id FROM candidates) AND s.expires_at>now() AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL ORDER BY m.id LIMIT $2`, actor, MaxCandidateMachines()+1)
+  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active') AND NOT EXISTS(SELECT 1 FROM paperboat.workspace_policies w
+  JOIN paperboat.workspace_policy_rules r ON r.policy_id=w.id AND r.action='private_access' AND r.deny WHERE w.owner_account=$1)) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation WHERE m.id IN (SELECT id FROM candidates) AND s.expires_at>now() AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL ORDER BY m.id LIMIT $2`, actor, MaxCandidateMachines()+1)
 	if e != nil {
 		return nil, e
 	}
@@ -507,8 +509,9 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 		}
 	}()
 	var candidates []wire.Item
-	// automaticPersonal[i]: candidate i is the actor's own personal machine with automatic discovery on, so
-	// machine_service_authorities' automatic branch allows 80, 443 and every port from 1024 without being called.
+	// automaticPersonal[i]: candidate i is the actor's own personal machine with automatic discovery on and no
+	// private_access deny in their policy, so machine_service_authorities' automatic branch allows 80, 443 and every
+	// port from 1024 without being called; with a deny every port goes through grantedPortsTx.
 	var automaticPersonal []bool
 	for rows.Next() {
 		var i wire.Item

@@ -361,6 +361,16 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
  SELECT paperboat.refresh_machine_switches(coalesce(ids, '{}')), paperboat.publish_machine_topic(coalesce(ids, '{}'), 'config') FROM home`, w.TeamID, w.Owner); err != nil {
 		return cur, nil, err
 	}
+	// Previews the policy no longer allows stop now, like terminal sessions do (the lease change wakes the machine,
+	// which stops serving them). Stopping one stays the owner's even with previews denied; starting one does not.
+	if _, err = tx.Exec(ctx, `UPDATE preview_leases p SET allocation_state='released', edge_state='released', terminal_state='stopped', stopped_at=now()
+ FROM live_user_machines m WHERE m.id=p.owner_machine_id AND p.terminal_state='active'
+  AND CASE WHEN $1::text = '' THEN m.user_id=$2 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$1 OR EXISTS(SELECT 1
+   FROM team_resource_bindings b WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END
+  AND p.owner_session_kind <> 'lazy_runtime' -- lazy previews are private access (machine_service_authorities), not previews
+  AND NOT paperboat.machine_capability_allowed(p.account_id, p.owner_machine_id, 'preview_manage')`, w.TeamID, w.Owner); err != nil {
+		return cur, nil, err
+	}
 	err = tx.QueryRow(ctx, `UPDATE workspace_policies SET version=$2,source=$3,digest=$4,allow_private_access=$8,updated_at=now(),updated_by=nullif($5,''),updated_with_recipe=nullif($6,''),message=$7 WHERE id=$1 RETURNING updated_at`,
 		cur.id, next0.version, next0.source, next0.digest, in.actor, in.recipe, in.message, next0.allowPrivateAccess).Scan(&next0.updatedAt)
 	if err != nil {

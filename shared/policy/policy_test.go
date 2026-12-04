@@ -205,6 +205,24 @@ func TestDenyBeatsOwnerOnTheirMachine(t *testing.T) {
 	}
 }
 
+// A deny on some ports takes those ports from the owner, and saving it lists the change.
+func TestOwnerPartialPortDeny(t *testing.T) {
+	before := mustCompile(t, `{"rules": []}`, personal())
+	c := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:laptop"], "deny": ["private_access"], "ports": [5432]}]}`, personal())
+	if d := c.Decide("ana", machine("m-laptop"), ActionPrivateAccess, 5432); d.Allowed {
+		t.Fatalf("the owner keeps a denied port: %+v", d)
+	}
+	if d := c.Decide("ana", machine("m-laptop"), ActionPrivateAccess, 22); !d.Allowed {
+		t.Fatalf("the owner loses a port nobody denied: %+v", d)
+	}
+	if d := c.Decide("ana", machine("m-laptop"), ActionPrivateAccess, 0); !d.Allowed {
+		t.Fatalf("some port stays open: %+v", d)
+	}
+	if got := Changes(before, c); len(got) != 2 || got[0].Change != "lost" || got[1].Ports != "1-5431,5433-65535" {
+		t.Fatalf("changes=%+v", got)
+	}
+}
+
 // Saving a deny that takes the owner's terminal away lists that loss, so the save asks to confirm it.
 func TestChangesListTheOwnerLosingAServiceToADeny(t *testing.T) {
 	before := mustCompile(t, `{"rules": []}`, personal())

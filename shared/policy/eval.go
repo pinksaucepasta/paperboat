@@ -113,10 +113,10 @@ func (c Compiled) Decide(account string, t Target, action string, port int) Deci
 	}
 	allows, denies := c.matching(c.Allows, account, t, action), c.matching(c.Denies, account, t, action)
 	denied := len(denies) > 0 && (action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port)))
-	// The owner loses a service on their machine to a deny that covers every port, as the server decides it
-	// (machine_policy_denies): a partial private_access deny does not limit the owner.
+	// The owner loses a service on their machine to a deny, as the server decides it: private_access on one port to a
+	// deny covering that port (machine_policy_denies_port), any port (port 0) only to one covering every port.
 	ownerDenied := len(denies) > 0 && t.Kind == "machine" && action != ActionInspect && action != ActionReplay &&
-		(action != ActionPrivateAccess || len(subtractPorts(allPorts, ports(denies))) == 0)
+		(action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port)) || len(subtractPorts(allPorts, ports(denies))) == 0)
 	if c.owns(account, t, action) {
 		if !ownerDenied {
 			return Decision{Allowed: true, Reason: "owner"}

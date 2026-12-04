@@ -39,7 +39,7 @@ func TestPersonalPolicyDenySQLMatchesGo(t *testing.T) {
 		{"no rules", `{"rules": []}`, nil},
 		{"everyone off", `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "deny": ["terminal", "exec", "files"]}]}`, []string{"terminal_host", "file_receive"}},
 		{"owner only", `{"rules": [{"src": ["user:` + f.email(f.member) + `"], "dst": ["machine:web1"], "deny": ["managed_ssh"]}]}`, nil},
-		{"partial port deny keeps the owner", `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access"], "ports": [5432]}]}`, nil},
+		{"partial port deny takes only those ports", `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access"], "ports": [5432]}]}`, nil},
 		{"every port", `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access", "preview_manage"]}]}`, []string{"preview_launch"}},
 		{"previews off keeps tunnels", `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "deny": ["preview_manage"]}]}`, []string{"preview_launch"}},
 		{"tunnels off keeps previews", `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "deny": ["tunnel_manage"]}]}`, []string{"tunnel_host"}},
@@ -66,6 +66,16 @@ func TestPersonalPolicyDenySQLMatchesGo(t *testing.T) {
 				}
 				if got != want {
 					t.Errorf("%s: SQL %v, Go %v", capability, got, want)
+				}
+			}
+			for _, port := range []int{22, 5432} { // a deny on some ports limits the owner on those ports
+				want := c.Decide(f.member, target, policy.ActionPrivateAccess, port).Allowed
+				var denied bool
+				if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.machine_policy_denies_port($1,$2,'private_access',$3)`, f.member, f.web1, port).Scan(&denied); err != nil {
+					t.Fatal(err)
+				}
+				if denied == want {
+					t.Errorf("private_access port %d: SQL denied %v, Go allowed %v", port, denied, want)
 				}
 			}
 			var column string
@@ -124,5 +134,31 @@ func TestPersonalTerminalDenyKeepsExecSessions(t *testing.T) {
 		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT state FROM paperboat.user_machine_access_sessions WHERE id=$1`, id).Scan(&state); err != nil || state != want {
 			t.Errorf("%s: state %q err %v, want %s", id, state, err, want)
 		}
+	}
+}
+
+// Turning previews off in the policy stops the previews already running on the machine, like terminal sessions.
+func TestPersonalPreviewDenyStopsRunningPreviews(t *testing.T) {
+	f := newPolicyFixture(t)
+	preview := "pv_off_" + f.web1
+	f.exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline)
+		VALUES('foreground',$1,'https://pv-off-'||md5($1)||'.preview.example.test',$2,$2,$3,'s_'||$1,'http','127.0.0.1:3000','private',now()+interval '1 hour')`, preview, f.member, f.web1)
+	cur, err := f.service.Policy(f.ctx, f.member, "personal", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := PolicySaveRequest{Policy: `{"rules": [{"src": ["user:` + f.email(f.member) + `"], "dst": ["machine:web1"], "deny": ["preview_manage"]}]}`, ExpectedVersion: cur.Version}
+	_, err = f.service.SavePolicy(f.ctx, f.member, "personal", req)
+	var unconfirmed *PolicyUnconfirmedError
+	if errors.As(err, &unconfirmed) {
+		req.Confirm = unconfirmed.Confirm
+		_, err = f.service.SavePolicy(f.ctx, f.member, "personal", req)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT terminal_state FROM paperboat.preview_leases WHERE id=$1`, preview).Scan(&state); err != nil || state != "stopped" {
+		t.Fatalf("preview state %q err %v, want stopped by an owner-only preview deny", state, err)
 	}
 }

@@ -67,13 +67,26 @@ func Changes(before, after Compiled) []Change {
 				continue
 			}
 			was, is := before.Decide(m.PersonalOwner, t, action, 0).Allowed, after.Decide(m.PersonalOwner, t, action, 0).Allowed
+			access := Access{Subject: after.x.userLabel(m.PersonalOwner), Target: after.x.targetLabel(t), Action: action, Reason: "owner"}
 			if was != is {
 				change := map[bool]string{true: "gained", false: "lost"}[is]
-				out = append(out, Change{Change: change, Access: Access{Subject: after.x.userLabel(m.PersonalOwner), Target: after.x.targetLabel(t), Action: action, Reason: "owner"}})
+				out = append(out, Change{Change: change, Access: access})
+			} else if was && action == ActionPrivateAccess {
+				// a deny on some ports takes those ports from the owner (machine_policy_denies_port)
+				if b, a := before.ownerPorts(m.PersonalOwner, t), after.ownerPorts(m.PersonalOwner, t); b != a {
+					lost, gained := access, access
+					lost.Ports, gained.Ports = b, a
+					out = append(out, Change{Change: "lost", Access: lost}, Change{Change: "gained", Access: gained})
+				}
 			}
 		}
 	}
 	return out
+}
+
+// ownerPorts labels the ports the owner keeps for private access on their machine: every port minus their denies.
+func (c Compiled) ownerPorts(owner string, t Target) string {
+	return portsLabel(subtractPorts(allPorts, ports(c.matching(c.Denies, owner, t, ActionPrivateAccess))))
 }
 
 // unowned drops the grants the owner guardrail gives anyway: they never change with the policy.
