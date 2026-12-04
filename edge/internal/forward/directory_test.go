@@ -205,3 +205,70 @@ func TestDirectoryWildcardFallbackExactFirst(t *testing.T) {
 		t.Fatal("tcp key matched")
 	}
 }
+
+// TestMultiFrameSnapshotSwapsAtEnd: a list sent in several frames (more than 512 names or 48 KiB) drops what it lacks
+// only at its last frame. Before, the first frame cleared the old list, so a name in a later frame was missing until
+// that frame arrived and a visitor in the gap was refused.
+func TestMultiFrameSnapshotSwapsAtEnd(t *testing.T) {
+	d := NewDirectory(time.Minute, nil)
+	d.SetPeers([]nodemesh.Peer{peer("a", "r", false)})
+	src := Source{Node: "a"}
+	apply := func(w nodemesh.Watch) {
+		t.Helper()
+		if err := d.ApplyWatch(src, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := func(want ...string) {
+		t.Helper()
+		for _, name := range []string{"x.example.test", "y.example.test", "z.example.test"} {
+			if got := len(d.Holders(name)) == 1; got != slices.Contains(want, name) {
+				t.Fatalf("%s held=%v, want held %v", name, got, want)
+			}
+		}
+	}
+	apply(nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"x.example.test"}})
+	held("x.example.test")
+	d.ApplySeed([]nodemesh.Holder{{Name: "n.example.test", NodeIDs: []string{"a"}}})
+	if len(d.Holders("n.example.test")) != 0 {
+		t.Fatal("a complete list must hide the seed")
+	}
+	apply(nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"y.example.test"}, More: true})
+	held("x.example.test", "y.example.test") // the old list stands while the new one is half-sent
+	if len(d.Holders("n.example.test")) != 1 {
+		t.Fatal("the seed must cover a name the half-sent list has not reached yet")
+	}
+	if !d.Complete("a") {
+		t.Fatal("a half-sent snapshot made the held list incomplete")
+	}
+	apply(nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"x.example.test"}, More: true})
+	apply(nodemesh.Watch{Kind: nodemesh.WatchEnd})
+	held("x.example.test", "y.example.test")
+	// A replacing link drops the half-sent snapshot; the complete list stays and the next snapshot settles it.
+	apply(nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"z.example.test"}, More: true})
+	d.DropPartial(src)
+	held("x.example.test", "y.example.test") // the partial's own names go with it, so abandoned partials never pile up
+	apply(nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"y.example.test"}})
+	held("y.example.test")
+	// A removal while a snapshot is half-received is not brought back by its end.
+	apply(nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"x.example.test"}, More: true})
+	apply(nodemesh.Watch{Kind: nodemesh.WatchRemove, Names: []string{"x.example.test"}})
+	apply(nodemesh.Watch{Kind: nodemesh.WatchEnd})
+	held()
+}
+
+// TestDirectoryBoundsOnePeersSnapshot: a snapshot is bounded while it is still being received.
+func TestDirectoryBoundsOnePeersSnapshot(t *testing.T) {
+	defer func(old int) { maxKeysPerPeer = old }(maxKeysPerPeer)
+	maxKeysPerPeer = 2
+	d := NewDirectory(time.Minute, nil)
+	d.SetPeers([]nodemesh.Peer{peer("a", "r", false)})
+	w := nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{"a.example.test", "b.example.test"}, More: true}
+	if err := d.ApplyWatch(Source{Node: "a"}, w); err != nil {
+		t.Fatal(err)
+	}
+	w.Names = []string{"c.example.test"}
+	if err := d.ApplyWatch(Source{Node: "a"}, w); err == nil {
+		t.Fatal("a snapshot claimed more names than a node can hold")
+	}
+}

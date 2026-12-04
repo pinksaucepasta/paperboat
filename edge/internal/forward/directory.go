@@ -59,7 +59,9 @@ type peerWatch struct {
 	names        map[string]uint64 // key -> revision of the peer's latest announcement of it
 	complete     bool
 	snapshotting bool
-	draining     bool // the process announced an edge swap replaced it
+	pending      map[string]struct{} // names of the snapshot being received; at its end the rest of names go
+	added        map[string]struct{} // names the snapshot being received brought in; dropped if it is abandoned
+	draining     bool                // the process announced an edge swap replaced it
 	seq          uint64
 }
 
@@ -95,8 +97,9 @@ func (d *Directory) SetPeers(peers []nodemesh.Peer) {
 	d.peers = next
 }
 
-// ApplyWatch applies one frame of a link's holdings. A snapshot replaces what the link's process held and is complete
-// at its last chunk; add and remove are deltas.
+// ApplyWatch applies one frame of a link's holdings. A snapshot's names are listed as their frames arrive, and what the
+// process held that the snapshot lacks goes at its last chunk, so a list sent in several frames never leaves a held
+// name missing in between; add and remove are deltas.
 func (d *Directory) ApplyWatch(peer Source, w nodemesh.Watch) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -112,29 +115,50 @@ func (d *Directory) ApplyWatch(peer Source, w nodemesh.Watch) error {
 	switch w.Kind {
 	case nodemesh.WatchSnapshot:
 		if !state.snapshotting {
-			d.clearNamesLocked(peer, state)
-			state.snapshotting, state.complete = true, false
+			state.snapshotting, state.pending, state.added = true, map[string]struct{}{}, map[string]struct{}{}
 		}
-		if err := d.addLocked(peer, state, w.Names); err != nil {
-			return err
+		for _, name := range w.Names {
+			if _, dup := state.pending[name]; !dup && len(state.pending) >= maxKeysPerPeer {
+				return errPeerTooManyKeys
+			}
+			state.pending[name] = struct{}{}
+			if _, had := state.names[name]; !had {
+				state.added[name] = struct{}{}
+			}
+			d.addNameLocked(peer, state, name) // bounded by pending: the old list is at most one more such set
 		}
 		if !w.More {
-			state.snapshotting, state.complete = false, true
+			return d.finishSnapshotLocked(peer, state)
 		}
-	case nodemesh.WatchEnd:
-		if !state.snapshotting { // an empty snapshot: no frame came before its end, so nothing is held now
-			d.clearNamesLocked(peer, state)
-		}
-		state.snapshotting, state.complete = false, true
+	case nodemesh.WatchEnd: // with no frame before it, an empty snapshot: nothing is held now
+		return d.finishSnapshotLocked(peer, state)
 	case nodemesh.WatchDraining:
 		state.draining = true
 	case nodemesh.WatchAdd:
+		if state.snapshotting {
+			for _, name := range w.Names {
+				state.pending[name] = struct{}{}
+			}
+		}
 		return d.addLocked(peer, state, w.Names)
 	case nodemesh.WatchRemove:
 		for _, name := range w.Names {
+			delete(state.pending, name)
+			delete(state.added, name)
 			d.removeLocked(peer, state, name)
 		}
 	}
+	return nil
+}
+
+// finishSnapshotLocked drops what the process held that the received snapshot lacks; the list is complete.
+func (d *Directory) finishSnapshotLocked(peer Source, state *peerWatch) error {
+	for name := range state.names {
+		if _, keep := state.pending[name]; !keep {
+			d.removeLocked(peer, state, name)
+		}
+	}
+	state.snapshotting, state.pending, state.added, state.complete = false, nil, nil, true
 	return nil
 }
 
@@ -143,16 +167,20 @@ func (d *Directory) addLocked(peer Source, state *peerWatch, names []string) err
 		if _, dup := state.names[name]; !dup && len(state.names) >= maxKeysPerPeer {
 			return errPeerTooManyKeys
 		}
-		d.rev++
-		state.names[name] = d.rev // a repeated announcement is a newer one: it outlives a refusal of the old
-		holders := d.byKey[name]
-		if holders == nil {
-			holders = map[Source]struct{}{}
-			d.byKey[name] = holders
-		}
-		holders[peer] = struct{}{}
+		d.addNameLocked(peer, state, name)
 	}
 	return nil
+}
+
+func (d *Directory) addNameLocked(peer Source, state *peerWatch, name string) {
+	d.rev++
+	state.names[name] = d.rev // a repeated announcement is a newer one: it outlives a refusal of the old
+	holders := d.byKey[name]
+	if holders == nil {
+		holders = map[Source]struct{}{}
+		d.byKey[name] = holders
+	}
+	holders[peer] = struct{}{}
 }
 
 func (d *Directory) removeLocked(peer Source, state *peerWatch, name string) {
@@ -186,14 +214,22 @@ func (d *Directory) dropLinkLocked(src Source) {
 	}
 }
 
-// DropPartial forgets src's watch only while a snapshot of it is half-sent: a replacing link of the same process starts
-// its own snapshot, which must not extend that partial list. A complete list stays until the replacing link's first
-// snapshot replaces it, so the process's names never vanish between the two links.
+// DropPartial forgets a half-received snapshot of src: a replacing link of the same process starts its own snapshot,
+// which must not extend that partial list. A complete list stays without the names the partial brought in, so the
+// process's names never vanish between the two links and abandoned partials never pile up; a process with no complete
+// list yet is forgotten.
 func (d *Directory) DropPartial(src Source) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if state := d.watch[src]; state != nil && state.snapshotting {
-		d.dropLinkLocked(src)
+		if !state.complete {
+			d.dropLinkLocked(src)
+			return
+		}
+		for name := range state.added {
+			d.removeLocked(src, state, name)
+		}
+		state.snapshotting, state.pending, state.added = false, nil, nil
 	}
 }
 
@@ -223,7 +259,7 @@ func (d *Directory) seedHiddenLocked(node string) bool {
 	hidden := false
 	for src, state := range d.watch {
 		if src.Node == node {
-			if !state.complete {
+			if !state.complete || state.snapshotting { // a half-received list may lack a name the seed has
 				return false
 			}
 			hidden = true
