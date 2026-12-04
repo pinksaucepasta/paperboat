@@ -12,7 +12,7 @@ backup_tmp=$(mktemp "$backup_dir/.database.XXXXXX")
 chown postgres "$backup_tmp"
 trap 'rm -f "$backup_tmp"' EXIT
 trap 'exit 130' HUP INT TERM
-if ! timeout 1800 runuser -u postgres -- pg_dump -d paperboat --format=custom -f "$backup_tmp"; then
+if ! timeout 1800 runuser -u postgres -- pg_dump -d "${PAPERBOAT_DATABASE:-paperboat}" --format=custom -f "$backup_tmp"; then
   echo 'Database backup failed; previous backups preserved. Check database health and free disk space.' >&2
   exit 1
 fi

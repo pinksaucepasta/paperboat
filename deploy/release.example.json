@@ -1,0 +1,27 @@
+{
+  "server_host": "root@<server host>",
+  "directory": "/opt/paperboat",
+  "api_host": "<PAPERBOAT_API_HOST>",
+  "canary_host": "<PAPERBOAT_CANARY_API_HOST>",
+  "database_host": "root@<database host>",
+  "backup": "systemctl start paperboat-backup",
+  "backup_dir": "/var/backups/paperboat",
+  "verify_backup": "/usr/local/sbin/paperboat-verify-backup",
+  "sql": "<a command that runs read-only psql on the production database, SQL on stdin, -At (check-edges.sh's SQL)>",
+  "console": "PB_CONSOLE_COMMIT={commit} tools/console-prod.sh",
+  "share": 5,
+  "probe_seconds": 600,
+  "traffic_seconds": 1800,
+  "region_seconds": 600,
+  "interval": 60,
+  "vantages": [
+    {"name": "india", "host": "root@<india node>", "check": "docker exec pb-canary python3 /opt/probe/status_report.py --check"},
+    {"name": "eu", "host": "root@<eu node>", "check": "docker exec pb-canary python3 /opt/probe/status_report.py --check"},
+    {"name": "us", "host": "root@<us node>", "check": "docker exec pb-canary python3 /opt/probe/status_report.py --check"}
+  ],
+  "regions": [
+    {"name": "india", "host": "root@<india node>", "vantage": "india"},
+    {"name": "eu", "host": "root@<eu node>", "vantage": "eu"},
+    {"name": "us", "host": "root@<us node>", "vantage": "us"}
+  ]
+}

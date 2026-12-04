@@ -24,6 +24,25 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class CheckOnly(unittest.TestCase):
+    def test_api_checks_go_to_the_canary_host_and_nothing_else_runs(self):
+        cfg = {"net_urls": ["a", "b"], "checks": [
+            {"unit": "api", "kind": "http", "url": "https://api.example.test/readyz"},
+            {"unit": "web", "kind": "http", "url": "https://www.example.test/"}]}
+        ran = []
+        with patch.object(sr, "internet_ok", return_value=True), \
+                patch.object(sr, "run_checks", side_effect=lambda cs: ran.extend(cs) or [{"unit": "api", "ok": False}]):
+            failed = sr.check_only(cfg, "api.example.test", "canary-api.example.test")
+        self.assertEqual([c["url"] for c in ran], ["https://canary-api.example.test/readyz"])
+        self.assertEqual(failed, [{"unit": "api", "ok": False}])
+
+    def test_down_internet_or_no_matching_check_is_red(self):
+        with patch.object(sr, "internet_ok", return_value=False):
+            self.assertEqual(sr.check_only({"net_urls": []})[0]["unit"], "internet")
+        with patch.object(sr, "internet_ok", return_value=True):
+            self.assertEqual(sr.check_only({"net_urls": [], "checks": []}, "api.example.test", "x")[0]["unit"], "config")
+
+
 class Checks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

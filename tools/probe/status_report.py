@@ -315,6 +315,25 @@ def report(cfg, extra_results=()):
     return results if net_ok else None
 
 
+def check_only(cfg, api_host="", target_host=""):
+    """This host's checks for a release step (deploy/release.py), never posted: failed results, or one that says the host's
+    internet is down. With api_host, only the checks of that host run, sent to target_host (the release canary)."""
+    if not internet_ok(cfg["net_urls"]):
+        return [{"unit": "internet", "ok": False, "ms": 0, "error": "this vantage's own internet check failed"}]
+    if api_host:
+        checks = [{**c, "url": c["url"].replace(f"://{api_host}", f"://{target_host}", 1)} for c in cfg.get("checks", [])
+                  if c.get("url", "").split("://", 1)[-1].split("/", 1)[0].split(":")[0] == api_host]
+        if not checks:
+            return [{"unit": "config", "ok": False, "ms": 0, "error": f"no check of {api_host} in this vantage's config"}]
+    else:
+        checks = cfg.get("checks", []) + node_checks(fetch_nodes(cfg), cfg)
+    try:
+        pins, why = load_relay_pins(cfg), ""
+    except ValueError as error:
+        pins, why = {}, str(error)
+    return [r for r in run_checks(with_identities(checks, pins, why)) if not r["ok"]]
+
+
 def load_config(path=None):
     path = path or os.environ.get("STATUS_PROBE_CONFIG")
     return json.load(open(path)) if path else None
@@ -324,4 +343,8 @@ if __name__ == "__main__":
     config = load_config()
     if not config:
         sys.exit("STATUS_PROBE_CONFIG is not set")
+    if sys.argv[1:2] == ["--check"]:  # --check [<api host> <canary host>]: exit 1 when any check fails, nothing is posted
+        failed = check_only(config, *sys.argv[2:4])
+        print(json.dumps(failed))
+        sys.exit(1 if failed else 0)
     print(json.dumps(report(config)))

@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""One manual release deploy, every step gated (deploy/README.md "Release deploy"). Run from the build host's checkout:
+
+  release.py --config <release.json> --commit <sha> --server-image <ref> --relay-image <ref> --edge-image <ref>
+
+Steps, in order; a red step rolls back that step and stops, nothing goes further:
+  backup      full database dump on the database host, restored into a scratch database to verify it; its path is kept in
+              the release state for a restore (restore-database.sh, never automatic)
+  migrations  migration_check.py on the migrations new since the serving server's commit: unsafe ones must be post-deploy
+  canary      rollout-server.py --canary: the new server beside the serving one, pre-deploy migrations only, at canary_host
+  probes      every vantage runs its API checks against canary_host (status_report.py --check) for probe_seconds
+  traffic     share% of new API clients go to the canary (sticky cookie) for traffic_seconds; red on any probe failure or any
+              server 5xx in support_report_groups since the share started
+  promote     canary share off, rollout-server.py --image: drained handover, then post-deploy migrations; the canary
+              container keeps running as the next release's canary slot
+  regions     each region in order: pbh install of the new relay and edge, then the other regions' vantages stay green
+              for region_seconds; red rolls that region back
+  console     the console command (tools/console-prod.sh at this commit), which keeps the old slot when the new one fails
+Exit: 0 done, 1 a step was red and rolled back, 2 a rollback failed or the post-deploy migrations failed (act by hand),
+3 refused before anything changed (commit not on main, deploy lock held).
+"""
+import argparse, importlib.util, json, shlex, subprocess, sys, time
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import main_commit  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("gate", HERE / "gated-deploy.py")
+gate = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(gate)
+
+STEPS = ("backup", "migrations", "canary", "probes", "traffic", "promote", "regions", "console")
+POST_DEPLOY_FAILED = 4  # rollout-server.py: serving the new build, post-deploy migrations failed
+SERVER_5XX = ("select count(*) from paperboat.support_report_groups where last_seen >= '{since}' and http_status >= 500 "
+              "and code <> 'edge_error_page' and stage <> 'http_unreported';")  # check-edges.sh's server5xx
+
+
+class Red(Exception):
+    """A step failed; the message says why."""
+
+
+def iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Release:
+    def __init__(self, cfg, args, sh, local, wall=time.time, sleep=time.sleep, say=print, require_main=main_commit.require):
+        self.c, self.a, self.sh, self.local = cfg, args, sh, local
+        self.wall, self.sleep, self.say, self.require_main = wall, sleep, say, require_main
+        self.state = {"commit": args.commit, "steps": {}}
+        self.state_path = Path(cfg.get("state_dir", Path.home() / ".local/state/paperboat-release")) / f"{args.commit}.json"
+        self.migrated = False  # pre-deploy migrations may have run: a restore needs the backup
+        self.regions_before = {}
+
+    def save(self):
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.state_path.write_text(json.dumps(self.state, indent=1) + "\n")
+
+    def server(self, flags):
+        d = shlex.quote(self.c["directory"])
+        rc, out = self.sh(self.c["server_host"], f"python3 {d}/rollout-server.py --directory {d} {flags}")
+        self.say(out.strip()[-600:])
+        return rc, out
+
+    def must(self, rc, out, what):
+        if rc != 0:
+            raise Red(f"{what} failed (exit {rc}): {out.strip()[-300:]}")
+
+    # Steps: each returns nothing or raises Red.
+    def backup(self):
+        db, folder = self.c["database_host"], shlex.quote(self.c.get("backup_dir", "/var/backups/paperboat"))
+        rc, out = self.sh(db, f"{self.c['backup']} >&2 && ls -1t {folder}/database-*.dump | head -n 1")
+        path = out.strip().splitlines()[-1] if out.strip() else ""
+        self.must(rc if path.endswith(".dump") else 1, out, "the database backup")
+        rc, out = self.sh(db, f"{self.c['verify_backup']} {shlex.quote(path)}")
+        self.must(rc, out, f"verifying backup {path}")
+        self.state["backup"] = {"host": db, "path": path}
+
+    def migrations(self):
+        rc, image = self.sh(self.c["server_host"], gate.SERVER_IMAGE.format(d=self.c["directory"]))
+        rc2, serving = self.sh(self.c["server_host"], gate.REVISION.format(shlex.quote(image.strip())))
+        serving = serving.strip()
+        self.must(rc or rc2 or len(serving) != 40, f"{image} {serving}", "reading the serving server's commit")
+        self.state["serving"] = {"image": image.strip(), "commit": serving}
+        rc, out = self.local(f"python3 {shlex.quote(str(HERE / 'migration_check.py'))} {serving} {self.a.commit}")
+        self.say(out.strip())
+        self.must(rc, out, "the migration check")
+
+    def canary(self):
+        self.migrated = True  # from here a failure leaves pre-deploy migrations applied
+        rc, out = self.server(f"--canary --image {shlex.quote(self.a.server_image)} --commit {self.a.commit}")
+        self.must(rc, out, "starting the canary")
+
+    def hold(self, seconds, what, canary_api=False, vantages=None, since=None):
+        """Every check round runs to the end; red with every failure of the first red round."""
+        deadline = self.wall() + seconds
+        while True:
+            failed = []
+            for v in vantages if vantages is not None else self.c["vantages"]:
+                target = f" {shlex.quote(self.c['api_host'])} {shlex.quote(self.c['canary_host'])}" if canary_api else ""
+                rc, out = self.sh(v["host"], v["check"] + target)
+                if rc != 0:
+                    failed.append(f"{v['name']}: {out.strip()[-300:] or f'exit {rc}'}")
+            if since is not None:
+                rc, out = self.local(self.c["sql"], SERVER_5XX.format(since=since))
+                if rc != 0 or out.strip() != "0":
+                    failed.append(f"server 5xx since {since}: {out.strip()[-200:] or f'exit {rc}'}")
+            if failed:
+                raise Red(f"{what}: " + "; ".join(failed))
+            if self.wall() >= deadline:
+                return
+            self.sleep(self.c.get("interval", 60))
+
+    def probes(self):
+        self.hold(self.c.get("probe_seconds", 600), "canary probes", canary_api=True)
+
+    def traffic(self):
+        since = iso(self.wall())
+        rc, out = self.server(f"--canary-weight {int(self.c.get('share', 5))}")
+        self.must(rc, out, "routing the canary share")
+        self.hold(self.c.get("traffic_seconds", 1800), "canary with real traffic", canary_api=True, since=since)
+
+    def promote(self):
+        rc, out = self.server("--canary-weight 0")
+        self.must(rc, out, "taking the canary share off")
+        self.server("--reap")
+        rc, out = self.server(f"--image {shlex.quote(self.a.server_image)} --commit {self.a.commit}")
+        if rc == POST_DEPLOY_FAILED:
+            self.migrated = False  # the new server serves; nothing to restore, fix forward
+            raise Fatal(f"post-deploy migrations failed; the new server serves: {out.strip()[-300:]}")
+        self.must(rc, out, "the server rollout (the previous server keeps serving)")
+        self.migrated = False
+
+    def regions(self):
+        for region in self.c["regions"]:
+            host = region["host"]
+            rc, out = self.sh(host, gate.EDGE_IMAGES)
+            before = gate.parse_edge(out)
+            self.must(rc or set(before) != {"relay", "edge"}, out, f"reading {region['name']}'s relay and edge images")
+            self.regions_before[region["name"]] = before
+            self.state.setdefault("regions", {})[region["name"]] = {"before": before}
+            self.save()
+            rc, out = self.sh(host, f"sudo -n {gate.PBH} install --relay-image {shlex.quote(self.a.relay_image)} "
+                                    f"--edge-image {shlex.quote(self.a.edge_image)}")
+            try:
+                self.must(rc, out, f"installing on {region['name']}")
+                others = [v for v in self.c["vantages"] if v["name"] != region["vantage"]]
+                self.hold(self.c.get("region_seconds", 600), f"{region['name']}: the other regions' probes", vantages=others)
+            except Red:
+                self.current_region = region
+                raise
+            self.state["regions"][region["name"]]["done"] = True
+
+    def console(self):
+        rc, out = self.local(self.c["console"].format(commit=self.a.commit))
+        self.say(out.strip()[-600:])
+        self.must(rc, out, "the console deploy (it keeps the previous slot when the new one fails)")
+
+    # Rollback of the red step only.
+    def rollback(self, step):
+        ok = True
+        if step in ("canary", "probes", "traffic", "promote"):
+            rc, out = self.server("--canary-stop")
+            ok = rc == 0
+        if step == "regions" and getattr(self, "current_region", None):
+            region, before = self.current_region, self.regions_before[self.current_region["name"]]
+            rc, out = self.sh(region["host"], f"sudo -n {gate.PBH} install --relay-image {shlex.quote(before['relay'])} "
+                                              f"--edge-image {shlex.quote(before['edge'])}")
+            self.say(f"rollback: {region['name']} back to {before} (exit {rc})")
+            ok = rc == 0
+        if self.migrated and "backup" in self.state:
+            self.say(restore_advice(self.state["backup"], self.c))
+        return ok
+
+    def run(self):
+        try:
+            self.require_main(self.a.commit)
+        except main_commit.NotOnMain as error:
+            self.say(f"refused: {error}; nothing was changed")
+            return 3
+        d = self.c["directory"]
+        owner = shlex.quote(f"release {self.a.commit[:12]} {iso(self.wall())}")
+        rc, holder = self.sh(self.c["server_host"], f"set -o noclobber; echo {owner} > {d}/deploy.lock")
+        if rc != 0:
+            self.say(f"refused: the deploy lock is held ({holder.strip()[-200:]}); nothing was changed")
+            return 3
+        try:
+            for step in STEPS:
+                self.say(f"== {step}")
+                try:
+                    getattr(self, step)()
+                except Red as red:
+                    self.say(f"RED at {step}: {red}")
+                    self.state["steps"][step] = f"red: {str(red)[:300]}"
+                    ok = self.rollback(step)
+                    self.state["steps"][step] += "; rolled back" if ok else "; ROLLBACK FAILED"
+                    return 1 if ok else 2
+                except Fatal as fatal:
+                    self.say(f"STOPPED at {step}: {fatal}")
+                    self.state["steps"][step] = f"stopped: {str(fatal)[:300]}"
+                    return 2
+                finally:
+                    self.save()
+                self.state["steps"][step] = "ok"
+            self.say("release done")
+            return 0
+        finally:
+            self.save()
+            self.sh(self.c["server_host"], f"rm -f {d}/deploy.lock")
+
+
+class Fatal(Exception):
+    """A step failed in a way no rollback undoes; a person acts."""
+
+
+def restore_advice(backup, cfg):
+    return (f"Pre-deploy migrations may have run. The previous server keeps serving on them (they are additive). Restore only "
+            f"if it fails because of them, and only after it is stopped: on {backup['host']}, "
+            f"restore-database.sh {backup['path']} (deploy/README.md 'Restore from the release backup'). "
+            "Never restore while a server serves: it refuses while the application role is connected.")
+
+
+def shell(target, script, stdin=None, timeout=1800):
+    command = ["sh", "-c", script] if target == "local" else ["ssh", "-o", "BatchMode=yes", target, script]
+    try:
+        done = subprocess.run(command, input=stdin, capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout + done.stderr
+    except subprocess.TimeoutExpired:
+        return 124, f"timed out: {script[:120]}"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--config", required=True, help="release.json (deploy/release.example.json; kept outside the checkout)")
+    p.add_argument("--commit", required=True, help="40-hex release commit on origin/main; every image carries it")
+    p.add_argument("--server-image", required=True)
+    p.add_argument("--relay-image", required=True)
+    p.add_argument("--edge-image", required=True)
+    a = p.parse_args(argv)
+    cfg = json.loads(Path(a.config).read_text())
+    return Release(cfg, a, shell, lambda script, stdin=None: shell("local", script, stdin)).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

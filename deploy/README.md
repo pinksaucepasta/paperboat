@@ -207,6 +207,72 @@ Events from one process can be linked to each other. A `pb` log event without a 
 the process's support reference (the one that process prints), and server, edge and relay records logged under a
 request or service reference carry that one.
 
+## Release deploy (one command, every step gated)
+
+A release goes out with one command from the build host's checkout, after its images are built from the release commit
+(see "Building and deploying images"):
+
+```sh
+python3 deploy/release.py --config ~/.config/paperboat-release/release.json --commit <sha> \
+  --server-image paperboat-server:<version> --relay-image <relay ref> --edge-image <edge ref>
+```
+
+It takes the deploy lock, then runs these steps in order. A red step rolls back that step and stops; nothing goes further.
+The state (each step's result, the backup's path, each region's previous images) is kept in
+`~/.local/state/paperboat-release/<sha>.json`.
+
+| Step | What it does | Red means |
+|---|---|---|
+| backup | `systemctl start paperboat-backup` on the database host, then `verify-backup.sh` restores it into a scratch database | stop, nothing changed |
+| migrations | `migration_check.py <serving commit> <release commit>` on the migrations new since the serving server's commit | stop, nothing changed |
+| canary | `rollout-server.py --canary`: pre-deploy migrations, then `paperboat-server-canary` beside the serving server, at the canary host | canary removed |
+| probes | every vantage runs its checks of the API host against the canary host (`status_report.py --check <api> <canary>`), each `interval`, for `probe_seconds` | canary removed |
+| traffic | `--canary-weight <share>`: that percent of new API clients, sticky by cookie, for `traffic_seconds`; also red on any server 5xx in `support_report_groups` since the share started | share off, canary removed |
+| promote | share off, `rollout-server.py --image` (drained handover), then the post-deploy migrations; the canary keeps running as the next release's canary slot | the previous server keeps serving, canary removed; a failed post-deploy migration stops the release with the new server serving (fix forward) |
+| regions | India, then EU, then US: `pbh install` of the new relay and edge, then the other regions' vantages (`status_report.py --check`) stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
+| console | `PB_CONSOLE_COMMIT=<sha> tools/console-prod.sh`: the slot swap keeps the old slot when the new one does not answer | reported; the old slot serves |
+
+Exit 0 done, 1 red and rolled back, 2 a rollback or a post-deploy migration failed (act by hand), 3 refused before any
+change. The config (`release.example.json` lists every key; keep the real one outside the checkout) names the hosts,
+the API and canary host names, the commands, the share and the hold times. Nothing in code names a host.
+
+**Migrations: pre-deploy and post-deploy.** The canary and the previous server share one database, so a migration the
+canary applies must keep the previous server working. A migration whose first line is `-- +paperboat post-deploy` runs
+only after the promote: `paperboat-server migrate --pre-deploy` (canary and rollout) stops before the first pending one,
+and the plain `migrate` after the switch runs it. `migration_check.py` refuses, unless marked post-deploy: a dropped
+table or column, row DML, a column type change, an added constraint without `NOT VALID`; and a pre-deploy migration
+numbered after a post-deploy one. Prior art: [GitLab post-deployment migrations](https://docs.gitlab.com/development/database/post_deployment_migrations/),
+[strong_migrations](https://github.com/ankane/strong_migrations), [squawk](https://squawkhq.com).
+
+**Restore from the release backup.** Never automatic, never while a server serves. When a red canary leaves pre-deploy
+migrations behind, the previous server keeps serving on them (they are additive), and the release prints the backup's
+path. Restore only if the previous server fails because of them: stop every server container on the server host
+(`server-rollout.json`'s active and retired ones, and `paperboat-server-canary`), then on the database host run
+`restore-database.sh <dump>` (install it as `/usr/local/sbin/paperboat-restore-database`). It refuses while the
+application role (`PAPERBOAT_DATABASE_ROLE`, default `paperboat`) holds a connection, restores into a scratch database,
+and swaps it in, keeping the old one as `<database>_before_<time>`. Then start the previous image with
+`rollout-server.py --rollback --image <previous>`.
+
+### Server setup for releases (once per server host)
+
+1. **DNS and TLS.** Add an `A` (and `AAAA`) record for the canary host name (for example `canary-api.<your domain>`) to
+   the server host, like the API host. Caddy gets its certificate on first request, as for the other names.
+2. **Configuration.** Add `PAPERBOAT_CANARY_API_HOST=<canary host name>` to the stack's `.env`, copy `Caddyfile`,
+   `compose.yaml`, `rollout-server.py` and `canary-route.caddy` (the "canary off" file) into `/opt/paperboat`, then
+   recreate the proxy once in a quiet window (`docker compose up -d --no-deps proxy`; it cuts long-lived streams).
+   The Caddyfile imports `canary-route.caddy` into the API upstream. `rollout-server.py --canary-weight N` rewrites it in
+   place and reloads Caddy: `to paperboat-server-canary:8080` with `lb_policy cookie pb_server { fallback
+   weighted_round_robin <100-N> <N> }`: a client with the cookie stays on its server, a new one is placed by weight, and a
+   WebSocket stays on the server it opened on ([Caddy load balancing](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing)).
+   Clients without a cookie jar (the CLI) are placed per request; their requests are stateless against one database.
+3. **Database host.** Install `backup-database.sh`, `verify-backup.sh` and `restore-database.sh` as
+   `/usr/local/sbin/paperboat-{backup,verify-backup,restore}-database` (the backup service as in "Database host").
+4. **Probes.** Each vantage's status probe config already holds HTTP checks of the API host; `status_report.py --check
+   <api host> <canary host>` runs those against the canary without posting to the status page, and `--check` alone runs
+   every check of that vantage. The release config's `vantages` hold the ssh target and that command per vantage.
+5. **Release config.** Copy `release.example.json` to `~/.config/paperboat-release/release.json` on the build host and
+   fill it in (no secrets in it; `sql` is the read-only psql command of `check-edges.sh`).
+
 ## Deploy procedure for any worktree (server and edges)
 
 Any worktree may deploy its own server or edge change with this procedure. The order is fixed; skip
