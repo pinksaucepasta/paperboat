@@ -56,7 +56,7 @@ const commands = selfhost
     {
       commands.map((item) => (
         <a class:list={["script", `os-${item.key}`]} href={item.script} target="_blank" rel="noopener">
-          View install script <Icon name="arrow-up-right" size={14} />
+          <span class="script-long">View install script</span><span class="script-short">Source</span> <Icon name="arrow-up-right" size={14} />
         </a>
       ))
     }
@@ -309,6 +309,21 @@ const commands = selfhost
     font-size: var(--text-small);
     color: var(--fog);
     white-space: nowrap;
+  }
+
+  .script-short {
+    display: none;
+  }
+
+  /* Phones: the short label, so the platform switch and the link share one row. */
+  @media (max-width: 520px) {
+    .script-long {
+      display: none;
+    }
+
+    .script-short {
+      display: inline;
+    }
   }
 
   .script:hover {
