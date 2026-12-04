@@ -5,7 +5,9 @@
 #   tools/circle-test.sh server -run 'TestTeams'   # server incl. its PostgreSQL suites (a postgres:17 container on the machine)
 #   tools/circle-test.sh console               # bun run check
 #   tools/circle-test.sh                       # every module, the console and the admin panel
-# Modules: shared cli relay edge helper server console admin smoke e2e. Only committed work is tested. One CircleCI pipeline per
+# Modules: shared cli relay edge helper server console admin smoke e2e, and release (tools/release-rehearsal.sh: the whole
+# release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before
+# each release). Only committed work is tested. One CircleCI pipeline per
 # module, all started at once (up to 30 jobs run together). The steps are tools/circle-job.sh, a copy of the GitHub `test` workflow.
 # HEAD is pushed to a throwaway branch ci/<worktree>-<sha>-<time> (no build here, "[skip ci]") that is deleted at the end; the
 # pipeline itself runs the .circleci/config.yml of main and its job fetches the ci branch (CIRCLE_TEST_CONFIG_BRANCH=self uses the tested commit's config, to change the job).
@@ -21,7 +23,7 @@ while [ $# -gt 0 ]; do
     -run | --run) [ $# -ge 2 ] || usage; run=$2; shift 2 ;;
     -count | --count) [ $# -ge 2 ] || usage; count=$2; shift 2 ;;
     -h | --help) usage ;;
-    shared | cli | relay | edge | helper | server | console | admin | smoke | e2e) modules+=("$1"); shift ;;
+    shared | cli | relay | edge | helper | server | console | admin | smoke | e2e | release) modules+=("$1"); shift ;;
     *) echo "circle-test: unknown argument '$1'" >&2; usage ;;
   esac
 done

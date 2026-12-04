@@ -144,5 +144,6 @@ case $module in
          python3 -m unittest discover -s tools/device-smoke -p 'test_*.py' -v
          python3 -m unittest discover -s tools/quick-update -p 'test_*.py' -v ;;
   e2e) e2e_core ;;
+  release) tools/release-rehearsal.sh ;; # the whole release deploy, three runs (deploy/README.md "Release deploy")
   *) echo "circle-job: unknown module '$module'" >&2; exit 2 ;;
 esac

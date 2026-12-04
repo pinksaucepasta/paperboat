@@ -1,4 +1,5 @@
 {
+  "require_main": true,
   "server_host": "root@<server host>",
   "directory": "/opt/paperboat",
   "api_host": "<PAPERBOAT_API_HOST>",

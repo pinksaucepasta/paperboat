@@ -189,7 +189,8 @@ class Release:
 
     def run(self):
         try:
-            self.require_main(self.a.commit)
+            if self.c.get("require_main", True):  # false only in tools/release-rehearsal.sh, which tests a ci/ branch
+                self.require_main(self.a.commit)
         except main_commit.NotOnMain as error:
             self.say(f"refused: {error}; nothing was changed")
             return 3
