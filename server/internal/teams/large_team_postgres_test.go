@@ -143,10 +143,13 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	}
 	elapsed := time.Since(started)
 	t.Logf("team write (ENV grant) at %d members: %s", members, elapsed)
-	// Measured 1.65-2.16 s on pool runners: the peer-policy triggers and the policy member list still grow with the team
-	// (WHITEBOARD "Scale: team writes at 10,000 members"); the bound is 3x headroom until that redesign lands.
-	if elapsed > 6*time.Second {
-		t.Errorf("team write (ENV grant) at %d members took %s, want under 6s", members, elapsed)
+	// Idle 4-CPU -race host: 1.6-1.95 s (12 runs at 659d34bf12, 2472dafd55 and 3768fc5af9, no change between them).
+	// The CI suite runs every server package at once on a shared runner: 6.10 s there (run 47257026143), 6.9-7.7 s under
+	// the WHITEBOARD pressure runs. The peer-policy triggers and the policy member list still grow with the team (WHITEBOARD
+	// "Scale: team writes at 10,000 members"); 15 s is 2x the worst loaded run and still far below the per-row-trigger
+	// failure mode (statement timeout), until the redesign lands and the bound drops to 100 ms.
+	if elapsed > 15*time.Second {
+		t.Errorf("team write (ENV grant) at %d members took %s, want under 15s", members, elapsed)
 	}
 	// A membership write (role change) reads only the caller's and the target's member rows.
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team).Scan(&generation); err != nil {
@@ -159,9 +162,9 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	}
 	elapsed = time.Since(started)
 	t.Logf("team write (role) at %d members: %s", members, elapsed)
-	// Measured 434-555 ms on pool runners (same causes as above).
-	if elapsed > 2*time.Second {
-		t.Errorf("team write (role) at %d members took %s, want under 2s", members, elapsed)
+	// Idle 0.42-0.64 s; 1.20 s in the loaded CI run above (same causes), so the bound keeps 4x of that.
+	if elapsed > 5*time.Second {
+		t.Errorf("team write (role) at %d members took %s, want under 5s", members, elapsed)
 	}
 	if out.MemberCount != members || out.Generation != generation+1 {
 		t.Errorf("role write answered member_count %d generation %d, want %d and %d", out.MemberCount, out.Generation, members, generation+1)
