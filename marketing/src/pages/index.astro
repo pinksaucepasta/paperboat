@@ -216,6 +216,13 @@ const versus = [
     text-align: left;
   }
 
+  /* Phones: narrower than the text column; the command's end goes under the fade. */
+  @media (max-width: 520px) {
+    .glass {
+      max-width: calc(100% - 24px);
+    }
+  }
+
   .glass :global(.install) {
     width: min(560px, 100%);
     gap: 0;
