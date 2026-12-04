@@ -63,6 +63,11 @@ func (r *RegionalDNS) Sync(ctx context.Context) error {
 			r.issueFailures = 0
 		}
 	}
+	if sweeper, ok := r.Issuer.(interface{ SweepStaleChallenges(context.Context) error }); ok {
+		if err := sweeper.SweepStaleChallenges(ctx); err != nil && r.Logger != nil {
+			r.Logger.Warn("stale ACME challenge records were not all removed; retrying at the next sweep", "error", err)
+		}
+	}
 	rows, err := r.DB.Pool().Query(ctx, `SELECT region, coalesce(array_agg(coalesce(public_address, endpoint_host) ORDER BY coalesce(public_address, endpoint_host))
   FILTER (WHERE state='active' AND coalesce(public_address, endpoint_host) IS NOT NULL
     AND last_seen_at > now() - make_interval(secs => $1)), '{}')

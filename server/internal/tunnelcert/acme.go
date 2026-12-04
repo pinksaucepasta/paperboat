@@ -128,6 +128,8 @@ type ACMEIssuer struct {
 	issuer             string
 	challengeZone      string
 	accountMu          sync.Mutex
+	sweepMu            sync.Mutex
+	swept              time.Time // last stale challenge sweep
 }
 
 func NewACMEIssuer(config ACMEIssuerConfig) (*ACMEIssuer, error) {
