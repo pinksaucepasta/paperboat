@@ -295,6 +295,96 @@ def post_alerts(cfg, lines):
     return [i for i in answer.get("accepted", []) if isinstance(i, str)], [i for i in answer.get("rejected", []) if isinstance(i, str)]
 
 
+ALERT_AFTER = 2  # consecutive failed runs before a unit counts as down: one dropped probe is not an outage
+ALERT_COOLDOWN = 600  # seconds between two alert lines of one unit, so a flapping node cannot use up the Worker's 120 lines an hour
+ALERT_MAX_LINES = 5  # lines of one kind per run; more become one summary line
+
+
+def alert_text(kind, vantage, units, errors):
+    if len(units) == 1:
+        text = f"probe {vantage}: {units[0]} is down: {errors[0]}" if kind == "red" else f"probe {vantage}: {units[0]} is back up"
+    else:
+        text = f"probe {vantage}: {len(units)} units {'are down' if kind == 'red' else 'are back up'}: {', '.join(units)}"
+    return " ".join(text.split())[:300]
+
+
+def unit_alerts(cfg, checked, now=None):
+    """Alert lines for the units of `checked` that changed state since the last run, and the state to keep once the Worker took them.
+    State (a file next to the key, like the node cache): {unit: {fails, first, red, sent}}. A unit goes red after ALERT_AFTER failed
+    runs in a row and recovers on its first good one; each change is one line whose id names this vantage, the unit and the failure
+    streak's first run, so a retry sends the same id and the Worker keeps one line. Returns (lines, ids per line, state, unit state
+    after its line is accepted)."""
+    now = time.time() if now is None else now
+    path = cfg.get("alert_state") or cfg["key_file"] + ".alerts.json"
+    try:
+        with open(path) as saved:
+            state = json.load(saved)
+        state = state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        state = {}
+    new, pending = {}, {"red": [], "recovered": []}
+    for r in checked:
+        old = state.get(r["unit"])
+        old = old if isinstance(old, dict) else {}
+        kept = {"fails": 0, "first": 0, "red": bool(old.get("red")), "sent": old.get("sent", 0)}
+        if r["ok"]:
+            if kept["red"]:
+                kept["first"] = old.get("first", now)
+                if now - kept["sent"] >= ALERT_COOLDOWN:
+                    pending["recovered"].append((r["unit"], "", kept["first"]))
+        else:
+            kept["fails"] = int(old.get("fails", 0)) + 1
+            kept["first"] = old.get("first") or now
+            if not kept["red"] and kept["fails"] >= ALERT_AFTER and now - kept["sent"] >= ALERT_COOLDOWN:
+                pending["red"].append((r["unit"], r["error"], kept["first"]))
+        if kept["fails"] or kept["red"] or kept["sent"]:
+            new[r["unit"]] = kept
+    lines, after = [], []
+    at = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for kind, items in pending.items():
+        groups = [items] if len(items) > ALERT_MAX_LINES else [[i] for i in items]
+        for group in groups:
+            units = [u for u, _, _ in group]
+            ident = hashlib.sha256("|".join([cfg["vantage"], kind] + [f"{u}@{first}" for u, _, first in group]).encode()).hexdigest()[:16]
+            lines.append({"id": ident, "kind": kind, "step": re.sub(r"[^\w.:>-]", "_", units[0])[:64] if len(units) == 1 else "units",
+                          "text": alert_text(kind, cfg["vantage"], units, [e for _, e, _ in group]), "at": at})
+            after.append((ident, units, kind))
+    return lines, after, new, path
+
+
+def alert_on_changes(cfg, checked, now=None):
+    """Send a red line when a unit this host checks goes down and a recovered line when it is back (state changes only), through the
+    same Worker alert log as the canary's, so the one relay and watcher carry them. A refused post keeps the state, so the next run
+    sends the same ids again. Never fails the probe run."""
+    if not cfg.get("alert_url"):
+        return
+    try:
+        lines, after, new, path = unit_alerts(cfg, checked, now)
+        if lines:
+            try:
+                accepted, rejected = post_alerts(cfg, lines[:20])
+            except Exception as error:  # down, refused, rate limited: the same lines go out again next run
+                print(f"status alert post failed: {error}", file=sys.stderr)
+                accepted, rejected = [], []
+            done = set(accepted) | set(rejected)
+            stamp = time.time() if now is None else now
+            for ident, units, kind in after:
+                if ident in done:
+                    for unit in units:
+                        new[unit]["sent"], new[unit]["red"] = stamp, kind == "red"
+                        if kind == "recovered":
+                            new[unit]["first"], new[unit]["fails"] = 0, 0
+        new = {u: s for u, s in new.items() if s["fails"] or s["red"] or now_recent(s, now)}
+        write_cache(path, new)
+    except Exception as error:
+        print(f"status alerts failed: {error}", file=sys.stderr)
+
+
+def now_recent(unit_state, now=None):
+    """A unit whose last line is within the cooldown stays in the state, so the cooldown survives its recovery."""
+    return (time.time() if now is None else now) - unit_state.get("sent", 0) < ALERT_COOLDOWN
+
+
 def report(cfg, extra_results=()):
     """Run this host's checks and post them; returns what was posted (None when the host's internet is down)."""
     try:
@@ -304,7 +394,8 @@ def report(cfg, extra_results=()):
             pins, why = load_relay_pins(cfg), ""
         except ValueError as error:  # the relay checks fail with the reason; every other check still runs
             pins, why = {}, str(error)
-        results = run_checks(with_identities(checks, pins, why)) + list(extra_results) if net_ok else []
+        checked = run_checks(with_identities(checks, pins, why)) if net_ok else []
+        results = checked + list(extra_results) if net_ok else []
         if net_ok and any(not r["ok"] for r in results):  # a drop during the run must not read as an outage
             net_ok = internet_ok(cfg["net_urls"])
     except Exception as error:  # a bug in this host's own checking: say so with a heartbeat that vouches for nothing
@@ -312,6 +403,8 @@ def report(cfg, extra_results=()):
         net_ok, results = False, []
     if not post(cfg, results if net_ok else [], net_ok):  # a rotated key or a down Worker must not pass silently
         print(f"status report not accepted by {cfg['url']}", file=sys.stderr)
+    if net_ok:  # a host with no internet vouches for nothing, so it alerts on nothing either
+        alert_on_changes(cfg, checked)
     return results if net_ok else None
 
 

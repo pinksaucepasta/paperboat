@@ -285,6 +285,93 @@ class Nodes(unittest.TestCase):
         self.assertTrue(by["relay:eu-1"]["error"].startswith("relay set unreadable"), by["relay:eu-1"])
 
 
+class Alerts(unittest.TestCase):
+    """A unit that goes down or comes back is one line in the Worker's alert log (the canary's path: relay, then watcher), state changes only."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        key = Path(self.tmp.name) / "key"; key.write_text("secret\n")
+        self.cfg = {"vantage": "vantage-a", "key_file": str(key), "alert_url": "http://example.test/api/probe/alert"}
+        self.posted = []
+
+    def run_at(self, now, **units):
+        """One probe run at `now` seconds: each keyword is a unit that is ok (True) or failed with that text."""
+        checked = [{"unit": u.replace("__", ":"), "ok": v is True, "ms": 1, "error": "" if v is True else v} for u, v in units.items()]
+        def post(cfg, lines):
+            self.posted += lines
+            return [l["id"] for l in lines], []
+        with patch.object(sr, "post_alerts", post):
+            sr.alert_on_changes(self.cfg, checked, now)
+
+    def test_one_failed_run_is_not_an_alert_two_in_a_row_are_and_the_outage_is_one_line(self):
+        self.run_at(1000, relay__eu="down")
+        self.assertEqual(self.posted, [])
+        self.run_at(1060, relay__eu="status 502")
+        self.assertEqual([(l["kind"], l["step"]) for l in self.posted], [("red", "relay:eu")])
+        self.assertIn("relay:eu is down: status 502", self.posted[0]["text"])
+        for t in (1120, 1180, 1240):  # still down: nothing more
+            self.run_at(t, relay__eu="status 502")
+        self.assertEqual(len(self.posted), 1)
+
+    def test_recovery_is_one_line_with_the_same_incident_in_its_id_and_a_one_run_blip_sends_nothing(self):
+        self.run_at(1000, edge__x="down"); self.run_at(1060, edge__x="down")
+        self.run_at(2000, edge__x=True)
+        self.assertEqual([l["kind"] for l in self.posted], ["red", "recovered"])
+        self.assertNotEqual(self.posted[0]["id"], self.posted[1]["id"])
+        self.assertIn("edge:x is back up", self.posted[1]["text"])
+        self.run_at(2060, edge__x=True)
+        self.assertEqual(len(self.posted), 2)
+        self.run_at(3000, edge__x="blip"); self.run_at(3060, edge__x=True)  # one dropped probe, then fine
+        self.assertEqual(len(self.posted), 2)
+
+    def test_a_refused_post_keeps_the_state_and_the_retry_sends_the_same_id(self):
+        def down(cfg, lines):
+            raise OSError("HTTP Error 429")
+        self.run_at(1000, relay__eu="down")
+        with patch.object(sr, "post_alerts", down):
+            sr.alert_on_changes(self.cfg, [{"unit": "relay:eu", "ok": False, "ms": 1, "error": "down"}], 1060)
+        self.assertEqual(self.posted, [])
+        self.run_at(1120, relay__eu="down")
+        self.assertEqual(len(self.posted), 1)
+        refused = [l for l in self.posted]
+        self.run_at(1180, relay__eu="down")
+        self.assertEqual(self.posted, refused)
+
+    def test_a_flapping_unit_is_held_to_one_line_per_cooldown(self):
+        self.run_at(1000, edge__x="down"); self.run_at(1060, edge__x="down")  # red
+        self.run_at(1120, edge__x=True)  # back inside the cooldown: not sent yet
+        self.assertEqual(len(self.posted), 1)
+        self.run_at(1700, edge__x=True)  # cooldown over, still up: the recovery goes out
+        self.assertEqual([l["kind"] for l in self.posted], ["red", "recovered"])
+
+    def test_many_units_down_at_once_are_one_summary_line(self):
+        down = {f"relay__n{i}": "down" for i in range(12)}
+        self.run_at(1000, **down); self.run_at(1060, **down)
+        self.assertEqual(len(self.posted), 1)
+        self.assertIn("12 units are down", self.posted[0]["text"])
+        self.assertLessEqual(len(self.posted[0]["text"]), 300)
+        self.assertEqual(self.posted[0]["step"], "units")
+
+    def test_without_an_alert_url_or_with_no_internet_nothing_is_posted(self):
+        self.cfg.pop("alert_url")
+        self.run_at(1000, relay__eu="down"); self.run_at(1060, relay__eu="down")
+        self.assertEqual(self.posted, [])
+        self.cfg["alert_url"] = "http://example.test/api/probe/alert"
+        sent = []
+        with patch.object(sr, "internet_ok", return_value=False), patch.object(sr, "post", return_value=True), \
+                patch.object(sr, "alert_on_changes", lambda cfg, checked: sent.append(checked)):
+            sr.report({**self.cfg, "url": "u", "net_urls": ["a", "b"], "checks": [{"unit": "x", "kind": "tcp", "host": "h", "port": 1}]})
+        self.assertEqual(sent, [])
+
+    def test_a_line_fits_the_workers_rules(self):
+        import re
+        self.run_at(1000, relay__eu="x" * 500); self.run_at(1060, relay__eu="x" * 500)
+        line = self.posted[0]
+        self.assertTrue(re.fullmatch(r"[A-Za-z0-9_-]{8,64}", line["id"]))
+        self.assertTrue(re.fullmatch(r"[\w.:>-]{1,64}", line["step"]))
+        self.assertLessEqual(len(line["text"]), 300)
+        self.assertNotIn("\n", line["text"])
+
+
 class Reporting(unittest.TestCase):
     def cfg(self):
         key = tempfile.NamedTemporaryFile("w", delete=False); key.write("secret\n"); key.close()
