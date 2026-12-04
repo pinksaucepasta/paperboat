@@ -12,9 +12,10 @@ On a remote host, through tools/remote-test.sh (only the modules and packages th
     shows although the working tree still has it; for cli/cmd/pb also the test of the generated CLI docs.
 A failed or unfinished remote check refuses the push.
 
-The host is PB_PREPUSH_HOST (an SSH destination or target alias) when set. Otherwise it is a FREE linuxpool runner,
-pbvm2, pbvm3 or hermes from `runner board` (PB_RUNNER, default ~/bin/runner). The run holds the host's board lock;
-a host another lane holds is never used, and if a host cannot start the check the next FREE one is tried.
+The host is PB_PREPUSH_HOST (an SSH destination or target alias) when set. Otherwise it is one of our own hosts,
+pbvm2, pbvm3 or hermes, that `runner board` (PB_RUNNER, default ~/bin/runner) lists as FREE. The run holds the host's board lock;
+a host another lane holds is never used, and if a host cannot start the check the next FREE one is tried. No CI pool runner is
+ever started for this check.
 
 PB_PREPUSH_SKIP=1 skips the remote step only (never push a tree you have not built).
 PB_PREPUSH_CROSS=1 also builds the cli for darwin and windows.
@@ -36,7 +37,6 @@ TIMEOUT = 600
 GO_TIMEOUT = 900  # one go command on the remote host, cold cache included
 REMOTE_TIMEOUT = 2400  # one host's whole check: sync, wait for the host and every go command
 HOST_TRIES = 4
-MIN_LEASE_MINUTES = 30  # a pool runner whose job ends sooner is not picked
 REMOTE_TEST = Path(__file__).resolve().parents[1] / "remote-test.sh"
 MARKER = "pre-push-remote:"  # lines the remote check prints; only they say that it started and how it ended
 # Generated docs that a change to a package's non-test Go files can leave stale; the test regenerates them in memory and
@@ -247,30 +247,14 @@ def check_tree(plan):
 
 
 def free_hosts():
-    """FREE Linux hosts on the runner board, best first.
-
-    Pool runners go first, the shortest sufficient lease before the longer ones: an older runner more likely
-    has a warm cache, and the long leases stay free for full suites.
-    """
+    """Our own Linux hosts (pbvm2, pbvm3, hermes) that the runner board lists as FREE, in board order."""
     board = os.environ.get("PB_RUNNER") or str(Path.home() / "bin" / "runner")
     if not os.access(board, os.X_OK):
         raise RuntimeError(f"no runner board at {board}; set PB_PREPUSH_HOST=<Linux SSH host>")
     result = subprocess.run([board, "board"], capture_output=True, text=True, timeout=180, env=tree_env())
     if result.returncode:
         raise RuntimeError(f"`runner board` failed (exit {result.returncode}): {result.stderr.strip()}")
-    pool, fixed = [], []
-    for line in result.stdout.splitlines():
-        match = re.match(r"(linuxpool-\d+|pbvm[23]|hermes) up FREE(?:\s|$)(.*)", line)
-        if not match:
-            continue
-        name, rest = match.groups()
-        if not name.startswith("linuxpool-"):
-            fixed.append(name)
-            continue
-        left = re.search(r"\((\d+)m left\)", rest)
-        if left and int(left[1]) >= MIN_LEASE_MINUTES:
-            pool.append((int(left[1]), name))
-    return [name for _, name in sorted(pool)] + fixed
+    return [m[1] for m in (re.match(r"(pbvm[23]|hermes) up FREE(?:\s|$)", line) for line in result.stdout.splitlines()) if m]
 
 
 def run_group(argv, cwd, env):
@@ -294,8 +278,8 @@ def remote_check(commit, plan):
     chosen = os.environ.get("PB_PREPUSH_HOST")
     hosts = [chosen] if chosen else free_hosts()[:HOST_TRIES]
     if not hosts:
-        raise RuntimeError("no FREE Linux host on the runner board; start a pool runner "
-                           "(tools/device-smoke/linuxpool.sh) or set PB_PREPUSH_HOST=<Linux SSH host>")
+        raise RuntimeError("no FREE own host (pbvm2, pbvm3, hermes) on the runner board; "
+                           "set PB_PREPUSH_HOST=<Linux SSH host>")
     modules = [job["module"] for job in plan["jobs"]]
     root = git("rev-parse", "--show-toplevel").strip()
     not_started = []

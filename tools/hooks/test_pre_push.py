@@ -83,7 +83,7 @@ class PrePushTest(unittest.TestCase):
         return list(dict.fromkeys((REMOTE / "hosts").read_text().split()))
 
     def board(self, text):
-        """A runner board that prints text, guards nothing and refuses linuxpool-3, as if just taken."""
+        """A runner board that prints text, guards nothing and refuses pbvm2, as if just taken."""
         tool = Path(self.directory.name) / "runner"
         tool.write_text(f"""#!/usr/bin/env bash
 case $1 in
@@ -91,7 +91,7 @@ board) cat <<'BOARD'
 {text}
 BOARD
 ;;
-guard) [ "$2" != linuxpool-3 ] || {{ echo "runner: linuxpool-3 is held by another lane" >&2; exit 3; }}; echo none ;;
+guard) [ "$2" != pbvm2 ] || {{ echo "runner: pbvm2 is held by another lane" >&2; exit 3; }}; echo none ;;
 esac
 """)
         tool.chmod(0o755)
@@ -161,32 +161,35 @@ esac
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("set PB_PREPUSH_HOST", result.stderr)
 
-    def test_only_free_linux_hosts_are_picked_and_a_taken_one_is_passed_over(self):
+    def test_only_free_own_hosts_are_picked_and_a_taken_one_is_passed_over(self):
         board = self.board("""# linuxpool keep: pid 1 target 56
 apple up FREE
 az-cin-1 up FREE
 hermes up held 52m another lane
-linuxpool-1 up held 20m another lane | lease ends 01:30 IST (32m left)
-linuxpool-2 up FREE | lease ends 01:11 IST (13m left)
 linuxpool-9 up FREE | lease ends 04:24 IST (206m left)
-linuxpool-3 up FREE | lease ends 01:53 IST (54m left)
-linuxpool-4 down FREE
 macpool-9 up FREE | lease ends 04:24 IST (206m left)
+pbvm2 up FREE
 pbvm3 up FREE""")
         result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None, PB_RUNNER=board)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("linuxpool-3 is held by another lane", result.stderr)
-        self.assertIn("passed on linuxpool-9", result.stderr)
-        self.assertEqual(self.contacted(), ["linuxpool-3", "linuxpool-9"])  # no held, ending, down or non-Linux host
+        self.assertIn("pbvm2 is held by another lane", result.stderr)
+        self.assertIn("passed on pbvm3", result.stderr)
+        self.assertEqual(self.contacted(), ["pbvm2", "pbvm3"])  # no held host, no pool runner, no non-Linux host
         # The refused host only got remote-test.sh's read-only OS probe, which runs before the board guard.
-        held = [line for line in (REMOTE / "commands").read_text().splitlines() if line.startswith("linuxpool-3 ")]
-        self.assertEqual(held, ["linuxpool-3 uname -s"])
+        held = [line for line in (REMOTE / "commands").read_text().splitlines() if line.startswith("pbvm2 ")]
+        self.assertEqual(held, ["pbvm2 uname -s"])
+
+    def test_a_pool_runner_alone_is_never_used(self):
+        board = self.board("linuxpool-9 up FREE | lease ends 04:24 IST (206m left)\nhermes up held 5m another lane")
+        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None, PB_RUNNER=board)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.contacted(), [])
 
     def test_a_board_without_a_free_linux_host_refuses_the_push(self):
         board = self.board("apple up FREE\nhermes up held 5m another lane")
         result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None, PB_RUNNER=board)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("no FREE Linux host", result.stderr)
+        self.assertIn("no FREE own host", result.stderr)
 
     def test_recent_main_file_versions_need_an_explicit_revert(self):
         self.write("console/usage.txt", "old usage card\n")
