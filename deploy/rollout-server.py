@@ -30,12 +30,35 @@ JOURNAL_OVERRIDE = 'compose.journald.yaml'  # written by each rollout that uses 
 JOURNAL_LOGGING = {'services': {'server': {'logging': {'driver': 'journald', 'options': {'tag': 'paperboat-server'}}}}}
 
 
+# The release canary (deploy/release.py): one container beside the serving one, on the same database, served alone at
+# PAPERBOAT_CANARY_API_HOST and given a share of API traffic through canary-route.caddy, which the Caddyfile imports into
+# the API upstream. Sticky per client by Caddy's cookie policy, so a browser stays on one version; a new client is
+# placed by weight. https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing
+CANARY = 'paperboat-server-canary'
+CANARY_ROUTE = 'canary-route.caddy'
+CANARY_COOKIE = 'pb_server'
+
+
+def canary_route(weight):
+    """canary-route.caddy for a canary share of `weight` percent of new API clients (0: no canary upstream)."""
+    if not 0 <= weight <= 50:
+        raise RolloutError('Canary weight is a percentage from 0 to 50.')
+    if weight == 0:
+        return '# canary off: every API request goes to the serving server\n'
+    return (f'to {CANARY}:8080\n'
+            f'lb_policy cookie {CANARY_COOKIE} {{\n\tfallback weighted_round_robin {100 - weight} {weight}\n}}\n')
+
+
 def journal_on_host():
     return Path(JOURNAL_SOCKET).is_socket() and Path(JOURNAL_DIRECTORY).is_dir()
 
 
 class RolloutError(Exception):
     pass
+
+
+class PostDeployFailed(RolloutError):
+    """The new server serves, but a post-deploy migration failed (exit 4): never rolled back, fixed forward."""
 
 
 class SchemaSkewRefused(RolloutError):
@@ -229,6 +252,57 @@ class Rollout:
         self.save(self.state_path, old)
         self.journal.unlink()
 
+    def migrate(self, image, pre_deploy):
+        """Apply migrations with the image; pre_deploy stops before the first post-deploy migration (migration_check.py)."""
+        command = ['paperboat-server', 'migrate'] + (['--pre-deploy'] if pre_deploy else [])
+        self.run(['docker', 'compose', 'run', '--rm', '--no-deps', 'migrate', *command], image=image, timeout=300)
+
+    def checked_image(self, image, commit):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/@:-]{0,511}", image):
+            raise RolloutError("Use one valid Docker image reference.")
+        info = json.loads(self.run(['docker', 'image', 'inspect', image]))[0]
+        revision = ((info.get('Config') or {}).get('Labels') or {}).get('org.opencontainers.image.revision', '')
+        if revision != commit:
+            raise RolloutError(f'Image {image} was built from {revision or "an unknown commit"}, not {commit or "the commit "
+                               'to deploy (--commit)'}. Build it again under a new tag; nothing was changed.')
+        return info
+
+    def route_canary(self, weight):
+        # In place: the proxy bind-mounts the file's inode (as the Caddyfile).
+        (self.root / CANARY_ROUTE).write_text(canary_route(weight))
+        self.reload()
+        return f'Canary share of new API clients: {weight}%.'
+
+    def canary(self, image, commit):
+        """Replace the canary container with one on `image`, after its pre-deploy migrations; it takes no API share."""
+        self.recover()
+        self.checked_image(image, commit)
+        database_env((self.root / 'server.env').read_text())
+        self.route_canary(0)
+        self.migrate(image, pre_deploy=True)
+        self.stop_canary()
+        self.run(['docker', 'compose', *self.server_compose_files(), 'run', '-d', '--no-deps', '--name', CANARY, 'server'],
+                 image=image)
+        for _ in range(60):
+            if self.ready(CANARY):
+                break
+            time.sleep(1)
+        else:
+            raise RolloutError(f'Canary {image} did not become ready; it was left stopped for its logs '
+                               f'(docker logs {CANARY}). The serving server was not touched.')
+        self.run(['docker', 'update', '--restart', 'unless-stopped', CANARY])
+        return f'Canary {image} is ready at the canary host; it takes no API share yet.'
+
+    def stop_canary(self):
+        """Take the canary out of the API route and remove its container (its logs are kept as a retired server's)."""
+        if (self.root / CANARY_ROUTE).exists() and (self.root / CANARY_ROUTE).read_text() != canary_route(0):
+            self.route_canary(0)
+        if self.run(['docker', 'container', 'ls', '-a', '--filter', f'name=^/{CANARY}$', '--format', '{{.Names}}']).strip():
+            self.run(['docker', 'stop', '--time', '30', CANARY], timeout=40)
+            self.keep_logs(CANARY)
+            self.run(['docker', 'rm', CANARY])
+        return 'Canary stopped; every API request goes to the serving server.'
+
     def schema(self):
         return int(self.run(SCHEMA, timeout=30, extra_env=database_env((self.root / 'server.env').read_text())).strip() or 0)
 
@@ -266,8 +340,8 @@ class Rollout:
         # The active server's recorded schema, so a retry after a failed rollout (migrations done, candidate never
         # ready) still sees the boundary; the database is read only before the first recorded deploy.
         schema_before = before['schema'] if 'schema' in before else self.schema()
-        self.run(['docker', 'compose', 'run', '--rm', '--no-deps', 'migrate'],
-                 image=image, timeout=300)
+        # Post-deploy migrations (a dropped column the previous server still reads) wait until it no longer serves.
+        self.migrate(image, pre_deploy=True)
         schema = self.schema()
         # The name follows the image id, so rolling back to the image of a server that is still draining (it holds live
         # connections and cannot be removed) meets its name: take the next free one (2026-11-12, the rollback of .12.1 failed on this).
@@ -326,6 +400,17 @@ class Rollout:
             self.run(['docker', 'kill', '--signal=SIGUSR1', before['active']])
         except RolloutError as error:
             print('Warning: retired server was not told to drain its workers:', error)
+        # Post-deploy migrations run once the new server serves every new request. A failure keeps it serving: fix forward.
+        try:
+            self.migrate(image, pre_deploy=False)
+        except RolloutError as error:
+            raise PostDeployFailed(f'The new server is serving, but its post-deploy migrations failed: {error} '
+                                   'Fix forward with a new migration; nothing was rolled back.') from None
+        schema_after = self.schema()
+        if schema_after != schema:
+            state['schema'] = schema_after
+            state.setdefault('migrated_from', schema_before)
+            self.save(self.state_path, state)
         retained = self.reap(state)
         self.prune_images(image)
         return 'Ready replacement is serving; retained draining servers: ' + str(retained)
@@ -338,11 +423,19 @@ def main():
     parser.add_argument('--commit', default='', help='the commit the image must have been built from (its revision label)')
     parser.add_argument('--reap', action='store_true')
     parser.add_argument('--rollback', action='store_true', help='with --image: deploy even while two servers drain')
+    parser.add_argument('--canary', action='store_true', help='with --image and --commit: replace the canary container')
+    parser.add_argument('--canary-weight', type=int, help='percent of new API clients sent to the canary (0 to 50)')
+    parser.add_argument('--canary-stop', action='store_true', help='take the canary out of routing and remove it')
     parser.add_argument('--schema-skew-ok', action='store_true',
                         help='with --rollback: the schema-skew check passed for this pair, so roll back across migrations')
     args = parser.parse_args()
-    if bool(args.image) == args.reap:
+    if args.canary_weight is not None or args.canary_stop:
+        if args.image or args.reap or args.canary:
+            parser.error('--canary-weight and --canary-stop take no other action')
+    elif bool(args.image) == args.reap:
         parser.error('choose --image or --reap')
+    if args.canary and (args.rollback or not args.image):
+        parser.error('--canary needs --image and --commit')
     if args.image and not args.rollback and not args.commit:
         parser.error('--image needs --commit <sha> (the image must carry that revision), or --rollback')
     os.umask(0o077)
@@ -351,7 +444,13 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         rollout = Rollout(root)
         try:
-            if args.reap:
+            if args.canary_stop:
+                print(rollout.stop_canary())
+            elif args.canary_weight is not None:
+                print(rollout.route_canary(args.canary_weight))
+            elif args.canary:
+                print(rollout.canary(args.image, args.commit))
+            elif args.reap:
                 rollout.recover()
                 print('Draining servers retained:', rollout.reap(rollout.current()))
             else:
@@ -366,6 +465,9 @@ if __name__ == '__main__':
     except SchemaSkewRefused as error:
         print(str(error))
         raise SystemExit(3)
+    except PostDeployFailed as error:
+        print(str(error))
+        raise SystemExit(4)
     except (RolloutError, subprocess.TimeoutExpired, BlockingIOError) as error:
         print(str(error))
         raise SystemExit(1)

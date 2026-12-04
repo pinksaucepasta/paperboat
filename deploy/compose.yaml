@@ -46,9 +46,11 @@ services:
       PAPERBOAT_API_HOST: ${PAPERBOAT_API_HOST:?set PAPERBOAT_API_HOST}
       PAPERBOAT_DOWNLOAD_HOST: ${PAPERBOAT_DOWNLOAD_HOST:?set PAPERBOAT_DOWNLOAD_HOST}
       PAPERBOAT_DIAGNOSTICS_HOST: ${PAPERBOAT_DIAGNOSTICS_HOST:?set PAPERBOAT_DIAGNOSTICS_HOST}
+      PAPERBOAT_CANARY_API_HOST: ${PAPERBOAT_CANARY_API_HOST:?set PAPERBOAT_CANARY_API_HOST}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./canary-route.caddy:/etc/caddy/canary-route.caddy:ro
       - ./releases:/srv/paperboat-releases:ro
       - proxy_data:/data
       - proxy_config:/config

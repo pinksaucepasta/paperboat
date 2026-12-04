@@ -25,6 +25,14 @@
 	# Long-lived edge control and event streams outlive a rollout's Caddy reload; without this Caddy
 	# closes them the moment the old config unloads (edges saw end_of_stream at every server rollout).
 	reverse_proxy server:8080 {
+		# The release canary's share of new API clients, written by rollout-server.py --canary-weight (deploy/README.md).
+		import canary-route.caddy
+		stream_close_delay 10m
+	}
+}
+# The release canary alone, for the status probes during a release (deploy/release.py).
+{$PAPERBOAT_CANARY_API_HOST} {
+	reverse_proxy paperboat-server-canary:8080 {
 		stream_close_delay 10m
 	}
 }

@@ -187,6 +187,54 @@ class ServerRolloutTest(unittest.TestCase):
                 raise module.RolloutError('reload failed')
         return b''
 
+    def test_pre_deploy_migrations_run_before_the_switch_and_post_deploy_after_it(self):
+        with patch.object(self.rollout, 'run', side_effect=self.docker):
+            self.rollout.deploy('new-image', commit=self.commit)
+        migrations = [i for i, a in enumerate(self.operations) if 'migrate' in a and 'run' in a]
+        reload = next(i for i, a in enumerate(self.operations) if 'reload' in a)
+        self.assertEqual([self.operations[i][-2:] for i in migrations], [['migrate', '--pre-deploy'], ['paperboat-server', 'migrate']])
+        self.assertLess(migrations[0], reload)
+        self.assertLess(reload, migrations[1])
+
+    def test_a_failed_post_deploy_migration_keeps_the_new_server(self):
+        def docker(args, image=None, timeout=120, extra_env=None):
+            if args[-2:] == ['paperboat-server', 'migrate']:
+                raise module.RolloutError('migrate failed')
+            return self.docker(args, image, timeout, extra_env)
+        with patch.object(self.rollout, 'run', side_effect=docker):
+            with self.assertRaises(module.PostDeployFailed):
+                self.rollout.deploy('new-image', commit=self.commit)
+        self.assertEqual(json.loads(self.rollout.state_path.read_text())['active'], self.candidate)
+
+    def test_canary_route_render(self):
+        self.assertEqual(module.canary_route(0), '# canary off: every API request goes to the serving server\n')
+        self.assertEqual(module.canary_route(5), 'to paperboat-server-canary:8080\nlb_policy cookie pb_server {\n'
+                                                 '\tfallback weighted_round_robin 95 5\n}\n')
+        for weight in (-1, 51):
+            with self.assertRaises(module.RolloutError):
+                module.canary_route(weight)
+
+    def test_canary_migrates_pre_deploy_only_and_takes_no_share(self):
+        self.taken.add(module.CANARY)
+        (self.root / module.CANARY_ROUTE).write_text(module.canary_route(5))
+        with patch.object(self.rollout, 'run', side_effect=self.docker), patch.object(self.rollout, 'ready', return_value=True):
+            self.rollout.canary('new-image', self.commit)
+        self.assertEqual((self.root / module.CANARY_ROUTE).read_text(), module.canary_route(0))
+        names = [a[:2] + a[-2:] for a in self.operations if a[:2] in (['docker', 'compose'], ['docker', 'stop'], ['docker', 'rm'])]
+        self.assertIn(['docker', 'compose', 'migrate', '--pre-deploy'], names)
+        self.assertFalse([a for a in self.operations if a[-2:] == ['paperboat-server', 'migrate']])
+        stop = self.operations.index(['docker', 'stop', '--time', '30', module.CANARY])
+        start = next(i for i, a in enumerate(self.operations) if module.CANARY in a and 'run' in a)
+        self.assertLess(stop, start)
+        self.assertEqual(json.loads(self.rollout.state_path.read_text() if self.rollout.state_path.exists() else '{}'), {})
+
+    def test_canary_refuses_a_stale_image_before_anything_changes(self):
+        self.revision = 'd' * 40
+        with patch.object(self.rollout, 'run', side_effect=self.docker):
+            with self.assertRaises(module.RolloutError):
+                self.rollout.canary('new-image', self.commit)
+        self.assertFalse([a for a in self.operations if 'migrate' in a or 'reload' in a])
+
     def test_stale_tag_is_refused_before_anything_changes(self):
         self.revision = 'd' * 40
         with patch.object(self.rollout, 'run', side_effect=self.docker):
