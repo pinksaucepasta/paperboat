@@ -25,7 +25,7 @@ class DeploymentCompositionTest(unittest.TestCase):
                 "PAPERBOAT_POSTGRES_IMAGE=postgres:17", "PAPERBOAT_SERVER_IMAGE=paperboat-server:test",
                 "PAPERBOAT_DIAGNOSTICS_IMAGE=minio/minio:test", "PAPERBOAT_PROXY_IMAGE=caddy:2",
                 "PAPERBOAT_API_HOST=api.example.test", "PAPERBOAT_DOWNLOAD_HOST=get.example.test",
-                "PAPERBOAT_DIAGNOSTICS_HOST=diagnostics.example.test",
+                "PAPERBOAT_DIAGNOSTICS_HOST=diagnostics.example.test", "PAPERBOAT_CANARY_API_HOST=canary-api.example.test",
             ]) + "\n")
             command = docker + ["compose", "--project-directory", str(root), "--env-file", str(root / ".env"),
                                 "-f", str(ROOT / "deploy/compose.yaml"), "config", "--format", "json"]
@@ -41,6 +41,10 @@ class DeploymentCompositionTest(unittest.TestCase):
             self.assertNotIn("PAPERBOAT_CONSOLE_HOST", services["proxy"]["environment"])
             release_mount = next(v for v in services["proxy"]["volumes"] if v["target"] == "/srv/paperboat-releases")
             self.assertTrue(release_mount["read_only"])
+            # The release canary (deploy/README.md "Release deploy"): its host name and the route rollout-server.py rewrites.
+            self.assertEqual(services["proxy"]["environment"]["PAPERBOAT_CANARY_API_HOST"], "canary-api.example.test")
+            route = next(v for v in services["proxy"]["volumes"] if v["target"] == "/etc/caddy/canary-route.caddy")
+            self.assertTrue(route["read_only"])
 
 
 if __name__ == "__main__":
