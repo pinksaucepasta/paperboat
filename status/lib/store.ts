@@ -1,6 +1,6 @@
 import catalogData from "../config/components.ts"
 import { decideComponent, decideUnit, WINDOW_MS, type Evidence, type Sample, type Series, type State, type UnitState } from "./decide.ts"
-import type { Catalog, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
+import type { Catalog, Impact, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
 import { loadNodes, withNodes } from "./nodes.ts"
 import { uptimePercent } from "./uptime.ts"
 
@@ -129,7 +129,7 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const [states, days, incidents, updates, maint, evid, heart, subs, evaluated] = await Promise.all([
     db.prepare("SELECT unit, state, since FROM unit_state").all<{ unit: string; state: UnitState; since: number }>(),
     db.prepare("SELECT component, day, up, degraded, down, delayed FROM uptime_day WHERE day >= ? ORDER BY day").bind(dayOf(since)).all<UptimeDay & { component: string }>(),
-    db.prepare("SELECT * FROM incidents WHERE resolved IS NULL OR resolved >= ? ORDER BY created DESC LIMIT 200").bind(since).all<{ id: string; title: string; status: string; components: string; created: number; updated: number; resolved: number | null; impact: Incident["impact"] }>(),
+    db.prepare("SELECT * FROM incidents WHERE resolved IS NULL OR resolved >= ? ORDER BY created DESC LIMIT 200").bind(since).all<{ id: string; title: string; status: string; components: string; created: number; updated: number; resolved: number | null; impact: Impact }>(),
     db.prepare("SELECT incident_id, status, body, ts FROM incident_updates WHERE ts >= ? ORDER BY ts DESC").bind(since).all<{ incident_id: string; status: string; body: string; ts: number }>(),
     db.prepare("SELECT * FROM maintenance WHERE ends >= ? ORDER BY starts").bind(now - 7 * DAY).all<{ id: string; title: string; body: string; components: string; starts: number; ends: number; created: number }>(),
     db.prepare("SELECT v FROM kv WHERE k = 'evidence'").first<{ v: string }>(),

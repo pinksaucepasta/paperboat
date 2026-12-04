@@ -40,7 +40,7 @@ export interface Catalog { vantages: string[]; regions?: Record<string, string>;
 export type Shown = UnitState | "maintenance"
 export interface Incident {
   id: string; title: string; status: string; components: string[]
-  created: number; updated: number; resolved: number | null; impact: "minor" | "major"
+  created: number; updated: number; resolved: number | null; impact: Impact
   updates: { status: string; body: string; ts: number }[]
 }
 export interface Maintenance { id: string; title: string; body: string; components: string[]; starts: number; ends: number; created: number }
@@ -58,4 +58,6 @@ export interface Snapshot {
     subscribers: number
   }
 }
+export const IMPACTS = ["none", "minor", "major", "critical"] as const
+export type Impact = (typeof IMPACTS)[number]
 export const INCIDENT_STATUSES = ["investigating", "identified", "monitoring", "resolved"] as const

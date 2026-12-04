@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { ApiError, send } from "@/lib/api"
 
-export type Incident = { id: string; title: string; status: string; components: string[]; created: number; updates: { status: string; body: string; ts: number }[] }
+export type Incident = { id: string; title: string; status: string; impact: string; components: string[]; created: number; updates: { status: string; body: string; ts: number }[] }
 export type Maint = { id: string; title: string; components: string[]; starts: number; ends: number }
 export type Snapshot = {
   public: { components: { id: string; name: string; state: string; units: { id: string; name: string; state: string }[] }[]; incidents: Incident[]; maintenance: Maint[] }
@@ -18,6 +18,7 @@ export type Snapshot = {
 }
 
 const statuses: [string, string][] = [["investigating", "Investigating"], ["identified", "Identified"], ["monitoring", "Monitoring"], ["resolved", "Resolved"]]
+const impacts: [string, string][] = [["none", "None"], ["minor", "Minor"], ["major", "Major"], ["critical", "Critical"]]
 const iso = (ms: number) => new Date(ms).toISOString()
 
 /** A form dialog: runs `send`, shows the failure plainly, closes and refreshes on success. */
@@ -79,12 +80,14 @@ function NewIncident({ s, refresh }: { s: Snapshot; refresh: () => void }) {
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
   const [status, setStatus] = useState("investigating")
+  const [impact, setImpact] = useState("minor")
   const [components, setComponents] = useState<string[]>([])
   return (
     <FormDialog title="New incident" trigger="New incident" submit="Publish" valid={!!title.trim() && !!body.trim() && components.length > 0}
-      run={(key) => send("POST", "/status/incidents", { title, body, status, components }, { "idempotency-key": key })} onDone={() => { setTitle(""); setBody(""); setComponents([]); refresh() }}>
+      run={(key) => send("POST", "/status/incidents", { title, body, status, impact, components }, { "idempotency-key": key })} onDone={() => { setTitle(""); setBody(""); setComponents([]); refresh() }}>
       <TextField label="Title" value={title} onChange={setTitle} maxLength={140} />
       <SelectField label="Status" value={status} onChange={setStatus} options={statuses} />
+      <SelectField label="Impact" value={impact} onChange={setImpact} options={impacts} />
       <Components s={s} value={components} onChange={setComponents} />
       <Notes label="What users should know" value={body} onChange={setBody} />
     </FormDialog>
@@ -93,10 +96,12 @@ function NewIncident({ s, refresh }: { s: Snapshot; refresh: () => void }) {
 
 function IncidentUpdate({ i, refresh }: { i: Incident; refresh: () => void }) {
   const [status, setStatus] = useState(i.status === "resolved" ? "resolved" : i.status)
+  const [impact, setImpact] = useState(i.impact)
   const [body, setBody] = useState("")
   return (
-    <FormDialog title={`Update: ${i.title}`} trigger="Post update" submit="Publish" valid={!!body.trim()} run={(key) => send("POST", `/status/incidents/${i.id}/updates`, { status, body }, { "idempotency-key": key })} onDone={() => { setBody(""); refresh() }}>
+    <FormDialog title={`Update: ${i.title}`} trigger="Post update" submit="Publish" valid={!!body.trim()} run={(key) => send("POST", `/status/incidents/${i.id}/updates`, { status, impact, body }, { "idempotency-key": key })} onDone={() => { setBody(""); refresh() }}>
       <SelectField label="Status" value={status} onChange={setStatus} options={statuses} />
+      <SelectField label="Impact" value={impact} onChange={setImpact} options={impacts} />
       <Notes label="Update" value={body} onChange={setBody} />
     </FormDialog>
   )
@@ -116,7 +121,7 @@ export function StatusIncidents({ s, refresh }: { s: Snapshot; refresh: () => vo
                 <span className="font-medium">{i.title}</span>
                 {i.status !== "resolved" && <IncidentUpdate i={i} refresh={refresh} />}
               </div>
-              <span className="text-xs text-muted-foreground">{statuses.find(([v]) => v === i.status)?.[1]} · {i.components.map((c) => names.get(c) ?? c).join(", ")}</span>
+              <span className="text-xs text-muted-foreground">{statuses.find(([v]) => v === i.status)?.[1]} · {impacts.find(([v]) => v === i.impact)?.[1]} impact · {i.components.map((c) => names.get(c) ?? c).join(", ")}</span>
               {i.updates.map((u) => (
                 <p key={u.ts} className="text-xs"><b className="capitalize">{u.status}</b> {u.body} <span className="text-muted-foreground"><Time iso={iso(u.ts)} relative /></span></p>
               ))}

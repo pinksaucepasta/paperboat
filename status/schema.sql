@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS uptime_day (
 CREATE TABLE IF NOT EXISTS incidents (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL, components TEXT NOT NULL,
   created INTEGER NOT NULL, updated INTEGER NOT NULL, resolved INTEGER,
-  impact TEXT NOT NULL DEFAULT 'minor'); -- minor | major: the worst an affected component was while the incident was open (the public API's impact)
+  impact TEXT NOT NULL DEFAULT 'minor'); -- none | minor | major | critical: set by the operator (the public API's impact)
 CREATE TABLE IF NOT EXISTS incident_updates (
   id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS incident_updates_incident ON incident_updates (incident_id, ts);

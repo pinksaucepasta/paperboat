@@ -136,14 +136,18 @@ const admin = (path: string, body?: object, token = "admin-secret") =>
 test("incidents: admin only, human text, updates, resolve, feed", async () => {
   assert.equal((await admin("/api/admin/state", undefined, "nope")).status, 401)
   assert.equal((await admin("/api/admin/incidents", { title: "x", body: "y", components: ["nope"] })).status, 400)
-  const created = (await (await admin("/api/admin/incidents", { title: "Relay trouble", body: "We are looking into it.", components: ["relays"] })).json()) as { id: string; status: string }
+  const created = (await (await admin("/api/admin/incidents", { title: "Relay trouble", body: "We are looking into it.", components: ["relays"] })).json()) as { id: string; status: string; impact: string }
   assert.equal(created.status, "investigating")
+  assert.equal((await admin("/api/admin/incidents", { title: "x", body: "y", components: ["relays"], impact: "huge" })).status, 400)
+  assert.equal(created.impact, "minor") // the default
+  assert.equal(((await (await admin(`/api/admin/incidents/${created.id}/updates`, { status: "monitoring", body: "m", impact: "critical" })).json()) as { impact: string }).impact, "critical")
+  assert.equal((await admin(`/api/admin/incidents/${created.id}/updates`, { status: "monitoring", body: "m", impact: "huge" })).status, 400)
   const upd = await admin(`/api/admin/incidents/${created.id}/updates`, { status: "resolved", body: "Fixed." })
   assert.equal(upd.status, 200)
   assert.equal((await admin(`/api/admin/incidents/${created.id}/updates`, { status: "monitoring", body: "again" })).status, 409)
   const snap = (await readSnapshot(db))!
   assert.equal(snap.public.incidents[0].status, "resolved")
-  assert.equal(snap.public.incidents[0].updates.length, 2)
+  assert.equal(snap.public.incidents[0].updates.length, 3)
   const feed = await (await call(new Request("https://status.test/api/feed.xml"), { ...env(), PUBLIC_ORIGIN: "https://status.test" }, ctx)).text()
   assert.match(feed, /<title>\[resolved\] Relay trouble<\/title>/)
 })

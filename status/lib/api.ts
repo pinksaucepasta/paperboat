@@ -7,7 +7,7 @@ import { statuspage } from "./statuspage.ts"
 import { fanout, subscribeWebhook, unsubscribeWebhook } from "./webhook.ts"
 import { FRESH_MS } from "./decide.ts"
 import { admitProbe, buildSnapshot, catalog, readSnapshot, saveReport } from "./store.ts"
-import { INCIDENT_STATUSES, type Env, type Incident } from "./types.ts"
+import { IMPACTS, INCIDENT_STATUSES, type Env, type Impact, type Incident } from "./types.ts"
 
 export type Ctx = { waitUntil(promise: Promise<unknown>): void }
 const json = (body: unknown, status = 200, cache = "no-store") =>
@@ -38,12 +38,6 @@ async function incidentRow(db: D1Database, id: string): Promise<Incident | null>
 const componentIds = (v: unknown): string[] | null =>
   Array.isArray(v) && v.every((x) => typeof x === "string" && catalog.components.some((c) => c.id === x)) ? (v as string[]) : null
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.length <= max ? v.trim() : null)
-
-/** The public API's impact: major once an affected component is a major outage, else minor; it never goes down while the incident is open. */
-async function impactOf(db: D1Database, components: string[], before: Incident["impact"] = "minor"): Promise<Incident["impact"]> {
-  const snap = await readSnapshot(db)
-  return before === "major" || snap?.public.components.some((c) => c.state === "major" && components.includes(c.id)) ? "major" : "minor"
-}
 
 const MAIL_LIMIT = 500
 /** Mail the confirmed subscribers and report what happened: the admin is told when mail failed or the list was cut off. */
@@ -78,12 +72,13 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
   if (!body) return fail(400, "bad json")
   if (path === "/api/admin/incidents") {
     const title = text(body.title, 140), message = text(body.body, 4000), components = componentIds(body.components)
-    const status = String(body.status ?? "investigating")
+    const status = String(body.status ?? "investigating"), impact = String(body.impact ?? "minor")
+    if (!(IMPACTS as readonly string[]).includes(impact)) return fail(400, "impact must be none, minor, major or critical")
     if (!title || /[\r\n]/.test(title) || !message || !components || !(INCIDENT_STATUSES as readonly string[]).includes(status)) return fail(400, "a one-line title, body, components and a valid status are required")
     return once(db, request, now, async () => {
     const id = crypto.randomUUID()
     await db.batch([
-      db.prepare("INSERT INTO incidents (id, title, status, components, created, updated, resolved, impact) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, title, status, JSON.stringify(components), now, now, status === "resolved" ? now : null, await impactOf(db, components)),
+      db.prepare("INSERT INTO incidents (id, title, status, components, created, updated, resolved, impact) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, title, status, JSON.stringify(components), now, now, status === "resolved" ? now : null, impact),
       db.prepare("INSERT INTO incident_updates (id, incident_id, status, body, ts) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), id, status, message, now),
     ])
     await buildSnapshot(db, now)
@@ -97,11 +92,13 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
     const message = text(body.body, 4000), status = String(body.status ?? "")
     if (!incident) return fail(404, "no such incident")
     if (incident.resolved !== null) return fail(409, "the incident is resolved")
+    const impact = String(body.impact ?? incident.impact)
     if (!message || !(INCIDENT_STATUSES as readonly string[]).includes(status)) return fail(400, "body and a valid status are required")
+    if (!(IMPACTS as readonly string[]).includes(impact)) return fail(400, "impact must be none, minor, major or critical")
     return once(db, request, now, async () => {
     await db.batch([
       db.prepare("INSERT INTO incident_updates (id, incident_id, status, body, ts) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), incident.id, status, message, now),
-      db.prepare("UPDATE incidents SET status = ?, updated = ?, resolved = ?, impact = ? WHERE id = ?").bind(status, now, status === "resolved" ? now : null, status === "resolved" ? incident.impact : await impactOf(db, incident.components, incident.impact), incident.id),
+      db.prepare("UPDATE incidents SET status = ?, updated = ?, resolved = ?, impact = ? WHERE id = ?").bind(status, now, status === "resolved" ? now : null, impact, incident.id),
     ])
     await buildSnapshot(db, now)
     const next = (await incidentRow(db, incident.id))!

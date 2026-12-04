@@ -121,7 +121,7 @@ test("stale data is still a 200 with the last known state and the real updated_a
 })
 
 test("incidents and maintenance: every endpoint matches the recorded response key for key", async () => {
-  const made = (await (await admin("/api/admin/incidents", { title: "API trouble", body: "We are looking into it.", components: ["api"] })).json()) as { id: string }
+  const made = (await (await admin("/api/admin/incidents", { title: "API trouble", body: "We are looking into it.", components: ["api"], impact: "critical" })).json()) as { id: string }
   await admin(`/api/admin/incidents/${made.id}/updates`, { status: "monitoring", body: "A fix is out." })
   const now = Date.now()
   await admin("/api/admin/maintenance", { title: "Tunnel move", body: "Moving the tunnels.", components: ["console"], starts: now + 3_600_000, ends: now + 7_200_000 })
@@ -142,7 +142,7 @@ test("incidents and maintenance: every endpoint matches the recorded response ke
   const open = (await json("/api/v2/incidents/unresolved.json")).incidents
   assert.equal(open.length, 1)
   const inc = open[0]
-  assert.deepEqual([inc.id, inc.name, inc.status, inc.impact], [made.id, "API trouble", "monitoring", "minor"])
+  assert.deepEqual([inc.id, inc.name, inc.status, inc.impact], [made.id, "API trouble", "monitoring", "critical"])
   assert.deepEqual(inc.incident_updates.map((u: { status: string }) => u.status), ["monitoring", "investigating"]) // newest first
   assert.equal(inc.shortlink, `https://status.example.test/incidents/${made.id}`)
   assert.ok(inc.monitoring_at && inc.resolved_at === null && inc.started_at === inc.created_at)
@@ -168,7 +168,8 @@ test("incidents and maintenance: every endpoint matches the recorded response ke
   await admin(`/api/admin/incidents/${made.id}/updates`, { status: "resolved", body: "Fixed." })
   assert.deepEqual((await json("/api/v2/incidents/unresolved.json")).incidents, [])
   const all = (await json("/api/v2/incidents.json")).incidents
-  assert.deepEqual([all[0].status, all[0].impact, typeof all[0].resolved_at], ["resolved", "minor", "string"]) // a resolved incident keeps its impact
+  assert.deepEqual([all[0].status, all[0].impact, typeof all[0].resolved_at], ["resolved", "critical", "string"]) // set at creation, kept by updates that send none and by the resolve
+  await admin(`/api/admin/incidents/${made.id}/updates`, { status: "resolved", body: "x", impact: "none" }) // resolved already: refused
   assert.ok(["none", "minor", "major", "critical"].includes(all[0].impact))
 })
 
