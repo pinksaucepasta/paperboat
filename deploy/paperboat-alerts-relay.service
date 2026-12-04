@@ -1,9 +1,9 @@
 [Unit]
-Description=Deliver the status Worker's canary alerts to the coordinator thread (dev tooling, not a canary)
+Description=Deliver the status Worker's canary alerts and the main-red CI issues to the coordinator thread (dev tooling, not a canary)
 
 [Service]
 Type=oneshot
-# User unit on the dev host. The mode-0600 EnvironmentFile holds ALERTS_URL (https://<status origin>/api/alerts), ALERTS_TOKEN_FILE and CANARY_ALERT_THREAD.
+# User unit on the dev host. The mode-0600 EnvironmentFile holds ALERTS_URL (https://<status origin>/api/alerts), ALERTS_TOKEN_FILE and CANARY_ALERT_THREAD, and ALERTS_GH_REPO (owner/name: the repository whose open `main is red: <workflow>` issues are sent too, read with the host's gh login; unset = no issue check).
 EnvironmentFile=%h/.config/paperboat-alerts-relay.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/python3 %h/alerts-relay/alerts_relay.py
