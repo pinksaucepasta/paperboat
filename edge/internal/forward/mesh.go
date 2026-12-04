@@ -225,11 +225,13 @@ func (m *Mesh) Linked() <-chan struct{} { return m.linked }
 func (m *Mesh) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	stop := m.stop
+	if stop != nil {
+		stop() // under m.mu: every m.wg.Go checks m.ctx under it, so none is added after this
+	}
 	m.mu.Unlock()
 	if stop == nil {
 		return nil
 	}
-	stop()
 	m.closeLinks()
 	done := make(chan struct{})
 	go func() { m.wg.Wait(); close(done) }()
@@ -405,7 +407,7 @@ func (m *Mesh) applyPeers(ctx context.Context, set nodemesh.PeerSet) {
 		}
 	}
 	for _, p := range set.Peers() {
-		if _, running := m.loops[p.NodeID]; running || m.cfg.NodeID > p.NodeID || m.ctx == nil || m.released.Load() {
+		if _, running := m.loops[p.NodeID]; running || m.cfg.NodeID > p.NodeID || m.ctx == nil || m.ctx.Err() != nil || m.released.Load() {
 			continue // the lower node id dials; the other waits for the link (or dials on demand)
 		}
 		lctx, cancel := context.WithCancel(ctx)

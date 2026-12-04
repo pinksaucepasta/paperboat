@@ -417,3 +417,28 @@ func TestReleasedMeshStartsNothing(t *testing.T) {
 		t.Fatal("release closed an open link")
 	}
 }
+
+// TestStopWaitsForLinksAcceptedDuringStop: a node link accepted while Stop runs is either refused or waited for; no
+// goroutine is added once Stop's wait may have begun. Before, Accept checked the context, then Stop cancelled it and
+// waited, then Accept added its handshake goroutine: a WaitGroup Add racing its Wait (-race), and Stop returned with
+// the handshake still running.
+func TestStopWaitsForLinksAcceptedDuringStop(t *testing.T) {
+	for range 300 {
+		m := internalMesh(t, &stubHolders{}, nil)
+		near, far := net.Pipe()
+		accepted := make(chan error, 1)
+		go func() { accepted <- m.Accept(near) }()
+		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := m.Stop(stop); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if len(m.handshakes) != 0 {
+			t.Fatal("Stop returned while an accepted link's handshake was still running")
+		}
+		if err := <-accepted; err != nil { // refused: still ours to close; taken: Stop waited for it (checked above)
+			_ = near.Close()
+		}
+		_ = far.Close()
+	}
+}

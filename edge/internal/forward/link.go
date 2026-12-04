@@ -153,9 +153,11 @@ func (m *Mesh) dial(ctx context.Context, p nodemesh.Peer) (*link, error) {
 // Accept takes an inbound node link: conn is a connection whose ClientHello offered the node-link ALPN (replayed
 // from the listener's inspection). It owns conn once it returns nil.
 func (m *Mesh) Accept(conn net.Conn) error {
+	// Under m.mu, as every m.wg.Go after Start: Stop cancels m.ctx under it before m.wg.Wait, so no goroutine is
+	// added once the wait may have begun (a WaitGroup Add racing its Wait).
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	ctx := m.ctx
-	m.mu.Unlock()
 	if ctx == nil || ctx.Err() != nil || m.released.Load() {
 		return ErrStopped
 	}
