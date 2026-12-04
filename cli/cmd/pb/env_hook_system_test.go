@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,4 +113,112 @@ func TestEnvRunWaitsForMachineRecipeValues(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(empty.Root, "etc/profile.d/paperboat-env.sh")); !os.IsNotExist(err) {
 		t.Fatalf("declined wrote exports: %v", err)
 	}
+}
+
+// Uninstall by root removes the machine-wide ENV and the copy this user installed before it.
+func TestRemoveRecipeEnvRemovesBothScopes(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	t.Setenv("SUDO_USER", "") // the runner's own sudo user is not this test's
+	user := env
+	user.Home = filepath.Join(env.Root, "home")
+	if _, err := user.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeRecipeEnv(user.Home); err != nil {
+		t.Fatal(err)
+	}
+	if left := append(env.Leftovers(), user.Leftovers()...); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+}
+
+// A failed machine-wide install says administrator rights are missing; a user's says what to fix.
+func TestInstallFixNamesAdministrator(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	if fix := installFix(env); !strings.Contains(fix, "administrator") {
+		t.Fatalf("machine scope: %q", fix)
+	}
+	env.Home = "/home/u"
+	if fix := installFix(env); !strings.Contains(fix, "writable") {
+		t.Fatalf("user scope: %q", fix)
+	}
+}
+
+// `sudo pb uninstall`: HOME is root's, so the sudo user's own copy is found by name; an unknown name
+// touches nothing outside the machine scope.
+func TestRemoveRecipeEnvSudoUser(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	own := env
+	own.Home = filepath.Join(env.Root, "home", "u")
+	if _, err := own.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	old := lookupUser
+	t.Cleanup(func() { lookupUser = old })
+	lookupUser = func(name string) (*user.User, error) {
+		if name != "u" {
+			return nil, user.UnknownUserError(name)
+		}
+		return &user.User{HomeDir: own.Home}, nil
+	}
+	t.Setenv("SUDO_USER", "bogus")
+	if err := removeRecipeEnv(filepath.Join(env.Root, "root")); err != nil || len(own.Leftovers()) == 0 {
+		t.Fatalf("unknown sudo user removed the user's copy: %v %v", err, own.Leftovers())
+	}
+	t.Setenv("SUDO_USER", "u")
+	if err := removeRecipeEnv(filepath.Join(env.Root, "root")); err != nil || len(own.Leftovers()) != 0 {
+		t.Fatalf("sudo user's copy left: %v %v", err, own.Leftovers())
+	}
+}
+
+// A plain user installed their own copy, then root installed machine-wide: the user's daemon never
+// writes /etc and removes its own copy, so its shells read root's values.
+func TestUserHookDefersToMachineInstall(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	own := env
+	own.Home = filepath.Join(env.Root, "home")
+	account := filepath.Join(own.Home, ".config", "paperboat", "env-hook.json") // `pb env hook`'s own record
+	if err := os.MkdirAll(filepath.Dir(account), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(account, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := own.Install(map[string]string{"A": "stale"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Install(map[string]string{"A": "root"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	reader := env
+	reader.UserHome = own.Home
+	envHookSystemEnv = func() systemenv.Env { return reader }
+	command := &cobra.Command{}
+	var out bytes.Buffer
+	command.SetOut(&out)
+	if err := runSystemEnvironmentHook(command, true); err != nil {
+		t.Fatal(err)
+	}
+	if left := own.Leftovers(); len(left) != 0 {
+		t.Fatalf("user's own copy still shadows root's: %v", left)
+	}
+	if data, err := os.ReadFile(account); err != nil || string(data) != "{}" {
+		t.Fatalf("the account hook's record was touched: %q %v", data, err)
+	}
+	if got := reader.Values(); len(got) != 1 || got[0] != "A=root" {
+		t.Fatalf("values = %v", got)
+	}
+}
+
+// noServiceManager keeps a test off the host's real service manager (the Windows registry).
+func noServiceManager(t *testing.T) {
+	old := envHookSystemManager
+	envHookSystemManager = func(systemenv.Env) systemenv.Manager { return nil }
+	t.Cleanup(func() { envHookSystemManager = old })
 }

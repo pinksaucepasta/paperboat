@@ -28,7 +28,7 @@ type Manager interface {
 // rewritten.
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
 	values = Filter(values)
-	previous, _ := e.ReadRecord()
+	previous, _ := e.ownRecord()
 	files := e.Files()
 	written := make([]string, 0, len(files))
 	var failures []error
@@ -80,7 +80,7 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 // Remove takes the ENV out of every file, the service manager and the record; it reports the files it
 // changed.
 func (e Env) Remove(manager Manager) ([]string, error) {
-	previous, _ := e.ReadRecord()
+	previous, _ := e.ownRecord()
 	paths := []string{}
 	owned := map[string]bool{}
 	for _, file := range e.Files() {

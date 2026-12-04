@@ -47,6 +47,9 @@ type Env struct {
 	// Home is set when pb runs as a plain user: the ENV goes to that user's startup files and config
 	// dir (rustup's ~/.profile, ~/.bashrc, ~/.zshenv; fish conf.d) instead of /etc.
 	Home string
+	// UserHome is set when a plain user's pb reads the ENV root installed machine-wide: it never
+	// writes /etc, and its own earlier copy there is removed so it cannot shadow root's values.
+	UserHome string
 }
 
 // Host is the real environment of this process.
@@ -62,7 +65,9 @@ func Host(goos string) Env {
 // forUser is a plain user's scope: the system one when root installed the ENV there (the user reads
 // it), else the user's own home.
 func (e Env) forUser(home string) Env {
-	if !e.Exists(e.RecordPath()) {
+	if e.Exists(e.RecordPath()) {
+		e.UserHome = home
+	} else {
 		e.Home = home
 	}
 	return e
@@ -94,7 +99,12 @@ func (e Env) dataDir() string {
 }
 
 // RecordPath is the machine record (0644).
-func (e Env) RecordPath() string { return filepath.Join(e.dataDir(), "env-hook.json") }
+func (e Env) RecordPath() string {
+	if e.Home != "" { // the user's config dir also holds `pb env hook`'s own env-hook.json
+		return filepath.Join(e.dataDir(), "recipe-env.json")
+	}
+	return filepath.Join(e.dataDir(), "env-hook.json")
+}
 
 // Kind says how a file is written.
 type Kind int
@@ -303,6 +313,18 @@ func SystemdQuote(word string) string {
 
 // ReadRecord reads the machine record.
 func (e Env) ReadRecord() (Record, error) {
+	if e.Home != "" { // root's machine-wide install wins, even one made after this user's own copy
+		system := e
+		system.Home = ""
+		if machine, err := system.ownRecord(); err == nil {
+			return machine, nil
+		}
+	}
+	return e.ownRecord()
+}
+
+// ownRecord is this scope's record only: Install and Remove never act on the other scope's files.
+func (e Env) ownRecord() (Record, error) {
 	var record Record
 	file, err := os.Open(e.RecordPath())
 	if err != nil {

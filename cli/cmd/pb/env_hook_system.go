@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"os/user"
 	"runtime"
 	"strings"
 
@@ -42,6 +45,15 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 	env := envHookSystemEnv()
 	manager := envHookSystemManager(env)
 	out := command.OutOrStdout()
+	if env.UserHome != "" { // root owns the machine-wide copy: read it, drop this user's own
+		own := env
+		own.Home, own.UserHome = env.UserHome, ""
+		if _, err := own.Remove(envHookSystemManager(own)); err != nil {
+			return fmt.Errorf("remove this user's own recipe ENV (root installed it machine-wide): %w", err)
+		}
+		_, err := fmt.Fprintln(out, "Machine-wide recipe ENV is managed by an administrator; this user's own copy is removed.")
+		return err
+	}
 	if install {
 		values, spec, isRecipe, err := recipeMachineEnvironment(command.Context(), command)
 		if err != nil {
@@ -52,7 +64,7 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 		} else if recipeWantsMachineEnv(spec) {
 			written, err := env.Install(values, manager)
 			if err != nil {
-				return fmt.Errorf("install the recipe ENV: %w; make those files writable by this user, then run `pb env hook --install --system`", err)
+				return fmt.Errorf("install the recipe ENV: %w; %s", err, installFix(env))
 			}
 			_, err = fmt.Fprintf(out, "Machine-wide recipe ENV (%d values) in %s.\n", len(values), strings.Join(written, ", "))
 			return err
@@ -81,6 +93,37 @@ func systemEnvironmentHookStatus(env systemenv.Env) string {
 		return "Machine-wide recipe ENV: not installed."
 	}
 	return fmt.Sprintf("Machine-wide recipe ENV: %d values in %s, the service manager and pb exec/ssh. Running services see changes after they restart.", len(record.Values), strings.Join(record.Files, ", "))
+}
+
+// installFix says what to do when the install fails: the machine-wide copy needs root or an
+// administrator; a user's copy needs its own files writable.
+func installFix(env systemenv.Env) string {
+	if env.Home == "" {
+		return "the machine-wide ENV needs administrator rights: run `sudo pb env hook --install --system` (Windows: from an elevated prompt)"
+	}
+	return "make those files writable by this user, then run `pb env hook --install --system`"
+}
+
+// lookupUser finds the sudo user's account; tests swap it.
+var lookupUser = user.Lookup
+
+// removeRecipeEnv takes the recipe ENV out of this process's scope and, when that is the machine
+// scope, out of home too: an install made by this user before root installed machine-wide.
+func removeRecipeEnv(home string) error {
+	env := envHookSystemEnv()
+	_, err := env.Remove(envHookSystemManager(env))
+	if name := os.Getenv("SUDO_USER"); env.Home == "" && name != "" { // `sudo pb uninstall`: HOME is root's
+		if account, lookupErr := lookupUser(name); lookupErr == nil {
+			home = account.HomeDir
+		}
+	}
+	if env.Home == "" && home != "" {
+		own := env
+		own.Home = home
+		_, userErr := own.Remove(envHookSystemManager(own))
+		err = errors.Join(err, userErr)
+	}
+	return err
 }
 
 // isRecipeMachine reports whether this machine was paired from a recipe.

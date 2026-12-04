@@ -62,8 +62,8 @@ func TestInstallUserScope(t *testing.T) {
 // A plain user on a machine where root installed the ENV reads the system record, never a copy.
 func TestForUserKeepsSystemScope(t *testing.T) {
 	e := testEnv(t, "linux", map[string]string{"etc/paperboat/env-hook.json": `{"schema":"x","files":[],"values":{"A":"1"}}`})
-	if got := e.forUser(filepath.Join(e.Root, "home")); got.Home != "" || got.RecordPath() != e.RecordPath() {
-		t.Fatalf("scope = %q", got.Home)
+	if got := e.forUser(filepath.Join(e.Root, "home")); got.Home != "" || got.UserHome == "" || got.RecordPath() != e.RecordPath() {
+		t.Fatalf("scope = %q, user home %q", got.Home, got.UserHome)
 	}
 	if got := testEnv(t, "linux", nil).forUser("/home/u"); got.Home != "/home/u" {
 		t.Fatalf("no system record: scope = %q", got.Home)
@@ -76,5 +76,30 @@ func TestRemoveMarkedLinesKeepsAccountHook(t *testing.T) {
 	recipe := "[ -r '/h/.config/paperboat/env.sh' ] && . '/h/.config/paperboat/env.sh' " + Marker + "\n"
 	if kept, n := RemoveMarkedLines(recipe + account); kept != account || n != 1 {
 		t.Fatalf("kept %q (%d)", kept, n)
+	}
+}
+
+// A plain user's process chose its own scope; root installs machine-wide afterwards: readers see
+// the machine values, and the user's own install never touches the machine files.
+func TestUserScopeReadsLaterMachineInstall(t *testing.T) {
+	e := testEnv(t, "linux", nil, "etc")
+	user := e.forUser(filepath.Join(e.Root, "home"))
+	if _, err := user.Install(map[string]string{"A": "mine"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Install(map[string]string{"A": "machine"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := user.Values(); len(got) != 1 || got[0] != "A=machine" {
+		t.Fatalf("values = %v", got)
+	}
+	if _, err := user.Install(map[string]string{"A": "mine"}, nil); err != nil { // never rewrites /etc
+		t.Fatal(err)
+	}
+	if _, err := user.Remove(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Values(); len(got) != 1 || got[0] != "A=machine" {
+		t.Fatalf("user remove touched the machine record: %v", got)
 	}
 }
