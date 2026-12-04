@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -36,9 +37,19 @@ func (r *DataCarrierPreviewRegistry) retireLocked(old *dataCarrierPreviewRouteEn
 		}
 	}
 	runtimeRoutes := old.route.Kind == runtimewire.RouteKind && next.Kind == runtimewire.RouteKind
-	if !live || !(old.route.EndpointRoute && next.EndpointRoute || runtimeRoutes) || old.route.Identity.HostID != next.Identity.HostID || old.route.Server == next.Server {
+	if !live || old.route.Kind != next.Kind || old.route.Identity.HostID != next.Identity.HostID || old.route.Server == next.Server {
 		old.close()
 		return
+	}
+	if !(old.route.EndpointRoute && next.EndpointRoute || runtimeRoutes) {
+		// Any other preview: its open streams (a websocket) finish on the old carrier, for at most
+		// previewDrainGrace; new requests go to the newer carrier only (websocket close 1006, 12-04 canaries).
+		old.draining = true
+		time.AfterFunc(previewDrainGrace, func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.removeStandbyLocked(old.route.RouteID, func(standby *dataCarrierPreviewRouteEntry) bool { return standby == old })
+		})
 	}
 	entries := append(r.standby[old.route.RouteID], old)
 	if len(entries) > maxStandbys {
@@ -47,6 +58,12 @@ func (r *DataCarrierPreviewRegistry) retireLocked(old *dataCarrierPreviewRouteEn
 	}
 	r.standby[old.route.RouteID] = entries
 }
+
+// previewDrainGrace bounds how long a replaced preview carrier serves its open streams: the edge's own grace for a
+// superseded endpoint admission (datacarrier/superseded.go supersededGrace, 30 s); the host closes a drained
+// carrier sooner (runtimeattachment carrierDrainGrace, 10 s). Prior art: cloudflared connection/control.go:137
+// (unregister, then serve in-flight streams for the grace period).
+const previewDrainGrace = 30 * time.Second
 
 // maxStandbys bounds the replaced carriers a route keeps (each is a worker generation pb update replaced
 // that still serves streams); the oldest closes first.
@@ -58,7 +75,7 @@ func (r *DataCarrierPreviewRegistry) promoteStandbyLocked(routeID string) {
 	standbys := r.standby[routeID]
 	for i := len(standbys) - 1; i >= 0; i-- {
 		next := standbys[i]
-		if next.route.Server == nil {
+		if next.route.Server == nil || next.draining {
 			continue
 		}
 		select {
@@ -116,9 +133,10 @@ func (r *DataCarrierPreviewRegistry) candidates(host string) []previewCandidate 
 	r.mu.RLock()
 	var standby *dataCarrierPreviewRouteEntry
 	var route DataCarrierPreviewRoute
-	if entries := r.standby[current.RouteID]; len(entries) != 0 {
-		standby = entries[len(entries)-1] // the newest replaced carrier
-		route = standby.route
+	for _, entry := range r.standby[current.RouteID] {
+		if !entry.draining {
+			standby, route = entry, entry.route // the newest replaced carrier that may take requests
+		}
 	}
 	r.mu.RUnlock()
 	if standby == nil || route.Server == nil {

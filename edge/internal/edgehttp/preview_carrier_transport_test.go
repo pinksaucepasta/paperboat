@@ -115,10 +115,12 @@ func TestPreviewCarrierRouteMatcherFencesReplacementAndPolicyOwnership(t *testin
 	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverTwo}); err != nil {
 		t.Fatal(err)
 	}
+	// The same machine's newer carrier takes new requests; the old one's open stream drains instead of being cut
+	// (websocket close 1006, 12-04).
 	select {
 	case <-oldLease.Context().Done():
-	case <-time.After(time.Second):
-		t.Fatal("replacement did not cancel old preview lease")
+		t.Fatal("replacement by the same machine's newer carrier cut the old carrier's open stream")
+	case <-time.After(200 * time.Millisecond):
 	}
 	newLease, newMatch, err := matcher.Acquire(context.Background(), "app.preview.example.test", "/events")
 	if err != nil || newMatch.Generation != identityTwo.Generation {

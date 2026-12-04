@@ -110,6 +110,8 @@ type dataCarrierPreviewRouteEntry struct {
 	host  string
 	done  chan struct{}
 	once  sync.Once
+	// draining marks a replaced preview carrier kept only for its open streams: never a candidate, never promoted.
+	draining bool
 }
 
 func (e *dataCarrierPreviewRouteEntry) close() {
@@ -154,6 +156,10 @@ func (r *DataCarrierPreviewRegistry) Attach(route DataCarrierPreviewRoute) error
 	}
 	old := r.byRoute[validated.RouteID]
 	for _, standby := range r.standby[validated.RouteID] {
+		if standby.draining && standby.route.Server == validated.Server {
+			r.mu.Unlock()
+			return ErrDataCarrierPreviewRegistryStale // a draining carrier is never put back in service
+		}
 		// A standby's carrier re-reads its held admission, whose hold sets its own expiry.
 		previous := standby.route
 		previous.ExpiresAt = validated.ExpiresAt
@@ -321,8 +327,9 @@ func (r *DataCarrierPreviewRegistry) Detach(routeID string, identity datacarrier
 	// standby alone left the live carrier serving a withdrawn route.
 	entry := r.byRoute[routeID]
 	if entry == nil || entry.route.Revision != revision || entry.route.Identity != identity {
+		// With no live entry left, a withdrawal also ends the draining carriers: nothing else serves the route.
 		if r.removeStandbyLocked(routeID, func(standby *dataCarrierPreviewRouteEntry) bool {
-			return standby.route.Revision == revision && standby.route.Identity == identity
+			return standby.route.Revision == revision && standby.route.Identity == identity || entry == nil && standby.draining
 		}) || entry == nil {
 			return nil
 		}
@@ -352,7 +359,9 @@ func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.Expec
 	}
 	entry := r.byRoute[admission.RouteID]
 	if entry == nil || !matches(entry.route) { // the current entry first, as in Detach
-		if r.removeStandbyLocked(admission.RouteID, func(standby *dataCarrierPreviewRouteEntry) bool { return matches(standby.route) }) || entry == nil {
+		if r.removeStandbyLocked(admission.RouteID, func(standby *dataCarrierPreviewRouteEntry) bool {
+			return matches(standby.route) || entry == nil && standby.draining
+		}) || entry == nil {
 			return nil
 		}
 		return ErrDataCarrierPreviewRegistryStale
