@@ -342,11 +342,11 @@ func (r *DataCarrierPreviewRegistry) Detach(routeID string, identity datacarrier
 	return nil
 }
 
-// DetachAdmission removes only the exact current server admission. A stale
-// callback from a released or replaced attachment cannot remove the current
-// route, even if it reuses the same route ID.
-func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.ExpectedAdmission) error {
-	if r == nil || connectorprotocol.ValidateIdentifier(admission.RouteID) != nil || (admission.RouteKind != runtimewire.RouteKind && connectorprotocol.ValidateIdentifier(admission.OperationID) != nil) || admission.AttachmentGeneration == 0 {
+// DetachAdmission removes the exact server admission that server (the releasing carrier connection) attached. A
+// stale callback from a released or replaced attachment cannot remove the current route, even if it reuses the same
+// route ID; after a redial both connections hold the same admission, so the connection tells them apart.
+func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.ExpectedAdmission, server *datacarrier.Server) error {
+	if r == nil || server == nil || connectorprotocol.ValidateIdentifier(admission.RouteID) != nil || (admission.RouteKind != runtimewire.RouteKind && connectorprotocol.ValidateIdentifier(admission.OperationID) != nil) || admission.AttachmentGeneration == 0 {
 		return ErrDataCarrierPreviewRegistryInvalid
 	}
 	r.mu.Lock()
@@ -355,13 +355,11 @@ func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.Expec
 		return nil
 	}
 	matches := func(route DataCarrierPreviewRoute) bool {
-		return route.OperationID == admission.OperationID && route.AttachmentGeneration == admission.AttachmentGeneration && route.Identity == admission.Identity && route.Revision == admission.RouteRevision && route.EdgeProcessEpoch == admission.EdgeProcessEpoch
+		return route.Server == server && route.OperationID == admission.OperationID && route.AttachmentGeneration == admission.AttachmentGeneration && route.Identity == admission.Identity && route.Revision == admission.RouteRevision && route.EdgeProcessEpoch == admission.EdgeProcessEpoch
 	}
 	entry := r.byRoute[admission.RouteID]
-	if entry == nil || !matches(entry.route) { // the current entry first, as in Detach
-		if r.removeStandbyLocked(admission.RouteID, func(standby *dataCarrierPreviewRouteEntry) bool {
-			return matches(standby.route) || entry == nil && standby.draining
-		}) || entry == nil {
+	if entry == nil || !matches(entry.route) {
+		if r.removeStandbyLocked(admission.RouteID, func(standby *dataCarrierPreviewRouteEntry) bool { return matches(standby.route) }) || entry == nil {
 			return nil
 		}
 		return ErrDataCarrierPreviewRegistryStale

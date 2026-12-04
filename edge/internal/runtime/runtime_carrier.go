@@ -272,9 +272,9 @@ func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.DataCarrierPreviewRoute, l
 	}
 }
 
-func (w *RuntimeCarrierWorker) detachAdmission(a datacarrier.ExpectedAdmission, log *removalLog, reason string) {
+func (w *RuntimeCarrierWorker) detachAdmission(a datacarrier.ExpectedAdmission, server *datacarrier.Server, log *removalLog, reason string) {
 	log.add(a.RouteID, a.PreviewID, reason)
-	_ = w.registry(a).DetachAdmission(a)
+	_ = w.registry(a).DetachAdmission(a, server)
 	if w.BrowserTerminalHub != nil && !a.EndpointRoute() {
 		w.BrowserTerminalHub.DeactivateRoute(a.RouteID, browserTerminalFence(a))
 	}
@@ -660,7 +660,7 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 		}
 		detached := removalLog{msg: "runtime_route_detached"}
 		for _, a := range attached {
-			w.detachAdmission(a, &detached, "carrier_closed")
+			w.detachAdmission(a, server, &detached, "carrier_closed")
 		}
 		detached.flush()
 		w.changed()
@@ -694,7 +694,7 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 				}
 			}
 			if !ok || !runtimeAdmissionEqual(a, next) {
-				w.detachAdmission(a, &detached, detachReason(ok))
+				w.detachAdmission(a, server, &detached, detachReason(ok))
 				delete(attached, key)
 				changed = true
 			}
@@ -707,7 +707,7 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 				} else {
 					if w.BrowserTerminalHub != nil && !a.EndpointRoute() {
 						if err := w.BrowserTerminalHub.ActivateRoute(a.RouteID, browserTerminalFence(a)); err != nil {
-							_ = w.Routes.DetachAdmission(a)
+							_ = w.Routes.DetachAdmission(a, server)
 							continue
 						}
 					}

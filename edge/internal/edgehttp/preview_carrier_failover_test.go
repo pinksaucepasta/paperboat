@@ -142,3 +142,37 @@ func TestPreviewWithdrawAfterRedialClosesLiveCarrier(t *testing.T) {
 		t.Fatalf("withdrawn route keeps %d carriers", len(candidates))
 	}
 }
+
+// After a redial both connections hold the same admission; the replaced connection's own release (its handler
+// ending) closes only that connection's standby and never the live carrier, while the live connection's release
+// withdraws the route.
+func TestPreviewRedialedConnectionReleaseKeepsLiveCarrier(t *testing.T) {
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = registry.Close() })
+	identity := testEdgePreviewIdentity(1, 1)
+	oldServer, _ := testEdgePreviewCarrierPair(t, identity)
+	newServer, _ := testEdgePreviewCarrierPair(t, identity)
+	route := failoverRoute(oldServer, 7)
+	if err := registry.Attach(route); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Attach(failoverRoute(newServer, 7)); err != nil {
+		t.Fatal(err)
+	}
+	admission := datacarrier.ExpectedAdmission{RouteID: route.RouteID, OperationID: route.OperationID, AttachmentGeneration: route.AttachmentGeneration, Identity: identity, RouteRevision: route.Revision, EdgeProcessEpoch: route.EdgeProcessEpoch, RouteKind: route.Kind}
+	if err := registry.DetachAdmission(admission, oldServer); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := registry.Lookup(route.Hostname); !ok || got.Server != newServer {
+		t.Fatal("the replaced connection's release withdrew the live carrier")
+	}
+	if err := registry.DetachAdmission(admission, newServer); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := registry.Lookup(route.Hostname); ok {
+		t.Fatal("the live connection's release left the route served")
+	}
+}
