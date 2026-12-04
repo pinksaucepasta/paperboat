@@ -11,11 +11,14 @@ role=${PAPERBOAT_DATABASE_ROLE:-paperboat}
 scratch=${database}_restore
 cd /
 pg() { timeout 60 runuser -u postgres -- psql -X -d postgres -v ON_ERROR_STOP=1 -Atq "$@"; }
-connected=$(pg -v db="$database" -v role="$role" <<'SQL'
+refuse_connected() {
+  connected=$(pg -v db="$database" -v role="$role" <<'SQL'
 SELECT count(*) FROM pg_stat_activity WHERE datname = :'db' AND usename = :'role';
 SQL
 )
-[ "$connected" = 0 ] || { echo "Refused: $connected connection(s) of $role to $database; stop every server first. Nothing was changed." >&2; exit 1; }
+  [ "$connected" = 0 ] || { echo "Refused: $connected connection(s) of $role to $database; stop every server first. $database is unchanged." >&2; exit 1; }
+}
+refuse_connected
 # Refuse an existing scratch database rather than replacing another operator's state.
 timeout 30 runuser -u postgres -- createdb "$scratch"
 if ! timeout 3600 runuser -u postgres -- pg_restore -d "$scratch" --exit-on-error < "$dump"; then
@@ -23,6 +26,7 @@ if ! timeout 3600 runuser -u postgres -- pg_restore -d "$scratch" --exit-on-erro
   echo "Restore failed; $database is unchanged." >&2
   exit 1
 fi
+refuse_connected  # again: a server may have started during the restore
 kept=${database}_before_$(date -u +%Y%m%dT%H%M%SZ)
 pg -v db="$database" -v kept="$kept" -v scratch="$scratch" <<'SQL'
 ALTER DATABASE :"db" RENAME TO :"kept";

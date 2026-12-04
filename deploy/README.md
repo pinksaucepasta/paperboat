@@ -223,7 +223,7 @@ The state (each step's result, the backup's path, each region's previous images)
 
 | Step | What it does | Red means |
 |---|---|---|
-| backup | `systemctl start paperboat-backup` on the database host, then `verify-backup.sh` restores it into a scratch database | stop, nothing changed |
+| backup | the `backup` command on the database host (it prints the new dump's path last: `systemctl start paperboat-backup` and the newest dump), then `verify-backup.sh` restores it into a scratch database | stop, nothing changed |
 | migrations | `migration_check.py <serving commit> <release commit>` on the migrations new since the serving server's commit | stop, nothing changed |
 | canary | `rollout-server.py --canary`: pre-deploy migrations, then `paperboat-server-canary` beside the serving server, at the canary host | canary removed |
 | probes | every vantage runs its checks of the API host against the canary host (`status_report.py --check <api> <canary>`), each `interval`, for `probe_seconds` | canary removed |

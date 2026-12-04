@@ -24,6 +24,11 @@ RULES = [
      "drops a column"),
     (re.compile(r"^(?:INSERT|UPDATE|DELETE|MERGE)\b|^WITH\b.*\b(?:INSERT|UPDATE|DELETE|MERGE)\b"), "changes rows (DML)"),
     (re.compile(r"^ALTER\s+TABLE\b.*\bALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET\s+DATA\s+)?TYPE\b"), "changes a column type"),
+    (re.compile(r"^ALTER\s+(?:TABLE|VIEW)\b.*\bRENAME\b"), "renames a table or column"),
+    (re.compile(r"^TRUNCATE\b"), "truncates a table"),
+    (re.compile(r"^ALTER\s+TABLE\b.*\bSET\s+NOT\s+NULL\b"), "sets NOT NULL on a column"),
+    (re.compile(r"^ALTER\s+TABLE\b.*\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!CONSTRAINT\b|FOREIGN\b|CHECK\b|UNIQUE\b|PRIMARY\b|EXCLUDE\b)"
+                r"(?:(?!\bDEFAULT\b)[^,])*\bNOT\s+NULL\b(?:(?!\bDEFAULT\b)[^,])*(?:,|$)"), "adds a NOT NULL column without a default"),
 ]
 CONSTRAINT = re.compile(r"\bADD\s+(?:CONSTRAINT\s+\S+\s+)?(?:FOREIGN\s+KEY|CHECK|UNIQUE|PRIMARY\s+KEY|EXCLUDE)\b")
 

@@ -20,6 +20,11 @@ class Problems(unittest.TestCase):
             ("ALTER TABLE t ADD CONSTRAINT k CHECK (a > 0);", "adds a constraint without NOT VALID"),
             ("ALTER TABLE t ADD FOREIGN KEY (a) REFERENCES u(id);", "adds a constraint without NOT VALID"),
             ("ALTER TABLE t ADD CONSTRAINT u UNIQUE (a);", "adds a constraint without NOT VALID"),
+            ("ALTER TABLE t RENAME COLUMN a TO b;", "renames a table or column"),
+            ("ALTER TABLE t RENAME TO u;", "renames a table or column"),
+            ("TRUNCATE t;", "truncates a table"),
+            ("ALTER TABLE t ALTER COLUMN c SET NOT NULL;", "sets NOT NULL on a column"),
+            ("ALTER TABLE t ADD COLUMN c timestamptz NOT NULL;", "adds a NOT NULL column without a default"),
         ]:
             self.assertEqual(mc.problems(UP + sql), [why], sql)
 
@@ -27,6 +32,8 @@ class Problems(unittest.TestCase):
         for sql in [
             "CREATE TABLE t (a int CHECK (a > 0));",
             "ALTER TABLE t ADD COLUMN c int;",
+            "ALTER TABLE t ADD COLUMN c int NOT NULL DEFAULT 0;",
+            "ALTER TABLE t ADD COLUMN c int, ADD COLUMN d int DEFAULT 1 NOT NULL;",
             "ALTER TABLE t ADD CONSTRAINT k CHECK (a > 0) NOT VALID;",
             "ALTER TABLE t VALIDATE CONSTRAINT k;",
             "ALTER TABLE t DROP CONSTRAINT k;",

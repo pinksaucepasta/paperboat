@@ -70,8 +70,8 @@ class Release:
 
     # Steps: each returns nothing or raises Red.
     def backup(self):
-        db, folder = self.c["database_host"], shlex.quote(self.c.get("backup_dir", "/var/backups/paperboat"))
-        rc, out = self.sh(db, f"{self.c['backup']} >&2 && ls -1t {folder}/database-*.dump | head -n 1")
+        db = self.c["database_host"]
+        rc, out = self.sh(db, self.c["backup"])  # prints the new dump's path last
         path = out.strip().splitlines()[-1] if out.strip() else ""
         self.must(rc if path.endswith(".dump") else 1, out, "the database backup")
         rc, out = self.sh(db, f"{self.c['verify_backup']} {shlex.quote(path)}")
@@ -180,7 +180,10 @@ class Release:
         except main_commit.NotOnMain as error:
             self.say(f"refused: {error}; nothing was changed")
             return 3
-        d = self.c["directory"]
+        d = shlex.quote(self.c["directory"])
+        if not 1 <= int(self.c.get("share", 5)) <= 50:
+            self.say("refused: share is a percentage from 1 to 50; nothing was changed")
+            return 3
         owner = shlex.quote(f"release {self.a.commit[:12]} {iso(self.wall())}")
         rc, holder = self.sh(self.c["server_host"], f"set -o noclobber; echo {owner} > {d}/deploy.lock")
         if rc != 0:

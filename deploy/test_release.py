@@ -19,7 +19,7 @@ class Fake:
             return self.code, "boom"
         if "support_report_groups" in script:
             return 0, "0\n"
-        if "ls -1t" in script:
+        if "paperboat-backup" in script:
             return 0, "/var/backups/paperboat/database-1.dump\n"
         if "server-rollout.json" in script:
             return 0, "paperboat-server:old\n"
@@ -39,7 +39,7 @@ class Fake:
         self.now += seconds
 
 
-CFG = {"server_host": "srv", "directory": "/opt/paperboat", "database_host": "db", "backup": "systemctl start paperboat-backup",
+CFG = {"server_host": "srv", "directory": "/opt/paperboat", "database_host": "db", "backup": "systemctl start paperboat-backup && ls -1t /b/database-*.dump | head -n 1",
        "verify_backup": "verify-backup.sh", "api_host": "api.example.test", "canary_host": "canary-api.example.test",
        "sql": "psql-ro", "console": "PB_CONSOLE_COMMIT={commit} console-prod.sh", "share": 5,
        "probe_seconds": 120, "traffic_seconds": 120, "region_seconds": 60, "interval": 60,

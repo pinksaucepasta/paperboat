@@ -268,8 +268,11 @@ class Rollout:
         return info
 
     def route_canary(self, weight):
+        route, path = canary_route(weight), self.root / CANARY_ROUTE
+        if path.exists() and path.read_text() == route:
+            return f'Canary share of new API clients: {weight}% (unchanged).'
         # In place: the proxy bind-mounts the file's inode (as the Caddyfile).
-        (self.root / CANARY_ROUTE).write_text(canary_route(weight))
+        path.write_text(route)
         self.reload()
         return f'Canary share of new API clients: {weight}%.'
 
@@ -288,6 +291,7 @@ class Rollout:
                 break
             time.sleep(1)
         else:
+            self.run(['docker', 'stop', '--time', '30', CANARY], timeout=40)
             raise RolloutError(f'Canary {image} did not become ready; it was left stopped for its logs '
                                f'(docker logs {CANARY}). The serving server was not touched.')
         self.run(['docker', 'update', '--restart', 'unless-stopped', CANARY])
@@ -295,8 +299,7 @@ class Rollout:
 
     def stop_canary(self):
         """Take the canary out of the API route and remove its container (its logs are kept as a retired server's)."""
-        if (self.root / CANARY_ROUTE).exists() and (self.root / CANARY_ROUTE).read_text() != canary_route(0):
-            self.route_canary(0)
+        self.route_canary(0)
         if self.run(['docker', 'container', 'ls', '-a', '--filter', f'name=^/{CANARY}$', '--format', '{{.Names}}']).strip():
             self.run(['docker', 'stop', '--time', '30', CANARY], timeout=40)
             self.keep_logs(CANARY)
