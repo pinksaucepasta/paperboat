@@ -70,15 +70,13 @@ type RegisteredComponent struct {
 	Registered
 }
 type claimRequest struct {
-	ClaimID string `json:"claim_id"`
-	// EndpointHost is the name the server published for this node; empty keeps the node's own host.
-	EndpointHost string                `json:"endpoint_host,omitempty"`
-	ScopeType    string                `json:"scope_type"`
-	ScopeID      string                `json:"scope_id"`
-	ControlURL   string                `json:"control_url"`
-	Components   []RegisteredComponent `json:"components"`
-	JWKS         json.RawMessage       `json:"jwks"`
-	Revocations  json.RawMessage       `json:"revocations,omitempty"`
+	ClaimID     string                `json:"claim_id"`
+	ScopeType   string                `json:"scope_type"`
+	ScopeID     string                `json:"scope_id"`
+	ControlURL  string                `json:"control_url"`
+	Components  []RegisteredComponent `json:"components"`
+	JWKS        json.RawMessage       `json:"jwks"`
+	Revocations json.RawMessage       `json:"revocations,omitempty"`
 }
 type receiptComponent struct {
 	Capability     string `json:"capability"`
@@ -238,12 +236,24 @@ func requestNode(ctx context.Context, c *http.Client, target, secret string, in,
 	}
 	return nil
 }
-func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]Installation, error) {
+
+// inspected is a node that proved it holds the code's identity, before anything is recorded.
+type inspected struct {
+	scope        Scope
+	inspection   Inspection
+	client       *http.Client
+	target       string
+	claimAddress string
+	secret       string
+	pin          []byte
+	closeIdle    func()
+}
+
+// inspect authorizes the scope and asks the node at in.Address, over the code's pinned identity, what it is.
+func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, operator bool) (_ *inspected, returnErr error) {
 	if !s.available() || s.ControlURL == "" || s.TrustDocuments == nil {
 		return nil, ErrUnauthorized
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	scope, e := s.authorizeScope(ctx, actor, in.Scope, true, operator)
 	if e != nil {
 		return nil, e
@@ -265,7 +275,11 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 		return nil, e
 	}
 	transport := PinnedTransport(pin, address)
-	defer transport.CloseIdleConnections()
+	defer func() {
+		if returnErr != nil {
+			transport.CloseIdleConnections()
+		}
+	}()
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	target := (&url.URL{Scheme: "https", Host: net.JoinHostPort(host, strconv.Itoa(edgeports.Claim))}).String()
 	nonce := randomToken(32)
@@ -309,18 +323,50 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	if e = checkEnrollExpectation(in, inspection); e != nil {
 		return nil, e
 	}
-	named, addresses := s.nodeName(ctx, scope, inspection, claimAddress, secret, pin)
-	if named != "" {
-		inspection.EndpointHost = named
-	}
-	components, claimID, e := s.reserve(ctx, actor, scope, inspection, pin, in.ExpectRegion, addresses)
+	return &inspected{scope: scope, inspection: inspection, client: client, target: target, claimAddress: claimAddress, secret: secret, pin: pin, closeIdle: transport.CloseIdleConnections}, nil
+}
+
+// CheckPorts reports, without claiming the node, whether the control plane reaches every port a global node needs.
+func (s *Service) CheckPorts(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]PortCheck, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	n, e := s.inspect(ctx, actor, in, operator)
 	if e != nil {
 		return nil, e
 	}
-	// The order is the safety: record at the provider, then the node puts the name in its certificate (claim), and only
-	// then can it register and be given to machines. A failure here is retried with the same name.
-	if named != "" {
-		if e = s.Names.Publisher.Publish(ctx, nodeNamePublication(named, addresses, s.now())); e != nil {
+	defer n.closeIdle()
+	if s.Names == nil || n.scope.Kind != "global" {
+		return nil, ErrInvalid
+	}
+	_, checks, e := s.nodeAddresses(ctx, n.scope, n.inspection, n.claimAddress, n.secret, n.pin)
+	var failed *PortCheckError
+	if errors.As(e, &failed) {
+		e = nil
+	}
+	return checks, e
+}
+
+func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]Installation, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	n, e := s.inspect(ctx, actor, in, operator)
+	if e != nil {
+		return nil, e
+	}
+	defer n.closeIdle()
+	scope, inspection, client, target := n.scope, n.inspection, n.client, n.target
+	addresses, _, e := s.nodeAddresses(ctx, scope, inspection, n.claimAddress, n.secret, n.pin)
+	if e != nil {
+		return nil, e
+	}
+	components, claimID, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.ExpectRegion, addresses)
+	if e != nil {
+		return nil, e
+	}
+	// The record is at the provider before the claim, so the node is never registered and given to machines without it.
+	// A failure here is retried with the same name.
+	if addresses != nil {
+		if e = s.Names.Publisher.Publish(ctx, nodeNamePublication(inspection.EndpointHost, addresses, s.now())); e != nil {
 			return nil, e
 		}
 	}
@@ -328,12 +374,12 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	if e != nil {
 		return nil, e
 	}
-	claim := claimRequest{ClaimID: claimID, EndpointHost: named, ScopeType: scope.Kind, ScopeID: scope.ID, ControlURL: s.ControlURL, Components: components, JWKS: jwks, Revocations: revocations}
+	claim := claimRequest{ClaimID: claimID, ScopeType: scope.Kind, ScopeID: scope.ID, ControlURL: s.ControlURL, Components: components, JWKS: jwks, Revocations: revocations}
 	var accepted receipt
-	if e = requestNode(ctx, client, target+"/v1/selfhost/claim", secret, claim, &accepted); e != nil {
+	if e = requestNode(ctx, client, target+"/v1/selfhost/claim", n.secret, claim, &accepted); e != nil {
 		return nil, e
 	}
-	sig = accepted.Signature
+	sig := accepted.Signature
 	accepted.Signature = ""
 	if accepted.ClaimID != claimID || accepted.ScopeType != scope.Kind || accepted.ScopeID != scope.ID || accepted.InstallationKey != inspection.InstallationKey || len(accepted.Components) != len(components) {
 		return nil, ErrUnauthorized

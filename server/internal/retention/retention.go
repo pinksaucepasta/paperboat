@@ -58,6 +58,28 @@ const bandwidthRollup = `WITH old AS MATERIALIZED (
 )
 DELETE FROM paperboat.resource_bandwidth_events e USING old o WHERE e.operation_id=o.operation_id`
 
+// removedSelfhostNodes deletes up to $1 removed self-hosted nodes retired more than $2 seconds ago, with their rows that
+// do not cascade; the node's foreign keys are checked at the end of the statement, after its installations are gone.
+const removedSelfhostNodes = `WITH gone AS MATERIALIZED (
+ SELECT n.id FROM paperboat.control_tunnel_nodes n
+ WHERE n.state='retired' AND n.updated_at < now()-make_interval(secs=>$2)
+ AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id AND i.state<>'removed')
+ AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id AND NOT EXISTS(SELECT 1 FROM paperboat.audit_events e
+  WHERE e.event_type='selfhost.installation_removed' AND e.resource_type='selfhost_installation' AND e.resource_id=i.id))
+ AND NOT EXISTS(SELECT 1 FROM paperboat.edge_dns_publications p WHERE p.owner_id LIKE 'selfhost\_node:%' AND p.hostname=n.endpoint_host)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.runtime_carrier_attachments a WHERE a.edge_node_id=n.id)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_certificate_edge_distributions d WHERE d.edge_node_id=n.id)
+ LIMIT $1 FOR UPDATE SKIP LOCKED
+), installs AS MATERIALIZED (
+ SELECT i.id FROM paperboat.selfhost_installations i WHERE i.node_id IN (SELECT id FROM gone)
+), placements AS (
+ DELETE FROM paperboat.selfhost_placements WHERE installation_id IN (SELECT id FROM installs)
+), removed AS (
+ DELETE FROM paperboat.selfhost_installations WHERE id IN (SELECT id FROM installs)
+)
+DELETE FROM paperboat.control_tunnel_nodes WHERE id IN (SELECT id FROM gone)`
+
 // policies run in this order: a parent whose foreign keys do not cascade comes after the children that hold it.
 var policies = []policy{
 	// A CLI recording replay's peer network admission, after its ticket expired.
@@ -111,6 +133,13 @@ var policies = []policy{
 	{"control_reconciliation_attempts", batchOf("control_reconciliation_attempts",
 		`state IN ('succeeded','failed','cancelled') AND finished_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
+	// A removed self-hosted node, hard-deleted with its removed installations and their pairings and placements (its
+	// usage keys cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked live against the
+	// active row, so revocation is immediate), retired past the window, its DNS name withdrawn and its row deleted
+	// (selfhost.NodeNames.Sync), and no carrier, certificate or route record still holding it. Runs before the
+	// publications policy, so a name is never deleted under a node that still has one.
+	{"control_tunnel_nodes", removedSelfhostNodes,
+		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// A publication whose records were withdrawn and verified so (no desired address, no provider record): the owner
 	// is gone; a hostname that comes back gets a fresh row.
 	{"edge_dns_publications", batchOf("edge_dns_publications",

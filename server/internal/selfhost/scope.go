@@ -343,6 +343,16 @@ func (s *Service) RemoveScoped(ctx context.Context, actor, id string, operator b
 	}
 	return s.remove(ctx, id, actor, scope)
 }
+
+const installationRemovedEvent = "selfhost.installation_removed"
+
+func removalActorType(scope Scope) string {
+	if scope.Kind == "global" {
+		return "admin"
+	}
+	return "user"
+}
+
 func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope Scope) (returnErr error) {
 	tx, err := s.database.SQL().BeginTx(ctx, nil)
 	if err != nil {
@@ -356,6 +366,16 @@ func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope 
 	var scope Scope
 	err = tx.QueryRowContext(ctx, `UPDATE paperboat.selfhost_installations SET state='removed',claim_complete=false WHERE id=$1 RETURNING node_id,scope_kind,scope_id`, id).Scan(&node, &scope.Kind, &scope.ID)
 	if err != nil {
+		return err
+	}
+	// The removal is audited by id with the names it had, before anything can hard-delete the rows (retention requires
+	// this event), so history keeps who removed which node, its DNS name and the addresses withdrawn.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,metadata,created_at,result)
+SELECT 'event_'||gen_random_uuid(),nullif($2,''),$3,$4,'selfhost_installation',i.id,jsonb_build_object('node_id',i.node_id,'name',i.name,
+ 'capability',i.capability,'scope_kind',i.scope_kind,'scope_id',i.scope_id,'endpoint_host',n.endpoint_host,
+ 'dns_addresses',coalesce(to_jsonb(i.endpoint_addresses),'[]'::jsonb)),now(),'success'
+FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1`,
+		id, actor, removalActorType(authorizedScope), installationRemovedEvent); err != nil {
 		return err
 	}
 	// Removing a pairing withdraws only its scope. Retire the physical node

@@ -191,3 +191,39 @@ func TestDeletedTeamsAreTrimmedAfterTheirWindowOnPostgres(t *testing.T) {
 		t.Fatalf("the team rows must stay as tombstones: %d", n)
 	}
 }
+
+// Every foreign key that would block deleting a node or an installation (no ON DELETE action) is listed, so
+// removedSelfhostNodes can check or delete each one and never fail its batch on a node something still holds.
+func TestNodeBlockingForeignKeysOnPostgres(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.Migrate(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.SQL().QueryContext(t.Context(), `SELECT c.conrelid::regclass::text||'.'||a.attname FROM pg_constraint c
+JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
+WHERE c.contype='f' AND c.confrelid IN ('paperboat.control_tunnel_nodes'::regclass,'paperboat.selfhost_installations'::regclass) AND c.confdeltype IN ('a','r') ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, v)
+	}
+	want := []string{"runtime_carrier_attachments.edge_node_id", "selfhost_installations.node_id", "selfhost_placements.installation_id", "tunnel_certificate_edge_distributions.edge_node_id"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("foreign keys that block a node delete: %v, want %v", got, want)
+	}
+}

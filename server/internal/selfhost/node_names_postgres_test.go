@@ -4,10 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
@@ -28,12 +33,27 @@ func (r *recordedNames) Reconcile(_ context.Context, d tunnelcert.DesiredAddress
 	return nil
 }
 
-// A global node paired by its detected address gets a published name before it is claimed; an operator-given host and a
-// customer's node never do; a removed node's name is withdrawn.
-func TestDetectedNodeIsNamedBeforeItIsClaimedPostgres(t *testing.T) {
+// A global node installed as <region>-<label>.<domain> gets A and AAAA records before it is claimed, and only once every
+// required port answers on IPv4 and IPv6; a wrong name, a missing IPv6 or a closed port refuses it; a customer's node is
+// never named; a removed node's records are withdrawn.
+func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 	f := newEnrollExpectFixture(t)
 	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}, err: errors.New("provider down")}
 	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: names}
+	const v6 = "2a01:4f9:c010::1"
+	var dropped atomic.Value // "port/proto/family" the fake firewall drops
+	dropped.Store("")
+	f.service.PortProbeDial = func(_ context.Context, network, address string) (net.Conn, error) {
+		host, port, _ := net.SplitHostPort(address)
+		family := "ipv4"
+		if strings.Contains(host, ":") {
+			family = "ipv6"
+		}
+		if dropped.Load() == port+"/"+network+"/"+family {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, syscall.ECONNREFUSED // the host answered: nothing listens yet, the firewall is open
+	}
 	global := Scope{Kind: "global"}
 	enroll := func(node *fakeClaimNode, scope Scope, address string) ([]Installation, error) {
 		f.service.DialAddress = func(context.Context, string) (string, error) { return node.server.Listener.Addr().String(), nil }
@@ -55,9 +75,27 @@ func TestDetectedNodeIsNamedBeforeItIsClaimedPostgres(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.selfhost_regions(scope_kind,scope_id,slug,display_name) VALUES('account',$1,'nodenames','nodenames') ON CONFLICT DO NOTHING`, f.owner)
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.operator_regions WHERE id='nodenames'`) })
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_regions WHERE scope_id=$1`, f.owner) })
+	const name = "nodenames-helsinki-1.nodes.example.test"
 	node := newFakeClaimNode(t, "named", fakeEdge("nodenames"))
-	node.detected = true
-	if _, err := enroll(node, global, "93.184.216.35"); err == nil || node.claims.Load() != 0 {
+	node.host = "helsinki-1.nodes.example.test" // no region prefix
+	if _, err := enroll(node, global, "93.184.216.35"); !errors.Is(err, ErrNodeName) || node.claims.Load() != 0 {
+		t.Fatalf("a node not named <region>-<label>: %v, %d claims", err, node.claims.Load())
+	}
+	node.host = name
+	if _, err := enroll(node, global, "93.184.216.35"); !errors.As(err, new(*PortCheckError)) || !strings.Contains(err.Error(), "no public IPv6") {
+		t.Fatalf("a node without IPv6 went live: %v", err)
+	}
+	node.ipv6 = v6
+	dropped.Store("443/udp/ipv6")
+	checks, err := f.service.CheckPorts(t.Context(), f.owner, EnrollRequest{Address: "93.184.216.35", Code: node.code(), Scope: global}, true)
+	if err != nil || len(checks) != 10 {
+		t.Fatalf("check: %d checks, %v", len(checks), err)
+	}
+	if _, err = enroll(node, global, "93.184.216.35"); err == nil || !strings.Contains(err.Error(), "443/udp over ipv6 (timeout)") || node.claims.Load() != 0 {
+		t.Fatalf("a closed port did not block go-live: %v", err)
+	}
+	dropped.Store("")
+	if _, err = enroll(node, global, "93.184.216.35"); err == nil || node.claims.Load() != 0 {
 		t.Fatalf("the node was claimed (%d) without its record: %v", node.claims.Load(), err)
 	}
 	names.err = nil
@@ -65,23 +103,27 @@ func TestDetectedNodeIsNamedBeforeItIsClaimedPostgres(t *testing.T) {
 	if err != nil || len(installs) != 1 {
 		t.Fatalf("enroll: %+v %v", installs, err)
 	}
-	name := installs[0].EndpointHost
-	if !strings.HasSuffix(name, ".nodes.example.test") || node.claimedName != name || !slices.Equal(names.published[name], []string{"93.184.216.35"}) {
-		t.Fatalf("endpoint %q, claimed %q, published %v", name, node.claimedName, names.published)
+	if installs[0].EndpointHost != name || !slices.Equal(names.published[name], []string{v6, "93.184.216.35"}) {
+		t.Fatalf("endpoint %q, published %v", installs[0].EndpointHost, names.published)
+	}
+	twin := newFakeClaimNode(t, "twin", fakeEdge("nodenames"))
+	twin.host, twin.ipv6 = name, v6
+	if _, err = enroll(twin, global, "93.184.216.37"); !errors.Is(err, ErrNodeNameTaken) || twin.claims.Load() != 0 {
+		t.Fatalf("a second node took an active node's name: %v", err)
 	}
 	// Paired again at another address: same name, new record, ingress to be verified again.
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4='93.184.216.35',public_ingress_verified_at=now() WHERE id=$1`, installs[0].NodeID)
-	if _, err = enroll(node, global, "93.184.216.36"); err != nil || !slices.Equal(names.published[name], []string{"93.184.216.36"}) {
+	if _, err = enroll(node, global, "93.184.216.36"); err != nil || !slices.Equal(names.published[name], []string{v6, "93.184.216.36"}) {
 		t.Fatalf("moved: %v %v", names.published, err)
 	}
 	var verified sql.NullTime
 	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT public_ingress_verified_at FROM paperboat.control_tunnel_nodes WHERE id=$1`, installs[0].NodeID).Scan(&verified); err != nil || verified.Valid {
 		t.Fatalf("the old address's verification was kept: %v %v", verified, err)
 	}
-	if err = f.service.Names.Sync(t.Context()); err != nil || !slices.Equal(names.reconciled[name], []string{"93.184.216.36"}) {
+	if err = f.service.Names.Sync(t.Context()); err != nil || !slices.Equal(names.reconciled[name], []string{v6, "93.184.216.36"}) {
 		t.Fatalf("sync: %v %v", names.reconciled, err)
 	}
-	f.exec(`INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,state,created_at,updated_at) VALUES($1,$2,1,'test',now(),1,'["93.184.216.36"]','verified',now(),now())`, name, nodeNamePublication(name, nil, f.service.now()).Owner)
+	f.exec(`INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,state,created_at,updated_at) VALUES($1,$2,1,'test',now(),1,$3,'verified',now(),now())`, name, nodeNamePublication(name, nil, f.service.now()).Owner, `["`+v6+`","93.184.216.36"]`)
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.edge_dns_publications WHERE hostname=$1`, name) })
 	clear(names.reconciled)
 	if err = f.service.Names.Sync(t.Context()); err != nil || len(names.reconciled) != 0 {
@@ -90,19 +132,54 @@ func TestDetectedNodeIsNamedBeforeItIsClaimedPostgres(t *testing.T) {
 	if err = f.service.RemoveScoped(t.Context(), f.owner, installs[0].InstallationID, true); err != nil {
 		t.Fatal(err)
 	}
+	var host, addresses string
+	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT metadata->>'endpoint_host',metadata->>'dns_addresses' FROM paperboat.audit_events WHERE event_type='selfhost.installation_removed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'node_id'=$3 AND metadata->>'name'='named'`, installs[0].InstallationID, f.owner, installs[0].NodeID).Scan(&host, &addresses); err != nil || host != name || addresses != `["`+v6+`", "93.184.216.36"]` {
+		t.Fatalf("removal audit: %q %q %v", host, addresses, err)
+	}
 	if err = f.service.Names.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if addresses, ok := names.reconciled[name]; !ok || len(addresses) != 0 {
 		t.Fatalf("a removed node's name was not withdrawn: %v", names.reconciled)
 	}
-	operatorGiven := newFakeClaimNode(t, "own-host", fakeRelay("nodenames"))
+	// The provider confirmed the withdrawal: the row is deleted, not kept.
+	f.exec(`UPDATE paperboat.edge_dns_publications SET desired_addresses='[]',provider_records='[]',state='verified' WHERE hostname=$1`, name)
+	if err = f.service.Names.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.edge_dns_publications WHERE hostname=$1`, name).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("a withdrawn name's row was kept: %d %v", left, err)
+	}
+	// With its name gone, retention hard-deletes the removed node, its installation and its usage keys.
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET updated_at=now()-interval '2 hours' WHERE id=$1`, installs[0].NodeID)
+	if _, err = retention.Run(t.Context(), f.service.database, config.Default().Retention); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM paperboat.control_tunnel_nodes WHERE id=$1)+(SELECT count(*) FROM paperboat.selfhost_installations WHERE node_id=$1)+(SELECT count(*) FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1)`, installs[0].NodeID).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("the removed node left %d rows: %v", left, err)
+	}
 	customer := newFakeClaimNode(t, "customer-host", fakeRelay("nodenames"))
 	customer.detected = true
-	for node, scope := range map[*fakeClaimNode]Scope{operatorGiven: global, customer: {Kind: "account", ID: f.owner}} {
-		installs, err = enroll(node, scope, "93.184.216.35")
-		if err != nil || len(installs) != 1 || installs[0].EndpointHost != "93.184.216.35" || node.claimedName != "" {
-			t.Fatalf("%s was renamed: %+v %v", node.name, installs, err)
+	installs, err = enroll(customer, Scope{Kind: "account", ID: f.owner}, "93.184.216.35")
+	if err != nil || len(installs) != 1 || installs[0].EndpointHost != "93.184.216.35" {
+		t.Fatalf("a customer's node was named: %+v %v", installs, err)
+	}
+}
+
+func TestNodeName(t *testing.T) {
+	n := &NodeNames{Domain: "nodes.example.test"}
+	if got := n.NodeName("europe", "helsinki-1"); got != "europe-helsinki-1.nodes.example.test" {
+		t.Fatal(got)
+	}
+	for host, want := range map[string]bool{
+		"europe-helsinki-1.nodes.example.test": true, "europe-x.nodes.example.test": true,
+		"helsinki-1.nodes.example.test": false, "europe-.nodes.example.test": false, "europe-helsinki-.nodes.example.test": false,
+		"europe-Helsinki.nodes.example.test": false, "europe-a.b.nodes.example.test": false, "europe-a.other.test": false,
+		"europe-" + strings.Repeat("a", 56) + ".nodes.example.test": true, "europe-" + strings.Repeat("a", 57) + ".nodes.example.test": false,
+	} {
+		if got := n.ownName(host, "europe"); got != want {
+			t.Errorf("%s: %v", host, got)
 		}
 	}
 }

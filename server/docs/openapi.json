@@ -22608,6 +22608,7 @@
         "additionalProperties": false,
         "required": [
           "installer_url",
+          "node_domain",
           "server_flags",
           "claim_port",
           "inbound"
@@ -22616,6 +22617,10 @@
           "installer_url": {
             "type": "string",
             "format": "uri"
+          },
+          "node_domain": {
+            "type": "string",
+            "description": "Domain under which Paperboat names global nodes: a node's endpoint host must be <region>-<label>.<node_domain>."
           },
           "server_flags": {
             "type": "array",
@@ -22654,6 +22659,59 @@
                   "$ref": "#/components/schemas/SelfhostInboundRule"
                 }
               }
+            }
+          }
+        }
+      },
+      "SelfhostPortCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocol",
+          "port",
+          "family",
+          "reachable",
+          "detail"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "tcp",
+              "udp"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "description": "0 when the whole address family failed (for example the node has no public IPv6 address); detail says why."
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "ipv4",
+              "ipv6"
+            ]
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string",
+            "description": "connected, refused, timeout, unreachable, ... or the reason a whole family failed."
+          }
+        }
+      },
+      "SelfhostPortChecks": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "checks"
+        ],
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SelfhostPortCheck"
             }
           }
         }
@@ -67997,6 +68055,107 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      }
+    },
+    "/v1/admin/selfhost/port-checks": {
+      "post": {
+        "operationId": "post_v1_admin_selfhost_port_checks",
+        "summary": "Operator-only: Check that the control plane reaches a node's required inbound ports",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "description": "Exact address for enrollment or installation ID for deletion."
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Opaque audit reason reference."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Stable key for retrying the exact mutation."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostPortChecks"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Same body as enrollments. Dials every required TCP/UDP port of the node's role on its public IPv4 and IPv6 addresses (the node must have been installed and be showing its claim code) and reports each result; it does not claim the node. POST /v1/admin/selfhost/enrollments runs the same check and refuses with 409 ports_unreachable.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfhostEnrollment"
+              }
+            }
+          }
+        },
+        "x-operator-capability": "admin"
       }
     }
   }

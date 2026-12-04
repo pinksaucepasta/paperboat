@@ -31,6 +31,7 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/client-update-policy":                              {"admin", "", "client-update-policy"},
 	"PUT /v1/admin/client-update-policy":                              {"admin", "", "client-update-policy"},
 	"POST /v1/admin/selfhost/enrollments":                             {"admin", "body:address", "selfhost"},
+	"POST /v1/admin/selfhost/port-checks":                             {"admin", "body:address", "selfhost"},
 	"POST /v1/admin/server-nodes/enrollments":                         {"admin", "body:address", "server-nodes"},
 	"GET /v1/admin/server-nodes":                                      {"operations", "", "server-nodes"},
 	"POST /v1/admin/server-nodes/{node_id}/drain":                     {"admin", "node_id", ""},

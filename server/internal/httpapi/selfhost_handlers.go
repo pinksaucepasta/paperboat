@@ -46,6 +46,11 @@ func selfhostJSON(w http.ResponseWriter, status int, v any) {
 func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 	w.Header().Set("Cache-Control", "no-store")
 	status, code, message := 503, "selfhost_unavailable", "Server enrollment is unavailable; retry shortly."
+	var ports *selfhost.PortCheckError
+	if errors.As(e, &ports) {
+		writeError(w, r, 409, "ports_unreachable", e.Error())
+		return
+	}
 	var live *selfhost.LivePublicationsError
 	if errors.As(e, &live) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -195,6 +200,19 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		}
 	case r.Method == "DELETE" && r.PathValue("regionID") != "":
 		e = h.Service.DeleteRegion(r.Context(), actor, scope, r.PathValue("regionID"))
+	case operator && r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/port-checks"):
+		var b []byte
+		b, e = selfhostRead(w, r)
+		var in selfhost.EnrollRequest
+		if e == nil {
+			e = decodeEnrollRequest(b, &in)
+		}
+		if e == nil {
+			in.Scope = scope
+			var checks []selfhost.PortCheck
+			checks, e = h.Service.CheckPorts(r.Context(), actor, in, operator)
+			out = map[string]any{"checks": checks}
+		}
 	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/enrollments"):
 		var b []byte
 		b, e = selfhostRead(w, r)

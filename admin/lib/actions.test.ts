@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { installCommand } from "@/components/infra/selfhost"
+import { installCommand, nodeName } from "@/components/infra/selfhost"
 import { enrollNodeCommand } from "@/components/infra/server-nodes"
 import { dateVersion } from "@/components/releases"
 import { ApiError, operatorAction, referencePattern } from "@/lib/api"
@@ -46,17 +46,22 @@ test("the audit reference accepts the server's charset and nothing else", () => 
   for (const bad of ["", "has space", "emoji🙂", "x".repeat(129), "a/b", "a\nb"]) expect(referencePattern.test(bad)).toBe(false)
 })
 
-test("the pbh install command carries the kind, host, region and a quote-safe label", () => {
-  expect(installCommand("relay", "relay-1.example.test", "hel", "")).toBe("sudo pbh install --relay --endpoint-host relay-1.example.test --region hel")
-  expect(installCommand("both", "h.example.test", "sin", "Bob's box")).toBe("sudo pbh install --both --endpoint-host h.example.test --region sin --name 'Bobs box'")
+const installer = "https://get.example.test/selfhost"
+
+test("the install command is the installer one-liner with the node's name, region and label", () => {
+  expect(installCommand(installer, "relay", "europe-helsinki-1.example.test", "europe", "helsinki-1")).toBe(
+    "curl -fsSL https://get.example.test/selfhost | sh -s -- --relay --endpoint-host europe-helsinki-1.example.test --region europe --name helsinki-1",
+  )
+  expect(nodeName("europe", "helsinki-1", "example.test")).toBe("europe-helsinki-1.example.test")
 })
 
 test("an edge or both gets the server's route domains and a relay does not", () => {
   const flags = ["--preview-domain", "p.example.test", "--tunnel-domain", "t.example.test", "--runtime-domain", "r.example.test", "--browser-access"]
   const tail = " --preview-domain p.example.test --tunnel-domain t.example.test --runtime-domain r.example.test --browser-access"
-  expect(installCommand("tunnel", "h.example.test", "sin", "", flags)).toBe("sudo pbh install --edge --endpoint-host h.example.test --region sin" + tail)
-  expect(installCommand("both", "h.example.test", "sin", "x", flags)).toBe("sudo pbh install --both --endpoint-host h.example.test --region sin --name 'x'" + tail)
-  expect(installCommand("relay", "h.example.test", "sin", "", flags)).toBe("sudo pbh install --relay --endpoint-host h.example.test --region sin")
+  const head = "curl -fsSL https://get.example.test/selfhost | sh -s -- "
+  expect(installCommand(installer, "tunnel", "asia-sin-1.example.test", "asia", "sin-1", flags)).toBe(head + "--edge --endpoint-host asia-sin-1.example.test --region asia --name sin-1" + tail)
+  expect(installCommand(installer, "both", "asia-sin-1.example.test", "asia", "sin-1", flags)).toBe(head + "--both --endpoint-host asia-sin-1.example.test --region asia --name sin-1" + tail)
+  expect(installCommand(installer, "relay", "asia-sin-1.example.test", "asia", "sin-1", flags)).toBe(head + "--relay --endpoint-host asia-sin-1.example.test --region asia --name sin-1")
 })
 
 test("the server-node enrol command names region, instance and host", () => {

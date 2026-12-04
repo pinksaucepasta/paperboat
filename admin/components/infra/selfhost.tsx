@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PagerBar } from "@/components/data-table"
 import { useCursorList } from "@/lib/paging"
-import { operatorAction, useApiQuery, useOperator, type Data } from "@/lib/api"
+import { operatorAction, useApiQuery, useOperator, type ActionHeaders, type Data, type Schemas } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
 
 type Inventory = Data<"/v1/admin/selfhost/installations">
@@ -21,65 +21,116 @@ type Installation = Inventory["installations"][number]
 type InstallOptions = Data<"/v1/admin/selfhost/install-options">
 
 const kinds: [string, string][] = [["relay", "Relay"], ["tunnel", "Edge (previews and tunnels)"], ["both", "Relay and edge"]]
-const slug = /^[a-z][a-z0-9_-]{0,62}$/
-const host = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/
+// A node name is <region>-<label>.<domain>: a DNS label, so no "_".
+const slug = /^[a-z][a-z0-9-]{0,62}$/
+const labelPattern = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
+const ipv4 = /^(\d{1,3})(\.\d{1,3}){3}$/
+const codePattern = /^pbh1\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/
+
+type PortCheck = Schemas["SelfhostPortCheck"]
+
+/** The node's DNS name; the server publishes it and refuses an endpoint host that is not exactly this. */
+export const nodeName = (region: string, label: string, nodeDomain: string) => `${region}-${label}.${nodeDomain}`
 
 /**
- * The command the operator runs on the new host; the one-time code is made there, by `pbh`, not by the server.
+ * The one command the operator runs on the new host: the signed self-host installer, which installs `pbh` and runs
+ * `pbh install` with these options. The one-time code is made there, by `pbh`, not by the server.
  * A Paperboat-run edge cannot start without the server's route domains, so an edge (or both) carries `serverFlags`.
  */
-export function installCommand(kind: string, endpointHost: string, region: string, name: string, serverFlags: string[] = []): string {
-  const parts = ["sudo pbh install", `--${kind === "tunnel" ? "edge" : kind}`, `--endpoint-host ${endpointHost}`, `--region ${region}`]
-  if (name) parts.push(`--name '${name.replaceAll("'", "")}'`)
+export function installCommand(installerUrl: string, kind: string, endpointHost: string, region: string, label: string, serverFlags: string[] = []): string {
+  const parts = [`curl -fsSL ${installerUrl} | sh -s --`, `--${kind === "tunnel" ? "edge" : kind}`, `--endpoint-host ${endpointHost}`, `--region ${region}`, `--name ${label}`]
   if (kind !== "relay") parts.push(...serverFlags)
   return parts.join(" ")
 }
 
+/** One line per failed port: what to open in the cloud firewall. */
+function PortChecks({ checks }: { checks: PortCheck[] }) {
+  const rows = new Map<string, Partial<Record<PortCheck["family"], PortCheck>>>()
+  for (const c of checks.filter((c) => c.port > 0)) rows.set(`${c.port}/${c.protocol}`, { ...rows.get(`${c.port}/${c.protocol}`), [c.family]: c })
+  const cell = (c?: PortCheck) => (c ? <span className={c.reachable ? "text-muted-foreground" : "text-destructive"}>{c.reachable ? "✓ reachable" : `✗ ${c.detail}`}</span> : "—")
+  const failed = checks.filter((c) => !c.reachable)
+  return (
+    <div className="flex flex-col gap-2" data-port-checks>
+      <table className="w-full text-left text-xs [&_td]:py-1 [&_th]:py-1 [&_th]:font-medium">
+        <thead><tr><th>Port</th><th>IPv4</th><th>IPv6</th></tr></thead>
+        <tbody>{[...rows].map(([port, r]) => <tr key={port}><td className="tabular-nums">{port}</td><td>{cell(r.ipv4)}</td><td>{cell(r.ipv6)}</td></tr>)}</tbody>
+      </table>
+      {failed.map((c) => (
+        <p key={`${c.family}${c.port}${c.protocol}`} className="text-xs text-destructive">
+          {c.port > 0 ? `Open ${c.port}/${c.protocol} over ${c.family} in your cloud firewall.` : `${c.family}: ${c.detail}.`}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 /**
- * Enrol a relay/edge: the node makes its own one-time code (15 minutes), so the steps are: run the command on the
- * host, paste the claim address and code it prints here, then watch it go from waiting to ready.
+ * Enrol a relay/edge: name it (region + label), run the command on the host, paste its public IPv4 address and the
+ * code it prints, check the ports from here, then enrol. The node's DNS name comes from the server, not the operator.
  */
 function EnrolFlow() {
   const [kind, setKind] = useState("relay")
-  const [endpoint, setEndpoint] = useState("")
-  const [region, setRegion] = useState("selfhost")
-  const [name, setName] = useState("")
+  const [region, setRegion] = useState("")
+  const [label, setLabel] = useState("")
   const [address, setAddress] = useState("")
   const [code, setCode] = useState("")
+  const [checked, setChecked] = useState<{ key: string; checks: PortCheck[] }>()
   const options = useApiQuery<InstallOptions>(["selfhost-install-options"], "/v1/admin/selfhost/install-options")
-  const ready = host.test(endpoint) && slug.test(region) && name.length <= 80
   const needsFlags = kind !== "relay"
   const flags = options.data?.server_flags
-  const command = ready && (flags || !needsFlags) ? installCommand(kind, endpoint, region, name, flags) : ""
-  const waiting = ready && needsFlags && !flags
+  const nodeDomain = options.data?.node_domain
+  const named = slug.test(region) && labelPattern.test(label) && region.length + label.length < 63
+  const name = named && nodeDomain ? nodeName(region, label, nodeDomain) : ""
+  const command = name && options.data && (flags || !needsFlags) ? installCommand(options.data.installer_url, kind, name, region, label, flags) : ""
+  const connected = ipv4.test(address) && codePattern.test(code)
+  const key = `${address}|${code}`
+  const passed = connected && checked?.key === key && checked.checks.every((c) => c.reachable)
+  const claim = (path: string) => (h: ActionHeaders) => operatorAction<{ checks: PortCheck[] }>("POST", path, h, { address, code })
   return (
     <Panel title="Enrol a node">
       <div className="flex flex-col gap-4" data-enrol-node>
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-3">
           <SelectField label="Runs" value={kind} onChange={setKind} options={kinds} />
-          <TextField label="Public hostname or IP" value={endpoint} onChange={(v) => setEndpoint(v.trim())} placeholder="relay-1.example.test" />
-          <TextField label="Region" value={region} onChange={setRegion} placeholder="hel" />
-          <TextField label="Label" optional value={name} onChange={setName} maxLength={80} placeholder="Hetzner Helsinki" />
+          <TextField label="Region" value={region} onChange={(v) => setRegion(v.trim())} placeholder="europe" />
+          <TextField label="Label" value={label} onChange={(v) => setLabel(v.trim())} placeholder="helsinki-1" hint="City and number." />
         </div>
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">Run on the host</span>
-          {waiting && options.error ? <ErrorBlock what="install options" error={options.error} retry={() => options.refetch()} /> : null}
-          {command ? <CommandBlock command={command} data-install-command /> : !waiting && <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the hostname and region.</p>}
+          <span className="text-sm font-medium">1. Run on the host</span>
+          {options.error ? <ErrorBlock what="install options" error={options.error} retry={() => options.refetch()} /> : null}
+          {name ? <span className="text-xs text-muted-foreground">Node name <code data-node-name>{name}</code></span> : null}
+          {command ? <CommandBlock command={command} wrap data-install-command /> : !options.error && <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the region and label.</p>}
           <span className="text-xs text-muted-foreground">Needs root, Docker and systemd. It prints a claim address and code.</span>
         </div>
-        <ActionDialog
-          title="Enrol the node"
-          description="Paste the claim address and code the host printed."
-          target={address || "-"}
-          submitLabel="Enrol node"
-          valid={address.length > 0 && /^pbh1\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(code)}
-          trigger={(open) => <div><Button size="lg" disabled={!ready} onClick={() => { if (!address && endpoint) setAddress(`${endpoint}:7277`); open() }}>I ran it, enrol the node</Button></div>}
-          run={(h) => operatorAction("POST", "/v1/admin/selfhost/enrollments", h, { address, code })}
-          onDone={() => { setCode(""); setAddress("") }}
-        >
-          <TextField label="Claim address" value={address} onChange={(v) => setAddress(v.trim())} placeholder={endpoint ? `${endpoint}:7277` : "host:7277"} />
-          <TextField label="Self-host code" value={code} onChange={(v) => setCode(v.trim())} type="password" autoComplete="off" hint="pbh1.… Used once." />
-        </ActionDialog>
+        <div className="flex flex-col gap-3">
+          <span className="text-sm font-medium">2. Check the ports, then enrol</span>
+          <div className="grid gap-3 md:grid-cols-2">
+            <TextField label="Public IPv4 address" value={address} onChange={(v) => setAddress(v.trim())} placeholder="203.0.113.7" />
+            <TextField label="Self-host code" value={code} onChange={(v) => setCode(v.trim())} type="password" autoComplete="off" hint="pbh1.… Used once." />
+          </div>
+          {checked && checked.key === key ? <PortChecks checks={checked.checks} /> : null}
+          <div className="flex gap-2">
+            <ActionDialog
+              title="Check ports"
+              description="The control plane dials every port the node needs, over IPv4 and IPv6. Nothing is claimed."
+              target={address || "-"}
+              submitLabel="Check ports"
+              valid={connected}
+              trigger={(open) => <Button size="lg" variant="outline" disabled={!connected} onClick={open}>Check ports</Button>}
+              run={claim("/v1/admin/selfhost/port-checks")}
+              onDone={(r) => setChecked({ key, checks: r.checks })}
+            />
+            <ActionDialog
+              title="Enrol the node"
+              description="Claims the node with the code it printed. Refused when a required port is unreachable."
+              target={address || "-"}
+              submitLabel="Enrol node"
+              valid={passed}
+              trigger={(open) => <Button size="lg" disabled={!passed} onClick={open}>Enrol node</Button>}
+              run={claim("/v1/admin/selfhost/enrollments")}
+              onDone={() => { setCode(""); setAddress(""); setChecked(undefined) }}
+            />
+          </div>
+        </div>
       </div>
     </Panel>
   )

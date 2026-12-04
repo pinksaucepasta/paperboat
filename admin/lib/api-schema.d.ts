@@ -9733,6 +9733,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/selfhost/port-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Operator-only: Check that the control plane reaches a node's required inbound ports
+         * @description Same body as enrollments. Dials every required TCP/UDP port of the node's role on its public IPv4 and IPv6 addresses (the node must have been installed and be showing its claim code) and reports each result; it does not claim the node. POST /v1/admin/selfhost/enrollments runs the same check and refuses with 409 ports_unreachable.
+         */
+        post: operations["post_v1_admin_selfhost_port_checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -15801,6 +15821,8 @@ export interface components {
         SelfhostInstallOptions: {
             /** Format: uri */
             installer_url: string;
+            /** @description Domain under which Paperboat names global nodes: a node's endpoint host must be <region>-<label>.<node_domain>. */
+            node_domain: string;
             /** @description pbh install arguments a Paperboat-run global node needs, in order. */
             server_flags: string[];
             claim_port: number;
@@ -15809,6 +15831,20 @@ export interface components {
                 edge: components["schemas"]["SelfhostInboundRule"][];
                 both: components["schemas"]["SelfhostInboundRule"][];
             };
+        };
+        SelfhostPortCheck: {
+            /** @enum {string} */
+            protocol: "tcp" | "udp";
+            /** @description 0 when the whole address family failed (for example the node has no public IPv6 address); detail says why. */
+            port: number;
+            /** @enum {string} */
+            family: "ipv4" | "ipv6";
+            reachable: boolean;
+            /** @description connected, refused, timeout, unreachable, ... or the reason a whole family failed. */
+            detail: string;
+        };
+        SelfhostPortChecks: {
+            checks: components["schemas"]["SelfhostPortCheck"][];
         };
     };
     responses: {
@@ -39443,6 +39479,47 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_selfhost_port_checks: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact address for enrollment or installation ID for deletion. */
+                "Operator-Target": string;
+                /** @description Opaque audit reason reference. */
+                "Operator-Reason": string;
+                /** @description Stable key for retrying the exact mutation. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfhostEnrollment"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostPortChecks"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            502: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

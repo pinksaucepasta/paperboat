@@ -197,6 +197,7 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `release_authority` | Paperboat operations: release signing authority. |
 | `route` | Tunnel routes and their intents. |
 | `sdk` | SDK operations that ran while Paperboat was offline, reported after reconnect. |
+| `selfhost` | Relays and edges removed: who, the node, its DNS name and addresses (kept after the node rows are deleted). |
 | `support` | Support references looked up. |
 | `team` | Team membership, invitations, roles, sharing, grants, policy, SSO, directory sync, audit export and streaming. |
 | `terminal` | Terminal browser access and access codes. |
