@@ -199,7 +199,8 @@ func (p *CloudflareDNSProvider) Present(ctx context.Context, record DNS01Record)
 		Content string `json:"content"`
 		TTL     int    `json:"ttl"`
 		Proxied bool   `json:"proxied"`
-	}{Type: "TXT", Name: strings.TrimSuffix(record.Name, "."), Content: record.Value, TTL: int(record.TTL / time.Second), Proxied: false})
+		Comment string `json:"comment"`
+	}{Type: "TXT", Name: strings.TrimSuffix(record.Name, "."), Content: record.Value, TTL: int(record.TTL / time.Second), Proxied: false, Comment: challengeComment})
 	if err != nil {
 		return DNS01Record{}, cloudflareFailure(ErrDNSChallengeUnavailable, "Cloudflare request encoding failed", 0, err)
 	}
@@ -301,7 +302,8 @@ type cloudflareRecordResult struct {
 
 func (p *CloudflareDNSProvider) request(ctx context.Context, method, path string, token, body []byte, output any) error {
 	ctx = certificateContext(ctx)
-	endpoint := p.baseURL.ResolveReference(&url.URL{Path: strings.TrimSuffix(p.baseURL.Path, "/") + "/" + strings.TrimPrefix(path, "/")})
+	path, query, _ := strings.Cut(path, "?")
+	endpoint := p.baseURL.ResolveReference(&url.URL{Path: strings.TrimSuffix(p.baseURL.Path, "/") + "/" + strings.TrimPrefix(path, "/"), RawQuery: query})
 	for attempt := 1; attempt <= p.maxAttempts; attempt++ {
 		var reader io.Reader
 		if body != nil {

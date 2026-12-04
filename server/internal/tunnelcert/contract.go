@@ -190,7 +190,13 @@ func WorkspaceChallengeTarget(scopeKey, hostname, challengeZone string) (string,
 		return "", fmt.Errorf("%w: challenge zone is invalid", ErrDNSChallengeUnavailable)
 	}
 	digest := sha256.Sum256([]byte(strings.Join([]string{string(TargetWorkspaceDomain), scopeKey, host}, "\x00")))
-	return "pb-" + hex.EncodeToString(digest[:16]) + "." + zone, nil
+	// Hostname then a per-workspace hash label, as Cloudflare for SaaS DCV delegation (<host>.<id>.dcv.cloudflare.com);
+	// 80 bits keep another workspace from finding a colliding label; a name over 253 keeps only the hash.
+	suffix := hex.EncodeToString(digest[:10]) + "." + zone
+	if name := host + "." + suffix; len(name) <= 253 {
+		return name, nil
+	}
+	return suffix, nil
 }
 
 // DelegatedChallengeTargetForDomain derives the same server-owned challenge

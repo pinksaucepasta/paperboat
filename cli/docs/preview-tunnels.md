@@ -298,9 +298,22 @@ pb domain verify dev.example.com
 pb domain list
 ```
 
+The records look like this (the hash is fixed for your workspace and domain):
+
+```text
+_acme-challenge.dev.example.com  CNAME  dev.example.com.<hash>.<challenge zone>
+*.dev.example.com                CNAME  domains.<tunnel base domain>
+dev.example.com                  ALIAS/ANAME  domains.<tunnel base domain>   (only to serve dev.example.com itself)
+```
+
 The `_acme-challenge` CNAME proves you control the domain and lets Paperboat
 issue one certificate for the domain and every name one level under it. The
-`*.dev.example.com` record sends those names to Paperboat. After that, any
+`*.dev.example.com` record sends those names to Paperboat; every custom domain
+points at the same `domains.` name, and the edges route by the visitor's
+hostname. A root domain cannot have a CNAME: use your provider's ALIAS, ANAME
+or CNAME flattening, or else A and AAAA records with the addresses the
+`domains.` name resolves to. A workspace on its own edges gets their addresses
+instead. After that, any
 tunnel or preview can use a name under the domain with no DNS step of its own:
 
 ```console

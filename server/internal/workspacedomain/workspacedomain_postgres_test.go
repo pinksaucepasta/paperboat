@@ -87,7 +87,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if view.Hostname != hostname || view.State != "pending_dns" || len(view.Records) != 3 ||
 		!reflect.DeepEqual(view.Records[0], Record{Name: "_acme-challenge." + hostname, Type: "CNAME", Value: challenge, Purpose: "verification", Required: true,
 			Status: RecordPending, ObservedValues: []string{}}) || view.DNSHealth != HealthChecking || view.Records[2].Status != RecordNotChecked ||
-		view.Records[1].Name != "*."+hostname || view.Records[1].Value != RoutingName(view.ID, cfg.RoutingBase) || view.Records[1].Type != "CNAME" {
+		view.Records[1].Name != "*."+hostname || view.Records[1].Value != RoutingTarget(cfg.RoutingBase) || view.Records[1].Type != "CNAME" {
 		t.Fatalf("added view = %+v", view)
 	}
 	if again, err := service.Add(personal, owner, owner, hostname); err != nil || again.ID != view.ID {
