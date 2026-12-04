@@ -242,6 +242,13 @@ ok   128 tests passed</pre>
     }
   }
 
+  /* Stacked, the picture comes first. */
+  @media (max-width: 899px) {
+    .stage {
+      order: -1;
+    }
+  }
+
   .text p {
     margin-top: var(--s3);
     color: var(--fog);

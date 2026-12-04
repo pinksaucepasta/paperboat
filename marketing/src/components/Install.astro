@@ -226,14 +226,10 @@ const commands = selfhost
     mask-image: none;
   }
 
-  /* Phones: the command wraps so all of it shows, instead of scrolling behind a fade. */
+  /* Phones: a size smaller, so the whole command fits on its one line, clear of the fade. */
   @media (max-width: 520px) {
-    .command {
-      align-items: baseline;
-      padding-block: 11px;
-      white-space: normal;
-      overflow-wrap: anywhere;
-      mask-image: none;
+    .light .command {
+      font-size: var(--text-tiny);
     }
   }
 
