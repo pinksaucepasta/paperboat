@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -354,5 +355,67 @@ func TestSingleEdgePoolStreamsCarryTheEdgeProcessEpoch(t *testing.T) {
 	defer stream.Close()
 	if target := stream.EdgeTarget(); target.EdgeID != "edge-a" || target.ProcessEpoch != "epoch-a" {
 		t.Fatalf("accepted stream edge target = %+v, want edge-a/epoch-a", target)
+	}
+}
+
+// A carrier that misses its health pings while a stream is open (a browser's websocket) drains instead of closing:
+// it takes no new streams, a replacement dials, and the open stream may end first. Before, it was closed at once
+// and the websocket dropped with 1006 (12-04 canaries).
+func TestRegionalCarrierSilentPeerWithOpenStreamDrainsFirst(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	config := DefaultDataCarrierPoolConfig()
+	config.MaximumCarriers = 1 // the one slot is the silent carrier's: a dial is its replacement
+	config.Targets = []DataCarrierTarget{{EdgeID: "edge-a", ProcessEpoch: "epoch-a", FailureDomain: "domain-a"}}
+	var dials atomic.Int32
+	pool, err := NewDataCarrierPool(ctx, config, func(context.Context, DataCarrierDialRequest) (DataCarrierDialResult, error) {
+		dials.Add(1)
+		return DataCarrierDialResult{}, ErrDataCarrierUnavailable
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	interval := time.Second
+	clock := &steppedHealthClock{now: time.Now().Add(time.Hour), ticks: make(chan time.Time)}
+	silent := &regionalSilentSession{done: make(chan struct{}), clock: clock, elapse: []time.Duration{interval, interval, interval}}
+	first, err := NewDataCarrierClientWithSession(ctx, silent, config.Carrier, config.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.active.Add(1) // the open stream
+	pooled := &pooledDataCarrier{carrier: first, edgeID: "edge-a"}
+	pool.carriers = []*pooledDataCarrier{pooled}
+	pool.state = DataCarrierPoolReady
+	pool.healthClock = clock
+	pool.workers.Add(1)
+	go pool.monitorCarrier(first, interval, interval/4)
+	for range 3 {
+		clock.ticks <- clock.Now()
+	}
+	for deadline := time.Now().Add(5 * time.Second); !pool.isDraining(pooled); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the silent carrier with an open stream did not drain")
+		}
+	}
+	select {
+	case <-first.Done():
+		t.Fatal("the carrier was closed under its open stream")
+	case <-time.After(300 * time.Millisecond):
+	}
+	for deadline := time.Now().Add(5 * time.Second); dials.Load() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no replacement was dialed")
+		}
+	}
+	first.active.Add(-1) // the stream ends
+	select {
+	case <-first.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("the drained carrier was not closed once its stream ended")
+	}
+	pool.workers.Wait()
+	if reason := first.CloseReason(); reason != CloseHealthPingMissed {
+		t.Fatalf("closed for %q, want %q", reason, CloseHealthPingMissed)
 	}
 }

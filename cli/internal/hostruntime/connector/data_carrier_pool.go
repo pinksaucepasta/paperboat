@@ -368,6 +368,43 @@ func (p *DataCarrierPool) edgeDraining(carrier *DataCarrier) {
 	}()
 }
 
+// healthDrainGrace bounds how long a carrier that missed its health pings keeps its open streams while its
+// replacement dials: the host's own drain bound (runtimeattachment carrierDrainGrace, 10 s).
+const healthDrainGrace = 10 * time.Second
+
+// drainForHealth is make-before-break for a carrier that missed its health pings but still has open streams (a
+// browser's websocket): it takes no new streams, the replacement dials at once, and the open streams get up to
+// healthDrainGrace to end before the caller closes it. Closing at once cut them (websocket close 1006, 12-04).
+// Prior art: cloudflared connection/control.go:137 (serve in-flight streams for the grace period).
+func (p *DataCarrierPool) drainForHealth(carrier *DataCarrier) {
+	if carrier.ActiveStreams() == 0 {
+		return
+	}
+	p.mu.Lock()
+	for _, pooled := range p.carriers {
+		if pooled.carrier == carrier {
+			pooled.draining = true
+		}
+	}
+	p.mu.Unlock()
+	go func() { _ = p.Connect(p.ctx) }()
+	deadline := time.NewTimer(healthDrainGrace)
+	defer deadline.Stop()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for carrier.ActiveStreams() > 0 {
+		select {
+		case <-deadline.C:
+			return
+		case <-carrier.Done():
+			return
+		case <-p.ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
 // targetRefreshMargin is how long before the descriptor expires a healthy pool re-reads it.
 const targetRefreshMargin = 5 * time.Second
 
@@ -444,7 +481,8 @@ func (p *DataCarrierPool) monitorCarrier(carrier *DataCarrier, interval, timeout
 		}
 		misses++
 		if misses >= 3 || !clock.Now().Before(staleAt) {
-			diagnosticlog.TryInfo("data carrier closed: health pings missed", "misses", misses, "since_last_response_ms", clock.Now().Sub(lastResponse).Milliseconds())
+			diagnosticlog.TryInfo("data carrier closed: health pings missed", "misses", misses, "since_last_response_ms", clock.Now().Sub(lastResponse).Milliseconds(), "open_streams", carrier.ActiveStreams())
+			p.drainForHealth(carrier)
 			_ = carrier.closeFor(CloseHealthPingMissed)
 			p.removeClosed()
 			return
