@@ -17,7 +17,7 @@ import Base from "../../layouts/Base.astro"
     <h1 class="card-title">API</h1>
     <p>Public, read-only, no sign-in, CORS open, cached for 15 seconds. <a href="/api/v2/summary.json"><code>/api/v2/summary.json</code></a> has everything: the overall status, every component, open incidents and upcoming maintenance. It is the same JSON as <a href="https://developer.statuspage.io/">Atlassian Statuspage's v2 API</a>, so the tools that read other status pages work here unchanged.</p>
     <ul>
-      <li><code>status.indicator</code> is <code>none</code>, <code>minor</code>, <code>major</code>, <code>critical</code> or <code>maintenance</code>; a component's <code>status</code> is <code>operational</code>, <code>degraded_performance</code>, <code>major_outage</code> or <code>under_maintenance</code>. No data for 3 minutes answers <code>503</code>, never "operational".</li>
+      <li><code>status.indicator</code> is <code>none</code>, <code>minor</code>, <code>major</code>, <code>critical</code> or <code>maintenance</code>; a component's <code>status</code> is <code>operational</code>, <code>degraded_performance</code>, <code>major_outage</code> or <code>under_maintenance</code>. Like other status pages it always answers the last known state: check <code>page.updated_at</code>, which is when it was last decided (older than 3 minutes is stale). Each incident has a page at <code>/incidents/&lt;id&gt;</code>, its <code>shortlink</code>.</li>
       <li><a href="/api/feed.xml">RSS feed</a> for feed readers.</li>
       <li>The other <code>/api/v2/*.json</code> endpoints are subsets of summary.json, served for tools that expect the Statuspage API.</li>
     </ul>

@@ -71,7 +71,7 @@ function issue(i: Incident, names: Map<string, string>, now: number): HTMLElemen
   if (last) box.append(el("p", "issue-text", last.body))
   const meta = el("p", "issue-meta")
   meta.append(`${PHASE_WORD[i.status] ?? i.status} · Ongoing for ${duration(now - i.created)} · Affects ${i.components.map((c) => names.get(c) ?? c).join(", ")} · `)
-  const link = el("a", "", "Details"); link.href = `/history/#${i.id}`
+  const link = el("a", "", "Details"); link.href = `/incidents/${i.id}`
   meta.append(link)
   box.append(meta)
   return box
@@ -165,8 +165,10 @@ export function incidentDetails(i: Incident, names: Map<string, string>, now: nu
   PHASES.forEach((ph, ix) => ol.append(el("li", ix < at ? "is-done" : ix === at ? "is-current" : "", PHASE_WORD[ph])))
   ol.setAttribute("aria-label", "Incident phases")
   d.append(ol)
-  d.append(el("p", "item-meta", `Affects ${i.components.map((c) => names.get(c) ?? c).join(", ")}`))
-  d.lastElementChild!.setAttribute("style", "margin: 0 var(--s5) var(--s3)")
+  const meta = el("p", "item-meta", `Affects ${i.components.map((c) => names.get(c) ?? c).join(", ")} · `)
+  const page = el("a", "", "Incident page"); page.href = `/incidents/${i.id}`
+  meta.append(page); meta.setAttribute("style", "margin: 0 var(--s5) var(--s3)")
+  d.append(meta)
   const tl = el("div", "timeline")
   for (const u of i.updates) {
     const box = el("div", `update${u.status === "resolved" ? " is-resolved" : ""}`)
@@ -177,6 +179,19 @@ export function incidentDetails(i: Incident, names: Map<string, string>, now: nu
   d.append(tl)
   void now
   return d
+}
+
+/** The page of one incident (/incidents/<id>): title, impact, affected components and the update timeline. */
+export function renderIncident(root: HTMLElement, p: Payload | null, id: string) {
+  root.replaceChildren()
+  const i = p?.public?.incidents.find((x) => x.id === id)
+  if (!i) { root.append(el("h1", "banner-title", p?.public ? "Incident not found" : "Incident unavailable right now")); return }
+  const names = new Map(p!.public!.components.map((c) => [c.id, c.name]))
+  const head = el("h1", "banner-title", i.title); head.style.marginBottom = "var(--s2)"
+  const meta = el("p", "item-meta", `${PHASE_WORD[i.status] ?? i.status} · Impact: ${i.impact} · Affects ${i.components.map((c) => names.get(c) ?? c).join(", ")}`)
+  const card = el("div", "card"); card.append(incidentDetails(i, names, p!.now))
+  card.querySelector("details")!.open = true
+  root.append(head, meta, card)
 }
 
 export function renderHistory(root: HTMLElement, p: Payload | null, now = Date.now()) {

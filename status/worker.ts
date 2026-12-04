@@ -1,4 +1,4 @@
-import { handle } from "./lib/api.ts"
+import { handle, incidentPage } from "./lib/api.ts"
 import { tick } from "./lib/tick.ts"
 import type { Env } from "./lib/types.ts"
 
@@ -8,6 +8,7 @@ export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> | Response {
     const { pathname } = new URL(request.url)
     if (pathname.startsWith("/api/")) return handle(request, env, ctx)
+    if (/^\/incidents\/[\w-]+\/?$/.test(pathname)) return incidentPage(request, env)
     return env.ASSETS ? env.ASSETS.fetch(request) : new Response("not found", { status: 404 })
   },
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {

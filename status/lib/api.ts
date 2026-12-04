@@ -208,3 +208,13 @@ export async function handle(request: Request, env: Env, ctx: Ctx): Promise<Resp
     return fail(500, "internal error")
   }
 }
+
+/** GET /incidents/<id>: the incident page's shell, which fills itself from /api/page; the status is 404 when there is no such incident. */
+export async function incidentPage(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("method not allowed", { status: 405 })
+  const id = new URL(request.url).pathname.split("/")[2]
+  const shell = env.ASSETS && (await env.ASSETS.fetch(new Request(new URL("/incidents/", request.url))))
+  if (!shell?.ok) return new Response("not found", { status: 404 })
+  const found = await env.DB.prepare("SELECT 1 AS x FROM incidents WHERE id = ?").bind(id).first()
+  return new Response(shell.body, { status: found ? 200 : 404, headers: shell.headers })
+}

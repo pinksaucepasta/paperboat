@@ -1,0 +1,11 @@
+---
+import Base from "../../layouts/Base.astro"
+---
+
+<Base title="Incident | Paperboat status" description="One Paperboat incident: impact, affected components and updates.">
+  <section id="incident-view"><div class="skeleton"></div></section>
+  <div class="center"><a class="btn btn-quiet" href="/history/">Incident history</a></div>
+  <script>
+    import "../../scripts/incident.ts"
+  </script>
+</Base>

@@ -18,7 +18,7 @@ test("the banner is never green without data", () => {
 
 test("a declared open incident over green checks is not \"all operational\"", () => {
   const p = payload([comp("operational")])
-  p.public!.incidents = [{ id: "i", title: "t", status: "monitoring", components: ["api"], created: 0, updated: 0, resolved: null, updates: [] }]
+  p.public!.incidents = [{ id: "i", title: "t", status: "monitoring", components: ["api"], created: 0, updated: 0, resolved: null, impact: "minor", updates: [] }]
   assert.equal(overall(p), "incident")
   p.public!.incidents[0].status = "resolved"
   assert.equal(overall(p), "operational")
@@ -46,7 +46,7 @@ test("day tooltips say what happened and never imply a clean day without data", 
   assert.deepEqual(dayLines({ day: "d", up: 1400, degraded: 12, down: 20, delayed: 8 }), ["20 min major outage", "12 min degraded", "8 min not measured"])
 })
 
-const inc = (id: string, created: number, resolved: number | null, components = ["api"]): Incident => ({ id, title: id, status: resolved ? "resolved" : "investigating", components, created, updated: created, resolved, updates: [] })
+const inc = (id: string, created: number, resolved: number | null, components = ["api"]): Incident => ({ id, title: id, status: resolved ? "resolved" : "investigating", components, created, updated: created, resolved, impact: "minor", updates: [] })
 
 test("incidents on a day: spans midnight, open incidents run to now, other components excluded", () => {
   const a = inc("a", Date.UTC(2026, 10, 16, 23, 0), Date.UTC(2026, 10, 17, 1, 0))

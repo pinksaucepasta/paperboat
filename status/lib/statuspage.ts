@@ -1,4 +1,3 @@
-import { FRESH_MS } from "./decide.ts"
 import { readSnapshot } from "./store.ts"
 import type { Incident, Maintenance, PublicComponent, Snapshot } from "./types.ts"
 
@@ -41,7 +40,7 @@ export function bodies(snap: Snapshot, origin: string, now: number) {
     return {
       id: i.id, name: i.title, status: i.status, created_at: iso(i.created), updated_at: iso(i.updated),
       monitoring_at: monitoring.length ? iso(Math.min(...monitoring)) : null,
-      resolved_at: i.resolved === null ? null : iso(i.resolved), impact: i.impact, shortlink: origin, started_at: iso(i.created), page_id: page.id,
+      resolved_at: i.resolved === null ? null : iso(i.resolved), impact: i.impact, shortlink: `${origin}/incidents/${i.id}`, started_at: iso(i.created), page_id: page.id,
       incident_updates: i.updates.map((u) => ({
         id: `${i.id}-${u.ts}`, status: u.status, body: u.body, incident_id: i.id, created_at: iso(u.ts), updated_at: iso(u.ts), display_at: iso(u.ts),
         affected_components: affected.map((c) => ({ code: c.id, name: c.name, old_status: status(c), new_status: status(c) })),
@@ -92,7 +91,7 @@ export function bodies(snap: Snapshot, origin: string, now: number) {
 const reply = (body: unknown, status = 200, cache = "no-store") =>
   new Response(body === null ? null : JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": cache } })
 
-/** GET /api/v2/*: public, no auth, CORS open. Stale or missing data is a 503, never a green answer a tool would trust. */
+/** GET /api/v2/*: public, no auth, CORS open. Like Statuspage it always answers the last known state and tools judge its age from page.updated_at; 503 only when there is no data at all. */
 export async function statuspage(request: Request, db: D1Database, origin: string, path: string, now: number): Promise<Response> {
   if (request.method === "OPTIONS") return reply(null, 204)
   if (request.method !== "GET" && request.method !== "HEAD") return new Response(JSON.stringify({ error: "method not allowed" }), { status: 405, headers: { ...CORS, allow: "GET, HEAD, OPTIONS", "content-type": "application/json; charset=utf-8" } })
@@ -104,7 +103,7 @@ export async function statuspage(request: Request, db: D1Database, origin: strin
 
 async function answer(db: D1Database, origin: string, path: string, now: number): Promise<Response> {
   const snap = await readSnapshot(db)
-  if (!snap || now - snap.at > FRESH_MS || snap.public.components.every((c) => c.state === "new")) return reply({ error: "status data delayed" }, 503)
+  if (!snap || !snap.at || snap.public.components.every((c) => c.state === "new")) return reply({ error: "status data delayed" }, 503)
   const body = bodies(snap, origin, now)[path]
   return body === undefined ? reply({ error: "not found" }, 404) : reply(body, 200, "public, max-age=15")
 }

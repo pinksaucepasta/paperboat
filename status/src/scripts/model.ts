@@ -6,7 +6,7 @@ export interface Day { day: string; up: number; degraded: number; down: number; 
 export interface Unit { id: string; name: string; state: State }
 export interface Component { id: string; name: string; note: string; state: State; since: number; units: Unit[]; days: Day[]; uptime: number | null }
 export interface Update { status: string; body: string; ts: number }
-export interface Incident { id: string; title: string; status: string; components: string[]; created: number; updated: number; resolved: number | null; updates: Update[] }
+export interface Incident { id: string; title: string; status: string; components: string[]; created: number; updated: number; resolved: number | null; impact: string; updates: Update[] }
 export interface Maintenance { id: string; title: string; body: string; components: string[]; starts: number; ends: number }
 export interface Payload { now: number; at: number | null; delayed: boolean; public: { components: Component[]; incidents: Incident[]; maintenance: Maintenance[] } | null }
 

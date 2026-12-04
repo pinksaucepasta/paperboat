@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { getPlatformProxy } from "wrangler"
-import { handle } from "../lib/api.ts"
+import { handle, incidentPage } from "../lib/api.ts"
 import { BACKOFF_MS, MAX_ABANDONED, deliverDue, validUrl } from "../lib/webhook.ts"
 import { tick } from "../lib/tick.ts"
 import { sign, verifyProbe } from "../lib/probe.ts"
@@ -146,6 +146,18 @@ test("incidents: admin only, human text, updates, resolve, feed", async () => {
   assert.equal(snap.public.incidents[0].updates.length, 2)
   const feed = await (await call(new Request("https://status.test/api/feed.xml"), { ...env(), PUBLIC_ORIGIN: "https://status.test" }, ctx)).text()
   assert.match(feed, /<title>\[resolved\] Relay trouble<\/title>/)
+})
+
+test("/incidents/<id> serves the page shell, 404 for an unknown id", async () => {
+  const asked: string[] = []
+  const e = { ...env(), ASSETS: { fetch: async (r: Request) => (asked.push(new URL(r.url).pathname), new Response("<shell>", { headers: { "content-type": "text/html" } })) } } as unknown as Env
+  const some = (await db.prepare("SELECT id FROM incidents LIMIT 1").first<{ id: string }>())!
+  const ok = await incidentPage(new Request(`https://status.test/incidents/${some.id}`), e)
+  assert.deepEqual([ok.status, await ok.text(), asked], [200, "<shell>", ["/incidents/"]])
+  const none = await incidentPage(new Request("https://status.test/incidents/nope"), e)
+  assert.deepEqual([none.status, await none.text()], [404, "<shell>"]) // the shell says "Incident not found"
+  assert.equal((await incidentPage(new Request(`https://status.test/incidents/${some.id}`, { method: "POST" }), e)).status, 405)
+  assert.equal((await incidentPage(new Request(`https://status.test/incidents/${some.id}`), env())).status, 404) // no assets bound
 })
 
 test("maintenance window hides downtime from the component and is not counted", async () => {

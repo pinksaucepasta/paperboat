@@ -109,6 +109,17 @@ test("all green: summary, status and components match the recorded responses, ke
   timestamps(summary, "summary")
 })
 
+test("stale data is still a 200 with the last known state and the real updated_at, never a 503", async () => {
+  const old = Date.now() - 3_600_000
+  await db.prepare("UPDATE kv SET v = ? WHERE k = 'evaluated_at'").bind(String(old)).run()
+  await buildSnapshot(db, Date.now())
+  for (const p of ["/api/v2/summary.json", "/api/v2/status.json", "/api/v2/components.json"]) {
+    const body = await json(p)
+    assert.equal(body.page.updated_at, new Date(old).toISOString(), p)
+  }
+  assert.equal((await json("/api/v2/summary.json")).components.length > 0, true)
+})
+
 test("incidents and maintenance: every endpoint matches the recorded response key for key", async () => {
   const made = (await (await admin("/api/admin/incidents", { title: "API trouble", body: "We are looking into it.", components: ["api"] })).json()) as { id: string }
   await admin(`/api/admin/incidents/${made.id}/updates`, { status: "monitoring", body: "A fix is out." })
@@ -133,6 +144,7 @@ test("incidents and maintenance: every endpoint matches the recorded response ke
   const inc = open[0]
   assert.deepEqual([inc.id, inc.name, inc.status, inc.impact], [made.id, "API trouble", "monitoring", "minor"])
   assert.deepEqual(inc.incident_updates.map((u: { status: string }) => u.status), ["monitoring", "investigating"]) // newest first
+  assert.equal(inc.shortlink, `https://status.example.test/incidents/${made.id}`)
   assert.ok(inc.monitoring_at && inc.resolved_at === null && inc.started_at === inc.created_at)
   assert.deepEqual(inc.components.map((c: { id: string }) => c.id), ["api"])
   assert.deepEqual(inc.incident_updates[0].affected_components.map((c: { code: string }) => c.code), ["api"])
