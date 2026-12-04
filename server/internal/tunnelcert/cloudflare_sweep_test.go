@@ -36,9 +36,10 @@ func TestCloudflareSweepStaleDeletesOnlyOldChallengeRecords(t *testing.T) {
 				t.Errorf("list query %q", r.URL.RawQuery)
 			}
 			fmt.Fprintf(w, `{"success":true,"result_info":{"total_pages":1},"result":[
-				{"id":"record_old","name":"a.b.challenges.stg.example.test","created_on":%q},
-				{"id":"record_fresh","name":"c.d.challenges.stg.example.test","created_on":%q},
-				{"id":"record_outside","name":"_acme-challenge.prod.example.test","created_on":%q}]}`, old, fresh, old)
+				{"id":"record_old","type":"TXT","comment":"paperboat-acme-challenge","name":"a.b.challenges.stg.example.test","created_on":%q},
+				{"id":"record_spf","type":"TXT","name":"spf.challenges.stg.example.test","created_on":%q},
+				{"id":"record_fresh","type":"TXT","comment":"paperboat-acme-challenge","name":"c.d.challenges.stg.example.test","created_on":%q},
+				{"id":"record_outside","type":"TXT","comment":"paperboat-acme-challenge","name":"_acme-challenge.prod.example.test","created_on":%q}]}`, old, old, fresh, old)
 		case http.MethodDelete:
 			if failDelete {
 				w.WriteHeader(http.StatusForbidden)

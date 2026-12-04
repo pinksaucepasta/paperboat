@@ -196,6 +196,9 @@ func WorkspaceChallengeTarget(scopeKey, hostname, challengeZone string) (string,
 	if name := host + "." + suffix; len(name) <= 253 {
 		return name, nil
 	}
+	if len(suffix) > 253 {
+		return "", fmt.Errorf("%w: challenge zone is too long", ErrDNSChallengeUnavailable)
+	}
 	return suffix, nil
 }
 

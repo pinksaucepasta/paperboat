@@ -46,7 +46,9 @@ func (p *CloudflareDNSProvider) SweepStale(ctx context.Context, age time.Duratio
 			Success bool `json:"success"`
 			Result  []struct {
 				ID        string    `json:"id"`
+				Type      string    `json:"type"`
 				Name      string    `json:"name"`
+				Comment   string    `json:"comment"`
 				CreatedOn time.Time `json:"created_on"`
 			} `json:"result"`
 			ResultInfo struct {
@@ -61,7 +63,8 @@ func (p *CloudflareDNSProvider) SweepStale(ctx context.Context, age time.Duratio
 			return ErrDNSChallengeUnavailable
 		}
 		for _, r := range list.Result {
-			if validProviderID(r.ID) && !r.CreatedOn.IsZero() && r.CreatedOn.Before(cutoff) && p.txtWriteAllowed(r.Name) {
+			// Checked here too: a filter the API ignored must never let other TXT records (SPF, DKIM) through.
+			if r.Type == "TXT" && r.Comment == challengeComment && validProviderID(r.ID) && !r.CreatedOn.IsZero() && r.CreatedOn.Before(cutoff) && p.txtWriteAllowed(r.Name) {
 				stale = append(stale, r.ID)
 			}
 		}

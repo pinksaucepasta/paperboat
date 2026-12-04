@@ -421,7 +421,7 @@ func defaultReservedSubdomains() []string {
 		"docs", "blog", "static", "assets", "cdn", "metrics", "health", "smtp", "imap", "ftp", "ns1", "ns2",
 		"login", "signin", "auth", "oauth", "sso", "verify", "secure", "account", "billing", "payment", "paperboat",
 		"security", "abuse", "postmaster", "hostmaster", "dns", "vpn", "portal", "signup", "password", "webmail", "autodiscover",
-		"staging", "dev", "test", "demo", "beta", "root", "ssh", "git", "download", "downloads", "install", "update", "updates",
+		"domains", "staging", "dev", "test", "demo", "beta", "root", "ssh", "git", "download", "downloads", "install", "update", "updates",
 	}
 }
 
