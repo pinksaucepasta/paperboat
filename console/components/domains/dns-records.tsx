@@ -123,7 +123,7 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
       </div>
       <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Type</dt>
-        <dd className="font-mono text-code">{record.type}</dd>
+        <dd className="font-mono text-code">{record.type === "ANAME" ? "ALIAS / ANAME" : record.type}</dd>
         <dt className="text-muted-foreground">Name</dt>
         <dd className="min-w-0">
           <CommandBlock command={record.name} label="Copy name" />
@@ -133,6 +133,12 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
           <CommandBlock command={record.value} label="Copy value" />
         </dd>
       </dl>
+      {record.type === "ANAME" && (
+        <p data-dns-apex-note className="text-sm text-muted-foreground">
+          A root domain cannot have a CNAME. Use your provider&apos;s ALIAS, ANAME or CNAME flattening to {record.value};
+          without one, add A and AAAA records with the addresses {record.value} resolves to.
+        </p>
+      )}
       {note && (
         <p
           data-dns-note

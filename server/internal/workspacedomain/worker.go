@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"strings"
 	"time"
@@ -58,7 +59,11 @@ type Worker struct {
 	wc    WorkerConfig
 	locks *tunnelcert.SQLIssuanceLock
 	now   func() time.Time
+	swept time.Time // last stale challenge sweep
 }
+
+// sweepEvery is how often challenge TXT records a failed cleanup left are retried.
+const sweepEvery = 15 * time.Minute
 
 func NewWorker(database *db.DB, cfg Config, wc WorkerConfig) (*Worker, error) {
 	locks, err := tunnelcert.NewSQLIssuanceLock(database)
@@ -91,6 +96,12 @@ func (w *Worker) Run(ctx context.Context, limit int) error {
 	}
 	if w.wc.Issuer == nil {
 		return nil
+	}
+	if sweeper, ok := w.wc.Issuer.(interface{ SweepStaleChallenges(context.Context) error }); ok && now.Sub(w.swept) >= sweepEvery {
+		w.swept = now
+		if err := sweeper.SweepStaleChallenges(ctx); err != nil {
+			slog.WarnContext(ctx, "stale ACME challenge records were not all removed; retrying at the next sweep", "error", err)
+		}
 	}
 	if err := w.planRenewals(ctx, now, limit); err != nil {
 		return err

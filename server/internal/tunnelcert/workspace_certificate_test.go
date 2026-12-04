@@ -3,6 +3,7 @@ package tunnelcert
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -96,8 +97,18 @@ func TestWorkspaceChallengeTargetDependsOnWorkspaceAndHostnameOnly(t *testing.T)
 	}
 	again, _ := WorkspaceChallengeTarget("account:usr_1", "dev.example.com", "challenges.example.test")
 	other, _ := WorkspaceChallengeTarget("team:acme", "dev.example.com", "challenges.example.test")
-	if a != again || a == other || len(a) != len("pb-")+32+len(".challenges.example.test") {
+	if a != again || a == other || !strings.HasPrefix(a, "dev.example.com.") || len(a) != len("dev.example.com.")+20+len(".challenges.example.test") {
 		t.Fatalf("targets %q %q %q", a, again, other)
+	}
+	otherHost, _ := WorkspaceChallengeTarget("account:usr_1", "web.example.com", "challenges.example.test")
+	if strings.TrimPrefix(otherHost, "web.example.com.") == strings.TrimPrefix(a, "dev.example.com.") {
+		t.Fatalf("hash label does not depend on the hostname: %q %q", a, otherHost)
+	}
+	// A hostname too long to sit before the hash keeps only the hash label, still within 253.
+	long := strings.Repeat(strings.Repeat("a", 60)+".", 3) + strings.Repeat("b", 48) + ".example.com"
+	short, err := WorkspaceChallengeTarget("account:usr_1", long, "challenges.example.test")
+	if err != nil || len(short) != 20+len(".challenges.example.test") {
+		t.Fatalf("long hostname target %q, %v", short, err)
 	}
 	viaDomain, err := DelegatedChallengeTargetForDomain(Domain{ID: "wsd_x", AccountID: "usr_1", TargetKind: TargetWorkspaceDomain, Hostname: "*.dev.example.com", ChallengeReference: "account:usr_1"}, "challenges.example.test")
 	if err != nil || viaDomain != a {

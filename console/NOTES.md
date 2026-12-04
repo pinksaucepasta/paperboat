@@ -420,7 +420,8 @@ the current default from `team_default`), any connected repository including a G
 Workspace domains (`lib/workspace-domains.ts`, `components/domains/`), on `GET/POST /v1/domains`,
 `GET/DELETE /v1/domains/{id}` and `POST /v1/domains/{id}/check`. A domain is added once; its panel
 shows the DNS records (the `_acme-challenge` CNAME that proves control, the `*.domain` record that
-routes names to Paperboat, an optional apex record), live verification (polled every 5 s while DNS or
+routes names to Paperboat through the one `domains.<tunnel base>` target, an optional apex ALIAS/ANAME
+record with an A/AAAA fallback note), live verification (polled every 5 s while DNS or
 the certificate is pending), the one wildcard certificate, and the tunnel and preview hostnames that
 use it. Removing is refused while anything uses it. Tunnels ("Add a public hostname") and new
 previews pick a name under a verified domain (`HostnameInput`); there is no DNS step per hostname.

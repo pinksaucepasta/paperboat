@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
@@ -39,6 +40,11 @@ func TestValidateSubdomain(t *testing.T) {
 	}
 	if _, err := reservedSet([]string{"Bad"}); err == nil {
 		t.Fatal("an invalid reserved label was accepted")
+	}
+	// The custom-domain routing target stays reserved even when the configured list leaves it out.
+	set, err := reservedSet([]string{"www"})
+	if err != nil || validateSubdomain(workspacedomain.RoutingLabel, set) != ErrSubdomainReserved {
+		t.Fatalf("routing label %q is not reserved: %v", workspacedomain.RoutingLabel, err)
 	}
 }
 
