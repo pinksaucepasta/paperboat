@@ -60,12 +60,12 @@ func nodeRole(i Inspection) string {
 // tunnels, checked by pbh doctor) on each address. The node's services start only after the claim, so a port passes
 // when the host answers: a connection, a refusal (TCP RST or ICMP port unreachable) or any UDP reply. A timeout or an
 // unreachable host is a firewall that drops or rejects it. Without an IPv6 address the IPv6 family fails as a whole.
-func (s *Service) checkNodePorts(ctx context.Context, role string, v4, v6 netip.Addr) []PortCheck {
+func (s *Service) checkNodePorts(ctx context.Context, role string, v4, v6 netip.Addr, tcpOnly bool) []PortCheck {
 	dial := s.PortProbeDial
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: portProbeTimeout}).DialContext
 	}
-	var out []PortCheck
+	out := []PortCheck{}
 	for n, ip := range []netip.Addr{v4, v6} {
 		family := []string{"ipv4", "ipv6"}[n]
 		if !ip.IsValid() {
@@ -73,7 +73,7 @@ func (s *Service) checkNodePorts(ctx context.Context, role string, v4, v6 netip.
 			continue
 		}
 		for _, rule := range edgeports.InboundRules(role, edgeports.Claim) {
-			if port, err := strconv.Atoi(rule.Ports); err == nil {
+			if port, err := strconv.Atoi(rule.Ports); err == nil && !(tcpOnly && rule.Protocol == "udp") {
 				out = append(out, PortCheck{Protocol: rule.Protocol, Port: port, Family: family})
 			}
 		}

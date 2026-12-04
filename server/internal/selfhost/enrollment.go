@@ -418,6 +418,17 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	if e = lockScope(ctx, tx, scope); e != nil {
 		return nil, "", e
 	}
+	// A global node's name is its DNS name: one active node per name, checked under a lock on the name.
+	if scope.Kind == "global" && s.Names != nil {
+		var taken bool
+		if e = tx.QueryRowContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('selfhost-node-name:'||$1,0)) IS NULL OR EXISTS(SELECT 1 FROM paperboat.selfhost_installations x
+ JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2)`, i.EndpointHost, []byte(key)).Scan(&taken); e != nil {
+			return nil, "", e
+		}
+		if taken {
+			return nil, "", ErrNodeNameTaken
+		}
+	}
 	if e = checkReserveRegions(ctx, tx, scope, i, expectRegion); e != nil {
 		return nil, "", e
 	}

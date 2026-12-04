@@ -67,7 +67,9 @@ const removedSelfhostNodes = `WITH gone AS MATERIALIZED (
  AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id AND i.state<>'removed')
  AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id AND NOT EXISTS(SELECT 1 FROM paperboat.audit_events e
   WHERE e.event_type='selfhost.installation_removed' AND e.resource_type='selfhost_installation' AND e.resource_id=i.id))
- AND NOT EXISTS(SELECT 1 FROM paperboat.edge_dns_publications p WHERE p.owner_id LIKE 'selfhost\_node:%' AND p.hostname=n.endpoint_host)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.edge_dns_publications p WHERE p.owner_id LIKE 'selfhost\_node:%' AND p.hostname=n.endpoint_host
+  AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes m ON m.id=x.node_id
+   WHERE x.state='active' AND m.endpoint_host=p.hostname))
  AND NOT EXISTS(SELECT 1 FROM paperboat.runtime_carrier_attachments a WHERE a.edge_node_id=n.id)
  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_certificate_edge_distributions d WHERE d.edge_node_id=n.id)
  LIMIT $1 FOR UPDATE SKIP LOCKED
@@ -133,11 +135,11 @@ var policies = []policy{
 	{"control_reconciliation_attempts", batchOf("control_reconciliation_attempts",
 		`state IN ('succeeded','failed','cancelled') AND finished_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
-	// A removed self-hosted node, hard-deleted with its removed installations and their pairings and placements (its
-	// usage keys cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked live against the
-	// active row, so revocation is immediate), retired past the window, its DNS name withdrawn and its row deleted
-	// (selfhost.NodeNames.Sync), and no carrier, certificate or route record still holding it. Runs before the
-	// publications policy, so a name is never deleted under a node that still has one.
+	// A removed self-hosted node, hard-deleted with its removed installations and their placements (its usage keys
+	// cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked
+	// live against the active row, so revocation is immediate), retired past the window, its DNS name withdrawn and its
+	// row deleted (selfhost.NodeNames.Sync) or held by another active node, and no carrier or certificate record still
+	// holding it. Runs before the publications policy.
 	{"control_tunnel_nodes", removedSelfhostNodes,
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// A publication whose records were withdrawn and verified so (no desired address, no provider record): the owner

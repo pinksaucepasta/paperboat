@@ -129,32 +129,21 @@ func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, 
 	if err != nil {
 		return nil, nil, ErrInvalid
 	}
-	var taken, claimed bool
-	if err = s.database.SQL().QueryRowContext(ctx, `SELECT
- EXISTS(SELECT 1 FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id
-  WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2),
- EXISTS(SELECT 1 FROM paperboat.selfhost_installations WHERE state='active' AND installation_public_key=$2)`, i.EndpointHost, []byte(key)).Scan(&taken, &claimed); err != nil {
+	var claimed bool
+	if err = s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_installations WHERE state='active' AND installation_public_key=$1)`, []byte(key)).Scan(&claimed); err != nil {
 		return nil, nil, err
 	}
-	if taken {
-		return nil, nil, ErrNodeNameTaken
+	// A node that already applied its claim (a retry, or a move to a new address) runs its services, which hold the
+	// UDP ports and drop a probe they do not speak, so its UDP ports are not probed; every TCP port still is.
+	checks := s.checkNodePorts(ctx, nodeRole(i), v4, v6, claimed)
+	if err = portCheckFailure(checks); err != nil {
+		return nil, checks, err
 	}
-	// A retried claim of a node that already applied it: its services now hold the UDP ports and drop a probe they
-	// do not speak, so only a node not yet live is port-checked. It keeps its IPv6 record only if that still answers.
-	var checks []PortCheck
-	if !claimed {
-		checks = s.checkNodePorts(ctx, nodeRole(i), v4, v6)
-		if err = portCheckFailure(checks); err != nil {
-			return nil, checks, err
-		}
-	}
-	addresses := []string{v4.String()}
-	if v6.IsValid() && s.reachesNode(ctx, v6, secret, pin) {
-		addresses = append(addresses, v6.String())
-	} else if !claimed {
+	if !s.reachesNode(ctx, v6, secret, pin) {
 		checks = append(checks, PortCheck{Protocol: "tcp", Port: edgeports.Claim, Family: "ipv6", Detail: "does not answer as this node; check that pbh listens on [::] (the default --claim-listen)"})
 		return nil, checks, portCheckFailure(checks)
 	}
+	addresses := []string{v4.String(), v6.String()}
 	slices.Sort(addresses) // as edge_dns_publications stores them
 	return addresses, checks, nil
 }
