@@ -144,6 +144,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
 
   .plans {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
 
@@ -214,6 +215,8 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     align-items: center;
     gap: 6px;
     color: var(--fog);
+    /* The label wraps on a phone, so a long value like 100 GB/seat/mo still fits. */
+    white-space: normal;
   }
 
   .info {
@@ -236,9 +239,11 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
   .tip {
     position: absolute;
     z-index: 5;
-    left: -8px;
+    /* Centred on the icon, so it stays inside a phone screen. */
+    left: 50%;
     bottom: calc(100% + 8px);
     width: 240px;
+    transform: translateX(-50%);
     padding: 8px 10px;
     border-radius: 8px;
     background: var(--ink);
@@ -247,15 +252,12 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     font-weight: 400;
     line-height: 1.45;
     white-space: normal;
-    visibility: hidden;
-    opacity: 0;
-    transition: opacity 0.12s;
+    display: none;
   }
 
   .info:hover .tip,
   .info:focus-within .tip {
-    visibility: visible;
-    opacity: 1;
+    display: block;
   }
 
   .rows dd {

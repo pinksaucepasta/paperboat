@@ -33,7 +33,7 @@ const versus = [
   <div class="home">
     <section class="hero">
       <div class="hero-inner">
-        <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span><span>Recipes: set up <span class="announce-long">a hundred </span>machines in one command</span><span aria-hidden="true">→</span></a>
+        <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span><span>Recipes: set up <span class="announce-long">a hundred </span>machines<span class="announce-tail"> in one command</span></span><span aria-hidden="true">→</span></a>
         <h1 class="hero-title">Use every machine like it's right in front of you</h1>
         <p class="hero-lede">
           Paperboat connects your computers so you can run terminals, share files, create tunnels, and sync secrets and config across them.
@@ -174,6 +174,12 @@ const versus = [
     }
 
     .announce-long {
+      display: none;
+    }
+  }
+
+  @media (max-width: 400px) {
+    .announce-tail {
       display: none;
     }
   }

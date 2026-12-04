@@ -392,6 +392,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
   .bento {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s3);
     margin-top: var(--s6);
   }
@@ -803,11 +804,13 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
   .machines {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
 
   .machines span {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: 16px;
     padding: 8px 12px;

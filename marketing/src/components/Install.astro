@@ -226,6 +226,17 @@ const commands = selfhost
     mask-image: none;
   }
 
+  /* Phones: the command wraps so all of it shows, instead of scrolling behind a fade. */
+  @media (max-width: 520px) {
+    .command {
+      align-items: baseline;
+      padding-block: 11px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      mask-image: none;
+    }
+  }
+
   .prompt {
     color: var(--sky);
     user-select: none;

@@ -521,6 +521,21 @@ ok</pre>
       align-self: stretch;
     }
 
+    /* Narrow phones: tighter edges so the three columns and the adapter list fit. */
+    .fit-table {
+      width: calc(100% - 32px);
+      margin: 0 16px 16px;
+    }
+
+    .fit-table th,
+    .fit-table td {
+      padding-right: 8px;
+    }
+
+    .fit-art {
+      padding: 16px;
+    }
+
     .term-art {
       padding-inline: var(--s4);
     }
