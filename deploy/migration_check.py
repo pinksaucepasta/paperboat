@@ -14,7 +14,9 @@ This is a statement-level guard, not a SQL parser; quoted text and $$ bodies (fu
 Usage: migration_check.py <serving commit> <release commit>   (run in a checkout that has both); exit 1 on a refusal.
 """
 import re, subprocess, sys
+from pathlib import Path
 
+REPO = Path(__file__).resolve().parent.parent  # git runs in this checkout, whatever the caller's directory
 DIRECTORY = "server/internal/db/migrations"
 MARKER = "-- +paperboat post-deploy"
 TOKENS = re.compile(r"(?s)--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|\$\w*\$|;|[^\s;'\"$/-]+|.")
@@ -80,7 +82,7 @@ def check(files):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=True, timeout=120).stdout
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True, timeout=120).stdout
 
 
 def main(argv):
