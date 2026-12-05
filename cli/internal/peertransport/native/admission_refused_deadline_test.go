@@ -12,41 +12,36 @@ import (
 )
 
 // refusingConn is a stream the host refused as temporarily unavailable.
-type refusingConn struct {
-	net.Conn
-	closed *bool
-}
+type refusingConn struct{ net.Conn }
 
-func (c refusingConn) Read([]byte) (int, error) {
+func (refusingConn) Read([]byte) (int, error) {
 	return 0, &quic.StreamError{Remote: true, ErrorCode: AdmissionUnavailable}
 }
-func (c refusingConn) Close() error                    { *c.closed = true; return nil }
-func (c refusingConn) SetReadDeadline(time.Time) error { return nil }
-
-// expiringContext ends between the retry wait and the next open: the first Err after the refused stream closed
-// still sees time left, the next one sees the deadline.
-type expiringContext struct {
-	context.Context
-	closed *bool
-	seen   bool
-}
-
-func (c *expiringContext) Err() error {
-	if !*c.closed {
-		return nil
-	}
-	if c.seen {
-		return context.DeadlineExceeded
-	}
-	c.seen = true
-	return nil
-}
+func (refusingConn) Close() error                    { return nil }
+func (refusingConn) SetReadDeadline(time.Time) error { return nil }
 
 func TestAdmitNamesRefusalsWhenTheDeadlineEndsBeforeTheNextOpen(t *testing.T) {
-	closed := false
-	ctx := &expiringContext{Context: context.Background(), closed: &closed}
-	_, err := (&Session{}).admit(ctx, refusingConn{closed: &closed}, nil, "r", "terminal", nil)
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "host refused 1 times") {
-		t.Fatalf("admit = %v, want the deadline after 1 refusal", err)
+	expired, expire := context.WithCancel(context.Background())
+	defer expire()
+	saved := retryWait
+	t.Cleanup(func() { retryWait = saved })
+	// The retry pause ends just as the deadline passes: the next loop sees ctx over before opening.
+	retryWait = func(context.Context, time.Duration) error { expire(); return nil }
+	_, err := (&Session{}).admit(expired, refusingConn{}, nil, "r", "terminal", nil)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "host refused 1 times") {
+		t.Fatalf("admit = %v, want the end of ctx after 1 refusal", err)
+	}
+}
+
+func TestAdmitNamesExpiredOpenOnlyForTheContextsOwnError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), -time.Second)
+	defer cancel()
+	if err := expiredAfter(ctx, ctx.Err(), 2); !errors.Is(err, context.DeadlineExceeded) ||
+		!strings.Contains(err.Error(), "host refused 2 times") {
+		t.Fatalf("open ended by ctx = %v, want the deadline after 2 refusals", err)
+	}
+	other := errors.New("protocol")
+	if err := expiredAfter(ctx, other, 2); err != other {
+		t.Fatalf("open failing for another cause at expiry = %v, want it unchanged", err)
 	}
 }

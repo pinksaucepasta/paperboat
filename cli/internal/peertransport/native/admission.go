@@ -84,10 +84,7 @@ func (s *Session) admit(
 			}
 			var err error
 			if connection, err = s.openHeader(ctx, encoded, resource, capability); err != nil {
-				if ctx.Err() != nil {
-					return nil, refusedUntil(err, refusals)
-				}
-				return nil, err
+				return nil, expiredAfter(ctx, err, refusals)
 			}
 			if replay != nil {
 				if err := replay(connection); err != nil {
@@ -119,10 +116,21 @@ func (s *Session) admit(
 			return nil, err
 		}
 		refusals++
-		if err := reattach.Wait(ctx, AdmissionRetryInterval); err != nil {
+		if err := retryWait(ctx, AdmissionRetryInterval); err != nil {
 			return nil, refusedUntil(err, refusals)
 		}
 	}
+}
+
+// retryWait is the pause between refused admissions; tests replace it to end ctx at an exact step.
+var retryWait = reattach.Wait
+
+// expiredAfter counts the refusals into err only when err is ctx's own end; another cause stays as it is.
+func expiredAfter(ctx context.Context, err error, refusals int) error {
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return refusedUntil(err, refusals)
+	}
+	return err
 }
 
 // refusedUntil names, on an admission that ran out of time, how often the host said it was not ready, so a stalled
