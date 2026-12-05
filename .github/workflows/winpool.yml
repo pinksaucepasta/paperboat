@@ -1,0 +1,134 @@
+# Temporary Windows test machines: each job is a hosted runner whose sshd the device-smoke controller reaches through a
+# reverse SSH tunnel to our jump host's loopback (tools/device-smoke/winpool.sh starts, lists and stops them).
+# Manual dispatch only, so a fork or pull request can never run it with the tunnel key.
+name: winpool
+# keep reads the lease length from the "(Nh)" here (tools/device-smoke/pool_keep.sh).
+run-name: winpool ${{ inputs.slots }} (${{ inputs.hours }}h)
+
+on:
+  workflow_dispatch:
+    inputs:
+      slots:
+        description: Machine numbers 1-30, comma separated (winpool.sh start picks free ones)
+        required: true
+        default: "1"
+      hours:
+        description: Lifetime in hours
+        type: choice
+        options: ["1", "2", "3", "4", "5"]
+        default: "2"
+      runner:
+        description: The runner image; a blacksmith label is paid by the minute (winpool.sh keep sets it)
+        type: choice
+        options: ["windows-latest", "blacksmith-4vcpu-windows-2025"]
+        default: windows-latest
+
+permissions: {} # no checkout, no token use
+
+jobs:
+  machine:
+    name: winpool-${{ matrix.slot }}
+    runs-on: ${{ inputs.runner || 'windows-latest' }}
+    timeout-minutes: ${{ fromJSON('{"1":75,"2":135,"3":195,"4":255,"5":315}')[inputs.hours] }} # hours + 15 min
+    concurrency: winpool-${{ matrix.slot }} # one machine per tunnel port
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: ${{ fromJSON(format('[{0}]', inputs.slots)) }}
+    steps:
+      - name: free port 80 (the image's IIS holds it)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # IIS's "Default Web Site" holds :80 through HTTP.sys on the hosted image, so pb's :80 browser links can't be
+          # served and `pb doctor` reports degraded. Stop and disable it, then prove the port is free.
+          Stop-Service W3SVC -Force -ErrorAction SilentlyContinue
+          Set-Service W3SVC -StartupType Disabled
+          $held = @(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)
+          if ($held.Count -gt 0) { throw "port 80 is still held by PID $($held[0].OwningProcess) after W3SVC was stopped" }
+      - name: sshd behind a reverse tunnel
+        shell: pwsh
+        env:
+          SLOT: ${{ matrix.slot }}
+          HOURS: ${{ inputs.hours }}
+          # A Blacksmith runner is paid by the minute: it ends once nothing has used its sshd for this long. 0: never.
+          IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}
+          CONTROLLER_PUBKEY: ${{ vars.WINPOOL_CONTROLLER_PUBKEY }}
+          TUNNEL_KEY: ${{ secrets.WINPOOL_TUNNEL_KEY }}
+          TUNNEL_HOST: ${{ secrets.WINPOOL_TUNNEL_HOST }}
+          TUNNEL_KNOWN_HOSTS: ${{ secrets.WINPOOL_TUNNEL_KNOWN_HOSTS }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $slot = [int]$env:SLOT
+          if ($slot -lt 1 -or $slot -gt 30) { throw 'slot must be 1-30' }
+          if (-not $env:CONTROLLER_PUBKEY -or -not $env:TUNNEL_KEY) { throw 'WINPOOL_CONTROLLER_PUBKEY or WINPOOL_TUNNEL_KEY is not set' }
+          $port = 22200 + $slot
+
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+            Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+          }
+          Start-Service sshd # the first start writes the default sshd_config
+          # Loopback only (reached through the tunnel alone) and keys only. On top: the first value of a setting wins.
+          $config = "$env:ProgramData\ssh\sshd_config"
+          Set-Content $config (@('ListenAddress 127.0.0.1', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no') + (Get-Content $config))
+          $keys = "$env:ProgramData\ssh\administrators_authorized_keys"
+          Set-Content -Encoding ascii $keys $env:CONTROLLER_PUBKEY
+          icacls $keys /inheritance:r /grant '*S-1-5-32-544:F' '*S-1-5-18:F' | Out-Null
+          Restart-Service sshd
+          # ListenAddress adds to any other one in the file, so check what sshd really uses.
+          $effective = @(& "$env:SystemRoot\System32\OpenSSH\sshd.exe" -T)
+          $listen = @($effective -match '^listenaddress ')
+          if ($listen.Count -ne 1 -or $listen[0] -ne 'listenaddress 127.0.0.1:22' -or
+              $effective -notcontains 'passwordauthentication no' -or $effective -notcontains 'kbdinteractiveauthentication no') {
+            Stop-Service sshd
+            throw "sshd would listen beyond loopback or accept passwords: $listen"
+          }
+
+          # pb pair installs OpenSSH through the WinGet PowerShell module, whose `winget source add` never returns here
+          # while winget draws its progress bar into the module's pipe (pair then fails after 3 minutes).
+          $winget = "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState"
+          New-Item -ItemType Directory -Force $winget | Out-Null
+          Set-Content -Encoding ascii "$winget\settings.json" '{"visual":{"progressBar":"disabled"}}'
+          # The machine runs pb's OpenSSH install as LocalSystem, which has its own profile (winpool-4 paired without a
+          # managed sshd for want of this file); builds before the product seeds it itself still need it here.
+          $system = "$env:SystemRoot\System32\config\systemprofile\AppData\Local\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState"
+          New-Item -ItemType Directory -Force $system | Out-Null
+          Set-Content -Encoding ascii "$system\settings.json" '{"visual":{"progressBar":"disabled"}}'
+
+          $dir = "$env:USERPROFILE\.ssh"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $key = "$dir\winpool_tunnel"; $known = "$dir\winpool_known_hosts"
+          [IO.File]::WriteAllText($key, ($env:TUNNEL_KEY -replace "`r", '').Trim() + "`n")
+          icacls $key /inheritance:r /grant:r "$($env:USERNAME):R" | Out-Null
+          Set-Content -Encoding ascii $known $env:TUNNEL_KNOWN_HOSTS
+
+          $stop = 'C:\winpool-stop' # winpool.sh stop creates it
+          $deadline = (Get-Date).AddHours([int]$env:HOURS)
+          $idleMinutes = [int]$env:IDLE_MINUTES
+          $script:seen = Get-Date
+          function Idle { # no login for IDLE_MINUTES and no session open now
+            if ($idleMinutes -le 0) { return $false }
+            if (Get-NetTCPConnection -LocalPort 22 -State Established -ErrorAction SilentlyContinue) { $script:seen = Get-Date; return $false }
+            # A session shorter than the poll is in sshd's log.
+            $login = Get-WinEvent -FilterHashtable @{ LogName = 'OpenSSH/Operational'; StartTime = $script:seen } -ErrorAction SilentlyContinue |
+              Where-Object Message -like '*Accepted publickey*' | Select-Object -First 1 # newest first
+            if ($login -and $login.TimeCreated -gt $script:seen) { $script:seen = $login.TimeCreated }
+            if (((Get-Date) - $script:seen).TotalMinutes -lt $idleMinutes) { return $false }
+            Write-Host "no SSH session for $idleMinutes minutes: ending"
+            return $true
+          }
+          function Running { (Get-Date) -lt $deadline -and -not (Test-Path $stop) -and -not (Idle) }
+          try {
+            while (Running) {
+              $tunnel = Start-Process ssh.exe -NoNewWindow -PassThru -ArgumentList @(
+                '-N', '-T', '-i', $key, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
+                '-o', "UserKnownHostsFile=$known", '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=20',
+                '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3',
+                '-R', "127.0.0.1:${port}:127.0.0.1:22", "winpool@$env:TUNNEL_HOST")
+              Write-Host "winpool-$slot is up"
+              while ((Running) -and -not $tunnel.HasExited) { Start-Sleep 5 }
+              if ($tunnel.HasExited) { Write-Host 'tunnel closed; again in 10 s'; Start-Sleep 10 } else { $tunnel.Kill() }
+            }
+          } finally {
+            Remove-Item -Force $key -ErrorAction SilentlyContinue
+          }
