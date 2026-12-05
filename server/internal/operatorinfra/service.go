@@ -210,8 +210,16 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 		} else if err != nil {
 			return out, err
 		}
-		if probe, err = s.probeNodeIngress(ctx, in.NodeID, in.Revision); err != nil {
+		// A replayed key answers its stored result inside mutate: it must not probe again.
+		var replay bool
+		if err := s.store.Pool().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM operator_infrastructure_operations WHERE actor_user_id=$1 AND idempotency_key=$2)`, actor, key).Scan(&replay); err != nil {
 			return out, err
+		}
+		// A replay skips the probe; were its row gone, the empty probe's fenced write would match nothing (ErrConflict).
+		if !replay {
+			if probe, err = s.probeNodeIngress(ctx, in.NodeID, in.Revision); err != nil {
+				return out, err
+			}
 		}
 	}
 	err := s.mutate(ctx, actor, key, "node."+in.Action, in.NodeID, in, &out, func(ctx context.Context, tx *db.Tx) error {
