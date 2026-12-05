@@ -66,3 +66,14 @@ volumes:
   diagnostics_data:
   proxy_data:
   proxy_config:
+networks:
+  # IPv6 for the server's own outbound checks (the node port check dials each node's IPv6; release 2026.12.05.2 found the
+  # container had none). Docker's documented setup: a ULA subnet, the daemon's ip6tables (default since 27) masquerades it.
+  # The IPv4 subnet is pinned: PAPERBOAT_TRUSTED_PROXY_CIDRS names it; it names the IPv6 one too, so trust holds if the
+  # server ever listens on IPv6. An existing network is not changed by `up`: remove it (README 'Changing the network').
+  default:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16
+        - subnet: fd7d:5062:6f61::/64

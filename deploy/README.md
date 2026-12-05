@@ -671,8 +671,13 @@ browsers isolate each name, and Safe Browsing and other blocklists list one name
 Checking by hand: `control_tunnel_nodes` (state, `last_heartbeat_at`), `workspace_edge_sets`
 (the set per workspace), `edge_dns_publications` (what DNS holds; `failed` rows carry a
 `failure_code`). The server trusts forwarded client addresses only from `trusted_proxy_cidrs`; if the
-proxy's Docker network address changes (a new Compose network), update that CIDR and redeploy the
-server with a changed image label so the container is actually replaced.
+proxy's Docker network address changes (a new Compose network), update that CIDR (today `172.18.0.0/16` and
+`fd7d:5062:6f61::/64`, `compose.yaml` `networks`) and redeploy the server with a changed image label so the container is
+actually replaced.
+
+**Changing the network.** `docker compose up` never changes an existing `paperboat_default`: after editing
+`networks.default`, disconnect its members (`docker network disconnect`), `docker network rm paperboat_default`, `up -d`
+the Compose services, reconnect the server, canary and other containers, then redeploy the server as above.
 
 ## Shared endpoint engine: rehearsal plan and chaos-test spec (PLAN.md 3a; no code yet)
 
