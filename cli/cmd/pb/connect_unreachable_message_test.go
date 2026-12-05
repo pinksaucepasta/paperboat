@@ -38,7 +38,7 @@ func TestSendShowsTheMissingEdgeMessageVerbatim(t *testing.T) {
 		Files: []api.TeamInboxFile{{Basename: "a.bin", Size: 1, SHA256: strings.Repeat("0", 64)}}, ExpiresAt: time.Now().Add(time.Minute), DeclaredBytes: 1,
 	})
 	err := fmt.Errorf("send: %w", callErr)
-	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, want) || strings.Contains(message, "resource state changed") {
+	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, want) || !strings.Contains(message, "no_edge_for_account") || strings.Contains(message, "resource state changed") {
 		t.Fatalf("message = %q", message)
 	}
 	if got := classifyCLIJSONFailure(err, classifyCommandFailure(err)); got.Code != "no_edge_for_account" || !strings.Contains(got.Message, want) {

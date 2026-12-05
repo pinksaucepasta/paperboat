@@ -5,7 +5,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -991,9 +990,6 @@ func friendlyAPIError(err error) string {
 		return "the machine is not ready yet; retry in a moment"
 	case resolver.MachineUnreachableCode:
 		return apiErr.Message
-	case "no_edge_for_account":
-		// The decoder puts a generic 409 sentence in Message; the server's own text says what to do.
-		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
 	case "machine_offline":
 		return "the machine is offline; start or repair Paperboat on it (`pb doctor`), then retry"
 	case "machine_revoked":

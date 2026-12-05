@@ -61,6 +61,10 @@ func TestNoEdgeForAccountEligibilityPostgres(t *testing.T) {
 	if err := descriptor(); !errors.Is(err, ErrNoEdgeForAccount) {
 		t.Fatalf("with no ready edge the descriptor must name the missing edge, got %v", err)
 	}
+	// The session's destination list asks the same question of the session host.
+	if _, err := f.service.EligibleTerminalSessionTransferDestinations(ctx, f.account, "self-cli", session); !errors.Is(err, ErrNoEdgeForAccount) {
+		t.Fatalf("with no ready edge the session destination list must name the missing edge, got %v", err)
+	}
 	// The account's own self-hosted edge, enrolled and ready, but its pool still managed-only: no managed edge, so none serves.
 	own := "own_edge_" + f.suffix
 	t.Cleanup(func() {
