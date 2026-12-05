@@ -24,15 +24,17 @@ func (closedLock) Close() error { return nil }
 // linuxpool-3: 5 of 10 same-version pb update --from failed at commit-supplied with "hostd owner maintenance is busy
 // ... the installed version is unchanged" after the services had been replaced).
 func TestSuppliedUpdateCommitWaitsForABriefActivationLockHolder(t *testing.T) {
-	previousTry, previousLock := tryLockNative, lockNative
-	t.Cleanup(func() { tryLockNative, lockNative = previousTry, previousLock })
+	previousTry, previousLock, previousCandidate := tryLockNative, lockNative, activationCandidate
+	t.Cleanup(func() { tryLockNative, lockNative, activationCandidate = previousTry, previousLock, previousCandidate })
 	tryLockNative = func(string) (io.Closer, error) { return nil, updated.ErrActivationPending }
+	activationCandidate = func(string) string { return "2026.12.05.3" }
 	waited := 0
 	lockNative = func(context.Context, string) (io.Closer, error) { waited++; return closedLock{}, nil }
 	ctx := context.Background()
 	if _, err := lockSuppliedNative(ctx, "/state", "install-supplied", true); !errors.Is(err, hostdproto.ErrMaintenanceBusy) || waited != 0 {
-		t.Fatalf("starting an explicit update must refuse at once: err=%v waited=%d", err, waited)
+		t.Fatalf("starting an explicit update during a signed activation must refuse at once: err=%v waited=%d", err, waited)
 	}
+	activationCandidate = func(string) string { return "" }
 	for _, operation := range []string{"commit-supplied", "rollback-supplied"} {
 		waited = 0
 		if lock, err := lockSuppliedNative(ctx, "/state", operation, true); err != nil || lock == nil || waited != 1 {
@@ -80,5 +82,49 @@ func TestSuppliedUpdateCommitSaysWhatItWaitsForAndIsBounded(t *testing.T) {
 	suppliedWaitOutput = &output
 	if _, err := lockSuppliedNative(context.Background(), t.TempDir(), "commit-supplied", true); err != nil || output.Len() != 0 {
 		t.Fatalf("a free lock prints nothing: err=%v output=%q", err, output.String())
+	}
+}
+
+// Update matrix 12-05 S8 (macOS): pb update --from killed with -9 left its root install-supplied step finishing; an
+// immediate rerun refused with update_busy although no signed activation ran. It now waits for that step, and still
+// refuses as busy when a signed activation hands off meanwhile or the wait runs out.
+func TestExplicitUpdateWaitsForAnotherInstallsRootStep(t *testing.T) {
+	previousTry, previousOutput, previousCandidate, previousPoll := tryLockNative, suppliedWaitOutput, activationCandidate, suppliedInstallPoll
+	t.Cleanup(func() {
+		tryLockNative, suppliedWaitOutput, activationCandidate, suppliedInstallPoll = previousTry, previousOutput, previousCandidate, previousPoll
+	})
+	suppliedInstallPoll = time.Millisecond
+	var output bytes.Buffer
+	suppliedWaitOutput = &output
+	tries, candidate := 0, ""
+	activationCandidate = func(string) string { return candidate }
+	tryLockNative = func(string) (io.Closer, error) {
+		tries++
+		if tries < 4 {
+			return nil, updated.ErrActivationPending
+		}
+		return closedLock{}, nil
+	}
+	if lock, err := lockSuppliedNative(context.Background(), "/state", "install-supplied", true); err != nil || lock == nil || tries != 4 {
+		t.Fatalf("a rerun over a finishing install: err=%v tries=%d", err, tries)
+	}
+	if !strings.Contains(output.String(), "Waiting for another Paperboat install that is finishing") {
+		t.Fatalf("printed %q", output.String())
+	}
+	tries = 0
+	tryLockNative = func(string) (io.Closer, error) {
+		if tries++; tries == 3 {
+			candidate = "2026.12.05.3"
+		}
+		return nil, updated.ErrActivationPending
+	}
+	if _, err := lockSuppliedNative(context.Background(), "/state", "install-supplied", true); !errors.Is(err, hostdproto.ErrMaintenanceBusy) || tries != 3 {
+		t.Fatalf("a signed activation handing off mid-wait: err=%v tries=%d", err, tries)
+	}
+	candidate = ""
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := lockSuppliedNative(ctx, "/state", "install-supplied", true); !errors.Is(err, hostdproto.ErrMaintenanceBusy) {
+		t.Fatalf("a wait that runs out must be the busy refusal: %v", err)
 	}
 }

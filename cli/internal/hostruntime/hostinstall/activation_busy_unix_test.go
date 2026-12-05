@@ -50,6 +50,9 @@ func heldActivation(t *testing.T) (installPaths, *user.User) {
 // (smoke 11-26, removed machine .8 to .9).
 func TestExplicitUpdateRefusesAtOnceWhileAnActivationHoldsTheLock(t *testing.T) {
 	_, account := heldActivation(t)
+	previousCandidate := activationCandidate
+	t.Cleanup(func() { activationCandidate = previousCandidate })
+	activationCandidate = func(string) string { return "2026.12.05.3" } // the signed activation's handoff
 	t.Setenv("PAPERBOAT_INVOKING_UID", account.Uid)
 	uid, _ := strconv.Atoi(account.Uid)
 	gid, _ := strconv.Atoi(account.Gid)

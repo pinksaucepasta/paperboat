@@ -298,12 +298,13 @@ func unboundSuppliedRequest(input Request) Request {
 
 // tryLockNative and lockNative take the activation lock at once or waiting; tests replace them.
 var (
-	tryLockNative = updated.TryLockUnixNativeInstall
-	lockNative    = updated.LockUnixNativeInstall
+	tryLockNative       = updated.TryLockUnixNativeInstall
+	lockNative          = updated.LockUnixNativeInstall
+	activationCandidate = updated.UnixActivationCandidate
 )
 
 // lockSuppliedNative takes the activation lock for one supplied-install step. Starting an explicit update
-// refuses at once while an activation holds it: waiting sat silent for its whole stability window (smoke 11-26,
+// refuses at once while a signed activation holds it: waiting sat silent for its whole stability window (smoke 11-26,
 // removed machine .8 to .9), and the caller says which update is finishing. Its commit and rollback steps belong
 // to the update already under way and wait: the updater install-supplied just restarted takes the lock briefly
 // as it starts, and refusing there reported "busy ... installed version is unchanged" after the services had
@@ -320,12 +321,16 @@ func lockSuppliedNative(ctx context.Context, root, operation string, explicit bo
 	if !errors.Is(err, updated.ErrActivationPending) {
 		return lock, err
 	}
-	if operation == "install-supplied" {
+	candidate := activationCandidate(root)
+	if operation == "install-supplied" && candidate != "" {
 		return nil, hostdproto.ErrMaintenanceBusy
 	}
 	update := "another Paperboat update"
-	if candidate := updated.UnixActivationCandidate(root); candidate != "" {
+	if candidate != "" {
 		update = "the Paperboat update to " + candidate
+	}
+	if operation == "install-supplied" {
+		return waitSuppliedInstall(ctx, root)
 	}
 	wait := suppliedCommitWait
 	if operation == "rollback-supplied" {
@@ -349,6 +354,45 @@ func lockSuppliedNative(ctx context.Context, root, operation string, explicit bo
 // (resolve, drain, canary, stability window, rollback, readiness) fits the update control bound, not the
 // 10 min window alone.
 const suppliedCommitWait = 15 * time.Minute
+
+// suppliedInstallWait bounds an explicit update waiting for another install's root step (a few minutes on a busy
+// disk, then its readiness waits), well inside the invoking pb's 15 min bound for the step.
+const suppliedInstallWait = 10 * time.Minute
+
+// waitSuppliedInstall: with no signed activation the lock holder is another install's root step, typically one
+// whose pb was killed and that is still finishing (update matrix 12-05 S8: an immediate rerun refused with
+// update_busy although that step ended on its own). It waits for it, but refuses as busy as soon as a signed
+// activation hands off (it holds the lock for its whole stability window, smoke 11-26) or the bound passes.
+func waitSuppliedInstall(ctx context.Context, root string) (io.Closer, error) {
+	wait := suppliedInstallWait
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
+		wait = time.Until(deadline)
+	}
+	fmt.Fprintf(suppliedWaitOutput, "Waiting for another Paperboat install that is finishing on this computer (at most %d min)\n",
+		int((wait+time.Minute-1)/time.Minute))
+	timeout := time.NewTimer(wait)
+	defer timeout.Stop()
+	ticker := time.NewTicker(suppliedInstallPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timeout.C:
+			return nil, hostdproto.ErrMaintenanceBusy
+		case <-ticker.C:
+		}
+		lock, err := tryLockNative(root)
+		if !errors.Is(err, updated.ErrActivationPending) {
+			return lock, err
+		}
+		if activationCandidate(root) != "" {
+			return nil, hostdproto.ErrMaintenanceBusy
+		}
+	}
+}
+
+var suppliedInstallPoll = 500 * time.Millisecond
 
 // suppliedRollbackWait keeps the lock wait a small part of the 45 s the invoking pb gives rollback-supplied;
 // the restore after it is not bounded here (the root step gets no deadline from its caller).
