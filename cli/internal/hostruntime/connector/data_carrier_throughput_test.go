@@ -5,13 +5,13 @@ import (
 	"io"
 	"net"
 	"os"
-	"runtime"
 	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/testleak"
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/quicdial"
 	"github.com/quic-go/quic-go"
@@ -205,15 +205,15 @@ func quicStreamMbit(t *testing.T) float64 {
 	return float64(throughputBytes) * 8 / time.Since(started).Seconds() / 1e6
 }
 
-// Every relay stops all three of its goroutines at cleanup, with packets still queued (the cleanup itself fails the
-// subtest when one is still running); before, the forwarder ranged over a queue nobody closed, one leak per relay.
+// Every relay stops all three of its goroutines at cleanup, with packets still queued; testleak.Check fails the test
+// otherwise. Before, the forwarder ranged over a queue nobody closed, one leak per relay.
 func TestDelayedUDPRelayStopsItsGoroutinesAtCleanup(t *testing.T) {
 	target, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer target.Close()
-	before := runtime.NumGoroutine()
+	testleak.Check(t)
 	for range 20 {
 		t.Run("relay", func(t *testing.T) {
 			client, err := net.Dial("udp", delayedUDPRelay(t, target.LocalAddr().(*net.UDPAddr), time.Hour))
@@ -226,9 +226,5 @@ func TestDelayedUDPRelayStopsItsGoroutinesAtCleanup(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond) // let the relay queue them
 		})
-	}
-	// delay=1h parks the forwarder in its wait: the case the cleanup must still end.
-	if after := runtime.NumGoroutine(); after > before+2 {
-		t.Fatalf("goroutines %d before, %d after 20 relays", before, after)
 	}
 }
