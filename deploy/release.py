@@ -208,7 +208,11 @@ class Release:
             self.must(rc or set(before) != {"relay", "edge"}, out, f"reading {region['name']}'s relay and edge images")
             self.regions_before[region["name"]] = before
             for image in (self.a.relay_image, self.a.edge_image):  # a stale tag must not ship an old build to a region
-                rc, label = self.sh(host, region.get("revision", PULLED_REVISION).format(shlex.quote(image)))
+                if "revision" not in region:  # not on the node until pulled; pbh install then finds it local
+                    rc, out = self.sh(host, f"sudo -n docker pull -q {shlex.quote(image)}")
+                    self.must(rc, out, f"{region['name']}: pulling {image}")
+                rc, label = self.sh(host, region.get("revision", "sudo -n " + gate.REVISION).format(shlex.quote(image)))
+                label = (label.strip().splitlines() or [""])[-1]
                 self.must(rc or label.strip() != self.a.commit, label,
                           f"{region['name']}: {image} must be built from {self.a.commit} (its revision label)")
             self.state.setdefault("regions", {})[region["name"]] = {"before": before}
@@ -299,10 +303,6 @@ class Release:
 
 class Fatal(Exception):
     """A step failed in a way no rollback undoes; a person acts."""
-
-
-# The new images are not on a node until pulled: pull, then read the label (pbh install then finds them local).
-PULLED_REVISION = "sudo -n docker pull -q {0} >/dev/null && sudo -n " + gate.REVISION.replace("{}", "{0}")
 
 
 def install(region, relay, edge):

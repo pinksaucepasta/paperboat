@@ -256,8 +256,9 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(r.run(), 1)
         self.assertEqual(list(r.state["steps"])[-1], "regions")
         self.assertFalse(any("install --relay-image" in s for _, s in fake.calls))
-        pulled = [s for h, s in fake.calls if h == "edge-india" and "image.revision" in s][0]
-        self.assertTrue(pulled.startswith("sudo -n docker pull -q relay:stale >/dev/null && ") and pulled.endswith(" relay:stale"), pulled)
+        india = [s for h, s in fake.calls if h == "edge-india"]
+        self.assertEqual(india[1:3], ["sudo -n docker pull -q relay:stale",
+                         "sudo -n docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' relay:stale"])
 
     def test_a_held_lock_changes_nothing(self):
         fake = Fake(red="noclobber")
