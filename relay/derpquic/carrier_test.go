@@ -637,9 +637,10 @@ func TestOneAccountRegistersAThousandMachinesOnOneNode(t *testing.T) {
 		cert := certificate(t)
 		g := f.grant(key.NewNode().Public(), cert, fmt.Sprintf("machine-%04d", i))
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		// Under load one attempt can miss the 5 s auth-read bound (or hit overload); a machine redials on any error
-		// about 1 s later (cli/internal/hostruntime/connector/data_carrier_pool.go repair), so does this. A refusal
-		// that no redial changes fails at once.
+		// Under load one attempt can fail with context.DeadlineExceeded, os.ErrDeadlineExceeded (the 5 s auth read),
+		// a quic idle timeout ("no recent network activity", net.ErrClosed) or ErrOverload; a machine redials on any
+		// error about 1 s later (cli/internal/hostruntime/connector/data_carrier_pool.go repair), so does this. The
+		// explicit refusals ErrExpired, ErrProtocol and ErrDraining never change on a redial and fail at once.
 		var first, err error
 		for attempt := 0; ; attempt++ {
 			if attempt > 0 {
@@ -659,7 +660,7 @@ func TestOneAccountRegistersAThousandMachinesOnOneNode(t *testing.T) {
 			if first == nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 				first = err
 			}
-			if errors.Is(err, ErrAdmission) || errors.Is(err, ErrProtocol) || errors.Is(err, ErrExpired) || errors.Is(err, ErrDraining) {
+			if errors.Is(err, ErrProtocol) || errors.Is(err, ErrExpired) || errors.Is(err, ErrDraining) {
 				break
 			}
 		}
