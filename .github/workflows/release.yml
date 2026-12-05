@@ -1226,6 +1226,9 @@ jobs:
     if: ${{ !cancelled() && needs.service-containers.result == 'success' }}
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: .
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
