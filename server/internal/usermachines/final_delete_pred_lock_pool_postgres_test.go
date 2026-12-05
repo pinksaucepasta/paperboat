@@ -87,12 +87,14 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,'fixture-clien
 			time.Sleep(300 * time.Millisecond)
 		}
 	})
-	// Peak SIREAD lock count while the delete runs.
+	// Peak SIREAD lock count of the delete's own transactions while it runs. Every transaction labels its backend with its
+	// owner (db.transactionApplicationName: "usermachines.(*Service)..."), and the holders and the background load run no
+	// usermachines transaction, so the count excludes the holders' locks and those of other tests' transactions on the server.
 	var peak atomic.Int64
 	holders.Go(func() {
 		for holdCtx.Err() == nil {
 			var n int64
-			if err := store.SQL().QueryRowContext(holdCtx, `SELECT count(*) FROM pg_locks WHERE mode='SIReadLock'`).Scan(&n); err == nil && n > peak.Load() {
+			if err := store.SQL().QueryRowContext(holdCtx, `SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.mode='SIReadLock' AND a.datname=current_database() AND a.application_name LIKE 'usermachines.%'`).Scan(&n); err == nil && n > peak.Load() {
 				peak.Store(n)
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -121,7 +123,10 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,'fixture-clien
 	if took > 10*time.Second {
 		t.Fatalf("final delete took %v, want under 10 s", took)
 	}
-	// A leak guard: the holder alone takes about 66 x the per-transaction limit (661 counted), the delete may add a few batches.
+	// A leak guard: the delete's own transactions together hold at most 75 x the per-transaction limit at any sample.
+	if peak.Load() == 0 {
+		t.Fatal("no SIREAD lock of a usermachines transaction was ever sampled: the delete's transactions are not labeled as this test counts them")
+	}
 	if bound := int64(75 * perTx); peak.Load() > bound {
 		t.Fatalf("%d SIREAD locks at peak, want at most %d", peak.Load(), bound)
 	}
