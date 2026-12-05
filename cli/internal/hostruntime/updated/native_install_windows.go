@@ -459,7 +459,7 @@ func verifyWindowsTerminalNativeState(ctx context.Context, config WindowsConfig,
 		}
 		declaration := filepath.Join(hostinstall.WindowsProgramDataRoot(), "services", role.name+".json")
 		status, err := (service.WindowsController{}).Inspect(ctx, declaration)
-		if err != nil || !status.Registered || !status.Enabled || !status.Running {
+		if err != nil || !status.Registered || !status.Running {
 			return errors.Join(errInvalidWindowsActivation, err)
 		}
 	}

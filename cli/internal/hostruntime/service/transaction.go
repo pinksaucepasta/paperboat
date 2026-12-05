@@ -455,10 +455,36 @@ func validComponentStatus(status NativeComponentStatus) bool {
 	if !status.Installed {
 		return !status.Enabled && !status.Running && !status.Ready && len(status.Definition) == 0
 	}
-	if status.Ready && !status.Running || status.Running && !status.Enabled {
+	// Running but not enabled is a real state: Windows StartupType Disabled and systemctl disable leave a service running.
+	if status.Ready && !status.Running {
 		return false
 	}
 	return len(status.Definition) > 0
+}
+
+// KeepDisabled gives each component that before saw installed but disabled its disable back after a replacement,
+// which registers every role enabled (afcb0fec7c: an upgrade keeps the owner's disable). A role disabled and stopped
+// before runs the new version disabled: the readiness gates need it running. Components are matched by ID, so m may be built after the replacement for its new generations.
+func (m *LifecycleManager) KeepDisabled(ctx context.Context, before []NativeComponentStatus) error {
+	if m == nil || ctx == nil {
+		return ErrLifecycleInvalid
+	}
+	var result error
+	for _, component := range m.components {
+		for _, status := range before {
+			if status.ID != component.ID() || !status.Installed || status.Enabled {
+				continue
+			}
+			keeper, ok := component.(interface {
+				KeepDisabled(context.Context) error
+			})
+			if !ok {
+				return ErrLifecycleInvalid
+			}
+			result = errors.Join(result, keeper.KeepDisabled(ctx))
+		}
+	}
+	return result
 }
 
 func validLifecycleOperation(operation lifecycleOperation) bool {
@@ -621,10 +647,23 @@ func (m *LifecycleManager) keepRestoredRunning(ctx context.Context, journal life
 			break
 		}
 		for _, id := range down {
-			_ = components[id].Start(ctx)
+			if index := indexOf(journal.Order, id); !journal.Before[index].Enabled {
+				_ = components[id].Restore(ctx, journal.Before[index]) // Windows refuses Start of a Disabled service
+			} else {
+				_ = components[id].Start(ctx)
+			}
 		}
 	}
 	return fmt.Errorf("restored %v not running after %d starts: %w", down, rollbackRunningAttempts, ErrLifecycleUncertain)
+}
+
+func indexOf(ids []string, id string) int {
+	for index, have := range ids {
+		if have == id {
+			return index
+		}
+	}
+	return -1
 }
 
 func contains(ids []string, id string) bool {

@@ -31,7 +31,7 @@ func restoredJournal(ids ...string) lifecycleJournal {
 	journal := lifecycleJournal{Operation: lifecycleReplace}
 	for _, id := range ids {
 		journal.Order = append(journal.Order, id)
-		journal.Before = append(journal.Before, NativeComponentStatus{ID: id, Installed: true, Running: true})
+		journal.Before = append(journal.Before, NativeComponentStatus{ID: id, Installed: true, Enabled: true, Running: true})
 	}
 	return journal
 }

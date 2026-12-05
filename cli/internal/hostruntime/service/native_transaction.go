@@ -220,17 +220,32 @@ func (c *NativeTransactionalComponent) Restore(ctx context.Context, status Nativ
 	if err := c.installer.publishDefinitionBytes(status.Definition); err != nil {
 		return err
 	}
-	if status.Enabled {
-		if err := c.controller.Enable(ctx, c.installer.definitionPath); err != nil {
+	if !status.Enabled && !status.Running {
+		if err := c.controller.Disable(ctx, c.installer.definitionPath); err != nil {
 			return err
 		}
-	} else if err := c.controller.Disable(ctx, c.installer.definitionPath); err != nil {
+		return c.controller.Stop(ctx, c.installer.definitionPath)
+	}
+	// Windows refuses to start a Disabled service, so a disabled but running baseline is started enabled first.
+	if err := c.controller.Enable(ctx, c.installer.definitionPath); err != nil {
 		return err
 	}
-	if status.Running || c.runWhenEnabled && status.Enabled {
-		return c.controller.Start(ctx, c.installer.definitionPath)
+	if status.Running || c.runWhenEnabled {
+		if err := c.controller.Start(ctx, c.installer.definitionPath); err != nil {
+			return err
+		}
+	} else if err := c.controller.Stop(ctx, c.installer.definitionPath); err != nil {
+		return err
 	}
-	return c.controller.Stop(ctx, c.installer.definitionPath)
+	if !status.Enabled {
+		return c.controller.Disable(ctx, c.installer.definitionPath)
+	}
+	return nil
+}
+
+// KeepDisabled disables the component and leaves it running (LifecycleManager.KeepDisabled).
+func (c *NativeTransactionalComponent) KeepDisabled(ctx context.Context) error {
+	return c.controller.Disable(ctx, c.installer.definitionPath)
 }
 
 func readNativeDefinition(path string) ([]byte, error) {

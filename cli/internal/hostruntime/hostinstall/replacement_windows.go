@@ -817,6 +817,10 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	if err := manager.Recover(ctx); err != nil {
 		return err
 	}
+	before, err := manager.Inspect(ctx) // the owner's disabled services stay disabled after it (update matrix S10)
+	if err != nil {
+		return err
+	}
 	installed, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
 	if err != nil {
 		return err
@@ -868,7 +872,18 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 		return err
 	}
 	defer cleanup()
-	return replaceWindowsCandidate(ctx, manager, request, func(ctx context.Context) error { return replace(ctx, cutover) })
+	if err := replaceWindowsCandidate(ctx, manager, request, func(ctx context.Context) error { return replace(ctx, cutover) }); err != nil {
+		return err
+	}
+	// The replacement registered every role automatic; a fresh manager names the new generations.
+	current, err := newWindowsLifecycleWithState(request, layout, state)
+	if err != nil {
+		return hostInstallFailure("keep disabled Paperboat services disabled", err)
+	}
+	if err := current.KeepDisabled(ctx, before); err != nil {
+		return hostInstallFailure("keep disabled Paperboat services disabled", err)
+	}
+	return nil
 }
 
 // InstallWindowsReplacement is called only inside the owning lifecycle Replace,

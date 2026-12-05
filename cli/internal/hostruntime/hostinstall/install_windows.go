@@ -1491,7 +1491,7 @@ func WindowsLocalDaemonServiceReady(ownerSID, stateRoot string) bool {
 		return false
 	}
 	status, err := (service.WindowsController{}).Inspect(context.Background(), installer.DefinitionPath())
-	return err == nil && status.Registered && status.Enabled && status.Running && status.Ready
+	return err == nil && status.Registered && status.Running && status.Ready
 }
 
 // The activator and the newly restarted updater can both observe a committed
