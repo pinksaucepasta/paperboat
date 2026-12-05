@@ -4127,18 +4127,17 @@ func testReenrollmentRename(t *testing.T, team bool) {
 	}
 	exec(`INSERT INTO paperboat.users (id, workos_subject, primary_email, status) VALUES ($1,$2,$3,'active')`, userID, "workos_"+suffix, "rename-"+suffix+"@example.test")
 	exec(`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ($1,$2,$3,'connected-test','active',4,1048576,now()-interval '1 hour',now()+interval '1 hour')`, "ume_rename_"+suffix, userID, "sub_rename_"+suffix)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, teamID, userID)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, teamID, userID)
 	owner := sql.NullString{}
 	if team {
-		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, teamID, userID)
 		owner = sql.NullString{String: teamID, Valid: true}
 	}
 	exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key,owner_team_id) VALUES ($1,$2,$1,'first-try','linux','arm64','/home/paperboat','offline','released',$3,$4)`, machineID, userID, key, owner)
 	exec(`INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id,desired_state) VALUES ($1,$1,$2,'active')`, machineID, userID)
 	// "personal-name" is held in the personal scope, "team-name" in the team scope.
 	exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$1,'personal-name','linux','arm64','/home/paperboat','offline','released')`, "mch_personal_"+suffix, userID)
-	if team {
-		exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,owner_team_id) VALUES ($1,$2,$1,'team-name','linux','arm64','/home/paperboat','offline','released',$3)`, "mch_team_"+suffix, userID, teamID)
-	}
+	exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,owner_team_id) VALUES ($1,$2,$1,'team-name','linux','arm64','/home/paperboat','offline','released',$3)`, "mch_team_"+suffix, userID, teamID)
 	service := New(store, audit.NewWriter(store), Policy{PairingLifetime: 10 * time.Minute, AllowedPlatforms: []string{"linux"}}, testSeatAuthorizer{})
 	service.ConfigureInstallationEncryption("test-enrollment-key")
 	service.ConfigureMachineControl(nil, "https://api.paperboat.test")

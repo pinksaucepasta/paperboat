@@ -182,9 +182,6 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			}
 			previousAlias := row.Alias
 			row, err = tx.Queries().UpdateUserMachineMetadata(ctx, dbsqlc.UpdateUserMachineMetadataParams{ID: row.ID, UserID: userID, Alias: strings.TrimSpace(in.Alias), RuntimeVersions: in.RuntimeVersions})
-			if userMachineTerminalSessionUniqueViolation(err) {
-				return ErrMachineNameConflict
-			}
 			if err != nil {
 				return err
 			}

@@ -149,8 +149,8 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 					alias = strings.TrimSpace(pairing.RequestedAlias.String)
 				}
 				row, err := tx.Queries().UpdateUserMachineInstallation(ctx, dbsqlc.UpdateUserMachineInstallationParams{ID: existing.ID, UserID: userID, Alias: alias, WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions})
-				if userMachineTerminalSessionUniqueViolation(err) {
-					return ErrMachineNameConflict
+				if errors.Is(err, sql.ErrNoRows) {
+					return ErrMachineIdentityConflict // a team machine this account may no longer manage, as Setup refuses it
 				}
 				if err != nil {
 					return err
