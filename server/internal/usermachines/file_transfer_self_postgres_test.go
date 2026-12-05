@@ -137,3 +137,28 @@ func TestFileTransferModesBoundAutomaticAndSignTheModePostgres(t *testing.T) {
 		}
 	}
 }
+
+// A native send streams peer to peer, so it is issued with no edge route: the credential still names the destination
+// machine and the endpoint authority is that machine, not an edge host.
+func TestNativeFileTransferDescriptorNeedsNoEdgeRoutePostgres(t *testing.T) {
+	f, _, signer := newWorkspaceDescriptorFixture(t)
+	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.control_routes SET desired_state='detached' WHERE environment_id=(SELECT environment_id FROM paperboat.user_machines WHERE id=$1)`, f.machine); err != nil {
+		t.Fatalf("detach edge route: %v", err)
+	}
+	d, err := f.service.FileTransferDescriptor(ctx, f.account, f.machine, f.machine, "self-cli", "", TransferIntent{Mode: "automatic", DeclaredBytes: 10})
+	if err != nil {
+		t.Fatalf("native send without an edge route: %v", err)
+	}
+	if want := "https://" + f.machine + "/v1/file-transfers"; d.Endpoint != want {
+		t.Fatalf("endpoint = %q, want %q", d.Endpoint, want)
+	}
+	claims, err := signer.VerifyCredential(d.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
+	if err != nil || claims.MachineID != f.machine {
+		t.Fatalf("credential: machine=%q err=%v", claims.MachineID, err)
+	}
+	var base string
+	if err := f.store.SQL().QueryRowContext(ctx, `SELECT http_base_url FROM paperboat.user_machine_access_sessions WHERE id=$1`, d.Auth.AccessSessionID).Scan(&base); err != nil || base != "" {
+		t.Fatalf("access session http_base_url = %q, %v", base, err)
+	}
+}

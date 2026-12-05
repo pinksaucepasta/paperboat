@@ -263,7 +263,8 @@ func TestDaemonNativeFileTransferIPCResumesLostCommitExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := clienttransfer.NewNativeClient(application.URL+"/v1/file-transfers", clienttransfer.Auth{Token: "file-token", ExpiresAt: deadline}, clienttransfer.Binding{SourceMachineID: "machine_source", DestinationMachineID: "machine_destination", InitiatingUserID: "user_1"}, lease.OpenTransferStream)
+	// No edge route: the authority only names the destination machine, the daemon lease carries the bytes.
+	client, err := clienttransfer.NewNativeClient("https://machine_destination/v1/file-transfers", clienttransfer.Auth{Token: "file-token", ExpiresAt: deadline}, clienttransfer.Binding{SourceMachineID: "machine_source", DestinationMachineID: "machine_destination", InitiatingUserID: "user_1"}, lease.OpenTransferStream)
 	if err != nil {
 		t.Fatal(err)
 	}

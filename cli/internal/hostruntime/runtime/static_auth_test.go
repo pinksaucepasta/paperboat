@@ -343,3 +343,35 @@ func TestStaticAuthorizerKeepsBrowserTerminalCredentialOffInspector(t *testing.T
 		t.Fatal("browser terminal credential reached inspector.v1")
 	}
 }
+
+// A native send carries no edge host the receiver could match: the receiver admits it only on a signed file_transfer
+// credential naming this machine.
+func TestStaticAuthorizerFileTransferBindsThisMachineAndSignature(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	_, otherPrivate, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Unix(1_700_000_000, 0)
+	factory, err := NewStaticAuthorizer(StaticAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Keys: map[string]ed25519.PublicKey{"key-1": public}, Clock: staticClock{now}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := auth.Claims{Issuer: "https://control.test", Audience: "paperboat-machine", Subject: "usr_test", JTI: "jti_file", IssuedAt: now.Add(-time.Minute).Unix(), ExpiresAt: now.Add(time.Minute).Unix(), Scope: []string{"file:transfer"}, CredentialClass: "file_transfer", EnvironmentID: "env_test", MachineID: "machine_test", SourceMachineID: "machine_source", UserID: "usr_test", CLIClientSessionID: "cli_test", TransferMode: "automatic", MaxBytes: 10}
+	admits := func(token string) bool {
+		authorizer, err := factory(token)
+		if err != nil {
+			return false
+		}
+		_, err = authorizer.Authorize(context.Background(), protocol.Frame{Capability: "file-transfer.v1"})
+		return err == nil
+	}
+	if !admits(signStaticCredential(t, private, "key-1", claims)) {
+		t.Fatal("valid file_transfer credential refused")
+	}
+	other := claims
+	other.MachineID = "machine_other"
+	if admits(signStaticCredential(t, private, "key-1", other)) {
+		t.Fatal("credential for another machine admitted")
+	}
+	if admits(signStaticCredential(t, otherPrivate, "key-1", claims)) {
+		t.Fatal("credential with a bad signature admitted")
+	}
+}

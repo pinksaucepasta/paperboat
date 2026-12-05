@@ -133,12 +133,21 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	if routeMachine.State == "revoked" || routeMachine.State == "disconnected" || routeMachine.State == "deleted" || sessionID != "" && !slices.Contains(routeMachine.ObservedCapabilities, "terminal_host") {
 		return FileTransferDescriptor{}, ErrProvisioningUnavailable
 	}
-	route, err := s.activeHelperRoute(ctx, routeMachine.EnvironmentID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return FileTransferDescriptor{}, ErrProvisioningUnavailable
-	}
-	if err != nil {
-		return FileTransferDescriptor{}, err
+	// A terminal-session upload reaches the host through its edge route; a native send streams peer to peer through
+	// the local daemon, so it needs no route and its endpoint only names the destination machine (Taildrop model).
+	httpBaseURL, endpoint := "", nativeFileTransferEndpoint("https://"+destination.ID)
+	if sessionID != "" {
+		route, err := s.activeHelperRoute(ctx, routeMachine.EnvironmentID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return FileTransferDescriptor{}, ErrProvisioningUnavailable
+		}
+		if err != nil {
+			return FileTransferDescriptor{}, err
+		}
+		if httpBaseURL, err = s.runtimeIngressURL(ctx, routeMachine.EnvironmentID, route.PublicHost); err != nil {
+			return FileTransferDescriptor{}, err
+		}
+		endpoint = nativeFileTransferEndpoint(httpBaseURL)
 	}
 	expiresAt := admission.Expiry(s.controlSigner, s.now())
 	jti := newID("token")
@@ -160,11 +169,6 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	if err != nil {
 		return FileTransferDescriptor{}, err
 	}
-	httpIngressURL, ingressErr := s.runtimeIngressURL(ctx, routeMachine.EnvironmentID, route.PublicHost)
-	if ingressErr != nil {
-		return FileTransferDescriptor{}, ingressErr
-	}
-	httpBaseURL := httpIngressURL
 	if err := s.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{
 		Capabilities: []string{"files"}, OperationID: operationID, ID: accessSessionID, UserMachineID: routeMachine.ID, UserID: userID, EnvironmentID: routeMachine.EnvironmentID,
 		CLIClientSessionID: cliClientSessionID, HttpBaseUrl: httpBaseURL, HelperFileSessionID: jti, ExpiresAt: expiresAt,
@@ -172,7 +176,7 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 		return FileTransferDescriptor{}, err
 	}
 	return FileTransferDescriptor{
-		Endpoint: nativeFileTransferEndpoint(httpBaseURL), SourceMachineID: sourceMachineID,
+		Endpoint: endpoint, SourceMachineID: sourceMachineID,
 		DestinationMachineID: destination.ID, InitiatingUserID: userID, Policy: s.fileTransferPolicy,
 		Auth: terminalprotocol.Auth{Method: "bearer", Token: token, ExpiresAt: expiresAt, Scopes: []string{"file:transfer"}, AccessSessionID: accessSessionID},
 	}, nil

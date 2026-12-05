@@ -3327,7 +3327,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err != nil {
 		t.Fatal(err)
 	}
-	if direct.Endpoint != "https://destination-"+suffix+".example.test/v1/file-transfers" || direct.DestinationMachineID != destination.id || direct.Policy != policy {
+	if direct.Endpoint != "https://"+destination.id+"/v1/file-transfers" || direct.DestinationMachineID != destination.id || direct.Policy != policy {
 		t.Fatalf("direct descriptor = %+v", direct)
 	}
 	session, err := service.FileTransferDescriptor(ctx, userID, source.id, destination.id, "cli_1", sessionID, TransferIntent{Mode: "automatic", DeclaredBytes: 1})
