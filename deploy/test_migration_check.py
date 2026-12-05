@@ -57,6 +57,17 @@ class Check(unittest.TestCase):
         self.assertEqual(len(refused), 1)
         self.assertIn("601_add.sql: a pre-deploy migration after post-deploy 600_drop.sql", refused[0])
 
+    def test_drop_in_down_allowed(self):
+        body = "-- +goose Up\nALTER TABLE t ADD COLUMN c text;\n\n-- +goose Down\nALTER TABLE t DROP COLUMN c;\n"
+        self.assertEqual(mc.check([("555_x.sql", body)]), [])
+
+    def test_drop_in_up_refused_with_down(self):
+        body = "-- +goose Up\nALTER TABLE t DROP COLUMN c;\n\n-- +goose Down\nALTER TABLE t ADD COLUMN c text;\n"
+        self.assertTrue(any("drops a column" in r for r in mc.check([("555_x.sql", body)])))
+
+    def test_no_down_marker_checks_whole_file(self):
+        self.assertTrue(any("drops a column" in r for r in mc.check([("555_x.sql", "ALTER TABLE t DROP COLUMN c;\n")])))
+
     def test_unmarked_drop_refused(self):
         refused = mc.check([("600_drop.sql", UP + "DROP TABLE t;")])
         self.assertEqual(refused, ["600_drop.sql: drops a table; mark it post-deploy (first line '-- +paperboat post-deploy')"])

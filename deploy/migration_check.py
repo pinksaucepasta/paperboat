@@ -59,6 +59,8 @@ def statements(body):
 
 
 def problems(body):
+    """Only the Up section runs at deploy time (strong_migrations and squawk judge the same); no Down marker: all of it."""
+    body = re.split(r"(?m)^--\s*\+goose\s+Down\b", body, maxsplit=1)[0]
     found = []
     for statement in statements(body):
         found += [why for rule, why in RULES if rule.search(statement)]
