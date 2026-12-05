@@ -891,6 +891,9 @@ func (g *guardServer) sameNamespace(conn controlConn, uid string) bool {
 
 // listenersFull reports whether uid, or the whole host, holds all the listeners it may.
 func (g *guardServer) listenersFull(uid string) bool {
+	if len(g.leases) < maxUserListeners {
+		return false // no user can own more listeners than the host has, so no walk per acquire below the cap
+	}
 	owned := 0
 	for _, lease := range g.leases {
 		if lease.uid == uid {
@@ -905,7 +908,9 @@ func (g *guardServer) listenersFull(uid string) bool {
 func (g *guardServer) reserveName(uid, hostname string) error {
 	key := nameKey(uid, hostname)
 	atLimit := func() bool {
-		return !has(g.reserved.Names, key) && (len(g.reserved.Names) >= maxHostNames || g.ownedNames(uid) >= maxUserNames)
+		return !has(g.reserved.Names, key) && (len(g.reserved.Names) >= maxHostNames ||
+			// uid cannot own more names than the host holds: no walk per acquire below the user cap.
+			len(g.reserved.Names) >= maxUserNames && g.ownedNames(uid) >= maxUserNames)
 	}
 	if g.listenersFull(uid) {
 		return listenerRefusal{reason: "machine guard reservation limit reached for this OS user"}

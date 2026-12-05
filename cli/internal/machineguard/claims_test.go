@@ -1,6 +1,7 @@
 package machineguard
 
 import (
+	"fmt"
 	"net/netip"
 	"strconv"
 	"testing"
@@ -164,9 +165,36 @@ func TestClaimDoesNotMoveWhileItsListenersAreBound(t *testing.T) {
 	key := claimKey{UID: "1001", Account: "acct", Machine: "m"}
 	book.Claims[claimKey{UID: "1002", Account: "other", Machine: "o"}.String()] = claim{IP: "127.100.0.29"}
 	first, _ := book.assign(key, netip.MustParseAddr("127.100.0.29"), now)
-	delete(book.Claims, claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
+	book.drop(claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
 	bound[first] = true
 	if again, _ := book.assign(key, netip.MustParseAddr("127.100.0.29"), now); again != first {
 		t.Fatalf("a bound claim moved from %s to %s", first, again)
+	}
+}
+
+// One claim costs the same however many the book holds: eight times the claims take about eight times as long, not
+// 64 (each assign used to walk every claim, which failed the ceiling's time bound on macOS). The wide ratio keeps
+// millisecond noise on loaded runners (up to 4.4x at 2x the claims) far from both outcomes.
+func TestClaimsAssignInLinearTime(t *testing.T) {
+	fill := func(n int) time.Duration {
+		best := time.Duration(1 << 62)
+		for range 5 {
+			book, now := newClaimBook(), time.Now()
+			started := time.Now()
+			for i := range n {
+				address := netip.AddrFrom4([4]byte{127, 100, byte(1 + i/250), byte(1 + i%250)})
+				key := claimKey{UID: fmt.Sprint(1001 + i/MaxRoutedMachines), Account: "acct", Machine: fmt.Sprint("m", i)}
+				if _, err := book.assign(key, address, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			best = min(best, time.Since(started))
+		}
+		return best
+	}
+	small, large := fill(MaxRoutedMachines/2), fill(4*MaxRoutedMachines)
+	t.Logf("%d claims: %s, %d claims: %s", MaxRoutedMachines/2, small, 4*MaxRoutedMachines, large)
+	if large > 24*small {
+		t.Fatalf("eight times the claims took %.1fx as long; want linear (about 8x, not 64x)", float64(large)/float64(small))
 	}
 }

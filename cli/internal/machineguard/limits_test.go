@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/netip"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,9 +21,6 @@ import (
 
 // guardCallBound is far below operationTimeout (9 s) and far above every measured call (under 0.2 s at the ceiling).
 const guardCallBound = 3 * time.Second
-
-// guardCallRuns: a loaded runner stalled one of a single run's measurements, so the bound applies to the median of these.
-const guardCallRuns = 5
 
 func limitAddress(i int) string { return fmt.Sprintf("127.100.%d.%d", 1+i/250, 1+i%250) }
 func limitHost(i int) string    { return fmt.Sprintf("machine-%d.%s", i, testBrowserDomain) }
@@ -53,6 +49,7 @@ func limitGuard(t *testing.T, n int) (*guardServer, *testControlConn) {
 func TestGuardServesEveryMachineUpToTheCeiling(t *testing.T) {
 	for _, n := range []int{129, 179, 512, 513, 1000, MaxRoutedMachines} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			g, conn := limitGuard(t, n)
 			names, aliases, machines := map[string]string{}, map[string]string{}, []string{}
 			for i := range n {
 				names[limitHost(i)] = limitAddress(i)
@@ -62,81 +59,62 @@ func TestGuardServesEveryMachineUpToTheCeiling(t *testing.T) {
 				aliases["*."+limitHost(i)] = "80." + limitHost(i)
 				machines = append(machines, fmt.Sprintf("machine_%d", i))
 			}
-			took := map[string][]time.Duration{}
-			// Pass 0 only warms up and is not timed; every pass runs on fresh state and checks every result.
-			for pass := range guardCallRuns + 1 {
-				serveEveryMachine(t, n, names, aliases, machines, func(step string, d time.Duration) {
-					if pass > 0 {
-						took[step] = append(took[step], d)
-					}
-				})
+			timed := func(step string, run func() error) {
+				t.Helper()
+				started := time.Now()
+				if err := run(); err != nil {
+					t.Fatalf("%s: %v", step, err)
+				}
+				took := time.Since(started)
+				t.Logf("%s: %s", step, took.Round(time.Microsecond))
+				if took > guardCallBound {
+					t.Fatalf("%s took %s, bound %s", step, took, guardCallBound)
+				}
 			}
-			for step, runs := range took {
-				slices.Sort(runs)
-				median := runs[len(runs)/2]
-				t.Logf("%s: median %s of %d", step, median.Round(time.Microsecond), len(runs))
-				if median > guardCallBound {
-					t.Errorf("%s median %s, bound %s", step, median, guardCallBound)
+			call := func(in request) error { _, err := g.handle(t.Context(), conn, "1001", in); return err }
+			timed("claims of every machine", func() error {
+				for i, machine := range machines {
+					in := request{Operation: "acquire", Account: "acct", Machine: machine, Hostname: limitHost(i), IP: limitAddress(i), Port: 22}
+					if _, err := g.assignClaim("1001", in); err != nil {
+						return err
+					}
+					if err := g.reserveName("1001", limitHost(i)); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			timed("apply", func() error { return call(request{Operation: "apply"}) })
+			timed("aliases", func() error { return call(request{Operation: "aliases", Names: aliases}) })
+			timed("names", func() error { return call(request{Operation: "names", Names: names}) })
+			timed("claims", func() error { return call(request{Operation: "claims", Account: "acct", Machines: machines}) })
+			if len(g.names[conn]) != n || len(g.aliases[conn]) != 4*n || len(g.claims.addresses("1001")) != n {
+				t.Fatalf("names=%d aliases=%d claims=%d, want %d machines", len(g.names[conn]), len(g.aliases[conn]), len(g.claims.addresses("1001")), n)
+			}
+			g.certificates = map[controlConn]map[string]cachedCertificate{conn: {}}
+			for i := range n {
+				g.certificates[conn][limitHost(i)] = cachedCertificate{}
+			}
+			timed("certificate authorization of every machine", func() error {
+				for i := range n {
+					if !g.certificateAuthorizedDomain(conn, "1001", fmt.Sprintf("machine-%d", i), testBrowserDomain) {
+						return errors.New("refused")
+					}
+				}
+				return nil
+			})
+			timed("certificate pruning", func() error { g.pruneCertificates(conn, "1001"); return nil })
+			if len(g.certificates[conn]) != n {
+				t.Fatalf("pruning dropped live certificates: %d of %d left", len(g.certificates[conn]), n)
+			}
+			for _, in := range []request{
+				{Operation: "names", Names: names}, {Operation: "aliases", Names: aliases}, {Operation: "claims", Account: "acct", Machines: machines},
+			} {
+				if data, err := json.Marshal(in); err != nil || checkFrame(data) != nil {
+					t.Fatalf("%s request: %d bytes, %v", in.Operation, len(data), err)
 				}
 			}
 		})
-	}
-}
-
-// serveEveryMachine runs the n-machine scenario once on fresh state, fails on any error or wrong result, and reports each step's duration.
-func serveEveryMachine(t *testing.T, n int, names, aliases map[string]string, machines []string, record func(step string, took time.Duration)) {
-	t.Helper()
-	g, conn := limitGuard(t, n)
-	timed := func(step string, run func() error) {
-		t.Helper()
-		started := time.Now()
-		if err := run(); err != nil {
-			t.Fatalf("%s: %v", step, err)
-		}
-		record(step, time.Since(started))
-	}
-	call := func(in request) error { _, err := g.handle(t.Context(), conn, "1001", in); return err }
-	timed("claims of every machine", func() error {
-		for i, machine := range machines {
-			in := request{Operation: "acquire", Account: "acct", Machine: machine, Hostname: limitHost(i), IP: limitAddress(i), Port: 22}
-			if _, err := g.assignClaim("1001", in); err != nil {
-				return err
-			}
-			if err := g.reserveName("1001", limitHost(i)); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	timed("apply", func() error { return call(request{Operation: "apply"}) })
-	timed("aliases", func() error { return call(request{Operation: "aliases", Names: aliases}) })
-	timed("names", func() error { return call(request{Operation: "names", Names: names}) })
-	timed("claims", func() error { return call(request{Operation: "claims", Account: "acct", Machines: machines}) })
-	if len(g.names[conn]) != n || len(g.aliases[conn]) != 4*n || len(g.claims.addresses("1001")) != n {
-		t.Fatalf("names=%d aliases=%d claims=%d, want %d machines", len(g.names[conn]), len(g.aliases[conn]), len(g.claims.addresses("1001")), n)
-	}
-	g.certificates = map[controlConn]map[string]cachedCertificate{conn: {}}
-	for i := range n {
-		g.certificates[conn][limitHost(i)] = cachedCertificate{}
-	}
-	timed("certificate authorization of every machine", func() error {
-		for i := range n {
-			if !g.certificateAuthorizedDomain(conn, "1001", fmt.Sprintf("machine-%d", i), testBrowserDomain) {
-				return errors.New("refused")
-			}
-		}
-		return nil
-	})
-	timed("certificate pruning", func() error { g.pruneCertificates(conn, "1001"); return nil })
-	if len(g.certificates[conn]) != n {
-		t.Fatalf("pruning dropped live certificates: %d of %d left", len(g.certificates[conn]), n)
-	}
-	for _, in := range []request{
-		{Operation: "names", Names: names}, {Operation: "aliases", Names: aliases}, {Operation: "claims", Account: "acct", Machines: machines},
-	} {
-		if data, err := json.Marshal(in); err != nil || checkFrame(data) != nil {
-			t.Fatalf("%s request: %d bytes, %v", in.Operation, len(data), err)
-		}
 	}
 }
 
