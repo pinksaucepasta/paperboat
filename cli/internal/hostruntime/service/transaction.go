@@ -64,12 +64,6 @@ type NativeInstallationState interface {
 	Restore(context.Context, []byte) error
 }
 
-// NativeInstallationRestoreFinisher has work left after every component is back in its recorded state: a role
-// outside the components that needs them running (the previous hostd generation needs the restored host role).
-type NativeInstallationRestoreFinisher interface {
-	FinishRestore(context.Context, []byte) error
-}
-
 // NativeInstallationRecoveryAuthorizer binds protected recovery to its owning
 // activation. Recover invokes it while holding the lifecycle lock, before any
 // native inspection, rollback, or receipt removal. Implementations only inspect
@@ -262,11 +256,11 @@ func (m *LifecycleManager) recover(ctx context.Context, self string) (finishSelf
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the interrupted update's record %s: %w: %w (rerun pb install as root; if it repeats, run pb uninstall and install again)", m.journal, ErrLifecycleUncertain, err)
+		return nil, errors.Join(ErrLifecycleUncertain, err)
 	}
 	if authorizer, ok := m.nativeInstallation.(NativeInstallationRecoveryAuthorizer); ok && len(journal.NativeInstallation) != 0 {
 		if err := authorizer.AuthorizeRecovery(ctx, append([]byte(nil), journal.NativeInstallation...)); err != nil {
-			return nil, fmt.Errorf("authorize recovery of the interrupted update: %w: %w", ErrLifecycleUncertain, err)
+			return nil, errors.Join(ErrLifecycleUncertain, err)
 		}
 	}
 	captured := make(map[string]bool, len(journal.Order))
@@ -278,15 +272,12 @@ func (m *LifecycleManager) recover(ctx context.Context, self string) (finishSelf
 			continue
 		}
 		status, err := component.Inspect(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("inspect component %s before recovering the interrupted update: %w: %w", component.ID(), ErrLifecycleUncertain, err)
-		}
-		if status.ID != component.ID() || status.Installed || status.Enabled || status.Running || status.Ready || len(status.Definition) != 0 {
-			return nil, fmt.Errorf("component %s is installed but not in the interrupted update's record: %w (run pb uninstall, then pb install)", component.ID(), ErrLifecycleUncertain)
+		if err != nil || status.ID != component.ID() || status.Installed || status.Enabled || status.Running || status.Ready || len(status.Definition) != 0 {
+			return nil, errors.Join(ErrLifecycleUncertain, err)
 		}
 	}
 	if finishSelf, err = m.rollbackKeeping(ctx, journal, self); err != nil {
-		return nil, fmt.Errorf("roll back the interrupted update: %w: %w (rerun pb install; if it repeats, run pb uninstall and install again)", ErrLifecycleUncertain, err)
+		return nil, errors.Join(ErrLifecycleUncertain, err)
 	}
 	if err := m.removeJournal(); err != nil {
 		return nil, err // the journal stays, so the next start recovers again: keep the caller alive for it
@@ -316,7 +307,7 @@ func (m *LifecycleManager) RequireRecovered(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("an interrupted update is pending (%s): %w (run pb install to finish or roll it back)", m.journal, ErrLifecycleUncertain)
+	return ErrLifecycleUncertain
 }
 
 // Replace journals the native baseline before the supplied installation changes
@@ -338,7 +329,7 @@ func (m *LifecycleManager) execute(ctx context.Context, operation lifecycleOpera
 	}
 	defer unlock()
 	if _, err := os.Lstat(m.journal); err == nil {
-		return fmt.Errorf("an interrupted update is pending (%s): %w (rerun pb install to roll it back first)", m.journal, ErrLifecycleUncertain)
+		return ErrLifecycleUncertain
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -385,7 +376,7 @@ func (m *LifecycleManager) execute(ctx context.Context, operation lifecycleOpera
 		}
 		journal.Next = index + 1
 		if err := m.writeJournal(journal); err != nil {
-			return fmt.Errorf("record update progress after %s: %w: %w", component.ID(), ErrLifecycleUncertain, err)
+			return errors.Join(ErrLifecycleUncertain, err)
 		}
 	}
 	return m.removeJournal()
@@ -516,7 +507,7 @@ func (m *LifecycleManager) rollbackKeeping(ctx context.Context, journal lifecycl
 			return nil, ErrLifecycleInvalid
 		}
 		if err := m.nativeInstallation.Restore(ctx, journal.NativeInstallation); err != nil {
-			return nil, fmt.Errorf("restore the previous installation's files and units: %w", err)
+			return nil, err
 		}
 	}
 	components := make(map[string]TransactionalComponent, len(m.components))
@@ -575,12 +566,7 @@ func (m *LifecycleManager) rollbackKeeping(ctx context.Context, journal lifecycl
 		}
 		after, err := component.Inspect(ctx)
 		if err != nil || !sameComponentStatus(before, after) {
-			joined = errors.Join(joined, fmt.Errorf("restore %s: state after restore differs from the recorded one (installed=%t running=%t, want installed=%t running=%t): %w", component.ID(), after.Installed, after.Running, before.Installed, before.Running, ErrLifecycleUncertain), err)
-		}
-	}
-	if finisher, ok := m.nativeInstallation.(NativeInstallationRestoreFinisher); ok && joined == nil && journal.Operation == lifecycleReplace {
-		if err := finisher.FinishRestore(ctx, journal.NativeInstallation); err != nil {
-			joined = fmt.Errorf("finish restoring the previous installation: %w", err)
+			joined = errors.Join(joined, fmt.Errorf("restore %s: %w", component.ID(), ErrLifecycleUncertain), err)
 		}
 	}
 	// Only a restore that finished is proven running: after a failed one (the rollback already fails loudly, or the

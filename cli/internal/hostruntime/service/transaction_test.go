@@ -631,9 +631,6 @@ func TestLifecycleRecoveryRejectsUncapturedActiveAuthority(t *testing.T) {
 				if !errors.Is(err, ErrLifecycleUncertain) || string(actual) != "candidate" || state.Running {
 					t.Fatalf("active authority crossed recovery boundary: error=%v image=%q running=%v", err, actual, state.Running)
 				}
-				if want := "component carrier is installed but not in the interrupted update's record"; !strings.Contains(fmt.Sprint(err), want) {
-					t.Fatalf("refusal %q does not say %q", err, want)
-				}
 			} else {
 				if err != nil || string(actual) != "prior exact image and configuration" || !sameComponentStatus(state, prior) {
 					t.Fatalf("absent role prevented exact recovery: error=%v image=%q state=%+v", err, actual, state)
@@ -708,62 +705,5 @@ func TestRollbackBudgetScalesWithTheComponents(t *testing.T) {
 		if got := manager(test.count, test.configured).rollbackTimeout; got != test.want {
 			t.Errorf("%d components, configured %s: rollback budget %s, want %s", test.count, test.configured, got, test.want)
 		}
-	}
-}
-
-// finishingInstallationState records whether the component was already restored when FinishRestore ran.
-type finishingInstallationState struct {
-	fileInstallationState
-	component       *fakeTransactionalComponent
-	finishedRunning *bool
-	finishCalls     *int
-}
-
-func (s finishingInstallationState) FinishRestore(ctx context.Context, captured []byte) error {
-	*s.finishCalls++
-	status, _ := s.component.Inspect(ctx)
-	*s.finishedRunning = status.Running
-	return nil
-}
-
-// The previous hostd generation activates its worker through the restored host role: it may start only after
-// every component is back (pb-pair-us 2026-12-05, "runtime worker activation failed: EOF" on every rerun).
-func TestLifecycleRecoveryFinishesAfterComponentsRestore(t *testing.T) {
-	root := shorttemp.MachineDir(t)
-	image := filepath.Join(root, "image")
-	if err := os.WriteFile(image, []byte("prior"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	host := newFakeTransactionalComponent("host", nil, nil)
-	if err := host.Install(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if err := host.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	var running bool
-	var calls int
-	state := finishingInstallationState{fileInstallationState{image}, host, &running, &calls}
-	manager, err := NewLifecycleManager(LifecycleConfig{StateRoot: filepath.Join(root, "lifecycle"), NativeInstallation: state, Components: []TransactionalComponent{host}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	func() {
-		defer func() { _ = recover() }()
-		_ = manager.Replace(context.Background(), func(ctx context.Context) error {
-			if err := host.Stop(ctx); err != nil {
-				t.Fatal(err)
-			}
-			panic("interrupted")
-		})
-	}()
-	if err := manager.Recover(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 1 || !running {
-		t.Fatalf("FinishRestore calls=%d, host running when it ran=%v; want 1 call after host restored", calls, running)
-	}
-	if _, err := os.Stat(manager.journal); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("journal left after recovery: %v", err)
 	}
 }

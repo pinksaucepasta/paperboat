@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/candidateoutput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
@@ -141,12 +140,7 @@ func restoreAfterCandidate(ctx context.Context, candidate CarrierConfig, baselin
 
 func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resultErr error) {
 	var removeErr error
-	step := "read the update's baseline"
-	defer func() {
-		if resultErr = errors.Join(removeErr, resultErr); resultErr != nil {
-			resultErr = fmt.Errorf("%s: %w", step, resultErr)
-		}
-	}()
+	defer func() { resultErr = errors.Join(removeErr, resultErr) }()
 	var baseline unixCarrierBaseline
 	if err := decodeInstallJSON(bytes.NewReader(body), &baseline, 256<<10); err != nil {
 		return err
@@ -155,13 +149,11 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 		return ErrInvalidRequest
 	}
 	s.request.Source = baseline.Candidate
-	step = "verify the previous version's retained binaries"
 	if err := s.verifyBaselineBytes(baseline); err != nil {
 		return err // before anything is stopped or rewritten: a tampered pin changes nothing
 	}
 	// The candidate generation is removed; the baseline generation never stopped
 	// serving and keeps all accepted streams. Only its descriptor is put back.
-	step = "replace the new carrier generation with the previous one"
 	canonical, err := deriveUnixCarrierConfig(s.request, s.paths)
 	if err != nil {
 		return err
@@ -199,7 +191,6 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 			return err
 		}
 	}
-	step = "inspect the installed pb binary"
 	currentMetadata, inspectErr := newInstallJournal(s.paths, s.request.Source)
 	if inspectErr != nil {
 		return inspectErr
@@ -212,15 +203,19 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 		if baseline.CarrierOnly {
 			return nil
 		}
-		step = "restore the previous runtime units"
-		return s.restoreLegacy(ctx, baseline.Legacy) // FinishRestore starts hostd and removes the journals
+		if err := s.restoreLegacy(ctx, baseline.Legacy); err != nil {
+			return err
+		}
+		if err := startBaselineHostd(ctx, s.request, s.paths, baseline.Worker); err != nil {
+			return err
+		}
+		return s.finishFileRollback()
 	}
 	if baseline.CarrierOnly {
-		return fmt.Errorf("restore carrier-only update: the installed pb binary or its metadata changed since the update began: %w (run pb install again)", service.ErrLifecycleUncertain)
+		return service.ErrLifecycleUncertain
 	}
 	// Keep what the candidate hostd wrote before it goes, so the activation failure names its cause.
 	recordCandidateHostdOutput(ctx, s.request, s.paths)
-	step = "stop the new hostd generation"
 	// The candidate hostd generation may hold the handed-over listeners: stop it
 	// before the baseline generation restarts on the restored executable below.
 	hostd, _, err := pendingInstallers(s.request, s.paths)
@@ -260,30 +255,13 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 	} else if err := os.Remove(s.paths.metadata); err != nil && !installNotExistOnly(err) {
 		return err
 	}
-	step = "restore the previous runtime units"
-	return s.restoreLegacy(ctx, baseline.Legacy) // FinishRestore starts hostd and removes the journals
-}
-
-// FinishRestore starts the previous hostd generation once the lifecycle components, the host role it activates its
-// worker through among them, run the restored executable again: started before, it found the candidate's host role and
-// exited (pb-pair-us, 2026-12-05: "runtime worker activation failed: EOF", every rerun refused).
-func (s unixCarrierInstallation) FinishRestore(ctx context.Context, body []byte) error {
-	var baseline unixCarrierBaseline
-	if err := decodeInstallJSON(bytes.NewReader(body), &baseline, 256<<10); err != nil {
+	if err := s.restoreLegacy(ctx, baseline.Legacy); err != nil {
 		return err
 	}
-	if baseline.CarrierOnly || baseline.Candidate.Validate() != nil {
-		return nil
-	}
-	s.request.Source = baseline.Candidate
 	if err := startBaselineHostd(ctx, s.request, s.paths, baseline.Worker); err != nil {
-		return fmt.Errorf("start the previous hostd generation: %w", err)
+		return err
 	}
-	// Last, so a failed start above keeps the install journal and the next start retries the rollback.
-	if err := s.finishFileRollback(); err != nil {
-		return fmt.Errorf("remove the interrupted update's journals: %w", err)
-	}
-	return nil
+	return s.finishFileRollback()
 }
 
 // verifyBaselineBytes proves the bytes a restore would put back are the baseline's own: the worker's retained pin

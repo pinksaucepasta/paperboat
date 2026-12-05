@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -88,7 +87,7 @@ func (c *NativeTransactionalComponent) Inspect(ctx context.Context) (NativeCompo
 	definition, err := readNativeDefinition(c.installer.definitionPath)
 	if errors.Is(err, os.ErrNotExist) {
 		if state.Registered || state.Enabled || state.Running || state.Ready {
-			return NativeComponentStatus{}, fmt.Errorf("component %s: unit %s is registered or running but its definition file is missing: %w (run pb uninstall, then pb install)", c.id, c.installer.definitionPath, ErrLifecycleUncertain)
+			return NativeComponentStatus{}, ErrLifecycleUncertain
 		}
 		return NativeComponentStatus{ID: c.id}, nil
 	}
