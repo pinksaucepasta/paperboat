@@ -1025,7 +1025,9 @@ func stopWindowsRuntimeForActivation(ctx context.Context, request Request, layou
 		}
 	}
 	stop, stale := func() error { return stopWindowsRuntimeServices(ctx, layout.Instance) }, staleWindowsRuntimeProcessPattern
-	if windowsHostdHandover(layout.Instance, request.Source) {
+	// A parked hostd (`pb stop`) has no listener to hand over: every generation stops and the candidate parks in its
+	// place (install_unix.go stopInstalledHostd).
+	if windowsHostdHandover(layout.Instance, request.Source) && !windowsHostdParked(request.StateRoot) {
 		// Its hostd and worker keep running, possibly from the slot image (a first installation starts hostd before
 		// any carrier pin exists), so the stale sweep leaves them alone.
 		stale = staleWindowsHandoverProcessPattern
@@ -1830,6 +1832,12 @@ func EnsureCommittedWindowsHostdReady(ctx context.Context, request Request) erro
 	if err != nil {
 		return err
 	}
+	serving := func(ctx context.Context) error {
+		return errors.Join(probe(ctx), windowsHostdServing(config.HostdSocket, config.TokenFile, config.OwnerSID))
+	}
+	if windowsHostdParked(config.StateRoot) {
+		serving = func(context.Context) error { return nil } // parked: no healthz and no worker; running and stable is ready
+	}
 	controller := service.WindowsController{}
 	readyCtx, cancel := context.WithTimeout(ctx, elevation.ReadinessHostdWindow)
 	defer cancel()
@@ -1854,7 +1862,7 @@ func EnsureCommittedWindowsHostdReady(ctx context.Context, request Request) erro
 				return hostInstallFailure("restart Paperboat host service after first launch exited", lastErr, err)
 			}
 			restarted = true
-		} else if err := errors.Join(probe(readyCtx), windowsHostdServing(config.HostdSocket, config.TokenFile, config.OwnerSID)); err == nil {
+		} else if err := serving(readyCtx); err == nil {
 			if healthySince.IsZero() {
 				healthySince = time.Now()
 			} else if time.Since(healthySince) >= windowsHostdStableWindow {
@@ -1888,6 +1896,9 @@ func awaitWindowsHostdServing(ctx context.Context, config WindowsRuntimeConfig) 
 	probe, err := service.NewHTTPVersionReadinessProbe("http://"+config.ListenAddress+"/healthz", config.Source.Version)
 	if err != nil {
 		return hostInstallFailure("the new hostd generation did not start serving", err)
+	}
+	if windowsHostdParked(config.StateRoot) {
+		return nil // parked (`pb stop`): no worker and no healthz; startRoles already waited for its service to run
 	}
 	var healthySince time.Time
 	for {
@@ -1968,6 +1979,12 @@ func stopWindowsRuntimeServices(ctx context.Context, instance string) error {
 		return err
 	}
 	return stopWindowsServiceNames(ctx, append(hostds, "PaperboatUpdated-"+instance, "PaperboatLocalDaemon-"+instance))
+}
+
+// windowsHostdParked reports the owner-stopped flag (`pb stop`) that parks every hostd generation (worker_windows.go
+// runOwnerHostd): a parked hostd serves only its lifecycle pipe, no healthz and no worker.
+func windowsHostdParked(stateRoot string) bool {
+	return stateRoot != "" && hostdproto.OwnerStoppedAt(filepath.Join(stateRoot, "hostd", hostdproto.OwnerStoppedFile))
 }
 
 // windowsHostdHandover reports an installation of source over another configured hostd generation: the new hostd
@@ -3231,7 +3248,7 @@ func newWindowsLifecycleWithState(request Request, layout service.Layout, state 
 }
 func windowsLifecycleManagerWithState(layout service.Layout, hostd, daemon, updater *service.Installer, request *Request, state service.NativeInstallationState) (*service.LifecycleManager, error) {
 	var probe func(context.Context) error
-	if request != nil && request.HelperListenAddress != "" {
+	if request != nil && request.HelperListenAddress != "" && !windowsHostdParked(request.StateRoot) {
 		var err error
 		probe, err = service.NewHTTPReadinessProbe("http://" + request.HelperListenAddress + "/healthz")
 		if err != nil {

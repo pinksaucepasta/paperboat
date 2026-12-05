@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
@@ -676,5 +677,30 @@ func TestWindowsActivationWiring(t *testing.T) {
 	want := `owner,carrier-present,ssh,prestage,stage-carrier,cutover,stop,publish,token:C:\root\token,pin,carrier:staged=true,config:C:\root\token,roles,hostd-serving,network:staged=true,discard,restore-config-worker`
 	if got := strings.Join(order, ","); got != want {
 		t.Fatalf("activation wiring:\n got %s\nwant %s", got, want)
+	}
+}
+
+// A machine stopped by its owner (`pb stop`) updates and stays stopped: its candidate hostd parks with no worker and
+// no healthz, so the gate takes it as ready (update matrix 12-05 S2/S5: every such update rolled back on Windows).
+func TestWindowsUpdateGateAcceptsParkedHostd(t *testing.T) {
+	root := t.TempDir()
+	config := WindowsRuntimeConfig{StateRoot: root, ListenAddress: "127.0.0.1:1", HostdSocket: `\\.\pipe\paperboat-test-absent`, Source: installsource.Source{Version: "v1"}}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := awaitWindowsHostdServing(ctx, config); err == nil {
+		t.Fatal("serving gate passed with no hostd and no owner-stopped flag")
+	}
+	flag := filepath.Join(root, "hostd", hostdproto.OwnerStoppedFile)
+	if err := os.MkdirAll(filepath.Dir(flag), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !windowsHostdParked(root) {
+		t.Fatal("owner-stopped flag not seen")
+	}
+	if err := awaitWindowsHostdServing(context.Background(), config); err != nil {
+		t.Fatalf("parked hostd: err = %v", err)
 	}
 }

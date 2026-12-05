@@ -844,7 +844,8 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	}()
 	// A new hostd generation takes the worker listener over while the serving one finishes its accepted work, so
 	// nothing drains for it (install_unix.go hostdHandover).
-	handover := windowsHostdHandover(layout.Instance, request.Source)
+	// A parked hostd (`pb stop`) admits no maintenance and has nothing to drain.
+	handover := windowsHostdHandover(layout.Instance, request.Source) || windowsHostdParked(request.StateRoot)
 	cutover := func(ctx context.Context) error {
 		if present && abort == nil && !handover {
 			timeout := hooks.DrainTimeout
