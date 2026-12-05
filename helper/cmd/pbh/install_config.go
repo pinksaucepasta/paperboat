@@ -103,7 +103,7 @@ func freshInstallConfig(ctx context.Context, fs *flag.FlagSet, mode, region stri
 	if failure == "" {
 		failure = host
 	}
-	c := selfhost.Config{Name: name, EndpointHost: host, EndpointDetected: value("endpoint-host") == "", Listen: value("claim-listen"), PreviewDomain: value("preview-domain"), TunnelDomain: value("tunnel-domain"), RuntimeDomain: value("runtime-domain"), BrowserAccess: value("browser-access") == "true"}
+	c := selfhost.Config{Name: name, EndpointHost: host, Listen: value("claim-listen"), PreviewDomain: value("preview-domain"), TunnelDomain: value("tunnel-domain"), RuntimeDomain: value("runtime-domain"), BrowserAccess: value("browser-access") == "true"}
 	for _, v := range edgeports.NodeComponents(mode) {
 		c.Components = append(c.Components, selfhost.Component{Capability: v.Capability, TCPPort: v.TCP, QUICPort: v.QUIC, Region: region, FailureDomain: failure})
 	}

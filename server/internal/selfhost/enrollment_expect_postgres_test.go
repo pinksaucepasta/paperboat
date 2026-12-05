@@ -28,7 +28,6 @@ import (
 // installation key and its receipt likewise, advertising whatever components the test sets. It stands in for pbh where
 // a test needs to choose the region and the roles the machine reports.
 type fakeClaimNode struct {
-	detected     bool
 	host, ipv6   string // reported endpoint host ("" is 93.184.216.35) and public IPv6
 	server       *httptest.Server
 	installation ed25519.PrivateKey
@@ -115,7 +114,7 @@ func (n *fakeClaimNode) inspect(w http.ResponseWriter, r *http.Request) {
 	if host == "" {
 		host = "93.184.216.35"
 	}
-	inspection := Inspection{Version: 1, Nonce: in.Nonce, InstallationKey: n.installationKey(), Name: n.name, EndpointHost: host, EndpointDetected: n.detected, EndpointIPv6: n.ipv6, InfrastructureTLSCertificate: n.certPEM,
+	inspection := Inspection{Version: 1, Nonce: in.Nonce, InstallationKey: n.installationKey(), Name: n.name, EndpointHost: host, EndpointIPv6: n.ipv6, InfrastructureTLSCertificate: n.certPEM,
 		ExpiresAt: time.Now().Add(time.Hour).Unix(), Components: append([]Component(nil), n.components...)}
 	inspection.Signature = n.sign(inspection)
 	_ = json.NewEncoder(w).Encode(inspection)

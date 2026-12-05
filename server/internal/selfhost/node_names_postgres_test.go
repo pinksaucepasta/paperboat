@@ -165,7 +165,6 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 		t.Fatalf("the removed node left %d rows: %v", left, err)
 	}
 	customer := newFakeClaimNode(t, "customer-host", fakeRelay("nodenames"))
-	customer.detected = true
 	installs, err = enroll(customer, Scope{Kind: "account", ID: f.owner}, "93.184.216.35")
 	if err != nil || len(installs) != 1 || installs[0].EndpointHost != "93.184.216.35" {
 		t.Fatalf("a customer's node was named: %+v %v", installs, err)

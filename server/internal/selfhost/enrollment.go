@@ -50,7 +50,6 @@ type Inspection struct {
 	InstallationKey              string      `json:"installation_key"`
 	Name                         string      `json:"name"`
 	EndpointHost                 string      `json:"endpoint_host"`
-	EndpointDetected             bool        `json:"endpoint_detected,omitempty"`
 	EndpointIPv6                 string      `json:"endpoint_ipv6,omitempty"`
 	InfrastructureTLSCertificate string      `json:"infrastructure_tls_certificate"`
 	ExpiresAt                    int64       `json:"expires_at"`
