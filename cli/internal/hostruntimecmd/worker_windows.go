@@ -329,6 +329,10 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 		return err
 	}
 	ownerPath := filepath.Join(filepath.Dir(statePath), hostdproto.OwnerStoppedFile)
+	// The rollback checks' faulty candidates (pbe2efault builds only), as in worker_unix.go runHostd.
+	if faulted, err := e2eHostdFault(ctx); faulted {
+		return err
+	}
 	if hostdproto.OwnerStoppedAt(ownerPath) {
 		return parkWindowsHostd(ctx, output, socket, statePath, ownerPath, sid, token)
 	}
