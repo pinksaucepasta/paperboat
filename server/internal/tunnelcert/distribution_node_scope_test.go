@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -147,9 +148,10 @@ func TestOnDemandEdgeLeavingMidBackoffIsCanceled(t *testing.T) {
 	parent, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	inBackoff := make(chan struct{})
+	var entered sync.Once // a second backoff (the old code's loop) must fail the assertion, not panic here
 	timers := onDemandBackoffTimer
 	onDemandBackoffTimer = func(time.Duration) *time.Timer {
-		close(inBackoff)
+		entered.Do(func() { close(inBackoff) })
 		return time.NewTimer(time.Hour)
 	}
 	defer func() { onDemandBackoffTimer = timers }()
