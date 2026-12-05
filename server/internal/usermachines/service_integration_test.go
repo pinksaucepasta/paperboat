@@ -4121,6 +4121,9 @@ func TestReenrollmentWithSameKeyTakesTheNewTypedName(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key) VALUES ($1,$2,$1,'first-try','linux','arm64','/home/paperboat','offline','released',$3)`, machineID, userID, key); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id,desired_state) VALUES ($1,$1,$2,'active')`, machineID, userID); err != nil {
+		t.Fatal(err)
+	}
 	service := New(store, audit.NewWriter(store), Policy{PairingLifetime: 10 * time.Minute, AllowedPlatforms: []string{"linux"}}, testSeatAuthorizer{})
 	service.ConfigureInstallationEncryption("test-enrollment-key")
 	service.ConfigureMachineControl(nil, "https://api.paperboat.test")
