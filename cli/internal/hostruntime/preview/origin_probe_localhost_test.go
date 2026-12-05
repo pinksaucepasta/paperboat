@@ -32,7 +32,9 @@ func TestProbePreviewOriginLoopbackFamilies(t *testing.T) {
 		}
 		cancel()
 		_ = listener.Close()
-		// Nothing listens any more: the probe reports the origin down.
+		// Nothing listens any more: the probe reports the origin down. Probe the closed family's literal address:
+		// through localhost the other family's same port number may belong to another package's test listener.
+		address = listener.Addr().String()
 		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
 		if err := probePreviewOrigin(ctx, "tcp", address, 3*time.Second); err == nil {
 			t.Errorf("closed %s, probe %s: no error", c.listen, address)
