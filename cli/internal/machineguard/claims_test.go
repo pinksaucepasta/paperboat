@@ -1,6 +1,7 @@
 package machineguard
 
 import (
+	"fmt"
 	"net/netip"
 	"strconv"
 	"testing"
@@ -164,9 +165,34 @@ func TestClaimDoesNotMoveWhileItsListenersAreBound(t *testing.T) {
 	key := claimKey{UID: "1001", Account: "acct", Machine: "m"}
 	book.Claims[claimKey{UID: "1002", Account: "other", Machine: "o"}.String()] = claim{IP: "127.100.0.29"}
 	first, _ := book.assign(key, netip.MustParseAddr("127.100.0.29"), now)
-	delete(book.Claims, claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
+	book.drop(claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
 	bound[first] = true
 	if again, _ := book.assign(key, netip.MustParseAddr("127.100.0.29"), now); again != first {
 		t.Fatalf("a bound claim moved from %s to %s", first, again)
+	}
+}
+
+// One claim costs the same however many the book holds: twice the claims take about twice as long, not four times
+// (each assign used to walk every claim, which failed the ceiling's time bound on macOS).
+func TestClaimsAssignInLinearTime(t *testing.T) {
+	fill := func(n int) time.Duration {
+		best := time.Duration(1 << 62)
+		for range 3 {
+			book, now := newClaimBook(), time.Now()
+			started := time.Now()
+			for i := range n {
+				address := netip.AddrFrom4([4]byte{127, 100, byte(1 + i/250), byte(1 + i%250)})
+				if _, err := book.assign(claimKey{UID: "1001", Account: "acct", Machine: fmt.Sprint("m", i)}, address, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			best = min(best, time.Since(started))
+		}
+		return best
+	}
+	single, double := fill(MaxRoutedMachines), fill(2*MaxRoutedMachines)
+	t.Logf("%d claims: %s, %d claims: %s", MaxRoutedMachines, single, 2*MaxRoutedMachines, double)
+	if double > 3*single {
+		t.Fatalf("doubling the claims took %.1fx as long; want linear", float64(double)/float64(single))
 	}
 }
