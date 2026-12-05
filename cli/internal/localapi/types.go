@@ -384,6 +384,12 @@ type TransportConsumer struct {
 	RelayRegion     string `json:"relay_region,omitempty"`
 }
 
+// OfflineOnly reports a daemon whose only health item is that it cannot reach the Paperboat server, or that this
+// computer's network is down: an update commits on it and the machine reconnects later (update matrix S11).
+func (s Snapshot) OfflineOnly() bool {
+	return len(s.Health) == 1 && (s.Health[0].Code == "control_plane_unavailable" || s.Health[0].Code == "network_down")
+}
+
 type Snapshot struct {
 	Schema        string          `json:"schema"`
 	Generation    uint64          `json:"generation"`

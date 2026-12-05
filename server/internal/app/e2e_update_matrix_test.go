@@ -55,7 +55,7 @@ var matrixKnownFailures = func() map[string]bool {
 	for _, cell := range []string{"S4/P1", "S4/P2", "S5/P1", "S5/P2"} {
 		known[cell+"/follow"] = true // pb login after a revoke signs in but does not add the computer to the account again (pb pair refuses over the old registration)
 	}
-	for _, id := range []string{"S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12"} {
+	for _, id := range []string{"S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S11n", "S12"} {
 		for _, path := range []string{"P1", "P2"} {
 			known[id+"/"+path+"/noop"] = true // a second identical upgrade restarts the user daemon, hostd and the updater
 		}
@@ -151,6 +151,7 @@ func (e *e2eCore) updateMatrix() {
 		{id: "S9", name: "two_at_once", setup: (*mx).pairRunning, upgrade: (*mx).upgradeTwoAtOnce},
 		{id: "S10", name: "service_disabled", setup: (*mx).pairDisabled},
 		{id: "S11", name: "offline", setup: (*mx).pairRunning, upgrade: (*mx).upgradeOffline, after: (*mx).backOnline},
+		{id: "S11n", name: "network_down", setup: (*mx).pairRunning, upgrade: (*mx).upgradeNetworkDown, after: (*mx).backOnline},
 		{id: "S12", name: "downgrade_then_upgrade", setup: (*mx).pairRunning, upgrade: (*mx).upgradeAfterDowngrade},
 	}
 	fails := &mxFails{}
@@ -637,6 +638,18 @@ func (m *mx) upgradeOffline() error {
 	upgradeErr := m.upgradeWith("/home/pbt/pb-cand-ok")
 	_, ruleErr := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...)
 	return errors.Join(upgradeErr, ruleErr)
+}
+
+// upgradeNetworkDown takes every network link of the machine down for the upgrade (the daemon reports
+// network_down, not only an unreachable server) and restores the links and the default route after.
+func (m *mx) upgradeNetworkDown() error {
+	const links = `ls /sys/class/net | grep -vx lo`
+	if _, err := m.docker(m.name, "sh", "-c", "for i in $("+links+"); do ip link set $i down; done"); err != nil {
+		return err
+	}
+	upgradeErr := m.upgradeWith("/home/pbt/pb-cand-ok")
+	_, linkErr := m.docker(m.name, "sh", "-c", "for i in $("+links+"); do ip link set $i up; done; ip route replace default via "+m.gateway)
+	return errors.Join(upgradeErr, linkErr)
 }
 
 func (m *mx) backOnline(before, after mxSnap) error {

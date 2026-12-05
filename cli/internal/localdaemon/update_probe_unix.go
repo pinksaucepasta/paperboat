@@ -55,7 +55,7 @@ func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 	}
 	result.Version, result.State, result.Running = snapshot.DaemonVersion, snapshot.DaemonState, true
 	result.Machines = uint32(len(snapshot.Machines))
-	result.ControlPlaneUnavailableOnly = len(snapshot.Health) == 1 && snapshot.Health[0].Code == "control_plane_unavailable"
+	result.ControlPlaneUnavailableOnly = snapshot.OfflineOnly()
 	for _, item := range snapshot.Health {
 		result.Health = append(result.Health, item.Code)
 		result.HealthTitles = append(result.HealthTitles, item.Title)
