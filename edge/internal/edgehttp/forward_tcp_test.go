@@ -78,6 +78,28 @@ func (n *tcpNode) listening(port int) bool {
 	return err == nil
 }
 
+// reconcileOrClose reconciles; on failure it shuts the node down at once, so a retry with other ports does not
+// leave the failed attempt's sockets bound until the test ends.
+func (n *tcpNode) reconcileOrClose(ctx context.Context) error {
+	err := n.p.reconcile(ctx)
+	if err != nil {
+		_ = n.p.Shutdown(context.Background())
+	}
+	return err
+}
+
+// holdsPort reports whether any of the node's own listeners, however keyed, is bound to the port.
+func (n *tcpNode) holdsPort(port uint16) bool {
+	n.p.mu.Lock()
+	defer n.p.mu.Unlock()
+	for _, l := range n.p.listeners {
+		if l.listener.Addr().(*net.TCPAddr).Port == int(port) {
+			return true
+		}
+	}
+	return false
+}
+
 func (n *tcpNode) listenerCount() int {
 	n.p.mu.Lock()
 	defer n.p.mu.Unlock()
@@ -181,7 +203,7 @@ func startForwarder(t *testing.T, allowed func(host, address string) bool) (port
 		connector, _ = tcpHolder(t, holder, port)
 		forwarder := newTCPNode(t, true, nil)
 		forwarder.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {holder}}}})
-		return forwarder.p.reconcile(t.Context())
+		return forwarder.reconcileOrClose(t.Context())
 	})
 	return port, connector
 }
@@ -339,7 +361,7 @@ func TestForwardTCPNotHolderTriesNextHolder(t *testing.T) {
 		forwarder := newTCPNode(t, true, nil)
 		dir = &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {stale, noCarrier, holder}}}
 		forwarder.p.SetForwarding(ForwardHooks{Forwarder: dir})
-		return forwarder.p.reconcile(t.Context())
+		return forwarder.reconcileOrClose(t.Context())
 	})
 	visitor, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
 	if err != nil {
@@ -363,19 +385,16 @@ func bindDirectoryPorts(t *testing.T, p1, p2, p3 uint16) error {
 	n := newTCPNode(t, true, nil)
 	dir := &directory{t: t, ports: []uint16{p1, p2}}
 	n.p.SetForwarding(ForwardHooks{Forwarder: dir})
-	if err := n.p.reconcile(t.Context()); err != nil {
+	if err := n.reconcileOrClose(t.Context()); err != nil {
 		return err
 	}
 	// p3 is not in the directory: the node must not hold it (asked of the node, not by dialing: another process may own the port).
-	n.p.mu.Lock()
-	_, holdsP3 := n.p.listeners[nodemesh.TCPKey(p3)]
-	n.p.mu.Unlock()
-	if !n.listening(int(p1)) || !n.listening(int(p2)) || holdsP3 {
-		t.Fatalf("bound ports: p1=%v p2=%v p3 held by the node=%v", n.listening(int(p1)), n.listening(int(p2)), holdsP3)
+	if !n.listening(int(p1)) || !n.listening(int(p2)) || n.holdsPort(p3) {
+		t.Fatalf("bound ports: p1=%v p2=%v p3 held by the node=%v", n.listening(int(p1)), n.listening(int(p2)), n.holdsPort(p3))
 	}
 	// A port whose key disappears from the directory closes.
 	dir.setPorts(p1)
-	if err := n.p.reconcile(t.Context()); err != nil {
+	if err := n.reconcileOrClose(t.Context()); err != nil {
 		return err
 	}
 	if !n.listening(int(p1)) || n.listening(int(p2)) {
@@ -384,7 +403,7 @@ func bindDirectoryPorts(t *testing.T, p1, p2, p3 uint16) error {
 	// A local decision for a port wins: the same socket serves it as the holder, and the directory does not bind it twice.
 	n.authority.set(publicTCPListenerDecision(int(p1), "listener_1"), publicTCPListenerDecision(int(p3), "listener_3"))
 	dir.setPorts(p1, p3)
-	if err := n.p.reconcile(t.Context()); err != nil {
+	if err := n.reconcileOrClose(t.Context()); err != nil {
 		return err
 	}
 	n.p.mu.Lock()
@@ -401,7 +420,7 @@ func bindDirectoryPorts(t *testing.T, p1, p2, p3 uint16) error {
 	// When the local decisions go away the directory still names the ports: they stay served, now by forwarding.
 	n.authority.set()
 	dir.setPorts(p1, p3)
-	if err := n.p.reconcile(t.Context()); err != nil {
+	if err := n.reconcileOrClose(t.Context()); err != nil {
 		return err
 	}
 	if n.listenerCount() != 2 || !n.listening(int(p1)) {
