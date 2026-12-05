@@ -65,6 +65,12 @@ func TestNoEdgeForAccountEligibilityPostgres(t *testing.T) {
 	if _, err := f.service.EligibleTerminalSessionTransferDestinations(ctx, f.account, "self-cli", session); !errors.Is(err, ErrNoEdgeForAccount) {
 		t.Fatalf("with no ready edge the session destination list must name the missing edge, got %v", err)
 	}
+	// An offline session host is "session host is offline", whatever edges exist.
+	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, f.machine)
+	if _, err := f.service.EligibleTerminalSessionTransferDestinations(ctx, f.account, "self-cli", session); errors.Is(err, ErrNoEdgeForAccount) || !errors.Is(err, ErrProvisioningUnavailable) {
+		t.Fatalf("an offline session host is not a missing edge, got %v", err)
+	}
+	exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, f.machine)
 	// The account's own self-hosted edge, enrolled and ready, but its pool still managed-only: no managed edge, so none serves.
 	own := "own_edge_" + f.suffix
 	t.Cleanup(func() {
