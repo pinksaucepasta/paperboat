@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -24,6 +25,14 @@ func (e *e2eCore) updateFromRollback() {
 		e.step("update --from: "+fault+" candidate rolls back", func() error { return e.updateFromBroken(machine, peer, fault) })
 	}
 	e.step("update --from: healthy candidate commits", func() error { return e.updateFromHealthy(machine, peer) })
+	// Update matrix 12-05 S2/S5: a machine stopped with pb service stop (S2), also revoked (S5), updated and left stopped.
+	e.step("update --from: stopped machine updates and stays stopped", func() error { return e.updateFromStopped(machine, peer) })
+	e.step("update --from: stopped and revoked machine updates", func() error { return e.updateFromRevoked(machine) })
+	e.step("remove the revoked machine", func() error {
+		_, err := e.run(time.Minute, "docker", "rm", "-f", e.ctr(e.machines[len(e.machines)-1]))
+		e.machines = e.machines[:len(e.machines)-1]
+		return err
+	})
 }
 
 func candidateVersion(fault string) string { return "dev-e2e-cand-" + fault }
@@ -32,10 +41,10 @@ func (e *e2eCore) buildUpdateCandidates() error {
 	p := "github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	hook := "github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd.e2eHostdFaultMode"
 	url := e.serverURL()
-	for _, fault := range []string{"exit", "degraded", "late", "ok"} {
+	for _, fault := range []string{"exit", "degraded", "late", "ok", "ok2"} {
 		flags := fmt.Sprintf("-X %[1]s.Version=%[2]s -X %[1]s.Commit=e2e -X %[1]s.ProtocolVersion=1 -X %[1]s.DefaultServerURL=%[3]s -X %[1]s.DefaultReleaseURL=%[3]s", p, candidateVersion(fault), url)
 		args := []string{"build", "-trimpath"}
-		if fault != "ok" {
+		if fault != "ok" && fault != "ok2" {
 			flags += " -X " + hook + "=" + fault
 			args = append(args, "-tags", "pbe2efault")
 		}
@@ -48,11 +57,7 @@ func (e *e2eCore) buildUpdateCandidates() error {
 		if err != nil {
 			return fmt.Errorf("go build candidate %s: %w: %s", fault, err, lastBytes(string(b), 2000))
 		}
-		dst := "/home/pbt/pb-cand-" + fault
-		if _, err := e.run(time.Minute, "docker", "cp", out, e.ctr(e.machines[0])+":"+dst); err != nil {
-			return err
-		}
-		if _, err := e.docker(e.machines[0], "chown", "pbt:pbt", dst); err != nil {
+		if err := e.putCandidate(e.machines[0], fault); err != nil {
 			return err
 		}
 	}
@@ -167,4 +172,131 @@ func (e *e2eCore) updateFromHealthy(machine, peer string) error {
 		}
 		return e.pbWant("update-ok", peer, "exec", machine, "--", "echo", "update-ok")
 	})
+}
+
+// putCandidate copies a built candidate into a machine's home.
+func (e *e2eCore) putCandidate(machine, fault string) error {
+	dst := "/home/pbt/pb-cand-" + fault
+	if _, err := e.run(time.Minute, "docker", "cp", filepath.Join(e.work, "pb-cand-"+fault), e.ctr(machine)+":"+dst); err != nil {
+		return err
+	}
+	_, err := e.docker(machine, "chown", "pbt:pbt", dst)
+	return err
+}
+
+// stoppedByOwner reports pb service status's stopped_by_owner: the machine was stopped with pb service stop.
+func (e *e2eCore) stoppedByOwner(machine string) (bool, error) {
+	out, err := e.pb(machine, "service", "status", "--json")
+	if err != nil {
+		return false, err
+	}
+	var v struct {
+		Data struct {
+			Stopped bool `json:"stopped_by_owner"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(lastLines(strings.TrimSpace(out), 1)), &v); err != nil {
+		return false, fmt.Errorf("pb service status --json: %v: %q", err, lastBytes(out, 300))
+	}
+	return v.Data.Stopped, nil
+}
+
+// updateFromStopped (S2): a stopped machine updates, stays stopped on exactly one new hostd unit, a second identical
+// update changes nothing, and pb service start brings the new version back online.
+func (e *e2eCore) updateFromStopped(machine, peer string) error {
+	if _, err := e.pbBound(2*time.Minute, machine, "service", "stop", "--json"); err != nil {
+		return err
+	}
+	if err := e.updateStopped(machine); err != nil {
+		return err
+	}
+	if _, err := e.pbBound(2*time.Minute, machine, "service", "start", "--json"); err != nil {
+		return err
+	}
+	return waitFor(60*time.Second, func() error {
+		if stopped, err := e.stoppedByOwner(machine); err != nil || stopped {
+			return fmt.Errorf("still stopped after pb service start (%v)", err)
+		}
+		if v, err := e.pbVersion(machine); err != nil || v != candidateVersion("ok2") {
+			return fmt.Errorf("version %q (%v), want %q", v, err, candidateVersion("ok2"))
+		}
+		return e.pbWant("started-ok", peer, "exec", machine, "--", "echo", "started-ok")
+	})
+}
+
+// updateFromRevoked (S5): the same on a fresh machine (e2e-c, the spare enrollment token) that is stopped and then
+// revoked by owner. A revoked machine is unreachable, so only the machine's own state is checked. The machine stays in
+// e.machines for diagnose and cleanup until the step that removes it.
+func (e *e2eCore) updateFromRevoked(owner string) error {
+	const name = "e2e-c"
+	e.machines = append(e.machines, name)
+	if err := e.startMachine(name); err != nil {
+		return err
+	}
+	if err := e.pair(name); err != nil {
+		return err
+	}
+	if err := e.putCandidate(name, "ok2"); err != nil {
+		return err
+	}
+	if _, err := e.pbBound(2*time.Minute, name, "service", "stop", "--json"); err != nil {
+		return err
+	}
+	out, err := e.pb(owner, "machine", "revoke", name) // the preview prints the confirmation code
+	if err != nil {
+		out += err.Error()
+	}
+	code := regexp.MustCompile(`--confirm ([A-Za-z0-9]{6})`).FindStringSubmatch(out)
+	if code == nil {
+		return fmt.Errorf("pb machine revoke %s: no confirmation code: %s", name, lastBytes(out, 300))
+	}
+	if _, err := e.pb(owner, "machine", "revoke", name, "--confirm", code[1]); err != nil {
+		return err
+	}
+	return e.updateStopped(name)
+}
+
+// updateStopped runs pb update --from twice on a stopped machine: the first moves it to the new candidate, the second
+// is a no-op. Both report ok:true and the new version; the machine stays stopped on exactly one running hostd unit,
+// a new one after the first update and the same one after the second.
+func (e *e2eCore) updateStopped(machine string) error {
+	want := candidateVersion("ok2")
+	if stopped, err := e.stoppedByOwner(machine); err != nil || !stopped {
+		return fmt.Errorf("not stopped before the update (%v)", err)
+	}
+	units, err := e.hostdUnits(machine)
+	if err != nil {
+		return err
+	}
+	for i, changed := range []bool{true, false} {
+		result, err := e.updateFrom(machine, "/home/pbt/pb-cand-ok2")
+		if err != nil {
+			return err
+		}
+		data, _ := result["data"].(map[string]any)
+		if ok, _ := result["ok"].(bool); !ok || data["version"] != want || data["changed"] != changed {
+			return fmt.Errorf("update %d of a stopped machine: %v, want ok:true version %q changed %v", i+1, result, want, changed)
+		}
+		before := units
+		if err := waitFor(30*time.Second, func() error {
+			if v, err := e.pbVersion(machine); err != nil || v != want {
+				return fmt.Errorf("version %q (%v), want %q", v, err, want)
+			}
+			if stopped, err := e.stoppedByOwner(machine); err != nil || !stopped {
+				return fmt.Errorf("machine not stopped after update %d (%v)", i+1, err)
+			}
+			now, err := e.hostdUnits(machine)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(now, ",") || (now == before) == changed {
+				return fmt.Errorf("hostd units %q after update %d, want one unit, different from %q: %v", now, i+1, before, changed)
+			}
+			units = now
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

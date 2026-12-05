@@ -355,8 +355,13 @@ func (e *e2eCore) docker(machine string, args ...string) (string, error) {
 
 // pb runs the installed pb in a machine as its user pbt.
 func (e *e2eCore) pb(machine string, args ...string) (string, error) {
+	return e.pbBound(45*time.Second, machine, args...)
+}
+
+// pbBound is pb with a longer bound for a command that waits on the service (service stop, service start).
+func (e *e2eCore) pbBound(bound time.Duration, machine string, args ...string) (string, error) {
 	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(machine), ".local/bin/pb"}
-	return e.run(45*time.Second, "docker", append(base, args...)...)
+	return e.run(bound, "docker", append(base, args...)...)
 }
 
 func (e *e2eCore) certificates() error {
