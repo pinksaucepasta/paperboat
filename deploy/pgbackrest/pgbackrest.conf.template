@@ -1,0 +1,26 @@
+# Rendered by setup.sh into /etc/pgbackrest/pgbackrest.conf (640 root:postgres). @NAME@ values come from the env file.
+[global]
+repo1-type=sftp
+repo1-sftp-host=@REPO_HOST@
+repo1-sftp-host-port=@REPO_PORT@
+repo1-sftp-host-user=@REPO_USER@
+repo1-sftp-private-key-file=/var/lib/postgresql/.ssh/storagebox_ed25519
+repo1-sftp-host-key-check-type=strict
+repo1-sftp-known-host=/var/lib/postgresql/.ssh/known_hosts
+repo1-sftp-host-key-hash-type=sha256
+# The sub-account home inside its SFTP chroot; its parent is not writable (stanza-create loops on a missing parent).
+repo1-path=@REPO_PATH@
+repo1-retention-full=2
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=@PASSPHRASE@
+compress-type=zst
+process-max=2
+archive-async=y
+spool-path=/var/spool/pgbackrest
+log-level-console=info
+log-level-file=info
+start-fast=y
+
+[paperboat]
+pg1-path=/var/lib/postgresql/@PG_VERSION@/main
+pg1-port=5432

@@ -1,0 +1,10 @@
+[Unit]
+Description=Alert the canary channel when database pgBackRest backups or WAL archiving fail
+
+[Service]
+Type=oneshot
+# User unit on the canary host; paperboat-canary.env sets CANARY_ALERT_THREAD and BACKUP_DB_HOST.
+EnvironmentFile=%h/.config/paperboat-canary.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/paperboat/deploy/pgbackrest/backup_watch.sh
+TimeoutStartSec=90

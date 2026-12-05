@@ -1,0 +1,11 @@
+[Unit]
+Description=pgBackRest %i backup of stanza paperboat
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/bin/pgbackrest --stanza=paperboat --type=%i backup
+TimeoutStartSec=6h
+Nice=10
+IOSchedulingClass=idle
