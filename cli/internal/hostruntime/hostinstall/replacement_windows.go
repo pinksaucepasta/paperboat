@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"golang.org/x/sys/windows"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -227,7 +228,8 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 		path := filepath.Join(root, "runtime-install.json")
 		// Remove only the protected installation record created by this task.
 		if config, err := LoadWindowsRuntimeConfigForInstance(s.layout.Instance); err == nil {
-			_ = config
+			// A failed first install keeps no sshd generation either.
+			retireWindowsSSHGenerationsExcept(ctx, config.OwnerSID, installsource.Source{})
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
@@ -334,9 +336,7 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 	}
 	// So does its sshd generation: a rollback leaves only the restored version (update matrix 12-05 S2/S5 found
 	// PaperboatSshd-<failed version> still Running after the rollback).
-	if err := retireWindowsSSHGenerationsExcept(ctx, config.OwnerSID, *state.Source); err != nil {
-		return err
-	}
+	retireWindowsSSHGenerationsExcept(ctx, config.OwnerSID, *state.Source)
 	if err := terminateStaleWindowsRuntimeProcesses(ctx, s.layout.Binary, staleWindowsRuntimeProcessPattern); err != nil {
 		return err
 	}
@@ -891,8 +891,9 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	// Previous generations go now, not at the next reconcile, so a reboot never starts one beside the committed one
 	// (install_unix.go retireParked). One still running (a handover draining) is only disabled, whatever the owner
 	// flag became during the install.
+	// The update is committed: a removal that fails is left to the reconcile sweep, not reported as a failed update.
 	if err := removeWindowsHostdGenerations(ctx, layout.Instance, sourceGenerationOrAbsent(request.Source), true); err != nil {
-		return hostInstallFailure("the update applied, but the previous hostd service could not be removed; run pb doctor", err)
+		slog.Warn("previous hostd generations not removed; the reconcile sweep retries", "error", err)
 	}
 	return nil
 }

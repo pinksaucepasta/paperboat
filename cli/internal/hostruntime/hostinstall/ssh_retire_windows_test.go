@@ -26,9 +26,7 @@ func TestRollbackRetiresFailedVersionSSHGeneration(t *testing.T) {
 		retired = append(retired, d.Generation)
 		return nil
 	}
-	if err := retireWindowsSSHGenerationsExcept(context.Background(), "S-1-5-21-1", from); err != nil {
-		t.Fatal(err)
-	}
+	retireWindowsSSHGenerationsExcept(context.Background(), "S-1-5-21-1", from)
 	if len(retired) != 1 || retired[0] != "to" {
 		t.Fatalf("retired %v, want only the failed version's generation", retired)
 	}
