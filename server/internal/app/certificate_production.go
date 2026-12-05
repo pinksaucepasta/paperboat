@@ -164,6 +164,7 @@ func newCloudflareDNSZones(cfg config.Config, secrets tunnelcert.EnvironmentRefe
 	certificateConfig := cfg.Certificates
 	dnsProvider, err := tunnelcert.NewCloudflareDNSProvider(tunnelcert.CloudflareDNSConfig{
 		Resolver:       zoneResolver,
+		BaseURL:        certificateConfig.CloudflareAPIURL,
 		ZoneID:         certificateConfig.DNSZoneID,
 		TokenReference: certificateConfig.DNSTokenReference,
 		TokenSource:    secrets,
@@ -174,7 +175,7 @@ func newCloudflareDNSZones(cfg config.Config, secrets tunnelcert.EnvironmentRefe
 		return nil, fmt.Errorf("%w: DNS provider configuration: %w", tunnelv1.ErrCertificateRuntimeUnavailable, err)
 	}
 	publicDNS, err := tunnelcert.NewCloudflareDNSProvider(tunnelcert.CloudflareDNSConfig{
-		Resolver: zoneResolver, ZoneID: certificateConfig.PublicDNSZoneID, TokenReference: certificateConfig.DNSTokenReference,
+		Resolver: zoneResolver, BaseURL: certificateConfig.CloudflareAPIURL, ZoneID: certificateConfig.PublicDNSZoneID, TokenReference: certificateConfig.DNSTokenReference,
 		TokenSource: secrets, HTTPClient: providerHTTPClient("cloudflare-public-dns", cfg.HTTP.RequestTimeout),
 		WriteBase: certificateConfig.DNSWriteBase,
 	})
@@ -223,7 +224,7 @@ func newRegionalCertificateIssuer(cfg config.Config) (*tunnelcert.ACMEIssuer, er
 		return nil, err
 	}
 	provider, err := tunnelcert.NewCloudflareDNSProvider(tunnelcert.CloudflareDNSConfig{
-		ZoneID: cfg.RegionalDNSZoneID, TokenReference: cfg.Certificates.DNSTokenReference, TokenSource: secrets,
+		BaseURL: cfg.Certificates.CloudflareAPIURL, ZoneID: cfg.RegionalDNSZoneID, TokenReference: cfg.Certificates.DNSTokenReference, TokenSource: secrets,
 		HTTPClient: providerHTTPClient("cloudflare-regional-dns", cfg.HTTP.RequestTimeout), WriteBase: cfg.Certificates.DNSWriteBase,
 		Resolver: zoneResolver,
 	})

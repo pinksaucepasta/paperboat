@@ -441,10 +441,12 @@ type Certificates struct {
 	AccountKeyReference string `json:"account_key_reference"`
 	MasterKeyReference  string `json:"master_key_reference"`
 	DNSProvider         string `json:"dns_provider"`
-	DNSZoneID           string `json:"dns_zone_id"`
-	PublicDNSZoneID     string `json:"public_dns_zone_id"`
-	DNSTokenReference   string `json:"dns_token_reference"`
-	ChallengeZone       string `json:"challenge_zone"`
+	// CloudflareAPIURL is the DNS provider's API base; empty is Cloudflare's own (tests point it at a local fake).
+	CloudflareAPIURL  string `json:"cloudflare_api_url"`
+	DNSZoneID         string `json:"dns_zone_id"`
+	PublicDNSZoneID   string `json:"public_dns_zone_id"`
+	DNSTokenReference string `json:"dns_token_reference"`
+	ChallengeZone     string `json:"challenge_zone"`
 	// DNSWriteBase, when set, confines every Cloudflare write to TXT records at or under this name
 	// (a staging server sharing a token with a production zone).
 	DNSWriteBase string `json:"dns_write_base"`

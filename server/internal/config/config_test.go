@@ -451,6 +451,7 @@ func TestCertificatesEnvironmentReferencesOverlayWithoutSecretFields(t *testing.
 				"PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE": "secret://edge/distribution",
 				"PAPERBOAT_CERTIFICATES_OWNER_ID":                          "server_01",
 				"PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS":             "true",
+				"PAPERBOAT_CERTIFICATES_CLOUDFLARE_API_URL":                "http://127.0.0.1:8443/client/v4/",
 			}
 			value, ok := values[name]
 			return value, ok
@@ -464,6 +465,9 @@ func TestCertificatesEnvironmentReferencesOverlayWithoutSecretFields(t *testing.
 	}
 	if !cfg.Certificates.ManageEdgeWildcards {
 		t.Fatal("PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS was not read")
+	}
+	if cfg.Certificates.CloudflareAPIURL != "http://127.0.0.1:8443/client/v4/" {
+		t.Fatal("PAPERBOAT_CERTIFICATES_CLOUDFLARE_API_URL was not read")
 	}
 	if !strings.Contains(cfg.RedactedJSON(), `"public_dns_zone_id": "zone_public"`) {
 		t.Fatal("public zone must be independently configured")
