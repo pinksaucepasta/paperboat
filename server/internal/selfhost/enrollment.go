@@ -244,7 +244,7 @@ func inspectNode(ctx context.Context, c *http.Client, target, secret, nonce stri
 	for attempt := 1; ; attempt++ {
 		e := requestNode(ctx, c, target, secret, map[string]string{"nonce": nonce}, out)
 		var failure *requestNodeFailure
-		if attempt == 3 || !errors.As(e, &failure) || (failure.status != 0 && failure.status != http.StatusServiceUnavailable) {
+		if attempt == 3 || !errors.As(e, &failure) || !retryableInspection(failure, e) {
 			return e
 		}
 		select {
@@ -253,6 +253,20 @@ func inspectNode(ctx context.Context, c *http.Client, target, secret, nonce stri
 		case <-time.After(backoff.Retry(attempt, 200*time.Millisecond, time.Second)):
 		}
 	}
+}
+
+// retryableInspection is a helper busy with its state lock (503) or a connection that failed before any response.
+// A certificate or pin failure is never transient: the endpoint is not the node the code names.
+func retryableInspection(failure *requestNodeFailure, err error) bool {
+	if failure.status != 0 {
+		return failure.status == http.StatusServiceUnavailable
+	}
+	var verification *tls.CertificateVerificationError
+	var unknown x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	return !errors.Is(err, ErrUnauthorized) && !errors.As(err, &verification) && !errors.As(err, &unknown) &&
+		!errors.As(err, &hostname) && !errors.As(err, &invalid)
 }
 
 // inspected is a node that proved it holds the code's identity, before anything is recorded.

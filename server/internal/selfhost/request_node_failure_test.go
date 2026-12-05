@@ -2,6 +2,8 @@ package selfhost
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
@@ -224,5 +227,23 @@ func TestInspectNodeRetriesBusyHelperAndTransportFailure(t *testing.T) {
 	})
 	if err := inspectNode(context.Background(), client, "https://node.invalid/v1/selfhost/inspect", "s", "n", new(Inspection)); !errors.Is(err, ErrUnauthorized) || calls != 1 {
 		t.Fatalf("definite answer was retried: err=%v calls=%d", err, calls)
+	}
+	// A pin or certificate failure is the wrong endpoint, never a transient one; a helper that stays busy gets 3 tries.
+	for name, fail := range map[string]error{"pin": ErrUnauthorized, "certificate": &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}} {
+		calls = 0
+		client = requestNodeTestClient(func(*http.Request) (*http.Response, error) { calls++; return nil, fail })
+		if err := inspectNode(t.Context(), client, "https://node.invalid/v1/selfhost/inspect", "s", "n", new(Inspection)); err == nil || calls != 1 {
+			t.Fatalf("%s failure was retried: err=%v calls=%d", name, err, calls)
+		}
+	}
+	calls = 0
+	client = requestNodeTestClient(func(request *http.Request) (*http.Response, error) {
+		calls++
+		return requestNodeTestResponse(request, http.StatusServiceUnavailable, &requestNodeBody{reader: strings.NewReader("busy")}), nil
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second) // hang guard for a regressed loop
+	defer cancel()
+	if err := inspectNode(ctx, client, "https://node.invalid/v1/selfhost/inspect", "s", "n", new(Inspection)); err == nil || calls != 3 {
+		t.Fatalf("busy helper: err=%v calls=%d, want an error after 3 calls", err, calls)
 	}
 }
