@@ -43,3 +43,22 @@ func TestInstallationTargetOfOfficialSourceVerifiesWhereTheCustomOneDoesNot(t *t
 		t.Fatalf("official target: %v", err)
 	}
 }
+
+// An official build over a canary or dev install (no descriptor) gets its own; over an official one only the version moves.
+func TestRetargetInstallationGivesOfficialBuildsADescriptor(t *testing.T) {
+	previousRelease := buildinfo.DefaultReleaseURL
+	t.Cleanup(func() { buildinfo.DefaultReleaseURL = previousRelease })
+	buildinfo.DefaultReleaseURL = "https://releases.example.test/downloads/"
+	official := installsource.Source{Version: "2026.12.05.2", Platform: runtime.GOOS, Architecture: runtime.GOARCH, Distribution: installsource.Official}
+	fresh := RetargetInstallation(bootstrap.ArtifactTarget{}, official)
+	if err := bootstrap.VerifyArtifactTarget(fresh); err != nil || fresh.Platform != runtime.GOOS || fresh.Version != official.Version {
+		t.Fatalf("over a custom install: %+v (%v)", fresh, err)
+	}
+	kept := fresh
+	kept.RepositoryURL = "https://other.example.test/releases/"
+	official.Version = "2026.12.06.1"
+	moved := RetargetInstallation(kept, official)
+	if moved.RepositoryURL != kept.RepositoryURL || moved.Version != official.Version || bootstrap.VerifyArtifactTarget(moved) != nil {
+		t.Fatalf("over an official install: %+v", moved)
+	}
+}

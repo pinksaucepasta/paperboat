@@ -67,16 +67,7 @@ func ActivatePreparedWindowsUpdate(ctx context.Context, ownerSID, executable str
 	if previous.Source != identity.Source {
 		return ErrInvalidRequest
 	}
-	request := Request{
-		Schema: SchemaV1, Platform: "windows", OwnerSID: ownerSID, User: previous.User,
-		Executable: executable, Source: source, Artifact: previous.Artifact,
-		SessionOwnerGeneration: previous.SessionOwnerGeneration,
-		StateRoot:              previous.StateRoot, WorkspaceRoot: previous.Workspace,
-		Home: filepath.Dir(previous.StateRoot), ControlURL: previous.ControlURL,
-		UserMachineID: previous.MachineID, HelperListenAddress: previous.ListenAddress,
-		Force: force, RollbackIdentity: &identity,
-	}
-	request.Artifact = RetargetInstallation(request.Artifact, source)
+	request := preparedWindowsRequest(previous, ownerSID, executable, source, force, identity)
 	if err := Validate(request, 0); err != nil {
 		return err
 	}
@@ -107,4 +98,17 @@ func ActivatePreparedWindowsUpdate(ctx context.Context, ownerSID, executable str
 		}
 		return EnsureCommittedWindowsHostdReady(ctx, request)
 	}, hooks)
+}
+
+// preparedWindowsRequest is the replacement of the installed configuration by the prepared official build.
+func preparedWindowsRequest(previous WindowsRuntimeConfig, ownerSID, executable string, source installsource.Source, force bool, identity WindowsRollbackIdentity) Request {
+	return Request{
+		Schema: SchemaV1, Platform: "windows", OwnerSID: ownerSID, User: previous.User,
+		Executable: executable, Source: source, Artifact: RetargetInstallation(previous.Artifact, source),
+		SessionOwnerGeneration: previous.SessionOwnerGeneration,
+		StateRoot:              previous.StateRoot, WorkspaceRoot: previous.Workspace,
+		Home: filepath.Dir(previous.StateRoot), ControlURL: previous.ControlURL,
+		UserMachineID: previous.MachineID, HelperListenAddress: previous.ListenAddress,
+		Force: force, RollbackIdentity: &identity,
+	}
 }
