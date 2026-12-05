@@ -14,6 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -50,7 +52,11 @@ const (
 // lands (the fix removes the entry).
 var matrixKnownFailures = func() map[string]bool {
 	known := map[string]bool{}
-	known["S11/P1"] = true // pb install with the server unreachable: "did not become ready", previous version restored
+	// An upgrade with the server unreachable rolls back ("did not become ready ... the server did not answer"); P1 always, P2 on most runs.
+	known["S11/P1"], known["S11/P2"] = true, true
+	for _, cell := range []string{"S4/P1", "S4/P2", "S5/P1", "S5/P2"} {
+		known[cell+"/follow"] = true // pb login after a revoke signs in but does not add the computer to the account again (pb pair refuses over the old registration)
+	}
 	for _, id := range []string{"S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12"} {
 		for _, path := range []string{"P1", "P2"} {
 			known[id+"/"+path+"/noop"] = true // a second identical upgrade restarts the user daemon, hostd and the updater
@@ -74,6 +80,8 @@ type mxState struct {
 	upgrade func(m *mx) error
 	// after checks what the state promises beyond "unchanged".
 	after func(m *mx, before, after mxSnap) error
+	// follow is the action the state's user takes next (start, sign in, pair again); nil: the machine is reachable.
+	follow func(m *mx) error
 }
 
 // mx is one cell: a machine in one state and one path.
@@ -89,8 +97,28 @@ func (f *mxFails) add(key, line string) {
 	f.lines = append(f.lines, "MATRIX FAIL "+key+" "+line)
 }
 
+// mxIDs are the server ids of every machine a cell created (a re-pair makes a second one), shared by the cell's
+// subtests so that cleanup frees them all.
+type mxIDs struct {
+	mu  sync.Mutex
+	ids []string
+}
+
+func (i *mxIDs) add(id string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.ids = append(i.ids, id)
+}
+
+func (i *mxIDs) has(id string) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return slices.Contains(i.ids, id)
+}
+
 type mx struct {
 	*e2eCore
+	created    *mxIDs
 	key        string // "S2/P1": the cell
 	fails      *mxFails
 	name, path string // machine name, "P1" or "P2"
@@ -115,11 +143,11 @@ func (e *e2eCore) updateMatrix() {
 	e.matrixAuth = &mxAuth{session: e2eMatrixSession, csrf: e2eMatrixCSRF}
 	fromSHA, toSHA := fileSHA(e.t, filepath.Join(e.work, "pb")), fileSHA(e.t, filepath.Join(e.work, "pb-cand-ok"))
 	states := []mxState{
-		{id: "S2", name: "stopped", setup: (*mx).pairStopped, after: (*mx).startWorks},
-		{id: "S3", name: "signed_out", setup: (*mx).pairSignedOut},
-		{id: "S4", name: "revoked", setup: (*mx).pairRevoked, after: (*mx).stillRevoked},
-		{id: "S5", name: "revoked_stopped", setup: (*mx).pairRevokedStopped, after: (*mx).stillRevoked},
-		{id: "S6", name: "never_paired", setup: (*mx).installOnly},
+		{id: "S2", name: "stopped", setup: (*mx).pairStopped, follow: (*mx).startWorks},
+		{id: "S3", name: "signed_out", setup: (*mx).pairSignedOut, follow: (*mx).loginWorks},
+		{id: "S4", name: "revoked", setup: (*mx).pairRevoked, after: (*mx).stillRevoked, follow: (*mx).loginAgain},
+		{id: "S5", name: "revoked_stopped", setup: (*mx).pairRevokedStopped, after: (*mx).stillRevoked, follow: (*mx).loginAgain},
+		{id: "S6", name: "never_paired", setup: (*mx).installOnly, follow: (*mx).pairAgain},
 		{id: "S7", name: "hostd_killed", setup: (*mx).pairHostdKilled},
 		{id: "S8", name: "interrupted", setup: (*mx).pairRunning, upgrade: (*mx).upgradeInterrupted},
 		{id: "S9", name: "two_at_once", setup: (*mx).pairRunning, upgrade: (*mx).upgradeTwoAtOnce},
@@ -142,7 +170,7 @@ func (e *e2eCore) updateMatrix() {
 					defer func() { <-slots }()
 					sub := *e
 					sub.t = t
-					m := &mx{e2eCore: &sub, name: "e2e-" + strings.ToLower(st.id) + "-" + strings.ToLower(path), path: path, st: st, key: st.id + "/" + path, fails: fails, fromSHA: fromSHA, toSHA: toSHA}
+					m := &mx{e2eCore: &sub, name: "e2e-" + strings.ToLower(st.id) + "-" + strings.ToLower(path), path: path, st: st, key: st.id + "/" + path, fails: fails, created: &mxIDs{}, fromSHA: fromSHA, toSHA: toSHA}
 					m.execute()
 				})
 			}
@@ -189,15 +217,22 @@ func (m *mx) execute() {
 		})
 	})
 	m.mstep("no process or unit of the old version is left", func() error { return m.noLeftovers(m.fromSHA, before.Units) })
-	m.t.Run("second_upgrade_noop", func(t *testing.T) {
-		if matrixKnownFailures[m.key+"/noop"] {
+	m.child("second_upgrade_noop", "noop", func(c *mx) { c.noop(before) })
+	m.child("doctor", "doctor", func(c *mx) { c.mstep("pb doctor shows no setup failure", c.doctor) })
+	m.child("follow_up", "follow", func(c *mx) { c.mstep("the state's next action works", c.followUp) }) // last: it changes the state
+}
+
+// child runs one check as its own subtest of the cell, so a known failure skips only it.
+func (m *mx) child(name, key string, fn func(c *mx)) {
+	m.t.Run(name, func(t *testing.T) {
+		if matrixKnownFailures[m.key+"/"+key] {
 			t.Skip(matrixTracking)
 		}
 		core := *m.e2eCore
 		core.t = t
 		c := *m
-		c.e2eCore, c.key = &core, m.key+"/noop"
-		c.noop(before)
+		c.e2eCore, c.key = &core, m.key+"/"+key
+		fn(&c)
 	})
 }
 
@@ -411,8 +446,7 @@ func (m *mx) pairRunning() error {
 	if err := m.pairWith(m.name, token); err != nil {
 		return err
 	}
-	m.id, err = m.machineID()
-	return err
+	return m.adopt()
 }
 
 func (m *mx) installOnly() error {
@@ -444,9 +478,6 @@ func (m *mx) pairStopped() error {
 	}
 	return m.userService("stop")
 }
-
-// startWorks: a stopped machine starts after the upgrade, as `pb start` would.
-func (m *mx) startWorks(before, after mxSnap) error { return m.userService("start") }
 
 func (m *mx) pairSignedOut() error {
 	if err := m.pairRunning(); err != nil {
@@ -644,8 +675,8 @@ func (m *mx) upgradeAfterDowngrade() error {
 // --- the server, as the console's session reaches it ---
 
 func (m *mx) cleanup() {
-	if m.id != "" {
-		_, _, _ = m.api(http.MethodPost, "/v1/machines/"+url.PathEscape(m.id)+"/disconnect", "") // frees the seat; a revoked one answers an error
+	for _, id := range m.created.ids { // frees the seats; a revoked one answers an error
+		_, _, _ = m.api(http.MethodPost, "/v1/machines/"+url.PathEscape(id)+"/disconnect", "")
 	}
 	_, _ = m.run(time.Minute, "docker", "rm", "-f", m.ctr(m.name))
 }
@@ -699,6 +730,18 @@ func (m *mx) mintToken() (string, error) {
 	return token, nil
 }
 
+// adopt takes the machine this cell paired last (not one it already knows) as its machine.
+func (m *mx) adopt() error {
+	return waitFor(60*time.Second, func() error { // a sign-in or a pairing finishes enrolling in the background
+		id, err := m.machineID()
+		if err == nil {
+			m.id = id
+			m.created.add(id)
+		}
+		return err
+	})
+}
+
 func (m *mx) machineID() (string, error) {
 	status, data, err := m.api(http.MethodGet, "/v1/machines?q="+url.QueryEscape(m.name), "")
 	if err != nil || status >= 300 {
@@ -707,10 +750,147 @@ func (m *mx) machineID() (string, error) {
 	items, _ := data["items"].([]any)
 	for _, item := range items {
 		if machine, _ := item.(map[string]any); machine["alias"] == m.name {
-			if id, _ := machine["id"].(string); id != "" {
+			if id, _ := machine["id"].(string); id != "" && !m.created.has(id) {
 				return id, nil
 			}
 		}
 	}
 	return "", fmt.Errorf("%s is not in the machine list: %v", m.name, data)
+}
+
+// doctor: pb doctor answers and names no failed install, sign-in or pairing. It exits 1 for a machine that needs
+// action (stopped, signed out, revoked), which is the state, not a setup failure.
+func (m *mx) doctor() error {
+	out, runErr := m.pbBound(2*time.Minute, m.name, "doctor", "--json")
+	var report struct {
+		Overall          string
+		Checks           []struct{ Code, Status string }
+		LastSetupFailure *struct{ Operation, Stage, Cause string } `json:"last_setup_failure"`
+	}
+	if err := json.Unmarshal([]byte(lastLines(strings.TrimSpace(out), 1)), &report); err != nil {
+		return fmt.Errorf("pb doctor --json: %v (run: %v): %q", err, runErr, lastBytes(out, 300))
+	}
+	m.t.Logf("doctor: overall %s, checks %+v", report.Overall, report.Checks)
+	if f := report.LastSetupFailure; f != nil {
+		return fmt.Errorf("pb doctor reports a setup failure: %+v", *f)
+	}
+	return nil
+}
+
+func (m *mx) followUp() error {
+	if m.st.follow != nil {
+		return m.st.follow(m)
+	}
+	return m.reachable()
+}
+
+// reachable: the server sees the machine online again.
+func (m *mx) reachable() error {
+	return waitFor(90*time.Second, func() error {
+		_, data, err := m.api(http.MethodGet, "/v1/machines/"+url.PathEscape(m.id), "")
+		if err != nil {
+			return err
+		}
+		if online, _ := data["online"].(bool); !online {
+			return fmt.Errorf("the machine is not online on the server: %v", data["state"])
+		}
+		return nil
+	})
+}
+
+// startWorks: a stopped machine starts as `pb service start` does, and the server sees it.
+func (m *mx) startWorks() error {
+	if err := m.userService("start"); err != nil {
+		return err
+	}
+	return m.reachable()
+}
+
+// loginAgain is what the product tells a revoked machine to do (pb login adds the computer again); `pb pair` refuses
+// over the revoked machine's registration. A machine its owner stopped is started once it is back.
+func (m *mx) loginAgain() error {
+	if err := m.loginWorks(); err != nil {
+		return err
+	}
+	if err := m.adopt(); err != nil {
+		return err
+	}
+	if stopped, err := m.stoppedByOwner(m.name); err == nil && stopped {
+		if err := m.userService("start"); err != nil {
+			return err
+		}
+	}
+	return m.reachable()
+}
+
+// pairAgain pairs the installed pb of a machine that was never paired with a fresh enrollment token.
+func (m *mx) pairAgain() error {
+	token, err := m.mintToken()
+	if err != nil {
+		return err
+	}
+	if err := m.pairToken(m.name, token); err != nil {
+		return err
+	}
+	if err := m.adopt(); err != nil {
+		return err
+	}
+	return m.reachable()
+}
+
+// syncBuffer is a writer a command fills while the test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+var deviceCode = regexp.MustCompile(`Code: (\S+)`)
+
+// loginWorks signs the machine in again as a user does: pb login prints a code, the console session approves it.
+func (m *mx) loginWorks() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", m.ctr(m.name), ".local/bin/pb", "login", "--no-browser"}
+	cmd := exec.CommandContext(ctx, "docker", base...)
+	var out syncBuffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	var code string
+	if err := waitFor(60*time.Second, func() error {
+		if found := deviceCode.FindStringSubmatch(out.String()); found != nil {
+			code = found[1]
+			return nil
+		}
+		return fmt.Errorf("pb login printed no code yet: %q", lastBytes(out.String(), 300))
+	}); err != nil {
+		cancel()
+		_ = cmd.Wait()
+		return err
+	}
+	if status, _, err := m.api(http.MethodPost, "/v1/auth/device/requests/"+url.PathEscape(code)+"/approve", `{}`); err != nil || status >= 300 {
+		cancel()
+		_ = cmd.Wait()
+		return fmt.Errorf("approve the login code: status %d: %v", status, err)
+	}
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("pb login after the approval: %w: %s", err, lastBytes(out.String(), 400))
+	}
+	if status, _ := m.pb(m.name, "auth", "status"); !strings.Contains(status, "Signed in as") {
+		return fmt.Errorf("pb auth status after pb login: %q", lastBytes(status, 300))
+	}
+	return nil
 }

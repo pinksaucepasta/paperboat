@@ -568,6 +568,11 @@ func (e *e2eCore) pairWith(name, token string) error {
 	if err := e.installPB(name); err != nil {
 		return err
 	}
+	return e.pairToken(name, token)
+}
+
+// pairToken pairs the installed pb of the machine with an enrollment token.
+func (e *e2eCore) pairToken(name, token string) error {
 	tokenFile := filepath.Join(e.work, "token-"+name)
 	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
 		return err
