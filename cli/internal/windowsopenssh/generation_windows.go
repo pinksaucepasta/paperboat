@@ -309,7 +309,8 @@ func installGenerationService(ctx context.Context, d GenerationDescriptor) error
 	}
 	defer manager.Disconnect()
 	item, err := manager.OpenService(d.ServiceName())
-	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+	created := errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST)
+	if created {
 		item, err = manager.CreateService(d.ServiceName(), d.Executable, mgr.Config{DisplayName: "Paperboat OpenSSH generation", Description: "Loopback-only managed SSH generation", StartType: mgr.StartAutomatic, ErrorControl: mgr.ErrorNormal, ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED}, generationArguments(d)...)
 	}
 	if err != nil {
@@ -339,7 +340,10 @@ func installGenerationService(ctx context.Context, d GenerationDescriptor) error
 	if err := item.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return err
 	}
-	return waitForServiceState(ctx, item, svc.Running, 30*time.Second)
+	if err := waitForServiceState(ctx, item, svc.Running, 30*time.Second); err != nil || !created {
+		return err
+	}
+	return service.KeepWindowsGenerationDisabled(manager, item, d.ServiceName())
 }
 func allocateGenerationPort(ctx context.Context, ownerSID, generation string) (uint16, error) {
 	digest := sha256.Sum256([]byte(ownerSID + generation))

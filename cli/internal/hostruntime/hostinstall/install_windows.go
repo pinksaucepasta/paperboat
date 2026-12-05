@@ -1850,7 +1850,7 @@ func EnsureCommittedWindowsHostdReady(ctx context.Context, request Request) erro
 		if inspectErr != nil {
 			return hostInstallFailure("inspect Paperboat host service", lastErr, inspectErr)
 		}
-		if !status.Registered || !status.Enabled {
+		if !status.Registered || !status.Enabled && !status.Running { // the owner may have set a running hostd Disabled (S10)
 			return hostInstallFailure("Paperboat host service is not registered and enabled", ErrInvalidRequest, lastErr)
 		}
 		if !status.Running {

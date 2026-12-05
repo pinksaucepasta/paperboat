@@ -788,7 +788,51 @@ func (WindowsController) Apply(ctx context.Context, definitionPath string, upgra
 	// already registered and still completing its bounded startup. Querying the
 	// authoritative state avoids reporting a failed install when SCM transitions
 	// the same process to Running moments later.
-	return waitWindowsService(operationCtx, service, svc.Running)
+	// Only session owners: hostd and carrier generations are disabled after the replacement commits (KeepDisabled),
+	// since the install's readiness gates inspect them first.
+	if err := waitWindowsService(operationCtx, service, svc.Running); err != nil || existing {
+		return err
+	}
+	if _, _, owner := sessionOwnerNameParts(definition.Name); !owner {
+		return nil
+	}
+	return KeepWindowsGenerationDisabled(manager, service, definition.Name)
+}
+
+// KeepWindowsGenerationDisabled sets a just created and started generation service (<role>-<instance>-<generation>)
+// Disabled when another generation of the same role and instance is Disabled: the owner's choice outlives an update
+// (update matrix S10). It runs after the start because SCM refuses to start a Disabled service.
+func KeepWindowsGenerationDisabled(manager *mgr.Mgr, created *mgr.Service, name string) error {
+	parts := strings.Split(name, "-")
+	if len(parts) != 3 {
+		return nil
+	}
+	prefix := strings.ToLower(parts[0] + "-" + parts[1] + "-")
+	names, err := manager.ListServices()
+	if err != nil {
+		return err
+	}
+	for _, other := range names {
+		if !strings.HasPrefix(strings.ToLower(other), prefix) || strings.EqualFold(other, name) {
+			continue
+		}
+		sibling, err := manager.OpenService(other)
+		if err != nil {
+			continue
+		}
+		config, err := sibling.Config()
+		_ = sibling.Close()
+		if err != nil || config.StartType != mgr.StartDisabled {
+			continue
+		}
+		current, err := created.Config()
+		if err != nil {
+			return err
+		}
+		current.StartType = mgr.StartDisabled
+		return created.UpdateConfig(current)
+	}
+	return nil
 }
 
 func (WindowsController) Remove(ctx context.Context, definitionPath string) (resultErr error) {
