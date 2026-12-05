@@ -6,6 +6,9 @@ import (
 )
 
 func TestCaptureGatewayKeepsItsStageAndCodeOncePerKind(t *testing.T) {
+	// The once-per-kind memory is process-global; a repeat under -count would find the kind already recorded.
+	ResetGatewayReports()
+	t.Cleanup(ResetGatewayReports)
 	var seen []Fault
 	restore := InstallFaultObserver(func(_ context.Context, f Fault) { seen = append(seen, f) })
 	defer restore()

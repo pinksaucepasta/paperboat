@@ -24,6 +24,9 @@ func (e stagedProxyFailure) Unwrap() error           { return e.cause }
 func (e stagedProxyFailure) DiagnosticStage() string { return "grant_issue" }
 
 func TestProxyFailureIsDiagnosableOfflineAndRecovers(t *testing.T) {
+	// CaptureGateway answers a repeated kind from process-global memory; start clean so -count repeats record again.
+	errorreport.ResetGatewayReports()
+	t.Cleanup(errorreport.ResetGatewayReports)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !supportref.Valid(r.Header.Get(supportref.Header)) {
 			t.Error("gateway request lost its support reference")
