@@ -79,14 +79,22 @@ func TestPoolsReleaseIdleConnectionsWithinMinutes(t *testing.T) {
 	}
 }
 
-// CI's test DSN raises statement_timeout for its shared server; the 30 s default must not override it.
-func TestPoolConfigKeepsSessionSettingsTheDSNNames(t *testing.T) {
-	cfg := config.Database{Driver: "postgres"}
-	pool, err := newPoolConfig(cfg, "postgres://app@db.example.test/paperboat_test?statement_timeout=600000", 2, nil)
+// CI's test DSN raises statement_timeout for its shared server: a timeout the DSN names wins over the default, an
+// explicitly configured timeout wins over the DSN, and search_path and jit always apply.
+func TestPoolConfigKeepsTimeoutsTheDSNNames(t *testing.T) {
+	cfg := config.Database{Driver: "postgres", LockTimeout: 2 * time.Second}
+	dsn := "postgres://app@db.example.test/paperboat_test?statement_timeout=600000&lock_timeout=600000&search_path=public&jit=on"
+	pool, err := newPoolConfig(cfg, dsn, 2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := pool.ConnConfig.RuntimeParams, sessionSettings(cfg); got["statement_timeout"] != "600000" || got["lock_timeout"] != want["lock_timeout"] {
-		t.Fatalf("runtime params = %v, want the DSN's statement_timeout and the default lock_timeout %s", got, want["lock_timeout"])
+	got, want := pool.ConnConfig.RuntimeParams, sessionSettings(cfg)
+	if got["statement_timeout"] != "600000" {
+		t.Errorf("statement_timeout = %q, want the DSN's 600000", got["statement_timeout"])
+	}
+	for _, name := range []string{"lock_timeout", "idle_in_transaction_session_timeout", "search_path", "jit"} {
+		if got[name] != want[name] {
+			t.Errorf("%s = %q, want %q", name, got[name], want[name])
+		}
 	}
 }

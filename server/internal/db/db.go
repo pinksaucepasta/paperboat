@@ -178,11 +178,18 @@ func newPoolConfig(cfg config.Database, dsn string, maxConns int32, observer *qu
 		return nil, err
 	}
 	if cfg.SendsStartupParams() {
+		// A timeout the DSN names wins over the default but not over cfg (CI's test DSN raises statement_timeout
+		// for its shared server); search_path and jit always apply.
+		dsnMayOverride := map[string]bool{
+			"statement_timeout":                   cfg.StatementTimeout == 0,
+			"lock_timeout":                        cfg.LockTimeout == 0,
+			"idle_in_transaction_session_timeout": cfg.IdleInTransactionTimeout == 0,
+		}
 		for name, value := range sessionSettings(cfg) {
-			// A setting the DSN names explicitly wins (CI's test DSN raises statement_timeout for its shared server).
-			if _, named := poolConfig.ConnConfig.RuntimeParams[name]; !named {
-				poolConfig.ConnConfig.RuntimeParams[name] = value
+			if _, named := poolConfig.ConnConfig.RuntimeParams[name]; named && dsnMayOverride[name] {
+				continue
 			}
+			poolConfig.ConnConfig.RuntimeParams[name] = value
 		}
 	}
 	poolConfig.MaxConnLifetime = 30 * time.Minute
