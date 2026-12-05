@@ -29,34 +29,46 @@ func (e *e2eCore) updateFromRollback() {
 func candidateVersion(fault string) string { return "dev-e2e-cand-" + fault }
 
 func (e *e2eCore) buildUpdateCandidates() error {
-	p := "github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	hook := "github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd.e2eHostdFaultMode"
-	url := e.serverURL()
 	for _, fault := range []string{"exit", "degraded", "late", "ok"} {
-		flags := fmt.Sprintf("-X %[1]s.Version=%[2]s -X %[1]s.Commit=e2e -X %[1]s.ProtocolVersion=1 -X %[1]s.DefaultServerURL=%[3]s -X %[1]s.DefaultReleaseURL=%[3]s", p, candidateVersion(fault), url)
-		args := []string{"build", "-trimpath"}
-		if fault != "ok" {
-			flags += " -X " + hook + "=" + fault
-			args = append(args, "-tags", "pbe2efault")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		out := filepath.Join(e.work, "pb-cand-"+fault)
-		cmd := exec.CommandContext(ctx, "go", append(args, "-ldflags", flags, "-o", out, "./cmd/pb")...)
-		cmd.Dir, cmd.Env = filepath.Join(e.root, "cli"), append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
-		b, err := cmd.CombinedOutput()
-		cancel()
-		if err != nil {
-			return fmt.Errorf("go build candidate %s: %w: %s", fault, err, lastBytes(string(b), 2000))
-		}
-		dst := "/home/pbt/pb-cand-" + fault
-		if _, err := e.run(time.Minute, "docker", "cp", out, e.ctr(e.machines[0])+":"+dst); err != nil {
+		if err := e.buildCandidate(fault); err != nil {
 			return err
 		}
-		if _, err := e.docker(e.machines[0], "chown", "pbt:pbt", dst); err != nil {
+		if err := e.copyCandidate(e.machines[0], fault); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// buildCandidate builds the candidate of one fault mode (or "ok") into the work directory.
+func (e *e2eCore) buildCandidate(fault string) error {
+	p := "github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	hook := "github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd.e2eHostdFaultMode"
+	url := e.serverURL()
+	flags := fmt.Sprintf("-X %[1]s.Version=%[2]s -X %[1]s.Commit=e2e -X %[1]s.ProtocolVersion=1 -X %[1]s.DefaultServerURL=%[3]s -X %[1]s.DefaultReleaseURL=%[3]s", p, candidateVersion(fault), url)
+	args := []string{"build", "-trimpath"}
+	if fault != "ok" {
+		flags += " -X " + hook + "=" + fault
+		args = append(args, "-tags", "pbe2efault")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", append(args, "-ldflags", flags, "-o", filepath.Join(e.work, "pb-cand-"+fault), "./cmd/pb")...)
+	cmd.Dir, cmd.Env = filepath.Join(e.root, "cli"), append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("go build candidate %s: %w: %s", fault, err, lastBytes(string(b), 2000))
+	}
+	return nil
+}
+
+// copyCandidate puts the built candidate at /home/pbt/pb-cand-<fault> in the machine.
+func (e *e2eCore) copyCandidate(machine, fault string) error {
+	dst := "/home/pbt/pb-cand-" + fault
+	if _, err := e.run(time.Minute, "docker", "cp", filepath.Join(e.work, "pb-cand-"+fault), e.ctr(machine)+":"+dst); err != nil {
+		return err
+	}
+	_, err := e.docker(machine, "bash", "-c", "chown pbt:pbt "+dst+" && chmod 755 "+dst) // `pb install` refuses a group-writable binary
+	return err
 }
 
 // hostdUnits lists the running hostd generation units, sorted, as systemd reports them.

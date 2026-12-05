@@ -144,6 +144,9 @@ func TestE2EServe(t *testing.T) {
 	// TestE2ECore's team: usr_e2e owns the paid team e2e-team (machine e2e-t); usr_e2e2 is a member with a personal machine (e2e-d).
 	for _, statement := range []string{
 		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('usr_e2e2','workos_e2e2','e2e2@example.test','active')`,
+		// The upgrade matrix's own account (e2e_update_matrix_test.go): 22 short-lived machines never touch the seats of the others.
+		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('` + e2eMatrixAccount + `','workos_e2e3','e2e3@example.test','active')`,
+		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e3','` + e2eMatrixAccount + `','sub_e2e3','connected-test','active',40,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e2','usr_e2e2','sub_e2e2','connected-test','active',3,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 		`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES('` + e2eTeam + `','usr_e2e',1)`,
 		`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES('` + e2eTeam + `','usr_e2e',1,'admin',true),('` + e2eTeam + `','usr_e2e2',1,'member',true)`,
@@ -153,7 +156,7 @@ func TestE2EServe(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, s := range []struct{ id, user, session, csrf string }{{"session_e2e", account, session, csrf}, {"session_e2e2", "usr_e2e2", session + "-2", csrf + "-2"}} {
+	for _, s := range []struct{ id, user, session, csrf string }{{"session_e2e", account, session, csrf}, {"session_e2e2", "usr_e2e2", session + "-2", csrf + "-2"}, {"session_e2e3", e2eMatrixAccount, e2eMatrixSession, e2eMatrixCSRF}} {
 		if _, err := application.db.SQL().ExecContext(ctx, `INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES($4,$1,$2,$3,now()+interval '1 day',$4,now()+interval '1 day')`, s.user, hash(s.session), hash(s.csrf), s.id); err != nil {
 			t.Fatal(err)
 		}
