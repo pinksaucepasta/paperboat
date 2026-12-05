@@ -110,6 +110,12 @@ ROWS = {
 }
 
 
+def real_env(ids):
+    """The environment of a cell running these rows: E2E_REAL_HOSTS=1 when one of them needs a real machine, so that
+    fixtures/pool.py never offers it a box (tools/device-smoke/boxpool.sh)."""
+    return {'E2E_REAL_HOSTS': '1'} if any(ROWS.get(i, Row('', '')).real for i in ids) else {}
+
+
 def groups():
     """{group name: [ids]} of the SHARED and LAST rows."""
     named = {}

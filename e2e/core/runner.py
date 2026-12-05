@@ -74,7 +74,7 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
         with open(directory / 'process.log', 'wb') as output:
             process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT,
                                        stdin=subprocess.DEVNULL, start_new_session=True,
-                                       env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {})))
+                                       env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {}), **plans.real_env([test.id])))
             hung = False
             try:
                 process.wait(QUEUE_WAIT + RUNNER_WAIT + SETUP_BUDGET + test.timeout + CLEANUP_GRACE)
@@ -121,7 +121,7 @@ def launch_group(run_dir, run_id, group, broken, announce, extra_env=None):
     with open(directory / 'process.log', 'wb') as output:
         process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                    start_new_session=True,
-                                   env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {})))
+                                   env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {}), **plans.real_env(group.ids)))
         hung = False
         try:
             process.wait(budget)

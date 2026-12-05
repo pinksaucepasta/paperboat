@@ -23,7 +23,7 @@ import threading
 import time
 from typing import NamedTuple
 
-from e2e.core import platforms as P, verdict as V
+from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import modal_host
 from e2e.platforms import guard
 from e2e.platforms.ssh import SshHost
@@ -38,6 +38,7 @@ STATIC_HOSTS = Path(os.environ.get('E2E_STATIC_HOSTS')
 STATIC_PLATFORMS = {P.LINUX_POOL: P.LINUX, 'macpool': P.MACOS, 'winpool': P.WINDOWS}
 STATIC_NAME = re.compile(r'(?!(?:linux|circle|mac|win)pool\b)[A-Za-z0-9][A-Za-z0-9._-]{0,62}')
 STATIC_ALIAS = re.compile(r'(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,62}@)?[A-Za-z0-9][A-Za-z0-9._-]{0,252}')
+BOX_PREFIX = 'az-box-'  # a box: a privileged systemd container on a claimed pool host (tools/device-smoke/boxpool.sh)
 HOLD_MINUTES = 20   # a dead cell's runner is free again after this long
 RENEW_SECONDS = 240
 
@@ -287,6 +288,10 @@ class Claim:
         done = run_tool('free', self.name)
         if done.returncode:
             raise AssertionError(f'runner free {self.name} failed: {done.stderr[-300:]}')
+        if self.name.startswith(BOX_PREFIX):  # the last box of a host to be freed hands the host back
+            reaped = subprocess.run(['bash', str(config.DEVICE_SMOKE / 'boxpool.sh'), 'reap'], capture_output=True, text=True,
+                                    timeout=300, check=False, stdin=subprocess.DEVNULL)
+            self.log(f'boxpool reap: exit {reaped.returncode} {(reaped.stdout + reaped.stderr)[-200:].strip()}')
 
 
 def free_quietly(claim, log):
@@ -329,8 +334,9 @@ UNLISTED = 'the runner tool does not list this static host, so it cannot be lock
 def static_candidates(pool, text, rejected, log=lambda text: None):
     """(free, unlisted): the golden static hosts serving `pool` that the board shows up and FREE, and those it does
     not list at all (the runner tool cannot lock them)."""
-    names = offered([host.name for host in static_hosts().values() if host.platform == STATIC_PLATFORMS.get(pool)],
-                    rejected, log)
+    real = os.environ.get('E2E_REAL_HOSTS') == '1'  # a cell with a row that needs a real machine (plan.ROWS `real`)
+    names = offered([host.name for host in static_hosts().values() if host.platform == STATIC_PLATFORMS.get(pool)
+                     and not (real and host.name.startswith(BOX_PREFIX))], rejected, log)
     lines = {parts[0]: parts[1:3] for parts in (line.split() for line in text.splitlines()) if len(parts) >= 3}
     return ([name for name in names if lines.get(name) == ['up', 'FREE']],
             [name for name in names if name not in lines])
