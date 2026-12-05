@@ -227,6 +227,11 @@ type refusedAttachment struct{ cause error }
 func (e *refusedAttachment) Error() string { return e.cause.Error() }
 func (e *refusedAttachment) Unwrap() error { return e.cause }
 
+// Is makes the admission poll recheck a refusal after its tick, not after the backoff an earlier outage built up.
+func (e *refusedAttachment) Is(target error) bool {
+	return target == lifetimeadmission.ErrRevocationPending
+}
+
 type retryState struct {
 	attempts int
 	next     time.Time

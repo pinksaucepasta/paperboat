@@ -243,3 +243,37 @@ func TestPollWaitsForRetryAfterBeforeTheNextLookup(t *testing.T) {
 		t.Fatal("transient failure revoked work", err)
 	}
 }
+
+// A refusal being confirmed after an outage must be rechecked on the next tick, not after the backoff the outage
+// built up (#111: a revoked machine kept its carrier for seconds after a control-plane outage).
+func TestPollRechecksPendingRevocationWithoutOutageBackoff(t *testing.T) {
+	lease, err := Admit(t.Context(), time.Time{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	refused := make(chan time.Time, 1)
+	calls := 0
+	stop := lease.Poll(func(context.Context) error {
+		calls++
+		switch {
+		case calls <= 2:
+			return errors.New("control plane unavailable")
+		case calls == 3:
+			refused <- time.Now()
+			return fmt.Errorf("refused: %w", ErrRevocationPending)
+		}
+		return ErrRevoked
+	})
+	defer stop()
+	at := <-refused
+	select {
+	case <-lease.Context().Done():
+	case <-time.After(10 * RevocationInterval):
+		t.Fatal("confirmed revocation did not revoke")
+	}
+	// Without the reset the third consecutive failure waits 2–4 s.
+	if waited := time.Since(at); waited > RevocationInterval+RevocationInterval/2 {
+		t.Fatalf("recheck after a pending revocation waited %v, want about one tick", waited)
+	}
+}

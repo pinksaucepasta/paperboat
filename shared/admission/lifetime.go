@@ -16,6 +16,10 @@ import (
 var ErrExpired = errors.New("admission credential expired")
 var ErrRevoked = errors.New("admitted access revoked")
 
+// ErrRevocationPending marks a Poll check error that may mean revoked and is being confirmed: Poll rechecks it on the
+// next tick instead of after transient-failure backoff, so an outage before a revocation does not delay it.
+var ErrRevocationPending = errors.New("admitted access refused; confirming revocation")
+
 // Lease owns one admitted connection or operation. Close it when work completes
 // or disconnects. Neither the credential nor descriptor is retained.
 type Lease struct {
@@ -152,7 +156,8 @@ const (
 // honor its context and use Revoke rather than Close from inside the worker.
 // After the first transient failure the next lookup still follows on the next
 // tick; further consecutive failures back off with jitter (see pollFailureDelay),
-// so a fleet does not retry an unavailable control plane every second.
+// so a fleet does not retry an unavailable control plane every second. An error
+// wrapping ErrRevocationPending is an answer, not an outage: it resets the backoff.
 func (l *Lease) Poll(check func(context.Context) error) func() {
 	ctx, cancel := context.WithCancel(l.ctx)
 	done := make(chan struct{})
@@ -172,7 +177,7 @@ func (l *Lease) Poll(check func(context.Context) error) func() {
 				l.Revoke()
 				return
 			}
-			if err == nil {
+			if err == nil || errors.Is(err, ErrRevocationPending) {
 				failures = 0
 			} else {
 				failures++
