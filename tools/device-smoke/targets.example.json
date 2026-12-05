@@ -30,6 +30,7 @@
     "test-2": "tester@test-2.example.test"
   },
   "ci_workflow": "test.yml",
+  "pool_jump": "tester@jump.example.test",
   "cleanup_accounts": [
     "user_example"
   ],
