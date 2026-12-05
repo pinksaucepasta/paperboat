@@ -165,7 +165,7 @@ func TestClaimDoesNotMoveWhileItsListenersAreBound(t *testing.T) {
 	key := claimKey{UID: "1001", Account: "acct", Machine: "m"}
 	book.Claims[claimKey{UID: "1002", Account: "other", Machine: "o"}.String()] = claim{IP: "127.100.0.29"}
 	first, _ := book.assign(key, netip.MustParseAddr("127.100.0.29"), now)
-	book.drop(claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
+	delete(book.Claims, claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
 	bound[first] = true
 	if again, _ := book.assign(key, netip.MustParseAddr("127.100.0.29"), now); again != first {
 		t.Fatalf("a bound claim moved from %s to %s", first, again)
