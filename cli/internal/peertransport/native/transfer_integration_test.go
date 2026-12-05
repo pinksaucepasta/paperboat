@@ -41,6 +41,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tstest/integration"
+
+	"tailscale.com/envknob"
 )
 
 // This fixture owns only endpoint storage. The relay receives encrypted packets;
@@ -59,7 +61,7 @@ func TestNativeTransferDurableBidirectionalResume(t *testing.T) {
 func testNativeTransferResume(t *testing.T, relayed bool) {
 	t.Setenv("IN_TS_TEST", "true")
 	if relayed {
-		t.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+		envknob.SetenvForTest(t, "TS_DEBUG_ALWAYS_USE_DERP", "true")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()

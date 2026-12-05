@@ -20,6 +20,8 @@ import (
 	"tailscale.com/types/key"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=fault-injection-test
 	"tailscale.com/wgengine/magicsock"
+
+	"tailscale.com/envknob"
 )
 
 // silentRegionalCarrier drops this endpoint's regional probe replies, as a host does while its
@@ -47,7 +49,7 @@ func TestNativeDialToPeerThatHasNotAnsweredRegionalProbesIsFast(t *testing.T) {
 		t.Skip("real DERP QUIC integration")
 	}
 	t.Setenv("IN_TS_TEST", "true")
-	t.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	envknob.SetenvForTest(t, "TS_DEBUG_ALWAYS_USE_DERP", "true")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 

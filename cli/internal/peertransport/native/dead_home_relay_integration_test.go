@@ -21,6 +21,8 @@ import (
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=fault-injection-test
 	"tailscale.com/wgengine/magicsock"
+
+	"tailscale.com/envknob"
 )
 
 // a test Mac 2026-11-05 (dev-751282416): a daemon whose peer had signed direct endpoints that did not answer looped
@@ -51,7 +53,7 @@ func testDeadRelayFallback(t *testing.T, deadID string, silentPeer, ssh bool) {
 		t.Skip("real DERP QUIC integration")
 	}
 	t.Setenv("IN_TS_TEST", "true")
-	t.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true") // the signed direct endpoints never answer
+	envknob.SetenvForTest(t, "TS_DEBUG_ALWAYS_USE_DERP", "true") // the signed direct endpoints never answer
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 

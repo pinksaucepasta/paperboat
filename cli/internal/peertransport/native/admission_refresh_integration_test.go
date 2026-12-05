@@ -234,7 +234,8 @@ func TestNativeNewResourceRefreshAndRejectedStreamIsolation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	neverCtx, cancelNever := context.WithTimeout(ctx, 500*time.Millisecond)
+	// Long enough for the first refusal to come back over DERP on a slow runner (Windows CI took >500 ms).
+	neverCtx, cancelNever := context.WithTimeout(ctx, 3*time.Second)
 	_, neverErr := session.OpenAuthorized(neverCtx, neverHeader, "grant_test", "terminal")
 	cancelNever()
 	// A host that keeps refusing until the deadline is named as such, not as a bare timeout (G-47).

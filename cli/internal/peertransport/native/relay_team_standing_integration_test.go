@@ -17,6 +17,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+
+	"tailscale.com/envknob"
 )
 
 // F5-10: a team member's CLI (account_member) and the shared machine (account_host) hold only standing machine_access
@@ -32,7 +34,7 @@ func TestTeamMemberReachesTheSharedHostOverTheRelayWithStandingScopesOnly(t *tes
 
 func teamStandingOverRelay(t *testing.T, paired bool) {
 	t.Setenv("IN_TS_TEST", "true")
-	t.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	envknob.SetenvForTest(t, "TS_DEBUG_ALWAYS_USE_DERP", "true")
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	signerPublic, signerPrivate, err := ed25519.GenerateKey(nil)
