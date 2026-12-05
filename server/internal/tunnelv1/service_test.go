@@ -17,6 +17,7 @@ import (
 )
 
 type fakeTunnelRepository struct {
+	countCalls       int
 	managementOwner  string
 	managementShared bool
 	managementErr    error
@@ -100,6 +101,7 @@ func (f *fakeTunnelRepository) List(_ context.Context, _ string, _ *ListPosition
 }
 
 func (f *fakeTunnelRepository) Count(_ context.Context, _ string) (int, error) {
+	f.countCalls++
 	return len(f.list), f.listErr
 }
 
@@ -510,4 +512,24 @@ func (f *fakeTunnelRepository) ResolveManagementAccount(_ context.Context, actor
 		return f.managementOwner, f.managementShared, nil
 	}
 	return actor, false, nil
+}
+
+// A first page that is not full is every tunnel, so the total needs no count query; a full page or a later page still counts.
+func TestListTunnelsCountsOnlyWhenThePageDoesNotHoldEverything(t *testing.T) {
+	row := func(id string) dbsqlc.Tunnel {
+		return dbsqlc.Tunnel{ID: id, AccountID: "acct_1", DesiredState: DesiredActive, AccessMode: AccessPrivate, Generation: 1, CreatedAt: testNow, UpdatedAt: testNow, SummaryTransitionedAt: testNow}
+	}
+	repository := &fakeTunnelRepository{list: []dbsqlc.Tunnel{row("tun_1"), row("tun_2")}}
+	service := testService(t, repository, sequentialID())
+	page, err := service.ListTunnels(context.Background(), testRequest(false), "", 5)
+	if err != nil || page.Total != 2 || len(page.Items) != 2 || repository.countCalls != 0 {
+		t.Fatalf("complete first page total=%d items=%d counts=%d err=%v", page.Total, len(page.Items), repository.countCalls, err)
+	}
+	page, err = service.ListTunnels(context.Background(), testRequest(false), "", 1)
+	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.NextCursor == "" || repository.countCalls != 1 {
+		t.Fatalf("partial first page total=%d items=%d counts=%d err=%v", page.Total, len(page.Items), repository.countCalls, err)
+	}
+	if _, err = service.ListTunnels(context.Background(), testRequest(false), page.NextCursor, 5); err != nil || repository.countCalls != 2 {
+		t.Fatalf("later page counts=%d err=%v", repository.countCalls, err)
+	}
 }

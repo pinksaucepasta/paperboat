@@ -637,9 +637,12 @@ func (s *Service) List(ctx context.Context, request previewtunnelapi.RequestCont
 	if hasMore {
 		rows = rows[:limit]
 	}
-	total, err := s.repository.CountPreviewLeasesV1(ctx, request.Actor.AccountID)
-	if err != nil {
-		return PreviewPage{}, err
+	// A first page that is not full holds every preview, so its length is the total: no second pass over the policy function.
+	total := len(rows)
+	if hasMore || after != nil {
+		if total, err = s.repository.CountPreviewLeasesV1(ctx, request.Actor.AccountID); err != nil {
+			return PreviewPage{}, err
+		}
 	}
 	items, err := s.previewViews(ctx, rows)
 	if err != nil {

@@ -34,6 +34,7 @@ type previewLeaseFake struct {
 	createHashes   map[string]string
 	renewKeys      map[string]previewtunnelstore.RenewPreviewLeaseV1Result
 	readyCalls     int
+	countCalls     int
 	uncertainCalls int
 	readyInputs    []previewtunnelstore.MarkPreviewLeaseReadyV1Input
 	uncertainErr   error
@@ -99,6 +100,7 @@ func (f *previewLeaseFake) ListPreviewLeasesV1(_ context.Context, input previewt
 }
 
 func (f *previewLeaseFake) CountPreviewLeasesV1(ctx context.Context, account string) (int, error) {
+	f.countCalls++
 	items, err := f.ListPreviewLeasesV1(ctx, previewtunnelstore.ListPreviewLeasesV1Input{AccountID: account})
 	return len(items), err
 }
@@ -1323,4 +1325,24 @@ func (f previewDomainProjectionFake) VerifiedWorkspaceDomains(_ context.Context,
 		verified[id] = true
 	}
 	return verified, nil
+}
+
+// A first page that is not full is every preview, so the total needs no count query; a full page or a later page still counts.
+func TestListCountsOnlyWhenThePageDoesNotHoldEverything(t *testing.T) {
+	fake := newPreviewLeaseFake()
+	for _, id := range []string{"prv_1", "prv_2"} {
+		fake.leases["acct_1:"+id] = previewtunnelstore.PreviewLeaseRecord{PreviewLease: dbsqlc.PreviewLease{ID: id, AccountID: "acct_1", Endpoint: "https://" + id + ".preview.example.test", CreatedAt: time.Date(2026, 8, 30, 11, 0, 0, 0, time.UTC)}}
+	}
+	service := testPreviewLeaseService(t, fake, time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC))
+	page, err := service.List(context.Background(), browserRequest(), "", 5)
+	if err != nil || page.Total != 2 || len(page.Items) != 2 || fake.countCalls != 0 {
+		t.Fatalf("complete first page total=%d items=%d counts=%d err=%v", page.Total, len(page.Items), fake.countCalls, err)
+	}
+	page, err = service.List(context.Background(), browserRequest(), "", 1)
+	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.NextCursor == "" || fake.countCalls != 1 {
+		t.Fatalf("partial first page total=%d items=%d counts=%d err=%v", page.Total, len(page.Items), fake.countCalls, err)
+	}
+	if _, err = service.List(context.Background(), browserRequest(), page.NextCursor, 5); err != nil || fake.countCalls != 2 {
+		t.Fatalf("later page counts=%d err=%v", fake.countCalls, err)
+	}
 }

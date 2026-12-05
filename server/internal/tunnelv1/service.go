@@ -246,9 +246,12 @@ func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.Requ
 	if hasMore {
 		rows = rows[:limit]
 	}
-	total, err := s.repository.Count(ctx, request.Actor.AccountID)
-	if err != nil {
-		return TunnelPage{}, err
+	// A first page that is not full holds every tunnel, so its length is the total: no second pass over the policy function.
+	total := len(rows)
+	if hasMore || after != nil {
+		if total, err = s.repository.Count(ctx, request.Actor.AccountID); err != nil {
+			return TunnelPage{}, err
+		}
 	}
 	page := TunnelPage{Items: make([]TunnelView, 0, len(rows)), Total: total}
 	for _, row := range rows {
