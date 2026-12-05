@@ -37,6 +37,7 @@ class DeploymentCompositionTest(unittest.TestCase):
             self.assertNotIn("depends_on", services["migrate"])
             secret_mount = next(v for v in services["server"]["volumes"] if v["target"] == "/run/secrets")
             self.assertTrue(secret_mount["read_only"])
+            self.assertEqual(int(services["server"]["mem_limit"]), 1 << 30)  # each server process is bounded
             self.assertEqual(services["proxy"]["environment"]["PAPERBOAT_API_HOST"], "api.example.test")
             self.assertNotIn("PAPERBOAT_CONSOLE_HOST", services["proxy"]["environment"])
             release_mount = next(v for v in services["proxy"]["volumes"] if v["target"] == "/srv/paperboat-releases")

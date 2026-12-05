@@ -14,6 +14,10 @@ services:
     logging: {driver: json-file, options: {max-size: "50m", max-file: "5"}}
     image: ${PAPERBOAT_SERVER_IMAGE:?set PAPERBOAT_SERVER_IMAGE}
     restart: unless-stopped
+    # Bounds each server process (about 92 MiB in use, 2026-12-05): up to four (serving, draining, canary, rollout
+    # candidate) plus Caddy share the host, which OOM-killed postgres on 2026-11-19. A leak now kills only that container;
+    # Docker restarts it. `compose run` (rollout-server.py's candidates and canary) applies the same limit.
+    mem_limit: 1g
     env_file: [server.env]
     volumes:
       - ./secrets:/run/secrets:ro
