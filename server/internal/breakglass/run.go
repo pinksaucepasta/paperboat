@@ -100,9 +100,20 @@ func (s *Service) Get(ctx context.Context, id string) (Run, error) {
 
 // Step advances the running run by one bounded unit of its current stage. It is called on a timer by one worker;
 // a crash between steps loses nothing because each stage reads its progress from the database.
+// The stage runs outside any transaction (it makes network calls and commits its own batches); the session lock
+// keeps one server stepping at a time, which the row lock of one long transaction did before.
+// Prior art: teleport lib/backend/lock.go RunWhileLocked (a lease held across the work, not a transaction).
 func (s *Service) Step(ctx context.Context) error {
-	return s.cfg.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		run, err := scanRun(tx.QueryRow(ctx, selectRun+` WHERE state = 'running' FOR UPDATE SKIP LOCKED LIMIT 1`))
+	return s.cfg.Store.UnderSessionLock(ctx, "breakglass.step", 0, s.step)
+}
+
+func (s *Service) step(ctx context.Context) error {
+	var run Run
+	var stage *StageState
+	err := s.cfg.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var err error
+		stage = nil
+		run, err = scanRun(tx.QueryRow(ctx, selectRun+` WHERE state = 'running' FOR UPDATE LIMIT 1`))
 		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
@@ -123,26 +134,36 @@ func (s *Service) Step(ctx context.Context) error {
 			}
 			return s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.finished", nil)
 		}
-		stage := &run.Stages[index]
-		if stage.State == stagePending {
-			stage.State, stage.StartedAt = stageRunning, &now
-			if err = s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.stage_started", map[string]any{"stage": stage.Name}); err != nil {
-				return err
-			}
+		stage = &run.Stages[index]
+		if stage.State != stagePending {
+			return nil
 		}
-		done, execErr := s.execute(ctx, run, stage)
-		run.LastError = ""
-		if execErr != nil {
-			run.LastError = fmt.Sprintf("stage %s: %v", stage.Name, execErr)
-			slog.Error("break-glass step failed; it is retried", "run", run.ID, "stage", stage.Name, "error", execErr)
+		stage.State, stage.StartedAt = stageRunning, &now
+		if err = s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.stage_started", map[string]any{"stage": stage.Name}); err != nil {
+			return err
 		}
+		_, err = tx.Exec(ctx, `UPDATE paperboat.breakglass_runs SET stages = $2, updated_at = $3 WHERE id = $1`, run.ID, jsonValue(run.Stages), now)
+		return err
+	})
+	if err != nil || stage == nil {
+		return err
+	}
+	done, execErr := s.execute(ctx, run, stage)
+	run.LastError = ""
+	if execErr != nil {
+		run.LastError = fmt.Sprintf("stage %s: %v", stage.Name, execErr)
+		slog.Error("break-glass step failed; it is retried", "run", run.ID, "stage", stage.Name, "error", execErr)
+	}
+	return s.cfg.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A cancel may have landed during execute: the progress is still recorded, the state stays the cancel's.
+		now := s.now()
 		if done && execErr == nil {
 			stage.State, stage.FinishedAt = stageDone, &now
-			if err = s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.stage_finished", map[string]any{"stage": stage.Name, "detail": stage.Detail}); err != nil {
+			if err := s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.stage_finished", map[string]any{"stage": stage.Name, "detail": stage.Detail}); err != nil {
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE paperboat.breakglass_runs SET stages = $2, last_error = $3, updated_at = $4 WHERE id = $1`, run.ID, jsonValue(run.Stages), run.LastError, now)
+		_, err := tx.Exec(ctx, `UPDATE paperboat.breakglass_runs SET stages = $2, last_error = $3, updated_at = $4 WHERE id = $1`, run.ID, jsonValue(run.Stages), run.LastError, now)
 		return err
 	})
 }
