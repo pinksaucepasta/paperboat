@@ -5,6 +5,7 @@ package hostinstall
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -85,7 +86,7 @@ func removeCarrierGeneration(ctx context.Context, c CarrierConfig) error {
 		return err
 	}
 	if status.Registered || status.Running {
-		return service.ErrLifecycleUncertain
+		return fmt.Errorf("remove carrier generation %s: its unit is still registered or running: %w", c.Generation, service.ErrLifecycleUncertain)
 	}
 	for _, path := range []string{carrierGenerationPath(c.Instance, c.Generation), c.LockPath} {
 		if err := os.Remove(path); err != nil && !installNotExistOnly(err) {

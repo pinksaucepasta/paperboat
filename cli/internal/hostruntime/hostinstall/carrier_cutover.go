@@ -130,6 +130,10 @@ func startCarrierIfStopped(ctx context.Context, c CarrierConfig) error {
 	if err != nil {
 		return err
 	}
+	if !status.Registered {
+		// No unit to start: the lifecycle rollback that follows writes the recorded carrier unit back in its recorded state.
+		return nil
+	}
 	if !status.Running {
 		if err := enableThenStart(ctx, native, installer.DefinitionPath(), status); err != nil {
 			return err
