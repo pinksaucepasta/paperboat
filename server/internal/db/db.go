@@ -179,7 +179,10 @@ func newPoolConfig(cfg config.Database, dsn string, maxConns int32, observer *qu
 	}
 	if cfg.SendsStartupParams() {
 		for name, value := range sessionSettings(cfg) {
-			poolConfig.ConnConfig.RuntimeParams[name] = value
+			// A setting the DSN names explicitly wins (CI's test DSN raises statement_timeout for its shared server).
+			if _, named := poolConfig.ConnConfig.RuntimeParams[name]; !named {
+				poolConfig.ConnConfig.RuntimeParams[name] = value
+			}
 		}
 	}
 	poolConfig.MaxConnLifetime = 30 * time.Minute

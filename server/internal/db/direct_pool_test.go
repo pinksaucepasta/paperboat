@@ -78,3 +78,15 @@ func TestPoolsReleaseIdleConnectionsWithinMinutes(t *testing.T) {
 		}
 	}
 }
+
+// CI's test DSN raises statement_timeout for its shared server; the 30 s default must not override it.
+func TestPoolConfigKeepsSessionSettingsTheDSNNames(t *testing.T) {
+	cfg := config.Database{Driver: "postgres"}
+	pool, err := newPoolConfig(cfg, "postgres://app@db.example.test/paperboat_test?statement_timeout=600000", 2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := pool.ConnConfig.RuntimeParams, sessionSettings(cfg); got["statement_timeout"] != "600000" || got["lock_timeout"] != want["lock_timeout"] {
+		t.Fatalf("runtime params = %v, want the DSN's statement_timeout and the default lock_timeout %s", got, want["lock_timeout"])
+	}
+}
