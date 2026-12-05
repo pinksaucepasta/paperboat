@@ -98,7 +98,6 @@ type mx struct {
 	id         string // the machine's id on the server ("" until paired)
 	fromSHA    string
 	toSHA      string
-	token      string
 }
 
 type mxSnap struct {
