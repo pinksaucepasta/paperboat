@@ -21,6 +21,16 @@ def row(test_id, timeout):
 
 
 class Need(unittest.TestCase):
+    def test_the_cap_limits_every_ask_and_is_off_without_it(self):
+        with mock.patch.dict('os.environ', {'E2E_LEASE_CAP': '3000'}):
+            self.assertEqual(durations.lease_need(row('G-25', 2400), 'linux', DATA), 3000)  # 3600 uncapped
+            self.assertEqual(durations.lease_need(row('G-14', 600), 'linux', DATA), 2100)  # under the cap: unchanged
+            grouped = types.SimpleNamespace(needs=(), id='g', timeout=9000, lease_term=7000)
+            self.assertEqual(durations.lease_need(grouped, 'linux', DATA), 3000)
+        with mock.patch.dict('os.environ', {}, clear=False) as env:
+            env.pop('E2E_LEASE_CAP', None)
+            self.assertEqual(durations.lease_need(row('G-25', 2400), 'linux', DATA), 3600)
+
     def test_setup_plus_one_and_a_half_p95_plus_margin(self):
         self.assertEqual(durations.lease_need(row('G-25', 2400), 'linux', DATA), 900 + 2100 + 600)  # 600 added since
 

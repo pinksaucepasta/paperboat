@@ -8,6 +8,7 @@ written by e2e/tools/measure_durations.py, which states how a cell's duration is
 """
 import json
 import math
+import os
 from pathlib import Path
 
 DATA = Path(__file__).with_name('durations.json')
@@ -29,11 +30,19 @@ def measured_p95(data, test_id, platform):
     return found['p95'] if found else None
 
 
+def lease_capped(need):
+    """E2E_LEASE_CAP seconds: the most lease any claim asks for. circlepool hosts live 60 minutes (CircleCI's job limit), so a
+    queue on them caps its asks below that and claims hosts in their first minutes; a cell that outlives its host is
+    SETUP-FAIL runner_gone (a rerun), never a pass."""
+    cap = int(os.environ.get('E2E_LEASE_CAP') or 0)
+    return min(need, cap) if cap else need
+
+
 def lease_need(test, platform, data=None):
     """Seconds of lease a runner must still have when a cell of `test` on `platform` claims it."""
     if getattr(test, 'lease_term', 0):  # a grouped cell holds its runners for all its rows
-        return SETUP_SECONDS + test.lease_term + LEASE_MARGIN
+        return lease_capped(SETUP_SECONDS + test.lease_term + LEASE_MARGIN)
     p95 = measured_p95(load() if data is None else data, test.id, platform)
     term = test.timeout if p95 is None else min(test.timeout, math.ceil(P95_FACTOR * p95)
                                                 + ADDED_SINCE_MEASURED.get(test.id, 0))
-    return SETUP_SECONDS + term + LEASE_MARGIN
+    return lease_capped(SETUP_SECONDS + term + LEASE_MARGIN)

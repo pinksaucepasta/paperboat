@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Temporary Linux test hosts on CircleCI's free open-source plan (.circleci/config.yml, pipeline definition e2e-pool), see README.md.
-# Same design as linuxpool.sh (and the same controller key and jump host), on its own tunnel key and ports 22501-22520.
+# Same design as linuxpool.sh (and the same controller key and jump host), on its own tunnel key and ports 22501-22530.
 #
 #   circlepool.sh start N [HOURS]   start N machines (HOURS is 1: CircleCI's free plan ends a job after 60 minutes), wait until SSH answers, print their targets
 #   circlepool.sh list              machines whose tunnel is up, and who started them
@@ -21,8 +21,8 @@ set -euo pipefail
 
 JUMP=${WINPOOL_JUMP:-$(python3 "$(dirname "$0")/dev_targets.py" pool_jump)}
 [ -n "$JUMP" ] || { echo 'circlepool: configure pool_jump in the local development targets' >&2; exit 2; }
-MAX=20
-SLOT_RE='([1-9]|1[0-9]|20)' # 1-MAX
+MAX=30
+SLOT_RE='([1-9]|[12][0-9]|30)' # 1-MAX
 PORT_BASE=22500
 CONF=$HOME/.ssh/circlepool.conf
 KNOWN=$HOME/.ssh/circlepool_known_hosts
@@ -53,7 +53,7 @@ configure() {
 up() { # machine numbers whose tunnel port listens on the jump host
   local listening
   listening=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$JUMP" 'ss -ltnH') || die "cannot reach the jump host $JUMP"
-  grep -oE '127\.0\.0\.1:225(0[1-9]|1[0-9]|20) ' <<<"$listening" | sed -E 's/.*:225([0-9]{2}) /\1/; s/^0//' | sort -n || true
+  grep -oE '127\.0\.0\.1:225(0[1-9]|[12][0-9]|30) ' <<<"$listening" | sed -E 's/.*:225([0-9]{2}) /\1/; s/^0//' | sort -n || true
 }
 
 answers() { ssh -o BatchMode=yes -o ConnectTimeout=15 "circlepool-$1" true 2>/dev/null </dev/null; }
