@@ -211,18 +211,36 @@ func (c DetachedController) start(ctx context.Context, definitionPath string) er
 	return nil
 }
 
+// procState returns a process's state and process group from /proc/<pid>/stat ("" when it is gone).
+func procState(pid string) (state string, pgrp int) {
+	stat, err := os.ReadFile("/proc/" + pid + "/stat")
+	if err != nil {
+		return "", 0
+	}
+	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	if len(fields) < 3 {
+		return "", 0
+	}
+	pgrp, _ = strconv.Atoi(fields[2])
+	return fields[0], pgrp
+}
+
 // processLive reports whether pid exists and has not exited: a zombie (exited, its parent, e.g. the pb that started it,
 // has not reaped it yet) is stopped, or stop would wait out its whole limit on it.
 func processLive(pid int) bool {
-	if syscall.Kill(pid, 0) != nil {
-		return false
+	state, _ := procState(strconv.Itoa(pid))
+	return state != "" && state != "Z"
+}
+
+// groupLive reports whether any process of group pgid has not exited (kill(-pgid, 0) also counts zombies).
+func groupLive(pgid int) bool {
+	entries, _ := os.ReadDir("/proc")
+	for _, entry := range entries {
+		if state, pgrp := procState(entry.Name()); pgrp == pgid && state != "Z" {
+			return true
+		}
 	}
-	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return false
-	}
-	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
-	return len(fields) == 0 || fields[0] != "Z"
+	return false
 }
 
 func (c DetachedController) stop(ctx context.Context, definitionPath string) error {
@@ -311,7 +329,7 @@ func stopProcessGroup(ctx context.Context, pgid int) error {
 	}
 	deadline := time.Now().Add(detachedGroupStopLimit)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(-pgid, 0); errors.Is(err, syscall.ESRCH) {
+		if !groupLive(pgid) {
 			return nil
 		}
 		select {
