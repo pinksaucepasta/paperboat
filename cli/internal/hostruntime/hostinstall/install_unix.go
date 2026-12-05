@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -301,8 +302,9 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 		}
 	}
 	if retireParked != nil {
+		// Committed: a removal that fails is left to the reconcile sweep, not reported as a failed update.
 		if err := retireParked(ctx); err != nil {
-			return hostInstallFailure("the update applied, but the previous hostd service could not be removed; run pb doctor", err)
+			slog.Warn("previous hostd generation not removed; the reconcile sweep retries", "error", err)
 		}
 	}
 	return nil

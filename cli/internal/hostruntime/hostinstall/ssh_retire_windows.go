@@ -5,6 +5,7 @@ package hostinstall
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/carriercontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
@@ -56,17 +57,20 @@ var (
 )
 
 // retireWindowsSSHGenerationsExcept stops and removes every sshd generation not of keep, without the carrier's
-// drain check: a rollback ends the failed version's connections with its other services.
-func retireWindowsSSHGenerationsExcept(ctx context.Context, ownerSID string, keep installsource.Source) error {
+// drain check: a rollback ends the failed version's connections with its other services. Best effort: a generation
+// it cannot retire (a half-prepared one a crash left) must not stop the rollback; the reconcile prune retries it.
+func retireWindowsSSHGenerationsExcept(ctx context.Context, ownerSID string, keep installsource.Source) {
 	generations, err := listWindowsSSHGenerations(ctx, ownerSID)
 	if err != nil {
-		return err
+		slog.Warn("rollback could not list sshd generations; the reconcile prune retires them", "error", err)
+		return
 	}
-	var result error
 	for _, generation := range generations {
-		if generation.Source.SHA256 != keep.SHA256 {
-			result = errors.Join(result, retireWindowsSSHGeneration(ctx, generation))
+		if generation.Source.SHA256 == keep.SHA256 {
+			continue
+		}
+		if err := retireWindowsSSHGeneration(ctx, generation); err != nil {
+			slog.Warn("rollback could not retire an sshd generation; the reconcile prune retries it", "generation", generation.Generation, "error", err)
 		}
 	}
-	return result
 }
