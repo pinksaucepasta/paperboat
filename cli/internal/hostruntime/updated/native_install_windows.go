@@ -579,7 +579,7 @@ func authorizeWindowsNativeRecovery(ctx context.Context, source recoveryAuthoriz
 	// as for an offline bundle. A local upgrade needs no server (offline until revoked; update matrix S11,
 	// 2026-12-05: every offline Windows upgrade failed here).
 	if cached := source.AuthorizeOfflineRecovery(ctx, identity.Version, "windows", identity.Architecture); cached != nil {
-		return errors.Join(err, cached)
+		return errors.Join(fmt.Errorf("check the installed version against signed release policy: the server could not be read (%w)", err), fmt.Errorf("and the last verified policy on this machine cannot be used (%w); reconnect and retry", cached))
 	}
 	return nil
 }
