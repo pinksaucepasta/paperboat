@@ -2,8 +2,8 @@
 """Dev tooling, not a canary: sends two kinds of alert to the coordinator thread with `t3 thread send`, all new ones of a run in ONE message.
 1. Canary alerts: GET <status origin>/api/alerts?after=<seq> (bearer ALERTS_TOKEN from a file). The node canaries post them to the status
    Worker (canary.py), so they survive this host being down.
-2. "main is red: <workflow>" issues: test.yml (its `CI` job also fails when a CircleCI job did), nightly.yml and tuf-refresh.yml open one when a run on main fails (notify-main-red job) and close it when
-   the workflow is green again; this lists the open ones with `gh api` and sends each newly opened issue once (a green-again close is not an alert).
+2. "flaky test: <test>" issues (tools/flaky_issues.py: a test that failed and passed on retry) and "main is red: <workflow>" issues: test.yml (its `CI` job also fails when a CircleCI job did), nightly.yml and tuf-refresh.yml open one when a run on main fails (notify-main-red job) and close it when
+   the workflow is green again; this lists the open ones of both kinds with `gh api` and sends each newly opened issue once (a green-again close is not an alert).
 Run every minute by a user timer. Environment: ALERTS_URL (the .../api/alerts URL), ALERTS_TOKEN_FILE, CANARY_ALERT_THREAD, ALERTS_GH_REPO (owner/name;
 unset = no issue check), ALERTS_RELAY_STATE (canary cursor file, default ~/.local/state/paperboat-alerts-relay/cursor; the issue cursor sits beside it).
 Both cursors move only after the message was sent. With no canary cursor it starts at the newest alert instead of replaying history; with no issue
@@ -12,7 +12,7 @@ import json, os, subprocess, sys, urllib.request
 from pathlib import Path
 
 CURSOR = Path(os.environ.get("ALERTS_RELAY_STATE", Path.home() / ".local/state/paperboat-alerts-relay/cursor"))
-ISSUE_PREFIX = "main is red: "
+ISSUE_PREFIXES = ("main is red: ", "flaky test: ")  # CI opens the first when a workflow fails on main, tools/flaky_issues.py the second
 SHOWN = 20  # lines in one message; the rest is counted in its head
 
 
@@ -62,7 +62,7 @@ def new_red_issues(repo):
         seen = int(cursor_file.read_text())
     except (OSError, ValueError):
         seen = 0
-    red = [i for i in open_issues(repo) if "pull_request" not in i and str(i.get("title", "")).startswith(ISSUE_PREFIX) and isinstance(i.get("number"), int)]
+    red = [i for i in open_issues(repo) if "pull_request" not in i and str(i.get("title", "")).startswith(ISSUE_PREFIXES) and isinstance(i.get("number"), int)]
     new = sorted((i for i in red if i["number"] > seen), key=lambda i: i["number"])
     return new, max([seen] + [i["number"] for i in new])
 

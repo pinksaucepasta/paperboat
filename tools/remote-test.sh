@@ -7,7 +7,7 @@
 # ~/.pb-test-pg-dsn runs PostgreSQL suites in separate databases. Each host runs one job at a time. A
 # host on the runner board is refused unless you hold its lock (runner take; tools/runner-board.sh).
 # Only committed files are synced, and GITHUB_SHA identifies the source revision. Tests run through
-# tools/testwrapper.py: failed tests run once more, and the run still fails unless tools/flaky-tests.txt lists them.
+# tools/testwrapper.py: a failed test runs again alone (up to 10 times); a test that then passes is flaky and the run passes, one that never passes fails it.
 set -euo pipefail
 
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }

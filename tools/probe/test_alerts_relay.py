@@ -59,11 +59,13 @@ class Relay(unittest.TestCase):
 
     def test_new_main_red_issues_ride_in_the_same_message_as_canary_alerts(self):
         self.run_relay([alert(1)], issues=[])
-        found = [issue(30, "main is red: Nightly"), issue(7, "an ordinary bug"), issue(31, "main is red: Test", pull_request={})]
-        self.assertEqual(self.run_relay([alert(2)], issues=found), 2)
+        found = [issue(30, "main is red: Nightly"), issue(7, "an ordinary bug"), issue(31, "main is red: Test", pull_request={}),
+                 issue(32, "flaky test: m/p.TestA")]
+        self.assertEqual(self.run_relay([alert(2)], issues=found), 3)
         self.assertEqual(len(self.sent), 1)
         self.assertIn("canary alert from region:eu", self.sent[0])
         self.assertIn("main is red: Nightly: https://example.test/issues/30", self.sent[0])
+        self.assertIn("flaky test: m/p.TestA: https://example.test/issues/32", self.sent[0])
         self.assertNotIn("an ordinary bug", self.sent[0])
         self.assertNotIn("issues/31", self.sent[0])
         # The same open issue is not sent again; a new one (higher number) is.

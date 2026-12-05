@@ -17,7 +17,7 @@ gate, hook, doc or other script names it. Add a row when you add a file.
 | `pr-checks.py`, `test_pr_checks.py` | fast and heavy PR checks | `hooks/pre-push`; the test in `ci-job.sh policy` |
 | `skip-audit.py`, `skip-allowlist.txt`, `skip-baseline.txt` | a test skipped in every CI step fails the run | `ci-job.sh skip-audit`, `.github/tests/test_skip_audit.py` |
 | `gotest-json.py` | `go test -json` to JUnit/JSONL for the sharded runs | `ci-job.sh`, `skip-audit.py` |
-| `testwrapper.py`, `flaky-tests.txt`, `test_testwrapper.py` | `go test` that reruns failed tests once; a pass on rerun still fails unless listed | the workflows that run `go test`, `pr-checks.py`, `remote-test.sh`, `win-test.sh`, `cli-root-tests.sh`, `server/Makefile` (`TESTWRAP`); the test in `server-ci.yml` |
+| `testwrapper.py`, `test_testwrapper.py`, `flaky_issues.py`, `test_flaky_issues.py` | `go test` that reruns a failed test alone (retry cap and time budget; a data race is never retried): a pass on retry is flaky and the run passes, a test that never passes fails it; `flaky_issues.py` opens one `flaky test: <name>` issue per flake (the alert relay sends it) | the workflows that run `go test`, `pr-checks.py`, `remote-test.sh`, `win-test.sh`, `cli-root-tests.sh`, `server/Makefile` (`TESTWRAP`); the test in `server-ci.yml` |
 | `nightly.sh` | every fuzz target for a bounded time, and the Docker network-fault topology tests | `nightly.yml`; manual on a Linux test host (`--host`) |
 | `cli-root-tests.sh` | cli tests that need root | `ci-job.sh` |
 | `hooks/pre-push`, `hooks/test_pre_push.py` | gofmt and rollback checks here, go build and vet on a remote host ([below](#pre-push-hook)); the test compiles, so run it off oracle | `make hooks` installs it |

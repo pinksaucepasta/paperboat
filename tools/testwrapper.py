@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""`go test` with flaky-test handling, after Tailscale's cmd/testwrapper.
+"""`go test` with flaky-test handling, after Tailscale's cmd/testwrapper (BSD-3, Tailscale Inc. and AUTHORS).
 
-  testwrapper.py [--save FILE] [--verbose] [--flaky-list FILE] go test [go test arguments]
+  testwrapper.py [--save FILE] [--verbose] go test [go test arguments]
 
-Runs the command with -json and prints what plain `go test` would print (tools/gotest-json.py). When tests fail, only
-those tests run once more, in their own packages. The run still FAILS unless every test that then passed is listed in
-tools/flaky-tests.txt; a test that fails twice always fails the run, listed or not. Every such test is named in a
-"FLAKY:" or "FAILED TWICE:" summary line. Nothing else is retried or excused: a build error, a package that fails
-without a failing test (TestMain, a race outside any test), a panic or a timeout (the tests after it never ran), or
-output this script cannot account for, all fail the run as go test did.
+Runs the command with -json and prints what plain `go test` would print (tools/gotest-json.py). A test that fails runs
+again ALONE, in its own package, up to MAX_RETRIES times and RETRY_BUDGET seconds (at least MIN_RETRIES; RETRY_TOTAL
+seconds for all retries of the run). A test that never passes fails the run. A test that fails and then passes is
+FLAKY: the run passes, the test is named in the summary, written to $PB_FLAKY_DIR/flaky.jsonl (tools/flaky_issues.py
+opens an issue per test from it) and shown as a GitHub warning. A data race is never retried: the run fails. Nothing else
+is retried or excused: a build error, a package that fails without a failing test (TestMain, a race outside any test), a
+panic or a timeout (the tests after it never ran), or output this script cannot account for, all fail the run as go test did.
 
---save appends every -json event, including the rerun's, to FILE (for tools/skip-audit.py). -v, -bench, -list and
+--save appends every -json event, including the retries', to FILE (for tools/skip-audit.py). -v, -bench, -list and
 --verbose print all output. -c and -fuzz run go test unchanged (a fuzz failure writes its input to testdata; there is
 nothing to rerun). Run it from the directory go test would run in.
 """
@@ -21,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,9 +35,20 @@ spec.loader.exec_module(gotest_json)
 # go test and build flags that take no value; every other flag written without "=" takes the next argument.
 BOOLEAN_FLAGS = frozenset('a asan benchmem buildvcs c cover failfast fullpath i json linkshared modcacherw msan n race '
                           'short trimpath v work x'.split())
-# Not repeated on the rerun: it selects its own tests, runs them once, and must not overwrite the first run's profiles.
+# Not repeated on the rerun: it selects its own test, runs it once with its own timeout, and must not overwrite the first
+# run's profiles.
 RERUN_DROPS = frozenset('run count failfast shuffle coverprofile cpuprofile memprofile blockprofile mutexprofile '
-                        'trace outputdir bench list'.split())
+                        'trace outputdir bench list timeout'.split())
+# Retry limits (Tailscale's testwrapper: maxRetries, minRetries, perTestBudget, maxRetryTime, perAttemptCap/Floor).
+# The environment overrides them for the wrapper's own tests.
+MAX_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MAX_RETRIES', 10))
+MIN_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MIN_RETRIES', 2))
+RETRY_BUDGET = float(os.environ.get('PB_TESTWRAPPER_BUDGET', 600))   # seconds of retrying one test
+RETRY_TOTAL = float(os.environ.get('PB_TESTWRAPPER_TOTAL', 600))     # seconds of retrying in the whole run
+ATTEMPT_CAP, ATTEMPT_FLOOR = 300, 30                                  # seconds: a retry's go test -timeout
+OUTPUT_KEPT = 6000                                                    # characters of a flaky test's failing output kept
+# Both lines mean a data race; the first is the race detector's own report (column 0), the second what testing says of the test.
+RACE_MARKERS = ('WARNING: DATA RACE\n', 'race detected during execution of test')
 
 
 def parse(arguments):
@@ -57,26 +70,14 @@ def parse(arguments):
     return items, []
 
 
-def rerun_command(go_test, items, tail, package, tests):
+def attempt_timeout(first_seconds):
+    """The retry's -timeout: 1.5 x the first failure, within [ATTEMPT_FLOOR, ATTEMPT_CAP] seconds."""
+    return int(max(ATTEMPT_FLOOR, min(ATTEMPT_CAP, first_seconds * 1.5)))
+
+
+def rerun_command(go_test, items, tail, package, test, timeout):
     flags = [token for name, tokens in items if name and name != 'json' and name not in RERUN_DROPS for token in tokens]
-    pattern = '^(' + '|'.join(re.escape(test) for test in sorted(tests)) + ')$'
-    return go_test + ['-json'] + flags + ['-count=1', '-run', pattern, package] + tail
-
-
-def read_flaky_list(path):
-    """Lines of `<import path>.<TestName> <issue or reason>`; the reason is required."""
-    listed = {}
-    if not path.exists():
-        return listed
-    for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-        line = line.strip()
-        if not line or line.startswith('#'):
-            continue
-        name, _, reason = line.partition(' ')
-        if not reason.strip() or not re.search(r'\.(Test|Fuzz|Example)[^./]*$', name):
-            sys.exit(f'testwrapper: {path}:{number}: want "<import path>.<TestName> <issue or reason>"')
-        listed[name] = reason.strip()
-    return listed
+    return go_test + ['-json'] + flags + [f'-timeout={timeout}s', '-count=1', '-run', f'^{re.escape(test)}$', package] + tail
 
 
 class Result:
@@ -84,6 +85,9 @@ class Result:
 
     def __init__(self):
         self.failed = {}      # package -> top-level tests with a fail event
+        self.seconds = {}     # (package, top-level test) -> its first fail event's Elapsed
+        self.output = {}      # (package, top-level test) -> the tail of its output, kept while it runs or has failed
+        self.raced = set()    # (package, top-level test) whose output has a data race; a package alone when no test is named
         self.passed = set()   # (package, top-level test) with a pass event
         self.running = set()  # (package, test or subtest) started and not finished
         self.broken = {}      # package -> why its failure is more than its failing tests
@@ -99,19 +103,28 @@ class Result:
             self.build_failed = True
         if output.startswith(('panic: ', 'fatal error: ')):
             self.panicked.add(package)
+        race = any(output.startswith(marker) or marker in output for marker in RACE_MARKERS)
         if not test:
             if action == 'fail':
                 self.failed_packages.add(package)
+            if race:
+                self.raced.add((package, None))
             return
+        top = test.split('/', 1)[0]
+        if output:
+            self.output[(package, top)] = (self.output.get((package, top), '') + output)[-OUTPUT_KEPT:]
+        if race:
+            self.raced.add((package, top))
         if action == 'run':
             self.running.add((package, test))
         elif action in ('pass', 'fail', 'skip'):
             self.running.discard((package, test))
-            top = test.split('/', 1)[0]
             if action == 'fail':
                 self.failed.setdefault(package, set()).add(top)
+                self.seconds.setdefault((package, top), event.get('Elapsed') or 0)
             elif action == 'pass' and test == top:
                 self.passed.add((package, top))
+                self.output.pop((package, top), None)  # only tests that fail or are still running keep their output
 
     def finish(self):
         for package in self.failed_packages:
@@ -158,12 +171,48 @@ def report(lines):
                 print(f'::warning title=Flaky test::{line}', flush=True)
 
 
-def execute(go_test, arguments, listed, printer_verbose, saved):
+def flaky_record(package, test, attempts, output):
+    """One line for tools/flaky_issues.py in $PB_FLAKY_DIR/flaky.jsonl: what flaked, where, and the first failure's output."""
+    directory = os.environ.get('PB_FLAKY_DIR')
+    if not directory:
+        return
+    env = os.environ
+    if env.get('CIRCLE_BUILD_URL'):
+        url, commit = env['CIRCLE_BUILD_URL'], env.get('CIRCLE_SHA1', '')
+    else:
+        url = f"{env.get('GITHUB_SERVER_URL', '')}/{env.get('GITHUB_REPOSITORY', '')}/actions/runs/{env.get('GITHUB_RUN_ID', '')}"
+        commit = env.get('GITHUB_SHA', '')
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, 'flaky.jsonl'), 'a', encoding='utf-8') as out:
+        out.write(json.dumps({'test': f'{package}.{test}', 'package': package, 'attempts': attempts, 'output': output,
+                              'url': url, 'commit': commit}) + '\n')
+
+
+def retry(go_test, items, tail, package, test, first, verbose, saved, deadline):
+    """Runs one failed test alone until it passes or a limit is hit: (attempts, passed)."""
+    timeout, spent, attempts = attempt_timeout(first.seconds.get((package, test), 0)), 0.0, 0
+    while attempts < MAX_RETRIES and (attempts < MIN_RETRIES or spent < RETRY_BUDGET):
+        if attempts >= MIN_RETRIES and time.monotonic() + timeout > deadline:
+            print(f'testwrapper: not retrying {package}.{test} again: the run\'s retry time is used up', flush=True)
+            break
+        attempts += 1
+        start = time.monotonic()
+        print(f'\ntestwrapper: retry {attempts} of {package}.{test}', flush=True)
+        again = run(rerun_command(go_test, items, tail, package, test, timeout), gotest_json.Printer(verbose), saved)
+        spent += time.monotonic() - start
+        # The retry as a whole must be good: a test that "passed" next to a crash or a TestMain failure did not.
+        if (package, test) in again.passed and again.exit == 0 and not again.failed and not again.failed_packages and not again.build_failed:
+            return attempts, True
+        if (package, test) in again.raced or (package, None) in again.raced:
+            break  # a race in a retry ends it too
+    return attempts, False
+
+
+def execute(go_test, arguments, verbose, saved):
     items, tail = parse(arguments)
     items = [(name, tokens) for name, tokens in items if name != 'json']
-    printer = gotest_json.Printer(printer_verbose)
     command = go_test + ['-json'] + [token for _, tokens in items for token in tokens] + tail
-    first = run(command, printer, saved)
+    first = run(command, gotest_json.Printer(verbose), saved)
     if first.exit == 0 and not first.failed and not first.failed_packages and not first.build_failed:
         return 0
 
@@ -173,37 +222,28 @@ def execute(go_test, arguments, listed, printer_verbose, saved):
     for package, why in sorted(first.broken.items(), key=lambda item: str(item[0])):
         clean = False
         lines.append(f'FAILED: {package}: {why} (not retried)')
-    retry = {package: tests for package, tests in first.failed.items() if package not in first.broken}
-    if not retry and not first.broken and not first.build_failed:
+    if not first.failed and not first.broken and not first.build_failed:
         clean = False
         lines.append(f'FAILED: go test exited {first.exit} without a failing test (not retried)')
-    for package, tests in sorted(first.failed.items()):
-        if package in first.broken:
-            lines.extend(f'FAILED: {package}.{test}' for test in sorted(tests))
-
-    for package, tests in sorted(retry.items()):
-        print(f'\ntestwrapper: rerunning once in {package}: {" ".join(sorted(tests))}', flush=True)
-        again = run(rerun_command(go_test, items, tail, package, tests), gotest_json.Printer(printer_verbose), saved)
-        # The rerun as a whole must be good: a test that "passed" next to a crash or a TestMain failure did not.
-        rerun_ok = again.exit == 0 and not again.failed and not again.failed_packages and not again.build_failed
+    deadline = time.monotonic() + RETRY_TOTAL
+    for package, tests in sorted(first.failed.items(), key=lambda item: str(item[0])):
         for test in sorted(tests):
             name = f'{package}.{test}'
-            if (package, test) not in again.passed or test in again.failed.get(package, ()):
+            if package in first.broken:
+                lines.append(f'FAILED: {name}')
+            elif (package, test) in first.raced or (package, None) in first.raced:
                 clean = False
-                lines.append(f'FAILED TWICE: {name}' if test in again.failed.get(package, ()) else
-                             f'FAILED: {name} (it did not pass on the rerun)')
-            elif name in listed:
-                lines.append(f'FLAKY: {name} (failed, passed on rerun; listed: {listed[name]})')
+                lines.append(f'FAILED: {name}: data race (never retried)')
             else:
-                clean = False
-                lines.append(f'FLAKY: {name} (failed, passed on rerun; NOT in tools/flaky-tests.txt, so the run fails)')
-        if not rerun_ok:
-            clean = False
-            if not again.failed:
-                lines.append(f'FAILED: {package}: the rerun failed outside its tests (exit {again.exit})')
+                attempts, passed = retry(go_test, items, tail, package, test, first, verbose, saved, deadline)
+                if passed:
+                    lines.append(f'FLAKY: {name} (failed, passed on retry {attempts})')
+                    flaky_record(package, test, attempts, first.output.get((package, test), ''))
+                else:
+                    clean = False
+                    lines.append(f'FAILED: {name} (failed, and failed or did not run on {attempts} retries)')
 
-    lines.append('testwrapper: every failure was a listed flaky test that passed on rerun: PASS' if clean else
-                 'testwrapper: FAIL')
+    lines.append('testwrapper: every failure passed on retry (flaky): PASS' if clean else 'testwrapper: FAIL')
     report(lines)
     return 0 if clean else (first.exit if first.exit > 0 else 1)
 
@@ -214,7 +254,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--save')
     parser.add_argument('--verbose', action='store_true')
-    parser.add_argument('--flaky-list', type=Path, default=HERE / 'flaky-tests.txt')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
@@ -226,14 +265,13 @@ def main():
     if names & {'c', 'fuzz'}:
         sys.stdout.flush()
         sys.exit(subprocess.run(command).returncode)
-    listed = read_flaky_list(args.flaky_list)
     verbose = args.verbose or bool(names & {'v', 'bench', 'list'})
     saved = None
     if args.save:
         os.makedirs(os.path.dirname(os.path.abspath(args.save)), exist_ok=True)
         saved = open(args.save, 'a', encoding='utf-8')
     try:
-        sys.exit(execute(go_test, arguments, listed, verbose, saved))
+        sys.exit(execute(go_test, arguments, verbose, saved))
     finally:
         if saved:
             saved.close()

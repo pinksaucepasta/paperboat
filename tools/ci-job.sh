@@ -19,6 +19,8 @@ cd "$(dirname "$0")/.." || exit 2
 root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1}
 [ -n "$job" ] || { sed -n '2,3p;5,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 events=$root/gotest-events/$job; mkdir -p "$events"
+# tools/testwrapper.py records a test that failed and passed on retry here; tools/flaky_issues.py turns each into an issue.
+export PB_FLAKY_DIR=${RUNNER_TEMP:-$root}/flaky; mkdir -p "$PB_FLAKY_DIR"
 export GOTEST_EVENTS=$events PATH=/usr/local/go/bin:$HOME/.bun/bin:$PATH
 wrapper=$root/tools/testwrapper.py
 failed=0

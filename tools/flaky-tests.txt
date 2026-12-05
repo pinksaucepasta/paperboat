@@ -1,6 +1,0 @@
-# Known flaky tests, one per line:  <import path>.<TopLevelTestName> <issue link or reason>
-# tools/testwrapper.py reruns a failed test once. If it then passes, the run still fails unless the test is
-# listed here; a test that fails twice fails the run whether listed or not. A line without a reason is refused.
-# Rule: every entry names the lane or issue fixing it and the date it was added. A rerun never counts as a fix:
-# adding a line only hides a first failure, so remove the line with the fix. Example:
-# github.com/pinksaucepasta/paperboat/cli/internal/paste.TestExample fix: <lane or issue>, added 2026-11-30: timing assumption under load

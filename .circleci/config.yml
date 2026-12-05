@@ -79,6 +79,9 @@ jobs:
       - store_artifacts: # every go test event, for the skip audit and for comparing runs; kept after a failure too
           path: gotest-events
           destination: gotest-events
+      - store_artifacts: # the tests that failed and passed on retry (tools/flaky_issues.py reads them)
+          path: flaky
+          destination: flaky
       - persist_to_workspace:
           root: .
           paths:
