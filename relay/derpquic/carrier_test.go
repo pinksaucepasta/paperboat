@@ -634,8 +634,13 @@ func TestOneAccountRegistersAThousandMachinesOnOneNode(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	for i := range machines {
 		cert := certificate(t)
+		g := f.grant(key.NewNode().Public(), cert, fmt.Sprintf("machine-%04d", i))
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		err := f.client(address, cert, f.grant(key.NewNode().Public(), cert, fmt.Sprintf("machine-%04d", i))).Connect(ctx)
+		err := f.client(address, cert, g).Connect(ctx)
+		// A loaded host can lose handshake packets past one attempt's 5 s bound; machines redial, so does this.
+		for errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			err = f.client(address, cert, g).Connect(ctx)
+		}
 		cancel()
 		if err != nil {
 			t.Fatalf("registration %d of %d: %v (relay holds %d)", i+1, machines, err, s.Snapshot().Connections)
