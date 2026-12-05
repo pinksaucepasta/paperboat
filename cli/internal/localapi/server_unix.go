@@ -646,6 +646,9 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 	}()
 	stream, err := s.config.PeerStreams.OpenPeerStream(setupCtx, peer, value)
 	setupCause := context.Cause(setupCtx)
+	if request.Context().Err() != nil {
+		setupCause = requestCause(request.Context()) // the watcher may not have run yet
+	}
 	cancelSetup(context.Canceled)
 	<-setupDone
 	closeProcessExit()
