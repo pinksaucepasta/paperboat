@@ -1,11 +1,11 @@
 // The status page's components: which units each has and which vantage points report them. Plain TypeScript so every bundler reads it.
-// "@regions" is every probe host: vantage-b (mumbai, below) and a region:<id> for each other region the server lists (lib/nodes.ts expands it).
+// "@regions" is every probe host: vantage-b (india, below) and a region:<id> for each other region the server lists (lib/nodes.ts expands it).
 export default {
   "vantages": [
     "vantage-b",
     "cloudflare"
   ],
-  "regions": { "vantage-b": "mumbai" },
+  "regions": { "vantage-b": "india" },
   "components": [
     {
       "id": "api",

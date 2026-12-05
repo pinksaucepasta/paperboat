@@ -264,8 +264,8 @@ test("catalog: unit ids are unique and every unit's vantages are declared", asyn
 })
 
 // Quorum: a node is judged only from outside its own region. Regions: eu-1 and us-west-1 carry `region:<id>` probe hosts,
-// mumbai's probe host is the fixed vantage-b (config/components.ts `regions`). There is no probe outside the regions.
-const QUORUM_NODES = [node("eu-1", "relay", "Frankfurt"), node("us-west-1", "relay", "Oregon"), node("mumbai", "relay", "Mumbai")]
+// india's probe host is the fixed vantage-b (config/components.ts `regions`). There is no probe outside the regions.
+const QUORUM_NODES = [node("eu-1", "relay", "Frankfurt"), node("us-west-1", "relay", "Oregon"), node("india", "relay", "Mumbai")]
 const QENV = env
 let qi = 100
 /** One minute from every probe host that is not in `silent`; `bad` lists the units each reports failing. Own-region units are never in a host's own report: `own` adds them. */
@@ -289,22 +289,22 @@ test("quorum: a node's own region never judges it; vantage points outside it do"
   const vs = Object.fromEntries(allUnits.filter((u) => u.id.startsWith("relay:")).map((u) => [u.id, u.vantages]))
   assert.deepEqual(vs["relay:eu-1"], ["vantage-b", "region:us-west-1"]) // exactly the other two regions
   assert.deepEqual(vs["relay:us-west-1"], ["vantage-b", "region:eu-1"])
-  assert.deepEqual(vs["relay:mumbai"], ["region:eu-1", "region:us-west-1"]) // vantage-b sits in mumbai
+  assert.deepEqual(vs["relay:india"], ["region:eu-1", "region:us-west-1"]) // vantage-b sits in india
   assert.deepEqual(allUnits.find((u) => u.id === "api_auth")!.vantages, ["vantage-b", "region:eu-1", "region:us-west-1"]) // a fixed unit: all three node probes
-  assert.ok(!(await loadCatalog(db)).vantages.includes("region:mumbai")) // its probe host is vantage-b, not a second one
+  assert.ok(!(await loadCatalog(db)).vantages.includes("region:india")) // its probe host is vantage-b, not a second one
   for (let i = 0; i < 5; i++) await minuteQ()
   assert.ok(Object.values((await minuteQ()).units).every((s) => s === "operational"))
 })
 
 test("quorum: a node's own probe failing it, even on every check, never reaches the page", async () => {
-  const own = { "region:eu-1": ["relay:eu-1"], "vantage-b": ["relay:mumbai"] }
-  const bad = { "region:eu-1": ["relay:eu-1"], "vantage-b": ["relay:mumbai"] }
+  const own = { "region:eu-1": ["relay:eu-1"], "vantage-b": ["relay:india"] }
+  const bad = { "region:eu-1": ["relay:eu-1"], "vantage-b": ["relay:india"] }
   let q = await minuteQ()
   for (let i = 0; i < 5; i++) q = await minuteQ(bad, [], own)
   assert.equal(q.units["relay:eu-1"], "operational")
-  assert.equal(q.units["relay:mumbai"], "operational")
+  assert.equal(q.units["relay:india"], "operational")
   assert.ok(q.evidence["relay:eu-1"].every((e) => e.vantage !== "region:eu-1")) // not even listed as evidence
-  assert.ok(q.evidence["relay:mumbai"].every((e) => e.vantage !== "vantage-b"))
+  assert.ok(q.evidence["relay:india"].every((e) => e.vantage !== "vantage-b"))
   // and the Worker accepted such a report (the same probe host feeds its canary alerts), it just is not used
   const stored = await db.prepare("SELECT results FROM reports WHERE vantage = 'region:eu-1' ORDER BY ts DESC LIMIT 1").first<{ results: string }>()
   assert.equal(JSON.parse(stored!.results)["relay:eu-1"][0], 0)

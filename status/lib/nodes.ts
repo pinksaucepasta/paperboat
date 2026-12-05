@@ -51,7 +51,7 @@ export const REGIONS = "@regions"
 
 /**
  * The static catalog with `@regions` expanded, plus one unit per listed node role named by the node's region and site label.
- * The probes run on the managed nodes: vantage-b (a fixed one, mumbai) and one `region:<id>` per other region the server's
+ * The probes run on the managed nodes: vantage-b (a fixed one, india) and one `region:<id>` per other region the server's
  * inventory lists. A fixed unit (API, console, ...) is judged by all of them; a node's unit by the others only: the probe in the
  * node's own region is left out, so its results (which still feed the canary alerts) never reach the page.
  */
