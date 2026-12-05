@@ -875,7 +875,7 @@ func newWindowsActivation(request Request, layout service.Layout, instanceRoot, 
 			return runWindowsInstallPhase(ctx, "move the network to the new carrier", func() error { return ops.switchCarrier(ctx, upgrade) })
 		},
 		start: func(ctx context.Context) error {
-			request.Artifact.Version = request.Source.Version
+			request.Artifact = RetargetInstallation(request.Artifact, request.Source)
 			generation, err := sourceGeneration(request.Source)
 			if err != nil {
 				return err
@@ -1215,7 +1215,7 @@ func installUnboundWindowsBinary(ctx context.Context, request Request) (resultEr
 	}
 	// The artifact descriptor is what signed recovery authorizes against: without it a failed first install
 	// cannot restore anything (Windows test machine 2026-11-10: TUF target descriptor invalid).
-	request.Artifact.Version = request.Source.Version
+	request.Artifact = RetargetInstallation(request.Artifact, request.Source)
 	hostdSocket, _, err := windowsHostdSockets(instance, request.Source, nil)
 	if err != nil {
 		return err
@@ -2291,7 +2291,7 @@ func repairWindows(ctx context.Context, ownerSID string, identity *WindowsRollba
 			return err
 		}
 		config.Source = identity.Source
-		config.Artifact.Version = identity.Source.Version
+		config.Artifact = RetargetInstallation(config.Artifact, identity.Source)
 	}
 	config, err = reconcileWindowsRepairVersion(ctx, config, layout)
 	if err != nil {

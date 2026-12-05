@@ -50,7 +50,7 @@ func updatedRequestSource(request Request, binary string, source installsource.S
 	}
 	source.AutomaticUpdates = request.Source.AutomaticUpdates
 	request.Source = source
-	request.Artifact.Version = source.Version
+	request.Artifact = RetargetInstallation(request.Artifact, source)
 	request.Executable = binary
 	return request, nil
 }

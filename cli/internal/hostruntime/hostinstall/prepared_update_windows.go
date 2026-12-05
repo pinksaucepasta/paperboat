@@ -76,7 +76,7 @@ func ActivatePreparedWindowsUpdate(ctx context.Context, ownerSID, executable str
 		UserMachineID: previous.MachineID, HelperListenAddress: previous.ListenAddress,
 		Force: force, RollbackIdentity: &identity,
 	}
-	request.Artifact.Version = source.Version
+	request.Artifact = RetargetInstallation(request.Artifact, source)
 	if err := Validate(request, 0); err != nil {
 		return err
 	}

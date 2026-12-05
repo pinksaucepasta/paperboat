@@ -3,7 +3,12 @@
 package hostinstall
 
 import (
+	"runtime"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )
 
 // A fresh machine guard learns the local access domain from the server the install
@@ -33,5 +38,23 @@ func TestUpdatingAPendingInstallKeepsItPendingAtTheNewSlotAndTheCommitVerifiesIt
 	}
 	if err := checkPendingInstallation(journal, Request{Schema: SchemaV1, Source: oldSource}); err == nil {
 		t.Fatal("a stale enrollment commit of the replaced binary was accepted")
+	}
+}
+
+// `pb install` of an official build over a canary or dev install (no descriptor) was refused with
+// "TUF target descriptor" (anvit canary 2026-12-05): the bound request kept the empty descriptor.
+func TestOfficialInstallOverCustomInstallGetsItsOwnDescriptor(t *testing.T) {
+	previousRelease := buildinfo.DefaultReleaseURL
+	t.Cleanup(func() { buildinfo.DefaultReleaseURL = previousRelease })
+	buildinfo.DefaultReleaseURL = "https://releases.example.test/downloads/"
+	previous := Request{Schema: SchemaV1, Platform: runtime.GOOS, Source: testSource("2026.12.02.1-canary", "a")}
+	official := testSource("2026.12.05.2", "b")
+	official.Distribution = installsource.Official
+	request := boundSuppliedRequest(previous, Request{Executable: "/pb", Source: official})
+	if err := bootstrap.VerifyArtifactTarget(request.Artifact); err != nil || request.Artifact.Platform != runtime.GOOS || request.Artifact.Version != official.Version {
+		t.Fatalf("descriptor = %+v (%v)", request.Artifact, err)
+	}
+	if again := boundSuppliedRequest(request, Request{Executable: "/pb", Source: official}); again.Artifact != request.Artifact {
+		t.Fatalf("official over official changed the descriptor: %+v", again.Artifact)
 	}
 }
