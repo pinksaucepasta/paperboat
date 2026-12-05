@@ -40,6 +40,25 @@ func (d *DB) InReadCommittedTxUnderSessionLock(ctx context.Context, key string, 
 	return d.underSessionLock(ctx, key, seed, pgx.ReadCommitted, &d.readCommitted, fn)
 }
 
+// UnderSessionLock runs fn holding the session advisory lock hashtextextended(key, seed) and no transaction: it
+// serializes slow work (network I/O) across servers while fn opens only short transactions of its own.
+func (d *DB) UnderSessionLock(ctx context.Context, key string, seed int64, fn func(context.Context) error) error {
+	conn, err := d.acquireSessionLock(ctx, key, seed)
+	if err != nil {
+		return err
+	}
+	released := false
+	defer func() {
+		if !released {
+			discardSessionConn(conn)
+		}
+	}()
+	err = fn(ctx)
+	released = true
+	releaseSessionLock(conn, key, seed)
+	return err
+}
+
 func (d *DB) underSessionLock(ctx context.Context, key string, seed int64, iso pgx.TxIsoLevel, counters *transactionCounters, fn func(context.Context, *Tx) error) error {
 	conn, err := d.acquireSessionLock(ctx, key, seed)
 	if err != nil {

@@ -80,11 +80,21 @@ func (f *fakeTOTP) CheckTOTP(_ context.Context, operatorID, code string) error {
 type fakeFloor struct {
 	policy clientupdate.Policy
 	puts   []clientupdate.Input
+	// store, when set, counts the transactions open while Put runs: a stage's calls must not run inside one.
+	store      *db.DB
+	openDuring int
 }
 
 func (f *fakeFloor) Get(context.Context) (clientupdate.Policy, error) { return f.policy, nil }
 func (f *fakeFloor) Put(_ context.Context, _, _, _ string, in clientupdate.Input) (clientupdate.Policy, error) {
 	f.puts = append(f.puts, in)
+	if f.store != nil {
+		var n int
+		if err := f.store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND state LIKE 'idle in transaction%'`).Scan(&n); err != nil {
+			return clientupdate.Policy{}, err
+		}
+		f.openDuring += n
+	}
 	f.policy = clientupdate.Policy{Revision: f.policy.Revision + 1, MinimumVersion: in.MinimumVersion}
 	return f.policy, nil
 }
@@ -519,6 +529,7 @@ func TestRunResumesAfterARestartAndEveryStageIsAudited(t *testing.T) {
 	w.fetch(m)
 	run := w.start(operator, "2026.11.1.1")
 	w.floor.policy = clientupdate.Policy{Revision: 3, MinimumVersion: "2026.1.1.1"}
+	w.floor.store = w.store
 	if _, err := w.svc.Start(context.Background(), StartInput{OperatorID: operator, Phrase: Phrase, Reason: "second run", TOTPCode: "123456"}); !errors.Is(err, ErrRunning) {
 		t.Fatalf("a second run while one is running: %v", err)
 	}
@@ -545,6 +556,9 @@ func TestRunResumesAfterARestartAndEveryStageIsAudited(t *testing.T) {
 	}
 	if len(w.floor.puts) != 1 || w.floor.puts[0].MinimumVersion != "2026.11.1.1" || w.floor.puts[0].ExpectedRevision != 3 {
 		t.Fatalf("the floor must be raised once with the revision read: %+v", w.floor.puts)
+	}
+	if w.floor.openDuring != 0 {
+		t.Fatalf("%d transactions were open while a stage called out", w.floor.openDuring)
 	}
 	var started, finished int
 	if err := w.store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FILTER (WHERE event_type='breakglass.stage_started'), count(*) FILTER (WHERE event_type='breakglass.stage_finished') FROM paperboat.audit_events WHERE resource_type='breakglass_run' AND resource_id=$1`, run.ID).Scan(&started, &finished); err != nil {
