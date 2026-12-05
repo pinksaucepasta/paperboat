@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 )
@@ -17,7 +18,11 @@ func TestSocketAnswersHostdAndWorkerDiagnostics(t *testing.T) {
 	}
 	_, cancel, done := startSocketServer(t, config)
 	defer stopSocketServer(t, cancel, done)
-	client := testSocketClient(t, config)
+	// Heap collection under -race outlasts the 1 s of testSocketClient; 10 s is only a hang guard.
+	client, err := NewClient(config.SocketPath, config.Token, 10*time.Second, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range procdiag.Profiles {
 		answer, err := Diagnostics(t.Context(), client, procdiag.ProcessHostd, name)
 		if err != nil {
