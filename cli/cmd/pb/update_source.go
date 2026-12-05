@@ -136,7 +136,8 @@ func installStagedUpdateSource(command *cobra.Command, ctx context.Context, stag
 			return refusal
 		}
 	}
-	installed, err := updateDependenciesOf(ctx).install(ctx, executable, source, bundle, force, "", selectedInstallServer(command))
+	var current bool
+	installed, err := updateDependenciesOf(ctx).install(withCurrentCheck(ctx, &current), executable, source, bundle, force, "", selectedInstallServer(command))
 	if err != nil {
 		if errors.Is(err, hostdproto.ErrMaintenanceBusy) {
 			return finishingUpdateRefusal(ctx, err)
@@ -156,6 +157,9 @@ func installStagedUpdateSource(command *cobra.Command, ctx context.Context, stag
 	if bundle != "" {
 		// The bundle keeps the machine's own automatic-update setting, which this process cannot see: not reported.
 		actual.Distribution = installsource.Official
+	}
+	if current {
+		return writeAlreadyCurrent(command, installed, actual)
 	}
 	return writeUpdateFromResult(command, buildinfo.Version, installed, actual)
 }

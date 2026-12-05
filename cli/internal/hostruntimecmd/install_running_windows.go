@@ -86,6 +86,11 @@ func installUpdateSource(ctx context.Context, sourcePath string, source installs
 	request := hostinstall.Request{Schema: hostinstall.SchemaV1, Platform: "windows", User: windowsAccountName(account.Username), Group: "Paperboat", OwnerSID: sid, Executable: sourcePath, Source: source, StateRoot: stateRoot, WorkspaceRoot: home, ControlURL: firstNonEmpty(controlURL, client.ServerURL), EnrollmentPending: true, UpdateBundle: bundlePath, Force: force, SuppliedUpdate: explicitUpdate}
 	action := elevation.ActionInstall
 	if existing, loadErr := hostinstall.LoadWindowsRuntimeConfigForInstance(instance); loadErr == nil {
+		if existing.Committed && existing.Source == source &&
+			(windowsHostdAnswers(ctx, existing) || hostinstall.WindowsHostdParked(existing.StateRoot)) &&
+			alreadyCurrent(ctx, source, force, bundlePath, controlURL, existing.ControlURL) {
+			return layout.Binary, nil
+		}
 		if !existing.EnrollmentPending {
 			request = requestOverInstalled(request, existing, source, home, controlURL)
 			action = elevation.ActionInstallCommit
@@ -237,4 +242,16 @@ func requestOverInstalled(request hostinstall.Request, existing hostinstall.Wind
 	request.HelperListenAddress = existing.ListenAddress
 	request.EnrollmentPending = existing.EnrollmentPending
 	return request
+}
+
+// windowsHostdAnswers: the installed hostd serves its health endpoint on the installed version (what
+// hostinstall.EnsureCommittedWindowsHostdReady waits for after an install; no administrator needed).
+func windowsHostdAnswers(ctx context.Context, existing hostinstall.WindowsRuntimeConfig) bool {
+	probe, err := service.NewHTTPVersionReadinessProbe("http://"+existing.ListenAddress+"/healthz", existing.Source.Version)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return probe(ctx) == nil
 }

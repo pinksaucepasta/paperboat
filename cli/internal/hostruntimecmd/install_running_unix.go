@@ -131,13 +131,31 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		return "", err
 	}
 	// The daemon keeps the server it was paired with: --server, else the installed declaration's, else the configured one.
-	declaredServer, _ := localdaemon.DeclaredServer(executable) // an unreadable declaration is rewritten by this install
+	declaredServer, declaredErr := localdaemon.DeclaredServer(executable) // an unreadable declaration is rewritten by this install
 	server := installControlURL(controlURL, installControlURL(declaredServer, cfg.ServerURL))
 	if err := config.CheckDaemonSignIn(cfg, server); err != nil {
 		if errors.Is(err, config.ErrCredentialStoreUnavailable) {
 			return "", runtimeFailure(config.DaemonSignInHelp, err)
 		}
 		return "", err
+	}
+	// A missing or unreadable daemon unit is something a reinstall repairs: never a no-op.
+	if declaredErr == nil && alreadyCurrent(ctx, source, force, bundlePath, controlURL, installControlURL(declaredServer, cfg.ServerURL)) {
+		// Only the user's own files are (re)made: the pb command link (an --install-dir the last install did not use)
+		// and, where they need no administrator, the manuals a failed last step left out.
+		link, err := installWorkerCommand(directory, layout.Binary)
+		if err != nil {
+			return "", err
+		}
+		if err = link.Commit(); err != nil {
+			return "", err
+		}
+		if runtime.GOOS != "darwin" {
+			if err = documentation.Install(filepath.Join(filepath.Dir(directory), "share", "man")); err != nil {
+				return "", runtimeFailure("Paperboat is installed, but its manuals could not be installed; retry pb install to repair them", err)
+			}
+		}
+		return filepath.Join(directory, "pb"), nil
 	}
 	request := supplyInstallRequest(account, uid, gid, group.Name, executable, source, bundlePath, force, explicitUpdate, server)
 	installerExecutable, err := os.Executable()

@@ -1987,6 +1987,9 @@ func windowsHostdParked(stateRoot string) bool {
 	return stateRoot != "" && hostdproto.OwnerStoppedAt(filepath.Join(stateRoot, "hostd", hostdproto.OwnerStoppedFile))
 }
 
+// WindowsHostdParked is windowsHostdParked for the unprivileged install's same-version check.
+func WindowsHostdParked(stateRoot string) bool { return windowsHostdParked(stateRoot) }
+
 // windowsHostdHandover reports an installation of source over another configured hostd generation: the new hostd
 // takes the worker's listener over while the old one finishes its accepted work (install_unix.go hostdHandover).
 func windowsHostdHandover(instance string, source installsource.Source) bool {

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 )
 
@@ -15,13 +16,15 @@ const TransactionSchemaV1 = "paperboat.update-transaction/v1"
 // diagnostics, and lifecycle events. It never exposes paths, capabilities, or
 // artifact URLs.
 type TransactionState struct {
-	Schema           string           `json:"schema,omitempty"`
-	TransactionID    string           `json:"transaction_id,omitempty"`
-	Stage            updateflow.Stage `json:"stage,omitempty"`
-	ActiveVersion    string           `json:"active_version,omitempty"`
-	ActiveDigest     string           `json:"active_digest,omitempty"`
-	ActiveLength     int64            `json:"active_length,omitempty"`
-	CandidateVersion string           `json:"candidate_version,omitempty"`
+	Schema        string           `json:"schema,omitempty"`
+	TransactionID string           `json:"transaction_id,omitempty"`
+	Stage         updateflow.Stage `json:"stage,omitempty"`
+	ActiveVersion string           `json:"active_version,omitempty"`
+	ActiveDigest  string           `json:"active_digest,omitempty"`
+	ActiveLength  int64            `json:"active_length,omitempty"`
+	// ActiveSource is the installed build's full identity (distribution and update policy too), where the updater has it.
+	ActiveSource     *installsource.Source `json:"active_source,omitempty"`
+	CandidateVersion string                `json:"candidate_version,omitempty"`
 	// Approved reports that the candidate was approved for activation, as opposed to only downloaded.
 	Approved       bool               `json:"approved,omitempty"`
 	Failure        updateflow.Failure `json:"failure,omitempty"`

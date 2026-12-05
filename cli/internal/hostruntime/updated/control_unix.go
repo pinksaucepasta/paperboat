@@ -212,6 +212,8 @@ func (s *Service) controlRequestWithRequest(ctx context.Context, request Control
 			// journal that cannot be read keeps the bare response: this status only reports readiness.
 			if state, stateErr := s.currentManager().TransactionState(); stateErr == nil {
 				state.ActiveVersion, state.ActiveDigest, state.ActiveLength = "", "", 0
+				// The pending install's own source (an unpaired machine's): lets a second install of it be a no-op.
+				state.ActiveSource = s.config.Active.LocalSource
 				response.Transaction = state
 			}
 			s.markActivating(&response)
@@ -349,6 +351,7 @@ func (s *Service) populateControlState(response *ControlResponse) error {
 			return sourceErr
 		}
 		response.Transaction.ActiveVersion, response.Transaction.ActiveDigest, response.Transaction.ActiveLength = source.Version, source.SHA256, source.Length
+		response.Transaction.ActiveSource = &source
 	}
 	response.ActivationFailure = string(state.Failure)
 	if response.ActivationFailure != "" {

@@ -44,7 +44,8 @@ func platformInstallCommand() *cobra.Command {
 			if err := windowsUninstallInFlight(ctx); err != nil {
 				return err
 			}
-			installed, err := installDependenciesOf(ctx).installExecutable(ctx, executable, source, directory, selectedInstallServer(c))
+			var current bool
+			installed, err := installDependenciesOf(ctx).installExecutable(withCurrentCheck(ctx, &current), executable, source, directory, selectedInstallServer(c))
 			if err != nil {
 				return err
 			}
@@ -63,7 +64,7 @@ func platformInstallCommand() *cobra.Command {
 			if len(pathFiles) > 0 {
 				fmt.Fprintf(c.ErrOrStderr(), "Added %s to PATH for new terminals (%s).\n", filepath.Dir(installed), strings.Join(pathFiles, ", "))
 			}
-			result := map[string]any{"executable": installed, "version": source.Version, "distribution": source.Distribution, "automatic_update_checks": source.AutomaticUpdates, "sha256": source.SHA256, "enrollment": "unchanged"}
+			result := map[string]any{"executable": installed, "version": source.Version, "distribution": source.Distribution, "automatic_update_checks": source.AutomaticUpdates, "sha256": source.SHA256, "enrollment": "unchanged", "changed": !current}
 			warnings := installedTrustWarnings(c.Context())
 			if len(warnings) > 0 {
 				result["browser_https"] = "trust_pending"
@@ -90,6 +91,10 @@ func platformInstallCommand() *cobra.Command {
 			next := "Sign-in and pairing are unchanged; `pb status` shows them."
 			if installDependenciesOf(c.Context()).awaitingEnrollment(c.Context()) {
 				next = "This computer is not signed in to Paperboat; run `pb login` to add it to your account."
+			}
+			if current {
+				_, err = fmt.Fprintf(c.OutOrStdout(), "Paperboat %s is already installed at %s; nothing changed. %s\n", source.Version, installed, next)
+				return err
 			}
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Installed Paperboat %s at %s. Background update checks: %t. %s\n", source.Version, installed, source.AutomaticUpdates, next)
 			return err

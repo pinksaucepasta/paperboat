@@ -66,11 +66,6 @@ var matrixKnownFailures = func() map[string]bool {
 	for _, id := range []string{"S3", "S4", "S7", "S10"} {
 		known[id+"/P3"] = true // TO is active but FROM's session owner and activation helper keep running
 	}
-	for _, id := range []string{"S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S11n", "S12"} {
-		for _, path := range []string{"P1", "P2"} {
-			known[id+"/"+path+"/noop"] = true // a second identical upgrade restarts the user daemon, hostd and the updater
-		}
-	}
 	return known
 }()
 
@@ -281,15 +276,21 @@ func (m *mx) noop(before mxSnap) {
 		if err != nil {
 			return err
 		}
-		if err := m.upgradeWith(m.toFile); err != nil {
+		proc, cancel := m.startUpgrade(m.toFile)
+		defer cancel()
+		if err := m.finishUpgrade(proc, m.toFile); err != nil {
 			return err
+		}
+		// pb install says when it skipped the privileged install (pb update --from's JSON cannot tell a reinstall apart).
+		if m.path == "P1" && !strings.Contains(proc.out.String(), "nothing changed") {
+			return fmt.Errorf("the second pb install did not report the build as already installed: %s", lastBytes(proc.out.String(), 600))
 		}
 		return waitFor(30*time.Second, func() error {
 			again, err := m.snapshot()
 			if err != nil {
 				return err
 			}
-			if err := m.verify(before, again); err != nil {
+			if err := m.verify(settled, again); err != nil { // settled: an after hook (S2 starts the stopped service) ran since before
 				return err
 			}
 			if again.Units != settled.Units || again.DaemonPID != settled.DaemonPID {
@@ -387,8 +388,9 @@ func (m *mx) snapshot() (s mxSnap, err error) {
 	return s, nil
 }
 
-// noLeftovers waits (the machine guard is no leftover: it keeps its own copy of pb until the guard's own revision
-// changes, and the candidate differs from FROM only in its version) (bounded) until no process runs the given binary and no hostd generation unit of before is active.
+// noLeftovers waits (the machine guard is no leftover: one guard serves every OS user's install, so it is replaced only
+// by a higher revision, cli/internal/machineguard/revision.go:10, and the candidate differs from FROM only in its version;
+// it never talks to the server itself: the installing build asks for its domain, cli/internal/hostruntime/hostinstall/machine_guard.go:44) (bounded) until no process runs the given binary and no hostd generation unit of before is active.
 func (m *mx) noLeftovers(sha, unitsBefore string) error {
 	script := `for d in /proc/[0-9]*; do s=$(sha256sum $d/exe 2>/dev/null | cut -d' ' -f1); [ "$s" = ` + sha + ` ] && ! tr '\0' ' ' < $d/cmdline | grep -q '^/usr/local/libexec/paperboat-machineguard/' && echo "$(basename $d) $(tr '\0' ' ' < $d/cmdline)"; done; true`
 	return waitFor(60*time.Second, func() error {
