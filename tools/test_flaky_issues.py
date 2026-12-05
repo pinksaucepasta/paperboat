@@ -56,7 +56,7 @@ class Flaky(unittest.TestCase):
             if url.endswith(f"/workflow/{wf}"):
                 return json.dumps({"project_slug": "circleci/o/p"})
             if url.endswith(f"/workflow/{wf}/job"):
-                return json.dumps({"items": [{"job_number": 5}, {"name": "gate"}]})
+                return json.dumps({"items": [{"job_number": 5}, {"name": "gate"}, {"job_number": 6, "status": "not_run"}]})
             if url.endswith("/project/circleci/o/p/5/artifacts"):
                 return json.dumps({"items": [{"path": "gotest-events/cli/main.jsonl", "url": "u0"}, {"path": "flaky/flaky.jsonl", "url": "u1"}]})
             if url == "u1":

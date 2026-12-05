@@ -69,6 +69,18 @@ func TestAfterPanic(t *testing.T) { ran(t, "TestAfterPanic") }''',
 func TestFine(t *testing.T) {}''',
     'nobuild': 'func TestNoBuild(t *testing.T) { undefined() }',
     # Fails every time through the race detector; ran() counts the executions.
+    'racemix': '''func TestFlakyBeside(t *testing.T) {
+	ran(t, "TestFlakyBeside")
+	if once(t, "beside") {
+		t.Fatal("first-run failure")
+	}
+}
+func TestRacyBeside(t *testing.T) {
+	x, done := 0, make(chan bool)
+	go func() { x++; done <- true }()
+	x++
+	<-done
+}''',
     'racy': '''func TestRacy(t *testing.T) {
 	ran(t, "TestRacy")
 	x, done := 0, make(chan bool)
@@ -145,6 +157,12 @@ class WrapperTests(unittest.TestCase):
         self.assertIn('data race (never retried)', output)
         self.assertEqual(self.runs('TestRacy'), 1)
         self.assertFalse(Path(self.markers.name, 'flaky-out').exists())
+
+    def test_a_race_in_the_package_stops_the_retries_of_its_other_failed_tests(self):
+        code, output = self.wrap('-race', './racemix')
+        self.assertEqual(code, 1, output)
+        self.assertIn('example.test/fake/racemix.TestFlakyBeside: data race (never retried)', output)
+        self.assertEqual(self.runs('TestFlakyBeside'), 1)
 
     def test_panic_is_not_retried_or_excused(self):
         code, output = self.wrap('./panics')

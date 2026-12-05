@@ -29,3 +29,4 @@ status/drill-results/
 
 # CI test events, written into the workspace by the go test steps (tools/ci-job.sh)
 /gotest-events/
+/flaky/

@@ -56,12 +56,15 @@ def circle_records(repo, sha, fetch=get, run_gh=gh):
     for workflow in sorted(workflows):
         slug = json.loads(fetch(f"{CIRCLE_API}/workflow/{workflow}"))["project_slug"]
         for job in json.loads(fetch(f"{CIRCLE_API}/workflow/{workflow}/job")).get("items", []):
-            if not job.get("job_number"):
+            if not job.get("job_number") or job.get("status") == "not_run":  # a job that never ran has a number and no artifacts (404)
                 continue
-            artifacts = json.loads(fetch(f"{CIRCLE_API}/project/{slug}/{job['job_number']}/artifacts")).get("items", [])
-            for artifact in artifacts:
-                if artifact.get("path", "").endswith("flaky.jsonl"):
-                    records += parse_lines(fetch(artifact["url"]), f"CircleCI job {job['job_number']}")
+            try:  # one job's lookup failing must not lose the flakes of the others
+                artifacts = json.loads(fetch(f"{CIRCLE_API}/project/{slug}/{job['job_number']}/artifacts")).get("items", [])
+                for artifact in artifacts:
+                    if artifact.get("path", "").endswith("flaky.jsonl"):
+                        records += parse_lines(fetch(artifact["url"]), f"CircleCI job {job['job_number']}")
+            except (OSError, ValueError, KeyError) as err:
+                print(f"flaky issues: CircleCI job {job['job_number']}: {err}", file=sys.stderr)
     return records
 
 
@@ -79,8 +82,8 @@ def report(repo, records, run_gh=gh):
         if title in done:
             continue
         try:
-            open_issues = json.loads(run_gh("issue", "list", "--repo", repo, "--state", "open", "--search", f'"{title}" in:title',
-                                            "--json", "number,title", "--limit", "20"))
+            # The list, not a search: search indexing lags and two runs close together would open two issues.
+            open_issues = json.loads(run_gh("issue", "list", "--repo", repo, "--state", "open", "--json", "number,title", "--limit", "1000"))
             issue = next((i for i in open_issues if i.get("title") == title), None)
             if issue:
                 run_gh("issue", "comment", str(issue["number"]), "--repo", repo, "--body-file", "-", stdin=body(record))

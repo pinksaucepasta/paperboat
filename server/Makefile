@@ -74,7 +74,7 @@ scenario-matrix-check:
 # PAPERBOAT_TEST_DATABASE_DSN (database lane_test) the wrapper gives each package its own; without it, it just runs the binary.
 PGEXEC := -exec $(CURDIR)/../tools/pg-test-exec.sh
 
-# TESTWRAP: CI passes "python3 ../tools/testwrapper.py" (a failed test runs once more; still fails unless listed as flaky).
+# TESTWRAP: CI passes "python3 ../tools/testwrapper.py" (a failed test runs again alone; one that then passes is flaky and the run passes).
 TESTWRAP ?=
 
 ## test: run the test suite

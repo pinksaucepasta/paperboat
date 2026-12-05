@@ -47,7 +47,8 @@ RETRY_BUDGET = float(os.environ.get('PB_TESTWRAPPER_BUDGET', 600))   # seconds o
 RETRY_TOTAL = float(os.environ.get('PB_TESTWRAPPER_TOTAL', 600))     # seconds of retrying in the whole run
 ATTEMPT_CAP, ATTEMPT_FLOOR = 300, 30                                  # seconds: a retry's go test -timeout
 OUTPUT_KEPT = 6000                                                    # characters of a flaky test's failing output kept
-# Both lines mean a data race; the first is the race detector's own report (column 0), the second what testing says of the test.
+# Both lines mean a data race: the race detector's own report (a whole line, as Tailscale matches it, so a test printing captured
+# race output does not count) and what testing says of the test.
 RACE_MARKERS = ('WARNING: DATA RACE\n', 'race detected during execution of test')
 
 
@@ -103,7 +104,7 @@ class Result:
             self.build_failed = True
         if output.startswith(('panic: ', 'fatal error: ')):
             self.panicked.add(package)
-        race = any(output.startswith(marker) or marker in output for marker in RACE_MARKERS)
+        race = output == RACE_MARKERS[0] or RACE_MARKERS[1] in output
         if not test:
             if action == 'fail':
                 self.failed_packages.add(package)
@@ -121,7 +122,8 @@ class Result:
             self.running.discard((package, test))
             if action == 'fail':
                 self.failed.setdefault(package, set()).add(top)
-                self.seconds.setdefault((package, top), event.get('Elapsed') or 0)
+                if test == top:  # a failing subtest finishes long before its test; the retry's timeout follows the test
+                    self.seconds.setdefault((package, top), event.get('Elapsed') or 0)
             elif action == 'pass' and test == top:
                 self.passed.add((package, top))
                 self.output.pop((package, top), None)  # only tests that fail or are still running keep their output
@@ -192,7 +194,7 @@ def retry(go_test, items, tail, package, test, first, verbose, saved, deadline):
     """Runs one failed test alone until it passes or a limit is hit: (attempts, passed)."""
     timeout, spent, attempts = attempt_timeout(first.seconds.get((package, test), 0)), 0.0, 0
     while attempts < MAX_RETRIES and (attempts < MIN_RETRIES or spent < RETRY_BUDGET):
-        if attempts >= MIN_RETRIES and time.monotonic() + timeout > deadline:
+        if time.monotonic() + timeout > deadline:
             print(f'testwrapper: not retrying {package}.{test} again: the run\'s retry time is used up', flush=True)
             break
         attempts += 1
@@ -203,7 +205,7 @@ def retry(go_test, items, tail, package, test, first, verbose, saved, deadline):
         # The retry as a whole must be good: a test that "passed" next to a crash or a TestMain failure did not.
         if (package, test) in again.passed and again.exit == 0 and not again.failed and not again.failed_packages and not again.build_failed:
             return attempts, True
-        if (package, test) in again.raced or (package, None) in again.raced:
+        if any(raced == package for raced, _ in again.raced):
             break  # a race in a retry ends it too
     return attempts, False
 
@@ -231,7 +233,7 @@ def execute(go_test, arguments, verbose, saved):
             name = f'{package}.{test}'
             if package in first.broken:
                 lines.append(f'FAILED: {name}')
-            elif (package, test) in first.raced or (package, None) in first.raced:
+            elif any(raced == package for raced, _ in first.raced):  # a race is often credited to another test of the package
                 clean = False
                 lines.append(f'FAILED: {name}: data race (never retried)')
             else:
