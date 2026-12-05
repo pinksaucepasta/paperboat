@@ -10,12 +10,12 @@
 # Only committed work is tested. One CircleCI pipeline per module, all started at once (up to 30 jobs run together).
 # HEAD is pushed to a throwaway branch ci/<worktree>-<sha>-<time> (no build here, "[skip ci]") that is deleted at the end; the
 # pipeline itself runs the .circleci/config.yml of main (CIRCLE_TEST_CONFIG_BRANCH=self uses the tested commit's config, to change the job)
-# and checks out the ci branch, so its ci/circleci statuses land on the tested commit, never on main's head (#112).
+# and checks out the ci branch, so its ci/circleci statuses land on that throwaway ci commit, never on main's head (#112).
 # Prints a pass/fail line and duration per module and the failing tests; the full log of each module is in the file named at the end.
 # The CircleCI token (~/.config/circleci/token) is handed to curl on stdin and never printed.
 set -euo pipefail
 
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 modules=() run="" count=1
 while [ $# -gt 0 ]; do
