@@ -414,8 +414,12 @@ func TestRegionalCarrierSilentPeerWithOpenStreamDrainsFirst(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the drained carrier was not closed once its stream ended")
 	}
-	pool.workers.Wait()
 	if reason := first.CloseReason(); reason != CloseHealthPingMissed {
 		t.Fatalf("closed for %q, want %q", reason, CloseHealthPingMissed)
+	}
+	// The repair worker waits for the pool's context, which only Close cancels: waiting for workers before Close
+	// deadlocked the test. Close returns once every worker has exited.
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
