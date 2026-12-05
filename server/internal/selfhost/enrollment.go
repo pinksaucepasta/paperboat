@@ -379,7 +379,8 @@ func (s *Service) CheckPorts(ctx context.Context, actor string, in EnrollRequest
 }
 
 func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]Installation, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	// Inspect, port checks, publish, the nameservers serving the record (nodeServedTimeout) and the claim.
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	n, e := s.inspect(ctx, actor, in, operator)
 	if e != nil {
@@ -400,6 +401,11 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	if addresses != nil {
 		if e = s.Names.Publisher.Publish(ctx, nodeNamePublication(inspection.EndpointHost, addresses, s.now())); e != nil {
 			return nil, e
+		}
+		if s.Names.Served != nil {
+			if e = s.Names.Served(ctx, inspection.EndpointHost, addresses); e != nil {
+				return nil, e
+			}
 		}
 	}
 	jwks, revocations, e := s.TrustDocuments(ctx)

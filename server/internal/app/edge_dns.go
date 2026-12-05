@@ -62,7 +62,9 @@ func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.Addr
 	if !cfg.Certificates.ManageEdgeWildcards || cfg.Certificates.DNSZoneID == "" || domain == "" {
 		return nil
 	}
-	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain}
+	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, Served: func(ctx context.Context, name string, addresses []string) error {
+		return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
+	}}
 }
 
 // infrastructureDomain is the API host without its first label; "" when that is no domain of ours or one users' names

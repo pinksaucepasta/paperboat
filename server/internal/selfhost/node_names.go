@@ -27,6 +27,8 @@ type NodeNames struct {
 		Publish(context.Context, tunnelcert.DesiredAddressPublication) error
 		Reconcile(context.Context, tunnelcert.DesiredAddressPublication) error
 	}
+	// Served waits until the zone's own nameservers answer a published name (AuthoritativeServed); nil skips the wait.
+	Served func(ctx context.Context, name string, addresses []string) error
 }
 
 const nodeNameOwner = "selfhost_node:"
