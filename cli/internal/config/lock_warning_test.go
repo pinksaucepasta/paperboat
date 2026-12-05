@@ -12,9 +12,10 @@ import (
 )
 
 // captureLockWarning routes the process logger into a buffer and returns a function that waits for the diagnostic
-// worker and returns what it wrote. It swaps a global: callers must not be parallel.
+// worker and returns what it wrote. It swaps a global, so it refuses parallel tests.
 func captureLockWarning(t *testing.T) func() string {
 	t.Helper()
+	t.Setenv("PB_TEST_CAPTURES_SLOG", "1") // panics in a parallel test
 	var out bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
