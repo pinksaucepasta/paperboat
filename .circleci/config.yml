@@ -2,14 +2,14 @@
 # tools/circle-job.sh). (2) Temporary Linux test hosts on CircleCI's free open-source plan: each job is a machine kept alive for HOURS with systemd,
 # docker and passwordless sudo, whose sshd the controller reaches through a reverse SSH tunnel to our jump host's loopback
 # (tools/device-smoke/circlepool.sh starts, lists and releases them). Same design as .github/workflows/linuxpool.yml, on its
-# own tunnel key and ports 22501-22520. Only the e2e-pool pipeline definition triggers it, by API, with a slot number;
+# own tunnel key and ports 22501-22530. Only the e2e-pool pipeline definition triggers it, by API, with a slot number;
 # the secrets are project environment variables (CIRCLEPOOL_*), which CircleCI never gives to a fork's pipeline.
 version: 2.1
 
 parameters:
   slot:
     type: integer
-    default: 0 # 1-20; 0 runs nothing
+    default: 0 # 1-30; 0 runs nothing
   hours:
     type: integer
     default: 1 # lease: CircleCI's free plan ends a job after 60 minutes (measured 2026-12-03: 10 jobs, all stopped at 60:05)
@@ -40,7 +40,7 @@ jobs:
           no_output_timeout: 6h
           command: |
             set -euo pipefail
-            [[ $SLOT =~ ^([1-9]|1[0-9]|20)$ ]] || { echo 'slot must be 1-20'; exit 1; }
+            [[ $SLOT =~ ^([1-9]|[12][0-9]|30)$ ]] || { echo 'slot must be 1-30'; exit 1; }
             [[ $HOURS =~ ^1$ ]] || { echo 'hours must be 1: the free plan ends a job after 60 minutes'; exit 1; }
             for v in CIRCLEPOOL_CONTROLLER_PUBKEY CIRCLEPOOL_TUNNEL_KEY_B64 CIRCLEPOOL_TUNNEL_HOST CIRCLEPOOL_TUNNEL_KNOWN_HOSTS; do
               [ -n "${!v:-}" ] || { echo "$v is not set in the CircleCI project"; exit 1; }
