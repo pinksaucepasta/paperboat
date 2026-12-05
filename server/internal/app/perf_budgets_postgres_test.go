@@ -52,7 +52,7 @@ func TestPerformanceBudgetsOnSeededPostgres(t *testing.T) {
 	}
 	err = perf.Prepare(ctx, seedStore)
 	if err == nil {
-		_, err = seedStore.SQL().ExecContext(ctx, `VACUUM (ANALYZE)`)
+		err = vacuumAnalyze(ctx, seedStore)
 	}
 	seedStore.Close()
 	if err != nil {
@@ -136,6 +136,22 @@ ON CONFLICT (id) DO UPDATE SET session_hash=excluded.session_hash,expires_at=exc
 		}
 	}
 	t.Logf("p50ms p95ms budget queries status actor path\n%s", strings.Join(report, "\n"))
+}
+
+// vacuumAnalyze bounds VACUUM (ANALYZE) on one pinned connection: on a shared database (tools/gate.sh) another session's
+// lock would otherwise hang the test forever.
+func vacuumAnalyze(ctx context.Context, store *db.DB) error {
+	conn, err := store.SQL().Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("perf budgets: connect for VACUUM (ANALYZE): %w", err)
+	}
+	defer conn.Close()
+	for _, query := range []string{`SET lock_timeout = '30s'`, `SET statement_timeout = '5min'`, `VACUUM (ANALYZE)`} {
+		if _, err := conn.ExecContext(ctx, query); err != nil {
+			return fmt.Errorf("perf budgets: %s (a lock held by another session on this database, or a database that is too slow; use an isolated *_test database): %w", query, err)
+		}
+	}
+	return nil
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
