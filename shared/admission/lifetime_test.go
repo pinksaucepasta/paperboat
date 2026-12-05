@@ -272,8 +272,8 @@ func TestPollRechecksPendingRevocationWithoutOutageBackoff(t *testing.T) {
 	case <-time.After(10 * RevocationInterval):
 		t.Fatal("confirmed revocation did not revoke")
 	}
-	// Without the reset the third consecutive failure waits 2–4 s.
-	if waited := time.Since(at); waited > RevocationInterval+RevocationInterval/2 {
+	// Without the reset the third consecutive failure waits 2–4 s; 1.75 ticks leaves slack under -race.
+	if waited := time.Since(at); waited > RevocationInterval+RevocationInterval*3/4 {
 		t.Fatalf("recheck after a pending revocation waited %v, want about one tick", waited)
 	}
 }
