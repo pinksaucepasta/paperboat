@@ -358,10 +358,15 @@ type installationStageError struct {
 	Cause error
 	// Undo is the pb that ran this pairing; set where the retained setup can also be removed instead of retried.
 	Undo string
+	// TokenSpent: the failure was reported and the setup rolled back, so the enrollment token cannot be reused.
+	TokenSpent bool
 }
 
 func (e *installationStageError) Error() string {
 	message := e.message()
+	if e != nil && e.TokenSpent {
+		message = strings.Replace(message, "retry pairing with the same enrollment token file", "create a new enrollment with Add machine and pair again", 1)
+	}
 	if e != nil && e.Undo != "" {
 		undo := e.Undo
 		if strings.ContainsAny(undo, " \t'\"$`\\") {

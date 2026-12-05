@@ -535,7 +535,7 @@ func failBootstrapInstallation(ctx context.Context, cause error, material bootst
 		// that replacement enrollment is not rejected as a token mismatch.
 		clearErr = bootstrap.ClearResume(stateRoot)
 	}
-	return &installationStageError{Stage: stage, Cause: errors.Join(cause, reportErr, cleanupErr, clearErr)}
+	return &installationStageError{Stage: stage, Cause: errors.Join(cause, reportErr, cleanupErr, clearErr), TokenSpent: reportErr == nil}
 }
 
 func failBootstrapBeforeRuntime(ctx context.Context, cause error, material bootstrap.Material, stateRoot, stage string) error {
@@ -556,7 +556,8 @@ func removeNewEnrollmentCredentials(stateRoot string) error {
 		return bootstrap.ErrInvalid
 	}
 	var result error
-	for _, name := range []string{"runtime-identity.json"} {
+	// The registration would refuse the next fresh pair as "already enrolled"; the machine key itself is kept.
+	for _, name := range []string{"runtime-identity.json", "machine-registration.json", "machine-control.json", "peer-endpoint.json"} {
 		path := filepath.Join(stateRoot, name)
 		info, err := os.Lstat(path)
 		if runtimeCausesOnly(err, os.ErrNotExist) {

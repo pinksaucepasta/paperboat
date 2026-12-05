@@ -6,10 +6,16 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
 
 // fakeServiceManager holds what a failed first pairing started: the user daemon, the account's system units
@@ -99,5 +105,38 @@ func TestFailedServiceInstallUndoIsQuoted(t *testing.T) {
 	err := &installationStageError{Stage: "service_install", Cause: errAdministratorApproval, Undo: "/home/a b/pb"}
 	if message := err.Error(); !strings.HasSuffix(message, "run: '/home/a b/pb' uninstall") {
 		t.Fatalf("undo not quoted: %q", message)
+	}
+}
+
+// A rolled-back first pair whose failure the server accepted leaves no registration, so the next pair with a new
+// token is not refused as "already enrolled", and the error says to get a new enrollment. An unreported failure
+// keeps everything and still says to reuse the token file.
+func TestReportedFirstPairFailureAllowsFreshPairWithNewToken(t *testing.T) {
+	for _, reported := range []bool{true, false} {
+		root := enrolledStateRoot(t, "helper_fresh", "env_fresh")
+		store, err := identity.Open(identity.Config{StateRoot: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := store.Current()
+		if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_fresh", EnvironmentID: "env_fresh", PublicKeyID: key.ID, PublicIdentityKey: "key", InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+		status := http.StatusAccepted
+		if !reported {
+			status = http.StatusConflict
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		material := bootstrap.Material{ControlURL: server.URL, HelperID: "helper_fresh", EnvironmentID: "env_fresh", PairingID: "ume_fresh"}
+		failure := failBootstrapInstallation(context.Background(), &readinessProbeError{Probe: "the runtime's server heartbeat", Err: errors.New("not ready")}, material, root, "service_readiness")
+		server.Close()
+		refusal := rejectFreshBootstrapOverEnrollment(store, bootstrap.ErrResumeNotFound)
+		message := failure.Error()
+		if reported && (refusal != nil || !strings.Contains(message, "create a new enrollment with Add machine") || strings.Contains(message, "same enrollment token")) {
+			t.Fatalf("reported failure: refusal=%v message=%q", refusal, message)
+		}
+		if !reported && (refusal == nil || !strings.Contains(message, "retry pairing with the same enrollment token file")) {
+			t.Fatalf("unreported failure: refusal=%v message=%q", refusal, message)
+		}
 	}
 }
