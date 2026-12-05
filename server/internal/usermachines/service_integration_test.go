@@ -4103,3 +4103,51 @@ func TestSecondWindowsOSUserPairsWithAManagedSSHTarget(t *testing.T) {
 		}
 	}
 }
+
+// After a failed first pair the computer keeps its machine key, so the next enrollment matches the same record.
+// A typed --name on that enrollment renames it (no second, stale record); a derived name keeps the record's name.
+func TestReenrollmentWithSameKeyTakesTheNewTypedName(t *testing.T) {
+	key := newIntegrationPublicIdentityKey(t)
+	store := testStore(t)
+	ctx := context.Background()
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	userID, machineID := "usr_rename_"+suffix, "mch_rename_"+suffix
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id, workos_subject, primary_email, status) VALUES ($1,$2,$3,'active')`, userID, "workos_"+suffix, "rename-"+suffix+"@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ($1,$2,$3,'connected-test','active',2,1048576,now()-interval '1 hour',now()+interval '1 hour')`, "ume_rename_"+suffix, userID, "sub_rename_"+suffix); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key) VALUES ($1,$2,$1,'first-try','linux','arm64','/home/paperboat','offline','released',$3)`, machineID, userID, key); err != nil {
+		t.Fatal(err)
+	}
+	service := New(store, audit.NewWriter(store), Policy{PairingLifetime: 10 * time.Minute, AllowedPlatforms: []string{"linux"}}, testSeatAuthorizer{})
+	service.ConfigureInstallationEncryption("test-enrollment-key")
+	service.ConfigureMachineControl(nil, "https://api.paperboat.test")
+	service.ConfigureBootstrapCommand("pb machine bootstrap")
+	if err := service.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
+		t.Fatal(err)
+	}
+	service.ConfigureHelperEnrollment(func(context.Context, string, string, string, time.Duration) (HelperEnrollmentGrant, error) {
+		return HelperEnrollmentGrant{EnrollmentID: "henr_rename_" + suffix, HelperID: "hlp_rename_" + suffix, Credential: "enrollment-credential", ExpiresAt: time.Now().UTC().Add(10 * time.Minute)}, nil
+	})
+	start, err := service.StartEnrollment(ctx, userID, "idem-rename-"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: start.BootstrapToken, Verifier: "verifier-rename-" + suffix, Alias: "second-try", AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: key}); err != nil {
+		t.Fatal(err)
+	}
+	status, err := service.Enrollment(ctx, userID, start.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var alias string
+	var machines int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1)`, userID, machineID).Scan(&alias, &machines); err != nil {
+		t.Fatal(err)
+	}
+	if status.UserMachineID != machineID || alias != "second-try" || machines != 1 {
+		t.Fatalf("machine=%q alias=%q machines=%d, want the same record renamed second-try and no other", status.UserMachineID, alias, machines)
+	}
+}

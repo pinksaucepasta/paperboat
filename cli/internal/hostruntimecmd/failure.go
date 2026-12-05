@@ -368,13 +368,23 @@ func (e *installationStageError) Error() string {
 		message = strings.Replace(message, "retry pairing with the same enrollment token file", "create a new enrollment with Add machine and pair again", 1)
 	}
 	if e != nil && e.Undo != "" {
-		undo := e.Undo
-		if strings.ContainsAny(undo, " \t'\"$`\\") {
-			undo = "'" + strings.ReplaceAll(undo, "'", `'\''`) + "'"
-		}
-		message += " To remove what pairing set up instead, run: " + undo + " uninstall"
+		message += " To remove what pairing set up instead, run: " + shellWord(e.Undo) + " uninstall"
 	}
 	return message
+}
+
+// shellWord quotes path for a copy-pasted command only when the shell would split or expand it.
+func shellWord(path string) string {
+	if strings.ContainsAny(path, " \t'\"$`\\") {
+		return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	}
+	return path
+}
+
+// otherAccountMessage: the machine key kept after a failed pair (or a working enrollment) belongs to another
+// account; only an uninstall drops it. pb names itself, because ~/.local/bin/pb may not exist yet.
+func otherAccountMessage(executable string) string {
+	return "This computer is still enrolled in another Paperboat account. Run `" + shellWord(executable) + " uninstall` first, then pair again."
 }
 
 func (e *installationStageError) message() string {

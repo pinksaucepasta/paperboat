@@ -5,6 +5,7 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -151,5 +152,15 @@ func TestReportedFirstPairFailureAllowsFreshPairWithNewToken(t *testing.T) {
 		if !reported && (refusal == nil || !strings.Contains(message, "retry pairing with the same enrollment token file")) {
 			t.Fatalf("unreported failure: refusal=%v message=%q", refusal, message)
 		}
+	}
+}
+
+func TestPairUnderAnotherAccountSaysUninstallFirst(t *testing.T) {
+	message := runtimeFailureMessage(fmt.Errorf("pair: %w", bootstrap.ErrMachineOtherAccount))
+	if !strings.Contains(message, "another Paperboat account") || !strings.Contains(message, " uninstall` first, then pair again.") {
+		t.Fatalf("message = %q", message)
+	}
+	if got := otherAccountMessage("/home/a b/pb"); !strings.Contains(got, "Run `'/home/a b/pb' uninstall` first") {
+		t.Fatalf("path not quoted: %q", got)
 	}
 }

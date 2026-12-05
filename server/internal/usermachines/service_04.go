@@ -141,7 +141,19 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				} else if existing.SeatState != "occupied" {
 					return ErrEnrollmentState
 				}
-				row, err := tx.Queries().UpdateUserMachineInstallation(ctx, dbsqlc.UpdateUserMachineInstallationParams{ID: existing.ID, UserID: userID, Alias: existing.Alias, WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions})
+				// The new enrollment's typed name renames the matched record, as pb setup does (service_02.go) and as
+				// headscale applies a re-registering node's hostname; a hostname-derived name keeps the record's name.
+				alias := existing.Alias
+				if requested := strings.TrimSpace(pairing.RequestedAlias.String); pairing.AliasExplicit && requested != existing.Alias {
+					var allocErr error
+					if alias, allocErr = allocateMachineAlias(ctx, tx.Queries(), userID, requested, true); allocErr != nil {
+						return allocErr
+					}
+				}
+				row, err := tx.Queries().UpdateUserMachineInstallation(ctx, dbsqlc.UpdateUserMachineInstallationParams{ID: existing.ID, UserID: userID, Alias: alias, WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions})
+				if userMachineTerminalSessionUniqueViolation(err) {
+					return ErrMachineNameConflict
+				}
 				if err != nil {
 					return err
 				}

@@ -35,6 +35,7 @@ var (
 	ErrApprovalPending            = errors.New("machine pairing approval is pending")
 	ErrPairingDenied              = errors.New("machine pairing was denied")
 	ErrMachineNameTaken           = errors.New("a machine with this name is already in the account")
+	ErrMachineOtherAccount        = errors.New("this machine's identity is enrolled in another account")
 	ErrPairingExpired             = errors.New("machine pairing expired")
 	ErrInstallationUnavailable    = errors.New("machine installation material is unavailable")
 	ErrEnrollmentTokenExpired     = errors.New("enrollment token expired")
@@ -502,6 +503,8 @@ func requestOnce(ctx context.Context, client *http.Client, method, target string
 			outcome = ErrInstallationUnavailable
 		case "machine_name_conflict":
 			outcome = ErrMachineNameTaken
+		case "machine_identity_conflict":
+			outcome = ErrMachineOtherAccount
 		}
 		failure := bootstrapServerError(outcome, response)
 		if response.StatusCode == http.StatusServiceUnavailable && (envelope.Error.Code == "database_busy" || envelope.Error.Code == "service_busy") {

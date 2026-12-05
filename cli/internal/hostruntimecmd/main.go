@@ -235,6 +235,9 @@ func runtimeFailureMessage(err error) string {
 		return "The machine pairing was denied. Create a new enrollment with Add machine if this machine should be added."
 	case errors.Is(err, bootstrap.ErrMachineNameTaken):
 		return machineNameTakenMessage
+	case errors.Is(err, bootstrap.ErrMachineOtherAccount):
+		executable, _ := os.Executable()
+		return otherAccountMessage(executable)
 	}
 	var refused *api.APIError
 	if errors.As(err, &refused) && api.PlanLimitRefusal(refused.Status, refused.Code, nil) != nil {
