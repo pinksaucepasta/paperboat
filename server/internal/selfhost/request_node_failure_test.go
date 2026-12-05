@@ -195,3 +195,34 @@ func assertRequestNodeCausePrivate(t *testing.T, err error, secret string) {
 		t.Fatal("projected request fault exposed private response or transport text")
 	}
 }
+
+func TestInspectNodeRetriesBusyHelperAndTransportFailure(t *testing.T) {
+	for _, first := range []string{"busy", "transport"} {
+		t.Run(first, func(t *testing.T) {
+			calls := 0
+			client := requestNodeTestClient(func(request *http.Request) (*http.Response, error) {
+				calls++
+				switch {
+				case calls > 1:
+					return requestNodeTestResponse(request, http.StatusOK, &requestNodeBody{reader: strings.NewReader(`{"version":1,"nonce":"n"}`)}), nil
+				case first == "busy":
+					return requestNodeTestResponse(request, http.StatusServiceUnavailable, &requestNodeBody{reader: strings.NewReader("installation busy; retry")}), nil
+				default:
+					return nil, syscall.ECONNRESET
+				}
+			})
+			var out Inspection
+			if err := inspectNode(context.Background(), client, "https://node.invalid/v1/selfhost/inspect", "s", "n", &out); err != nil || out.Nonce != "n" || calls != 2 {
+				t.Fatalf("inspect after one %s failure: err=%v calls=%d", first, err, calls)
+			}
+		})
+	}
+	calls := 0
+	client := requestNodeTestClient(func(request *http.Request) (*http.Response, error) {
+		calls++
+		return requestNodeTestResponse(request, http.StatusUnauthorized, &requestNodeBody{reader: strings.NewReader("")}), nil
+	})
+	if err := inspectNode(context.Background(), client, "https://node.invalid/v1/selfhost/inspect", "s", "n", new(Inspection)); !errors.Is(err, ErrUnauthorized) || calls != 1 {
+		t.Fatalf("definite answer was retried: err=%v calls=%d", err, calls)
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"errors"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"io"
 	"net"
@@ -236,6 +237,24 @@ func requestNode(ctx context.Context, c *http.Client, target, secret string, in,
 	return nil
 }
 
+// inspectNode retries a read-only inspection twice when the helper is briefly busy (503 "installation busy;
+// retry" while its state lock is held) or the connection fails before any response, the way headscale
+// retries its own startup fetches with backoff (~/ref/headscale/hscontrol/app.go:403). Claim is never retried.
+func inspectNode(ctx context.Context, c *http.Client, target, secret, nonce string, out *Inspection) error {
+	for attempt := 1; ; attempt++ {
+		e := requestNode(ctx, c, target, secret, map[string]string{"nonce": nonce}, out)
+		var failure *requestNodeFailure
+		if attempt == 3 || !errors.As(e, &failure) || (failure.status != 0 && failure.status != http.StatusServiceUnavailable) {
+			return e
+		}
+		select {
+		case <-ctx.Done():
+			return e
+		case <-time.After(backoff.Retry(attempt, 200*time.Millisecond, time.Second)):
+		}
+	}
+}
+
 // inspected is a node that proved it holds the code's identity, before anything is recorded.
 type inspected struct {
 	scope        Scope
@@ -283,7 +302,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 	target := (&url.URL{Scheme: "https", Host: net.JoinHostPort(host, strconv.Itoa(edgeports.Claim))}).String()
 	nonce := randomToken(32)
 	var inspection Inspection
-	if e = requestNode(ctx, client, target+"/v1/selfhost/inspect", secret, map[string]string{"nonce": nonce}, &inspection); e != nil {
+	if e = inspectNode(ctx, client, target+"/v1/selfhost/inspect", secret, nonce, &inspection); e != nil {
 		return nil, e
 	}
 	sig := inspection.Signature
