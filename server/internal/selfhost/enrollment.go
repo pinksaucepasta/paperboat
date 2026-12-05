@@ -335,7 +335,7 @@ func (s *Service) CheckPorts(ctx context.Context, actor string, in EnrollRequest
 		return nil, e
 	}
 	defer n.closeIdle()
-	if s.Names == nil || n.scope.Kind != "global" {
+	if n.scope.Kind != "global" {
 		return nil, ErrInvalid
 	}
 	_, checks, e := s.nodeAddresses(ctx, n.scope, n.inspection, n.claimAddress, n.secret, n.pin)

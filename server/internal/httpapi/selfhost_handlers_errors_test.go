@@ -108,6 +108,7 @@ func TestSelfhostDenialCarriesSupportIdentity(t *testing.T) {
 		{selfhost.ErrUsed, 409, "enrollment_used"},
 		{selfhost.ErrExpired, 410, "enrollment_expired"},
 		{selfhost.ErrLimit, 429, "selfhost_limit"},
+		{selfhost.ErrNodeDNSUnavailable, 503, "node_dns_unavailable"},
 	} {
 		request, _, reference := diagnosticRequest("/v1/network/selfhost/installations")
 		response := httptest.NewRecorder()

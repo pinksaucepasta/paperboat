@@ -70,6 +70,8 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 		status, code, message = 409, "enrollment_used", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrRevoked):
 		status, code, message = 410, "installation_revoked", e.Error()
+	case expectedHTTPErrorOnly(e, selfhost.ErrNodeDNSUnavailable):
+		status, code, message = 503, "node_dns_unavailable", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrUnreachable):
 		status, code, message = 502, "server_unreachable", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrIngress) || selfhost.IsIngressProbeFailure(e):

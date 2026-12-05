@@ -105,11 +105,14 @@ ORDER BY p.updated_at NULLS FIRST LIMIT 16`)
 
 // nodeAddresses checks a global node before it is claimed and returns the records to publish for its name: the public
 // IPv4 it was claimed at and the IPv6 it reports, once every required port answers on both and that IPv6 answers as
-// this same node. A global node must be installed with its NodeName as endpoint host. Nil for other scopes or without a
-// DNS publisher.
+// this same node. A global node must be installed with its NodeName as endpoint host. Nil for other scopes; without a
+// DNS publisher every global node is refused.
 func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, claimAddress, secret string, pin []byte) ([]string, []PortCheck, error) {
-	if s.Names == nil || scope.Kind != "global" {
+	if scope.Kind != "global" {
 		return nil, nil, nil
+	}
+	if s.Names == nil {
+		return nil, nil, ErrNodeDNSUnavailable
 	}
 	for _, c := range i.Components {
 		if !s.Names.ownName(i.EndpointHost, c.Region) {
