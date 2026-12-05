@@ -173,7 +173,7 @@ class EveryInstallPath(unittest.TestCase):
                                           'fixtures/pool.py', 'fixtures/sso_idp.py', 'fixtures/warm.py'])
         self.assertEqual(claims['fixtures/sso_idp.py'], {'pool.POOLS[P.LINUX]'})  # one Linux runner for the SSO IdP
         self.assertEqual(claims['fixtures/warm.py'], {'name'})  # `e2e run --preclaim`: pool hosts, adopted by the cells
-        self.assertEqual(claims['fixtures/build.py'], {"'linuxpool'"})
+        self.assertEqual(claims['fixtures/build.py'], {'P.LINUX_POOL'})
         self.assertEqual((claims['fixtures/hostbudget.py'], hostbudget.LINUX), ({'name'}, 'linuxpool'))
         taken_from = set(re.findall(r'pool\.candidates\((\w+),', (E2E / 'fixtures' / 'hostbudget.py').read_text()))
         self.assertEqual(taken_from, {'LINUX'})  # the names it tries to claim are Linux ones
