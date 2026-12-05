@@ -95,7 +95,8 @@ func TestActivationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, second := &Activator{DB: database}, &Activator{DB: other}
+	// A long owner lease: the default 30 s can lapse mid-test on a loaded host, ending the activation with host_offline.
+	first, second := &Activator{DB: database, OwnerLease: 5 * time.Minute}, &Activator{DB: other, OwnerLease: 5 * time.Minute}
 	req := ActivationRequest{PolicyID: p.ID, OwnerAccountID: owner, PolicyGeneration: p.Generation, AuthorityDeadline: time.Now().Add(5 * time.Minute), Check: func(context.Context) error { return nil }}
 	if _, err = first.claim(ctx, req, "offline"); !activationCode(err, "host_offline") {
 		t.Fatalf("offline: %v", err)
@@ -292,7 +293,9 @@ func TestActivationPostgres(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("last waiter did not cancel dispatch")
 	}
-	cleanupDeadline := time.Now().Add(8 * time.Second)
+	// The release is asynchronous: poll until the test's own deadline (less 1 s, so the queries still run), not a fixed 8 s.
+	cleanupDeadline, _ := ctx.Deadline()
+	cleanupDeadline = cleanupDeadline.Add(-time.Second)
 	for {
 		var active bool
 		if err = database.SQL().QueryRowContext(ctx, `SELECT terminal_state='active' FROM preview_leases WHERE id=$1`, preview).Scan(&active); err != nil {
