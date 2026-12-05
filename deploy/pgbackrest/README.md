@@ -43,9 +43,11 @@ Settings: stanza `paperboat`, 2 fulls kept (~14 days) with all WAL between, zstd
 `paperboat-backup-watch.timer` + `.service`: user units on the canary host (next to `paperboat-canary.timer`), every
 5 minutes. `backup_watch.sh` connects to `BACKUP_DB_HOST` (set in `paperboat-canary.env`) and reports a failed
 `pgbackrest-backup@*` unit, a failing archive-push (`pg_stat_archiver`), no WAL archived for 60 minutes, or an
-unreachable host. Each change goes once to the canary channel, as canary.py does: `alerts.log` and
-`t3 thread send $CANARY_ALERT_THREAD`.
+host unreachable for 3 checks in a row. Each change goes once to the canary channel, as canary.py does: `alerts.log` and
+`t3 thread send $CANARY_ALERT_THREAD` (the alerts relay's watcher thread). After installing, prove delivery once:
+`env $(grep ^CANARY_ALERT_THREAD= ~/.config/paperboat-alerts-relay.env) ~/.local/lib/paperboat/backup_watch.sh --test`.
 
+    install -D -m 755 deploy/pgbackrest/backup_watch.sh ~/.local/lib/paperboat/backup_watch.sh
     cp deploy/pgbackrest/paperboat-backup-watch.* ~/.config/systemd/user/
     systemctl --user daemon-reload && systemctl --user enable --now paperboat-backup-watch.timer
 

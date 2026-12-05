@@ -3,8 +3,10 @@ Description=Alert the canary channel when database pgBackRest backups or WAL arc
 
 [Service]
 Type=oneshot
-# User unit on the canary host; paperboat-canary.env sets CANARY_ALERT_THREAD and BACKUP_DB_HOST.
+# User unit on the canary host; paperboat-canary.env sets BACKUP_DB_HOST, paperboat-alerts-relay.env (read last, so it
+# wins) sets CANARY_ALERT_THREAD: the watcher thread the alerts relay delivers to.
 EnvironmentFile=%h/.config/paperboat-canary.env
+EnvironmentFile=%h/.config/paperboat-alerts-relay.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/paperboat/deploy/pgbackrest/backup_watch.sh
+ExecStart=%h/.local/lib/paperboat/backup_watch.sh
 TimeoutStartSec=90
