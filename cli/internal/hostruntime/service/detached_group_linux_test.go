@@ -23,7 +23,7 @@ func startShellUnit(t *testing.T, script string) (DetachedController, int) {
 		t.Fatal(err)
 	}
 	definition := filepath.Join(directory, "paperboatd.service")
-	body := "[Service]\nExecStart=" + systemdEscape(shell) + " -c " +
+	body := "[Service]\nExecStart=" + systemdEscape(shell) + " " + systemdEscape("-c") + " " +
 		systemdEscape("sleep 300 & echo $! > "+childFile+"; "+script) + "\n"
 	if err := os.WriteFile(definition, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
