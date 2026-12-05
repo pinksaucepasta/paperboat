@@ -164,7 +164,7 @@ func TestUpdateGateRefusesCandidateHostdThatNeverRuns(t *testing.T) {
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true})
 	withShortCandidateGate(t, nil)
 	request := generationRequest("a")
-	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID)); !errors.Is(err, errCandidateHostdDown) {
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID), hostdParked(platformPaths(request.UID))); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -174,7 +174,7 @@ func TestUpdateGateRefusesCandidateHostdThatExits(t *testing.T) {
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true, exitAfter: 3})
 	withShortCandidateGate(t, nil)
 	request := generationRequest("a")
-	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID)); !errors.Is(err, errCandidateHostdDown) {
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID), hostdParked(platformPaths(request.UID))); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -184,11 +184,11 @@ func TestUpdateGateNeedsLocalEndpoint(t *testing.T) {
 	request := generationRequest("a")
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true})
 	withShortCandidateGate(t, nil)
-	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID)); err != nil {
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID), hostdParked(platformPaths(request.UID))); err != nil {
 		t.Fatal(err)
 	}
 	withShortCandidateGate(t, errors.New("connection refused"))
-	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID)); !errors.Is(err, errCandidateHostdDown) {
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID), hostdParked(platformPaths(request.UID))); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -200,15 +200,15 @@ func TestUnixInstallGateRefusesStoppedCandidateHostd(t *testing.T) {
 	withShortCandidateGate(t, nil)
 	request := generationRequest("a")
 	ok := func(context.Context) error { return nil }
-	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), ok, ok); !errors.Is(err, errCandidateHostdDown) {
+	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), false, ok, ok); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true})
-	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), nil, ok); err != nil {
+	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), false, nil, ok); err != nil {
 		t.Fatalf("healthy candidate: %v", err)
 	}
 	carrierDown := errors.New("carrier not serving")
-	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), nil, func(context.Context) error { return carrierDown }); !errors.Is(err, carrierDown) {
+	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), false, nil, func(context.Context) error { return carrierDown }); !errors.Is(err, carrierDown) {
 		t.Fatalf("carrier: %v", err)
 	}
 }
@@ -221,7 +221,7 @@ func TestUpdateGateAcceptsParkedCandidateHostd(t *testing.T) {
 	request := generationRequest("a")
 	paths := platformPaths(request.UID)
 	paths.hostdToken = filepath.Join(t.TempDir(), "hostd.token")
-	if err := confirmCandidateHostd(context.Background(), request, paths); !errors.Is(err, errCandidateHostdDown) {
+	if err := confirmCandidateHostd(context.Background(), request, paths, hostdParked(paths)); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("serving candidate without healthz: err = %v", err)
 	}
 	flag := filepath.Join(filepath.Dir(paths.hostdToken), "hostd", hostdproto.OwnerStoppedFile)
@@ -234,7 +234,7 @@ func TestUpdateGateAcceptsParkedCandidateHostd(t *testing.T) {
 	if !hostdParked(paths) {
 		t.Fatal("owner-stopped flag not seen")
 	}
-	if err := confirmCandidateHostd(context.Background(), request, paths); err != nil {
+	if err := confirmCandidateHostd(context.Background(), request, paths, hostdParked(paths)); err != nil {
 		t.Fatalf("parked candidate: err = %v", err)
 	}
 }

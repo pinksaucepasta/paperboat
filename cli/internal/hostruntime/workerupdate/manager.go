@@ -148,6 +148,9 @@ type Config struct {
 	ManualActivation bool
 	// ForceActivation explicitly permits interrupting protected sessions. Approval alone does not.
 	ForceActivation bool
+	// OwnerStopped reports the owner-stopped flag (`pb service stop`): hostd is parked with no worker, so the
+	// update skips every hostd gate ask and worker check, and the native installer's parked gate decides.
+	OwnerStopped    func() bool
 	StatePath       string
 	Binary          string
 	BinaryStaged    string
@@ -304,7 +307,7 @@ func (m *Manager) Activate(ctx context.Context, release Release) (Result, error)
 		if err = source.Verify(m.config.Binary); err != nil {
 			return Result{Version: m.active.Version}, errors.Join(ErrPreparedCandidate, err)
 		}
-		return m.finishCommitted(ctx, journal, release, localRelease, source)
+		return m.finishCommitted(ctx, journal, release, localRelease, source, m.config.OwnerStopped != nil && m.config.OwnerStopped())
 	}
 	if err = m.verifyPrepared(ctx, journal); err != nil {
 		return Result{Version: m.active.Version}, err

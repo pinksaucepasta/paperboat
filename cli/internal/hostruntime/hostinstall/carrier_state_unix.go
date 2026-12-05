@@ -490,7 +490,7 @@ var errCandidateHostdDown = errors.New("the new version's hostd did not keep run
 // systemd after 5 s), and the local endpoint must answer. The readiness probe alone is not enough: during the
 // handover the old generation still holds the listeners and answers it (a test Mac 12-01: a candidate whose hostd
 // exited 1 at once was reported updated, and the machine was unreachable).
-func confirmCandidateHostd(ctx context.Context, request Request, paths installPaths) error {
+func confirmCandidateHostd(ctx context.Context, request Request, paths installPaths, parked bool) error {
 	generation, err := sourceGeneration(request.Source)
 	if err != nil {
 		return err
@@ -517,7 +517,7 @@ func confirmCandidateHostd(ctx context.Context, request Request, paths installPa
 	if !runsFor(ctx, hostd, candidateHostdStable) {
 		return errCandidateHostdDown
 	}
-	if hostdParked(paths) {
+	if parked {
 		return nil // parked: no healthz to answer, and the previous generation was stopped, not handed over
 	}
 	// The previous generation may answer until it has handed its listeners over: wait, within the start bound,

@@ -102,7 +102,7 @@ func newWindowsTUFSource(config WindowsConfig) (workerupdate.TUFSource, error) {
 	if err != nil {
 		return workerupdate.TUFSource{}, err
 	}
-	return workerupdate.TUFSource{RepositoryURL: config.RepositoryURL, StateRoot: filepath.Join(config.StateRoot, "tuf"), MachineID: config.MachineID, FailureDomain: workerupdate.HostdFailureDomainSource{Client: client, MachineID: config.MachineID}, Deferral: deferral}, nil
+	return workerupdate.TUFSource{RepositoryURL: config.RepositoryURL, StateRoot: filepath.Join(config.StateRoot, "tuf"), MachineID: config.MachineID, FailureDomain: workerupdate.HostdFailureDomainSource{Client: client, MachineID: config.MachineID, OwnerStopped: func() bool { return windowsOwnerStopped(config) }}, Deferral: deferral}, nil
 }
 
 func (c *windowsController) tufSource() (workerupdate.TUFSource, error) {

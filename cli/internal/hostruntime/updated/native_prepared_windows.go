@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -101,6 +102,15 @@ func activateWindowsPreparedNative(ctx context.Context, b *windowsSCMActivationB
 		if err != nil {
 			return err
 		}
+		// A stopped machine's parked hostd answers no gate and runs no worker: the native installer's parked gate
+		// decides, and the machine stays stopped (workerupdate prepared_activation.go, same on Unix).
+		parked := windowsOwnerStopped(b.config)
+		featureGate := func(ctx context.Context, j windowsActivationJournal, operation string) (hostdproto.UpdateGateResponse, error) {
+			if parked {
+				return hostdproto.UpdateGateResponse{Target: windowsParkedGateTarget(b.config)}, nil
+			}
+			return b.featureGate(ctx, j, operation)
+		}
 		authorize := func(ctx context.Context, identity installsource.Source, pin string) error {
 			if err := identity.Verify(pin); err != nil {
 				return err
@@ -131,7 +141,7 @@ func activateWindowsPreparedNative(ctx context.Context, b *windowsSCMActivationB
 			if err := authorize(ctx, *receipt.PreviousSource, helper); err != nil {
 				return err
 			}
-			target, err := b.featureGate(ctx, *receipt, hostdproto.UpdateGateTarget)
+			target, err := featureGate(ctx, *receipt, hostdproto.UpdateGateTarget)
 			if err != nil {
 				return err
 			}
@@ -141,10 +151,10 @@ func activateWindowsPreparedNative(ctx context.Context, b *windowsSCMActivationB
 			if err := b.WriteJournal(*receipt); err != nil {
 				return err
 			}
-			if _, err := b.featureGate(ctx, *receipt, hostdproto.UpdateGateCandidate); err != nil {
+			if _, err := featureGate(ctx, *receipt, hostdproto.UpdateGateCandidate); err != nil {
 				return err
 			}
-			drained, err := b.featureGate(ctx, *receipt, hostdproto.UpdateGateDrain)
+			drained, err := featureGate(ctx, *receipt, hostdproto.UpdateGateDrain)
 			if err != nil {
 				return err
 			}
@@ -159,6 +169,9 @@ func activateWindowsPreparedNative(ctx context.Context, b *windowsSCMActivationB
 			}
 			if receipt.GateTarget == nil {
 				return workerupdate.ErrActivationGate
+			}
+			if parked {
+				return nil
 			}
 			return b.VerifyFeature(ctx, *receipt)
 		}
@@ -178,7 +191,7 @@ func activateWindowsPreparedNative(ctx context.Context, b *windowsSCMActivationB
 					if _, pendingErr := hostinstall.CapturedWindowsPreparedSource(recoverCtx, b.config.OwnerSID, receipt.Candidate.ID); !errors.Is(pendingErr, os.ErrNotExist) {
 						return errors.Join(err, hostinstall.ErrSignedUpdatePending, pendingErr)
 					}
-					_, gateErr := b.featureGate(recoverCtx, *receipt, hostdproto.UpdateGateRollback)
+					_, gateErr := featureGate(recoverCtx, *receipt, hostdproto.UpdateGateRollback)
 					if gateErr == nil {
 						receipt.Stage = windowsActivationRolledBack
 						receipt.Failure = boundedWindowsActivationFailure(err)
@@ -197,7 +210,7 @@ func activateWindowsPreparedNative(ctx context.Context, b *windowsSCMActivationB
 		if err := b.WriteJournal(*receipt); err != nil {
 			return err
 		}
-		if _, err := b.featureGate(ctx, *receipt, hostdproto.UpdateGateCommit); err != nil {
+		if _, err := featureGate(ctx, *receipt, hostdproto.UpdateGateCommit); err != nil {
 			return err
 		}
 		return b.clearCommittedOwnerMaintenance(*receipt)
@@ -230,4 +243,14 @@ func clearWindowsPreparedReceipt(ctx context.Context, config WindowsConfig, j wi
 // off by rule, so moving to a signed release turns them on (hostinstall/update_bundle.go ReplaceBundleSource).
 func preparedAutomaticUpdates(previous installsource.Source) bool {
 	return previous.AutomaticUpdates || previous.Distribution != installsource.Official
+}
+
+// windowsOwnerStopped reports hostd's owner-stopped flag (`pb service stop`; hostinstall windowsHostdParked).
+func windowsOwnerStopped(config WindowsConfig) bool {
+	return config.RuntimeStateRoot != "" && hostdproto.OwnerStoppedAt(filepath.Join(config.RuntimeStateRoot, "hostd", hostdproto.OwnerStoppedFile))
+}
+
+// windowsParkedGateTarget is the standalone target a parked hostd stands for (runtime standaloneUpdateGate.target).
+func windowsParkedGateTarget(config WindowsConfig) hostdproto.UpdateGateTargetBinding {
+	return hostdproto.UpdateGateTargetBinding{Scope: hostdproto.UpdateGateScopeStandalone, MachineID: config.MachineID, FailureDomain: hostdproto.UpdateGateScopeStandalone}
 }

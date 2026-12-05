@@ -17,6 +17,8 @@ import (
 type HostdFailureDomainSource struct {
 	Client    HostdUpdateGateClient
 	MachineID string
+	// OwnerStopped (workerupdate.Config) answers the standalone domain a parked hostd would: it runs no worker.
+	OwnerStopped func() bool
 }
 
 const failureDomainTimeout = 5 * time.Second
@@ -24,6 +26,9 @@ const failureDomainTimeout = 5 * time.Second
 func (s HostdFailureDomainSource) ResolveFailureDomain(ctx context.Context, request FailureDomainRequest) (string, error) {
 	if ctx == nil || s.Client == nil || !releasepolicy.IsIdentifier(s.MachineID) || request.MachineID != s.MachineID || !releasepolicy.IsIdentifier(request.MachineID) || !releasepolicy.IsVersion(request.Version) || !releasepolicy.IsDigest(request.ManifestSHA256) || !releasepolicy.IsDigest(request.PlanSHA256) || !releasepolicy.IsPlatform(request.Platform, request.Architecture) || request.ReleaseID == "" {
 		return "", ErrFailureDomainUnavailable
+	}
+	if s.OwnerStopped != nil && s.OwnerStopped() {
+		return hostdproto.UpdateGateScopeStandalone, nil // the standalone gate's domain (runtime standaloneUpdateGate.target)
 	}
 	transactionID := eligibilityTransactionID(request)
 	// hostd answers this locally in milliseconds; during an activation it does not answer at all, and the hostd client's

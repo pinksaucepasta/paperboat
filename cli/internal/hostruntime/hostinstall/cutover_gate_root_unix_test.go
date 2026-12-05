@@ -49,7 +49,7 @@ func TestCutoverCommitsOnlyThroughTheUpdateGate(t *testing.T) {
 				}
 				carrierServes := func(context.Context) error { return nil }
 				validate := func(ctx context.Context) error {
-					return unixInstallGate(ctx, request, paths, daemonCheck, carrierServes)
+					return unixInstallGate(ctx, request, paths, false, daemonCheck, carrierServes)
 				}
 				err := commitUnixCutover(context.Background(), intent, request, paths, journal, validate)
 				metadata, readErr := os.ReadFile(paths.metadata)

@@ -42,6 +42,11 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 		return err
 	}
 	paths := platformPaths(request.UID)
+	// Read once: the owner may `pb service start` mid-update, and every step must agree on the mode it installs.
+	parked := hostdParked(paths)
+	// retireParked removes the stopped previous hostd generation's unit once the update committed, so no reboot
+	// brings it back (the reconcile sweep would leave a stopped one only until the next sweep).
+	var retireParked func(context.Context) error
 	hooks = hooks.bound(request)
 	// hostd owns the runtime control plane; the root host service applies only the power policy.
 	// The installing process is often another build (a signed update's helper is the previous
@@ -209,11 +214,12 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 			// through staging, then drain immediately before the native cutover.
 			// A new hostd generation takes the listeners over while the serving
 			// one finishes its accepted work, so nothing pauses for it.
-			if hostdHandover(paths, request) && hostdParked(paths) {
+			if hostdHandover(paths, request) && parked {
 				// A parked hostd (`pb stop`) serves no listeners to hand over: stop its generation so the
 				// candidate binds the lifecycle socket and parks in its place (tailscale updates a stopped node
 				// and leaves it stopped, clientupdate/clientupdate.go).
-				if err := stopInstalledHostd(ctx, request, paths); err != nil {
+				var err error
+				if retireParked, err = stopInstalledHostd(ctx, request, paths); err != nil {
 					return err
 				}
 			} else if suppliedForce != nil && !coldCarrier && !hostdHandover(paths, request) {
@@ -262,7 +268,7 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 			}
 		}
 		address := request.HelperListenAddress
-		if hostdParked(paths) {
+		if parked {
 			address = "" // a parked hostd serves no healthz
 		}
 		if err := activateUnixNativeRoles(ctx, nil, hostd, updater, address, runtime.GOOS != "linux"); err != nil {
@@ -274,11 +280,11 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 		}
 
 		validate := func(ctx context.Context) error {
-			return unixInstallGate(ctx, request, paths, hooks.Validate, func(ctx context.Context) error {
+			return unixInstallGate(ctx, request, paths, parked, hooks.Validate, func(ctx context.Context) error {
 				return carrierUpgrade.confirmServing(ctx, carrierServingWait)
 			})
 		}
-		return commitUnixCutover(ctx, intent, request, paths, journal, validate)
+		return commitUnixCutover(ctx, intent, request, paths, parked, journal, validate)
 	})
 	resultErr = errors.Join(resultErr, carrierUpgrade.finish(ctx, resultErr != nil))
 	if resultErr != nil {
@@ -290,7 +296,14 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 	}
 	_ = finishMachineGuard(ctx, guardRestore, nil)
 	if intent == unixSuppliedInstall {
-		return finalizePreparedUpdateLocked(ctx, request.UID)
+		if err := finalizePreparedUpdateLocked(ctx, request.UID); err != nil {
+			return err
+		}
+	}
+	if retireParked != nil {
+		if err := retireParked(ctx); err != nil {
+			return hostInstallFailure("the update applied, but the previous hostd service could not be removed; run pb doctor", err)
+		}
 	}
 	return nil
 }
@@ -327,25 +340,32 @@ func hostdParked(paths installPaths) bool {
 	return hostdproto.OwnerStoppedAt(filepath.Join(filepath.Dir(paths.hostdToken), "hostd", hostdproto.OwnerStoppedFile))
 }
 
-// stopInstalledHostd stops the installed source's hostd generation; a later reconcile sweeps it.
-func stopInstalledHostd(ctx context.Context, request Request, paths installPaths) error {
+// stopInstalledHostd stops the installed source's hostd generation. It returns the removal of that generation's
+// unit and definition, for after the update committed: a rollback until then starts it again.
+func stopInstalledHostd(ctx context.Context, request Request, paths installPaths) (func(context.Context) error, error) {
 	installed, err := loadInstallMetadata(paths.metadata, request.UID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	generation, err := sourceGeneration(installed.Source)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	controller, err := service.HostdController(request.Platform, generation, request.UID, service.ExecRunner{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	native, ok := controller.(service.NativeLifecycleController)
 	if !ok {
-		return service.ErrLifecycleInvalid
+		return nil, service.ErrLifecycleInvalid
 	}
-	return native.Stop(ctx, hostdGenerationDefinition(request.Platform, request.UID, generation))
+	definition := hostdGenerationDefinition(request.Platform, request.UID, generation)
+	if err := native.Stop(ctx, definition); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error {
+		return sweepHostdGeneration(ctx, request, generation, definition, true)
+	}, nil
 }
 
 // notReadyIfSupplied names a failed activation of a supplied install, which the caller rolls back.
@@ -359,7 +379,7 @@ func notReadyIfSupplied(intent unixInstallIntent, err error) error {
 // unixInstallGate is what an update must pass before it commits, on every Unix path (pb update, pb update --from,
 // the scheduled updater, the installer re-run): the caller's own checks (the daemon), the new carrier serving, and
 // the new hostd generation running and answered by its own version (confirmCandidateHostd).
-func unixInstallGate(ctx context.Context, request Request, paths installPaths, validate, confirmServing func(context.Context) error) error {
+func unixInstallGate(ctx context.Context, request Request, paths installPaths, parked bool, validate, confirmServing func(context.Context) error) error {
 	if validate != nil {
 		if err := validate(ctx); err != nil {
 			return err
@@ -368,12 +388,12 @@ func unixInstallGate(ctx context.Context, request Request, paths installPaths, v
 	if err := confirmServing(ctx); err != nil {
 		return err
 	}
-	return confirmCandidateHostd(ctx, request, paths)
+	return confirmCandidateHostd(ctx, request, paths, parked)
 }
 
 // commitUnixCutover decides an activated cutover: it commits only through the gate (validate for an update, the new
 // hostd for any other install); an error leaves the previous installation for the lifecycle to restore.
-func commitUnixCutover(ctx context.Context, intent unixInstallIntent, request Request, paths installPaths, journal installJournal, validate func(context.Context) error) error {
+func commitUnixCutover(ctx context.Context, intent unixInstallIntent, request Request, paths installPaths, parked bool, journal installJournal, validate func(context.Context) error) error {
 	if intent == unixPreparedUpdate {
 		return commitValidatedPreparedUpdate(ctx, request, paths, validate)
 	}
@@ -386,7 +406,7 @@ func commitUnixCutover(ctx context.Context, intent unixInstallIntent, request Re
 		if err := validate(ctx); err != nil {
 			return UpdateNotReady(err)
 		}
-	} else if err := confirmCandidateHostd(ctx, request, paths); err != nil {
+	} else if err := confirmCandidateHostd(ctx, request, paths, parked); err != nil {
 		// Every other install (enrollment, installer re-run) commits only with its own hostd running too.
 		return err
 	}

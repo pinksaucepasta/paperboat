@@ -101,7 +101,7 @@ func newStandaloneUpdateGate(config standaloneUpdateGateConfig) (*standaloneUpda
 }
 
 func (g *standaloneUpdateGate) target() hostdproto.UpdateGateTargetBinding {
-	return hostdproto.UpdateGateTargetBinding{Scope: hostdproto.UpdateGateScopeStandalone, MachineID: g.config.MachineID, FailureDomain: "standalone"}
+	return hostdproto.UpdateGateTargetBinding{Scope: hostdproto.UpdateGateScopeStandalone, MachineID: g.config.MachineID, FailureDomain: hostdproto.UpdateGateScopeStandalone}
 }
 
 func (g *standaloneUpdateGate) HandleUpdateGate(ctx context.Context, request hostdproto.UpdateGateRequest) (response hostdproto.UpdateGateResponse, err error) {

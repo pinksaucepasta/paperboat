@@ -298,6 +298,14 @@ func (e *e2eCore) updateStopped(machine string) error {
 			if strings.Contains(now, ",") || (now == before) == changed {
 				return fmt.Errorf("hostd units %q after update %d, want one unit, different from %q: %v", now, i+1, before, changed)
 			}
+			// The previous generation's unit file is removed by the update itself, so no reboot starts it again.
+			files, err := e.docker(machine, "sh", "-c", "ls /etc/systemd/system/paperboat-hostd-u*-*.service")
+			if err != nil {
+				return err
+			}
+			if got := strings.Fields(files); len(got) != 1 || !strings.HasSuffix(got[0], "/"+now) {
+				return fmt.Errorf("hostd unit files %q after update %d, want only %s", files, i+1, now)
+			}
 			units = now
 			return nil
 		}); err != nil {

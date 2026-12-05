@@ -41,9 +41,15 @@ func (m *Manager) applyPrepared(ctx context.Context, journal updateflow.Journal,
 	activation := PreparedActivation{Signed: signed, Candidate: candidate, Executable: m.config.BinaryStaged, Source: source, Force: m.config.ForceActivation}
 	prepared := false
 	validationStarted := false
+	// A stopped machine's parked hostd answers no gate and runs no worker; the installer's parked gate decides
+	// (hostinstall hostdParked). Tailscale updates a stopped node and leaves it stopped (clientupdate.go).
+	parked := m.config.OwnerStopped != nil && m.config.OwnerStopped()
 	activation.Prepare = func(prepareCtx context.Context) error {
 		if m.config.Gate == nil {
 			return ErrInvalidConfig
+		}
+		if parked {
+			return nil
 		}
 		prepared = true
 		status, err := m.config.Hostd.Active(prepareCtx)
@@ -64,6 +70,9 @@ func (m *Manager) applyPrepared(ctx context.Context, journal updateflow.Journal,
 	}
 	activation.Validate = func(validateCtx context.Context) error {
 		validationStarted = true
+		if parked {
+			return nil
+		}
 		status, err := m.config.Hostd.Active(validateCtx)
 		if err != nil {
 			return err
@@ -109,7 +118,7 @@ func (m *Manager) applyPrepared(ctx context.Context, journal updateflow.Journal,
 		// the protected helper can retry without a second binary rollback owner.
 		return m.finishRestored(ctx, journal, signed, committed, prepared, validationStarted, err)
 	}
-	return m.finishCommitted(ctx, journal, signed, payload, committed)
+	return m.finishCommitted(ctx, journal, signed, payload, committed, parked)
 }
 
 // finishRestored ends an attempt whose native owner restored the previous installation: hostd
@@ -166,7 +175,7 @@ func (m *Manager) candidateSource(payload Release) installsource.Source {
 // finishCommitted completes everything that follows the native commit: the hostd ledger commit,
 // manual refresh and the idle journal. It is idempotent, so a helper that restarts after an
 // interrupted finish runs it again instead of needing the staged payload, which the commit consumed.
-func (m *Manager) finishCommitted(ctx context.Context, journal updateflow.Journal, signed, payload Release, committed installsource.Source) (Result, error) {
+func (m *Manager) finishCommitted(ctx context.Context, journal updateflow.Journal, signed, payload Release, committed installsource.Source, parked bool) (Result, error) {
 	result := Result{Version: m.active.Version}
 	source := m.candidateSource(payload)
 	if committed.Version != source.Version || committed.Platform != source.Platform || committed.Architecture != source.Architecture || committed.SHA256 != source.SHA256 || committed.Length != source.Length || committed.Distribution != installsource.Official {
@@ -177,7 +186,7 @@ func (m *Manager) finishCommitted(ctx context.Context, journal updateflow.Journa
 		return result, err
 	}
 	m.setActive(active)
-	if m.config.Gate != nil {
+	if m.config.Gate != nil && !parked {
 		commitCtx, finish := context.WithTimeout(ctx, 30*time.Second)
 		status, statusErr := m.config.Hostd.Active(commitCtx)
 		var commitErr error
