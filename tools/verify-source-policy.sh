@@ -36,6 +36,11 @@ check default-http 'http\.Default(Client|Transport)' || status=1
 check sensitive-log '(slog\.|log\.(Print|Printf|Println))[^\n]*(candidate|payload|credential|token|private.?key)' || status=1
 check metric-label 'WithLabelValues\(' || status=1
 check tailscale-import '"tailscale\.com/' || status=1
+# Tailscale knobs are read once at package init, so os env set in a test never reaches them.
+if knobs=$(rg -n --no-heading --glob '*_test.go' --glob '!upstream/tailscale/**' --glob '!vendor/**' '(t|os)\.Setenv\("TS_' .); then
+	printf 'ts-knob-setenv: use envknob.SetenvForTest:\n%s\n' "$knobs" >&2
+	status=1
+fi
 # The CLI runs on user machines: peer credentials, config dirs and file replacement need an owner.
 if [ "$module" = cli ]; then
 	check raw-peercred 'Getsockopt(Ucred|Xucred)|SO_PEERCRED|LOCAL_PEERCRED' || status=1
