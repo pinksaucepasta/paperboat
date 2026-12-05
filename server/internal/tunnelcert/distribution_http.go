@@ -943,14 +943,14 @@ func (h *DistributionHub) startOnDemand(parent context.Context, identity Distrib
 	return flight
 }
 
+var errOnDemandWait = errors.New("on-demand wait ended")
+
 // awaitOnDemand asks for the leaf; when another request (the other edge, or another server instance) is already
 // issuing it, it waits for that issuance and asks again, so every concurrent first handshake gets the one
 // certificate. The issuance lock is in the shared database, so the wait polls it with backoff. The wait ends
 // before the request's deadline with "not yet" while the issuance carries on for the edge's next request.
 // Prior art: certmagic's on-demand obtain waits on the in-flight issuance for the same name
 // (handshake.go obtainOnDemandCertificate, obtainCertWaitChans, bounded wait).
-var errOnDemandWait = errors.New("on-demand wait ended")
-
 func (h *DistributionHub) awaitOnDemand(parent context.Context, identity DistributionNodeIdentity, hostname string) error {
 	wait := onDemandWait
 	if deadline, ok := parent.Deadline(); ok {
@@ -980,6 +980,9 @@ func (h *DistributionHub) awaitOnDemand(parent context.Context, identity Distrib
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+			if !errors.Is(context.Cause(ctx), errOnDemandWait) {
+				return parent.Err() // the edge went away mid-backoff: 499, not "not yet"
+			}
 			return err
 		case <-timer.C:
 		}

@@ -141,6 +141,20 @@ func TestOnDemandWaitEndingWithTheRequestIsNotReady(t *testing.T) {
 	}
 }
 
+// An edge that leaves while we back off between polls is a closed client (499), never "not yet".
+func TestOnDemandEdgeLeavingMidBackoffIsCanceled(t *testing.T) {
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hub := &DistributionHub{onDemand: func(context.Context, DistributionNodeIdentity, string) error {
+		time.AfterFunc(50*time.Millisecond, cancel) // inside the 250 ms backoff
+		return ErrIssuanceLocked
+	}}
+	identity := DistributionNodeIdentity{NodeID: "edge_01", ProcessEpoch: "epoch_0001"}
+	if err := hub.awaitOnDemand(parent, identity, "leaf.example.test"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("awaitOnDemand = %v, want the edge's cancellation", err)
+	}
+}
+
 // Issuances outliving their requests are bounded: past the cap a request is "not yet", never a new goroutine.
 func TestOnDemandFlightsAreBounded(t *testing.T) {
 	hub := &DistributionHub{flights: map[string]*onDemandFlight{}}
