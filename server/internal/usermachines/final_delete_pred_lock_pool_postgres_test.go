@@ -10,6 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 )
 
+// finalDeleteSIReadLockBound: the final delete removes children in bounded batches, so its transactions hold a few
+// times the pool's per-transaction limit at once; one unbounded cascade statement held thousands.
+const finalDeleteSIReadLockBound = 100
+
 // Prod 2026-11-19 12:09Z: the worker's final `DELETE FROM user_machines` of canary-b-old (18k access sessions) failed
 // with "out of shared memory" (max_pred_locks_per_transaction), because the FK cascade removed every session in one
 // SERIALIZABLE statement. finalDeleteMachine now removes the child rows in bounded transactions first. This test needs a
@@ -123,12 +127,12 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,'fixture-clien
 	if took > 10*time.Second {
 		t.Fatalf("final delete took %v, want under 10 s", took)
 	}
-	// A leak guard: the delete's own transactions together hold at most 75 x the per-transaction limit at any sample.
+	// A leak guard: the delete's own transactions together hold at most finalDeleteSIReadLockBound locks at any sample.
 	if peak.Load() == 0 {
 		t.Fatal("no SIREAD lock of a usermachines transaction was ever sampled: the delete's transactions are not labeled as this test counts them")
 	}
-	if bound := int64(75 * perTx); peak.Load() > bound {
-		t.Fatalf("%d SIREAD locks at peak, want at most %d", peak.Load(), bound)
+	if peak.Load() > finalDeleteSIReadLockBound {
+		t.Fatalf("%d SIREAD locks at peak, want at most %d", peak.Load(), finalDeleteSIReadLockBound)
 	}
 	var machines, sessions, retained int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT
