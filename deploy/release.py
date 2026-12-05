@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One manual release deploy, every step gated (deploy/README.md "Release deploy"). Run from the build host's checkout:
 
-  release.py --config <release.json> --commit <sha> --server-image <ref> --relay-image <ref> --edge-image <ref>
+  release.py --config <release.json> --commit <sha> --server-image <ref> --relay-image <ref> --edge-image <ref> --pb-dir <dir>
 
 Steps, in order; a red step rolls back that step and stops, nothing goes further:
   backup      full database dump on the database host, restored into a scratch database to verify it; its path is kept in
@@ -11,6 +11,10 @@ Steps, in order; a red step rolls back that step and stops, nothing goes further
   probes      every vantage runs its API checks against canary_host (status_report.py --check) for probe_seconds
   traffic     share% of new API clients go to the canary (sticky cookie) for traffic_seconds; red on any probe failure or any
               server 5xx in support_report_groups since the share started
+  clients     the release's pb-linux-<arch> (--pb-dir, by `uname -m`) on every canary_machines container as user pbt (`./pb install`, as
+              tools/probe/canary-setup.sh does); red unless each one's `pb version --json` names the release commit.
+              Before the switch: there is no compatibility between builds, so canaries left on the old pb fail against
+              the new server (2026.12.05.2: the account canary's pair, right after promote)
   promote     canary share off, rollout-server.py --image: drained handover, then post-deploy migrations; the canary
               container keeps running as the next release's canary slot
   regions     each region in order: pbh install of the new relay and edge, then the other regions' vantages are retried
@@ -19,7 +23,7 @@ Steps, in order; a red step rolls back that step and stops, nothing goes further
 Exit: 0 done, 1 a step was red and rolled back, 2 a rollback failed or the post-deploy migrations failed (act by hand),
 3 refused before anything changed (commit not on main, deploy lock held).
 """
-import argparse, importlib.util, json, re, shlex, subprocess, sys, time
+import argparse, hashlib, importlib.util, json, re, shlex, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,7 +35,8 @@ _spec = importlib.util.spec_from_file_location("gate", HERE / "gated-deploy.py")
 gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gate)
 
-STEPS = ("backup", "migrations", "canary", "probes", "traffic", "promote", "regions", "console")
+STEPS = ("backup", "migrations", "canary", "probes", "traffic", "clients", "promote", "regions", "console")
+ARCH = {"x86_64": "amd64", "aarch64": "arm64"}  # `uname -m` in a canary container -> the release's pb-linux-<arch>
 POST_DEPLOY_FAILED = 4  # rollout-server.py: serving the new build, post-deploy migrations failed
 SERVER_5XX = ("select count(*) from paperboat.support_report_groups where last_seen >= '{since}' and http_status >= 500 "
               "and code <> 'edge_error_page' and stage <> 'http_unreported';")  # check-edges.sh's server5xx
@@ -142,6 +147,44 @@ class Release:
         self.must(rc, out, "routing the canary share")
         self.hold(self.c.get("traffic_seconds", 1800), "canary with real traffic", canary_api=True, since=since)
 
+    def clients(self):
+        """Every canary machine gets the release's pb for its arch; every machine is tried and every failure named."""
+        self.state["clients"] = {"sha256": {}, "machines": {}}  # compared with SHA256SUMS once it is published
+        copy = ("cat >/home/pbt/pb.new && chmod 755 /home/pbt/pb.new && chown pbt:pbt /home/pbt/pb.new "
+                "&& mv -f /home/pbt/pb.new /home/pbt/pb && sha256sum /home/pbt/pb")
+        failed, upgraded = [], []
+        for m in self.c["canary_machines"]:
+            host, ct = m["host"], shlex.quote(m["container"])
+            name = f"{host} {m['container']}"
+            rc, out = self.sh(host, f"sudo -n docker exec {ct} uname -m")
+            arch = ARCH.get(out.strip()) if rc == 0 else None
+            if not arch:
+                failed.append(f"{name}: no release pb for arch {out.strip()[-100:] or f'exit {rc}'}")
+                continue
+            path = Path(self.a.pb_dir) / f"pb-linux-{arch}"
+            digest = self.state["clients"]["sha256"].setdefault(arch, hashlib.sha256(path.read_bytes()).hexdigest())
+            rc, out = self.local(on(host, f"sudo -n docker exec -i {ct} sh -c {shlex.quote(copy)}") + f" < {shlex.quote(str(path))}")
+            if rc != 0 or digest not in out:
+                failed.append(f"{name}: copying pb: {out.strip()[-200:] or f'exit {rc}'}")
+                continue
+            rc, out = self.sh(host, as_pbt(ct, "./pb install"))  # a refused install (e.g. TUF) is red, never worked around
+            if rc != 0:
+                failed.append(f"{name}: pb install (exit {rc}): {out.strip()[-300:]}")
+                continue
+            rc, out = self.sh(host, as_pbt(ct, ".local/bin/pb version --json"))
+            try:
+                data = json.loads((out.strip().splitlines() or ["{}"])[-1])  # stderr lines come first
+                data = data.get("data", data)
+            except (ValueError, AttributeError):
+                data = {}
+            self.state["clients"]["machines"][name] = data.get("version", "")
+            upgraded.append(name)
+            if rc != 0 or data.get("commit") != self.a.commit:
+                failed.append(f"{name}: pb version reports {data or out.strip()[-200:]}, not {self.a.commit}")
+        if failed:
+            raise Red("canary clients: " + "; ".join(failed) + f"; already on the new pb (reinstall the old one by hand): "
+                      f"{', '.join(upgraded) or 'none'}")
+
     def promote(self):
         rc, out = self.server("--canary-weight 0")
         self.must(rc, out, "taking the canary share off")
@@ -190,7 +233,7 @@ class Release:
     # Rollback of the red step only.
     def rollback(self, step):
         ok = True
-        if step in ("canary", "probes", "traffic", "promote"):
+        if step in ("canary", "probes", "traffic", "clients", "promote"):
             rc, out = self.server("--canary-stop")
             ok = rc == 0
         if step == "regions" and getattr(self, "current_region", None):
@@ -210,6 +253,10 @@ class Release:
             self.say(f"refused: {error}; nothing was changed")
             return 3
         d = shlex.quote(self.c["directory"])
+        missing = [f"pb-linux-{a}" for a in ARCH.values() if not (Path(self.a.pb_dir) / f"pb-linux-{a}").is_file()]
+        if "canary_machines" not in self.c or (self.c["canary_machines"] and missing):
+            self.say(f"refused: canary_machines in the config and {', '.join(missing)} in --pb-dir are needed; nothing was changed")
+            return 3
         if not 1 <= int(self.c.get("share", 5)) <= 50:
             self.say("refused: share is a percentage from 1 to 50; nothing was changed")
             return 3
@@ -260,6 +307,15 @@ def install(region, relay, edge):
     return template.format(relay=shlex.quote(relay), edge=shlex.quote(edge))
 
 
+def on(host, script):
+    """A command run locally that runs script on host (stdin passes through to it)."""
+    return script if host == "local" else f"ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(script)}"
+
+
+def as_pbt(ct, command):
+    return f"sudo -n docker exec -i -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt {ct} {command}"
+
+
 def restore_advice(backup, cfg):
     return (f"Pre-deploy migrations may have run. The previous server keeps serving on them (they are additive). Restore only "
             f"if it fails because of them, and only after it is stopped: on {backup['host']}, "
@@ -283,6 +339,7 @@ def main(argv=None):
     p.add_argument("--server-image", required=True)
     p.add_argument("--relay-image", required=True)
     p.add_argument("--edge-image", required=True)
+    p.add_argument("--pb-dir", required=True, help="holds pb-linux-amd64 and pb-linux-arm64 (the tag run's candidate artifacts)")
     a = p.parse_args(argv)
     cfg = json.loads(Path(a.config).read_text())
     return Release(cfg, a, shell, lambda script, stdin=None: shell("local", script, stdin)).run()

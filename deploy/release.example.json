@@ -20,6 +20,13 @@
     {"name": "eu", "host": "root@<eu node>", "check": "docker exec pb-canary python3 /opt/probe/status_report.py --check"},
     {"name": "us", "host": "root@<us node>", "check": "docker exec pb-canary python3 /opt/probe/status_report.py --check"}
   ],
+  "canary_machines": [
+    {"host": "local", "container": "pb-canary-a"},
+    {"host": "local", "container": "pb-canary-pair"},
+    {"host": "<ssh target of the second canary host>", "container": "pb-canary-b"},
+    {"host": "<ssh target of the second canary host>", "container": "pb-canary-t"},
+    {"host": "<ssh target of the second canary host>", "container": "pb-pair-b"}
+  ],
   "regions": [
     {"name": "india", "host": "root@<india node>", "vantage": "india"},
     {"name": "eu", "host": "root@<eu node>", "vantage": "eu"},

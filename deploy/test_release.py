@@ -1,10 +1,16 @@
-import tempfile, unittest
+import hashlib, json, os, tempfile, unittest
 from types import SimpleNamespace
 
 import release
 
 COMMIT = "c" * 40
 SERVING = "b" * 40
+PB_DIR = tempfile.mkdtemp()
+PB_SHA = {}
+for arch in ("amd64", "arm64"):
+    with open(os.path.join(PB_DIR, f"pb-linux-{arch}"), "wb") as f:
+        f.write(arch.encode())
+    PB_SHA[arch] = hashlib.sha256(arch.encode()).hexdigest()
 
 
 class Fake:
@@ -17,6 +23,12 @@ class Fake:
         self.calls.append((host, script))
         if self.red and self.red in script:
             return self.code, "boom"
+        if "uname -m" in script:
+            return 0, ("x86_64" if host == "local" else "aarch64") + "\n"
+        if "sha256sum /home/pbt/pb" in script:
+            return 0, f"{PB_SHA['amd64' if script.endswith('amd64') else 'arm64']}  /home/pbt/pb\n"
+        if "pb version --json" in script:
+            return 0, json.dumps({"ok": True, "data": {"version": "2026.12.05.3", "commit": COMMIT}}) + "\n"
         if "support_report_groups" in script:
             return 0, "0\n"
         if "paperboat-backup" in script:
@@ -44,6 +56,7 @@ CFG = {"server_host": "srv", "directory": "/opt/paperboat", "database_host": "db
        "sql": "psql-ro", "console": "PB_CONSOLE_COMMIT={commit} console-prod.sh", "share": 5,
        "probe_seconds": 120, "traffic_seconds": 120, "region_seconds": 60, "interval": 60,
        "vantages": [{"name": n, "host": f"v-{n}", "check": f"check-{n}"} for n in ("india", "eu", "us")],
+       "canary_machines": [{"host": "local", "container": "pb-canary-a"}, {"host": "c-host", "container": "pb-canary-b"}],
        "regions": [{"name": n, "host": f"edge-{n}", "vantage": n} for n in ("india", "eu", "us")]}
 
 
@@ -51,7 +64,7 @@ def run(fake, **cfg):
     out = []
     with tempfile.TemporaryDirectory() as d:
         r = release.Release({**CFG, "state_dir": d, **cfg},
-                            SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new", edge_image="edge:new"),
+                            SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new", edge_image="edge:new", pb_dir=PB_DIR),
                             fake.sh, fake.local, wall=fake.wall, sleep=fake.sleep, say=out.append, require_main=lambda c: None)
         code = r.run()
         return code, r.state, "\n".join(out)
@@ -70,7 +83,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(state["backup"], {"host": "db", "path": "/var/backups/paperboat/database-1.dump"})
         order = [index(fake, f) for f in ("paperboat-backup", "verify-backup.sh", "migration_check.py", "--canary --image",
                                           "check-india api.example.test canary-api.example.test", "--canary-weight 5",
-                                          "--canary-weight 0", "paperboat --image srv:new", "install --relay-image relay:new",
+                                          "./pb install", "--canary-weight 0", "paperboat --image srv:new", "install --relay-image relay:new",
                                           "console-prod.sh")]
         self.assertEqual(order, sorted(order))
         self.assertIn(f"migration_check.py {SERVING} {COMMIT}", fake.calls[index(fake, "migration_check.py")][1])
@@ -88,7 +101,7 @@ class ReleaseTest(unittest.TestCase):
         cases = {
             "paperboat-backup": ("backup", False), "migration_check.py": ("migrations", False),
             "--canary --image": ("canary", True), "check-eu api.example.test": ("probes", True),
-            "psql-ro": ("traffic", True), "paperboat --image srv:new": ("promote", True),
+            "psql-ro": ("traffic", True), "./pb install": ("clients", True), "paperboat --image srv:new": ("promote", True),
             "install --relay-image relay:new": ("regions", False), "console-prod.sh": ("console", False),
         }
         for fragment, (step, canary_stopped) in cases.items():
@@ -137,6 +150,72 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(late["left"], 0)
         self.assertFalse(any("relay:old" in s for _, s in r_calls))
 
+    def test_canary_clients_get_the_release_pb_before_the_switch(self):
+        fake = Fake()
+        code, state, _ = run(fake)
+        self.assertEqual(code, 0)
+        installs = [(h, s) for h, s in fake.calls if "./pb install" in s]
+        self.assertEqual([h for h, _ in installs], ["local", "c-host"])
+        self.assertTrue(all("-u pbt" in s and "pb-canary" in s for _, s in installs))
+        copy = [s for h, s in fake.calls if "cat >/home/pbt/pb.new" in s]
+        self.assertTrue(copy[0].endswith("pb-linux-amd64") and not copy[0].startswith("ssh"))
+        self.assertTrue(copy[1].startswith("ssh -o BatchMode=yes c-host ") and copy[1].endswith("pb-linux-arm64"))
+        self.assertLess(index(fake, "pb version --json"), index(fake, "paperboat --image srv:new"))
+        self.assertEqual(state["clients"]["sha256"], PB_SHA)
+        self.assertEqual(set(state["clients"]["machines"].values()), {"2026.12.05.3"})
+
+    def test_a_canary_left_on_another_build_is_red_and_every_machine_is_tried(self):
+        fake = Fake()
+        original = fake.sh
+
+        def sh(host, script):
+            if "pb version --json" in script and host == "local":
+                return 0, json.dumps({"data": {"version": "2026.12.02.1", "commit": SERVING}})
+            if "./pb install" in script and host == "c-host":
+                return 1, "tuf: invalid metadata"
+            return original(host, script)
+        fake.sh = sh
+        code, state, said = run(fake)
+        self.assertEqual(code, 1)
+        self.assertTrue(state["steps"]["clients"].endswith("rolled back"))
+        self.assertIn("2026.12.02.1", said)
+        self.assertIn("tuf: invalid metadata", said)
+        self.assertFalse(any("paperboat --image srv:new" in s for _, s in fake.calls))
+
+    def test_an_unknown_canary_arch_is_red_before_any_copy(self):
+        fake = Fake()
+        original = fake.sh
+        fake.sh = lambda h, s: (0, "riscv64\n") if "uname -m" in s and h == "c-host" else original(h, s)
+        code, state, said = run(fake)
+        self.assertEqual(code, 1)
+        self.assertIn("no release pb for arch riscv64", said)
+        self.assertEqual([h for h, s in fake.calls if "./pb install" in s], ["local"])
+        self.assertFalse(any("paperboat --image srv:new" in s for _, s in fake.calls))
+
+    def test_a_wrong_digest_after_the_copy_is_red_and_names_upgraded_machines(self):
+        fake = Fake()
+        original = fake.sh
+        fake.sh = lambda h, s: (0, "0" * 64) if "sha256sum" in s and h == "local" and "c-host" in s else original(h, s)
+        code, state, said = run(fake)
+        self.assertEqual(code, 1)
+        self.assertIn("c-host pb-canary-b: copying pb", said)
+        self.assertIn("already on the new pb (reinstall the old one by hand): local pb-canary-a", said)
+
+    def test_a_missing_pb_or_canary_list_refuses_before_any_change(self):
+        for cfg, pb_dir in (({"canary_machines": None}, PB_DIR), ({}, tempfile.mkdtemp())):
+            fake = Fake()
+            out = []
+            with tempfile.TemporaryDirectory() as d:
+                c = {**CFG, "state_dir": d, **cfg}
+                if c.get("canary_machines") is None:
+                    c.pop("canary_machines")
+                r = release.Release(c, SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new",
+                                    edge_image="edge:new", pb_dir=pb_dir), fake.sh, fake.local, wall=fake.wall,
+                                    sleep=fake.sleep, say=out.append, require_main=lambda c: None)
+                self.assertEqual(r.run(), 3)
+            self.assertIn("refused", out[-1])
+            self.assertFalse(any("noclobber" in s for _, s in fake.calls))
+
     def test_post_deploy_migration_failure_stops_without_rollback(self):
         fake = Fake(red="paperboat --image srv:new", code=release.POST_DEPLOY_FAILED)
         code, state, said = run(fake)
@@ -172,7 +251,7 @@ class ReleaseTest(unittest.TestCase):
         out = []
         with tempfile.TemporaryDirectory() as d:
             r = release.Release({**CFG, "state_dir": d}, SimpleNamespace(commit=COMMIT, server_image="srv:new",
-                                relay_image="relay:stale", edge_image="edge:new"), fake.sh, fake.local, wall=fake.wall,
+                                relay_image="relay:stale", edge_image="edge:new", pb_dir=PB_DIR), fake.sh, fake.local, wall=fake.wall,
                                 sleep=fake.sleep, say=out.append, require_main=lambda c: None)
             self.assertEqual(r.run(), 1)
         self.assertEqual(list(r.state["steps"])[-1], "regions")

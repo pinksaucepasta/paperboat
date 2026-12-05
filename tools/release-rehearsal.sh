@@ -118,7 +118,7 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
        "verify_backup": pg + " /dbscripts/verify-backup.sh",
        "sql": "docker exec -i paperboat-postgres-1 psql -U paperboat -XAt -d paperboat",
        "console": f"{work}/console.sh {{commit}}", "share": 5, "probe_seconds": 30, "traffic_seconds": 60,
-       "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/state",
+       "canary_machines": [], "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/state",
        "vantages": [{"name": n, "host": "local", "check": f"{work}/vantage.sh {n}"} for n in ("india", "eu", "us")],
        "regions": [{"name": n, "host": "local", "vantage": n, "revision":
                     "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}",
@@ -130,8 +130,8 @@ EOF
 release() { # release <log> <server image>: exit status of deploy/release.py
   local rc=0
   python3 -u "$repo/deploy/release.py" --config release.json --commit "$commit" --server-image "$2" \
-    --relay-image rehearsal-relay:new --edge-image rehearsal-edge:new 2>&1 | grep -v 'rotated json files' | tee "$1" || true
-  rc=$(python3 -c "import json,sys; s=json.load(open('state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==8 else 1)")
+    --relay-image rehearsal-relay:new --edge-image rehearsal-edge:new --pb-dir /nonexistent 2>&1 | grep -v 'rotated json files' | tee "$1" || true
+  rc=$(python3 -c "import json,sys; s=json.load(open('state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==9 else 1)")
   return "$rc"
 }
 image_of() { docker ps --filter "name=^$1\$" --format '{{.Image}}'; }

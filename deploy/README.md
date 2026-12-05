@@ -229,8 +229,13 @@ The deploy command (see "Building and deploying images" for the images):
 
 ```sh
 python3 deploy/release.py --config ~/.config/paperboat-release/release.json --commit <sha> \
-  --server-image paperboat-server:<version> --relay-image <relay ref> --edge-image <edge ref>
+  --server-image paperboat-server:<version> --relay-image <relay ref> --edge-image <edge ref> --pb-dir <dir>
 ```
+
+`--pb-dir` holds the release's Linux pb for both arches, `pb-linux-amd64` and `pb-linux-arm64`: the tag-push run's
+candidate artifacts (`gh run download <run> -n paperboat-candidate-product-linux-<arch> -D <dir>`, once per arch: one name per
+call puts the file directly in `<dir>`), the files `release-publication` later signs into SHA256SUMS unchanged. Their sha256s are kept in the release state;
+compare them with the published SHA256SUMS after the CLI publish.
 
 It takes the deploy lock, then runs these steps in order. A red step rolls back that step and stops; nothing goes further.
 The state (each step's result, the backup's path, each region's previous images) is kept in
@@ -243,6 +248,7 @@ The state (each step's result, the backup's path, each region's previous images)
 | canary | `rollout-server.py --canary`: pre-deploy migrations, then `paperboat-server-canary` beside the serving server, at the canary host | canary removed |
 | probes | every vantage runs its checks of the API host against the canary host (`status_report.py --check <api> <canary>`), each `interval`, for `probe_seconds` | canary removed |
 | traffic | `--canary-weight <share>`: that percent of new API clients, sticky by cookie, for `traffic_seconds`; also red on any server 5xx in `support_report_groups` since the share started | share off, canary removed |
+| clients | on every `canary_machines` container (`{"host": <ssh target or local>, "container": <name>}`), `pb-linux-<arch>` from `--pb-dir` by the container's `uname -m` (x86_64, aarch64; any other is red), checked by sha256 after the copy, `./pb install` as `pbt` (as `tools/probe/canary-setup.sh`), then `.local/bin/pb version --json` must name the release commit; every machine is tried and every failure named. Before the switch: builds are not compatible, so a canary left on the old pb fails against the new server (2026.12.05.2: the account canary's pair, right after promote). Prior art: Teleport keeps clients on the server's own version (`lib/automaticupgrades/channel.go` GetVersion) | share off, canary removed; machines already upgraded stay on the new pb and run red against the serving server until the next release or a manual reinstall |
 | promote | share off, `rollout-server.py --image` (drained handover), then the post-deploy migrations; the canary keeps running as the next release's canary slot | the previous server keeps serving, canary removed; a failed post-deploy migration stops the release with the new server serving (fix forward) |
 | regions | India, then EU, then US: both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the other regions' vantages (`status_report.py --check`) are retried until one round is green (`settle_seconds`: a new node reaches the canaries' signed relay sets and resolvers late), then stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
 | console | `PB_CONSOLE_COMMIT=<sha> tools/console-prod.sh`: the slot swap keeps the old slot when the new one does not answer | reported; the old slot serves |
@@ -494,10 +500,10 @@ all four canary containers (`canary-a`, `canary-b`, `canary-t` and the account p
 `/home/pbt/pb` in the container, `chmod 0755`, `./pb install` as `pbt`): there is no compatibility between builds, so a
 host left on an older build refuses the newer client's streams (canary-t on dev-6e1e23255 refused dev-65dddfdfe's
 workspace header, team_exec red 2026-11-16 18:36-18:50 UTC).
-**Every server ship that changes the client or relay contract upgrades the canary with it** (part of the deploy, not a
-follow-up): before the server switch, roll the relay image on both edge hosts if the relay changed, then install a `pb` built
-from the server image's own commit (`~/bin/pb-build.sh <commit>`) on all four canary containers (pb-canary-a, -b, -t and
-pb-canary-pair) together, then switch the server. pb-canary-pair left on dev-261b23966 failed the account probe's fresh
+**Every server ship upgrades the canary with it**: `deploy/release.py`'s `clients` step installs the release's pb on every
+container in the release config's `canary_machines` just before the server switch. A server deployed without release.py
+does the same by hand: a `pb` built from the server image's own commit (`~/bin/pb-build.sh <commit>`) on all canary
+containers together, then switch the server. pb-canary-pair left on dev-261b23966 failed the account probe's fresh
 pair against server .49 ("installing system services", 2026-11-16 23:30 UTC).
 A canary on an older client is an old consumer the new server does not serve: server .49 (8200fbeb1 relay membership
 grants) with canaries on dev-65dddfdfe and relays .22 turned exec_b_to_a and send_a_to_b red and was rolled back
