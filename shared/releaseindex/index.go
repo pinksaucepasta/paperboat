@@ -274,11 +274,16 @@ func AssetName(platform, architecture string) string {
 	return name
 }
 
+// DownloadURL is the immutable GitHub release asset URL of one asset.
+func DownloadURL(repository, version, assetName string) string {
+	return "https://" + DownloadHost + "/" + repository + "/releases/download/" + version + "/" + assetName
+}
+
 // ValidDownloadURL binds a signed target to an immutable GitHub release asset.
 // No server-hosted target or mutable latest/download endpoint is accepted.
 func ValidDownloadURL(raw, repository, version, assetName string) bool {
 	parsed, err := url.Parse(raw)
-	return err == nil && validRepository(repository) && raw == "https://github.com/"+repository+"/releases/download/"+version+"/"+assetName && parsed.Scheme == "https" && parsed.Hostname() == "github.com" && parsed.Port() == "" && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.Path == "/"+repository+"/releases/download/"+version+"/"+assetName
+	return err == nil && validRepository(repository) && raw == DownloadURL(repository, version, assetName) && parsed.Scheme == "https" && parsed.Host == DownloadHost && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.Path == "/"+repository+"/releases/download/"+version+"/"+assetName
 }
 
 func validRepository(value string) bool {

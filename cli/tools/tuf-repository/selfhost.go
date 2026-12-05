@@ -28,7 +28,7 @@ type selfhostTargetCustom struct {
 }
 
 func selfhostDownloadURL(repository, version, file string) string {
-	return "https://github.com/" + repository + "/releases/download/selfhost-" + version + "/" + file
+	return releaseindex.DownloadURL(repository, "selfhost-"+version, file)
 }
 
 func validateSelfhostTarget(name string, info *metadata.TargetFiles) error {

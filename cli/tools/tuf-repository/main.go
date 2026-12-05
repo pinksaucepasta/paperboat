@@ -190,6 +190,9 @@ func run(args []string) error {
 		}
 		return verifyPublished(*repo)
 	default:
+		if command := e2eCommands[args[0]]; command != nil {
+			return command(args[1:])
+		}
 		return fmt.Errorf("unknown command %q", args[0])
 	}
 }
@@ -345,7 +348,7 @@ func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePat
 		if !ok || manifestArtifact.Length != info.Length || manifestArtifact.SHA256 != digest {
 			return fmt.Errorf("release asset %s does not match the release manifest", name)
 		}
-		downloadURL := "https://github.com/" + githubRepository + "/releases/download/" + version + "/" + name
+		downloadURL := releaseindex.DownloadURL(githubRepository, version, name)
 		if !releaseindex.ValidDownloadURL(downloadURL, githubRepository, version, name) {
 			return fmt.Errorf("GitHub repository %q or release URL is invalid", githubRepository)
 		}

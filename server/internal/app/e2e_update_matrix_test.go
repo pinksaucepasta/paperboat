@@ -31,9 +31,10 @@ import (
 //
 //	P1  `pb install` of the TO binary over the existing install (the release's clients step)
 //	P2  `pb update --from <TO binary>`
+//	P3  `pb update --force`: the updater service resolves this run's signed TUF channel, downloads TO from the
+//	    stand-in release host and activates it (e2e_update_p3_test.go; FROM and TO are official e2etest builds there)
 //
-// P3 (`pb update` against a release channel) is not covered: the server here serves no signed release
-// channel (no TUF root, no release feed), so the updater has nothing to check against.
+// P3 runs for the states where an automatic update applies (S1 healthy, S2-S5, S7, S8, S10, S11).
 //
 // Every case runs on its own container and checks the spec's pass criteria: the upgrade succeeds, the version is TO,
 // the state is the one it was in (stopped stays stopped, signed out stays signed out, revoked stays revoked), nothing
@@ -55,6 +56,16 @@ var matrixKnownFailures = func() map[string]bool {
 	for _, cell := range []string{"S4/P1", "S4/P2", "S5/P1", "S5/P2"} {
 		known[cell+"/follow"] = true // pb login after a revoke signs in but does not add the computer to the account again (pb pair refuses over the old registration)
 	}
+	// P3 (first run 12-06, a8322879ca):
+	known["S1/P3"] = true  // activation fails: "verified update activation is owned by the persistent recovery helper", FROM restored
+	known["S8/P3"] = true  // the rerun is refused update_busy: the killed update's health check holds the updater ~10 min
+	known["S11/P3"] = true // the signed channel is on the unreachable server: update_download unavailable_retryable
+	for _, id := range []string{"S2", "S5"} {
+		known[id+"/P3"] = true // stopped machine: update_download "could not verify or download the signed update"
+	}
+	for _, id := range []string{"S3", "S4", "S7", "S10"} {
+		known[id+"/P3"] = true // TO is active but FROM's session owner and activation helper keep running
+	}
 	for _, id := range []string{"S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S11n", "S12"} {
 		for _, path := range []string{"P1", "P2"} {
 			known[id+"/"+path+"/noop"] = true // a second identical upgrade restarts the user daemon, hostd and the updater
@@ -73,6 +84,7 @@ type mxAuth struct {
 
 type mxState struct {
 	id, name string
+	paths    []string // P1/P2 when empty
 	setup    func(m *mx) error
 	// upgrade replaces the plain single upgrade for states that are about the upgrade itself.
 	upgrade func(m *mx) error
@@ -124,6 +136,8 @@ type mx struct {
 	id         string // the machine's id on the server ("" until paired)
 	fromSHA    string
 	toSHA      string
+	toFile     string // what P1/P2 install ("" for P3)
+	want       string // TO's version
 }
 
 type mxSnap struct {
@@ -140,17 +154,23 @@ type mxSnap struct {
 func (e *e2eCore) updateMatrix() {
 	e.matrixAuth = &mxAuth{session: e2eMatrixSession, csrf: e2eMatrixCSRF}
 	fromSHA, toSHA := fileSHA(e.t, filepath.Join(e.work, "pb")), fileSHA(e.t, filepath.Join(e.work, "pb-cand-ok"))
+	p3Err := e.p3Setup() // a failure fails the P3 cells only
+	if p3Err != nil {
+		e.t.Logf("P3 channel setup failed: %v", p3Err)
+	}
+	all := []string{"P1", "P2", "P3"}
 	states := []mxState{
-		{id: "S2", name: "stopped", setup: (*mx).pairStopped, follow: (*mx).startWorks},
-		{id: "S3", name: "signed_out", setup: (*mx).pairSignedOut, follow: (*mx).loginWorks},
-		{id: "S4", name: "revoked", setup: (*mx).pairRevoked, after: (*mx).stillRevoked, follow: (*mx).loginAgain},
-		{id: "S5", name: "revoked_stopped", setup: (*mx).pairRevokedStopped, after: (*mx).stillRevoked, follow: (*mx).loginAgain},
+		{id: "S1", name: "healthy", setup: (*mx).pairRunning, paths: []string{"P3"}},
+		{id: "S2", name: "stopped", setup: (*mx).pairStopped, follow: (*mx).startWorks, paths: all},
+		{id: "S3", name: "signed_out", setup: (*mx).pairSignedOut, follow: (*mx).loginWorks, paths: all},
+		{id: "S4", name: "revoked", setup: (*mx).pairRevoked, after: (*mx).stillRevoked, follow: (*mx).loginAgain, paths: all},
+		{id: "S5", name: "revoked_stopped", setup: (*mx).pairRevokedStopped, after: (*mx).stillRevoked, follow: (*mx).loginAgain, paths: all},
 		{id: "S6", name: "never_paired", setup: (*mx).installOnly, follow: (*mx).pairAgain},
-		{id: "S7", name: "hostd_killed", setup: (*mx).pairHostdKilled},
-		{id: "S8", name: "interrupted", setup: (*mx).pairRunning, upgrade: (*mx).upgradeInterrupted},
+		{id: "S7", name: "hostd_killed", setup: (*mx).pairHostdKilled, paths: all},
+		{id: "S8", name: "interrupted", setup: (*mx).pairRunning, upgrade: (*mx).upgradeInterrupted, paths: all},
 		{id: "S9", name: "two_at_once", setup: (*mx).pairRunning, upgrade: (*mx).upgradeTwoAtOnce},
-		{id: "S10", name: "service_disabled", setup: (*mx).pairDisabled},
-		{id: "S11", name: "offline", setup: (*mx).pairRunning, upgrade: (*mx).upgradeOffline, after: (*mx).backOnline},
+		{id: "S10", name: "service_disabled", setup: (*mx).pairDisabled, paths: all},
+		{id: "S11", name: "offline", setup: (*mx).pairRunning, upgrade: (*mx).upgradeOffline, after: (*mx).backOnline, paths: all},
 		{id: "S11n", name: "network_down", setup: (*mx).pairRunning, upgrade: (*mx).upgradeNetworkDown, after: (*mx).backOnline},
 		{id: "S12", name: "downgrade_then_upgrade", setup: (*mx).pairRunning, upgrade: (*mx).upgradeAfterDowngrade},
 	}
@@ -159,7 +179,11 @@ func (e *e2eCore) updateMatrix() {
 		slots := make(chan struct{}, matrixParallel)
 
 		for _, st := range states {
-			for _, path := range []string{"P1", "P2"} {
+			paths := st.paths
+			if paths == nil {
+				paths = []string{"P1", "P2"}
+			}
+			for _, path := range paths {
 				t.Run(st.id+"_"+st.name+"_"+path, func(t *testing.T) {
 					t.Parallel()
 					if matrixKnownFailures[st.id+"/"+path] {
@@ -169,7 +193,15 @@ func (e *e2eCore) updateMatrix() {
 					defer func() { <-slots }()
 					sub := *e
 					sub.t = t
-					m := &mx{e2eCore: &sub, name: "e2e-" + strings.ToLower(st.id) + "-" + strings.ToLower(path), path: path, st: st, key: st.id + "/" + path, fails: fails, created: &mxIDs{}, fromSHA: fromSHA, toSHA: toSHA}
+					m := &mx{e2eCore: &sub, name: "e2e-" + strings.ToLower(st.id) + "-" + strings.ToLower(path), path: path, st: st, key: st.id + "/" + path, fails: fails, created: &mxIDs{},
+						fromSHA: fromSHA, toSHA: toSHA, toFile: "/home/pbt/pb-cand-ok", want: candidateVersion("ok")}
+					if path == "P3" {
+						if p3Err != nil {
+							fails.add(m.key, "P3 channel setup: "+p3Err.Error())
+							t.Fatalf("P3 channel setup: %v", p3Err)
+						}
+						m.fromSHA, m.toSHA, m.toFile, m.want = fileSHA(t, e.p3.fromPath), fileSHA(t, e.p3.toPath), "", e.p3.to
+					}
 					m.execute()
 				})
 			}
@@ -194,6 +226,13 @@ func (m *mx) execute() {
 	m.t.Cleanup(m.cleanup)
 	m.mstep("start machine", func() error {
 		if err := m.startMachine(m.name); err != nil {
+			return err
+		}
+		if m.path == "P3" { // FROM is the official e2etest build; TO comes from the channel
+			if _, err := m.run(time.Minute, "docker", "cp", m.p3.fromPath, m.ctr(m.name)+":/home/pbt/pb"); err != nil {
+				return err
+			}
+			_, err := m.docker(m.name, "bash", "-c", "chown pbt:pbt /home/pbt/pb && chmod 755 /home/pbt/pb")
 			return err
 		}
 		return m.putCandidate(m.name, "ok")
@@ -242,7 +281,7 @@ func (m *mx) noop(before mxSnap) {
 		if err != nil {
 			return err
 		}
-		if err := m.upgradeWith("/home/pbt/pb-cand-ok"); err != nil {
+		if err := m.upgradeWith(m.toFile); err != nil {
 			return err
 		}
 		return waitFor(30*time.Second, func() error {
@@ -289,8 +328,8 @@ func (m *mx) run1(bound time.Duration, args ...string) (string, error) {
 
 // verify is the pass criteria that hold once the upgrade returned: TO is the version and the state is as before.
 func (m *mx) verify(before, after mxSnap) error {
-	if after.Version != candidateVersion("ok") {
-		return fmt.Errorf("version %q, want %q", after.Version, candidateVersion("ok"))
+	if after.Version != m.want {
+		return fmt.Errorf("version %q, want %q", after.Version, m.want)
 	}
 	for name, pair := range map[string][2]any{"stopped by the owner": {before.Stopped, after.Stopped}, "user service enablement": {before.DaemonEnable, after.DaemonEnable},
 		"sign-in": {before.Auth, after.Auth}, "server's view": {before.Server, after.Server}} {
@@ -379,13 +418,16 @@ func (m *mx) upgrade() error {
 	if m.st.upgrade != nil {
 		return m.st.upgrade(m)
 	}
-	return m.upgradeWith("/home/pbt/pb-cand-ok")
+	return m.upgradeWith(m.toFile)
 }
 
 // upgradeCommand is the path's command as the machine's user: argv of the one upgrade to file.
 func (m *mx) upgradeCommand(file string) []string {
-	if m.path == "P1" {
+	switch m.path {
+	case "P1":
 		return []string{file, "--server", m.serverURL(), "install"}
+	case "P3": // --force: install the verified download without the interactive approval
+		return []string{".local/bin/pb", "update", "--force", "--json"}
 	}
 	return []string{".local/bin/pb", "update", "--from", file, "--json"}
 }
@@ -427,10 +469,10 @@ func (m *mx) finishUpgrade(p *mxProc, file string) error {
 	}
 	var result map[string]any
 	if err := json.Unmarshal([]byte(lastLines(strings.TrimSpace(out), 1)), &result); err != nil {
-		return fmt.Errorf("pb update --from %s: no JSON result (%v): %q", file, runErr, lastBytes(out, 1200))
+		return fmt.Errorf("%s: no JSON result (%v): %q", strings.Join(m.upgradeCommand(file), " "), runErr, lastBytes(out, 1200))
 	}
 	if ok, present := result["ok"].(bool); (present && !ok) || runErr != nil {
-		return fmt.Errorf("pb update --from %s refused: %v", file, lastBytes(out, 1200))
+		return fmt.Errorf("%s refused: %v", strings.Join(m.upgradeCommand(file), " "), lastBytes(out, 1200))
 	}
 	return nil
 }
@@ -576,7 +618,7 @@ func (m *mx) upgradeInterrupted() error {
 	if err != nil {
 		return err
 	}
-	p, cancel := m.startUpgrade("/home/pbt/pb-cand-ok")
+	p, cancel := m.startUpgrade(m.toFile)
 	defer cancel()
 	deadline := time.Now().Add(2 * time.Minute)
 	tick := time.NewTicker(200 * time.Millisecond)
@@ -592,7 +634,7 @@ func (m *mx) upgradeInterrupted() error {
 			return fmt.Errorf("the new hostd generation never started (still %s)", units)
 		}
 	}
-	pattern := map[string]string{"P1": "pb-cand-ok .*install", "P2": "update --from"}[m.path]
+	pattern := map[string]string{"P1": "pb-cand-ok .*install", "P2": "update --from", "P3": "update --force --json"}[m.path]
 	_, _ = m.docker(m.name, "pkill", "-9", "-f", pattern) // exit 1: the installer had already ended; the rerun below is the check
 	_ = p.cmd.Wait()                                      // killed: its exit status is the point
 	// The root half of the interrupted upgrade runs on as a transient unit (the client's death does not stop it): the rerun starts once it is idle.
@@ -607,7 +649,7 @@ func (m *mx) upgradeInterrupted() error {
 	}
 	var last error
 	for range 2 {
-		if last = m.upgradeWith("/home/pbt/pb-cand-ok"); last == nil {
+		if last = m.upgradeWith(m.toFile); last == nil {
 			return nil
 		}
 		m.t.Logf("rerun after the interruption: %v", last)
@@ -635,7 +677,7 @@ func (m *mx) upgradeOffline() error {
 	if _, err := m.docker(m.name, append([]string{"iptables", "-I"}, rule...)...); err != nil {
 		return err
 	}
-	upgradeErr := m.upgradeWith("/home/pbt/pb-cand-ok")
+	upgradeErr := m.upgradeWith(m.toFile)
 	_, ruleErr := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...)
 	return errors.Join(upgradeErr, ruleErr)
 }

@@ -299,7 +299,7 @@ func fetchVerifiedArtifact(ctx context.Context, target ArtifactTarget, stateDire
 
 func downloadVerifiedGitHubAsset(ctx context.Context, base *http.Client, rawURL, directory, name string, expectedLength int64, expectedDigest []byte) (string, error) {
 	parsed, err := url.Parse(rawURL)
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() != "github.com" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || filepath.Base(name) != name || name == "." || expectedLength < 1 || expectedLength > 512<<20 || len(expectedDigest) != sha256.Size {
+	if err != nil || parsed.Scheme != "https" || parsed.Host != releaseindex.DownloadHost || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || filepath.Base(name) != name || name == "." || expectedLength < 1 || expectedLength > 512<<20 || len(expectedDigest) != sha256.Size {
 		return "", ErrArtifactMismatch
 	}
 	if err := secureDirectory(directory); err != nil {
@@ -314,7 +314,7 @@ func downloadVerifiedGitHubAsset(ctx context.Context, base *http.Client, rawURL,
 	client.Timeout = 5 * time.Minute
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		host := strings.ToLower(request.URL.Hostname())
-		if len(via) >= 5 || request.URL.Scheme != "https" || request.URL.User != nil || host != "github.com" && !strings.HasSuffix(host, ".githubusercontent.com") && !strings.HasSuffix(host, ".blob.core.windows.net") {
+		if len(via) >= 5 || request.URL.Scheme != "https" || request.URL.User != nil || request.URL.Host != releaseindex.DownloadHost && !strings.HasSuffix(host, ".githubusercontent.com") && !strings.HasSuffix(host, ".blob.core.windows.net") {
 			return ErrArtifactTarget
 		}
 		return nil

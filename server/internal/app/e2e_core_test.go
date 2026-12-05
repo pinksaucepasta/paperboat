@@ -265,6 +265,8 @@ type e2eCore struct {
 	previous string
 	// matrixAuth is the upgrade matrix's console session (e2e_update_matrix_test.go), shared by its parallel cases.
 	matrixAuth *mxAuth
+	// p3 is the matrix's signed release channel (e2e_update_p3_test.go).
+	p3 *p3Channel
 }
 
 // assertCore is every core path, each its own named step. The first command of a phase waits (bounded) for
@@ -431,11 +433,14 @@ func (e *e2eCore) startServer(first bool) error {
 		return err
 	}
 	defer log.Close()
+	if err := os.MkdirAll(filepath.Join(e.work, "release"), 0o700); err != nil { // P3 publishes its channel into release/tuf
+		return err
+	}
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestE2EServe$", "-test.v", "-test.timeout", "30m")
 	cmd.Env = append(os.Environ(), "PAPERBOAT_E2E_DIR="+e.work, "PAPERBOAT_E2E_MINT_KEY="+e.mintKey, "PAPERBOAT_E2E_URL=https://"+e.host+":"+e.port,
 		"PAPERBOAT_E2E_LISTEN=0.0.0.0:"+e.port, "PAPERBOAT_E2E_INTERNAL="+e.internal, "PAPERBOAT_E2E_TLS_CERT="+filepath.Join(e.work, "tls.pem"), "PAPERBOAT_E2E_TLS_KEY="+filepath.Join(e.work, "tls.key"),
 		"PAPERBOAT_E2E_ACME_URL="+e.acmeDirectory(), "PAPERBOAT_E2E_EDGE_CREDENTIAL="+e.mintKey+"-edge-credential",
-		"PAPERBOAT_E2E_CAA_RESOLVER="+e.caaResolver, "SSL_CERT_FILE="+filepath.Join(e.work, "server-roots.pem"))
+		"PAPERBOAT_E2E_CAA_RESOLVER="+e.caaResolver, "PAPERBOAT_E2E_RELEASE_DIR="+filepath.Join(e.work, "release"), "SSL_CERT_FILE="+filepath.Join(e.work, "server-roots.pem"))
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM} // stops with this test even when it is killed
 	if err := cmd.Start(); err != nil {
