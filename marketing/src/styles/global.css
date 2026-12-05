@@ -868,6 +868,7 @@ footer {
 
 /* Link arrows are an icon: the text fonts' Latin subset has no →, so phones drew a fallback glyph. */
 .link-arrow {
+  display: inline-block; /* the brand reset makes every svg a block, which put the arrow on its own line */
   width: 1em;
   height: 1em;
   vertical-align: -0.125em;
