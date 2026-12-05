@@ -95,6 +95,7 @@ func TestSecondBrowserLoginNamesTheLoginInProgress(t *testing.T) {
 	old := sharedLockWait
 	t.Cleanup(func() { sharedLockWait = old })
 	sharedLockWait = 100 * time.Millisecond
+	logged := captureLockWarning(t)
 	err = store.WithBrowserLogin(issuer, func(*BrowserLoginState, func() error) error {
 		t.Error("second login ran while another held the lock")
 		return nil
@@ -102,4 +103,5 @@ func TestSecondBrowserLoginNamesTheLoginInProgress(t *testing.T) {
 	if !errors.Is(err, ErrLoginInProgress) {
 		t.Fatalf("second login = %v, want ErrLoginInProgress", err)
 	}
+	requireLockTimeoutWarning(t, logged())
 }

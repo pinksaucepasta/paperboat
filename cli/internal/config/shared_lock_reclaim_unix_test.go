@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,12 +39,14 @@ func TestSharedLockReclaimsAnUnreapedOwner(t *testing.T) {
 	lock := newSharedLock(filepath.Join(t.TempDir(), "profile.json.lock"))
 	writeTestLockOwner(t, lock.path, child.Process.Pid)
 	sharedLockWait = 200 * time.Millisecond
+	logged := captureLockWarning(t)
 	err := lock.Lock()
 	var timeout *CredentialLockTimeout
 	if !errors.As(err, &timeout) || !errors.Is(err, errSharedLockTimeout) || timeout.PID != child.Process.Pid ||
 		!strings.Contains(err.Error(), "held by pid") {
 		t.Errorf("live owner: %v, want a typed timeout naming it", err)
 	}
+	requireLockTimeoutWarning(t, logged(), "owner_pid="+strconv.Itoa(child.Process.Pid))
 	if err := child.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
