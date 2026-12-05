@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -13,7 +14,13 @@ import (
 // An inventory page loads its machines and their access description in a fixed number of queries, whatever the
 // page size: 100 machines (a third of them revoked/offline, as a long-lived test account collects) list well under
 // 300 ms. The per-machine Get it used to run per row took seconds.
+//
+// A latency budget: tools/ci-job.sh runs it alone (PAPERBOAT_PERF_TESTS=1, no -race, no neighbour packages), and
+// it skips in the main test step.
 func TestMachineInventoryListsAHundredMachinesWithoutPerRowQueriesOnPostgres(t *testing.T) {
+	if os.Getenv("PAPERBOAT_PERF_TESTS") == "" {
+		t.Skip("set PAPERBOAT_PERF_TESTS=1 (tools/ci-job.sh runs it serially, without -race, beside no other package)")
+	}
 	store := testStore(t)
 	ctx := t.Context()
 	suffix := fmt.Sprint(time.Now().UnixNano())
