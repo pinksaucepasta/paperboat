@@ -101,7 +101,7 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,'fixture-clien
 			if err := store.SQL().QueryRowContext(holdCtx, `SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.mode='SIReadLock' AND a.datname=current_database() AND a.application_name LIKE 'usermachines.%'`).Scan(&n); err == nil && n > peak.Load() {
 				peak.Store(n)
 			}
-			time.Sleep(20 * time.Millisecond)
+			time.Sleep(2 * time.Millisecond) // its transactions are short: a sample every 20 ms saw none in 4 of 5 CI runs
 		}
 	})
 	for held.Load() == 0 && holderErr.Load() == nil {
