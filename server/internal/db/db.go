@@ -69,7 +69,7 @@ type Tx struct {
 }
 
 // directMaxConns is the direct pool's default bound (config.Database.DirectMaxConns): session state holds one connection each (the machine-events LISTEN, the
-// worker leader, a team identity sync, each address reconcile, each InTxUnderSessionLock transaction), so it stays
+// worker leader, a team identity sync, a break-glass step, each address reconcile, each InTxUnderSessionLock transaction), so it stays
 // small.
 const directMaxConns = 6
 
