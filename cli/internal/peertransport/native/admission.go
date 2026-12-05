@@ -80,10 +80,13 @@ func (s *Session) admit(
 	for {
 		if connection == nil {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, refusedUntil(err, refusals)
 			}
 			var err error
 			if connection, err = s.openHeader(ctx, encoded, resource, capability); err != nil {
+				if ctx.Err() != nil {
+					return nil, refusedUntil(err, refusals)
+				}
 				return nil, err
 			}
 			if replay != nil {
