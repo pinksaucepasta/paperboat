@@ -218,7 +218,13 @@ func (c DetachedController) stop(ctx context.Context, definitionPath string) err
 		_ = os.Remove(detachedPIDPath(definitionPath))
 		return nil
 	}
-	_ = syscall.Kill(pid, syscall.SIGTERM)
+	// StopGroup: SIGTERM the whole group at once, like systemd KillMode=control-group (src/core/unit.c
+	// unit_kill_context): a leader that defers SIGTERM while it waits on its children would otherwise burn the limit.
+	target := pid
+	if c.StopGroup {
+		target = -pid
+	}
+	_ = syscall.Kill(target, syscall.SIGTERM)
 	deadline := time.Now().Add(processStopLimit)
 	for time.Now().Before(deadline) && syscall.Kill(pid, 0) == nil {
 		select {

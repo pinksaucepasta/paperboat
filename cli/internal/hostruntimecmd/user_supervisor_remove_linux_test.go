@@ -58,8 +58,13 @@ func TestRemoveUserSupervisorEndsItsProcessGroup(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
 
+	started := time.Now()
 	if err := removeUserSupervisor(context.Background(), environ); err != nil {
 		t.Fatal(err)
+	}
+	// A leader-only SIGTERM waited out the 30 s stop limit while the shell deferred it in `wait`.
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("removing the supervisor took %s, want under 5s", took)
 	}
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if errors.Is(syscall.Kill(child, 0), syscall.ESRCH) {
