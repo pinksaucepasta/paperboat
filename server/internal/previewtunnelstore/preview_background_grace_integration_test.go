@@ -49,6 +49,7 @@ func TestBackgroundPreviewKeepsItsURLThroughALongerOwnerGraceOnPostgres(t *testi
 		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.user_machines WHERE id=$1`, machine)
 	}()
 	now := time.Now().UTC().Truncate(time.Microsecond)
+	drainDuePreviewLeases(t, ctx, store, ReconcilePreviewLeasesV1Input{Now: now, OwnerGrace: 30 * time.Second, BackgroundOwnerGrace: 5 * time.Minute})
 	create := func(name, kind string, userDeadline *time.Time) PreviewLeaseRecord {
 		hash := sha256.Sum256([]byte(name + suffix))
 		input := CreatePreviewLeaseV1Input{

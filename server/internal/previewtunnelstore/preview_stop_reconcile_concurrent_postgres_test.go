@@ -157,6 +157,7 @@ func TestReconcilePreviewLeasesSkipsALeaseBeingWrittenPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
+	drainDuePreviewLeases(t, ctx, store, ReconcilePreviewLeasesV1Input{Now: now.Add(time.Minute), OwnerGrace: 5 * time.Minute, BackgroundOwnerGrace: 5 * time.Minute})
 	created, err := store.CreatePreviewLeaseV1(ctx, CreatePreviewLeaseV1Input{
 		OperationID: "op_" + suffix, LeaseID: "prv_" + suffix, AuditEventID: "aud_" + suffix, AccountID: account, ActorID: account, ActorType: "user",
 		OwnerMachineID: machine, OwnerSessionID: "session_" + suffix, OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000",

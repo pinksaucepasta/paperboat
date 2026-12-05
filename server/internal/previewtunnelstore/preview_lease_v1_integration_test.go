@@ -14,6 +14,23 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
+// drainDuePreviewLeases reconciles every lease other tests left due at in.Now, so a measured reconcile
+// (global, LIMIT before any account filter) cannot be filled by them. Call it before creating the test's own leases.
+func drainDuePreviewLeases(t *testing.T, ctx context.Context, store *Store, in ReconcilePreviewLeasesV1Input) {
+	t.Helper()
+	in.ActorID, in.ActorType, in.Limit = "test", "system", 500
+	in.CorrelationID, in.RequestID = "cor_drain_"+t.Name(), "req_drain_"+t.Name()
+	for {
+		result, err := store.ReconcilePreviewLeasesV1(ctx, in)
+		if err != nil {
+			t.Fatalf("drain due preview leases: %v", err)
+		}
+		if !result.HasMore {
+			return
+		}
+	}
+}
+
 // This test is intentionally opt-in. Run it against the isolated Hetzner
 // PostgreSQL database with PAPERBOAT_TEST_DATABASE_DSN; it never starts local
 // infrastructure.
@@ -58,6 +75,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_preview_"+suffix, "preview-"+
 		}
 	}()
 	now := time.Now().UTC().Truncate(time.Microsecond)
+	drainDuePreviewLeases(t, ctx, store, ReconcilePreviewLeasesV1Input{Now: now.Add(10 * time.Second), OwnerGrace: 30 * time.Second})
 	requestHash := sha256.Sum256([]byte("preview-create:" + suffix))
 	createInput := CreatePreviewLeaseV1Input{
 		OperationID: "op_preview_" + suffix, LeaseID: "prv_preview_" + suffix, AuditEventID: "aud_preview_" + suffix,
