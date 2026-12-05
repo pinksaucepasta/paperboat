@@ -25,6 +25,7 @@ import (
 
 // What the real writers create in a home goes, the user's own files and links next to it stay.
 func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
+	t.Cleanup(xdg.Reload) // first, so it runs last: after t.Setenv put the process's own HOME and XDG_* back
 	home := isolatedReplacementNote(t)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
@@ -32,7 +33,6 @@ func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 	t.Setenv("PAPERBOAT_CONFIG", "")
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
 	xdg.Reload()
-	t.Cleanup(xdg.Reload)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
