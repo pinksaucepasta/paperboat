@@ -383,7 +383,11 @@ func (i *Installer) rollback(ctx context.Context, previous []byte, upgrading boo
 	if err := i.publishDefinitionBytes(previous); err != nil {
 		return err
 	}
-	return i.config.Controller.Apply(ctx, i.definitionPath, i.config.UpgradeMode != UpgradeReload)
+	err := i.config.Controller.Apply(ctx, i.definitionPath, i.config.UpgradeMode != UpgradeReload)
+	if errors.Is(err, ErrServiceDisabled) {
+		return nil // the previous declaration is back and the owner's disable is kept
+	}
+	return err
 }
 
 // Remove removes an existing service when its executable may already be gone.

@@ -422,7 +422,41 @@ func (c LaunchdController) Apply(ctx context.Context, path string, upgrading boo
 	} else if err := c.bootoutOtherDomain(operationCtx); err != nil {
 		return err
 	}
+	// A disabled job never starts (bootstrap refuses, kickstart never runs it): keep the owner's choice, the
+	// written declaration runs once they enable it (systemd: a disabled unit is not started either).
+	if c.disabled(operationCtx) {
+		return ErrServiceDisabled
+	}
 	return c.startJob(operationCtx, path, true, true)
+}
+
+// disabled reads launchd's per-domain override that `launchctl disable` sets ("label" => disabled, or
+// => true before macOS 13), in both per-user domains for an agent: the owner may have disabled either.
+// An unreadable list counts as enabled: the start then reports its own failure.
+func (c LaunchdController) disabled(ctx context.Context) bool {
+	runner, ok := c.Runner.(OutputRunner)
+	if !ok {
+		return false
+	}
+	domains := []string{c.domain()}
+	if c.UserDomain {
+		domains = []string{fmt.Sprintf("gui/%d", c.UID), fmt.Sprintf("user/%d", c.UID)}
+	}
+	quoted := strconv.Quote(c.label())
+	for _, domain := range domains {
+		output, err := runner.Output(ctx, "launchctl", "print-disabled", domain)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(output, "\n") {
+			name, value, found := strings.Cut(strings.TrimSpace(line), "=>")
+			value = strings.TrimSpace(value)
+			if found && strings.TrimSpace(name) == quoted && (value == "disabled" || value == "true") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // bootoutOtherDomain removes the job from the per-user domain this controller does not use: an agent bootstrapped

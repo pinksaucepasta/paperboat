@@ -348,7 +348,9 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	}
 	childStderr = finishing.stopOnWrite(os.Stderr)
 	defer func() { finishing.end(false); childStderr = os.Stderr }() // every early return ends the step
-	if restoreService, err = localdaemon.ReplaceCurrentUserService(ctx, layout.Binary, cfg.Path(), server, source.Version); err != nil {
+	restoreService, err = localdaemon.ReplaceCurrentUserService(ctx, layout.Binary, cfg.Path(), server, source.Version)
+	disabled := errors.Is(err, service.ErrServiceDisabled)
+	if err != nil && !disabled {
 		return rollback(err)
 	}
 	// The same bound as the privileged validator: a new daemon may report starting while its first local-access
@@ -356,7 +358,7 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	readyCtx, cancel := context.WithTimeout(ctx, suppliedUpdateReadyTimeout)
 	defer cancel()
 	var lastProbeErr error
-	for {
+	for !disabled { // the owner's disabled service stays off; the new version runs once they enable it
 		probe, probeErr := localdaemon.ProbeCurrentUserForUpdate(readyCtx)
 		if probeErr == nil && probe.Running && probe.Version == source.Version && probe.State != "starting" && probe.State != "stopping" {
 			break
@@ -393,6 +395,10 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		return "", runtimeFailure("Paperboat is installed, but its manuals could not be installed; retry pb install to repair them", err)
 	}
 	finishing.end(true)
+	if disabled {
+		fmt.Fprintln(os.Stderr, "Paperboat's service is disabled, so the update left it off. To run the new version: launchctl enable "+
+			service.UserAgentTarget(os.Getuid(), service.DaemonLabel)+", then pb service start")
+	}
 	installed := filepath.Join(directory, "pb")
 	return installed, nil
 }

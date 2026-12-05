@@ -110,3 +110,31 @@ func TestApplyingAPerUserAgentBootsItOutOfTheOtherDomain(t *testing.T) {
 		}
 	}
 }
+
+// S10 (update matrix 12-05): an agent the owner disabled is not started by an upgrade; Apply writes nothing to
+// launchd after the bootout and says it stays disabled, instead of kickstarting until the 90 s bound.
+func TestApplyLeavesADisabledAgentDisabled(t *testing.T) {
+	describeMac(t, true, false)
+	for _, value := range []string{"disabled", "true"} {
+		absent := errors.New("launchctl bootout: Could not find service in domain: No such process")
+		listing := "disabled services = {\n\t\"other\" => disabled\n\t\"" + DaemonLabel + "\" => " + value + "\n}\n"
+		// the owner disabled it in user/502 while gui/502 is the chosen domain
+		runner := &outputCommandRunner{outputs: []string{"", "", "", listing}, errors: []error{absent, absent}}
+		controller := LaunchdController{Runner: runner, UID: 502, Label: DaemonLabel, UserDomain: true}
+		if err := controller.Apply(context.Background(), "/x/agent.plist", true); !errors.Is(err, ErrServiceDisabled) {
+			t.Fatalf("%s: err=%v calls=%v", value, err, runner.calls)
+		}
+		for _, call := range runner.calls {
+			if call[1] == "bootstrap" || call[1] == "kickstart" {
+				t.Fatalf("%s: disabled agent was started: %v", value, runner.calls)
+			}
+		}
+	}
+	absent := errors.New("launchctl bootout: Could not find service in domain: No such process")
+	listing := "\"" + DaemonLabel + "\" => enabled\n\t\"other\" => disabled\n"
+	runner := &outputCommandRunner{outputs: []string{"", "", listing, listing}, errors: []error{absent, absent}}
+	controller := LaunchdController{Runner: runner, UID: 502, Label: DaemonLabel, UserDomain: true}
+	if err := controller.Apply(context.Background(), "/x/agent.plist", true); err != nil {
+		t.Fatalf("enabled agent: %v calls=%v", err, runner.calls)
+	}
+}

@@ -22,9 +22,11 @@ const (
 )
 
 var (
-	ErrLifecycleBusy      = errors.New("service lifecycle operation already in progress")
-	ErrLifecycleInvalid   = errors.New("invalid service lifecycle configuration")
-	ErrLifecycleNotReady  = errors.New("native service did not become ready")
+	ErrLifecycleBusy     = errors.New("service lifecycle operation already in progress")
+	ErrLifecycleInvalid  = errors.New("invalid service lifecycle configuration")
+	ErrLifecycleNotReady = errors.New("native service did not become ready")
+	// ErrServiceDisabled: the declaration was written but the owner disabled the job, so it was not started.
+	ErrServiceDisabled    = errors.New("the Paperboat service is disabled; the new version runs once it is enabled")
 	ErrLifecycleUncertain = errors.New("service lifecycle outcome is uncertain")
 	// ErrLifecycleRollbackIncomplete is a failed operation whose rollback did not finish: the previous version is
 	// not known to be back, and its journal stays for the next start or install to retry.
