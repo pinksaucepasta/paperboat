@@ -306,7 +306,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			return &installationStageError{Stage: "service_install", Cause: err}
 		}
 		starting.end(false)
-		failureErr := errors.Join(err, authorizeServiceOperation(ctx, executable, "uninstall", installRequest, stdout, stderr))
+		failureErr := errors.Join(err, rollbackFirstInstall(ctx, executable, nil, stdin, stdout, stderr))
 		return failBootstrapInstallation(ctx, failureErr, material, *stateRoot, "service_install")
 	}
 	// The services are installed; the readiness wait below can take up to 90 s, so it gets its own live step
@@ -390,7 +390,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 				return &installationStageError{Stage: "service_readiness", Cause: &readinessProbeError{Probe: lastPending, Err: runtimeFailure("existing installation retained; retry enrollment after restoring runtime readiness", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}}
 			}
 			starting.end(false)
-			failureErr := errors.Join(&readinessProbeError{Probe: lastPending, Err: runtimeFailure("host service did not become ready", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}, authorizeServiceOperation(ctx, executable, "uninstall", installRequest, stdout, stderr), workerCommand.Rollback())
+			failureErr := errors.Join(&readinessProbeError{Probe: lastPending, Err: runtimeFailure("host service did not become ready", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}, rollbackFirstInstall(ctx, executable, workerCommand, stdin, stdout, stderr))
 			return failBootstrapInstallation(ctx, failureErr, material, *stateRoot, "service_readiness")
 		case <-time.After(time.Second):
 		}
@@ -776,6 +776,29 @@ func installWorkerCommand(directory, artifact string) (installation *workerComma
 		backupPath = ""
 	}
 	return &workerCommandInstallation{commandPath: commandPath, backupPath: backupPath}, nil
+}
+
+// Seams for the first-install rollback test.
+var (
+	removeUserDaemonService = localdaemon.RemoveCurrentUserService
+	purgeFirstInstall       = func(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
+		_, err := runPurge(ctx, nil, stdin, stdout, stderr)
+		return err
+	}
+)
+
+// rollbackFirstInstall undoes a failed first pairing the way pb uninstall does: the user daemon, then the
+// account's system runtime and, when no other account is installed, the machine guard. Only the narrow
+// __runtime-service uninstall ran here before, which left paperboatd and the guard running (E2E G-08).
+// ~/.local/bin/pb goes last and only once the services are gone, so a failed cleanup keeps pb uninstall usable.
+func rollbackFirstInstall(ctx context.Context, executable string, command *workerCommandInstallation, stdin io.Reader, stdout, stderr io.Writer) error {
+	if err := errors.Join(removeUserDaemonService(ctx, executable), purgeFirstInstall(ctx, stdin, stdout, stderr)); err != nil {
+		return runtimeFailure("removing the failed installation did not finish; run pb uninstall", err)
+	}
+	if command == nil {
+		return nil
+	}
+	return command.Rollback()
 }
 
 func (i *workerCommandInstallation) Commit() error {
