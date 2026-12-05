@@ -37,3 +37,16 @@ func TestAuditEventsResourceDedupIndexOnPostgres(t *testing.T) {
 		t.Fatal("audit_events has no valid index on (resource_id, resource_type, idempotency_key)")
 	}
 }
+
+// Every usage report calls project_edge_bandwidth; as a SQL function each call planned its body again. It stays PL/pgSQL with a cached generic plan, and an unknown receipt is still a no-op.
+func TestProjectEdgeBandwidthKeepsItsPlanOnPostgres(t *testing.T) {
+	f := newCeilingTeam(t)
+	if f.value(`SELECT count(*) FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid='paperboat.project_edge_bandwidth(text)'::regprocedure
+		AND l.lanname='plpgsql' AND p.proconfig @> ARRAY['plan_cache_mode=force_generic_plan']`) != 1 {
+		t.Fatal("project_edge_bandwidth is not PL/pgSQL with plan_cache_mode=force_generic_plan")
+	}
+	f.exec(`SELECT paperboat.project_edge_bandwidth($1)`, "no-such-receipt")
+	if f.value(`SELECT count(*) FROM paperboat.resource_bandwidth_events WHERE operation_id='edge:no-such-receipt'`) != 0 {
+		t.Fatal("an unknown receipt projected a bandwidth event")
+	}
+}
