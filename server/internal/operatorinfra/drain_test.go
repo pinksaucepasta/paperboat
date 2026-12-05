@@ -191,6 +191,7 @@ func TestManagedIngressIsVerifiedAutomatically(t *testing.T) {
 	fail := true
 	s.probeIngress = func(context.Context, string, string, string, []byte) (any, any, error) {
 		probes++
+		assertNoOpenTx(t, store)
 		if fail {
 			return nil, nil, errors.New("not reachable yet")
 		}
@@ -206,6 +207,18 @@ func TestManagedIngressIsVerifiedAutomatically(t *testing.T) {
 	s.ingressRetries[node.ID] = ingressRetry{failures: 1} // the backoff has passed
 	if err := s.ReconcileIngress(ctx); err != nil || !serving(t, store, node.ID) {
 		t.Fatalf("the node is not serving after an automatic verification: err=%v probes=%d", err, probes)
+	}
+}
+
+// assertNoOpenTx fails when any backend of this database sits in a transaction: slow I/O must run outside one.
+func assertNoOpenTx(t *testing.T, store *db.DB) {
+	t.Helper()
+	var n int
+	if err := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND state LIKE 'idle in transaction%'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("%d transactions are open during the probe", n)
 	}
 }
 
