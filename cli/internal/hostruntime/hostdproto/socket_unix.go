@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"io"
 	"net"
@@ -27,17 +26,6 @@ var (
 	// ErrSocketActive means a live server still accepts on the socket path, so it is not replaced.
 	ErrSocketActive = errors.New("hostd socket is already served by a running process")
 )
-
-// ActiveSocketError is ErrSocketActive naming the process that serves the socket, as the kernel reports the peer.
-type ActiveSocketError struct {
-	Path     string
-	PID, UID int
-}
-
-func (e *ActiveSocketError) Error() string {
-	return fmt.Sprintf("%s: %s is served by process %d (uid %d)", ErrSocketActive, e.Path, e.PID, e.UID)
-}
-func (e *ActiveSocketError) Unwrap() error { return ErrSocketActive }
 
 const (
 	installationTokenBytes = 32
@@ -415,12 +403,7 @@ func (s *Server) Listen(path string) (*net.UnixListener, error) {
 		}
 		connection, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
 		if dialErr == nil {
-			pid, uid, peerErr := socketPeer(connection.(*net.UnixConn))
-			closeErr := connection.Close()
-			if peerErr != nil {
-				return nil, errors.Join(ErrSocketActive, peerErr, closeErr)
-			}
-			return nil, errors.Join(&ActiveSocketError{Path: path, PID: pid, UID: uid}, closeErr)
+			return nil, errors.Join(ErrSocketActive, connection.Close())
 		}
 		if !errors.Is(dialErr, syscall.ECONNREFUSED) {
 			return nil, causedFailure{message: "hostd lifecycle socket could not tell whether its endpoint is stale", cause: dialErr}
