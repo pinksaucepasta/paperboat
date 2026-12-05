@@ -140,15 +140,8 @@ func splitSystemdWords(line string) ([]string, error) {
 // detachedPID is the running process the pid file names, or 0. A pid reused by an unrelated process is not ours:
 // its executable must be the one the unit declares.
 func detachedPID(definitionPath string) int {
-	body, err := os.ReadFile(detachedPIDPath(definitionPath))
-	if err != nil {
-		return 0
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
-	if err != nil || pid <= 1 {
-		return 0
-	}
-	if syscall.Kill(pid, 0) != nil {
+	pid := recordedPID(definitionPath)
+	if pid == 0 || syscall.Kill(pid, 0) != nil {
 		return 0
 	}
 	executable, _, _, err := detachedCommand(definitionPath)
@@ -159,10 +152,35 @@ func detachedPID(definitionPath string) int {
 	if err != nil || strings.TrimSuffix(running, " (deleted)") != executable {
 		return 0
 	}
-	if stat, err := os.Stat("/proc/" + strconv.Itoa(pid)); err != nil || int(stat.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
+	if !ownedByMe(pid) {
 		return 0
 	}
 	return pid
+}
+
+// recordedPID is the pid the pid file names, unchecked, or 0.
+func recordedPID(definitionPath string) int {
+	body, err := os.ReadFile(detachedPIDPath(definitionPath))
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
+	if err != nil || pid <= 1 {
+		return 0
+	}
+	return pid
+}
+
+func ownedByMe(pid int) bool {
+	stat, err := os.Stat("/proc/" + strconv.Itoa(pid))
+	return err == nil && int(stat.Sys().(*syscall.Stat_t).Uid) == os.Geteuid()
+}
+
+// leadsOwnGroup reports whether pid leads a process group that is not this process's: only then may its group be
+// signalled (a reused pid, or this process's own group, must never be).
+func leadsOwnGroup(pid int) bool {
+	pgid, err := syscall.Getpgid(pid)
+	return err == nil && pgid == pid && pid != os.Getpid() && pid != syscall.Getpgrp()
 }
 
 func (c DetachedController) start(ctx context.Context, definitionPath string) error {
@@ -232,28 +250,44 @@ func processLive(pid int) bool {
 	return state != "" && state != "Z"
 }
 
-// groupLive reports whether any process of group pgid has not exited (kill(-pgid, 0) also counts zombies).
-func groupLive(pgid int) bool {
-	entries, _ := os.ReadDir("/proc")
+// groupLive reports whether any process of group pgid has not exited. kill(-pgid, 0) answers "gone" cheaply but also
+// counts zombies, so only a group it calls alive is scanned in /proc.
+func groupLive(pgid int) (bool, error) {
+	if errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
+		return false, nil
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return false, fmt.Errorf("list processes to check the stopped daemon's process group: %w", err)
+	}
 	for _, entry := range entries {
 		if state, pgrp := procState(entry.Name()); pgrp == pgid && state != "Z" {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (c DetachedController) stop(ctx context.Context, definitionPath string) error {
 	definitionPath = c.path(definitionPath)
 	pid := detachedPID(definitionPath)
 	if pid == 0 {
+		// An exited leader its parent has not reaped hides its executable, but its group may still run; a zombie's
+		// pid cannot be reused, so it is still ours.
+		if zombie := recordedPID(definitionPath); c.StopGroup && zombie != 0 && !processLive(zombie) &&
+			ownedByMe(zombie) && leadsOwnGroup(zombie) {
+			if err := stopProcessGroup(ctx, zombie); err != nil {
+				return err
+			}
+		}
 		_ = os.Remove(detachedPIDPath(definitionPath))
 		return nil
 	}
 	// StopGroup: SIGTERM the whole group at once, like systemd KillMode=control-group (src/core/unit.c
 	// unit_kill_context): a leader that defers SIGTERM while it waits on its children would otherwise burn the limit.
+	group := c.StopGroup && leadsOwnGroup(pid)
 	target := pid
-	if c.StopGroup {
+	if group {
 		target = -pid
 	}
 	_ = syscall.Kill(target, syscall.SIGTERM)
@@ -266,9 +300,9 @@ func (c DetachedController) stop(ctx context.Context, definitionPath string) err
 		}
 	}
 	if processLive(pid) {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+		_ = syscall.Kill(target, syscall.SIGKILL)
 	}
-	if c.StopGroup {
+	if group {
 		if err := stopProcessGroup(ctx, pid); err != nil {
 			return err
 		}
@@ -329,8 +363,8 @@ func stopProcessGroup(ctx context.Context, pgid int) error {
 	}
 	deadline := time.Now().Add(detachedGroupStopLimit)
 	for time.Now().Before(deadline) {
-		if !groupLive(pgid) {
-			return nil
+		if live, err := groupLive(pgid); err != nil || !live {
+			return err
 		}
 		select {
 		case <-ctx.Done():
