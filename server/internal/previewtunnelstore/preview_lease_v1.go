@@ -896,6 +896,12 @@ func (s *Store) ReconcilePreviewLeasesV1(ctx context.Context, input ReconcilePre
 			}); err != nil {
 				return err
 			}
+			// The lease just went terminal with its create operation still open
+			// (the host never reported ready): fail it in the same transaction
+			// so it never stays running past the lease.
+			if err := failPreviewLeaseCreateOperation(ctx, q, record.AccountID, record.ID, "preview_lease_expired", now); err != nil {
+				return err
+			}
 		}
 		ownerLostIDs, err := q.MarkLostPreviewLeasesV1(ctx, dbsqlc.MarkLostPreviewLeasesV1Params{
 			Now: sql.NullTime{Time: now, Valid: true}, OwnerCutoff: now.Add(-input.OwnerGrace), BackgroundOwnerCutoff: now.Add(-input.BackgroundOwnerGrace), RowLimit: input.Limit,
@@ -928,6 +934,25 @@ func (s *Store) ReconcilePreviewLeasesV1(ctx context.Context, input ReconcilePre
 			}); err != nil {
 				return err
 			}
+			// Same as expiry: a lost owner ends the lease, so its still-open
+			// create operation ends here too.
+			if err := failPreviewLeaseCreateOperation(ctx, q, record.AccountID, record.ID, "preview_owner_lost", now); err != nil {
+				return err
+			}
+		}
+		// Leases that went terminal on an earlier tick (or whose row is already
+		// gone: retention hard-delete, owner-machine cascade) still hold their
+		// create operation open, and retention never deletes an unfinished
+		// operation. Fail the bounded oldest batch each tick, so one pass
+		// settles at most input.Limit rows and a re-run reads ~0.
+		if _, err := tx.Exec(ctx, `UPDATE paperboat.operations o SET state='failed',phase='failed',progress=100,
+ retrying=false,next_retry_at=NULL,error_code='preview_lease_gone',outcome='unchanged',completed_at=$1,updated_at=$1
+ WHERE o.id IN (SELECT o2.id FROM paperboat.operations o2
+ WHERE o2.state IN ('pending','running','uncertain')
+ AND o2.resource_kind='preview_lease' AND o2.operation_type='preview.create' AND o2.resource_id IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM paperboat.preview_leases p WHERE p.id=o2.resource_id AND p.account_id=o2.account_id AND p.terminal_state='active')
+ ORDER BY o2.updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, now, int(input.Limit)); err != nil {
+			return translate(err)
 		}
 		return nil
 	})
