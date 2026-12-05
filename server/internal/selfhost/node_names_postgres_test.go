@@ -108,11 +108,6 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 	if installs[0].EndpointHost != name || !slices.Equal(names.published[name], []string{v6, "93.184.216.35"}) {
 		t.Fatalf("endpoint %q, published %v", installs[0].EndpointHost, names.published)
 	}
-	twin := newFakeClaimNode(t, "twin", fakeEdge("nodenames"))
-	twin.host, twin.ipv6 = name, v6
-	if _, err = enroll(twin, global, "93.184.216.37"); !errors.Is(err, ErrNodeNameTaken) || twin.claims.Load() != 0 {
-		t.Fatalf("a second node took an active node's name: %v", err)
-	}
 	// Paired again at another address: same name, new record, ingress to be verified again.
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4='93.184.216.35',public_ingress_verified_at=now() WHERE id=$1`, installs[0].NodeID)
 	if _, err = enroll(node, global, "93.184.216.36"); err != nil || !slices.Equal(names.published[name], []string{v6, "93.184.216.36"}) {
@@ -187,9 +182,38 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 	if last := checks[len(checks)-1]; err != nil || last != (PortCheck{Family: "ipv6", Reachable: true, Detail: "none (reported fd00::1 is not a public address)"}) {
 		t.Fatalf("check with a private IPv6: %+v %v", checks, err)
 	}
-	if _, err = enroll(v4only, global, "93.184.216.41"); err != nil || !slices.Equal(names.published[name], []string{"93.184.216.41"}) {
+	replaced, err := enroll(v4only, global, "93.184.216.41")
+	if err != nil || len(replaced) != 1 || !slices.Equal(names.published[name], []string{"93.184.216.41"}) {
 		t.Fatalf("node with a private IPv6: %v %v", names.published[name], err)
 	}
+	// Reinstalled under the same name (a new key, the old node never removed): the new node replaces the old one and the
+	// name's records are updated in place, never withdrawn.
+	twin := newFakeClaimNode(t, "twin", fakeEdge("nodenames"))
+	twin.host, twin.ipv6 = name, v6
+	f.service.Names.Served = func(context.Context, string, []string) error {
+		var state string
+		if err := f.service.database.SQL().QueryRowContext(t.Context(), `SELECT state FROM paperboat.selfhost_installations WHERE id=$1`, replaced[0].InstallationID).Scan(&state); err != nil || state != "removed" {
+			t.Errorf("the old node was still active when the new record was published: %q %v", state, err)
+		}
+		clear(names.reconciled)
+		if err := f.service.Names.Sync(t.Context()); err != nil || !slices.Equal(names.reconciled[name], []string{v6, "93.184.216.42"}) && len(names.reconciled) != 0 {
+			t.Errorf("sync during the reinstall wrote %v: %v", names.reconciled, err)
+		}
+		return nil
+	}
+	twins, err := enroll(twin, global, "93.184.216.42")
+	f.service.Names.Served = nil
+	if err != nil || len(twins) != 1 || twin.claims.Load() != 1 || !slices.Equal(names.published[name], []string{v6, "93.184.216.42"}) {
+		t.Fatalf("reinstall under the same name: %v %v", names.published[name], err)
+	}
+	// A workspace's own server holding the name is never replaced by an operator's enrolment.
+	f.exec(`UPDATE paperboat.selfhost_installations SET scope_kind='account',scope_id=$2 WHERE id=$1`, twins[0].InstallationID, f.owner)
+	third := newFakeClaimNode(t, "third", fakeEdge("nodenames"))
+	third.host = name
+	if _, err = enroll(third, global, "93.184.216.43"); !errors.Is(err, ErrNodeNameTaken) || third.claims.Load() != 0 {
+		t.Fatalf("an operator enrolment replaced a workspace's server: %v", err)
+	}
+	f.exec(`UPDATE paperboat.selfhost_installations SET state='removed' WHERE id=$1`, twins[0].InstallationID)
 	customer := newFakeClaimNode(t, "customer-host", fakeRelay("nodenames"))
 	installs, err = enroll(customer, Scope{Kind: "account", ID: f.owner}, "93.184.216.35")
 	if err != nil || len(installs) != 1 || installs[0].EndpointHost != "93.184.216.35" {

@@ -456,15 +456,37 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	if e = lockScope(ctx, tx, scope); e != nil {
 		return nil, "", e
 	}
-	// A global node's name is its DNS name: one active node per name, checked under a lock on the name.
+	// A global node's name is its DNS name: one active node per name, checked under a lock on the name. A reinstall
+	// under the same name replaces the global node holding it in this transaction, so the name's publication is
+	// updated in place (Publish below) and never withdrawn. Prior art: headscale hscontrol/db/node.go:286-310.
 	if scope.Kind == "global" && s.Names != nil {
-		var taken bool
-		if e = tx.QueryRowContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('selfhost-node-name:'||$1,0)) IS NULL OR EXISTS(SELECT 1 FROM paperboat.selfhost_installations x
- JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2)`, i.EndpointHost, []byte(key)).Scan(&taken); e != nil {
+		if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('selfhost-node-name:'||$1,0))`, i.EndpointHost); e != nil {
 			return nil, "", e
 		}
-		if taken {
-			return nil, "", ErrNodeNameTaken
+		rows, e := tx.QueryContext(ctx, `SELECT x.id,x.scope_kind FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id
+ WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2 FOR UPDATE OF x`, i.EndpointHost, []byte(key))
+		if e != nil {
+			return nil, "", e
+		}
+		var old []string
+		for rows.Next() {
+			var id, kind string
+			if e = rows.Scan(&id, &kind); e != nil {
+				break
+			}
+			if kind != "global" { // a workspace's own server: never removed by an operator's enrolment
+				e = ErrNodeNameTaken
+				break
+			}
+			old = append(old, id)
+		}
+		if e = errors.Join(e, rows.Err(), rows.Close()); e != nil {
+			return nil, "", e
+		}
+		for _, id := range old {
+			if e = removeTx(ctx, tx, id, actor, scope); e != nil {
+				return nil, "", e
+			}
 		}
 	}
 	if e = checkReserveRegions(ctx, tx, scope, i, expectRegion); e != nil {
