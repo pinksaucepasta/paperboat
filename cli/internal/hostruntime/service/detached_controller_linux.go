@@ -211,6 +211,20 @@ func (c DetachedController) start(ctx context.Context, definitionPath string) er
 	return nil
 }
 
+// processLive reports whether pid exists and has not exited: a zombie (exited, its parent, e.g. the pb that started it,
+// has not reaped it yet) is stopped, or stop would wait out its whole limit on it.
+func processLive(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return false
+	}
+	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	return len(fields) == 0 || fields[0] != "Z"
+}
+
 func (c DetachedController) stop(ctx context.Context, definitionPath string) error {
 	definitionPath = c.path(definitionPath)
 	pid := detachedPID(definitionPath)
@@ -226,14 +240,14 @@ func (c DetachedController) stop(ctx context.Context, definitionPath string) err
 	}
 	_ = syscall.Kill(target, syscall.SIGTERM)
 	deadline := time.Now().Add(processStopLimit)
-	for time.Now().Before(deadline) && syscall.Kill(pid, 0) == nil {
+	for time.Now().Before(deadline) && processLive(pid) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	if syscall.Kill(pid, 0) == nil {
+	if processLive(pid) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 	if c.StopGroup {

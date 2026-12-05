@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -69,8 +68,13 @@ func TestDetachedControllerStartsOneDaemonFromTheUnitAndStopsIt(t *testing.T) {
 	if status, _ := controller.Inspect(ctx, ""); !status.Running || !status.Registered {
 		t.Fatalf("Inspect = %+v; want registered and running", status)
 	}
+	// This test process is the daemon's parent and never reaps it: Remove must not wait out its limit on the zombie.
+	started := time.Now()
 	if err := controller.Remove(ctx, ""); err != nil {
 		t.Fatal(err)
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("Remove took %s, want under 5s", took)
 	}
 	if detachedPID(definition) != 0 {
 		t.Fatal("daemon still running after Remove")
@@ -102,13 +106,7 @@ func TestDetachedControllerStartReturnsWhenTheCallerGivesUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	controller := DetachedController{Definition: definition}
-	t.Cleanup(func() {
-		// This process is the daemon's parent: reap it, or Stop waits out its limit on the zombie.
-		if pid := detachedPID(definition); pid != 0 {
-			go func() { _, _ = syscall.Wait4(pid, nil, 0, nil) }()
-		}
-		_ = controller.Stop(context.Background(), "")
-	})
+	t.Cleanup(func() { _ = controller.Stop(context.Background(), "") })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := controller.Start(ctx, ""); !errors.Is(err, context.Canceled) {
