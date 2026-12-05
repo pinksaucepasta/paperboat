@@ -193,6 +193,15 @@ function mutate(method, p, json) {
     }
     return { resource_id: id, state: action }
   }
+  if (p === "/v1/admin/selfhost/port-checks") {
+    // The first check finds 443/tcp closed on IPv4; the second passes. The node's IPv6 is private, so it gets one informational row.
+    world.portChecks = (world.portChecks ?? 0) + 1
+    return { checks: [
+      { protocol: "tcp", port: 443, family: "ipv4", reachable: world.portChecks > 1, detail: world.portChecks > 1 ? "connected" : "timeout" },
+      { protocol: "tcp", port: 7277, family: "ipv4", reachable: true, detail: "connected" },
+      { protocol: "", port: 0, family: "ipv6", reachable: true, detail: "none (reported fd00::1 is not a public address)" },
+    ] }
+  }
   if (p === "/v1/admin/selfhost/enrollments") {
     world.installs.push({ installation_id: "inst_1", node_id: "node_s1", endpoint_host: "", name: "", capability: "relay", ready: false, trust_notice: "", scope_kind: "global", scope_id: "", enrollment_state: "pending", enrolledAt: Date.now() })
     return { installations: [] }
@@ -336,6 +345,7 @@ function route(req, url) {
   if (p === "/v1/admin/edge/usage-keys") return { items: [{ key_id: "uk_a", edge_node_id: "edge_1", not_before: "2026-11-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", created_at: "2026-11-01T00:00:00Z" }], total: 1 }
   if (p === "/v1/admin/mint/signing-keys") return { items: [{ key_id: "mk_active", active: true, withdrawn: false }, { key_id: "mk_old", active: false, withdrawn: false }], total: 2 }
   if (p === "/v1/admin/regions") return world.regionsFail ? { __status: 503, code: "infrastructure_unavailable", message: "Infrastructure is unavailable.", reference: "support_fixture_regions" } : { items: world.regions, total: world.regions.length }
+  if (p === "/v1/admin/selfhost/install-options") return { installer_url: "https://install.example.test/pbh.sh", node_domain: "nodes.example.test", server_flags: [], claim_port: 7277, inbound: {} }
   if (p === "/v1/admin/selfhost/installations") {
     // A node enrolled a moment ago is waiting; it becomes ready once it has "heartbeated" (2.5 s later).
     for (const i of world.installs) if (i.enrollment_state === "pending" && Date.now() - i.enrolledAt > 2500) Object.assign(i, { enrollment_state: "enrolled", ready: true, endpoint_host: "relay-1.example.test", last_heartbeat_at: new Date().toISOString() })
@@ -800,25 +810,49 @@ try {
     await d.getByLabel("Reference", { exact: true }).fill(reason)
     await d.getByRole("button", { name: button, exact: true }).click()
   }
-  await step("enrol a node: command is exact, a bad reference blocks submit, the one-time code goes with target/reason/key, the node goes waiting then ready", async () => {
+  await step("enrol a node: the name and command are exact, Enrol needs a passing port check, the code goes with the claim address/reason/key, the node goes waiting then ready", async () => {
     await p.goto(`${ORIGIN}/infrastructure`)
     await p.getByRole("tab", { name: "Self-hosted" }).click()
     await p.waitForSelector("[data-enrol-node]")
-    await p.getByLabel("Public hostname or IP").fill("relay-1.example.test")
-    await p.getByLabel("Label", { exact: true }).fill("Hetzner Helsinki")
-    expect((await text("[data-install-command]")) === "sudo pbh install --relay --endpoint-host relay-1.example.test --region selfhost --name 'Hetzner Helsinki'", `command was ${await text("[data-install-command]")}`)
-    await p.getByRole("button", { name: "I ran it, enrol the node" }).click()
-    const d = dialog("Enrol the node")
-    await d.waitFor()
+    await p.getByLabel("Region", { exact: true }).fill("europe")
+    await p.getByLabel("Label", { exact: true }).fill("helsinki-1")
+    expect((await text("[data-node-name]")) === "europe-helsinki-1.nodes.example.test", `name was ${await text("[data-node-name]")}`)
+    expect((await text("[data-install-command]")) === "curl -fsSL https://install.example.test/pbh.sh | sh -s -- --relay --endpoint-host europe-helsinki-1.nodes.example.test --region europe --name helsinki-1", `command was ${await text("[data-install-command]")}`)
     const code = `pbh1.${"a".repeat(43)}.${"b".repeat(43)}`
-    await d.getByLabel("Self-host code").fill("pbh1.too-short")
+    const checkPorts = p.getByRole("button", { name: "Check ports", exact: true })
+    const enrol = p.getByRole("button", { name: "Enrol node", exact: true })
+    expect(await checkPorts.isDisabled() && await enrol.isDisabled(), "both buttons must wait for the address and code")
+    await p.getByLabel("Public IPv4 address").fill("93.184.216.35")
+    await p.getByLabel("Self-host code").fill("pbh1.too-short")
+    expect(await checkPorts.isDisabled(), "a malformed code must not allow a check")
+    await p.getByLabel("Self-host code").fill(code)
+    expect(await enrol.isDisabled(), "enrol must wait for a passing check")
+    // First check: 443/tcp is closed, so the firewall hint shows and enrol stays disabled.
+    await checkPorts.click()
+    let d = dialog("Check ports")
+    await d.waitFor()
+    await submit(d, "Check ports")
+    await p.waitForSelector("[data-port-checks]")
+    expect((await text("[data-port-checks]")).includes("Open 443/tcp over ipv4 in your cloud firewall."), `checks were ${await text("[data-port-checks]")}`)
+    expect(await enrol.isDisabled(), "enrol must stay disabled while a port is closed")
+    expect(lastWrite().path === "/v1/admin/selfhost/port-checks" && lastWrite().target === "93.184.216.35" && lastWrite().body.code === code, "port-check write")
+    // Second check passes; the node's IPv6 row says why it is ignored.
+    await checkPorts.click()
+    d = dialog("Check ports")
+    await d.waitFor()
+    await submit(d, "Check ports")
+    await p.waitForFunction(() => document.querySelector("[data-ipv6-none]") && !document.querySelector("[data-port-checks] .text-destructive"))
+    expect((await text("[data-ipv6-none]")).includes("none (reported fd00::1 is not a public address)"), `ipv6 row was ${await text("[data-ipv6-none]")}`)
+    expect(await enrol.isEnabled(), "enrol must be enabled after a passing check")
+    await enrol.click()
+    d = dialog("Enrol the node")
+    await d.waitFor()
     await d.getByLabel("Reference", { exact: true }).fill("bad reason!")
-    expect(await d.getByRole("button", { name: "Enrol node", exact: true }).isDisabled(), "submit must be disabled for a malformed code and reference")
-    await d.getByLabel("Self-host code").fill(code)
+    expect(await d.getByRole("button", { name: "Enrol node", exact: true }).isDisabled(), "submit must be disabled for a malformed reference")
     await submit(d, "Enrol node")
     await p.waitForSelector('[data-installation="inst_1"]')
     const w = lastWrite()
-    expect(w.method === "POST" && w.path === "/v1/admin/selfhost/enrollments" && w.target === "relay-1.example.test:7277" && w.reason === "TICKET-42" && w.key.length >= 8 && w.body.code === code, `write was ${JSON.stringify({ ...w, body: "…" })}`)
+    expect(w.method === "POST" && w.path === "/v1/admin/selfhost/enrollments" && w.target === "93.184.216.35" && w.reason === "TICKET-42" && w.key.length >= 8 && w.body.code === code && w.body.address === "93.184.216.35", `write was ${JSON.stringify({ ...w, body: "…" })}`)
     expect(w.csrf === "csrf-admin", "the relay did not add the CSRF token")
     expect((await text("[data-installation-counts]")).includes("1 waiting"), "a new node is waiting")
     await p.waitForFunction(() => document.querySelector("[data-installation-counts]")?.textContent?.includes("1 ready"), null, { timeout: 20000 })

@@ -121,9 +121,19 @@ func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, 
 		return nil, nil, ErrNodeAddress
 	}
 	v4 := dialed.Addr().Unmap()
-	v6, err := netip.ParseAddr(i.EndpointIPv6)
-	if err != nil || !v6.Is6() || v6.Is4In6() || !s.ingressIP(v6) {
-		v6 = netip.Addr{}
+	// IPv6 is optional, so an unusable one is not an error, but the check says why it is ignored. Only a public address
+	// is usable, also with private ingress allowed: tunnelcert refuses a private AAAA when the name is published.
+	v6, v6Note := netip.Addr{}, "none"
+	if i.EndpointIPv6 != "" {
+		a, perr := netip.ParseAddr(i.EndpointIPv6)
+		switch {
+		case perr != nil || !a.Is6():
+			v6Note = "none (the reported address is not an IPv6 address)"
+		case a.Is4In6() || !publicIngressIP(a):
+			v6Note = "none (reported " + a.String() + " is not a public address)"
+		default:
+			v6 = a
+		}
 	}
 	key, err := publicKey(i.InstallationKey)
 	if err != nil {
@@ -135,7 +145,7 @@ func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, 
 	}
 	// A node that already applied its claim (a retry, or a move to a new address) runs its services, which hold the
 	// UDP ports and drop a probe they do not speak, so its UDP ports are not probed; every TCP port still is.
-	checks := s.checkNodePorts(ctx, nodeRole(i), v4, v6, claimed)
+	checks := s.checkNodePorts(ctx, nodeRole(i), v4, v6, v6Note, claimed)
 	if err = portCheckFailure(checks); err != nil {
 		return nil, checks, err
 	}

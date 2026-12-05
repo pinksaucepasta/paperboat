@@ -167,6 +167,29 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 	if _, err = enroll(v4only, global, "93.184.216.38"); err != nil || !slices.Equal(names.published[name], []string{"93.184.216.38"}) {
 		t.Fatalf("IPv4-only node: %v %v", names.published[name], err)
 	}
+	// Re-enrolled without its IPv6 the node's stale AAAA is withdrawn: the name is published and reconciled as A only.
+	v4only.ipv6 = v6
+	if _, err = enroll(v4only, global, "93.184.216.39"); err != nil || !slices.Equal(names.published[name], []string{v6, "93.184.216.39"}) {
+		t.Fatalf("node enrolled with IPv6: %v %v", names.published[name], err)
+	}
+	v4only.ipv6 = ""
+	clear(names.reconciled)
+	if _, err = enroll(v4only, global, "93.184.216.40"); err != nil || !slices.Equal(names.published[name], []string{"93.184.216.40"}) {
+		t.Fatalf("re-enrolled without IPv6, published %v: %v", names.published[name], err)
+	}
+	if err = f.service.Names.Sync(t.Context()); err != nil || !slices.Equal(names.reconciled[name], []string{"93.184.216.40"}) {
+		t.Fatalf("a stale AAAA was kept: %v %v", names.reconciled, err)
+	}
+	// A reported IPv6 that is not public (a ULA) is ignored, not an error: A only, and the check says which address and why.
+	v4only.ipv6 = "fd00::1"
+	f.service.AllowPrivateIngress() // staging allows private ingress; a ULA still never gets a record (Cloudflare refuses fc00::/7)
+	checks, err = f.service.CheckPorts(t.Context(), f.owner, EnrollRequest{Address: "93.184.216.41", Code: v4only.code(), Scope: global}, true)
+	if last := checks[len(checks)-1]; err != nil || last != (PortCheck{Family: "ipv6", Reachable: true, Detail: "none (reported fd00::1 is not a public address)"}) {
+		t.Fatalf("check with a private IPv6: %+v %v", checks, err)
+	}
+	if _, err = enroll(v4only, global, "93.184.216.41"); err != nil || !slices.Equal(names.published[name], []string{"93.184.216.41"}) {
+		t.Fatalf("node with a private IPv6: %v %v", names.published[name], err)
+	}
 	customer := newFakeClaimNode(t, "customer-host", fakeRelay("nodenames"))
 	installs, err = enroll(customer, Scope{Kind: "account", ID: f.owner}, "93.184.216.35")
 	if err != nil || len(installs) != 1 || installs[0].EndpointHost != "93.184.216.35" {

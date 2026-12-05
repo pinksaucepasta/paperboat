@@ -15835,12 +15835,12 @@ export interface components {
         SelfhostPortCheck: {
             /** @enum {string} */
             protocol: "tcp" | "udp";
-            /** @description 0 when the whole address family failed (for example the node has no public IPv6 address); detail says why. */
+            /** @description 0 for a whole address family: reachable true with a detail starting with none when the node has no usable public IPv6 address (optional, shown for information, the node then gets an A record only); detail says why. */
             port: number;
             /** @enum {string} */
             family: "ipv4" | "ipv6";
             reachable: boolean;
-            /** @description connected, refused, timeout, unreachable, ... or the reason a whole family failed. */
+            /** @description connected, refused, timeout, unreachable, ... or, on a port 0 row, why the node has no usable IPv6. */
             detail: string;
         };
         SelfhostPortChecks: {
