@@ -42,8 +42,14 @@ func (v *lockCheckingRefresher) RefreshSession(ctx context.Context, _ string) (W
 		v.t.Error(err)
 		return WorkOSProfile{}, err
 	}
+	// Not NOWAIT: another caller's lease attempt may hold the row lock for one statement
+	// (a READ COMMITTED UPDATE locks the newest row version to recheck it). A lock held
+	// across this call never ends while it runs, so the bounded wait still fails then.
+	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '2s'`); err != nil {
+		v.t.Error(err)
+	}
 	var one int
-	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM paperboat.sessions WHERE workos_subject=$1 FOR UPDATE NOWAIT`, v.before.Subject).Scan(&one); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM paperboat.sessions WHERE workos_subject=$1 FOR UPDATE`, v.before.Subject).Scan(&one); err != nil {
 		v.t.Errorf("session row locked during the WorkOS call: %v", err)
 	}
 	_ = tx.Rollback()
