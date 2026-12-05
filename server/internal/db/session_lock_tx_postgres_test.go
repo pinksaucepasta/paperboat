@@ -100,3 +100,68 @@ func TestInTxUnderSessionLockReleasesOnEveryExitOnPostgres(t *testing.T) {
 		t.Fatal("a committed transaction left its session lock held")
 	}
 }
+
+// UnderSessionLock releases its lock however fn ends (error, panic, cancelled context): a second caller takes
+// it at once instead of waiting sessionLockWait.
+func TestUnderSessionLockReleasesOnEveryExitOnPostgres(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	if err := ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	key, seed := fmt.Sprintf("under-session-lock-test/%d", time.Now().UnixNano()), int64(7312)
+	takenAtOnce := func(step string) {
+		t.Helper()
+		quick, stop := context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+		if err := store.UnderSessionLock(quick, key, seed, func(context.Context) error { return nil }); err != nil {
+			t.Fatalf("after %s the lock was not free: %v", step, err)
+		}
+	}
+
+	boom := errors.New("boom")
+	if err := store.UnderSessionLock(ctx, key, seed, func(context.Context) error { return boom }); !errors.Is(err, boom) {
+		t.Fatalf("fn's error was not returned: %v", err)
+	}
+	takenAtOnce("an error")
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the panic did not propagate")
+			}
+		}()
+		_ = store.UnderSessionLock(ctx, key, seed, func(context.Context) error { panic("boom") })
+	}()
+	takenAtOnce("a panic")
+
+	callerCtx, cancelCaller := context.WithCancel(ctx)
+	running, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- store.UnderSessionLock(callerCtx, key, seed, func(ctx context.Context) error {
+			close(running)
+			<-ctx.Done()
+			return ctx.Err()
+		})
+	}()
+	<-running
+	held, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+	if err := store.UnderSessionLock(held, key, seed, func(context.Context) error { return nil }); err == nil {
+		t.Fatal("a second caller took the lock while fn held it")
+	}
+	stop()
+	cancelCaller()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled caller: %v", err)
+	}
+	takenAtOnce("a cancelled context")
+}
