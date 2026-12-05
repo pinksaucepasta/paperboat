@@ -96,7 +96,16 @@ func (l *hostdListeners) bindPrivate(server *hostdproto.Server, private string, 
 		return err
 	}
 	if l.lifecycle, err = server.Listen(l.socket); err != nil {
-		return err
+		var active *hostdproto.ActiveSocketError
+		if !errors.As(err, &active) {
+			return err
+		}
+		if err := stopStrayHostd(active); err != nil {
+			return err
+		}
+		if l.lifecycle, err = server.Listen(l.socket); err != nil {
+			return err
+		}
 	}
 	workloads, err := hostdproto.ListenWorkloads(l.socket + ".workloads")
 	if err != nil {
