@@ -5,7 +5,9 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,7 +36,21 @@ func delayedUDPRelay(t *testing.T, target *net.UDPAddr, delay time.Duration) str
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = front.Close(); _ = back.Close() })
+	done := make(chan struct{})
+	var workers sync.WaitGroup
+	// Closing the sockets ends the two readers, done ends the forwarder; a worker still alive after the bound is a leak.
+	t.Cleanup(func() {
+		close(done)
+		_ = front.Close()
+		_ = back.Close()
+		finished := make(chan struct{})
+		go func() { workers.Wait(); close(finished) }()
+		select {
+		case <-finished:
+		case <-time.After(10 * time.Second):
+			t.Error("delayedUDPRelay: relay goroutines still running 10s after cleanup")
+		}
+	})
 	// A burst of a 50 ms flight (~2 MB) must fit: Windows' default UDP receive buffer is 64 KB, and the relay's drops
 	// then show up as the sender's loss (3 connections, 49-176 lost packets, 100-140 Mbit/s instead of 300).
 	for _, conn := range []*net.UDPConn{front, back} {
@@ -47,7 +63,9 @@ func delayedUDPRelay(t *testing.T, target *net.UDPAddr, delay time.Duration) str
 	}
 	queue := make(chan delayed, 1<<16)
 	var client atomic.Pointer[net.UDPAddr]
+	workers.Add(3)
 	go func() {
+		defer workers.Done()
 		buffer := make([]byte, 64<<10)
 		for {
 			n, from, err := front.ReadFromUDP(buffer)
@@ -55,16 +73,31 @@ func delayedUDPRelay(t *testing.T, target *net.UDPAddr, delay time.Duration) str
 				return
 			}
 			client.Store(from)
-			queue <- delayed{append([]byte(nil), buffer[:n]...), time.Now().Add(delay)}
+			select {
+			case queue <- delayed{append([]byte(nil), buffer[:n]...), time.Now().Add(delay)}:
+			case <-done:
+				return
+			}
 		}
 	}()
 	go func() {
-		for item := range queue {
-			time.Sleep(time.Until(item.due))
-			_, _ = back.Write(item.packet)
+		defer workers.Done()
+		for {
+			select {
+			case item := <-queue:
+				select {
+				case <-time.After(time.Until(item.due)):
+				case <-done:
+					return
+				}
+				_, _ = back.Write(item.packet)
+			case <-done:
+				return
+			}
 		}
 	}()
 	go func() {
+		defer workers.Done()
 		buffer := make([]byte, 64<<10)
 		for {
 			n, err := back.Read(buffer)
@@ -170,4 +203,32 @@ func quicStreamMbit(t *testing.T) float64 {
 		t.Fatalf("receive: %v", err)
 	}
 	return float64(throughputBytes) * 8 / time.Since(started).Seconds() / 1e6
+}
+
+// Every relay stops all three of its goroutines at cleanup, with packets still queued (the cleanup itself fails the
+// subtest when one is still running); before, the forwarder ranged over a queue nobody closed, one leak per relay.
+func TestDelayedUDPRelayStopsItsGoroutinesAtCleanup(t *testing.T) {
+	target, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	before := runtime.NumGoroutine()
+	for range 20 {
+		t.Run("relay", func(t *testing.T) {
+			client, err := net.Dial("udp", delayedUDPRelay(t, target.LocalAddr().(*net.UDPAddr), time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			for range 100 {
+				_, _ = client.Write([]byte("queued"))
+			}
+			time.Sleep(10 * time.Millisecond) // let the relay queue them
+		})
+	}
+	// delay=1h parks the forwarder in its wait: the case the cleanup must still end.
+	if after := runtime.NumGoroutine(); after > before+2 {
+		t.Fatalf("goroutines %d before, %d after 20 relays", before, after)
+	}
 }
