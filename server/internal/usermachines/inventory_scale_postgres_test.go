@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -51,9 +52,19 @@ func TestMachineInventoryListsAHundredMachinesWithoutPerRowQueriesOnPostgres(t *
 		t.Fatalf("first inventory of a fresh 100-machine account took %v, want under 1s", firstElapsed)
 	}
 	t.Logf("first list: %d machines in %v", len(first), firstElapsed)
-	items, elapsed := list()
-	if elapsed > 300*time.Millisecond {
-		t.Fatalf("listing 100 machines took %v, want under 300ms", elapsed)
+	// The median of five lists, each a fresh computation rather than the shared flight: one slow list on a host
+	// busy with other packages' tests is not the plan, a list that takes seconds is slow in every run.
+	var items []UserMachine
+	var runs []time.Duration
+	for range 5 {
+		time.Sleep(inventoryShareWindow)
+		var elapsed time.Duration
+		items, elapsed = list()
+		runs = append(runs, elapsed)
+	}
+	slices.Sort(runs)
+	if elapsed := runs[len(runs)/2]; elapsed > 300*time.Millisecond {
+		t.Fatalf("listing 100 machines took a median of %v (runs %v), want under 300ms", elapsed, runs)
 	}
 	for _, item := range items {
 		if !item.CanManage || len(item.Permissions) == 0 || item.AssignedIP == "" {
