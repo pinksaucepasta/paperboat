@@ -517,6 +517,9 @@ func confirmCandidateHostd(ctx context.Context, request Request, paths installPa
 	if !runsFor(ctx, hostd, candidateHostdStable) {
 		return errCandidateHostdDown
 	}
+	if hostdParked(paths) {
+		return nil // parked: no healthz to answer, and the previous generation was stopped, not handed over
+	}
 	// The previous generation may answer until it has handed its listeners over: wait, within the start bound,
 	// for the candidate's own version to answer.
 	answerDeadline := time.Now().Add(candidateHostdStartWait)
@@ -638,7 +641,7 @@ func activateUnixNativeRoles(ctx context.Context, host, hostd, updater *service.
 			continue
 		}
 		var probe func(context.Context) error
-		if installer == hostd {
+		if installer == hostd && address != "" {
 			var err error
 			probe, err = service.NewHTTPReadinessProbe("http://" + address + "/healthz")
 			if err != nil {

@@ -8,9 +8,11 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 )
@@ -207,7 +209,14 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 			// through staging, then drain immediately before the native cutover.
 			// A new hostd generation takes the listeners over while the serving
 			// one finishes its accepted work, so nothing pauses for it.
-			if suppliedForce != nil && !coldCarrier && !hostdHandover(paths, request) {
+			if hostdHandover(paths, request) && hostdParked(paths) {
+				// A parked hostd (`pb stop`) serves no listeners to hand over: stop its generation so the
+				// candidate binds the lifecycle socket and parks in its place (tailscale updates a stopped node
+				// and leaves it stopped, clientupdate/clientupdate.go).
+				if err := stopInstalledHostd(ctx, request, paths); err != nil {
+					return err
+				}
+			} else if suppliedForce != nil && !coldCarrier && !hostdHandover(paths, request) {
 				timeout := 35 * time.Second
 				if intent == unixPreparedUpdate {
 					timeout = hooks.DrainTimeout + 5*time.Second
@@ -252,7 +261,11 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 				return hostInstallFailure("an older Paperboat service job could not be stopped; restoring the previous version", err)
 			}
 		}
-		if err := activateUnixNativeRoles(ctx, nil, hostd, updater, request.HelperListenAddress, runtime.GOOS != "linux"); err != nil {
+		address := request.HelperListenAddress
+		if hostdParked(paths) {
+			address = "" // a parked hostd serves no healthz
+		}
+		if err := activateUnixNativeRoles(ctx, nil, hostd, updater, address, runtime.GOOS != "linux"); err != nil {
 			return notReadyIfSupplied(intent, err)
 		}
 		// The network moves last: until here the serving carrier kept every connection.
@@ -307,6 +320,32 @@ func prepareInstallMaintenance(ctx context.Context, hostd *service.Installer, pa
 func hostdHandover(paths installPaths, request Request) bool {
 	installed, err := loadInstallMetadata(paths.metadata, request.UID)
 	return err == nil && installed.Source.SHA256 != request.Source.SHA256
+}
+
+// hostdParked reports the owner-stopped flag (`pb stop`) that makes every hostd generation park (worker_unix.go).
+func hostdParked(paths installPaths) bool {
+	return hostdproto.OwnerStoppedAt(filepath.Join(filepath.Dir(paths.hostdToken), "hostd", hostdproto.OwnerStoppedFile))
+}
+
+// stopInstalledHostd stops the installed source's hostd generation; a later reconcile sweeps it.
+func stopInstalledHostd(ctx context.Context, request Request, paths installPaths) error {
+	installed, err := loadInstallMetadata(paths.metadata, request.UID)
+	if err != nil {
+		return err
+	}
+	generation, err := sourceGeneration(installed.Source)
+	if err != nil {
+		return err
+	}
+	controller, err := service.HostdController(request.Platform, generation, request.UID, service.ExecRunner{})
+	if err != nil {
+		return err
+	}
+	native, ok := controller.(service.NativeLifecycleController)
+	if !ok {
+		return service.ErrLifecycleInvalid
+	}
+	return native.Stop(ctx, hostdGenerationDefinition(request.Platform, request.UID, generation))
 }
 
 // notReadyIfSupplied names a failed activation of a supplied install, which the caller rolls back.

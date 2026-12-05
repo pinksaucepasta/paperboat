@@ -5,10 +5,13 @@ package hostinstall
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/candidateoutput"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
@@ -207,5 +210,31 @@ func TestUnixInstallGateRefusesStoppedCandidateHostd(t *testing.T) {
 	carrierDown := errors.New("carrier not serving")
 	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), nil, func(context.Context) error { return carrierDown }); !errors.Is(err, carrierDown) {
 		t.Fatalf("carrier: %v", err)
+	}
+}
+
+// A machine stopped by its owner (`pb stop`) updates and stays stopped: its candidate hostd parks and serves no
+// healthz, so the gate takes the running generation alone (update matrix 12-05 S2/S5: every such update rolled back).
+func TestUpdateGateAcceptsParkedCandidateHostd(t *testing.T) {
+	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true})
+	withShortCandidateGate(t, errors.New("healthz refused"))
+	request := generationRequest("a")
+	paths := platformPaths(request.UID)
+	paths.hostdToken = filepath.Join(t.TempDir(), "hostd.token")
+	if err := confirmCandidateHostd(context.Background(), request, paths); !errors.Is(err, errCandidateHostdDown) {
+		t.Fatalf("serving candidate without healthz: err = %v", err)
+	}
+	flag := filepath.Join(filepath.Dir(paths.hostdToken), "hostd", hostdproto.OwnerStoppedFile)
+	if err := os.MkdirAll(filepath.Dir(flag), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !hostdParked(paths) {
+		t.Fatal("owner-stopped flag not seen")
+	}
+	if err := confirmCandidateHostd(context.Background(), request, paths); err != nil {
+		t.Fatalf("parked candidate: err = %v", err)
 	}
 }
