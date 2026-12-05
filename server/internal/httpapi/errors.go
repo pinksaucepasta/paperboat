@@ -280,13 +280,14 @@ const busyRetryAfter = "2"
 
 // saturation names a failure that is the service being saturated rather than broken (F21-03), or "":
 // database_busy for a lock wait past lock_timeout (55P03), a statement past statement_timeout or cancelled
-// (57014) or no free server connection (53300); service_busy for a deadline that ended inside the request while
+// (57014), no free server connection (53300) or a serialization race/deadlock that outlived its replays
+// (40001, 40P01); service_busy for a deadline that ended inside the request while
 // the request itself was still live (the request pool's acquire bound, or a bounded call to another service).
 // The request's own deadline is answered by the timeout middleware instead.
 func saturation(r *http.Request, causes []error) string {
 	for _, cause := range causes {
 		var pg *pgconn.PgError
-		if errors.As(cause, &pg) && (pg.Code == "55P03" || pg.Code == "57014" || pg.Code == "53300") {
+		if errors.As(cause, &pg) && (pg.Code == "55P03" || pg.Code == "57014" || pg.Code == "53300" || pg.Code == "40001" || pg.Code == "40P01") {
 			return "database_busy"
 		}
 	}

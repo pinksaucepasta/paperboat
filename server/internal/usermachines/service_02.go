@@ -338,6 +338,22 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 			if err := authorizeResetPairingTx(ctx, tx, enrollment.ID, enrollment.Generation, verifierHash[:]); err != nil {
 				return err
 			}
+			// The same client retrying after a lost response (same token, verifier and key) resumes its own
+			// claim instead of a 409: only the holder of the verifier can do this (Tailscale's
+			// control/controlclient/auth.go replays a registration with the same node key the same way).
+			sameClient := bytes.Equal(enrollment.VerifierHash, verifierHash[:]) && enrollment.PublicIdentityKey == params.PublicIdentityKey
+			// An approval that failed without a named refusal (a lost serialization race) released the claim before
+			// any machine existed; the same client's retry reopens it for a fresh approval window.
+			if sameClient && enrollment.InstallationState == "failed_retryable" && !enrollment.FailureCode.Valid && !enrollment.UserMachineID.Valid {
+				if _, err := tx.Exec(ctx, `UPDATE user_machine_pairings SET state='pending',installation_state='awaiting_approval',expires_at=$2,updated_at=now() WHERE id=$1`, enrollment.ID, params.ExpiresAt); err != nil {
+					return err
+				}
+				enrollment.State, enrollment.InstallationState, enrollment.ExpiresAt = "pending", "awaiting_approval", params.ExpiresAt
+			}
+			if sameClient && (enrollment.State == "approved" || enrollment.InstallationState == "awaiting_approval" && s.now().UTC().Before(enrollment.ExpiresAt)) {
+				row, enrollmentUserID, enrollmentID = enrollment, enrollment.BootstrapOwnerAccount.String, enrollment.ID
+				return nil
+			}
 			// A claimed verifier identifies a protected installation journal even
 			// after expiry; never tell its owner this is a fresh expired grant.
 			if len(enrollment.VerifierHash) != 0 {
@@ -379,6 +395,8 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 	// is genuinely one-shot. The explicit pairing approval endpoint remains only
 	// for requests whose device key is approved interactively by the account owner.
 	if enrollmentUserID != "" {
+		// A lost serialization race still releases the claim; the client gets a retryable 503 and its identical
+		// retry reopens the claim above.
 		if _, err := s.approve(ctx, enrollmentUserID, row.UserCode.String); err != nil {
 			// CreatePairing has already claimed the one-shot enrollment before
 			// automatic approval. Approval runs in its own transaction because it

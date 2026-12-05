@@ -33,7 +33,7 @@ func TestWorkOSCallbackFailureSeparatesRejectionProviderAndStoreErrors(t *testin
 		{name: "unverified email", err: fmt.Errorf("upsert workos user and session: %w", &auth.WorkOSVerificationError{Reason: "email_not_verified"}), status: http.StatusForbidden, code: "email_not_verified"},
 		{name: "invalid code", err: &auth.WorkOSVerificationError{Reason: "provider_http_error", HTTPStatus: http.StatusBadRequest}, status: http.StatusUnauthorized, code: "auth_callback_failed"},
 		{name: "provider transport failure", err: &auth.WorkOSVerificationError{Reason: "provider_transport", HTTPStatus: http.StatusServiceUnavailable, Cause: syscall.ETIMEDOUT}, status: http.StatusServiceUnavailable, code: "provider_unavailable", cause: "network_timeout", wantCapture: true},
-		{name: "database failure", err: errors.Join(errors.New("upsert user and session"), storeErr), status: http.StatusInternalServerError, code: "auth_callback_failed", cause: "postgres_serialization", wantCapture: true},
+		{name: "database failure", err: errors.Join(errors.New("upsert user and session"), storeErr), status: http.StatusServiceUnavailable, code: "database_busy", cause: "postgres_serialization", wantCapture: true},
 		{name: "impersonation policy rejection", err: auth.ErrWorkOSImpersonation, status: http.StatusUnauthorized, code: "auth_callback_failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
