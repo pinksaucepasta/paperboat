@@ -68,3 +68,11 @@ func CaptureGateway(ctx context.Context, kind GatewayFailure, cause string, err 
 	gatewayAt[key], gatewaySeen[key] = time.Now(), fault
 	return fault
 }
+
+// ResetGatewayReports forgets which kinds were recorded, so a test that repeats (-count) starts from the same state.
+func ResetGatewayReports() {
+	gatewayMu.Lock()
+	defer gatewayMu.Unlock()
+	clear(gatewaySeen)
+	clear(gatewayAt)
+}
