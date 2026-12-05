@@ -54,6 +54,8 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 				writeError(w, r, http.StatusConflict, "machine_seat_unavailable", "No machine seat is available. Free a seat or update the plan, then create a new install command.")
 			case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 				writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity belongs to another account.")
+			case errors.Is(err, usermachines.ErrMachineNameConflict):
+				writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
 			case errors.Is(err, usermachines.ErrProvisioningUnavailable):
 				writeError(w, r, http.StatusServiceUnavailable, "machine_provisioning_unavailable", "Machine setup is temporarily unavailable. Create a new install command after service recovers.", err)
 			case errors.Is(err, usermachines.ErrInvalidPairing), errors.Is(err, usermachines.ErrInvalidMachineName), errors.Is(err, usermachines.ErrEnrollmentState):

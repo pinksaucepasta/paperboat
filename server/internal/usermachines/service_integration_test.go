@@ -4131,6 +4131,16 @@ func TestReenrollmentWithSameKeyTakesTheNewTypedName(t *testing.T) {
 	service.ConfigureHelperEnrollment(func(context.Context, string, string, string, time.Duration) (HelperEnrollmentGrant, error) {
 		return HelperEnrollmentGrant{EnrollmentID: "henr_rename_" + suffix, HelperID: "hlp_rename_" + suffix, Credential: "enrollment-credential", ExpiresAt: time.Now().UTC().Add(10 * time.Minute)}, nil
 	})
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$1,'taken','linux','arm64','/home/paperboat','offline','released')`, "mch_taken_"+suffix, userID); err != nil {
+		t.Fatal(err)
+	}
+	taken, err := service.StartEnrollment(ctx, userID, "idem-taken-"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: taken.BootstrapToken, Verifier: "verifier-taken-" + suffix, Alias: "taken", AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: key}); !errors.Is(err, ErrMachineNameConflict) {
+		t.Fatalf("typed name held by another machine: err=%v, want ErrMachineNameConflict", err)
+	}
 	start, err := service.StartEnrollment(ctx, userID, "idem-rename-"+suffix)
 	if err != nil {
 		t.Fatal(err)
@@ -4144,7 +4154,7 @@ func TestReenrollmentWithSameKeyTakesTheNewTypedName(t *testing.T) {
 	}
 	var alias string
 	var machines int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1)`, userID, machineID).Scan(&alias, &machines); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND id<>'mch_taken_'||$3)`, userID, machineID, suffix).Scan(&alias, &machines); err != nil {
 		t.Fatal(err)
 	}
 	if status.UserMachineID != machineID || alias != "second-try" || machines != 1 {

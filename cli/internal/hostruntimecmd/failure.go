@@ -382,10 +382,8 @@ func shellWord(path string) string {
 }
 
 // otherAccountMessage: the machine key kept after a failed pair (or a working enrollment) belongs to another
-// account; only an uninstall drops it. pb names itself, because ~/.local/bin/pb may not exist yet.
-func otherAccountMessage(executable string) string {
-	return "This computer is still enrolled in another Paperboat account. Run `" + shellWord(executable) + " uninstall` first, then pair again."
-}
+// account; only an uninstall drops it. commandhint rewrites `pb` to a working, quoted path when pb is not on PATH.
+const otherAccountMessage = "This computer is still enrolled in another Paperboat account. Run `pb uninstall` first, then pair again."
 
 func (e *installationStageError) message() string {
 	if e != nil && errors.Is(e.Cause, errRecipeNeedsRoot) {

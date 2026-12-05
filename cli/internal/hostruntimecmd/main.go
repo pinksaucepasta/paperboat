@@ -236,8 +236,7 @@ func runtimeFailureMessage(err error) string {
 	case errors.Is(err, bootstrap.ErrMachineNameTaken):
 		return machineNameTakenMessage
 	case errors.Is(err, bootstrap.ErrMachineOtherAccount):
-		executable, _ := os.Executable()
-		return otherAccountMessage(executable)
+		return otherAccountMessage
 	}
 	var refused *api.APIError
 	if errors.As(err, &refused) && api.PlanLimitRefusal(refused.Status, refused.Code, nil) != nil {

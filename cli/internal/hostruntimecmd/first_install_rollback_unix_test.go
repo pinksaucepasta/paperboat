@@ -157,10 +157,7 @@ func TestReportedFirstPairFailureAllowsFreshPairWithNewToken(t *testing.T) {
 
 func TestPairUnderAnotherAccountSaysUninstallFirst(t *testing.T) {
 	message := runtimeFailureMessage(fmt.Errorf("pair: %w", bootstrap.ErrMachineOtherAccount))
-	if !strings.Contains(message, "another Paperboat account") || !strings.Contains(message, " uninstall` first, then pair again.") {
+	if message != otherAccountMessage || !strings.Contains(message, "Run `pb uninstall` first, then pair again.") {
 		t.Fatalf("message = %q", message)
-	}
-	if got := otherAccountMessage("/home/a b/pb"); !strings.Contains(got, "Run `'/home/a b/pb' uninstall` first") {
-		t.Fatalf("path not quoted: %q", got)
 	}
 }
