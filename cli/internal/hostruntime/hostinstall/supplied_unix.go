@@ -149,15 +149,7 @@ func SuppliedBinary(ctx context.Context, input Request, operation string, hooks 
 	bound := err == nil && !previous.EnrollmentPending
 	request := unboundSuppliedRequest(input)
 	if bound {
-		request = previous
-		request.Executable, request.Source = input.Executable, input.Source
-		if input.SuppliedUpdate && input.Source.Distribution == installsource.Official {
-			if input.Artifact.Schema != "" {
-				request.Artifact = input.Artifact
-			} else {
-				request.Artifact.Version = input.Source.Version
-			}
-		}
+		request = boundSuppliedRequest(previous, input)
 	} else {
 		request.EnrollmentPending = true
 	}
@@ -285,6 +277,21 @@ func suppliedActiveRequest(previous Request, paths installPaths) (Request, error
 // unboundSuppliedRequest is the installation a supplied binary starts when this
 // machine is not enrolled yet. It keeps the control URL: a fresh machine guard
 // reads the deployment's local access domain from that server.
+// boundSuppliedRequest keeps the installed identity and points it at the supplied build. Every official build
+// needs its own descriptor, also over a canary or dev install that never had one.
+func boundSuppliedRequest(previous, input Request) Request {
+	request := previous
+	request.Executable, request.Source = input.Executable, input.Source
+	if input.Source.Distribution == installsource.Official {
+		if input.Artifact.Schema != "" {
+			request.Artifact = input.Artifact
+		} else {
+			request.Artifact = RetargetInstallation(request.Artifact, input.Source)
+		}
+	}
+	return request
+}
+
 func unboundSuppliedRequest(input Request) Request {
 	return Request{Schema: input.Schema, Platform: input.Platform, User: input.User, UID: input.UID, GID: input.GID, Group: input.Group, Home: input.Home, Executable: input.Executable, Source: input.Source, ControlURL: input.ControlURL, EnrollmentPending: true}
 }

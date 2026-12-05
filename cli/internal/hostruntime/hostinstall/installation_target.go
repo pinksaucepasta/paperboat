@@ -21,3 +21,13 @@ func InstallationTarget(source installsource.Source) bootstrap.ArtifactTarget {
 		Architecture: source.Architecture, RepositoryURL: repository,
 		TargetPath: releaseindex.AssetName(source.Platform, source.Architecture)}
 }
+
+// RetargetInstallation points the installed descriptor at source. An install that came from a custom
+// (canary or dev) build has no descriptor, so an official build installed over it gets a fresh one.
+func RetargetInstallation(previous bootstrap.ArtifactTarget, source installsource.Source) bootstrap.ArtifactTarget {
+	if previous.Schema == "" {
+		return InstallationTarget(source)
+	}
+	previous.Version = source.Version
+	return previous
+}

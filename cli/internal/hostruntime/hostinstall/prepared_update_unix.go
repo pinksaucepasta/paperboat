@@ -137,7 +137,7 @@ func ActivatePreparedUpdate(ctx context.Context, uid int, executable string, sou
 	}
 	request := previous
 	request.Executable, request.Source = executable, source
-	request.Artifact.Version = source.Version
+	request.Artifact = RetargetInstallation(request.Artifact, source)
 	err = installWithIntent(ctx, request, true, unixPreparedUpdate, &force, hooks)
 	if err != nil {
 		recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
