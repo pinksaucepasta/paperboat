@@ -717,7 +717,6 @@ type finishingInstallationState struct {
 	component       *fakeTransactionalComponent
 	finishedRunning *bool
 	finishCalls     *int
-	finishErr       error
 }
 
 func (s *finishingInstallationState) FinishRestore(ctx context.Context, captured []byte) error {
