@@ -135,7 +135,7 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	}
 	route, err := s.activeHelperRoute(ctx, routeMachine.EnvironmentID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return FileTransferDescriptor{}, ErrProvisioningUnavailable
+		return FileTransferDescriptor{}, s.noRouteError(ctx, routeMachine.UserID, routeMachine.OwnerTeamID)
 	}
 	if err != nil {
 		return FileTransferDescriptor{}, err

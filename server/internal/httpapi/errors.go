@@ -111,6 +111,11 @@ func emptyLists(v reflect.Value) reflect.Value {
 	return v
 }
 
+// writeNoEdgeForAccount answers a request that needs an edge when none serves the caller's account.
+func writeNoEdgeForAccount(w http.ResponseWriter, r *http.Request) {
+	writeError(w, r, http.StatusConflict, "no_edge_for_account", "No edge serves this account. Choose one in the console under Self-hosted → Tunnels, or use Paperboat's managed edges.")
+}
+
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string, causes ...error) {
 	writeErrorDetails(w, r, status, code, message, map[string]any{}, causes...)
 }
