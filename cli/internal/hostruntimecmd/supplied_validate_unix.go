@@ -90,10 +90,8 @@ func awaitDaemon(ctx context.Context, participants updated.UnixParticipants, ver
 	for {
 		probe, err := participants.Probe(readyCtx)
 		if err == nil {
-			// A local update needs no server: a new daemon whose only problem is an unreachable server
-			// commits and reconnects later (offline until revoked; S11 2026-12-05 hung ~95 s and rolled
-			// back offline). Any other degradation fails once it outlasts the settle window.
-			if wait, last = updated.ClassifyParticipant(probe, version, baseline, requireInventory); wait == updated.ParticipantReadyNow || wait == updated.ParticipantWaitingForControlPlane {
+			// The rule is shared with signed updates; an unreachable server alone counts as ready (S11).
+			if wait, last = updated.ClassifyParticipant(probe, version, baseline, requireInventory); wait == updated.ParticipantReadyNow {
 				return nil
 			} else if wait = settle.Wait(wait, time.Now()); wait == updated.ParticipantDegradedLocally {
 				return errors.Join(fmt.Errorf("the user's Paperboat daemon came up degraded on the new version (%s)", degradedSteps(probe.Health)), last)

@@ -154,7 +154,7 @@ func TestSuppliedUpdateCommitsOfflineWithoutWaitingForTheServer(t *testing.T) {
 	locallyBroken := &scriptedParticipants{probes: []updated.UnixParticipantProbe{{Running: true, Version: "2", UpdaterVersion: "2", State: "degraded", Machines: 1, Health: []string{"local_access_unavailable"}}}}
 	started := time.Now()
 	err := restartAndAwaitDaemon(t.Context(), locallyBroken, "2", baseline)
-	if err == nil || errors.Is(err, updated.ErrParticipantControlPlaneTimeout) || time.Since(started) > time.Second {
+	if err == nil || time.Since(started) > time.Second {
 		t.Fatalf("locally degraded daemon: err=%v after %v, want a non-control-plane failure once the settle window passed", err, time.Since(started))
 	}
 	// The rollback names the step that failed, not only that the service did not start.

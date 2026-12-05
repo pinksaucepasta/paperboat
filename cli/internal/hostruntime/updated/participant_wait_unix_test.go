@@ -26,12 +26,11 @@ func (s *sequencedParticipants) OpenConnections(context.Context) (liveconnection
 	return liveconnections.Counts{}, nil
 }
 
-// Signed updates follow the same rule as supplied ones: a candidate daemon only waiting for the
-// control plane is waited for and commits once ready; still waiting at the deadline rolls back with
-// ErrParticipantControlPlaneTimeout; degraded for another reason fails once it lasted ParticipantSettle (a new
+// Signed updates follow the same rule as supplied ones: a candidate daemon whose only problem is an
+// unreachable server commits at once (update matrix S11, 2026-12-05); degraded for another reason fails once it lasted ParticipantSettle (a new
 // daemon retries its failing steps itself; a first timeout under load is not a verdict). Recovery to the
 // previous version keeps waiting on any failure.
-func TestSignedUpdateWaitsOnlyForTheControlPlane(t *testing.T) {
+func TestSignedUpdateCommitsWithoutTheServer(t *testing.T) {
 	settle := ParticipantSettle
 	// Wide enough that two 200 ms probes fit on a slow CI runner (macos-latest missed 300 ms once).
 	ParticipantSettle = 700 * time.Millisecond
@@ -47,13 +46,10 @@ func TestSignedUpdateWaitsOnlyForTheControlPlane(t *testing.T) {
 		err := (&unixParticipantReadiness{participants: &sequencedParticipants{probes: probes}, handoff: handoff}).waitReady(ctx, "2", candidate)
 		return time.Since(started), err
 	}
-	if _, err := wait([]UnixParticipantProbe{waiting, waiting, ready}, true, 2*time.Second); err != nil {
-		t.Fatalf("candidate that reached the server after two degraded answers: %v", err)
+	if took, err := wait([]UnixParticipantProbe{waiting}, true, 2*time.Second); err != nil || took > 500*time.Millisecond {
+		t.Fatalf("candidate offline from the server: err=%v after %v, want an immediate commit", err, took)
 	}
-	if _, err := wait([]UnixParticipantProbe{waiting}, true, 700*time.Millisecond); !errors.Is(err, ErrParticipantControlPlaneTimeout) || !errors.Is(err, ErrParticipantReadiness) {
-		t.Fatalf("candidate still waiting for the server at the deadline: %v", err)
-	}
-	if took, err := wait([]UnixParticipantProbe{local}, true, 2*time.Second); err == nil || errors.Is(err, ErrParticipantControlPlaneTimeout) || took > 1500*time.Millisecond {
+	if took, err := wait([]UnixParticipantProbe{local}, true, 2*time.Second); err == nil || took > 1500*time.Millisecond {
 		t.Fatalf("locally degraded candidate: err=%v after %v, want a failure once the settle window passed", err, took)
 	}
 	if _, err := wait([]UnixParticipantProbe{local, local, ready}, true, 2*time.Second); err != nil {

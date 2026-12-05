@@ -52,8 +52,6 @@ const (
 // lands (the fix removes the entry).
 var matrixKnownFailures = func() map[string]bool {
 	known := map[string]bool{}
-	// An upgrade with the server unreachable rolls back ("did not become ready ... the server did not answer"); P1 always, P2 on most runs.
-	known["S11/P1"], known["S11/P2"] = true, true
 	for _, cell := range []string{"S4/P1", "S4/P2", "S5/P1", "S5/P2"} {
 		known[cell+"/follow"] = true // pb login after a revoke signs in but does not add the computer to the account again (pb pair refuses over the old registration)
 	}

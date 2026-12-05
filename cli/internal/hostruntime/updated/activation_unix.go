@@ -884,8 +884,7 @@ type unixParticipantReadiness struct {
 }
 
 // waitReady polls the restarted daemon until it is ready for version. For a candidate, a daemon
-// degraded for a local reason fails at once; one only waiting for the control plane is waited for, and
-// at the deadline the error is ErrParticipantControlPlaneTimeout. Recovery to the previous version
+// degraded for a local reason fails once it outlasts ParticipantSettle. Recovery to the previous version
 // keeps polling on any failure.
 func (g *unixParticipantReadiness) waitReady(ctx context.Context, version string, candidate bool) error {
 	ticker := time.NewTicker(200 * time.Millisecond)
@@ -904,9 +903,6 @@ func (g *unixParticipantReadiness) waitReady(ctx context.Context, version string
 		}
 		select {
 		case <-ctx.Done():
-			if wait == ParticipantWaitingForControlPlane {
-				return errors.Join(ErrParticipantReadiness, ErrParticipantControlPlaneTimeout, last, ctx.Err())
-			}
 			return errors.Join(ErrParticipantReadiness, last, ctx.Err())
 		case <-ticker.C:
 		}
@@ -1201,9 +1197,6 @@ const (
 	ParticipantNotReady ParticipantWait = iota
 	// ParticipantReadyNow: ready by the readiness rule (unixParticipantReady).
 	ParticipantReadyNow
-	// ParticipantWaitingForControlPlane: the new version runs but its only problem is that the
-	// control plane has not answered yet; keep waiting, never commit on it.
-	ParticipantWaitingForControlPlane
 	// ParticipantDegradedLocally: the new version runs and is degraded for another reason.
 	ParticipantDegradedLocally
 )
@@ -1232,10 +1225,6 @@ func (s *DegradedSettle) Wait(wait ParticipantWait, now time.Time) ParticipantWa
 	return wait
 }
 
-// ErrParticipantControlPlaneTimeout reports an update whose new daemon was still waiting for the
-// Paperboat server at the deadline: the previous version is restored and the update can be retried.
-var ErrParticipantControlPlaneTimeout = errors.New("the Paperboat server did not answer the new version's daemon before the update's deadline, so the previous version was restored; retry the update when the server is reachable")
-
 // ClassifyParticipant applies the readiness rule to one probe; supplied and signed updates share it.
 // The error is the readiness failure for any result but ParticipantReadyNow.
 func ClassifyParticipant(probe UnixParticipantProbe, version string, baseline UnixParticipantProbe, requireInventory bool) (ParticipantWait, error) {
@@ -1244,7 +1233,10 @@ func ClassifyParticipant(probe UnixParticipantProbe, version string, baseline Un
 	case err == nil:
 		return ParticipantReadyNow, nil
 	case probe.Running && probe.Version == version && probe.State == "degraded" && probe.ControlPlaneUnavailableOnly:
-		return ParticipantWaitingForControlPlane, err
+		// An update needs no server: the new version commits offline and reconnects later (offline until revoked;
+		// update matrix S11, 2026-12-05: it waited for the server, then rolled back). Prior art: tailscale's
+		// client update restarts the unit with no server step (clientupdate/clientupdate.go:948-1000).
+		return ParticipantReadyNow, nil
 	case probe.Running && probe.Version == version && probe.State == "degraded":
 		return ParticipantDegradedLocally, err
 	default:
