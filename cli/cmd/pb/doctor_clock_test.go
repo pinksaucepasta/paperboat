@@ -24,6 +24,7 @@ func TestMeasureServerClockUsesThisResponsesDate(t *testing.T) {
 		w.Header().Set("Date", time.Now().Add(-2*time.Hour).UTC().Format(http.TimeFormat))
 	}))
 	defer server.Close()
+	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) }) // drop the -2h offset the global clock learned
 	offset, err := measureServerClock(context.Background(), server.URL)
 	if err != nil || offset > -119*time.Minute || offset < -121*time.Minute {
 		t.Fatalf("offset %v, err %v: want about -2h from this response", offset, err)
