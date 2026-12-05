@@ -544,6 +544,10 @@ func terminalSessionTransferDestinations(service *usermachines.Service) http.Han
 			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
 			return
 		}
+		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
+			writeNoEdgeForAccount(w, r, needsManagedEdgeFiles)
+			return
+		}
 		if errors.Is(err, usermachines.ErrProvisioningUnavailable) {
 			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
 			return
@@ -775,6 +779,10 @@ func userMachineOperationDescriptor(issue func(context.Context, string, string, 
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 			return
 		}
+		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
+			writeNoEdgeForAccount(w, r, needsManagedEdgeExec)
+			return
+		}
 		if errors.Is(err, usermachines.ErrMachineCapabilityUnavailable) {
 			writeError(w, r, http.StatusConflict, "machine_not_ready", "Machine is not ready for execution.")
 			return
@@ -860,6 +868,10 @@ func userMachineFileTransferDescriptor(service *usermachines.Service) http.Handl
 		}
 		if errors.Is(err, access.ErrTunnelUnavailable) || errors.Is(err, access.ErrTerminalRuntimeUnavailable) {
 			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
+			return
+		}
+		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
+			writeNoEdgeForAccount(w, r, needsManagedEdgeFiles)
 			return
 		}
 		if errors.Is(err, usermachines.ErrProvisioningUnavailable) {

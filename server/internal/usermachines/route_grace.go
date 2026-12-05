@@ -30,6 +30,23 @@ func (s *Service) activeHelperRoute(ctx context.Context, environmentID string) (
 	})
 }
 
+// noRouteError explains a machine without a runtime route: ErrNoEdgeForAccount when no Paperboat-managed edge node could
+// carry its route, otherwise ErrProvisioningUnavailable (its carrier is not attached yet). The runtime route is carried
+// only by a managed edge in every workspace mode (runtimeattachment.IngressURL; attach keeps its active carrier on a
+// node_managed_edge_eligible node that is not draining), so "could carry" is node_serves_runtime_carrier, the test
+// runtime_carrier_current applies, narrowed to those: a customer-run edge never counts.
+func (s *Service) noRouteError(ctx context.Context, userID string, ownerTeamID sql.NullString) error {
+	var served bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes n WHERE n.state<>'draining' AND paperboat.node_managed_edge_eligible(n.id,$1,$2) AND paperboat.node_serves_runtime_carrier(n.id,$1,$2))`, userID, ownerTeamID).Scan(&served)
+	if err != nil {
+		return err
+	}
+	if !served {
+		return ErrNoEdgeForAccount
+	}
+	return ErrProvisioningUnavailable
+}
+
 // waitWhileNoRows repeats lookup while it finds nothing, until the grace ends or ctx is done; any other error and any
 // result return at once.
 func waitWhileNoRows[T any](ctx context.Context, grace, interval time.Duration, lookup func() (T, error)) (T, error) {

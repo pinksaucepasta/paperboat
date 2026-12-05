@@ -52,6 +52,7 @@ var (
 	ErrInstallationExpired                  = errors.New("user-machine installation pairing expired")
 	ErrInstallationUnavailable              = errors.New("user-machine installation material is unavailable")
 	ErrProvisioningUnavailable              = errors.New("user-machine canonical helper provisioning is unavailable")
+	ErrNoEdgeForAccount                     = errors.New("no edge serves this account")
 	ErrEnrollmentNotFound                   = errors.New("user-machine enrollment not found")
 	ErrEnrollmentTokenExpired               = errors.New("machine enrollment token expired")
 	ErrEnrollmentTokenUsed                  = errors.New("machine enrollment token already claimed")

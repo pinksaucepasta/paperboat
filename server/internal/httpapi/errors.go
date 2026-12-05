@@ -111,6 +111,18 @@ func emptyLists(v reflect.Value) reflect.Value {
 	return v
 }
 
+// The runtime route (sends, file transfers, exec, SSH, terminals) is carried only by a Paperboat-managed edge, never a
+// customer-run one (runtimeattachment/ingress.go): writeNoEdgeForAccount names what needs it.
+const (
+	needsManagedEdgeFiles = "sends and file transfers"
+	needsManagedEdgeExec  = "exec and SSH"
+)
+
+// writeNoEdgeForAccount answers a request that needs a managed edge when none serves the caller's account.
+func writeNoEdgeForAccount(w http.ResponseWriter, r *http.Request, needs string) {
+	writeError(w, r, http.StatusConflict, "no_edge_for_account", "No Paperboat-managed edge serves this account; "+needs+" need one.")
+}
+
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string, causes ...error) {
 	writeErrorDetails(w, r, status, code, message, map[string]any{}, causes...)
 }

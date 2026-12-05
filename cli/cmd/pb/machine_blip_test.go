@@ -35,6 +35,12 @@ func TestRetryWhileMachineOfflineWaitsOutABlipAndNothingElse(t *testing.T) {
 		t.Fatalf("another error was retried: err=%v calls=%d", err, calls)
 	}
 
+	noEdge := &api.APIError{Status: 409, Code: "no_edge_for_account", Message: "No edge serves this account."}
+	calls = 0
+	if _, err := retryWhileMachineOffline(ctx, func() (int, error) { calls++; return 0, noEdge }); err != noEdge || calls != 1 {
+		t.Fatalf("a missing edge was retried like a blip: err=%v calls=%d", err, calls)
+	}
+
 	calls = 0
 	short := withMachineBlip(context.Background(), 60*time.Millisecond, 5*time.Millisecond)
 	if _, err := retryWhileMachineOffline(short, func() (int, error) { calls++; return 0, offline }); !machineOfflineError(err) || calls < 2 || calls > 20 {

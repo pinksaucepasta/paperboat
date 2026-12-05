@@ -175,6 +175,10 @@ func writePrepareDescriptorError(w http.ResponseWriter, r *http.Request, err err
 		writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
 		return
 	}
+	if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
+		writeNoEdgeForAccount(w, r, needsManagedEdgeFiles)
+		return
+	}
 	if errors.Is(err, usermachines.ErrProvisioningUnavailable) {
 		writeError(w, r, http.StatusConflict, "machine_offline", "Destination machine is offline.")
 		return

@@ -236,7 +236,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		if details := planLimitJSONDetails(typed); details != nil {
 			result.StateChanged, result.Details = false, details
 		}
-		if typed.Code == "machine_offline" || typed.Code == "machine_capability_unavailable" || typed.Code == "team_suspended" || strings.HasPrefix(typed.Code, "config_compare_") {
+		if typed.Code == "machine_offline" || typed.Code == "no_edge_for_account" || typed.Code == "machine_capability_unavailable" || typed.Code == "team_suspended" || strings.HasPrefix(typed.Code, "config_compare_") {
 			// The target was refused before anything was sent or started.
 			result.StateChanged = false
 		}
