@@ -12,6 +12,7 @@
 # capabilities; one image then covers every container-capable row. The host is a pool runner locked under session SESSION;
 # reap takes every box's lock first, so a cell that is starting cannot lose its box, then removes them and frees the host.
 set -euo pipefail
+. "$(dirname "$0")/ct_env.sh" # CT_DOCKER: how this fleet runs docker (SMOKE_CT_DOCKER)
 
 STATE=${BOXPOOL_STATE:-$HOME/.cache/paperboat-e2e/boxpool}
 STATIC=${E2E_STATIC_HOSTS:-$HOME/.config/paperboat-dev/static-hosts.tsv}
@@ -84,15 +85,15 @@ up() {
   trap 'runner free "$host" >/dev/null 2>&1 || true' ERR
   short=${host//[^0-9]/}; short=$(printf 'b%s' "$short")
   k=${want:-$(capacity "$host")}; [ "$k" -ge 1 ] || die "$host is too small for a box"
-  on "$host" "sudo docker image inspect $IMAGE >/dev/null 2>&1 || sudo docker build -q -t $IMAGE -" <<<"$DOCKERFILE" >/dev/null
+  on "$host" "$CT_DOCKER image inspect $IMAGE >/dev/null 2>&1 || $CT_DOCKER build -q -t $IMAGE -" <<<"$DOCKERFILE" >/dev/null
   local pub; pub=$(on "$host" 'cat ~/.ssh/authorized_keys')
   : > "$STATE/$host"
   echo "$purpose" > "$STATE/$host.purpose"
   for i in $(seq "$k"); do
     name=az-box-$short-$i; port=$((PORT_BASE + i))
-    on "$host" "sudo docker run -d --name $name --hostname $name --privileged --cgroupns=host --restart=no \
+    on "$host" "$CT_DOCKER run -d --name $name --hostname $name --privileged --cgroupns=host --restart=no \
       -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run:mode=755 --tmpfs /run/lock -p 127.0.0.1:$port:22 $IMAGE >/dev/null"
-    printf '%s\n' "$pub" | on "$host" "sudo docker exec -i $name sh -c 'cat > /home/runner/.ssh/authorized_keys && chown runner:runner /home/runner/.ssh/authorized_keys && chmod 600 /home/runner/.ssh/authorized_keys'"
+    printf '%s\n' "$pub" | on "$host" "$CT_DOCKER exec -i $name sh -c 'cat > /home/runner/.ssh/authorized_keys && chown runner:runner /home/runner/.ssh/authorized_keys && chmod 600 /home/runner/.ssh/authorized_keys'"
     echo "$name $port" >> "$STATE/$host"
     register "$host" "$name" "$port"
   done
@@ -108,7 +109,7 @@ up() {
 teardown() { # HOST: remove its boxes, their registration, and free the host. The boxes' locks are held by the caller.
   local host=$1 name port
   while read -r name port <&3; do
-    on "$host" "sudo docker rm -f $name >/dev/null 2>&1 || true" || true
+    on "$host" "$CT_DOCKER rm -f $name >/dev/null 2>&1 || true" || true
     unregister "$name" "$port"
     runner free "$name" >/dev/null 2>&1 || true
   done 3< "$STATE/$host"
