@@ -37,8 +37,7 @@ type removedScenario struct {
 	refused    *atomic.Bool
 	token      *string
 	paired     *string // workspace the pairing enrollment was for
-	// answer is the choice made at the "Add it again?" prompt; titles records what it asked.
-	answer *string
+	// titles records every prompt login showed; a confirmed removal re-adds without one.
 	titles *[]string
 	ctx    context.Context // carries this scenario's login dependencies
 }
@@ -77,9 +76,12 @@ func newRemovedScenario(t *testing.T, f *loginDeviceFixture) removedScenario {
 		cancel()
 		<-done
 	})
-	answer, titles := "add", &[]string{}
+	titles := &[]string{}
 	rememberReplaced := func() (string, error) { *steps = append(*steps, "remember"); return "machine_login", nil }
-	freshCleanup := func(*cobra.Command) error { *steps = append(*steps, "cleanup"); return nil }
+	freshCleanup := func(*cobra.Command) error { // the real wipe also removes the sign-in
+		*steps = append(*steps, "cleanup")
+		return profiles.Delete(srv.URL)
+	}
 	runningSource := func() (string, installsource.Source, error) { return "/tmp/pb", installsource.Source{}, nil }
 	installExecutable := func(context.Context, string, installsource.Source, string, string) (string, error) {
 		*steps = append(*steps, "install")
@@ -89,14 +91,6 @@ func newRemovedScenario(t *testing.T, f *loginDeviceFixture) removedScenario {
 	authCtx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.chooseLoginAction = func(o selector.Options) (selector.Item, error) {
 			*titles = append(*titles, o.Title)
-			if answer == "" { // Enter: the selector's default is the first item
-				return o.Items[0], nil
-			}
-			for _, item := range o.Items {
-				if item.ID == answer {
-					return item, nil
-				}
-			}
 			return selector.Item{}, selector.ErrCanceled
 		}
 		d.localMachineID = func(*config.Config) (string, error) {
@@ -119,12 +113,13 @@ func newRemovedScenario(t *testing.T, f *loginDeviceFixture) removedScenario {
 		d.daemonPaths = func() (localapi.Paths, error) { return paths, nil }
 		d.isTerminal = func() bool { return true }
 	})
-	s := removedScenario{f: f, configPath: configPath, profiles: profiles, url: srv.URL, steps: steps, refused: &refused, token: &token, paired: &paired, answer: &answer, titles: titles, ctx: authCtx}
-	// The first sign-in is the one the computer later loses; the daemon accepts it.
+	s := removedScenario{f: f, configPath: configPath, profiles: profiles, url: srv.URL, steps: steps, refused: &refused, token: &token, paired: &paired, titles: titles, ctx: authCtx}
+	// The first sign-in is the one the computer later loses; the daemon accepts it and the record is still there.
+	f.kept = true
 	if out, err := runBrowserLogin(t, s.ctx, configPath, "login", "--no-browser"); err != nil {
 		t.Fatalf("first login: %v\n%s", err, out)
 	}
-	f.authorize, f.enrollCalls = nil, 0
+	f.authorize, f.enrollCalls, f.kept, f.session = nil, 0, false, "cls_again" // a new approval is a new session
 	refused.Store(true)
 	return s
 }
@@ -150,8 +145,8 @@ func TestLoginAddsRemovedComputerBackToTheSameAccount(t *testing.T) {
 	if left := bootstrap.LoadReplacement(time.Now()); left != "" {
 		t.Fatalf("stale replacement note %q survived the re-add", left)
 	}
-	if len(*s.titles) != 1 || !strings.Contains((*s.titles)[0], "This computer was removed from browser@example.test. Add it again?") {
-		t.Fatalf("confirmation prompts=%v", *s.titles)
+	if len(*s.titles) != 0 {
+		t.Fatalf("a removal the server confirmed needs no prompt: %v", *s.titles)
 	}
 	if profile, err := s.profiles.Load(s.url); err != nil || profile.Account.ID != "usr_browser" {
 		t.Fatalf("sign-in not saved after the wipe: %v %+v", err, profile)
@@ -175,6 +170,7 @@ func TestLoginDoesNotReaddAComputerThatIsStillOnTheAccount(t *testing.T) {
 
 func assertNotReadded(t *testing.T, f *loginDeviceFixture) {
 	s := newRemovedScenario(t, f)
+	f.session = "" // reauth activates the same session, so the daemon's refusal is what login reports
 	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser", "--reauth")
 	if err == nil || !strings.Contains(err.Error(), "pb login --fresh") || len(*s.steps) != 0 || s.f.enrollCalls != 0 {
 		t.Fatalf("err=%v steps=%v enrollments=%d\n%s", err, *s.steps, s.f.enrollCalls, out)
@@ -203,34 +199,35 @@ func TestLoginShowsTheServersRefusalToReaddARemovedComputer(t *testing.T) {
 	}
 }
 
-// The browser approval signs in; it does not authorize resetting the computer. Without a yes at the prompt (declined,
-// no terminal, --json) nothing is wiped and the result says computer_removed with the --fresh advice.
-func TestLoginDoesNotWipeARemovedComputerWithoutAYes(t *testing.T) {
-	for name, c := range map[string]struct {
-		terminal bool
-		answer   string
-		args     []string
-	}{
-		"declined":    {true, "keep", nil},
-		"no terminal": {false, "add", nil},
-		"json":        {true, "add", []string{"--json"}},
-	} {
+// The server confirmed the removal, so a script or --json caller re-adds too (as `tailscale up` re-registers a node
+// deleted in the admin panel): there is nothing working left to protect.
+func TestLoginReaddsARemovedComputerWithoutATerminal(t *testing.T) {
+	for name, args := range map[string][]string{"no terminal": nil, "json": {"--json"}} {
 		t.Run(name, func(t *testing.T) {
 			s := newRemovedScenario(t, &loginDeviceFixture{})
-			s.ctx = withHostDependencies(s.ctx, func(d *hostDependencies) { d.isTerminal = func() bool { return c.terminal } })
-			*s.answer = c.answer
-			out, err := runBrowserLogin(t, s.ctx, s.configPath, append([]string{"login", "--no-browser", "--reauth"}, c.args...)...)
-			if err == nil || len(*s.steps) != 0 || s.f.enrollCalls != 0 {
+			s.ctx = withHostDependencies(s.ctx, func(d *hostDependencies) { d.isTerminal = func() bool { return false } })
+			out, err := runBrowserLogin(t, s.ctx, s.configPath, append([]string{"login", "--no-browser", "--reauth"}, args...)...)
+			if err != nil || strings.Join(*s.steps, ",") != "cleanup,install,pair" || s.f.enrollCalls != 1 {
 				t.Fatalf("err=%v steps=%v enrollments=%d\n%s", err, *s.steps, s.f.enrollCalls, out)
 			}
-			failure := classifyCLIJSONError(err)
-			if failure.Code != "computer_removed" || !strings.Contains(failure.Recovery, "pb login --fresh") || failure.StateChanged != false {
-				t.Fatalf("json failure=%+v", failure)
-			}
-			if shown := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(shown, "pb login --fresh") {
-				t.Fatalf("shown=%q", shown)
-			}
 		})
+	}
+}
+
+// A machine paired with a token and then revoked: the daemon still answers the new sign-in (nothing refuses it), and
+// the computer was not signed in before. pb login must still notice the server's removal and add it again.
+func TestLoginReaddsARevokedComputerWhoseDaemonStillAnswers(t *testing.T) {
+	s := newRemovedScenario(t, &loginDeviceFixture{})
+	s.refused.Store(false)
+	if err := s.profiles.Delete(s.url); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser")
+	if err != nil || strings.Join(*s.steps, ",") != "cleanup,install,pair" || *s.token != "readd-token" || s.f.enrollCalls != 1 {
+		t.Fatalf("err=%v steps=%v token=%q enrollments=%d\n%s", err, *s.steps, *s.token, s.f.enrollCalls, out)
+	}
+	if !strings.Contains(out, "This computer was removed from browser@example.test; adding it again.") {
+		t.Fatalf("message missing:\n%s", out)
 	}
 }
 

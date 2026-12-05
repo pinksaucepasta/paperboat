@@ -46,6 +46,8 @@ func TestBrowserLoginRefreshesSignedOutDaemonBeforeSuccess(t *testing.T) {
 					writeAPIData(t, w, map[string]string{"id": "usr_browser", "email": "browser@example.test", "status": "active"})
 				case "/v1/e2ee/bootstrap":
 					acceptBrowserPeerEnrollment(t, w, r, "usr_browser", "cls_inventory")
+				case "/v1/machines/machine_login": // login's removal check: still on the account
+					writeAPIData(t, w, map[string]any{"id": "machine_login"})
 				default:
 					t.Errorf("unexpected endpoint %s", r.URL.Path)
 					http.NotFound(w, r)

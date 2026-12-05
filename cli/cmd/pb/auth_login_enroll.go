@@ -264,37 +264,20 @@ type machineRemovedError struct {
 	resume  config.BrowserLoginState
 }
 
-// computerRemovedError is the typed cause of a login that found the computer removed but did not wipe it, so JSON
-// callers get the code computer_removed.
-type computerRemovedError struct{}
-
-func (*computerRemovedError) Error() string { return "this computer was removed from the account" }
-
 func (e *machineRemovedError) Error() string { return "this computer was removed from " + e.account }
 
-// readdRemovedComputer decides, after a sign-in that left the daemon refused, whether this computer's machine record
-// was removed from that same account (the sign-in was approved by the expected account, and its machine list no
-// longer holds the local machine). It then asks for a new enrollment in the account's personal workspace. nil means
-// not that case; a server refusal (plan limit, policy) is returned to the user.
-func readdRemovedComputer(c *command.Context, cfg *config.Config, store config.ProfileStore, issuer string, state *config.BrowserLoginState, refreshErr error) error {
-	var remote *localapi.RemoteError
-	if !errors.As(refreshErr, &remote) || remote.Code != localapi.AuthenticationRequiredCode || state.ExpectedAccountID == "" {
-		return nil
-	}
+// readdRemovedComputer decides, with an approved sign-in not yet activated and not adding this computer, whether the server removed or revoked
+// its machine record (the signed-in account's own record; the server answers 410 user_machine_removed only then). It
+// then asks for a new enrollment in the account's workspace, so login adds the computer again as a new machine, as
+// `tailscale up` re-registers a node deleted in the admin panel. nil means not that case; a server refusal (plan
+// limit, policy) is returned to the user.
+func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string, state *config.BrowserLoginState) error {
 	deps := authDependenciesOf(c.Context)
 	machineID, err := deps.localMachineID(cfg)
 	if err != nil || machineID == "" {
 		return nil
 	}
-	profile, err := store.Load(issuer)
-	if err != nil || profile.Account.ID != state.ExpectedAccountID {
-		return nil
-	}
-	ctx := c.Context
-	credential, err := store.CredentialFor(issuer)
-	if err != nil {
-		return nil
-	}
+	ctx, credential, profile := c.Context, *state.Credential, *state.Profile
 	client := api.New(issuer, credential, deps.httpClient())
 	// Only the server's explicit "no such machine" counts: team-owned machines are not in the personal list, and a
 	// refusal or a failure to answer proves nothing, so none of those may wipe a working setup.
@@ -306,22 +289,6 @@ func readdRemovedComputer(c *command.Context, cfg *config.Config, store config.P
 	// would replace that profile's daemon.
 	if other := otherProfileServes(ctx, cfg); other != nil {
 		return browserLoginFailure{message: "Signed in as " + account + ", but this computer's Paperboat is set up for another profile, so nothing was reset. " + other.Error(), cause: other}
-	}
-	// The approval authorized signing in, not resetting this computer's setup: that needs its own yes, and a
-	// script or --json caller never gets to wipe.
-	declined := browserLoginFailure{message: "Signed in as " + account + ", but this computer was removed from the account. Run pb login --fresh to add it again; that resets its local Paperboat setup (your Inbox is kept).", cause: &computerRemovedError{}}
-	if c.Bool("json") || !hostDependenciesOf(c.Context).isTerminal() {
-		return declined
-	}
-	choice, err := deps.chooseLoginAction(selector.Options{Context: ctx, Title: "This computer was removed from " + account + ". Add it again?", Items: []selector.Item{
-		{ID: "keep", Title: "Not now", Description: "Leaves this computer as it is"}, // first, so Enter declines
-		{ID: "add", Title: "Add it again", Description: "Resets this computer's local Paperboat setup; your Inbox is kept"},
-	}, Stdin: os.Stdin, Output: c.ErrWriter})
-	if errors.Is(err, selector.ErrCanceled) || err == nil && choice.ID != "add" {
-		return declined
-	}
-	if err != nil {
-		return err
 	}
 	// The removed record's team is not kept anywhere once it is gone, so the workspace is the one the user named
 	// with --workspace (else Personal). A team that no longer accepts this account falls back to Personal, said aloud.
@@ -339,8 +306,7 @@ func readdRemovedComputer(c *command.Context, cfg *config.Config, store config.P
 		return browserLoginFailure{message: "Signed in as " + account + ", but this computer was removed from the account and could not be added again: " + err.Error(), cause: err}
 	}
 	resume := *state
-	resume.Credential = &credential
-	resume.Profile = &config.Profile{Issuer: issuer, Account: profile.Account, CLIClientSessionID: profile.CLIClientSessionID, AccessExpiresAt: credential.ExpiresAt}
+	resume.PreviousSessionID = "" // the wipe removes that session; completing the sign-in must not expect it
 	resume.Enrollment = &config.LoginEnrollment{BootstrapToken: enrollment.BootstrapToken, WorkspaceID: workspace, ExpiresAt: enrollment.ExpiresAt}
 	return &machineRemovedError{account: account, resume: resume}
 }

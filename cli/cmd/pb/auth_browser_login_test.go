@@ -653,6 +653,8 @@ type loginDeviceFixture struct {
 	machines   []any  // machines GET /v1/machines/{id} finds (any workspace); the personal list stays empty
 	lookupFail int    // set: GET /v1/machines/{id} answers this status with an unrelated code
 	invisible  bool   // set: the lookup answers 404 user_machine_not_found for a machine that may still be live
+	session    string // the CLI session the next approval issues; "" means cls_browser
+	kept       bool   // set: the lookup finds machine_login (not removed yet); unset, it answers 410 user_machine_removed
 	// enrollRefusal: set, POST /v1/machine-enrollments answers 403 with this message; enrollCalls counts them.
 	enrollRefusal string
 	enrollCalls   int
@@ -673,7 +675,7 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			_ = json.NewDecoder(r.Body).Decode(&f.authorize)
 			writeAPIData(t, w, map[string]any{"device_code": code, "user_code": "ABCD-EFGH", "verification_uri": srv.URL + "/cli/authorize", "verification_uri_complete": srv.URL + "/cli/authorize?code=ABCD-EFGH", "expires_in": 600, "interval": 1})
 		case "/v1/auth/device/token":
-			token := map[string]any{"access_token": "test-access", "refresh_token": "test-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": "cls_browser"}
+			token := map[string]any{"access_token": "test-access", "refresh_token": "test-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": firstNonEmpty(f.session, "cls_browser")}
 			if f.enrollment != nil {
 				token["enrollment"] = f.enrollment
 			}
@@ -691,7 +693,7 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			if f.approvedBy != "" {
 				user = "usr_other"
 			}
-			acceptBrowserPeerEnrollment(t, w, r, user, "cls_browser")
+			acceptBrowserPeerEnrollment(t, w, r, user, firstNonEmpty(f.session, "cls_browser"))
 		case "/v1/machines":
 			items := f.machines
 			if items == nil {
@@ -709,6 +711,10 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 					writeAPIData(t, w, m)
 					return
 				}
+			}
+			if f.kept {
+				writeAPIData(t, w, map[string]any{"id": "machine_login", "alias": "laptop"})
+				return
 			}
 			if f.invisible {
 				w.WriteHeader(404)
@@ -735,6 +741,8 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			writeAPIData(t, w, map[string]any{"id": "enr_1", "bootstrap_token": "readd-token", "server_url": srv.URL, "expires_at": time.Now().Add(10 * time.Minute)})
 		case "/v1/teams":
 			writeAPIData(t, w, []any{})
+		case "/v1/machines/machine_abc", "/v1/machines/machine_added": // login's removal check: still on the account
+			writeAPIData(t, w, map[string]any{"id": strings.TrimPrefix(r.URL.Path, "/v1/machines/")})
 		default:
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 			w.WriteHeader(404)

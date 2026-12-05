@@ -53,9 +53,6 @@ const (
 // lands (the fix removes the entry).
 var matrixKnownFailures = func() map[string]bool {
 	known := map[string]bool{}
-	for _, cell := range []string{"S4/P1", "S4/P2", "S5/P1", "S5/P2"} {
-		known[cell+"/follow"] = true // pb login after a revoke signs in but does not add the computer to the account again (pb pair refuses over the old registration)
-	}
 	// P3 (first run 12-06, a8322879ca):
 	known["S1/P3"] = true  // activation fails: "verified update activation is owned by the persistent recovery helper", FROM restored
 	known["S8/P3"] = true  // the rerun is refused update_busy: the killed update's health check holds the updater ~10 min

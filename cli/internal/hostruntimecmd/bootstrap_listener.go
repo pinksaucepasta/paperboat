@@ -96,7 +96,7 @@ func rejectFreshBootstrapOverEnrollment(store *identity.Store, resumeErr error) 
 		return fmt.Errorf("inspect existing machine enrollment: %w", err)
 	}
 	if registration.MachineID != "" {
-		return runtimeFailure("this OS user already has a Paperboat machine enrollment; to complete or repair this machine, sign in to the same account and run `pb setup --name <machine-alias>`; run `pb uninstall` only before enrolling another account")
+		return runtimeFailure("this OS user already has a Paperboat machine enrollment; if it was removed from the account, run `pb login` to add it again; to complete or repair it, sign in to the same account and run `pb setup --name <machine-alias>`; run `pb uninstall` only before enrolling another account")
 	}
 	return nil
 }

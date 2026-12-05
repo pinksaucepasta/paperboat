@@ -291,6 +291,13 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			if !serverclock.Now().Before(state.Credential.ExpiresAt) {
 				return abortBrowserLogin(c.Context, issuer, state, save, errors.New("approved login session expired; run `pb login` again"))
 			}
+			if state.Enrollment == nil {
+				// Before activating: the wipe re-adding needs would also remove this session's new E2EE identity. Only
+				// the server's 410 for this account's own record re-adds (a token-paired, revoked machine signs in fine).
+				if readd := readdRemovedComputer(c, cfg, issuer, state); readd != nil {
+					return readd
+				}
+			}
 			if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: api.New(issuer, *state.Credential, deps.httpClient()), Issuer: issuer, Credential: *state.Credential, SessionID: state.Profile.CLIClientSessionID, ExpectedAccountID: state.Profile.Account.ID, PreviousSessionID: &state.PreviousSessionID, AllowAccountChange: true}); err != nil {
 				return fmt.Errorf("sign-in not activated; retry `pb login`: %w", err)
 			}
@@ -300,11 +307,8 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		}
 		err = refreshSignedInDaemon(c.Context, cfg, e == nil && !activated && signInChanged(old.Account.ID, old.CLIClientSessionID, state.Profile.Account.ID, state.Profile.CLIClientSessionID))
 		finished = err == nil
-		endFinish(finished) // before any re-add prompt or the result lines
+		endFinish(finished) // before any re-add or the result lines
 		if err != nil {
-			if readd := readdRemovedComputer(c, cfg, store, issuer, state, err); readd != nil {
-				return readd
-			}
 			return browserLoginFailure{message: daemonRefreshFailureMessage(err), cause: err}
 		}
 		account := state.Profile.Account

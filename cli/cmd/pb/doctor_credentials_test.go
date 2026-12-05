@@ -33,10 +33,10 @@ func TestDoctorCountsRecentMachineCredentialRefusals(t *testing.T) {
 func TestDoctorFailsAMachineWhoseRenewalWasRefused(t *testing.T) {
 	refused := withDoctorDependencies(t.Context(), func(d *doctorDependencies) { d.renewalRefused = func() bool { return true } })
 	check := probeDoctorCredentials(refused)
-	if check.Code != "machine_credentials" || check.Status != doctorpkg.StatusFail || !strings.Contains(check.Recovery, "pb pair") {
+	if check.Code != "machine_credentials" || check.Status != doctorpkg.StatusFail || !strings.Contains(check.Recovery, "pb login") {
 		t.Fatalf("check %+v", check)
 	}
-	if !strings.Contains(check.Summary, "needs to sign in again") || !strings.Contains(machineSignInNotice(refused), "pb pair") {
+	if !strings.Contains(check.Summary, "needs to sign in again") || !strings.Contains(machineSignInNotice(refused), "pb login") {
 		t.Fatalf("doctor %q / status %q do not say the machine needs to sign in again", check.Summary, machineSignInNotice(refused))
 	}
 	accepted := withDoctorDependencies(t.Context(), func(d *doctorDependencies) { d.renewalRefused = func() bool { return false } })
