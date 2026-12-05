@@ -167,6 +167,7 @@ const phrases: Record<string, string> = {
   "managed_ssh.client_key_registered": "added an SSH key",
   "managed_ssh.client_key_revoked": "removed an SSH key",
   "github.oauth.connected": "connected GitHub",
+  "selfhost.installation_removed": "removed a self-hosted server",
   "team.created": "created the team",
   "team.invite": "invited someone to the team",
   "team.cancel_invite": "cancelled a team invitation",
