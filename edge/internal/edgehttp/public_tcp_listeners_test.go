@@ -23,12 +23,11 @@ type publicTCPAuthorityFixture struct {
 }
 
 func TestPublicTCPListenersBindBeforeReadyObservation(t *testing.T) {
-	probe, err := listenInPublicTCPRange()
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.Addr().(*net.TCPAddr).Port
-	_ = probe.Close()
+	retryOnPortInUse(t, 1, func(ports []uint16) error { return publicTCPBindBeforeReady(t, int(ports[0])) })
+}
+
+// publicTCPBindBeforeReady returns the node's bind error so the caller can retry with another port.
+func publicTCPBindBeforeReady(t *testing.T, port int) error {
 	authority := &publicTCPAuthorityFixture{}
 	routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	manager, err := NewPublicTCPListeners(PublicTCPListenerConfig{ListenHost: "127.0.0.1", Authority: authority, Routes: routes, Interval: time.Hour})
@@ -36,12 +35,12 @@ func TestPublicTCPListenersBindBeforeReadyObservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = manager.Start(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer manager.Shutdown(context.Background())
 	rule := route.RouteRule{Kind: route.TunnelTCP, PublicTCPListenerID: "listener_1", PublicTCPPort: uint16(port)}
 	if err = manager.PrepareTCPRoutes(t.Context(), []route.RouteRule{rule}); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	connection, err := net.DialTimeout("tcp", address, time.Second)
@@ -51,7 +50,7 @@ func TestPublicTCPListenersBindBeforeReadyObservation(t *testing.T) {
 	_ = connection.Close()
 	authority.set(publicTCPListenerDecision(port, "listener_1"))
 	if err = manager.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	manager.mu.Lock()
 	preparedUntil := manager.listeners["listener_1"].preparedUntil
@@ -59,6 +58,7 @@ func TestPublicTCPListenersBindBeforeReadyObservation(t *testing.T) {
 	if !preparedUntil.IsZero() {
 		t.Fatal("authoritative decision did not adopt prepared listener")
 	}
+	return nil
 }
 
 func (f *publicTCPAuthorityFixture) SnapshotForHost(ctx context.Context, hostname string) ([]connectorprotocol.IngressDecision, error) {
@@ -85,12 +85,11 @@ func publicTCPListenerDecision(port int, listener string) connectorprotocol.Ingr
 }
 
 func TestPublicTCPListenersBindPersistAndWithdrawExactReservation(t *testing.T) {
-	probe, err := listenInPublicTCPRange()
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.Addr().(*net.TCPAddr).Port
-	_ = probe.Close()
+	retryOnPortInUse(t, 1, func(ports []uint16) error { return publicTCPBindPersistAndWithdraw(t, int(ports[0])) })
+}
+
+// publicTCPBindPersistAndWithdraw returns the node's bind error so the caller can retry with another port.
+func publicTCPBindPersistAndWithdraw(t *testing.T, port int) error {
 	authority := &publicTCPAuthorityFixture{}
 	authority.set(publicTCPListenerDecision(port, "listener_1"))
 	routes, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
@@ -102,7 +101,7 @@ func TestPublicTCPListenersBindPersistAndWithdrawExactReservation(t *testing.T) 
 		t.Fatal(err)
 	}
 	if err := manager.Start(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer manager.Shutdown(context.Background())
 	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
@@ -113,7 +112,7 @@ func TestPublicTCPListenersBindPersistAndWithdrawExactReservation(t *testing.T) 
 	_ = connection.Close()
 	authority.set()
 	if err := manager.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if connection, err = net.DialTimeout("tcp", address, 100*time.Millisecond); err == nil {
 		_ = connection.Close()
@@ -121,7 +120,7 @@ func TestPublicTCPListenersBindPersistAndWithdrawExactReservation(t *testing.T) 
 	}
 	authority.set(publicTCPListenerDecision(port, "listener_2"))
 	if err := manager.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	manager.mu.Lock()
 	_, old := manager.listeners["listener_1"]
@@ -130,15 +129,15 @@ func TestPublicTCPListenersBindPersistAndWithdrawExactReservation(t *testing.T) 
 	if old || replacement == nil {
 		t.Fatalf("listener identity was not fenced: old=%v replacement=%v", old, replacement != nil)
 	}
+	return nil
 }
 
 func TestPublicTCPFatalAcceptWithdrawsOnlyItsIdentityAndRebinds(t *testing.T) {
-	probe, err := listenInPublicTCPRange()
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.Addr().(*net.TCPAddr).Port
-	_ = probe.Close()
+	retryOnPortInUse(t, 1, func(ports []uint16) error { return publicTCPFatalAcceptRebinds(t, int(ports[0])) })
+}
+
+// publicTCPFatalAcceptRebinds returns the node's bind error so the caller can retry with another port.
+func publicTCPFatalAcceptRebinds(t *testing.T, port int) error {
 	authority := &publicTCPAuthorityFixture{}
 	authority.set(publicTCPListenerDecision(port, "listener_1"))
 	routes, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
@@ -160,7 +159,7 @@ func TestPublicTCPFatalAcceptWithdrawsOnlyItsIdentityAndRebinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = manager.Start(context.WithValue(t.Context(), ctxKey{}, "borrowed")); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer manager.Shutdown(context.Background())
 	manager.mu.Lock()
@@ -186,7 +185,7 @@ func TestPublicTCPFatalAcceptWithdrawsOnlyItsIdentityAndRebinds(t *testing.T) {
 		t.Fatal("dead listener retained")
 	}
 	if err = manager.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	manager.mu.Lock()
 	replacement := manager.listeners["listener_1"]
@@ -211,6 +210,7 @@ func TestPublicTCPFatalAcceptWithdrawsOnlyItsIdentityAndRebinds(t *testing.T) {
 	if current != replacement {
 		t.Fatal("stale accept erased replacement")
 	}
+	return nil
 }
 
 func TestPublicTCPObservationKeepsMixedOperationalCause(t *testing.T) {
@@ -226,18 +226,44 @@ func TestPublicTCPObservationKeepsMixedOperationalCause(t *testing.T) {
 	}
 }
 
-// listenInPublicTCPRange returns a free loopback listener inside the public TCP range; an operating-system
-// chosen port could fall outside it, where the listeners refuse to bind.
+// drawnPublicPorts holds every port this test binary has drawn, so no two draws (or tests) share one.
+var drawnPublicPorts sync.Map
+
+// listenInPublicTCPRange returns a free loopback listener inside the public TCP range on a port not drawn before;
+// an operating-system chosen port could fall outside it, where the listeners refuse to bind.
 func listenInPublicTCPRange() (net.Listener, error) {
-	var err error
+	err := errors.New("every port tried was already drawn")
 	for range 200 {
-		var listener net.Listener
-		listener, err = net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(edgeports.PublicTCPMin+rand.IntN(edgeports.PublicTCPMax-edgeports.PublicTCPMin+1)))
-		if err == nil {
+		listener, listenErr := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(edgeports.PublicTCPMin+rand.IntN(edgeports.PublicTCPMax-edgeports.PublicTCPMin+1)))
+		if listenErr != nil {
+			err = listenErr
+			continue
+		}
+		if _, drawn := drawnPublicPorts.LoadOrStore(listener.Addr().(*net.TCPAddr).Port, true); !drawn {
 			return listener, nil
 		}
+		_ = listener.Close()
 	}
 	return nil, err
+}
+
+// retryOnPortInUse runs body with n distinct free public ports. The node under test binds them itself, so another
+// process can take one between the draw and the bind; EADDRINUSE from body then reruns it with fresh ports (5 tries).
+func retryOnPortInUse(t *testing.T, n int, body func(ports []uint16) error) {
+	t.Helper()
+	var err error
+	for range 5 {
+		ports := make([]uint16, n)
+		for i := range ports {
+			ports[i] = freePublicPort(t)
+		}
+		if err = body(ports); !errors.Is(err, syscall.EADDRINUSE) {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPublicTCPListenersRefusePortsOutsideTheRange(t *testing.T) {

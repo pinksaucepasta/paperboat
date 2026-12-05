@@ -172,6 +172,20 @@ func freePublicPort(t *testing.T) uint16 {
 	return uint16(probe.Addr().(*net.TCPAddr).Port)
 }
 
+// startForwarder attaches a holder's carrier for a free public port and starts a real forwarder that must bind it.
+func startForwarder(t *testing.T, allowed func(host, address string) bool) (port uint16, connector *datacarrier.Client) {
+	t.Helper()
+	retryOnPortInUse(t, 1, func(ports []uint16) error {
+		port = ports[0]
+		holder := newTCPNode(t, false, allowed)
+		connector, _ = tcpHolder(t, holder, port)
+		forwarder := newTCPNode(t, true, nil)
+		forwarder.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {holder}}}})
+		return forwarder.p.reconcile(t.Context())
+	})
+	return port, connector
+}
+
 func readStreamOpen(t *testing.T, connector *datacarrier.Client) (*datacarrier.Stream, datacarrier.StreamOpen) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -187,15 +201,7 @@ func readStreamOpen(t *testing.T, connector *datacarrier.Client) (*datacarrier.S
 }
 
 func TestForwardTCPFromNonHolder(t *testing.T) {
-	port := freePublicPort(t)
-	holder := newTCPNode(t, false, nil)
-	connector, _ := tcpHolder(t, holder, port)
-	forwarder := newTCPNode(t, true, nil)
-	dir := &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {holder}}}
-	forwarder.p.SetForwarding(ForwardHooks{Forwarder: dir})
-	if err := forwarder.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	port, connector := startForwarder(t, nil)
 	// The forwarder has no carrier and no decision: it listens only because the directory names the port.
 	visitor, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
 	if err != nil {
@@ -223,15 +229,8 @@ func TestForwardTCPFromNonHolder(t *testing.T) {
 }
 
 func TestForwardTCPPreservesVisitorAddressForIPRules(t *testing.T) {
-	port := freePublicPort(t)
 	// The owner denies 127.0.0.2; the forwarding node itself connects from 127.0.0.1.
-	holder := newTCPNode(t, false, func(_, address string) bool { return address != "127.0.0.2" })
-	connector, _ := tcpHolder(t, holder, port)
-	forwarder := newTCPNode(t, true, nil)
-	forwarder.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {holder}}}})
-	if err := forwarder.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	port, connector := startForwarder(t, func(_, address string) bool { return address != "127.0.0.2" })
 	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
 	denied, err := (&net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}}).Dial("tcp", address)
 	if err != nil {
@@ -265,14 +264,7 @@ func TestForwardTCPPreservesVisitorAddressForIPRules(t *testing.T) {
 // forwardTCPAllowlistCase (a part of TestForwardTCPPreservesVisitorAddressForIPRules): the owner's allowlist is evaluated on the attested visitor, exactly as for a direct one: the forwarding node's own
 // address (127.0.0.1) does not satisfy it, the visitor's (127.0.0.2) does.
 func forwardTCPAllowlistCase(t *testing.T) {
-	port := freePublicPort(t)
-	holder := newTCPNode(t, false, func(_, address string) bool { return address == "127.0.0.2" })
-	connector, _ := tcpHolder(t, holder, port)
-	forwarder := newTCPNode(t, true, nil)
-	forwarder.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {holder}}}})
-	if err := forwarder.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	port, connector := startForwarder(t, func(_, address string) bool { return address == "127.0.0.2" })
 	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
 	outside, err := net.Dial("tcp", address)
 	if err != nil {
@@ -298,14 +290,7 @@ func forwardTCPAllowlistCase(t *testing.T) {
 }
 
 func TestForwardTCPMeteredOnHolderOnly(t *testing.T) {
-	port := freePublicPort(t)
-	holder := newTCPNode(t, false, nil)
-	connector, _ := tcpHolder(t, holder, port)
-	forwarder := newTCPNode(t, true, nil)
-	forwarder.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {holder}}}})
-	if err := forwarder.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	port, connector := startForwarder(t, nil)
 	upload, reply := bytes.Repeat([]byte("u"), 40000), bytes.Repeat([]byte("r"), 30000)
 	inBefore, outBefore := edgetelemetry.TrafficTotals()
 	visitor, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
@@ -334,25 +319,28 @@ func TestForwardTCPMeteredOnHolderOnly(t *testing.T) {
 }
 
 func TestForwardTCPNotHolderTriesNextHolder(t *testing.T) {
-	port := freePublicPort(t)
-	stale := newTCPNode(t, false, nil) // listed as a holder, no decision and no carrier any more
-	holder := newTCPNode(t, false, nil)
-	connector, _ := tcpHolder(t, holder, port)
-	// A node with a decision but no attached carrier also refuses before the visitor is acknowledged.
-	noCarrier := newTCPNode(t, false, nil)
-	noCarrier.authority.set(publicTCPDecision(time.Now().UTC(), port))
-	if err := stale.p.InjectTCP(nil, port); err == nil || !errors.Is(err, errNoPublicTCPTunnel) {
-		t.Fatalf("a node without the tunnel took the visitor: %v", err)
-	}
-	if err := noCarrier.p.InjectTCP(nil, port); !errors.Is(err, errNoPublicTCPTunnel) {
-		t.Fatalf("a node without the carrier took the visitor: %v", err)
-	}
-	forwarder := newTCPNode(t, true, nil)
-	dir := &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {stale, noCarrier, holder}}}
-	forwarder.p.SetForwarding(ForwardHooks{Forwarder: dir})
-	if err := forwarder.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	var port uint16
+	var connector *datacarrier.Client
+	var dir *directory
+	retryOnPortInUse(t, 1, func(ports []uint16) error {
+		port = ports[0]
+		stale := newTCPNode(t, false, nil) // listed as a holder, no decision and no carrier any more
+		holder := newTCPNode(t, false, nil)
+		connector, _ = tcpHolder(t, holder, port)
+		// A node with a decision but no attached carrier also refuses before the visitor is acknowledged.
+		noCarrier := newTCPNode(t, false, nil)
+		noCarrier.authority.set(publicTCPDecision(time.Now().UTC(), port))
+		if err := stale.p.InjectTCP(nil, port); err == nil || !errors.Is(err, errNoPublicTCPTunnel) {
+			t.Fatalf("a node without the tunnel took the visitor: %v", err)
+		}
+		if err := noCarrier.p.InjectTCP(nil, port); !errors.Is(err, errNoPublicTCPTunnel) {
+			t.Fatalf("a node without the carrier took the visitor: %v", err)
+		}
+		forwarder := newTCPNode(t, true, nil)
+		dir = &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {stale, noCarrier, holder}}}
+		forwarder.p.SetForwarding(ForwardHooks{Forwarder: dir})
+		return forwarder.p.reconcile(t.Context())
+	})
 	visitor, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
 	if err != nil {
 		t.Fatal(err)
@@ -367,20 +355,28 @@ func TestForwardTCPNotHolderTriesNextHolder(t *testing.T) {
 }
 
 func TestPublicTCPListenersBindDirectoryPorts(t *testing.T) {
-	p1, p2, p3 := freePublicPort(t), freePublicPort(t), freePublicPort(t)
+	retryOnPortInUse(t, 3, func(ports []uint16) error { return bindDirectoryPorts(t, ports[0], ports[1], ports[2]) })
+}
+
+// bindDirectoryPorts returns the node's bind error so the caller can retry with other ports.
+func bindDirectoryPorts(t *testing.T, p1, p2, p3 uint16) error {
 	n := newTCPNode(t, true, nil)
 	dir := &directory{t: t, ports: []uint16{p1, p2}}
 	n.p.SetForwarding(ForwardHooks{Forwarder: dir})
 	if err := n.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
-	if !n.listening(int(p1)) || !n.listening(int(p2)) || n.listening(int(p3)) {
-		t.Fatalf("bound ports: p1=%v p2=%v p3=%v", n.listening(int(p1)), n.listening(int(p2)), n.listening(int(p3)))
+	// p3 is not in the directory: the node must not hold it (asked of the node, not by dialing: another process may own the port).
+	n.p.mu.Lock()
+	_, holdsP3 := n.p.listeners[nodemesh.TCPKey(p3)]
+	n.p.mu.Unlock()
+	if !n.listening(int(p1)) || !n.listening(int(p2)) || holdsP3 {
+		t.Fatalf("bound ports: p1=%v p2=%v p3 held by the node=%v", n.listening(int(p1)), n.listening(int(p2)), holdsP3)
 	}
 	// A port whose key disappears from the directory closes.
 	dir.setPorts(p1)
 	if err := n.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if !n.listening(int(p1)) || n.listening(int(p2)) {
 		t.Fatalf("after p2 left the directory: p1=%v p2=%v", n.listening(int(p1)), n.listening(int(p2)))
@@ -389,7 +385,7 @@ func TestPublicTCPListenersBindDirectoryPorts(t *testing.T) {
 	n.authority.set(publicTCPListenerDecision(int(p1), "listener_1"), publicTCPListenerDecision(int(p3), "listener_3"))
 	dir.setPorts(p1, p3)
 	if err := n.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	n.p.mu.Lock()
 	one, three := n.p.listeners["listener_1"], n.p.listeners[nodemesh.TCPKey(p1)]
@@ -406,11 +402,12 @@ func TestPublicTCPListenersBindDirectoryPorts(t *testing.T) {
 	n.authority.set()
 	dir.setPorts(p1, p3)
 	if err := n.p.reconcile(t.Context()); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if n.listenerCount() != 2 || !n.listening(int(p1)) {
 		t.Fatalf("after the decisions went away the directory ports must remain bound: %d listeners", n.listenerCount())
 	}
+	return nil
 }
 
 func TestPublicTCPListenersBindInBatches(t *testing.T) {
