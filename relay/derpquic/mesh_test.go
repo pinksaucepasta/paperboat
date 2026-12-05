@@ -361,9 +361,14 @@ func TestMeshDoesNotDoubleChargeAccountBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	eventually(t, func() bool { return b.server.Snapshot().BytesForwarded-before >= packets*size/2 })
-	if got := a.server.TakeAccountDemand()["account"].Offered; got < packets*size {
-		t.Fatalf("the ingress relay charges the account for what the sender offered: %d", got)
+	// The ingress relay offers each datagram to the budget as it reads it, which can trail the delivery of the first half under load.
+	var offered uint64
+	eventually(t, func() bool {
+		offered += a.server.TakeAccountDemand()["account"].Offered
+		return offered >= packets*size && b.server.Snapshot().BytesForwarded-before >= packets*size/2
+	})
+	if offered < packets*size {
+		t.Fatalf("the ingress relay charges the account for what the sender offered: %d", offered)
 	}
 	if got := b.server.TakeAccountDemand()["account"].Offered; got >= packets*size/4 {
 		t.Fatalf("the delivering relay charged the account budget again: %d", got)
