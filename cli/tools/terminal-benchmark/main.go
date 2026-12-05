@@ -426,6 +426,9 @@ func runProbe(ctx context.Context, writer io.Writer, matcher *streamMatcher, run
 		if lastErr == nil {
 			return time.Since(started), attempt + 1, nil
 		}
+		if ctx.Err() != nil {
+			return 0, attempt + 1, fmt.Errorf("wait for probe %d attempt %d: %w", index, attempt+1, ctx.Err())
+		}
 		if !errors.Is(lastErr, context.DeadlineExceeded) {
 			return 0, attempt + 1, fmt.Errorf("wait for probe %d attempt %d: %w", index, attempt+1, lastErr)
 		}
@@ -446,6 +449,11 @@ func waitUntilReady(ctx context.Context, writer io.Writer, matcher *streamMatche
 		attemptCancel()
 		if err == nil {
 			return 1, nil
+		}
+		// ctx first: its Done closes before readyCtx is cancelled, and the
+		// context-killed child's EOF can arrive in between.
+		if ctx.Err() != nil {
+			return 1, fmt.Errorf("wait for responsive shell: %w", ctx.Err())
 		}
 		if readyCtx.Err() != nil {
 			return 1, fmt.Errorf("wait for responsive shell: %w", readyCtx.Err())
