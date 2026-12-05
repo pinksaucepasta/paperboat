@@ -24,6 +24,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
+type serviceContextKey struct{}
+
+// requestCause prefers the service's stop cause: httpServer.Close can cancel a
+// request with plain Canceled before the service context's cause reaches it.
+func requestCause(ctx context.Context) error {
+	if service, ok := ctx.Value(serviceContextKey{}).(context.Context); ok && service.Err() != nil {
+		return context.Cause(service)
+	}
+	return context.Cause(ctx)
+}
+
 var errLocalServiceStopping = errors.New("local Paperboat service is restarting")
 
 const (
@@ -201,7 +212,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			if err != nil {
 				peer = Peer{UID: -1, GID: -1, PID: -1}
 			}
-			return context.WithValue(parent, peerContextKey{}, peer)
+			return context.WithValue(context.WithValue(parent, peerContextKey{}, peer), serviceContextKey{}, parent)
 		},
 	}
 	shutdownDone := make(chan struct{})
@@ -620,20 +631,22 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 	}
 	received := time.Now()
 	recordPeerStreamStep(request.Context(), "request_received", value, 0)
-	setupCtx, cancelSetup := context.WithCancel(request.Context())
+	setupCtx, cancelSetup := context.WithCancelCause(context.WithoutCancel(request.Context()))
 	processExit, closeProcessExit := watchProcessExit(peer.PID)
 	setupDone := make(chan struct{})
 	go func() {
 		defer close(setupDone)
 		select {
 		case <-processExit:
-			cancelSetup()
+			cancelSetup(context.Canceled)
+		case <-request.Context().Done():
+			cancelSetup(requestCause(request.Context()))
 		case <-setupCtx.Done():
 		}
 	}()
 	stream, err := s.config.PeerStreams.OpenPeerStream(setupCtx, peer, value)
 	setupCause := context.Cause(setupCtx)
-	cancelSetup()
+	cancelSetup(context.Canceled)
 	<-setupDone
 	closeProcessExit()
 	if err != nil || stream == nil {

@@ -641,10 +641,10 @@ func TestLocalAPIPeerStreamCancellationInterruptsSetup(t *testing.T) {
 			select {
 			case cause := <-canceled:
 				if shutdown && cause != errLocalServiceStopping {
-					t.Fatalf("service shutdown lost owning cause: %T", cause)
+					t.Fatalf("service shutdown lost owning cause: %v", cause)
 				}
 				if !shutdown && cause != context.Canceled {
-					t.Fatalf("caller cancellation changed cause: %T", cause)
+					t.Fatalf("caller cancellation changed cause: %v", cause)
 				}
 			case <-time.After(time.Second):
 				t.Fatal("server peer setup did not observe cancellation")
