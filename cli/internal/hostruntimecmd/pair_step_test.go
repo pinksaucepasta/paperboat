@@ -41,7 +41,8 @@ func TestPairStepOnATerminalSpinsThenLeavesOneFinishedLine(t *testing.T) {
 		if !strings.Contains(got, "\r\x1b[2K  [|] Connecting to Paperboat (0s)") || !strings.Contains(got, "  [/] Connecting") {
 			t.Fatalf("no ASCII spinner frames with elapsed time: %q", got)
 		}
-		if !strings.HasSuffix(got, "\r\x1b[2K  ["+mark+"] Connecting to Paperboat (0s)\n") || strings.Count(got, "\n") != 1 {
+		// The finished line's elapsed time may tick to 1s on a loaded runner; the first frame above is still (0s).
+		if !regexp.MustCompile(`\r\x1b\[2K  \[`+mark+`\] Connecting to Paperboat \(\d+s\)\n$`).MatchString(got) || strings.Count(got, "\n") != 1 {
 			t.Fatalf("line not cleaned up with %s: %q", mark, got)
 		}
 	}
