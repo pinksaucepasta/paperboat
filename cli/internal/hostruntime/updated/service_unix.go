@@ -72,14 +72,16 @@ type Config struct {
 	WorkerGID             int
 	SocketPath            string
 	Token                 []byte
-	RepositoryURL         string
-	MachineID             string
-	Health                workerupdate.HealthChecker
-	ActivationGate        workerupdate.ActivationGate
-	Events                workerupdate.EventSink
-	ActivationController  UnixActivationController
-	Participants          UnixParticipants
-	Environment           map[string]string
+	// OwnerStoppedFile is hostd's owner-stopped flag (hostdproto.OwnerStoppedFile); empty means never stopped.
+	OwnerStoppedFile     string
+	RepositoryURL        string
+	MachineID            string
+	Health               workerupdate.HealthChecker
+	ActivationGate       workerupdate.ActivationGate
+	Events               workerupdate.EventSink
+	ActivationController UnixActivationController
+	Participants         UnixParticipants
+	Environment          map[string]string
 	// RefreshManuals runs the committed executable's bundled-manual extractor.
 	// Failure is a warning only; it never fails the committed update.
 	PriorOwnerRecorded func(context.Context, workerupdate.Release) (bool, error)
@@ -146,8 +148,11 @@ func New(config Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	source := workerupdate.TUFSource{RepositoryURL: config.RepositoryURL, StateRoot: filepath.Join(config.StateRoot, "tuf"), MachineID: config.MachineID, FailureDomain: workerupdate.HostdFailureDomainSource{Client: client, MachineID: config.MachineID}, Deferral: deferral}
-	service := &Service{source: source, config: config, managerConfig: workerupdate.Config{StatePath: filepath.Join(config.StateRoot, "transaction.json"), Binary: config.Binary, BinaryStaged: config.BinaryStaged, Active: config.Active, OwnerUID: 0, OwnerGID: 0, Fetcher: source, Hostd: client, Health: config.Health, Gate: config.ActivationGate, Events: config.Events, MonitorWindow: 10 * time.Minute, HealthInterval: time.Second}}
+	ownerStopped := func() bool {
+		return config.OwnerStoppedFile != "" && hostdproto.OwnerStoppedAt(config.OwnerStoppedFile)
+	}
+	source := workerupdate.TUFSource{RepositoryURL: config.RepositoryURL, StateRoot: filepath.Join(config.StateRoot, "tuf"), MachineID: config.MachineID, FailureDomain: workerupdate.HostdFailureDomainSource{Client: client, MachineID: config.MachineID, OwnerStopped: ownerStopped}, Deferral: deferral}
+	service := &Service{source: source, config: config, managerConfig: workerupdate.Config{OwnerStopped: ownerStopped, StatePath: filepath.Join(config.StateRoot, "transaction.json"), Binary: config.Binary, BinaryStaged: config.BinaryStaged, Active: config.Active, OwnerUID: 0, OwnerGID: 0, Fetcher: source, Hostd: client, Health: config.Health, Gate: config.ActivationGate, Events: config.Events, MonitorWindow: 10 * time.Minute, HealthInterval: time.Second}}
 	service.authorize = source.AuthorizeRecovery
 	service.managerConfig.ApplyPrepared = service.applyPrepared
 	service.managerConfig.RecoverPrepared = service.recoverPrepared

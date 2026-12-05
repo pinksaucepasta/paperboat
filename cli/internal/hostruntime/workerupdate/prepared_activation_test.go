@@ -673,3 +673,43 @@ func TestPreparedActivationStatusShowsTheHealthDeadline(t *testing.T) {
 		t.Fatalf("status during the health check had no deadline: %v", seen)
 	}
 }
+
+// parkedGate is a parked hostd (`pb service stop`): it answers no update gate.
+type parkedGate struct{ calls int }
+
+func (g *parkedGate) refuse() error                                { g.calls++; return hostdproto.ErrNotReady }
+func (g *parkedGate) Candidate(context.Context, GateRequest) error { return g.refuse() }
+func (g *parkedGate) Drain(context.Context, GateRequest) error     { return g.refuse() }
+func (g *parkedGate) Active(context.Context, GateRequest) error    { return g.refuse() }
+func (g *parkedGate) Commit(context.Context, GateRequest) error    { return g.refuse() }
+func (g *parkedGate) Rollback(context.Context, GateRequest) error  { return g.refuse() }
+
+// A stopped machine's `pb update` and scheduled update apply: the parked hostd has no worker and answers no gate,
+// so the update asks neither, and the native installer's parked gate decides (update matrix 12-05, U1b).
+func TestPreparedUpdateOfOwnerStoppedMachineAsksNoHostdGate(t *testing.T) {
+	f := newFixture(t)
+	gate := &parkedGate{}
+	f.manager.config.Gate = gate
+	f.manager.config.OwnerStopped = func() bool { return true }
+	f.hostd.activeErr = hostdproto.ErrNotReady
+	f.manager.config.ApplyPrepared = func(ctx context.Context, a PreparedActivation) (installsource.Source, error) {
+		if err := a.Prepare(ctx); err != nil {
+			return installsource.Source{}, err
+		}
+		body, err := os.ReadFile(a.Executable)
+		if err != nil {
+			return installsource.Source{}, err
+		}
+		if err := os.WriteFile(f.paths.current, body, 0700); err != nil {
+			return installsource.Source{}, err
+		}
+		if err := a.Validate(ctx); err != nil {
+			return installsource.Source{}, err
+		}
+		return a.Source, nil
+	}
+	result, err := activatePrepared(context.Background(), f.manager, f.candidate)
+	if err != nil || !result.Updated || gate.calls != 0 {
+		t.Fatalf("result=%+v err=%v gate calls=%d", result, err, gate.calls)
+	}
+}

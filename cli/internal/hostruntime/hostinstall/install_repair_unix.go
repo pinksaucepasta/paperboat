@@ -25,7 +25,7 @@ func Commit(ctx context.Context, request Request) error {
 // commitPreparedInstallation is the separate commit step (commit-supplied): like every commit, it records the new
 // version only while that version's own hostd runs and answers (confirmCandidateHostd).
 func commitPreparedInstallation(ctx context.Context, request Request, paths installPaths) error {
-	if err := confirmCandidateHostd(ctx, request, paths); err != nil {
+	if err := confirmCandidateHostd(ctx, request, paths, hostdParked(paths)); err != nil {
 		return err
 	}
 	return commitPreparedInstallationLocked(ctx, request, paths, false)
@@ -224,7 +224,7 @@ func repairUnix(ctx context.Context, request Request, nativeLockHeld bool) (resu
 			return err
 		}
 		// A repair ends with its hostd running and answering as the installed version, like an update.
-		if err := confirmCandidateHostd(ctx, request, paths); err != nil {
+		if err := confirmCandidateHostd(ctx, request, paths, hostdParked(paths)); err != nil {
 			return err
 		}
 		if request.SessionOwnerGeneration, err = sourceGeneration(request.Source); err != nil {

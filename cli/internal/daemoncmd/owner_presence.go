@@ -61,14 +61,25 @@ func setHostdOwnerStopped(ctx context.Context, stopped bool) error {
 	if stopped {
 		operation = hostdproto.OwnerStop
 	}
-	if _, err := hostdOwnerControl(ctx, operation); err != nil {
+	settleCtx, cancel := context.WithTimeout(ctx, hostdOwnerSettle)
+	defer cancel()
+	// An update swaps hostd generations: between the old one stopping and the new one binding the socket nothing
+	// answers. Retry the ask until a hostd takes it, so the request is not lost (tailscale safesocket.ConnectContext
+	// retries while tailscaled is still starting).
+	for {
+		_, err := hostdOwnerControl(settleCtx, operation)
+		if err == nil {
+			break
+		}
 		if errors.Is(err, errNoHostd) {
 			return err
 		}
-		return fmt.Errorf("ask the Paperboat machine service to %s: %w", map[bool]string{true: "stop", false: "start"}[stopped], err)
+		select {
+		case <-settleCtx.Done():
+			return fmt.Errorf("ask the Paperboat machine service to %s: %w", map[bool]string{true: "stop", false: "start"}[stopped], err)
+		case <-time.After(ownerPollInterval):
+		}
 	}
-	settleCtx, cancel := context.WithTimeout(ctx, hostdOwnerSettle)
-	defer cancel()
 	var lastErr error
 	for {
 		state, err := hostdOwnerControl(settleCtx, hostdproto.OwnerState)

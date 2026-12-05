@@ -141,3 +141,28 @@ func TestSetHostdOwnerStoppedWaitsForTheRestartedHostd(t *testing.T) {
 		t.Fatalf("no hostd: %v", err)
 	}
 }
+
+// A `pb service start` that lands while an update swaps hostd generations (the old parked one stopped, the new one
+// not yet on the socket) is retried until the new hostd takes it, not lost.
+func TestServiceStartDuringHostdSwitchIsRetried(t *testing.T) {
+	old, oldPoll := hostdOwnerControl, ownerPollInterval
+	t.Cleanup(func() { hostdOwnerControl, ownerPollInterval = old, oldPoll })
+	ownerPollInterval = time.Millisecond
+	refused, started := 0, false
+	hostdOwnerControl = func(_ context.Context, operation string) (bool, error) {
+		if refused < 3 {
+			refused++
+			return false, errors.New("dial hostd socket: connection refused")
+		}
+		if operation == hostdproto.OwnerStart {
+			started = true
+		}
+		return !started, nil
+	}
+	if err := setHostdOwnerStopped(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if !started {
+		t.Fatal("owner_start was never delivered")
+	}
+}

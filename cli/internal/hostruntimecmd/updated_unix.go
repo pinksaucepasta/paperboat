@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
@@ -251,7 +252,7 @@ func runUpdated(ctx context.Context, args []string, _ io.Writer, stderr io.Write
 		return hostinstall.PreparedUpdateRecoveryStarted(ctx, uid, previousSource, candidateSource)
 	}, RecoverPrepared: func(ctx context.Context) (installsource.Source, error) {
 		return hostinstall.RecoverPreparedUpdate(ctx, uid)
-	}, LoadInstalledSource: loadInstalledSource, ApplyPrepared: applyPrepared, RecoveryExecutable: recoveryExecutable, AutomaticUpdates: installedSource.AutomaticUpdates, StateRoot: stateRoot, Binary: binary, BinaryRollback: binaryRollback, BinaryStaged: binaryStaged, Active: active, WorkerUID: uid, WorkerGID: gid, SocketPath: socket, Token: token, RepositoryURL: repository, MachineID: machineID, Health: updated.HTTPHealth{Endpoint: healthURL}, ControlSocket: controlSocket, Participants: participants, ActivationController: service.UnixUpdateActivator{Platform: runtime.GOOS, UID: uid, Runner: service.ExecRunner{}}, Environment: environment, RefreshManuals: refreshManuals, ReconcileCarrier: func(ownerCtx context.Context) error {
+	}, LoadInstalledSource: loadInstalledSource, ApplyPrepared: applyPrepared, RecoveryExecutable: recoveryExecutable, AutomaticUpdates: installedSource.AutomaticUpdates, StateRoot: stateRoot, Binary: binary, BinaryRollback: binaryRollback, BinaryStaged: binaryStaged, Active: active, WorkerUID: uid, WorkerGID: gid, SocketPath: socket, Token: token, OwnerStoppedFile: filepath.Join(filepath.Dir(tokenPath), "hostd", hostdproto.OwnerStoppedFile), RepositoryURL: repository, MachineID: machineID, Health: updated.HTTPHealth{Endpoint: healthURL}, ControlSocket: controlSocket, Participants: participants, ActivationController: service.UnixUpdateActivator{Platform: runtime.GOOS, UID: uid, Runner: service.ExecRunner{}}, Environment: environment, RefreshManuals: refreshManuals, ReconcileCarrier: func(ownerCtx context.Context) error {
 		return hostinstall.ReconcileInstalledCarrier(ownerCtx, "u"+strconv.Itoa(uid))
 	}, SessionOwners: func(ownerCtx context.Context) (sessionowner.Coordinator, error) {
 		return hostinstall.InstalledSessionOwnerCoordinator(ownerCtx, uid)

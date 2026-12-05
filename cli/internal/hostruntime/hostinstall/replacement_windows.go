@@ -849,7 +849,8 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	// A new hostd generation takes the worker listener over while the serving one finishes its accepted work, so
 	// nothing drains for it (install_unix.go hostdHandover).
 	// A parked hostd (`pb stop`) admits no maintenance and has nothing to drain.
-	handover := windowsHostdHandover(layout.Instance, request.Source) || windowsHostdParked(request.StateRoot)
+	parked := windowsHostdParked(request.StateRoot)
+	handover := windowsHostdHandover(layout.Instance, request.Source) || parked
 	cutover := func(ctx context.Context) error {
 		if present && abort == nil && !handover {
 			timeout := hooks.DrainTimeout
@@ -882,6 +883,13 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	}
 	if err := current.KeepDisabled(ctx, before); err != nil {
 		return hostInstallFailure("keep disabled Paperboat services disabled", err)
+	}
+	if parked {
+		// The stopped previous generation's service goes now, not at the next reconcile: a reboot must not start it
+		// beside the committed one (install_unix.go retireParked).
+		if err := removeWindowsHostdGenerations(ctx, layout.Instance, sourceGenerationOrAbsent(request.Source), false); err != nil {
+			return hostInstallFailure("the update applied, but the previous hostd service could not be removed; run pb doctor", err)
+		}
 	}
 	return nil
 }

@@ -292,3 +292,23 @@ func TestTUFSourceRefusesReleaseWhenMachineClockIsFarBehind(t *testing.T) {
 		}
 	}
 }
+
+// A stopped machine's parked hostd answers no target: the release check resolves the standalone domain itself.
+func TestHostdFailureDomainOfOwnerStoppedMachineIsStandalone(t *testing.T) {
+	source := HostdFailureDomainSource{Client: refusingGateClient{}, MachineID: "machine_1", OwnerStopped: func() bool { return true }}
+	request := FailureDomainRequest{ReleaseID: "rel_1", Version: "2026.08.31.1", ManifestSHA256: strings.Repeat("a", 64), PlanSHA256: strings.Repeat("b", 64), MachineID: "machine_1", Platform: "linux", Architecture: "amd64"}
+	domain, err := source.ResolveFailureDomain(context.Background(), request)
+	if err != nil || domain != hostdproto.UpdateGateScopeStandalone {
+		t.Fatalf("domain=%q err=%v", domain, err)
+	}
+	source.OwnerStopped = func() bool { return false }
+	if _, err := source.ResolveFailureDomain(context.Background(), request); !errors.Is(err, ErrFailureDomainUnavailable) {
+		t.Fatalf("serving machine with a refusing hostd: err=%v", err)
+	}
+}
+
+type refusingGateClient struct{}
+
+func (refusingGateClient) UpdateGate(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
+	return hostdproto.UpdateGateResponse{}, hostdproto.ErrNotReady
+}
