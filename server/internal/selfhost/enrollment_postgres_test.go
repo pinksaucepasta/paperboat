@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,7 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 	service.TrustDocuments = func(context.Context) ([]byte, []byte, error) {
 		return json.RawMessage(`{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"claim-test","x":"dGVzdA"}]}`), json.RawMessage(`{"version":1,"revocations":[]}`), nil
 	}
+	var helperLog *os.File // the latest helper's output
 	newHelper := func(extra ...string) (string, string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -81,6 +83,11 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 			t.Fatal("helper omitted code")
 		}
 		command = exec.Command(binary, "serve", "--state-dir", dir)
+		// Kept so a failed request to the helper can be attributed (2/30 flaked with only "request failed").
+		if helperLog, err = os.Create(filepath.Join(t.TempDir(), "helper.log")); err != nil {
+			t.Fatal(err)
+		}
+		command.Stdout, command.Stderr = helperLog, helperLog
 		if err = command.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -175,6 +182,11 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = service.Enroll(ctx, account, request, false); !errors.Is(err, ErrRevoked) {
+		var failure *requestNodeFailure
+		if errors.As(err, &failure) {
+			out, _ := os.ReadFile(helperLog.Name())
+			t.Logf("status %d cause %v; helper output:\n%s", failure.status, failure.cause, out)
+		}
 		t.Fatalf("removed claim resumed: %v", err)
 	}
 	// An operator's claim of a pbh install is Paperboat's own node: global, in the operator region named at install
