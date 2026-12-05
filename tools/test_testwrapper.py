@@ -188,6 +188,19 @@ class WrapperTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
+    def test_a_package_killed_by_a_signal_is_not_excused_by_a_failing_test_that_passes_on_retry(self):
+        sys.dont_write_bytecode = True
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('testwrapper', WRAPPER)
+        wrapper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wrapper)
+        result = wrapper.Result()
+        for event in ({'Action': 'run', 'Package': 'm/p', 'Test': 'TestA'}, {'Action': 'fail', 'Package': 'm/p', 'Test': 'TestA'},
+                      {'Action': 'output', 'Package': 'm/p', 'Output': 'signal: killed\n'}, {'Action': 'fail', 'Package': 'm/p'}):
+            result.add(event)
+        result.finish()
+        self.assertEqual(result.broken, {'m/p': 'panic'})
+
     def test_rerun_keeps_build_flags_and_replaces_the_selection(self):
         sys.dont_write_bytecode = True
         import importlib.util

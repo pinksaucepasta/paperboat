@@ -102,7 +102,7 @@ class Result:
         output = event.get('Output', '')
         if action == 'build-fail' or event.get('FailedBuild'):
             self.build_failed = True
-        if output.startswith(('panic: ', 'fatal error: ')):
+        if output.startswith(('panic: ', 'fatal error: ', 'signal: ', '*** Test killed')):  # a signal kills the binary: no rerun excuses it
             self.panicked.add(package)
         race = output == RACE_MARKERS[0] or RACE_MARKERS[1] in output
         if not test:
