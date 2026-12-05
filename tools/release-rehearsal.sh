@@ -118,7 +118,7 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
        "verify_backup": pg + " /dbscripts/verify-backup.sh",
        "sql": "docker exec -i paperboat-postgres-1 psql -U paperboat -XAt -d paperboat",
        "console": f"{work}/console.sh {{commit}}", "share": 5, "probe_seconds": 30, "traffic_seconds": 60,
-       "region_seconds": 20, "interval": 10, "state_dir": f"{work}/state",
+       "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/state",
        "vantages": [{"name": n, "host": "local", "check": f"{work}/vantage.sh {n}"} for n in ("india", "eu", "us")],
        "regions": [{"name": n, "host": "local", "vantage": n, "revision":
                     "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}",

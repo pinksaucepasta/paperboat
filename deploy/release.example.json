@@ -13,6 +13,7 @@
   "probe_seconds": 600,
   "traffic_seconds": 1800,
   "region_seconds": 600,
+  "settle_seconds": 300,
   "interval": 60,
   "vantages": [
     {"name": "india", "host": "root@<india node>", "check": "docker exec pb-canary python3 /opt/probe/status_report.py --check"},

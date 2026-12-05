@@ -13,8 +13,8 @@ Steps, in order; a red step rolls back that step and stops, nothing goes further
               server 5xx in support_report_groups since the share started
   promote     canary share off, rollout-server.py --image: drained handover, then post-deploy migrations; the canary
               container keeps running as the next release's canary slot
-  regions     each region in order: pbh install of the new relay and edge, then the other regions' vantages stay green
-              for region_seconds; red rolls that region back
+  regions     each region in order: pbh install of the new relay and edge, then the other regions' vantages are retried
+              until one round is green (settle_seconds) and then stay green for region_seconds; red rolls that region back
   console     the console command (tools/console-prod.sh at this commit), which keeps the old slot when the new one fails
 Exit: 0 done, 1 a step was red and rolled back, 2 a rollback failed or the post-deploy migrations failed (act by hand),
 3 refused before anything changed (commit not on main, deploy lock held).
@@ -120,6 +120,19 @@ class Release:
                 return
             self.sleep(self.c.get("interval", 60))
 
+    def settle(self, seconds, what, vantages):
+        """Before a region's hold: a new node reaches the probes late (the canary daemon's signed relay set refreshes on its own
+        schedule, resolvers keep a name's earlier answer for its TTL), so the other regions' checks are retried until one round
+        is green, for at most `seconds`; only then does the hold start, and the hold still has to stay green throughout."""
+        deadline = self.wall() + seconds
+        while True:
+            try:
+                return self.hold(0, what, vantages=vantages)
+            except Red:
+                if self.wall() >= deadline:
+                    raise
+            self.sleep(min(self.c.get("interval", 60), max(0, deadline - self.wall())))
+
     def probes(self):
         self.hold(self.c.get("probe_seconds", 600), "canary probes", canary_api=True)
 
@@ -161,7 +174,9 @@ class Release:
             try:
                 self.must(rc, out, f"installing on {region['name']}")
                 others = [v for v in self.c["vantages"] if v["name"] != region["vantage"]]
-                self.hold(self.c.get("region_seconds", 600), f"{region['name']}: the other regions' probes", vantages=others)
+                what = f"{region['name']}: the other regions' probes"
+                self.settle(self.c.get("settle_seconds", 300), what + " (waiting for the new node to reach them)", others)
+                self.hold(self.c.get("region_seconds", 600), what, vantages=others)
             except Red:
                 self.current_region = region
                 raise

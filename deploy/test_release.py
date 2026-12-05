@@ -121,6 +121,22 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("--relay-image relay:old --edge-image edge:old", installs[1][1])
         self.assertNotIn("eu", state["regions"])
 
+    def test_a_new_node_that_reaches_the_probes_late_settles_before_the_hold(self):
+        fake = Fake()
+        r_calls, late = [], {"left": 2}
+
+        def sh(host, script):
+            r_calls.append((host, script))
+            if host == "v-us" and late["left"] and any("install --relay-image relay:new" in s and h == "edge-india" for h, s in r_calls):
+                late["left"] -= 1  # the first two rounds after India's install: its relay is not in the set yet
+                return 1, "relay set names no key"
+            return original(host, script)
+        original, fake.sh = fake.sh, sh
+        code, state, said = run(fake)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(late["left"], 0)
+        self.assertFalse(any("relay:old" in s for _, s in r_calls))
+
     def test_post_deploy_migration_failure_stops_without_rollback(self):
         fake = Fake(red="paperboat --image srv:new", code=release.POST_DEPLOY_FAILED)
         code, state, said = run(fake)
