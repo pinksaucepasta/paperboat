@@ -25,6 +25,7 @@ func TestRefreshLocalInventoryAsksTheDaemon(t *testing.T) {
 		w.Header().Set("X-Paperboat-Protocol", localapi.ProtocolV1)
 		w.WriteHeader(http.StatusNoContent)
 	}))
+	_ = server.Listener.Close() // NewUnstartedServer opened its own TCP listener
 	server.Listener = listener
 	server.Start()
 	t.Cleanup(server.Close) // Close waits for the connection goroutines, so none outlives the test

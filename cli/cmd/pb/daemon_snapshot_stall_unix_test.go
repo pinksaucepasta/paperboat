@@ -21,8 +21,10 @@ func TestDaemonSnapshotPeeksAreBoundedByAStalledDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := make(chan net.Conn, 64) // accepted, held open, never answered
+	acceptDone := make(chan struct{})
 	t.Cleanup(func() {
 		_ = listener.Close()
+		<-acceptDone
 		for {
 			select {
 			case connection := <-held:
@@ -33,6 +35,7 @@ func TestDaemonSnapshotPeeksAreBoundedByAStalledDaemon(t *testing.T) {
 		}
 	})
 	go func() {
+		defer close(acceptDone)
 		for {
 			connection, err := listener.Accept()
 			if err != nil {

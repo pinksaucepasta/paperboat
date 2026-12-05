@@ -86,16 +86,19 @@ func TestAccessMachineForwardsFreshAuthorizedFlowsAndHalfClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer origin.Close()
-	serveDone := make(chan struct{})
+	var served sync.WaitGroup // the accept loop and every connection goroutine end before the test does
+	t.Cleanup(func() { _ = origin.Close(); served.Wait() })
+	served.Add(1)
 	go func() {
-		defer close(serveDone)
+		defer served.Done()
 		for {
 			connection, acceptErr := origin.Accept()
 			if acceptErr != nil {
 				return
 			}
+			served.Add(1)
 			go func(c net.Conn) {
+				defer served.Done()
 				defer c.Close()
 				request, _ := io.ReadAll(c)
 				if len(request) > 0 {
@@ -153,8 +156,6 @@ func TestAccessMachineForwardsFreshAuthorizedFlowsAndHalfClose(t *testing.T) {
 		t.Fatalf("runtime dials=%d machine=%q port=%d closed=%v", runtime.dials, runtime.machine, runtime.port, runtime.closed)
 	}
 	runtime.mu.Unlock()
-	_ = origin.Close()
-	<-serveDone
 }
 
 func TestAccessMachineRuntimeErrorIsActionableAndDoesNotListen(t *testing.T) {
