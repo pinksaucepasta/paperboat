@@ -121,7 +121,7 @@ func TestUnderSessionLockReleasesOnEveryExitOnPostgres(t *testing.T) {
 	key, seed := fmt.Sprintf("under-session-lock-test/%d", time.Now().UnixNano()), int64(7312)
 	takenAtOnce := func(step string) {
 		t.Helper()
-		quick, stop := context.WithTimeout(ctx, 2*time.Second)
+		quick, stop := context.WithTimeout(ctx, 5*time.Second) // a discarded session ends asynchronously (see above)
 		defer stop()
 		if err := store.UnderSessionLock(quick, key, seed, func(context.Context) error { return nil }); err != nil {
 			t.Fatalf("after %s the lock was not free: %v", step, err)
@@ -153,12 +153,16 @@ func TestUnderSessionLockReleasesOnEveryExitOnPostgres(t *testing.T) {
 			return ctx.Err()
 		})
 	}()
-	<-running
-	held, stop := context.WithTimeout(ctx, 300*time.Millisecond)
-	if err := store.UnderSessionLock(held, key, seed, func(context.Context) error { return nil }); err == nil {
-		t.Fatal("a second caller took the lock while fn held it")
+	select {
+	case <-running:
+	case err := <-done:
+		t.Fatalf("the holder returned before fn ran: %v", err)
 	}
-	stop()
+	held, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer stop()
+	if err := store.UnderSessionLock(held, key, seed, func(context.Context) error { return nil }); !errors.Is(err, ErrSessionLockBusy) {
+		t.Fatalf("a second caller while fn held the lock: %v, want ErrSessionLockBusy", err)
+	}
 	cancelCaller()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled caller: %v", err)
