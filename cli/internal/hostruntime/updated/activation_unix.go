@@ -1086,9 +1086,30 @@ func abandonCandidate(ctx context.Context, manager candidateAbandoner, cause err
 // lookup may have been unknown. An unknown answer here is not an error: the check's own resolution reports a
 // failing lookup.
 func (s *Service) reevaluateActivePolicy(ctx context.Context) {
-	if manager := s.currentManager(); manager != nil {
-		_ = s.markRefusedActive(ctx, manager)
+	manager := s.currentManager()
+	if manager == nil {
+		return
 	}
+	// The signed lookup runs without the activation lock (offline it hangs to its deadline, and a held lock refused
+	// every local update as busy: S11, 2026-12-05); only the write takes it, and waits for the next check while an
+	// activation holds it.
+	var version string
+	var refused bool
+	if _, err := manager.MarkActiveRefused(ctx, func(active workerupdate.Release) bool {
+		version, refused = active.Version, s.refusedByPolicy(ctx, active)
+		return false
+	}); err != nil || !refused {
+		return
+	}
+	lock, err := unixActivationLock(s.config.StateRoot)
+	if err != nil {
+		return
+	}
+	defer lock.Close()
+	if handoff, err := readUnixHandoff(s.config.StateRoot); err != nil || handoff != nil || s.refreshManager() != nil {
+		return
+	}
+	_, _ = s.currentManager().MarkActiveRefused(ctx, func(active workerupdate.Release) bool { return active.Version == version })
 }
 
 // markRefusedActive records release_revoked when signed policy refuses the active version (a recovery put back a
@@ -1096,13 +1117,15 @@ func (s *Service) reevaluateActivePolicy(ctx context.Context) {
 // every update check (reevaluateActivePolicy), so a lookup that fails now (network, expired metadata) changes
 // nothing and is asked again at the next check.
 func (s *Service) markRefusedActive(ctx context.Context, manager *workerupdate.Manager) error {
-	_, err := manager.MarkActiveRefused(ctx, func(active workerupdate.Release) bool {
-		if active.LocalSource != nil && active.LocalSource.Distribution != installsource.Official {
-			return false // a custom build is not bound by signed policy
-		}
-		return errors.Is(s.authorize(ctx, active.Version, active.Platform, active.Architecture), workerupdate.ErrReleaseRevoked)
-	})
+	_, err := manager.MarkActiveRefused(ctx, func(active workerupdate.Release) bool { return s.refusedByPolicy(ctx, active) })
 	return err
+}
+
+func (s *Service) refusedByPolicy(ctx context.Context, active workerupdate.Release) bool {
+	if active.LocalSource != nil && active.LocalSource.Distribution != installsource.Official {
+		return false // a custom build is not bound by signed policy
+	}
+	return errors.Is(s.authorize(ctx, active.Version, active.Platform, active.Architecture), workerupdate.ErrReleaseRevoked)
 }
 
 func (s *Service) resolveUnixPreparedRelease(ctx context.Context, handoff *unixActivationHandoff, manager *workerupdate.Manager) (workerupdate.Release, error) {
