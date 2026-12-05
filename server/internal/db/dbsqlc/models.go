@@ -2732,6 +2732,8 @@ type Session struct {
 	WorkosRefreshTokenCiphertext []byte
 	WorkosAccessExpiresAt        sql.NullTime
 	WorkosSubject                sql.NullString
+	RefreshLeaseUntil            sql.NullTime
+	RefreshLeaseHolder           sql.NullString
 }
 
 type SessionRecording struct {

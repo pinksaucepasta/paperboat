@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -18,8 +19,13 @@ const workOSSessionSelect = `SELECT s.id, s.user_id, s.workos_refresh_token_ciph
 		WHERE s.session_hash=$1 AND s.workos_session_id=$2 AND coalesce(s.workos_subject,u.workos_subject)=$3
 		AND u.status='active' AND s.revoked_at IS NULL AND s.expires_at>now()`
 
-// workOSRevokeGrace lets a concurrent rotation's short write land before a refusal revokes.
-const workOSRevokeGrace = time.Second
+// workOSRefreshLease is how long one process may hold a session's refresh. It outlasts the
+// whole shared refresh (workOSRefreshDeadline), so a live holder never loses its lease;
+// a crashed holder's lease simply expires.
+const (
+	workOSRefreshLease    = 60 * time.Second
+	workOSRefreshDeadline = 45 * time.Second
+)
 
 type workOSSessionRow struct {
 	id, userID string
@@ -29,10 +35,10 @@ type workOSSessionRow struct {
 }
 
 // refreshWorkOSSession rotates the WorkOS refresh token without holding a database
-// transaction across the provider call. Requests for one session share a single call
-// in this process (as teleport lib/web/sessions.go sessionGroup does); across processes
-// the write is a compare-and-set on the session version, so a lost race keeps the token
-// another process stored and never overwrites or revokes a newer rotation.
+// transaction or row lock across the provider call. Requests for one session share a
+// single call in this process (as teleport lib/web/sessions.go sessionGroup does); across
+// processes a short lease on the session row lets only one holder send the single-use
+// token, and the others wait for its stored result.
 func (s *Service) refreshWorkOSSession(ctx context.Context, sessionHash, subject, sessionID string) error {
 	refresher, ok := s.verifier.(interface {
 		RefreshSession(context.Context, string) (WorkOSProfile, error)
@@ -47,7 +53,7 @@ func (s *Service) refreshWorkOSSession(ctx context.Context, sessionHash, subject
 	// One caller's cancellation must not fail the others waiting on the shared call;
 	// the provider timeout below still bounds it.
 	result := s.workOSRefresh.DoChan(row.id, func() (any, error) {
-		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), workOSRefreshDeadline)
 		defer cancel()
 		return nil, s.rotateWorkOSSession(shared, refresher.RefreshSession, sessionHash, subject, sessionID)
 	})
@@ -76,11 +82,16 @@ func (s *Service) readWorkOSSession(ctx context.Context, sessionHash, subject, s
 }
 
 func (s *Service) rotateWorkOSSession(ctx context.Context, refresh func(context.Context, string) (WorkOSProfile, error), sessionHash, subject, sessionID string) error {
-	// Re-read inside the shared call: a request that waited on an earlier flight sees its result.
-	row, fresh, err := s.readWorkOSSession(ctx, sessionHash, subject, sessionID)
-	if err != nil || fresh {
+	row, holder, err := s.leaseWorkOSRefresh(ctx, sessionHash, subject, sessionID)
+	if err != nil || holder == "" {
 		return err
 	}
+	defer func() { // no-op once the write or a revoke cleared the lease
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, _ = s.db.SQL().ExecContext(releaseCtx, `UPDATE paperboat.sessions SET refresh_lease_until=NULL, refresh_lease_holder=NULL
+			WHERE id=$1 AND refresh_lease_holder=$2`, row.id, holder)
+	}()
 	refreshToken, err := secrets.Decrypt(s.providerEncryptionKey, row.ciphertext)
 	if err != nil {
 		return fmt.Errorf("decrypt workos refresh credential: %w", err)
@@ -105,7 +116,7 @@ func (s *Service) rotateWorkOSSession(ctx context.Context, refresh func(context.
 		return errors.Join(ErrWorkOSTemporarilyUnavailable, err, providerCtx.Err())
 	}
 	if err != nil {
-		return s.revokeWorkOSSession(ctx, row, sessionHash, subject, sessionID)
+		return s.revokeWorkOSSession(ctx, row, holder, sessionHash, subject, sessionID)
 	}
 	if profile.Subject != subject || profile.SessionID != sessionID || strings.TrimSpace(profile.Email) == "" || profile.Impersonator ||
 		profile.RefreshToken == "" || !s.now().Before(profile.AccessExpiresAt) {
@@ -125,8 +136,8 @@ func (s *Service) rotateWorkOSSession(ctx context.Context, refresh func(context.
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `UPDATE paperboat.sessions SET workos_refresh_token_ciphertext=$1,
-		workos_access_expires_at=$2, updated_at=now(), version=version+1
-		WHERE id=$3 AND version=$4 AND revoked_at IS NULL`, replacement, profile.AccessExpiresAt, row.id, row.version)
+		workos_access_expires_at=$2, refresh_lease_until=NULL, refresh_lease_holder=NULL, updated_at=now(), version=version+1
+		WHERE id=$3 AND version=$4 AND refresh_lease_holder=$5 AND revoked_at IS NULL`, replacement, profile.AccessExpiresAt, row.id, row.version, holder)
 	if err != nil {
 		return err
 	}
@@ -182,19 +193,41 @@ func (s *Service) rotateWorkOSSession(ctx context.Context, refresh func(context.
 	return tx.Commit()
 }
 
-// revokeWorkOSSession ends a session WorkOS refused, unless another process rotated it
-// meanwhile: then the refusal was for the superseded token and the stored one stands.
-func (s *Service) revokeWorkOSSession(ctx context.Context, row workOSSessionRow, sessionHash, subject, sessionID string) error {
-	// Another server may have sent the same token first and be about to store its rotation
-	// (its refusal reached us before its write). Give that short write time to land.
-	// shortcut: a fixed grace, not a cross-process lock; use an advisory lock if logs show revokes racing rotations.
-	select {
-	case <-ctx.Done():
-		return errors.Join(ErrWorkOSTemporarilyUnavailable, ctx.Err())
-	case <-time.After(workOSRevokeGrace):
+// leaseWorkOSRefresh makes this process the only one that sends the session's refresh token,
+// or waits for the holder's stored result. holder is "" when the stored session is fresh.
+func (s *Service) leaseWorkOSRefresh(ctx context.Context, sessionHash, subject, sessionID string) (workOSSessionRow, string, error) {
+	holder := rand.Text()
+	for {
+		row, fresh, err := s.readWorkOSSession(ctx, sessionHash, subject, sessionID)
+		if err != nil || fresh {
+			return row, "", err
+		}
+		result, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.sessions
+			SET refresh_lease_until=now()+make_interval(secs => $3), refresh_lease_holder=$2
+			WHERE id=$1 AND version=$4 AND revoked_at IS NULL AND (refresh_lease_until IS NULL OR refresh_lease_until<now())`,
+			row.id, holder, workOSRefreshLease.Seconds(), row.version)
+		if err != nil {
+			return row, "", err
+		}
+		if n, err := result.RowsAffected(); err != nil {
+			return row, "", err
+		} else if n == 1 {
+			return row, holder, nil
+		}
+		select {
+		case <-ctx.Done():
+			return row, "", errors.Join(ErrWorkOSTemporarilyUnavailable, ctx.Err())
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
-	result, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.sessions SET revoked_at=now(), workos_refresh_token_ciphertext=NULL, updated_at=now(), version=version+1
-		WHERE id=$1 AND version=$2`, row.id, row.version)
+}
+
+// revokeWorkOSSession ends a session WorkOS refused. Only the lease holder of the unchanged
+// version revokes, so a refusal can never end a session another process rotated.
+func (s *Service) revokeWorkOSSession(ctx context.Context, row workOSSessionRow, holder, sessionHash, subject, sessionID string) error {
+	result, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.sessions SET revoked_at=now(), workos_refresh_token_ciphertext=NULL,
+		refresh_lease_until=NULL, refresh_lease_holder=NULL, updated_at=now(), version=version+1
+		WHERE id=$1 AND version=$2 AND refresh_lease_holder=$3`, row.id, row.version, holder)
 	if err != nil {
 		return err
 	}

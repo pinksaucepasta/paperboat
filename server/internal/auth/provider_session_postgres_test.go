@@ -149,29 +149,70 @@ func TestWorkOSRefreshFailureHoldsNoLockPostgres(t *testing.T) {
 	if got := storedRefreshToken(t, store, v.before.Subject); got != "before-refresh" {
 		t.Fatal("refresh token changed on a failed refresh")
 	}
+	var leased bool
+	if err := store.SQL().QueryRow(`SELECT refresh_lease_holder IS NOT NULL FROM paperboat.sessions WHERE workos_subject=$1`, v.before.Subject).Scan(&leased); err != nil || leased {
+		t.Fatalf("refresh lease kept after a failed refresh: leased=%v err=%v", leased, err)
+	}
 }
 
-// Another server rotates the token around this one's WorkOS call: the stored rotation
-// wins, and a refusal for the superseded token does not revoke the session, also when
-// the other server's write lands after the refusal returns.
+// Two server processes (two Services, one database) refresh one session at once: the
+// lease lets exactly one call WorkOS, nobody is signed out, both see the new token.
+func TestWorkOSRefreshTwoServersSingleCallPostgres(t *testing.T) {
+	s, v, store, token := newRefreshLockService(t, rotated)
+	other := NewService(store, audit.NewWriter(store), v, []string{"refresh-lock-test-key"}, false)
+	other.RequireWorkOSSessions(refreshTestKey)
+	var wg sync.WaitGroup
+	errs := make([]error, 4)
+	for i := range errs {
+		server := s
+		if i%2 == 1 {
+			server = other
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = authenticate(server, token) }()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("caller %d: %v", i, err)
+		}
+	}
+	if n := v.calls.Load(); n != 1 {
+		t.Fatalf("WorkOS refresh calls = %d, want 1", n)
+	}
+	if got := storedRefreshToken(t, store, v.before.Subject); got != "after-refresh" {
+		t.Fatal("rotated refresh token not stored")
+	}
+}
+
+// A lease holder that crashed mid-refresh blocks others only until its lease expires.
+func TestWorkOSRefreshCrashedLeaseExpiresPostgres(t *testing.T) {
+	s, v, store, token := newRefreshLockService(t, rotated)
+	if _, err := store.SQL().Exec(`UPDATE paperboat.sessions SET refresh_lease_until=now()+interval '1 second', refresh_lease_holder='crashed' WHERE workos_subject=$1`, v.before.Subject); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := authenticate(s, token); err != nil {
+		t.Fatal(err)
+	}
+	if v.calls.Load() != 1 || time.Since(started) < 900*time.Millisecond {
+		t.Fatalf("calls=%d after %v: want one call after the crashed lease expired", v.calls.Load(), time.Since(started))
+	}
+	if got := storedRefreshToken(t, store, v.before.Subject); got != "after-refresh" {
+		t.Fatal("rotated refresh token not stored")
+	}
+}
+
+// The token is rotated behind this server's back while it waits on WorkOS: the stored
+// rotation wins, and a refusal for the superseded token does not revoke the session.
 func TestWorkOSRefreshLostRaceKeepsStoredTokenPostgres(t *testing.T) {
 	invalid := func(WorkOSProfile) (WorkOSProfile, error) { return WorkOSProfile{}, ErrWorkOSInvalidSession }
 	for name, result := range map[string]func(WorkOSProfile) (WorkOSProfile, error){
-		"success": rotated, "invalid": invalid, "invalid-before-write": invalid,
+		"success": rotated, "invalid": invalid,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, v, store, token := newRefreshLockService(t, result)
 			v.during = func(t *testing.T) {
-				if name == "invalid-before-write" {
-					done := make(chan struct{})
-					t.Cleanup(func() { <-done })
-					go func() {
-						defer close(done)
-						time.Sleep(workOSRevokeGrace / 2)
-						rotateAsOtherServer(t, store, v.before.Subject)
-					}()
-					return
-				}
 				rotateAsOtherServer(t, store, v.before.Subject)
 			}
 			if err := authenticate(s, token); err != nil {
