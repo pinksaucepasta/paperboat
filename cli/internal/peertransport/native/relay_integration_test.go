@@ -23,12 +23,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"tailscale.com/envknob"
 	"tailscale.com/tailcfg"
 )
 
 func TestNativeSessionOverAuthenticatedDERPQUIC(t *testing.T) {
 	t.Setenv("IN_TS_TEST", "true")
-	t.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	// magicsock registers this knob at init, so os env set by t.Setenv is never read.
+	envknob.SetenvForTest(t, "TS_DEBUG_ALWAYS_USE_DERP", "true")
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
