@@ -215,6 +215,40 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result.failure, {('m/p', 'TestA'): 'boom\n'})
         self.assertEqual(result.output, {})
 
+    def test_a_runtime_crash_banner_after_the_tests_is_not_excused(self):
+        sys.dont_write_bytecode = True
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('testwrapper', WRAPPER)
+        wrapper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wrapper)
+        result = wrapper.Result()
+        for event in ({'Action': 'run', 'Package': 'm/p', 'Test': 'TestA'}, {'Action': 'fail', 'Package': 'm/p', 'Test': 'TestA'},
+                      {'Action': 'output', 'Package': 'm/p', 'Output': 'SIGSEGV: segmentation violation\n'}, {'Action': 'fail', 'Package': 'm/p'}):
+            result.add(event)
+        result.finish()
+        self.assertEqual(result.broken, {'m/p': 'panic'})
+
+    def test_a_first_failure_longer_than_the_retry_budget_still_gets_a_cut_off_retry(self):
+        sys.dont_write_bytecode = True
+        import importlib.util
+        import time
+        spec = importlib.util.spec_from_file_location('testwrapper', WRAPPER)
+        wrapper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wrapper)
+        first = wrapper.Result()
+        first.seconds[('m/p', 'TestA')] = 450  # 1.5 x 450 s does not fit the 600 s the whole run may spend retrying
+        commands = []
+        def fake_run(command, printer, saved):
+            commands.append(command)
+            again = wrapper.Result()
+            again.passed.add(('m/p', 'TestA'))
+            return again
+        wrapper.run = fake_run
+        attempts, passed = wrapper.retry(['go', 'test'], [], [], 'm/p', 'TestA', first, False, None, time.monotonic() + 600)
+        self.assertEqual((attempts, passed), (1, True))
+        timeout = next(t for t in commands[0] if t.startswith('-timeout='))
+        self.assertLessEqual(int(timeout[len('-timeout='):-1]), 600)
+
     def test_rerun_keeps_build_flags_and_replaces_the_selection(self):
         sys.dont_write_bytecode = True
         import importlib.util

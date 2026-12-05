@@ -99,6 +99,8 @@ def report(repo, records, run_gh=gh):
             continue
         try:
             issues = open_titled(repo, title, run_gh)
+            for extra in issues[1:]:  # two runs that overlapped and both missed the other's issue: the older one stays
+                run_gh("issue", "close", str(extra), "--repo", repo, "--reason", "not planned", "--comment", f"Duplicate of #{issues[0]}.")
             if issues:
                 run_gh("issue", "comment", str(issues[0]), "--repo", repo, "--body-file", "-", stdin=body(record))
             else:

@@ -51,6 +51,11 @@ class Flaky(unittest.TestCase):
         self.assertIn(("issue", "close", "101"), [c[0][:3] for c in gh.calls])
         self.assertEqual([c[0][:3] for c in gh.calls if c[0][1] == "comment"], [("issue", "comment", "50")])
 
+    def test_a_duplicate_left_by_overlapping_runs_is_closed_by_the_next_run(self):
+        gh = FakeGh([{"number": 50, "title": "flaky test: m/p.TestA"}, {"number": 51, "title": "flaky test: m/p.TestA"}])
+        flaky_issues.report("o/r", [REC], gh)
+        self.assertEqual(gh.issues, {50: "flaky test: m/p.TestA"})
+
     def test_a_failing_gh_is_reported_and_the_other_tests_still_go(self):
         calls = []
         def gh(*args, stdin=None):

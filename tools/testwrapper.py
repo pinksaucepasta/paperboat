@@ -144,7 +144,7 @@ class Result:
         output = event.get('Output', '')
         if action == 'build-fail' or event.get('FailedBuild'):
             self.build_failed = True
-        if output.startswith(('panic: ', 'fatal error: ', 'signal: ', '*** Test killed')):  # a signal kills the binary: no rerun excuses it
+        if output.startswith(('panic: ', 'fatal error: ', 'signal: ', '*** Test killed')) or re.match(r'SIG[A-Z]+: ', output):  # a signal kills the binary: no rerun excuses it
             self.panicked.add(package)
         race = output == RACE_MARKERS[0] or RACE_MARKERS[1] in output
         if not test:
@@ -240,13 +240,15 @@ def retry(go_test, items, tail, package, test, first, verbose, saved, deadline):
     timeout, spent, attempts = attempt_timeout(first.seconds.get((package, test), 0), caller_timeout(items, tail)), 0.0, 0
     tail = without_timeout(tail)
     while attempts < MAX_RETRIES and (attempts < MIN_RETRIES or spent < RETRY_BUDGET):
-        if time.monotonic() + timeout > deadline:
+        remaining = int(deadline - time.monotonic())
+        if remaining < 1:
             print(f'testwrapper: not retrying {package}.{test} again: the run\'s retry time is used up', flush=True)
             break
+        this = min(timeout, remaining)  # a long first failure still gets a retry, cut off when the run's retry time ends
         attempts += 1
         start = time.monotonic()
         print(f'\ntestwrapper: retry {attempts} of {package}.{test}', flush=True)
-        again = run(rerun_command(go_test, items, tail, package, test, timeout), gotest_json.Printer(verbose), saved)
+        again = run(rerun_command(go_test, items, tail, package, test, this), gotest_json.Printer(verbose), saved)
         spent += time.monotonic() - start
         # The retry as a whole must be good: a test that "passed" next to a crash or a TestMain failure did not.
         if (package, test) in again.passed and again.exit == 0 and not again.failed and not again.failed_packages and not again.build_failed:
