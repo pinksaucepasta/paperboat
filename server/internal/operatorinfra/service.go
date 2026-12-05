@@ -197,13 +197,27 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 	}
 	// wake is set only when the operation runs: a replay of the same key answers the stored result and wakes nobody.
 	wake := false
+	var probe ingressProbe
+	if in.Action == "verify-ingress" {
+		if in.Revision < 1 {
+			return out, ErrInvalid
+		}
+		// Probe outside the transaction (up to 12 s); mutate re-checks the operator and the record is fenced.
+		var role, status string
+		err := s.store.Pool().QueryRow(ctx, `SELECT role,status FROM operator_accounts WHERE id=$1`, actor).Scan(&role, &status)
+		if err == pgx.ErrNoRows || err == nil && (status != "active" || role != "admin") {
+			return out, ErrForbidden
+		} else if err != nil {
+			return out, err
+		}
+		if probe, err = s.probeNodeIngress(ctx, in.NodeID, in.Revision); err != nil {
+			return out, err
+		}
+	}
 	err := s.mutate(ctx, actor, key, "node."+in.Action, in.NodeID, in, &out, func(ctx context.Context, tx *db.Tx) error {
 		switch in.Action {
 		case "verify-ingress":
-			if in.Revision < 1 {
-				return ErrInvalid
-			}
-			if err := s.verifyNodeIngress(ctx, tx, in.NodeID, in.Revision); err != nil {
+			if err := recordNodeIngress(ctx, tx, probe); err != nil {
 				return err
 			}
 		case "site":

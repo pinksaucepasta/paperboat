@@ -8,38 +8,55 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 )
 
-// verifyNodeIngress probes a ready managed edge's public address with its own credential and records the verified
-// addresses, fenced on the probed process epoch, endpoint, revision (0: the current one) and credential.
-func (s *Service) verifyNodeIngress(ctx context.Context, tx *db.Tx, node string, revision int64) error {
+// ingressProbe is a finished probe of one node: what was probed and the addresses it answered from.
+type ingressProbe struct {
+	node, host, epoch string
+	revision          int64
+	runtimeHash       []byte
+	v4, v6            any
+}
+
+// probeNodeIngress probes a ready managed edge's public address with its own credential (revision 0: the current one).
+// It holds no transaction: the probe takes up to 12 s and recordNodeIngress re-checks everything it read.
+// Prior art: teleport lib/backend/backend.go ConditionalUpdate (read, work outside the backend, compare-and-set write).
+func (s *Service) probeNodeIngress(ctx context.Context, node string, revision int64) (ingressProbe, error) {
 	var host, epoch string
 	var cipher, runtimeHash, pin []byte
-	err := tx.QueryRow(ctx, `SELECT n.endpoint_host,n.process_epoch,m.runtime_ciphertext,m.runtime_hash,m.revision,n.tls_spki_sha256 FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id JOIN operator_regions r ON r.id=m.region_id WHERE n.id=$1 AND ($2=0 OR m.revision=$2) AND m.retired_at IS NULL AND r.enabled AND n.state='ready' AND n.ready AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now() AND 'edge'=ANY(n.roles)`, node, revision).Scan(&host, &epoch, &cipher, &runtimeHash, &revision, &pin)
+	err := s.store.Pool().QueryRow(ctx, `SELECT n.endpoint_host,n.process_epoch,m.runtime_ciphertext,m.runtime_hash,m.revision,n.tls_spki_sha256 FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id JOIN operator_regions r ON r.id=m.region_id WHERE n.id=$1 AND ($2=0 OR m.revision=$2) AND m.retired_at IS NULL AND r.enabled AND n.state='ready' AND n.ready AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now() AND 'edge'=ANY(n.roles)`, node, revision).Scan(&host, &epoch, &cipher, &runtimeHash, &revision, &pin)
 	if err == pgx.ErrNoRows {
-		return ErrConflict
+		return ingressProbe{}, ErrConflict
 	}
 	if err != nil {
-		return err
+		return ingressProbe{}, err
 	}
 	credential, err := secrets.Decrypt(s.key, cipher)
 	if err != nil {
-		return err
+		return ingressProbe{}, err
 	}
 	check := sha256.Sum256([]byte(credential))
 	if !bytes.Equal(check[:], runtimeHash) {
-		return ErrConflict
+		return ingressProbe{}, ErrConflict
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	v4, v6, err := s.probeIngress(probeCtx, host, node, credential, pin)
 	if err != nil {
-		return ErrConflict
+		return ingressProbe{}, ErrConflict
 	}
-	tag, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes n SET public_ingress_ipv4=$3::inet,public_ingress_ipv6=$4::inet,public_ingress_verified_at=now() WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$5 AND n.state='ready' AND n.ready AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now() AND 'edge'=ANY(n.roles) AND EXISTS (SELECT 1 FROM managed_node_authority m JOIN operator_regions r ON r.id=m.region_id WHERE m.node_id=n.id AND m.revision=$6 AND m.runtime_hash=$7 AND m.retired_at IS NULL AND r.enabled)`, node, epoch, v4, v6, host, revision, runtimeHash)
+	return ingressProbe{node: node, host: host, epoch: epoch, revision: revision, runtimeHash: runtimeHash, v4: v4, v6: v6}, nil
+}
+
+// recordNodeIngress records a probe's addresses, fenced on the probed process epoch, endpoint, revision and
+// credential: a node that changed while it was probed is not marked verified.
+func recordNodeIngress(ctx context.Context, exec interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, p ingressProbe) error {
+	tag, err := exec.Exec(ctx, `UPDATE control_tunnel_nodes n SET public_ingress_ipv4=$3::inet,public_ingress_ipv6=$4::inet,public_ingress_verified_at=now() WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$5 AND n.state='ready' AND n.ready AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now() AND 'edge'=ANY(n.roles) AND EXISTS (SELECT 1 FROM managed_node_authority m JOIN operator_regions r ON r.id=m.region_id WHERE m.node_id=n.id AND m.revision=$6 AND m.runtime_hash=$7 AND m.retired_at IS NULL AND r.enabled)`, p.node, p.epoch, p.v4, p.v6, p.host, p.revision, p.runtimeHash)
 	if err != nil {
 		return err
 	}
@@ -98,7 +115,10 @@ WHERE n.state='ready' AND n.ready AND n.public_ingress_verified_at IS NULL AND '
 		if now.Before(r.next) {
 			continue
 		}
-		err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return s.verifyNodeIngress(ctx, tx, node, 0) })
+		p, err := s.probeNodeIngress(ctx, node, 0)
+		if err == nil {
+			err = recordNodeIngress(ctx, s.store.Pool(), p) // one fenced statement: no transaction needed
+		}
 		s.ingressMu.Lock()
 		if err == nil {
 			delete(s.ingressRetries, node)
