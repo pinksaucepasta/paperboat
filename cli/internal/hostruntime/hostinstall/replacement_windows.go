@@ -332,6 +332,11 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 	if err := removeWindowsHostdGenerations(ctx, s.layout.Instance, sourceGenerationOrAbsent(*state.Source), false); err != nil {
 		return err
 	}
+	// So does its sshd generation: a rollback leaves only the restored version (update matrix 12-05 S2/S5 found
+	// PaperboatSshd-<failed version> still Running after the rollback).
+	if err := retireWindowsSSHGenerationsExcept(ctx, config.OwnerSID, *state.Source); err != nil {
+		return err
+	}
 	if err := terminateStaleWindowsRuntimeProcesses(ctx, s.layout.Binary, staleWindowsRuntimeProcessPattern); err != nil {
 		return err
 	}

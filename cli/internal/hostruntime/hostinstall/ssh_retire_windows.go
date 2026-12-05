@@ -48,3 +48,25 @@ func pruneWindowsSSHGenerations(ctx context.Context, carrier CarrierConfig, curr
 	}
 	return nil
 }
+
+// Seams for tests of retireWindowsSSHGenerationsExcept.
+var (
+	listWindowsSSHGenerations  = windowsopenssh.ListGenerations
+	retireWindowsSSHGeneration = windowsopenssh.RetireGeneration
+)
+
+// retireWindowsSSHGenerationsExcept stops and removes every sshd generation not of keep, without the carrier's
+// drain check: a rollback ends the failed version's connections with its other services.
+func retireWindowsSSHGenerationsExcept(ctx context.Context, ownerSID string, keep installsource.Source) error {
+	generations, err := listWindowsSSHGenerations(ctx, ownerSID)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, generation := range generations {
+		if generation.Source.SHA256 != keep.SHA256 {
+			result = errors.Join(result, retireWindowsSSHGeneration(ctx, generation))
+		}
+	}
+	return result
+}
