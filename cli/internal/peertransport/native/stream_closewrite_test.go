@@ -31,6 +31,10 @@ func selfSignedTLS(t *testing.T) *tls.Config {
 	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, NextProtos: []string{"closewrite-test"}, InsecureSkipVerify: true}
 }
 
+// slowRunnerQUIC gives test setup room on a slow CI runner: quic-go's default 5 s HandshakeIdleTimeout failed the
+// handshake ("timeout: no recent network activity", #116) before closeSendSide ever ran. Test setup only.
+var slowRunnerQUIC = &quic.Config{HandshakeIdleTimeout: 30 * time.Second}
+
 // The FIN towards a client that already stopped reading is moot: quic-go's Close fails with a plain error for a send
 // side the peer canceled, and streamConn.CloseWrite names it net.ErrClosed so the SSH bridge sees the client's read side
 // as done.
@@ -43,7 +47,7 @@ func TestCloseWriteAfterThePeerStoppedReadingIsClosed(t *testing.T) {
 
 func closeWriteAfterThePeerStoppedReading(t *testing.T, accept bool) {
 	config := selfSignedTLS(t)
-	listener, err := quic.ListenAddr("127.0.0.1:0", config, nil)
+	listener, err := quic.ListenAddr("127.0.0.1:0", config, slowRunnerQUIC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,9 +66,9 @@ func closeWriteAfterThePeerStoppedReading(t *testing.T, accept bool) {
 		stream, acceptErr := connection.AcceptStream(context.Background())
 		got <- accepted{stream: stream, err: acceptErr}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	connection, err := quic.DialAddr(ctx, listener.Addr().String(), config, nil)
+	connection, err := quic.DialAddr(ctx, listener.Addr().String(), config, slowRunnerQUIC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +123,7 @@ func TestCloseWriteFailureOtherThanThePeerStoppingReadingStaysAnError(t *testing
 func openedServerStream(t *testing.T) (*quic.Stream, *quic.Stream, *quic.Conn) {
 	t.Helper()
 	config := selfSignedTLS(t)
-	listener, err := quic.ListenAddr("127.0.0.1:0", config, nil)
+	listener, err := quic.ListenAddr("127.0.0.1:0", config, slowRunnerQUIC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,9 +142,9 @@ func openedServerStream(t *testing.T) (*quic.Stream, *quic.Stream, *quic.Conn) {
 		stream, acceptErr := connection.AcceptStream(context.Background())
 		got <- accepted{stream: stream, err: acceptErr}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	connection, err := quic.DialAddr(ctx, listener.Addr().String(), config, nil)
+	connection, err := quic.DialAddr(ctx, listener.Addr().String(), config, slowRunnerQUIC)
 	if err != nil {
 		t.Fatal(err)
 	}
