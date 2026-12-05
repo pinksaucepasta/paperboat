@@ -19,3 +19,12 @@ func TestNativeUsageAuthoritiesIndexedByWorkspaceOnPostgres(t *testing.T) {
 		t.Fatal("native_usage_authorities has no valid index on (workspace_id, resource_kind, resource_id)")
 	}
 }
+
+// The per-second team entitlement expiry reads the next due paid team workspace from this index instead of every billing workspace.
+func TestBillingWorkspacesTeamExpiryIndexOnPostgres(t *testing.T) {
+	f := newCeilingTeam(t)
+	if f.value(`SELECT count(*) FROM pg_index WHERE indrelid='paperboat.billing_workspaces'::regclass AND indisvalid
+		AND pg_get_indexdef(indexrelid) LIKE '%(period_end, id) WHERE ((team_id IS NOT NULL) AND (state = ANY (ARRAY[''active''::text, ''trialing''::text])))'`) != 1 {
+		t.Fatal("billing_workspaces has no valid partial index on paid team (period_end, id)")
+	}
+}
