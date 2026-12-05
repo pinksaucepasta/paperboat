@@ -640,27 +640,16 @@ func (m *mx) upgradeOffline() error {
 	return errors.Join(upgradeErr, ruleErr)
 }
 
-// upgradeNetworkDown takes every network link of the machine down for the upgrade (the daemon reports
-// network_down, not only an unreachable server) and restores the links and the default route after.
+// upgradeNetworkDown drops all of the machine's egress but loopback for the upgrade (no network at all, not only
+// the server) and restores it after.
 func (m *mx) upgradeNetworkDown() error {
-	const links = `ls /sys/class/net | grep -vx lo`
-	_, downErr := m.docker(m.name, "sh", "-c", "for i in $("+links+"); do ip link set $i down; done")
-	upgradeErr := downErr
-	if downErr == nil {
-		// The daemon shows network_down after a few seconds; until then it reads as control_plane_unavailable.
-		upgradeErr = waitFor(90*time.Second, func() error {
-			out, err := m.pb(m.name, "doctor", "--json") // exits non-zero while unhealthy; the output still names the item
-			if !strings.Contains(out, "network_down") {
-				return fmt.Errorf("the daemon does not report network_down yet (%v)", err)
-			}
-			return nil
-		})
+	rule := []string{"OUTPUT", "!", "-o", "lo", "-m", "comment", "--comment", "e2e-s11n", "-j", "DROP"}
+	if _, err := m.docker(m.name, append([]string{"iptables", "-I"}, rule...)...); err != nil {
+		return err
 	}
-	if upgradeErr == nil {
-		upgradeErr = m.upgradeWith("/home/pbt/pb-cand-ok")
-	}
-	_, linkErr := m.docker(m.name, "sh", "-c", "for i in $("+links+"); do ip link set $i up; done; ip route replace default via "+m.gateway)
-	return errors.Join(upgradeErr, linkErr)
+	upgradeErr := m.upgradeWith("/home/pbt/pb-cand-ok")
+	_, ruleErr := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...)
+	return errors.Join(upgradeErr, ruleErr)
 }
 
 func (m *mx) backOnline(before, after mxSnap) error {
