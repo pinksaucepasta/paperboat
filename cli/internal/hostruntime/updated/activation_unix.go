@@ -739,10 +739,12 @@ func unixParticipantReady(probe UnixParticipantProbe, version string, baseline U
 	if baseline.State == "degraded" && !baseline.ControlPlaneUnavailableOnly && probe.State == "degraded" {
 		return nil
 	}
-	// A control plane that cannot be reached, or that refuses this version (the very case an update
-	// repairs), must not make the update impossible: the daemon may come back degraded for that same
-	// reason as long as it kept the machines it had cached.
-	if baseline.State == "degraded" && baseline.ControlPlaneUnavailableOnly && probe.State == "degraded" && probe.ControlPlaneUnavailableOnly && probe.Machines >= baseline.Machines {
+	// An update needs no server: the daemon may come back degraded only because the control plane cannot be
+	// reached (or refuses this version, the very case an update repairs), as long as it kept the machines it had
+	// cached; it reconnects later (offline until revoked; update matrix S11, 2026-12-05: offline upgrades waited
+	// for the server, then rolled back). Prior art: tailscale's client update restarts the unit with no server
+	// step (clientupdate/clientupdate.go:948-1000).
+	if probe.State == "degraded" && probe.ControlPlaneUnavailableOnly && probe.Machines >= baseline.Machines {
 		return nil
 	}
 	return &activationFailure{phase: "participant", reason: "daemon_state", state: probe.State, cause: ErrParticipantReadiness}
@@ -1231,11 +1233,6 @@ func ClassifyParticipant(probe UnixParticipantProbe, version string, baseline Un
 	err := unixParticipantReady(probe, version, baseline, requireInventory)
 	switch {
 	case err == nil:
-		return ParticipantReadyNow, nil
-	case probe.Running && probe.Version == version && probe.State == "degraded" && probe.ControlPlaneUnavailableOnly:
-		// An update needs no server: the new version commits offline and reconnects later (offline until revoked;
-		// update matrix S11, 2026-12-05: it waited for the server, then rolled back). Prior art: tailscale's
-		// client update restarts the unit with no server step (clientupdate/clientupdate.go:948-1000).
 		return ParticipantReadyNow, nil
 	case probe.Running && probe.Version == version && probe.State == "degraded":
 		return ParticipantDegradedLocally, err

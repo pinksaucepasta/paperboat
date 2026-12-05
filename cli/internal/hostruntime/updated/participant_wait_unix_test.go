@@ -49,6 +49,14 @@ func TestSignedUpdateCommitsWithoutTheServer(t *testing.T) {
 	if took, err := wait([]UnixParticipantProbe{waiting}, true, 2*time.Second); err != nil || took > 500*time.Millisecond {
 		t.Fatalf("candidate offline from the server: err=%v after %v, want an immediate commit", err, took)
 	}
+	// Offline does not excuse an old updater or a lost machine cache.
+	oldUpdater, lostCache := waiting, waiting
+	oldUpdater.UpdaterVersion, lostCache.Machines = "1", 0
+	for name, probe := range map[string]UnixParticipantProbe{"old updater": oldUpdater, "lost machine cache": lostCache} {
+		if _, err := wait([]UnixParticipantProbe{probe}, true, 2*time.Second); err == nil {
+			t.Fatalf("offline candidate with %s committed", name)
+		}
+	}
 	if took, err := wait([]UnixParticipantProbe{local}, true, 2*time.Second); err == nil || took > 1500*time.Millisecond {
 		t.Fatalf("locally degraded candidate: err=%v after %v, want a failure once the settle window passed", err, took)
 	}
