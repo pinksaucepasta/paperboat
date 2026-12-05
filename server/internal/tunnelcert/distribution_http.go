@@ -949,13 +949,15 @@ func (h *DistributionHub) startOnDemand(parent context.Context, identity Distrib
 // before the request's deadline with "not yet" while the issuance carries on for the edge's next request.
 // Prior art: certmagic's on-demand obtain waits on the in-flight issuance for the same name
 // (handshake.go obtainOnDemandCertificate, obtainCertWaitChans, bounded wait).
+var errOnDemandWait = errors.New("on-demand wait ended")
+
 func (h *DistributionHub) awaitOnDemand(parent context.Context, identity DistributionNodeIdentity, hostname string) error {
 	wait := onDemandWait
 	if deadline, ok := parent.Deadline(); ok {
 		// End our wait before the request's own deadline, so the edge gets "not yet" (409), never the router's 503.
 		wait = min(wait, time.Until(deadline)*4/5)
 	}
-	ctx, cancel := context.WithTimeout(parent, wait)
+	ctx, cancel := context.WithTimeoutCause(parent, wait, errOnDemandWait)
 	defer cancel()
 	delay := 250 * time.Millisecond
 	for {
@@ -965,10 +967,11 @@ func (h *DistributionHub) awaitOnDemand(parent context.Context, identity Distrib
 		case <-flight.done:
 			err = flight.err
 		case <-ctx.Done():
-			if parent.Err() != nil {
-				return parent.Err() // the edge went away: the handler answers 499
+			// Our own timer decides, not parent.Err(): a late timer on a loaded host also finds the parent expired.
+			if errors.Is(context.Cause(ctx), errOnDemandWait) {
+				return ErrCertificateNotReady // our wait ran out; the issuance continues
 			}
-			return ErrCertificateNotReady // our wait ran out; the issuance continues
+			return parent.Err() // the edge went away: the handler answers 499
 		}
 		if err == nil || !issuancePending(err) {
 			return err

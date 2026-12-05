@@ -117,6 +117,30 @@ func TestOnDemandIssuanceOutlivesTheRequestThatStartedIt(t *testing.T) {
 	}
 }
 
+// expiredParent reports a deadline ahead but is already expired, as a parent is when our wait's timer fires
+// late on a loaded host.
+type expiredParent struct{ context.Context }
+
+func (expiredParent) Deadline() (time.Time, bool) {
+	return time.Now().Add(100 * time.Millisecond), true
+}
+func (expiredParent) Err() error { return context.DeadlineExceeded }
+
+// When our wait and the request's deadline end together, the edge still gets "not yet", never issuance_failed.
+func TestOnDemandWaitEndingWithTheRequestIsNotReady(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	hub := &DistributionHub{onDemand: func(context.Context, DistributionNodeIdentity, string) error {
+		<-block
+		return nil
+	}}
+	identity := DistributionNodeIdentity{NodeID: "edge_01", ProcessEpoch: "epoch_0001"}
+	err := hub.awaitOnDemand(expiredParent{context.Background()}, identity, "leaf.example.test")
+	if !errors.Is(err, ErrCertificateNotReady) {
+		t.Fatalf("awaitOnDemand = %v, want not-ready", err)
+	}
+}
+
 // Issuances outliving their requests are bounded: past the cap a request is "not yet", never a new goroutine.
 func TestOnDemandFlightsAreBounded(t *testing.T) {
 	hub := &DistributionHub{flights: map[string]*onDemandFlight{}}
