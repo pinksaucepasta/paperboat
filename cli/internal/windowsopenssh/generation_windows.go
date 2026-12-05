@@ -292,7 +292,7 @@ func generationArguments(d GenerationDescriptor) []string {
 func generationServiceMatches(configuration mgr.Config, d GenerationDescriptor) bool {
 	args, err := windows.DecomposeCommandLine(configuration.BinaryPathName)
 	expected := append([]string{d.Executable}, generationArguments(d)...)
-	if err != nil || len(args) != len(expected) || !sameCleanPath(args[0], expected[0]) || !strings.EqualFold(configuration.ServiceStartName, "LocalSystem") || configuration.StartType != mgr.StartAutomatic || configuration.ErrorControl != mgr.ErrorNormal || configuration.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+	if err != nil || len(args) != len(expected) || !sameCleanPath(args[0], expected[0]) || !strings.EqualFold(configuration.ServiceStartName, "LocalSystem") || configuration.StartType != mgr.StartAutomatic && configuration.StartType != mgr.StartDisabled || configuration.ErrorControl != mgr.ErrorNormal || configuration.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 		return false
 	}
 	for i := 1; i < len(args); i++ {
@@ -331,6 +331,10 @@ func installGenerationService(ctx context.Context, d GenerationDescriptor) error
 	}
 	if err := item.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
 		return err
+	}
+	// SCM refuses to start a service its owner set Disabled; one still running is kept as it is (update matrix S10).
+	if status, err := item.Query(); configuration.StartType == mgr.StartDisabled && err == nil && status.State == svc.Running {
+		return nil
 	}
 	if err := item.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return err

@@ -117,6 +117,18 @@ func TestPrivilegedWindowsServiceIdentityContract(t *testing.T) {
 	if !validPrivilegedWindowsServiceConfig(config, mgr.StartAutomatic, mgr.ErrorNormal) {
 		t.Fatal("valid LocalSystem service identity rejected")
 	}
+	config.StartType = mgr.StartDisabled // the owner's choice, update matrix S10
+	if !validPrivilegedWindowsServiceConfig(config, mgr.StartAutomatic, mgr.ErrorNormal) {
+		t.Fatal("service the owner set Disabled rejected")
+	}
+	if validPrivilegedWindowsServiceConfig(config, mgr.StartAutomatic, mgr.ErrorSevere) {
+		t.Fatal("wrong error control accepted")
+	}
+	config.StartType = mgr.StartManual
+	if validPrivilegedWindowsServiceConfig(config, mgr.StartAutomatic, mgr.ErrorNormal) {
+		t.Fatal("manual start type accepted")
+	}
+	config.StartType = mgr.StartAutomatic
 	config.ServiceStartName = "Paperboat"
 	if validPrivilegedWindowsServiceConfig(config, mgr.StartAutomatic, mgr.ErrorNormal) {
 		t.Fatal("mutable service account accepted")

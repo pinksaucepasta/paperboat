@@ -83,7 +83,7 @@ func InstallService(ctx context.Context, serviceName, serviceExecutable, sshdPat
 		return err
 	}
 	installed, err := service.Config()
-	if err != nil || !sameServiceCommand(installed.BinaryPathName, serviceName, serviceExecutable, sshdPath, configPath) || !strings.EqualFold(installed.ServiceStartName, "LocalSystem") || installed.StartType != mgr.StartAutomatic || installed.ErrorControl != mgr.ErrorNormal || installed.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+	if err != nil || !sameServiceCommand(installed.BinaryPathName, serviceName, serviceExecutable, sshdPath, configPath) || !strings.EqualFold(installed.ServiceStartName, "LocalSystem") || installed.StartType != mgr.StartAutomatic && installed.StartType != mgr.StartDisabled || installed.ErrorControl != mgr.ErrorNormal || installed.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 		return errors.Join(ErrServiceOwnership, err)
 	}
 	if err := grantServiceOwnerQuery(service.Handle, serviceName, ownerSID); err != nil {

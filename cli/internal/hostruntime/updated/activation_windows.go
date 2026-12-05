@@ -705,8 +705,10 @@ func queryOptionalWindowsServiceTarget(name string) (windowsServiceTarget, error
 	return windowsServiceTarget{Executable: filepath.Clean(args[0]), Arguments: append([]string(nil), args[1:]...), WasRunning: status.State != svc.Stopped}, nil
 }
 
+// An automatic service the owner set Disabled is still ours: the start type is the owner's choice (update matrix S10).
 func validPrivilegedWindowsServiceConfig(config mgr.Config, startType, errorControl uint32) bool {
-	return strings.EqualFold(config.ServiceStartName, "LocalSystem") && config.StartType == startType && config.ErrorControl == errorControl && config.SidType == windows.SERVICE_SID_TYPE_UNRESTRICTED && !config.DelayedAutoStart
+	start := config.StartType == startType || startType == mgr.StartAutomatic && config.StartType == mgr.StartDisabled
+	return strings.EqualFold(config.ServiceStartName, "LocalSystem") && start && config.ErrorControl == errorControl && config.SidType == windows.SERVICE_SID_TYPE_UNRESTRICTED && !config.DelayedAutoStart
 }
 
 func installWindowsActivatorService(executable, ownerSID string) error {

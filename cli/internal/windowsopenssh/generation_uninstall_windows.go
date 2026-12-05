@@ -335,7 +335,7 @@ func generationRemovalRegistration(ctx context.Context, item *mgr.Service, owner
 			return descriptorErr
 		}
 		args, err := windows.DecomposeCommandLine(cfg.BinaryPathName)
-		if err != nil || len(args) != 7 || !sameGenerationServiceCommand(cfg.BinaryPathName, ServiceName+"-"+instance+"-"+generation, args[0]) || !strings.EqualFold(cfg.ServiceStartName, "LocalSystem") || cfg.StartType != mgr.StartAutomatic || cfg.ErrorControl != mgr.ErrorNormal || cfg.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+		if err != nil || len(args) != 7 || !sameGenerationServiceCommand(cfg.BinaryPathName, ServiceName+"-"+instance+"-"+generation, args[0]) || !strings.EqualFold(cfg.ServiceStartName, "LocalSystem") || cfg.StartType != mgr.StartAutomatic && cfg.StartType != mgr.StartDisabled || cfg.ErrorControl != mgr.ErrorNormal || cfg.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 			return ErrServiceOwnership
 		}
 		if err := generationRemovalPin(ownerSID, instance, generation, args[0]); err != nil {
