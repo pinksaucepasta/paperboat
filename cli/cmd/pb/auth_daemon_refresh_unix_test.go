@@ -5,6 +5,7 @@ package main
 import (
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -19,13 +20,14 @@ func TestRefreshLocalInventoryAsksTheDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refreshed atomic.Bool
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		refreshed.Store(r.Method == http.MethodPost && r.URL.Path == "/v1/inventory/refresh")
 		w.Header().Set("X-Paperboat-Protocol", localapi.ProtocolV1)
 		w.WriteHeader(http.StatusNoContent)
-	})}
-	go server.Serve(listener)
-	t.Cleanup(func() { server.Close() })
+	}))
+	server.Listener = listener
+	server.Start()
+	t.Cleanup(server.Close) // Close waits for the connection goroutines, so none outlives the test
 	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
 		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{SocketPath: socket}, nil }
 	})
