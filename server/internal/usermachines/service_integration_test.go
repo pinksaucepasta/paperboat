@@ -4105,24 +4105,39 @@ func TestSecondWindowsOSUserPairsWithAManagedSSHTarget(t *testing.T) {
 }
 
 // After a failed first pair the computer keeps its machine key, so the next enrollment matches the same record.
-// A typed --name on that enrollment renames it (no second, stale record); a derived name keeps the record's name.
+// A typed --name renames it (one record, audited as user_machine.renamed); the name is checked in the record's own
+// scope, team or personal, the way the alias trigger enforces it.
 func TestReenrollmentWithSameKeyTakesTheNewTypedName(t *testing.T) {
+	for _, team := range []bool{false, true} {
+		t.Run(fmt.Sprintf("team=%v", team), func(t *testing.T) { testReenrollmentRename(t, team) })
+	}
+}
+
+func testReenrollmentRename(t *testing.T, team bool) {
 	key := newIntegrationPublicIdentityKey(t)
 	store := testStore(t)
 	ctx := context.Background()
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	userID, machineID := "usr_rename_"+suffix, "mch_rename_"+suffix
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id, workos_subject, primary_email, status) VALUES ($1,$2,$3,'active')`, userID, "workos_"+suffix, "rename-"+suffix+"@example.test"); err != nil {
-		t.Fatal(err)
+	userID, machineID, teamID := "usr_rename_"+suffix, "mch_rename_"+suffix, "team_rename_"+suffix
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ($1,$2,$3,'connected-test','active',2,1048576,now()-interval '1 hour',now()+interval '1 hour')`, "ume_rename_"+suffix, userID, "sub_rename_"+suffix); err != nil {
-		t.Fatal(err)
+	exec(`INSERT INTO paperboat.users (id, workos_subject, primary_email, status) VALUES ($1,$2,$3,'active')`, userID, "workos_"+suffix, "rename-"+suffix+"@example.test")
+	exec(`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ($1,$2,$3,'connected-test','active',4,1048576,now()-interval '1 hour',now()+interval '1 hour')`, "ume_rename_"+suffix, userID, "sub_rename_"+suffix)
+	owner := sql.NullString{}
+	if team {
+		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, teamID, userID)
+		owner = sql.NullString{String: teamID, Valid: true}
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key) VALUES ($1,$2,$1,'first-try','linux','arm64','/home/paperboat','offline','released',$3)`, machineID, userID, key); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id,desired_state) VALUES ($1,$1,$2,'active')`, machineID, userID); err != nil {
-		t.Fatal(err)
+	exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key,owner_team_id) VALUES ($1,$2,$1,'first-try','linux','arm64','/home/paperboat','offline','released',$3,$4)`, machineID, userID, key, owner)
+	exec(`INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id,desired_state) VALUES ($1,$1,$2,'active')`, machineID, userID)
+	// "personal-name" is held in the personal scope, "team-name" in the team scope.
+	exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$1,'personal-name','linux','arm64','/home/paperboat','offline','released')`, "mch_personal_"+suffix, userID)
+	if team {
+		exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,owner_team_id) VALUES ($1,$2,$1,'team-name','linux','arm64','/home/paperboat','offline','released',$3)`, "mch_team_"+suffix, userID, teamID)
 	}
 	service := New(store, audit.NewWriter(store), Policy{PairingLifetime: 10 * time.Minute, AllowedPlatforms: []string{"linux"}}, testSeatAuthorizer{})
 	service.ConfigureInstallationEncryption("test-enrollment-key")
@@ -4134,33 +4149,72 @@ func TestReenrollmentWithSameKeyTakesTheNewTypedName(t *testing.T) {
 	service.ConfigureHelperEnrollment(func(context.Context, string, string, string, time.Duration) (HelperEnrollmentGrant, error) {
 		return HelperEnrollmentGrant{EnrollmentID: "henr_rename_" + suffix, HelperID: "hlp_rename_" + suffix, Credential: "enrollment-credential", ExpiresAt: time.Now().UTC().Add(10 * time.Minute)}, nil
 	})
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$1,'taken','linux','arm64','/home/paperboat','offline','released')`, "mch_taken_"+suffix, userID); err != nil {
-		t.Fatal(err)
+	attempt := 0
+	repair := func(name string) error {
+		t.Helper()
+		attempt++
+		start, err := service.StartEnrollment(ctx, userID, fmt.Sprintf("idem-rename-%d-%s", attempt, suffix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = service.CreatePairing(ctx, PairingInput{EnrollmentToken: start.BootstrapToken, Verifier: fmt.Sprintf("verifier-rename-%d-%s", attempt, suffix), Alias: name, AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: key})
+		return err
 	}
-	taken, err := service.StartEnrollment(ctx, userID, "idem-taken-"+suffix)
-	if err != nil {
-		t.Fatal(err)
+	taken, free := "personal-name", "team-name"
+	if team {
+		taken, free = "team-name", "personal-name"
 	}
-	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: taken.BootstrapToken, Verifier: "verifier-taken-" + suffix, Alias: "taken", AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: key}); !errors.Is(err, ErrMachineNameConflict) {
-		t.Fatalf("typed name held by another machine: err=%v, want ErrMachineNameConflict", err)
+	if err := repair(taken); !errors.Is(err, ErrMachineNameConflict) {
+		t.Fatalf("name held in the record's own scope: err=%v, want ErrMachineNameConflict", err)
 	}
-	start, err := service.StartEnrollment(ctx, userID, "idem-rename-"+suffix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: start.BootstrapToken, Verifier: "verifier-rename-" + suffix, Alias: "second-try", AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: key}); err != nil {
-		t.Fatal(err)
-	}
-	status, err := service.Enrollment(ctx, userID, start.ID)
-	if err != nil {
-		t.Fatal(err)
+	if err := repair(free); err != nil {
+		t.Fatalf("name held only in the other scope was refused: %v", err)
 	}
 	var alias string
-	var machines int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND id<>'mch_taken_'||$3)`, userID, machineID, suffix).Scan(&alias, &machines); err != nil {
+	var others, renamed int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND public_identity_key=$3), (SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$2 AND event_type='user_machine.renamed')`, userID, machineID, key).Scan(&alias, &others, &renamed); err != nil {
 		t.Fatal(err)
 	}
-	if status.UserMachineID != machineID || alias != "second-try" || machines != 1 {
-		t.Fatalf("machine=%q alias=%q machines=%d, want the same record renamed second-try and no other", status.UserMachineID, alias, machines)
+	if alias != free || others != 1 || renamed != 1 {
+		t.Fatalf("alias=%q records_with_key=%d renamed_audits=%d, want %q, 1, 1", alias, others, renamed, free)
+	}
+}
+
+// pb setup on a set-up machine with a typed --name renames it and records it like a console rename.
+func TestSetupRenameIsAudited(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	userID := "usr_setup_rename_" + suffix
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, userID, "workos_"+suffix, "setup-rename-"+suffix+"@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ($1,$2,$3,'connected-test','active',1,1048576,now()-interval '1 hour',now()+interval '1 hour')`, "ume_setup_rename_"+suffix, userID, "sub_setup_rename_"+suffix); err != nil {
+		t.Fatal(err)
+	}
+	input := SetupInput{Alias: "studio", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: newIntegrationPublicIdentityKey(t), RuntimeVersions: json.RawMessage(`{"pb":"test"}`)}
+	service := New(store, audit.NewWriter(store), Policy{AllowedPlatforms: []string{"linux"}}, testSeatAuthorizer{})
+	service.ConfigureMachineControl(nil, "https://api.paperboat.test")
+	if err := service.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
+		t.Fatal(err)
+	}
+	first, err := service.Setup(ctx, userID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() (n int) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='user_machine.renamed'`, first.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if _, err := service.Setup(ctx, userID, input); err != nil || count() != 0 {
+		t.Fatalf("same-name setup: err=%v renamed audits=%d, want none", err, count())
+	}
+	input.Alias, input.AliasExplicit = "workbench", true
+	renamed, err := service.Setup(ctx, userID, input)
+	if err != nil || renamed.Alias != "workbench" || count() != 1 {
+		t.Fatalf("rename setup: err=%v alias=%q renamed audits=%d", err, renamed.Alias, count())
 	}
 }

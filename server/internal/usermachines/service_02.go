@@ -180,8 +180,15 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 				// name (homelab-1) because another machine has the plain one.
 				in.Alias = row.Alias
 			}
+			previousAlias := row.Alias
 			row, err = tx.Queries().UpdateUserMachineMetadata(ctx, dbsqlc.UpdateUserMachineMetadataParams{ID: row.ID, UserID: userID, Alias: strings.TrimSpace(in.Alias), RuntimeVersions: in.RuntimeVersions})
+			if userMachineTerminalSessionUniqueViolation(err) {
+				return ErrMachineNameConflict
+			}
 			if err != nil {
+				return err
+			}
+			if err := s.auditRename(ctx, tx, userID, previousAlias, row); err != nil {
 				return err
 			}
 

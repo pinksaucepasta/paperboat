@@ -233,6 +233,14 @@ func (s *Service) RemovedBy(ctx context.Context, userID, userMachineID string) (
 	return removed, err
 }
 
+// auditRename records a name change made by pb setup or a re-pair with the console rename's event.
+func (s *Service) auditRename(ctx context.Context, tx *db.Tx, userID, previous string, row dbsqlc.UserMachine) error {
+	if row.Alias == previous {
+		return nil
+	}
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "user_machine.renamed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": row.Alias, "version": row.Version}})
+}
+
 func (s *Service) Rename(ctx context.Context, userID, userMachineID, alias string) (UserMachine, error) {
 	userID, userMachineID, alias = strings.TrimSpace(userID), strings.TrimSpace(userMachineID), strings.TrimSpace(alias)
 	if userID == "" || userMachineID == "" || invalidMachineAlias(alias) {

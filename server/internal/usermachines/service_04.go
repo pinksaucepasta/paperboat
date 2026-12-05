@@ -143,18 +143,19 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				}
 				// The new enrollment's typed name renames the matched record, as pb setup does (service_02.go) and as
 				// headscale applies a re-registering node's hostname; a hostname-derived name keeps the record's name.
+				// The alias trigger checks the name in the record's own scope (personal or team), as for a console rename.
 				alias := existing.Alias
-				if requested := strings.TrimSpace(pairing.RequestedAlias.String); pairing.AliasExplicit && requested != existing.Alias {
-					var allocErr error
-					if alias, allocErr = allocateMachineAlias(ctx, tx.Queries(), userID, requested, true); allocErr != nil {
-						return allocErr
-					}
+				if pairing.AliasExplicit {
+					alias = strings.TrimSpace(pairing.RequestedAlias.String)
 				}
 				row, err := tx.Queries().UpdateUserMachineInstallation(ctx, dbsqlc.UpdateUserMachineInstallationParams{ID: existing.ID, UserID: userID, Alias: alias, WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions})
 				if userMachineTerminalSessionUniqueViolation(err) {
 					return ErrMachineNameConflict
 				}
 				if err != nil {
+					return err
+				}
+				if err := s.auditRename(ctx, tx, userID, existing.Alias, row); err != nil {
 					return err
 				}
 
