@@ -10,3 +10,12 @@ func TestTeamResourceBindingsIndexedByActiveResourceOnPostgres(t *testing.T) {
 		t.Fatal("team_resource_bindings has no valid index on active (resource_kind, resource_id)")
 	}
 }
+
+// A workspace's open-terminal count (billing overview, terminal admission) names the workspace; without this index each one read every admission.
+func TestNativeUsageAuthoritiesIndexedByWorkspaceOnPostgres(t *testing.T) {
+	f := newCeilingTeam(t)
+	if f.value(`SELECT count(*) FROM pg_index WHERE indrelid='paperboat.native_usage_authorities'::regclass AND indisvalid
+		AND pg_get_indexdef(indexrelid) LIKE '%(workspace_id, resource_kind, resource_id)'`) != 1 {
+		t.Fatal("native_usage_authorities has no valid index on (workspace_id, resource_kind, resource_id)")
+	}
+}
