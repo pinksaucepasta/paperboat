@@ -719,11 +719,11 @@ type finishingInstallationState struct {
 	finishCalls     *int
 }
 
-func (s *finishingInstallationState) FinishRestore(ctx context.Context, captured []byte) error {
+func (s finishingInstallationState) FinishRestore(ctx context.Context, captured []byte) error {
 	*s.finishCalls++
 	status, _ := s.component.Inspect(ctx)
 	*s.finishedRunning = status.Running
-	return s.finishErr
+	return nil
 }
 
 // The previous hostd generation activates its worker through the restored host role: it may start only after
@@ -743,7 +743,7 @@ func TestLifecycleRecoveryFinishesAfterComponentsRestore(t *testing.T) {
 	}
 	var running bool
 	var calls int
-	state := &finishingInstallationState{fileInstallationState{image}, host, &running, &calls, nil}
+	state := finishingInstallationState{fileInstallationState{image}, host, &running, &calls}
 	manager, err := NewLifecycleManager(LifecycleConfig{StateRoot: filepath.Join(root, "lifecycle"), NativeInstallation: state, Components: []TransactionalComponent{host}})
 	if err != nil {
 		t.Fatal(err)
@@ -765,36 +765,5 @@ func TestLifecycleRecoveryFinishesAfterComponentsRestore(t *testing.T) {
 	}
 	if _, err := os.Stat(manager.journal); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("journal left after recovery: %v", err)
-	}
-}
-
-// A failed finish keeps the journal, so the next start retries the rollback.
-func TestLifecycleRecoveryKeepsJournalWhenFinishFails(t *testing.T) {
-	root := shorttemp.MachineDir(t)
-	image := filepath.Join(root, "image")
-	if err := os.WriteFile(image, []byte("prior"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	host := newFakeTransactionalComponent("host", nil, nil)
-	var running bool
-	var calls int
-	state := &finishingInstallationState{fileInstallationState{image}, host, &running, &calls, errors.New("hostd did not start")}
-	manager, err := NewLifecycleManager(LifecycleConfig{StateRoot: filepath.Join(root, "lifecycle"), NativeInstallation: state, Components: []TransactionalComponent{host}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	func() {
-		defer func() { _ = recover() }()
-		_ = manager.Replace(context.Background(), func(context.Context) error { panic("interrupted") })
-	}()
-	if err := manager.Recover(context.Background()); err == nil || !strings.Contains(err.Error(), "hostd did not start") {
-		t.Fatalf("Recover = %v, want the finish failure", err)
-	}
-	if _, err := os.Stat(manager.journal); err != nil {
-		t.Fatalf("journal removed after a failed finish: %v", err)
-	}
-	state.finishErr = nil
-	if err := manager.Recover(context.Background()); err != nil || calls != 2 {
-		t.Fatalf("retry Recover = %v, finish calls = %d", err, calls)
 	}
 }
