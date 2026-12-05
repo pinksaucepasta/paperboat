@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -110,6 +112,7 @@ type Service struct {
 	now                   func() time.Time
 	providerEncryptionKey string
 	analytics             *posthogcapture.Client // optional: a new account is reported as signed_up
+	workOSRefresh         *singleflight.Group    // one in-process WorkOS refresh per session
 }
 
 // SetAnalytics reports each newly created account to product analytics (nil: off).
@@ -132,6 +135,7 @@ func NewService(store *db.DB, auditWriter *audit.Writer, verifier WorkOSVerifier
 		}
 	}
 	return &Service{
+		workOSRefresh:  new(singleflight.Group),
 		sessionPolicy:  config.DefaultBrowserSessions(),
 		db:             store,
 		audit:          auditWriter,

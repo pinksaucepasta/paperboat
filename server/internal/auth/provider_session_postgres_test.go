@@ -1,0 +1,196 @@
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+)
+
+const refreshTestKey = "refresh-lock-encryption-key"
+
+// lockCheckingRefresher fails the test if the session row is locked while WorkOS is called.
+type lockCheckingRefresher struct {
+	store  *db.DB
+	before WorkOSProfile
+	calls  atomic.Int32
+	during func(t *testing.T) // runs inside the provider call
+	result func() (WorkOSProfile, error)
+	t      *testing.T
+}
+
+func (v *lockCheckingRefresher) VerifyCallback(context.Context, CallbackInput) (WorkOSProfile, error) {
+	return v.before, nil
+}
+
+func (v *lockCheckingRefresher) RefreshSession(ctx context.Context, _ string) (WorkOSProfile, error) {
+	v.calls.Add(1)
+	tx, err := v.store.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		v.t.Error(err)
+		return WorkOSProfile{}, err
+	}
+	var one int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM paperboat.sessions WHERE workos_subject=$1 FOR UPDATE NOWAIT`, v.before.Subject).Scan(&one); err != nil {
+		v.t.Errorf("session row locked during the WorkOS call: %v", err)
+	}
+	_ = tx.Rollback()
+	if v.during != nil {
+		v.during(v.t)
+	}
+	time.Sleep(200 * time.Millisecond)
+	return v.result()
+}
+
+func newRefreshLockService(t *testing.T, result func(p WorkOSProfile) (WorkOSProfile, error)) (*Service, *lockCheckingRefresher, *db.DB, string) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	if err := db.Migrate(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	before := WorkOSProfile{Subject: fmt.Sprintf("workos_refresh_lock_%d", now.UnixNano()), Email: fmt.Sprintf("lock-%d@test.invalid", now.UnixNano()), EmailVerified: true, SessionID: "session_lock", RefreshToken: "before-refresh", AccessExpiresAt: now.Add(9 * time.Second)}
+	v := &lockCheckingRefresher{store: store, before: before, t: t}
+	v.result = func() (WorkOSProfile, error) { return result(before) }
+	s := NewService(store, audit.NewWriter(store), v, []string{"refresh-lock-test-key"}, false)
+	s.RequireWorkOSSessions(refreshTestKey)
+	user, session, err := s.VerifyCallback(ctx, CallbackInput{Code: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, user.ID) })
+	return s, v, store, session.Token
+}
+
+func rotated(p WorkOSProfile) (WorkOSProfile, error) {
+	p.RefreshToken, p.AccessExpiresAt = "after-refresh", time.Now().Add(time.Hour)
+	return p, nil
+}
+
+func authenticate(s *Service, token string) error {
+	request := httptest.NewRequest(http.MethodGet, "http://dashboard.example.test/v1/me", nil)
+	request.AddCookie(&http.Cookie{Name: DevSessionCookieName, Value: token})
+	_, _, err := s.AuthenticateRequest(context.Background(), request)
+	return err
+}
+
+func storedRefreshToken(t *testing.T, store *db.DB, subject string) string {
+	var ciphertext []byte
+	var revoked sql.NullTime
+	if err := store.SQL().QueryRow(`SELECT workos_refresh_token_ciphertext, revoked_at FROM paperboat.sessions WHERE workos_subject=$1`, subject).Scan(&ciphertext, &revoked); err != nil {
+		t.Fatal(err)
+	}
+	if revoked.Valid {
+		t.Fatal("session revoked")
+	}
+	plain, err := secrets.Decrypt(refreshTestKey, ciphertext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plain
+}
+
+func TestWorkOSRefreshConcurrentSingleCallPostgres(t *testing.T) {
+	s, v, store, token := newRefreshLockService(t, rotated)
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = authenticate(s, token) }()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("caller %d: %v", i, err)
+		}
+	}
+	if n := v.calls.Load(); n != 1 {
+		t.Fatalf("WorkOS refresh calls = %d, want 1", n)
+	}
+	if got := storedRefreshToken(t, store, v.before.Subject); got != "after-refresh" {
+		t.Fatal("rotated refresh token not stored")
+	}
+}
+
+func TestWorkOSRefreshFailureHoldsNoLockPostgres(t *testing.T) {
+	s, v, store, token := newRefreshLockService(t, func(WorkOSProfile) (WorkOSProfile, error) {
+		return WorkOSProfile{}, errors.New("workos down")
+	})
+	// The access token is still valid for a few seconds, so a provider outage is tolerated.
+	if err := authenticate(s, token); err != nil {
+		t.Fatal(err)
+	}
+	if v.calls.Load() != 2 {
+		t.Fatalf("WorkOS calls = %d, want 2 (one retry)", v.calls.Load())
+	}
+	if got := storedRefreshToken(t, store, v.before.Subject); got != "before-refresh" {
+		t.Fatal("refresh token changed on a failed refresh")
+	}
+}
+
+// Another server rotates the token around this one's WorkOS call: the stored rotation
+// wins, and a refusal for the superseded token does not revoke the session, also when
+// the other server's write lands after the refusal returns.
+func TestWorkOSRefreshLostRaceKeepsStoredTokenPostgres(t *testing.T) {
+	invalid := func(WorkOSProfile) (WorkOSProfile, error) { return WorkOSProfile{}, ErrWorkOSInvalidSession }
+	for name, result := range map[string]func(WorkOSProfile) (WorkOSProfile, error){
+		"success": rotated, "invalid": invalid, "invalid-before-write": invalid,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, v, store, token := newRefreshLockService(t, result)
+			v.during = func(t *testing.T) {
+				if name == "invalid-before-write" {
+					done := make(chan struct{})
+					t.Cleanup(func() { <-done })
+					go func() {
+						defer close(done)
+						time.Sleep(workOSRevokeGrace / 2)
+						rotateAsOtherServer(t, store, v.before.Subject)
+					}()
+					return
+				}
+				rotateAsOtherServer(t, store, v.before.Subject)
+			}
+			if err := authenticate(s, token); err != nil {
+				t.Fatal(err)
+			}
+			if got := storedRefreshToken(t, store, v.before.Subject); got != "other-server-refresh" {
+				t.Fatal("lost compare-and-set overwrote the other server's rotation")
+			}
+		})
+	}
+}
+
+func rotateAsOtherServer(t *testing.T, store *db.DB, subject string) {
+	other, err := secrets.Encrypt(refreshTestKey, "other-server-refresh")
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if _, err := store.SQL().Exec(`UPDATE paperboat.sessions SET workos_refresh_token_ciphertext=$1, workos_access_expires_at=now()+interval '1 hour', version=version+1 WHERE workos_subject=$2`, other, subject); err != nil {
+		t.Error(err)
+	}
+}
