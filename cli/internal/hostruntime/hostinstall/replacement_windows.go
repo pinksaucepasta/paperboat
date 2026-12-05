@@ -895,6 +895,11 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	if err := removeWindowsHostdGenerations(ctx, layout.Instance, sourceGenerationOrAbsent(request.Source), true); err != nil {
 		slog.Warn("previous hostd generations not removed; the reconcile sweep retries", "error", err)
 	}
+	if windowsHostdParked(request.StateRoot) {
+		// A stopped machine runs no reconcile until `pb service start`, and serves no connection to drain: its previous
+		// sshd generation goes now (update matrix 12-05 S2: it stayed Running after the update).
+		retireWindowsSSHGenerationsExcept(ctx, request.OwnerSID, request.Source)
+	}
 	return nil
 }
 
