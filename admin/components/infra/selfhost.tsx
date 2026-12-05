@@ -55,6 +55,7 @@ function PortChecks({ checks }: { checks: PortCheck[] }) {
         <thead><tr><th>Port</th><th>IPv4</th><th>IPv6</th></tr></thead>
         <tbody>{[...rows].map(([port, r]) => <tr key={port}><td className="tabular-nums">{port}</td><td>{cell(r.ipv4)}</td><td>{cell(r.ipv6)}</td></tr>)}</tbody>
       </table>
+      {checks.some((c) => c.family === "ipv6" && c.port === 0 && c.reachable) && <p className="text-xs text-muted-foreground" data-ipv6-none>IPv6: none. The node gets an A record only.</p>}
       {failed.map((c) => (
         <p key={`${c.family}${c.port}${c.protocol}`} className="text-xs text-destructive">
           {c.port > 0 ? `Open ${c.port}/${c.protocol} over ${c.family} in your cloud firewall.` : `${c.family}: ${c.detail}.`}
@@ -111,7 +112,7 @@ function EnrolFlow() {
           <div className="flex gap-2">
             <ActionDialog
               title="Check ports"
-              description="The control plane dials every port the node needs, over IPv4 and IPv6. Nothing is claimed."
+              description="The control plane dials every port the node needs, over IPv4 and, when the node has one, IPv6. Nothing is claimed."
               target={address || "-"}
               submitLabel="Check ports"
               valid={connected}

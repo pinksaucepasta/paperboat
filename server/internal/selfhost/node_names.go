@@ -104,9 +104,9 @@ ORDER BY p.updated_at NULLS FIRST LIMIT 16`)
 }
 
 // nodeAddresses checks a global node before it is claimed and returns the records to publish for its name: the public
-// IPv4 it was claimed at and the IPv6 it reports, once every required port answers on both and that IPv6 answers as
-// this same node. A global node must be installed with its NodeName as endpoint host. Nil for other scopes or without a
-// DNS publisher.
+// IPv4 it was claimed at (A) once every required port answers on it, and the public IPv6 it reports (AAAA), optional,
+// but when reported every port must answer on it too and it must answer as this same node. A global node must be
+// installed with its NodeName as endpoint host. Nil for other scopes or without a DNS publisher.
 func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, claimAddress, secret string, pin []byte) ([]string, []PortCheck, error) {
 	if s.Names == nil || scope.Kind != "global" {
 		return nil, nil, nil
@@ -139,11 +139,14 @@ func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, 
 	if err = portCheckFailure(checks); err != nil {
 		return nil, checks, err
 	}
-	if !s.reachesNode(ctx, v6, secret, pin) {
-		checks = append(checks, PortCheck{Protocol: "tcp", Port: edgeports.Claim, Family: "ipv6", Detail: "does not answer as this node; check that pbh listens on [::] (the default --claim-listen)"})
-		return nil, checks, portCheckFailure(checks)
+	addresses := []string{v4.String()}
+	if v6.IsValid() {
+		if !s.reachesNode(ctx, v6, secret, pin) {
+			checks = append(checks, PortCheck{Protocol: "tcp", Port: edgeports.Claim, Family: "ipv6", Detail: "does not answer as this node; check that pbh listens on [::] (the default --claim-listen)"})
+			return nil, checks, portCheckFailure(checks)
+		}
+		addresses = append(addresses, v6.String())
 	}
-	addresses := []string{v4.String(), v6.String()}
 	slices.Sort(addresses) // as edge_dns_publications stores them
 	return addresses, checks, nil
 }

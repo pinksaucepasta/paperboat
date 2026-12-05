@@ -82,12 +82,14 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 		t.Fatalf("a node not named <region>-<label>: %v, %d claims", err, node.claims.Load())
 	}
 	node.host = name
-	if _, err := enroll(node, global, "93.184.216.35"); !errors.As(err, new(*PortCheckError)) || !strings.Contains(err.Error(), "no public IPv6") {
-		t.Fatalf("a node without IPv6 went live: %v", err)
+	// IPv6 is optional: without one only IPv4 is checked, and the IPv6 family is one "none" row.
+	checks, err := f.service.CheckPorts(t.Context(), f.owner, EnrollRequest{Address: "93.184.216.35", Code: node.code(), Scope: global}, true)
+	if err != nil || len(checks) != 6 || checks[5] != (PortCheck{Family: "ipv6", Reachable: true, Detail: "none"}) {
+		t.Fatalf("check without IPv6: %+v %v", checks, err)
 	}
 	node.ipv6 = v6
 	dropped.Store("443/udp/ipv6")
-	checks, err := f.service.CheckPorts(t.Context(), f.owner, EnrollRequest{Address: "93.184.216.35", Code: node.code(), Scope: global}, true)
+	checks, err = f.service.CheckPorts(t.Context(), f.owner, EnrollRequest{Address: "93.184.216.35", Code: node.code(), Scope: global}, true)
 	if err != nil || len(checks) != 10 {
 		t.Fatalf("check: %d checks, %v", len(checks), err)
 	}
@@ -158,6 +160,12 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 	}
 	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM paperboat.control_tunnel_nodes WHERE id=$1)+(SELECT count(*) FROM paperboat.selfhost_installations WHERE node_id=$1)+(SELECT count(*) FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1)`, installs[0].NodeID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("the removed node left %d rows: %v", left, err)
+	}
+	// A node without IPv6 goes live with an A record only.
+	v4only := newFakeClaimNode(t, "v4only", fakeEdge("nodenames"))
+	v4only.host = name
+	if _, err = enroll(v4only, global, "93.184.216.38"); err != nil || !slices.Equal(names.published[name], []string{"93.184.216.38"}) {
+		t.Fatalf("IPv4-only node: %v %v", names.published[name], err)
 	}
 	customer := newFakeClaimNode(t, "customer-host", fakeRelay("nodenames"))
 	installs, err = enroll(customer, Scope{Kind: "account", ID: f.owner}, "93.184.216.35")

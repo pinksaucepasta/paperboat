@@ -59,7 +59,7 @@ func nodeRole(i Inspection) string {
 // checkNodePorts dials every single required port (edgeports.InboundRules; the public TCP range is the user's own
 // tunnels, checked by pbh doctor) on each address. The node's services start only after the claim, so a port passes
 // when the host answers: a connection, a refusal (TCP RST or ICMP port unreachable) or any UDP reply. A timeout or an
-// unreachable host is a firewall that drops or rejects it. Without an IPv6 address the IPv6 family fails as a whole.
+// unreachable host is a firewall that drops or rejects it. A node without a public IPv6 gets one "none" row for it.
 func (s *Service) checkNodePorts(ctx context.Context, role string, v4, v6 netip.Addr, tcpOnly bool) []PortCheck {
 	dial := s.PortProbeDial
 	if dial == nil {
@@ -69,7 +69,8 @@ func (s *Service) checkNodePorts(ctx context.Context, role string, v4, v6 netip.
 	for n, ip := range []netip.Addr{v4, v6} {
 		family := []string{"ipv4", "ipv6"}[n]
 		if !ip.IsValid() {
-			out = append(out, PortCheck{Family: family, Detail: "the node has no public " + strings.Replace(family, "ip", "IP", 1) + " address"})
+			// No IPv6 is allowed (shown as info, nothing to probe); no IPv4 never reaches here (nodeAddresses refuses it).
+			out = append(out, PortCheck{Family: family, Reachable: true, Detail: "none"})
 			continue
 		}
 		for _, rule := range edgeports.InboundRules(role, edgeports.Claim) {
