@@ -644,10 +644,21 @@ func (m *mx) upgradeOffline() error {
 // network_down, not only an unreachable server) and restores the links and the default route after.
 func (m *mx) upgradeNetworkDown() error {
 	const links = `ls /sys/class/net | grep -vx lo`
-	if _, err := m.docker(m.name, "sh", "-c", "for i in $("+links+"); do ip link set $i down; done"); err != nil {
-		return err
+	_, downErr := m.docker(m.name, "sh", "-c", "for i in $("+links+"); do ip link set $i down; done")
+	upgradeErr := downErr
+	if downErr == nil {
+		// The daemon shows network_down after a few seconds; until then it reads as control_plane_unavailable.
+		upgradeErr = waitFor(90*time.Second, func() error {
+			out, err := m.pb(m.name, "doctor", "--json") // exits non-zero while unhealthy; the output still names the item
+			if !strings.Contains(out, "network_down") {
+				return fmt.Errorf("the daemon does not report network_down yet (%v)", err)
+			}
+			return nil
+		})
 	}
-	upgradeErr := m.upgradeWith("/home/pbt/pb-cand-ok")
+	if upgradeErr == nil {
+		upgradeErr = m.upgradeWith("/home/pbt/pb-cand-ok")
+	}
 	_, linkErr := m.docker(m.name, "sh", "-c", "for i in $("+links+"); do ip link set $i up; done; ip route replace default via "+m.gateway)
 	return errors.Join(upgradeErr, linkErr)
 }
