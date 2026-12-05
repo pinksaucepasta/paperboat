@@ -3,7 +3,8 @@
 Run this stack only on the managed VPS. Set immutable image references in the
 owner-only `.env`: `PAPERBOAT_POSTGRES_IMAGE` (PostgreSQL 17, the scratch database of `rehearse-migrations.sh`),
 `PAPERBOAT_SERVER_IMAGE`, `PAPERBOAT_DIAGNOSTICS_IMAGE` (MinIO), and
-`PAPERBOAT_PROXY_IMAGE` (Caddy). Configure `PAPERBOAT_API_HOST`,
+`PAPERBOAT_PROXY_IMAGE` (Caddy), and `PAPERBOAT_SERVER_MEMORY_LIMIT` (each server container's memory limit, e.g. `1g`;
+unset is no limit; rollout candidates and the release canary get it too). Configure `PAPERBOAT_API_HOST`,
 `PAPERBOAT_DOWNLOAD_HOST` and `PAPERBOAT_DIAGNOSTICS_HOST` there too. The proxy container reads these names when it is created: adding
 one to a running stack means recreating the proxy (`docker compose up -d --no-deps proxy`), a short cut of every long-lived
 stream, so do it in a quiet window and not as part of a server rollout.
