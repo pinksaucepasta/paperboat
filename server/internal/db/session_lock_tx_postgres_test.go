@@ -64,8 +64,8 @@ func TestInTxUnderSessionLockReleasesOnEveryExitOnPostgres(t *testing.T) {
 	}
 	// A waiter stops at its own deadline.
 	waitCtx, cancelWait := context.WithTimeout(ctx, 300*time.Millisecond)
-	if err := store.InTxUnderSessionLock(waitCtx, key, seed, func(context.Context, *Tx) error { return nil }); err == nil {
-		t.Fatal("a second transaction ran while the lock was held")
+	if err := store.InTxUnderSessionLock(waitCtx, key, seed, func(context.Context, *Tx) error { return nil }); !errors.Is(err, ErrSessionLockBusy) {
+		t.Fatalf("a second transaction while the lock was held: %v, want ErrSessionLockBusy", err)
 	}
 	cancelWait()
 	cancelCaller()
