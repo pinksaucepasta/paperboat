@@ -77,13 +77,20 @@ func (s *Session) admit(
 	ctx context.Context, connection net.Conn, encoded []byte, resource, capability string, replay func(net.Conn) error,
 ) (net.Conn, error) {
 	refusals := 0
+	wait, open := reattach.Wait, s.openHeader
+	if s.retryWait != nil {
+		wait = s.retryWait
+	}
+	if s.openAdmission != nil {
+		open = s.openAdmission
+	}
 	for {
 		if connection == nil {
 			if err := ctx.Err(); err != nil {
 				return nil, refusedUntil(err, refusals)
 			}
 			var err error
-			if connection, err = s.openHeader(ctx, encoded, resource, capability); err != nil {
+			if connection, err = open(ctx, encoded, resource, capability); err != nil {
 				return nil, expiredAfter(ctx, err, refusals)
 			}
 			if replay != nil {
@@ -116,18 +123,15 @@ func (s *Session) admit(
 			return nil, err
 		}
 		refusals++
-		if err := retryWait(ctx, AdmissionRetryInterval); err != nil {
+		if err := wait(ctx, AdmissionRetryInterval); err != nil {
 			return nil, refusedUntil(err, refusals)
 		}
 	}
 }
 
-// retryWait is the pause between refused admissions; tests replace it to end ctx at an exact step.
-var retryWait = reattach.Wait
-
 // expiredAfter counts the refusals into err only when err is ctx's own end; another cause stays as it is.
 func expiredAfter(ctx context.Context, err error, refusals int) error {
-	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+	if ended := ctx.Err(); ended != nil && errors.Is(err, ended) {
 		return refusedUntil(err, refusals)
 	}
 	return err
@@ -139,7 +143,11 @@ func refusedUntil(err error, refusals int) error {
 	if refusals == 0 {
 		return err
 	}
-	return fmt.Errorf("%w after the host refused %d times as temporarily unavailable", err, refusals)
+	times := "times"
+	if refusals == 1 {
+		times = "time"
+	}
+	return fmt.Errorf("%w after the host refused %d %s as temporarily unavailable", err, refusals, times)
 }
 
 // openHeader opens a stream and sends the credential header, while the network scope still admits the dial.

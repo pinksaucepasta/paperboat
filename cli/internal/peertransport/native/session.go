@@ -33,15 +33,18 @@ type Session struct {
 	peerID       string
 	binding      tailnet.NetworkBinding
 	quic         *peerquic.Session
-	router       *peerquic.StreamRouter
-	routerMu     sync.Mutex
-	once         sync.Once
-	closing      atomic.Bool
-	unconfirmed  atomic.Bool // dropped because the server never confirmed it (watchConfirmation)
-	err          error
-	scopeMu      sync.Mutex
-	http3Scope   *scopeKey
-	carrier      *admission.Lease
+	// retryWait and openAdmission replace reattach.Wait and openHeader in admit when set (tests only).
+	retryWait     func(context.Context, time.Duration) error
+	openAdmission func(ctx context.Context, encoded []byte, resource, capability string) (net.Conn, error)
+	router        *peerquic.StreamRouter
+	routerMu      sync.Mutex
+	once          sync.Once
+	closing       atomic.Bool
+	unconfirmed   atomic.Bool // dropped because the server never confirmed it (watchConfirmation)
+	err           error
+	scopeMu       sync.Mutex
+	http3Scope    *scopeKey
+	carrier       *admission.Lease
 
 	// A shared session (Owner.DialShared) is one QUIC association many callers open streams on. The association itself
 	// counts its handles; a handle is a *Session whose base is the association, and closing a handle only releases it.

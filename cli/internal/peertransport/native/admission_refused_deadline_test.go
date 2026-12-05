@@ -20,28 +20,43 @@ func (refusingConn) Read([]byte) (int, error) {
 func (refusingConn) Close() error                    { return nil }
 func (refusingConn) SetReadDeadline(time.Time) error { return nil }
 
-func TestAdmitNamesRefusalsWhenTheDeadlineEndsBeforeTheNextOpen(t *testing.T) {
-	expired, expire := context.WithCancel(context.Background())
-	defer expire()
-	saved := retryWait
-	t.Cleanup(func() { retryWait = saved })
-	// The retry pause ends just as the deadline passes: the next loop sees ctx over before opening.
-	retryWait = func(context.Context, time.Duration) error { expire(); return nil }
-	_, err := (&Session{}).admit(expired, refusingConn{}, nil, "r", "terminal", nil)
-	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "host refused 1 times") {
-		t.Fatalf("admit = %v, want the end of ctx after 1 refusal", err)
+// endingSession refuses one admission, then lets end close ctx at the step the test names.
+func endingSession(wait func(cancel context.CancelFunc) error, open func(ctx context.Context, cancel context.CancelFunc) error) (context.Context, *Session) {
+	ctx, cancel := context.WithCancel(context.Background())
+	return ctx, &Session{
+		retryWait: func(context.Context, time.Duration) error { return wait(cancel) },
+		openAdmission: func(ctx context.Context, _ []byte, _, _ string) (net.Conn, error) {
+			return nil, open(ctx, cancel)
+		},
 	}
 }
 
-func TestAdmitNamesExpiredOpenOnlyForTheContextsOwnError(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), -time.Second)
-	defer cancel()
-	if err := expiredAfter(ctx, ctx.Err(), 2); !errors.Is(err, context.DeadlineExceeded) ||
-		!strings.Contains(err.Error(), "host refused 2 times") {
-		t.Fatalf("open ended by ctx = %v, want the deadline after 2 refusals", err)
+func TestAdmitNamesRefusalsWhenCanceledBeforeTheNextOpen(t *testing.T) {
+	ctx, s := endingSession(func(cancel context.CancelFunc) error { cancel(); return nil },
+		func(context.Context, context.CancelFunc) error { t.Fatal("opened after ctx ended"); return nil })
+	_, err := s.admit(ctx, refusingConn{}, nil, "r", "terminal", nil)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "host refused 1 time as") {
+		t.Fatalf("admit = %v, want the cancel after 1 refusal", err)
 	}
+}
+
+func TestAdmitNamesRefusalsOnlyWhenTheOpenEndsWithTheContext(t *testing.T) {
 	other := errors.New("protocol")
-	if err := expiredAfter(ctx, other, 2); err != other {
-		t.Fatalf("open failing for another cause at expiry = %v, want it unchanged", err)
+	for name, cause := range map[string]func(ctx context.Context) error{"ctx": context.Cause, "other": func(context.Context) error { return other }} {
+		ctx, s := endingSession(func(context.CancelFunc) error { return nil },
+			func(ctx context.Context, cancel context.CancelFunc) error { cancel(); return cause(ctx) })
+		_, err := s.admit(ctx, refusingConn{}, nil, "r", "terminal", nil)
+		if name == "ctx" && (!errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "host refused 1 time as")) {
+			t.Fatalf("open ended by ctx = %v, want the cancel after 1 refusal", err)
+		}
+		if name == "other" && err != other {
+			t.Fatalf("open failing for another cause as ctx ends = %v, want it unchanged", err)
+		}
+	}
+}
+
+func TestRefusedUntilCountsInPlainWords(t *testing.T) {
+	if got := refusedUntil(context.Canceled, 2).Error(); !strings.Contains(got, "refused 2 times") {
+		t.Fatalf("refusedUntil(2) = %q", got)
 	}
 }
