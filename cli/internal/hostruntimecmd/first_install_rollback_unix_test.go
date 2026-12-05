@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -78,5 +79,18 @@ func TestFailedFirstInstallKeepsCLIWhenCleanupFails(t *testing.T) {
 	}
 	if _, err := os.Stat(m.command); err != nil {
 		t.Fatalf("pb removed although services may still run, so pb uninstall cannot: %v", err)
+	}
+}
+
+// A refused or failed privileged install keeps the user daemon and resume state so the same pair command finishes
+// it, and names the pb that ran it as the way to undo instead.
+func TestFailedServiceInstallStaysRetryableAndNamesUndo(t *testing.T) {
+	refused := &installationStageError{Stage: "service_install", Cause: errAdministratorApproval, Undo: "/tmp/dl/pb"}
+	failed := &installationStageError{Stage: "service_install", Cause: &privilegedStepError{Err: errors.New("exit status 1"), Output: "unit failed"}, Undo: "/tmp/dl/pb"}
+	for _, err := range []error{refused, failed} {
+		message := err.Error()
+		if !strings.Contains(message, "retry pairing with the same enrollment token file") || !strings.HasSuffix(message, "run: /tmp/dl/pb uninstall") {
+			t.Fatalf("message lacks retry or undo: %q", message)
+		}
 	}
 }

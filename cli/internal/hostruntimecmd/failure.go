@@ -356,9 +356,19 @@ func privilegedReason(err error) string {
 type installationStageError struct {
 	Stage string
 	Cause error
+	// Undo is the pb that ran this pairing; set where the retained setup can also be removed instead of retried.
+	Undo string
 }
 
 func (e *installationStageError) Error() string {
+	message := e.message()
+	if e != nil && e.Undo != "" {
+		message += " To remove what pairing set up instead, run: " + e.Undo + " uninstall"
+	}
+	return message
+}
+
+func (e *installationStageError) message() string {
 	if e != nil && errors.Is(e.Cause, errRecipeNeedsRoot) {
 		return recipeNeedsRootMessage
 	}

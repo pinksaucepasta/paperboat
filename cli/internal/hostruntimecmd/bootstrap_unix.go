@@ -297,8 +297,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if err := authorizeServiceInstall(installCtx, executable, installRequest, stdin, starting.stopOnWrite(stdout), starting.stopOnWrite(stderr)); err != nil {
 		// Missing or delayed administrator approval is locally retryable. The
 		// protected journal and runtime identity must survive so the next run
-		// does not need the already-consumed one-shot token.
-		return &installationStageError{Stage: "service_install", Cause: err}
+		// does not need the already-consumed one-shot token. The pb running now is the only one installed yet.
+		return &installationStageError{Stage: "service_install", Cause: err, Undo: executable}
 	}
 	workerCommand, err := installWorkerCommand(commandDirectory, systemWorkerExecutable())
 	if err != nil {
