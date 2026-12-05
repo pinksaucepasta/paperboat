@@ -790,10 +790,11 @@ var (
 // rollbackFirstInstall undoes a failed first pairing the way pb uninstall does: the user daemon, then the
 // account's system runtime and, when no other account is installed, the machine guard. Only the narrow
 // __runtime-service uninstall ran here before, which left paperboatd and the guard running (E2E G-08).
-// ~/.local/bin/pb goes last and only once the services are gone, so a failed cleanup keeps pb uninstall usable.
+// ~/.local/bin/pb goes last, once the services are gone. The native uninstall inside the purge may already have
+// removed it, so a failed cleanup names the pb that ran this pairing, which still exists.
 func rollbackFirstInstall(ctx context.Context, executable string, command *workerCommandInstallation, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := errors.Join(removeUserDaemonService(ctx, executable), purgeFirstInstall(ctx, stdin, stdout, stderr)); err != nil {
-		return runtimeFailure("removing the failed installation did not finish; run pb uninstall", err)
+		return runtimeFailure(fmt.Sprintf("removing the failed installation did not finish; run %s uninstall", executable), err)
 	}
 	if command == nil {
 		return nil
