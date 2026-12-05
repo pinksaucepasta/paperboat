@@ -535,16 +535,26 @@ func failBootstrapInstallation(ctx context.Context, cause error, material bootst
 		// that replacement enrollment is not rejected as a token mismatch.
 		clearErr = bootstrap.ClearResume(stateRoot)
 	}
-	return &installationStageError{Stage: stage, Cause: errors.Join(cause, reportErr, cleanupErr, clearErr), TokenSpent: reportErr == nil}
+	return spentEnrollmentError(stage, material, reportErr, cleanupErr, errors.Join(cause, reportErr, cleanupErr, clearErr))
 }
 
 func failBootstrapBeforeRuntime(ctx context.Context, cause error, material bootstrap.Material, stateRoot, stage string) error {
 	reportErr := reportInstallationFailureWithEnrollmentCredential(ctx, material, stage)
-	var clearErr error
+	var cleanupErr, clearErr error
 	if reportErr == nil {
+		if !material.ReuseIdentity {
+			cleanupErr = removeNewEnrollmentCredentials(stateRoot)
+		}
 		clearErr = bootstrap.ClearResume(stateRoot)
 	}
-	return &installationStageError{Stage: stage, Cause: errors.Join(cause, reportErr, clearErr)}
+	return spentEnrollmentError(stage, material, reportErr, cleanupErr, errors.Join(cause, reportErr, cleanupErr, clearErr))
+}
+
+// spentEnrollmentError says to get a new enrollment only when a fresh pair will really be accepted: the server
+// took the failure report and this first pairing's registration is gone.
+func spentEnrollmentError(stage string, material bootstrap.Material, reportErr, cleanupErr, cause error) error {
+	spent := reportErr == nil && cleanupErr == nil && !material.ReuseIdentity
+	return &installationStageError{Stage: stage, Cause: cause, TokenSpent: spent}
 }
 
 func removeNewEnrollmentCredentials(stateRoot string) error {

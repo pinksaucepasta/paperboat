@@ -119,8 +119,13 @@ func TestReportedFirstPairFailureAllowsFreshPairWithNewToken(t *testing.T) {
 			t.Fatal(err)
 		}
 		key := store.Current()
-		if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_fresh", EnvironmentID: "env_fresh", PublicKeyID: key.ID, PublicIdentityKey: "key", InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
+		if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_env_fresh", EnvironmentID: "env_fresh", PublicKeyID: key.ID, PublicIdentityKey: "key", InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
 			t.Fatal(err)
+		}
+		for _, name := range []string{"machine-control.json", "peer-endpoint.json"} {
+			if err := os.WriteFile(filepath.Join(root, name), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		status := http.StatusAccepted
 		if !reported {
@@ -134,6 +139,14 @@ func TestReportedFirstPairFailureAllowsFreshPairWithNewToken(t *testing.T) {
 		message := failure.Error()
 		if reported && (refusal != nil || !strings.Contains(message, "create a new enrollment with Add machine") || strings.Contains(message, "same enrollment token")) {
 			t.Fatalf("reported failure: refusal=%v message=%q", refusal, message)
+		}
+		for _, name := range []string{"runtime-identity.json", "machine-registration.json", "machine-control.json", "peer-endpoint.json"} {
+			if _, err := os.Lstat(filepath.Join(root, name)); reported != errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("reported=%v: %s presence wrong: %v", reported, name, err)
+			}
+		}
+		if _, err := os.Lstat(filepath.Join(root, "machine-identity.json")); err != nil {
+			t.Fatalf("machine key removed: %v", err)
 		}
 		if !reported && (refusal == nil || !strings.Contains(message, "retry pairing with the same enrollment token file")) {
 			t.Fatalf("unreported failure: refusal=%v message=%q", refusal, message)
