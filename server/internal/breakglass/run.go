@@ -113,7 +113,7 @@ func (s *Service) step(ctx context.Context) error {
 	err := s.cfg.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
 		stage = nil
-		run, err = scanRun(tx.QueryRow(ctx, selectRun+` WHERE state = 'running' FOR UPDATE LIMIT 1`))
+		run, err = scanRun(tx.QueryRow(ctx, selectRun+` WHERE state = 'running' FOR UPDATE SKIP LOCKED LIMIT 1`))
 		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
@@ -156,8 +156,12 @@ func (s *Service) step(ctx context.Context) error {
 	}
 	return s.cfg.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A cancel may have landed during execute: the progress is still recorded, the state stays the cancel's.
+		var state string
+		if err := tx.QueryRow(ctx, `SELECT state FROM paperboat.breakglass_runs WHERE id = $1 FOR UPDATE`, run.ID).Scan(&state); err != nil {
+			return err
+		}
 		now := s.now()
-		if done && execErr == nil {
+		if done && execErr == nil && state == "running" { // a cancelled run keeps its progress but audits no stage after the cancel
 			stage.State, stage.FinishedAt = stageDone, &now
 			if err := s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.stage_finished", map[string]any{"stage": stage.Name, "detail": stage.Detail}); err != nil {
 				return err
