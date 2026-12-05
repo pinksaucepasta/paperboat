@@ -118,6 +118,38 @@ func RefreshPendingStateOperations(ctx context.Context, q interface {
   OR t.id IS NULL OR t.deleted_at IS NOT NULL OR t.desired_state='deleted' OR t.expires_at<=$1)`, now); err != nil {
 		return err
 	}
+	// A route.create/patch whose route can never be served (row gone, soft-deleted,
+	// or tunnel gone) and a route.delete whose route row is gone
+	// entirely stay running forever: nothing re-reads them (they settle only on
+	// poll) and retention never deletes an unfinished operation. Fail the
+	// bounded oldest batch each tick. A route.delete on a merely soft-deleted
+	// route is left alone: the drain projection still owns it.
+	if _, err := q.Exec(ctx, `UPDATE paperboat.operations o SET state='failed',phase='failed',progress=100,
+ retrying=false,next_retry_at=NULL,error_code='route_gone',outcome='unchanged',completed_at=$1,updated_at=$1
+ WHERE o.id IN (SELECT o2.id FROM paperboat.operations o2
+ WHERE o2.state IN ('pending','running','uncertain') AND o2.resource_kind='route' AND o2.resource_id IS NOT NULL
+ AND ((o2.operation_type IN ('route.create','route.patch')
+ AND NOT EXISTS (SELECT 1 FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
+ WHERE r.id=o2.resource_id AND t.account_id=o2.account_id AND r.deleted_at IS NULL))
+ OR (o2.operation_type='route.delete'
+ AND NOT EXISTS (SELECT 1 FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
+ WHERE r.id=o2.resource_id AND t.account_id=o2.account_id)))
+ ORDER BY o2.updated_at LIMIT 100 FOR UPDATE SKIP LOCKED)`, now); err != nil {
+		return err
+	}
+	// A tunnel operation whose tunnel row is gone (retention hard-delete after
+	// desired_state=deleted, or a seed/test row) can never settle through
+	// health: the projection joins the missing row away, and the fan-out below
+	// now skips it instead of settling it. Fail the bounded oldest batch.
+	if _, err := q.Exec(ctx, `UPDATE paperboat.operations o SET state='failed',phase='failed',progress=100,
+ retrying=false,next_retry_at=NULL,error_code='tunnel_gone',outcome='unchanged',completed_at=$1,updated_at=$1
+ WHERE o.id IN (SELECT o2.id FROM paperboat.operations o2
+ WHERE o2.state IN ('pending','running','uncertain')
+ AND o2.resource_kind='tunnel' AND o2.resource_id IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM paperboat.tunnels t WHERE t.id=o2.resource_id AND t.account_id=o2.account_id)
+ ORDER BY o2.updated_at LIMIT 100 FOR UPDATE SKIP LOCKED)`, now); err != nil {
+		return err
+	}
 	// Three batches, so none can fill another's (passthrough adds are projected through their tunnel, RefreshHealth):
 	// tunnel state operations; passthrough adds of the last 15 minutes, so a new add always gets in even when older
 	// ones wait (paused tunnel, offline connector); and older adds only once they can complete now (live tunnel,
