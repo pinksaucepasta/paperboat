@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"math/big"
 	"net"
@@ -637,9 +638,14 @@ func TestOneAccountRegistersAThousandMachinesOnOneNode(t *testing.T) {
 		g := f.grant(key.NewNode().Public(), cert, fmt.Sprintf("machine-%04d", i))
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		err := f.client(address, cert, g).Connect(ctx)
-		// A loaded host can lose handshake packets past one attempt's 5 s bound; machines redial, so does this.
-		for errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			err = f.client(address, cert, g).Connect(ctx)
+		// Under load one attempt can miss the 5 s auth-read bound (or hit overload); a machine redials on any error
+		// about 1 s later (cli/internal/hostruntime/connector/data_carrier_pool.go repair), so does this.
+		for err != nil && ctx.Err() == nil {
+			select {
+			case <-ctx.Done():
+			case <-time.After(backoff.Jitter(time.Second)):
+				err = f.client(address, cert, g).Connect(ctx)
+			}
 		}
 		cancel()
 		if err != nil {
