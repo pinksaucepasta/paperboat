@@ -282,7 +282,7 @@ func (m *LifecycleManager) recover(ctx context.Context, self string) (finishSelf
 			return nil, fmt.Errorf("inspect component %s before recovering the interrupted update: %w: %w", component.ID(), ErrLifecycleUncertain, err)
 		}
 		if status.ID != component.ID() || status.Installed || status.Enabled || status.Running || status.Ready || len(status.Definition) != 0 {
-			return nil, fmt.Errorf("component %s is installed but not in the interrupted update's record: %w (run pb uninstall, then pb install)", component.ID(), ErrLifecycleUncertain)
+			return nil, fmt.Errorf("component %s is installed but not in the interrupted update's record %s: %w (stop and remove that component's service, then rerun pb install)", component.ID(), m.journal, ErrLifecycleUncertain)
 		}
 	}
 	if finishSelf, err = m.rollbackKeeping(ctx, journal, self); err != nil {

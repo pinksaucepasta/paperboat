@@ -18,10 +18,12 @@ func fakeStray(t *testing.T, executable string) (*[]syscall.Signal, *bool) {
 	answers := true
 	oldExe, oldSignal, oldAnswers, oldOwn, oldWait := strayExecutable, straySignal, strayAnswers, strayOwnExecutable, strayStopWait
 	t.Cleanup(func() {
+		strayUnit = processUnit
 		strayExecutable, straySignal, strayAnswers, strayOwnExecutable, strayStopWait = oldExe, oldSignal, oldAnswers, oldOwn, oldWait
 	})
 	strayOwnExecutable = func() (string, error) { return "/opt/pb/users/u1000/bin/pb", nil }
 	strayExecutable = func(int) (string, error) { return executable, nil }
+	strayUnit = func(int) string { return "user@1000.service" }
 	straySignal = func(_ int, signal syscall.Signal) error {
 		signals = append(signals, signal)
 		answers = signal != syscall.SIGKILL // the stray ignores SIGTERM
@@ -63,5 +65,14 @@ func TestStopStrayHostdRefusesForeignProcess(t *testing.T) {
 				t.Fatalf("signalled a foreign process: %v", *signals)
 			}
 		})
+	}
+}
+
+func TestStopStrayHostdLeavesUnitOwnedHostdToItsUnit(t *testing.T) {
+	signals, _ := fakeStray(t, "/opt/pb/users/u1000/bin/pb")
+	strayUnit = func(int) string { return "paperboat-hostd-u1000-abc.service" }
+	err := stopStrayHostd(&hostdproto.ActiveSocketError{Path: "/run/hostd.sock", PID: 4242, UID: os.Geteuid()})
+	if err == nil || !strings.Contains(err.Error(), "paperboat-hostd-u1000-abc.service") || len(*signals) != 0 {
+		t.Fatalf("error = %v, signals = %v; want a refusal naming the unit and no signal", err, *signals)
 	}
 }

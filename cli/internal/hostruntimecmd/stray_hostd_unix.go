@@ -18,6 +18,7 @@ import (
 // Replaced by tests.
 var (
 	strayExecutable = processExecutable
+	strayUnit       = processUnit
 	straySignal     = func(pid int, signal syscall.Signal) error { return syscall.Kill(pid, signal) }
 	strayAnswers    = func(path string) bool {
 		connection, err := net.DialTimeout("unix", path, 200*time.Millisecond)
@@ -46,6 +47,11 @@ func stopStrayHostd(active *hostdproto.ActiveSocketError) error {
 		!strings.HasPrefix(executable, folder+string(filepath.Separator)) {
 		return runtimeFailure(fmt.Sprintf("hostd socket %s is served by process %d (uid %d, executable %q) that is not a Paperboat hostd of this account; stop that process, then run pb install again",
 			active.Path, active.PID, active.UID, executable), exeErr)
+	}
+	if unit := strayUnit(active.PID); strings.HasPrefix(unit, "paperboat-hostd-") {
+		// A unit's own hostd is that unit's to stop: killed here, its unit would restart it into the same socket.
+		return runtimeFailure(fmt.Sprintf("hostd socket %s is served by process %d of unit %s, which did not hand it over; stop that unit (systemctl stop %s), then run pb install again",
+			active.Path, active.PID, unit, unit))
 	}
 	for _, signal := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
 		if err := straySignal(active.PID, signal); err != nil && !errors.Is(err, syscall.ESRCH) {

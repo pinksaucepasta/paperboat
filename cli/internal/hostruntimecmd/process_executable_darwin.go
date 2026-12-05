@@ -22,3 +22,6 @@ func processExecutable(pid int) (string, error) {
 	}
 	return string(path), nil
 }
+
+// processUnit: launchd jobs are not told apart here; a stray is identified by its executable alone.
+func processUnit(int) string { return "" }

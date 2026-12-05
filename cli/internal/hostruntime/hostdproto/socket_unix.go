@@ -422,10 +422,11 @@ func (s *Server) Listen(path string) (*net.UnixListener, error) {
 			}
 			return nil, errors.Join(&ActiveSocketError{Path: path, PID: pid, UID: uid}, closeErr)
 		}
-		if !errors.Is(dialErr, syscall.ECONNREFUSED) {
+		// ENOENT: the server unlinked its socket as it exited, between the Lstat and the dial.
+		if !errors.Is(dialErr, syscall.ECONNREFUSED) && !errors.Is(dialErr, syscall.ENOENT) {
 			return nil, causedFailure{message: "hostd lifecycle socket could not tell whether its endpoint is stale", cause: dialErr}
 		}
-		if err := os.Remove(path); err != nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, causedFailure{message: "hostd lifecycle socket could not replace its stale endpoint", cause: err}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
