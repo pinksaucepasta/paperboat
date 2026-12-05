@@ -15,6 +15,11 @@ import (
 // startShellUnit starts script as a StopGroup detached unit (sh stays the group leader) and returns the controller
 // and the pid of the background child the script records.
 func startShellUnit(t *testing.T, script string) (DetachedController, int) {
+	return startShellUnitAfter(t, "", script)
+}
+
+// startShellUnitAfter runs before ahead of starting the child (a trap there is inherited by it).
+func startShellUnitAfter(t *testing.T, before, script string) (DetachedController, int) {
 	t.Helper()
 	directory := t.TempDir()
 	childFile := filepath.Join(directory, "child.pid")
@@ -24,7 +29,7 @@ func startShellUnit(t *testing.T, script string) (DetachedController, int) {
 	}
 	definition := filepath.Join(directory, "paperboatd.service")
 	body := "[Service]\nExecStart=" + systemdEscape(shell) + " " + systemdEscape("-c") + " " +
-		systemdEscape("sleep 300 & echo $! > "+childFile+"; "+script) + "\n"
+		systemdEscape(before+"sleep 300 & echo $! > "+childFile+"; "+script) + "\n"
 	if err := os.WriteFile(definition, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -105,4 +110,18 @@ func TestDetachedLeadsOwnGroupRefusesNonLeaders(t *testing.T) {
 	if !leadsOwnGroup(leader.Process.Pid) {
 		t.Fatal("a process leading its own group was refused")
 	}
+}
+
+// A group member that ignores SIGTERM is killed when the group stop limit runs out.
+func TestDetachedControllerStopGroupKillsAMemberIgnoringTerm(t *testing.T) {
+	limit := detachedGroupStopLimit
+	detachedGroupStopLimit = 300 * time.Millisecond
+	t.Cleanup(func() { detachedGroupStopLimit = limit })
+	controller, child := startShellUnitAfter(t, "trap '' TERM; ", "sleep 1")
+	for leader := recordedPID(controller.Definition); processLive(leader); time.Sleep(20 * time.Millisecond) {
+	}
+	if err := controller.Remove(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	waitGone(t, child)
 }

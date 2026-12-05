@@ -176,6 +176,17 @@ func ownedByMe(pid int) bool {
 	return err == nil && int(stat.Sys().(*syscall.Stat_t).Uid) == os.Geteuid()
 }
 
+// groupOwned reports whether group pgid may still be signalled: not this process's group, and pgid is either its
+// leader or gone. A leader that exited and was reaped leaves its group running, and Linux never hands out a pid that
+// is still a live group's id, so such a group is still the one we started.
+func groupOwned(pgid int) bool {
+	if pgid == os.Getpid() || pgid == syscall.Getpgrp() {
+		return false
+	}
+	leader, err := syscall.Getpgid(pgid)
+	return errors.Is(err, syscall.ESRCH) || (err == nil && leader == pgid)
+}
+
 // leadsOwnGroup reports whether pid leads a process group that is not this process's: only then may its group be
 // signalled (a reused pid, or this process's own group, must never be).
 func leadsOwnGroup(pid int) bool {
@@ -258,7 +269,7 @@ func groupLive(pgid int) (bool, error) {
 	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return false, fmt.Errorf("list processes to check the stopped daemon's process group: %w", err)
+		return false, fmt.Errorf("list processes to check the stopped process group: %w", err)
 	}
 	for _, entry := range entries {
 		if state, pgrp := procState(entry.Name()); pgrp == pgid && state != "Z" {
@@ -273,7 +284,8 @@ func (c DetachedController) stop(ctx context.Context, definitionPath string) err
 	pid := detachedPID(definitionPath)
 	if pid == 0 {
 		// An exited leader its parent has not reaped hides its executable, but its group may still run; a zombie's
-		// pid cannot be reused, so it is still ours.
+		// pid cannot be reused, so it is still ours. Its exe cannot be verified, so ownership rests on the pid file,
+		// ownedByMe and leadsOwnGroup, deliberately.
 		if zombie := recordedPID(definitionPath); c.StopGroup && zombie != 0 && !processLive(zombie) &&
 			ownedByMe(zombie) && leadsOwnGroup(zombie) {
 			if err := stopProcessGroup(ctx, zombie); err != nil {
@@ -300,6 +312,9 @@ func (c DetachedController) stop(ctx context.Context, definitionPath string) err
 		}
 	}
 	if processLive(pid) {
+		if group && !leadsOwnGroup(pid) { // re-checked: up to processStopLimit has passed since the first check
+			group, target = false, pid
+		}
 		_ = syscall.Kill(target, syscall.SIGKILL)
 	}
 	if group {
@@ -355,7 +370,7 @@ var detachedGroupStopLimit = 10 * time.Second
 // stopProcessGroup ends what is left of the process group pgid led (SIGTERM, then SIGKILL after the bound). A group
 // with no members left is done.
 func stopProcessGroup(ctx context.Context, pgid int) error {
-	if pgid <= 1 {
+	if pgid <= 1 || !groupOwned(pgid) {
 		return nil
 	}
 	if err := syscall.Kill(-pgid, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
@@ -372,6 +387,8 @@ func stopProcessGroup(ctx context.Context, pgid int) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	if groupOwned(pgid) {
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	}
 	return nil
 }
