@@ -9,7 +9,8 @@
 # release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before each release).
 # Only committed work is tested. One CircleCI pipeline per module, all started at once (up to 30 jobs run together).
 # HEAD is pushed to a throwaway branch ci/<worktree>-<sha>-<time> (no build here, "[skip ci]") that is deleted at the end; the
-# pipeline itself runs the .circleci/config.yml of main and its job fetches the ci branch (CIRCLE_TEST_CONFIG_BRANCH=self uses the tested commit's config, to change the job).
+# pipeline itself runs the .circleci/config.yml of main (CIRCLE_TEST_CONFIG_BRANCH=self uses the tested commit's config, to change the job)
+# and checks out the ci branch, so its ci/circleci statuses land on the tested commit, never on main's head (#112).
 # Prints a pass/fail line and duration per module and the failing tests; the full log of each module is in the file named at the end.
 # The CircleCI token (~/.config/circleci/token) is handed to curl on stdin and never printed.
 set -euo pipefail
@@ -63,7 +64,7 @@ start_epoch=$SECONDS
 [ "$config_branch" != self ] || config_branch=$branch
 for m in "${modules[@]}"; do
   body=$(jq -nc --arg d "$definition" --arg cb "$config_branch" --arg b "$branch" --arg m "$m" --arg r "$run" --arg c "$count" \
-    '{definition_id:$d, config:{branch:$cb}, checkout:{branch:$cb}, parameters:{module:$m, run:$r, count:$c, ref:$b}}')
+    '{definition_id:$d, config:{branch:$cb}, checkout:{branch:$b}, parameters:{module:$m, run:$r, count:$c, ref:$b}}')
   pipeline[$m]=$(api "project/$project/pipeline/run" "$body" | jq -er .id) ||
     { echo "circle-test: could not start the $m pipeline" >&2; exit 1; }
 done
