@@ -103,11 +103,6 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 	if err != nil || len(installs) != 1 {
 		t.Fatalf("enroll: %+v %v", installs, err)
 	}
-	// A global claim is Paperboat's own node: its operator region exists and is enabled, and the node is managed there.
-	var region string
-	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT a.region_id FROM paperboat.managed_node_authority a JOIN paperboat.operator_regions r ON r.id=a.region_id AND r.enabled WHERE a.node_id=$1 AND a.retired_at IS NULL`, installs[0].NodeID).Scan(&region); err != nil || region != "nodenames" {
-		t.Fatalf("global node is not managed in its region: %q %v", region, err)
-	}
 	if installs[0].EndpointHost != name || !slices.Equal(names.published[name], []string{v6, "93.184.216.35"}) {
 		t.Fatalf("endpoint %q, published %v", installs[0].EndpointHost, names.published)
 	}

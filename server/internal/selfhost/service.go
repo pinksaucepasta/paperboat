@@ -23,17 +23,16 @@ import (
 )
 
 var (
-	ErrInvalid            = errors.New("invalid self-hosted server request")
-	ErrUnauthorized       = errors.New("self-hosted server authority rejected")
-	ErrExpired            = errors.New("installation code expired; run pbh selfhost code again")
-	ErrUsed               = errors.New("installation already belongs to another scope")
-	ErrRevoked            = errors.New("installation removed; reinstall before enrollment")
-	ErrLimit              = errors.New("self-hosted server limit reached")
-	ErrUnreachable        = errors.New("server could not be verified at this address; check address, port and enrollment code")
-	ErrNodeName           = fmt.Errorf("%w: install a Paperboat node with the command from the admin panel; its endpoint host must be <region>-<label> in the node domain", ErrInvalid)
-	ErrNodeNameTaken      = fmt.Errorf("%w: another active node already has this name; pick another label or remove that node first", ErrUsed)
-	ErrNodeDNSUnavailable = errors.New("this server publishes no node DNS names (certificates, edge wildcards and the DNS zone must be configured), so it cannot enrol a Paperboat node")
-	ErrNodeAddress        = fmt.Errorf("%w: enter the node's public IP address as the claim address", ErrInvalid)
+	ErrInvalid       = errors.New("invalid self-hosted server request")
+	ErrUnauthorized  = errors.New("self-hosted server authority rejected")
+	ErrExpired       = errors.New("installation code expired; run pbh selfhost code again")
+	ErrUsed          = errors.New("installation already belongs to another scope")
+	ErrRevoked       = errors.New("installation removed; reinstall before enrollment")
+	ErrLimit         = errors.New("self-hosted server limit reached")
+	ErrUnreachable   = errors.New("server could not be verified at this address; check address, port and enrollment code")
+	ErrNodeName      = fmt.Errorf("%w: install a Paperboat node with the command from the admin panel; its endpoint host must be <region>-<label> in the node domain", ErrInvalid)
+	ErrNodeNameTaken = fmt.Errorf("%w: another active node already has this name; pick another label or remove that node first", ErrUsed)
+	ErrNodeAddress   = fmt.Errorf("%w: enter the node's public IP address as the claim address", ErrInvalid)
 )
 
 type Service struct {

@@ -177,12 +177,33 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 	if _, err = service.Enroll(ctx, account, request, false); !errors.Is(err, ErrRevoked) {
 		t.Fatalf("removed claim resumed: %v", err)
 	}
-	// A global node needs the server's node DNS publisher (its name is a record the server owns): without one the
-	// operator's claim is refused before the node is touched.
-	address, code = newHelper("--region", "gr"+strings.ToLower(randomIdentity()[:8]), "--preview-domain", "preview.example.test", "--tunnel-domain", "tunnel.example.test", "--runtime-domain", "runtime.example.test", "--browser-access")
+	// An operator's claim of a pbh install is Paperboat's own node: global, in the operator region named at install
+	// (created on first use), and so one of the managed nodes the serving set, wildcard DNS and drains read.
+	region := "gr" + strings.ToLower(randomIdentity()[:8])
+	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.operator_regions WHERE id=$1`, region)
+	// A global edge cannot start without the route domains, so pbh refuses its claim without them.
+	address, code = newHelper("--region", region, "--preview-domain", "preview.example.test", "--tunnel-domain", "tunnel.example.test", "--runtime-domain", "runtime.example.test", "--browser-access")
 	service.DialAddress = func(context.Context, string) (string, error) { return address, nil }
-	if _, err = service.Enroll(ctx, account, EnrollRequest{Address: address, Code: code, Scope: Scope{Kind: "global"}}, true); !errors.Is(err, ErrNodeDNSUnavailable) {
-		t.Fatalf("global claim without a node DNS publisher: %v", err)
+	managed, err := service.Enroll(ctx, account, EnrollRequest{Address: address, Code: code, Scope: Scope{Kind: "global"}}, true)
+	if err != nil || len(managed) != 2 {
+		t.Fatalf("operator global claim: %v (%d nodes)", err, len(managed))
+	}
+	defer func() {
+		for _, i := range managed {
+			store.SQL().ExecContext(ctx, `DELETE FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1`, i.NodeID)
+			store.SQL().ExecContext(ctx, `DELETE FROM paperboat.selfhost_installations WHERE id=$1`, i.InstallationID)
+			store.SQL().ExecContext(ctx, `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, i.NodeID)
+		}
+	}()
+	var enabled bool
+	if err = store.SQL().QueryRowContext(ctx, `SELECT enabled FROM paperboat.operator_regions WHERE id=$1`, region).Scan(&enabled); err != nil || !enabled {
+		t.Fatalf("global claim did not create its enabled operator region: %v", err)
+	}
+	for _, i := range managed {
+		var got string
+		if err = store.SQL().QueryRowContext(ctx, `SELECT region_id FROM paperboat.managed_node_authority WHERE node_id=$1 AND retired_at IS NULL`, i.NodeID).Scan(&got); err != nil || got != region {
+			t.Fatalf("global node %s is not a managed node of %s: %q %v", i.NodeID, region, got, err)
+		}
 	}
 	for _, i := range installs {
 		var n int
