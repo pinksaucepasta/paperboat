@@ -560,11 +560,28 @@ func RestoreWindowsNativeInstallationJournal(ctx context.Context, ownerSID strin
 func PrepareOfflineWindowsNativeInstall(ctx context.Context, ownerSID string) (*hostinstall.WindowsRollbackIdentity, func() error, error) {
 	return prepareWindowsNativeInstall(ctx, ownerSID, true, true)
 }
-func authorizeWindowsNativeRecovery(ctx context.Context, source workerupdate.TUFSource, identity installsource.Source, offline bool) error {
+
+// recoveryAuthorizer is workerupdate.TUFSource's rollback-floor check, live and from its cached proof.
+type recoveryAuthorizer interface {
+	AuthorizeRecovery(ctx context.Context, version, platform, architecture string) error
+	AuthorizeOfflineRecovery(ctx context.Context, version, platform, architecture string) error
+}
+
+func authorizeWindowsNativeRecovery(ctx context.Context, source recoveryAuthorizer, identity installsource.Source, offline bool) error {
 	if offline {
 		return source.AuthorizeOfflineRecovery(ctx, identity.Version, "windows", identity.Architecture)
 	}
-	return source.AuthorizeRecovery(ctx, identity.Version, "windows", identity.Architecture)
+	err := source.AuthorizeRecovery(ctx, identity.Version, "windows", identity.Architecture)
+	if err == nil || errors.Is(err, workerupdate.ErrReleaseRevoked) || ctx.Err() != nil {
+		return err
+	}
+	// The server could not be reached: the last verified signed metadata (expiry and revocations kept) decides,
+	// as for an offline bundle. A local upgrade needs no server (offline until revoked; update matrix S11,
+	// 2026-12-05: every offline Windows upgrade failed here).
+	if cached := source.AuthorizeOfflineRecovery(ctx, identity.Version, "windows", identity.Architecture); cached != nil {
+		return errors.Join(err, cached)
+	}
+	return nil
 }
 
 // CheckOfflineWindowsNativeInstall admits only a stable completed transaction
