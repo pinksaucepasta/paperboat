@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -347,6 +348,9 @@ func readAdmissionAck(ctx context.Context, connection net.Conn) error {
 	})
 	var ack [1]byte
 	_, err := io.ReadFull(connection, ack[:])
+	if _, bounded := ctx.Deadline(); bounded && errors.Is(err, os.ErrDeadlineExceeded) {
+		<-ctx.Done() // the stream's timer and ctx's share one deadline; ctx must report it, or admit returns a bare timeout
+	}
 	if !stop() {
 		<-done
 	}
