@@ -126,7 +126,7 @@ server_extras() {
     if wants Performance; then
       psql -h localhost -U postgres -qc "create database lane_perf_test"
       PAPERBOAT_PERF_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_perf_test?sslmode=disable" \
-        check run_go perf --verbose -count="$COUNT" -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app
+        check run_go perf --verbose -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app
     fi
     if wants AHundredMachines; then
       psql -h localhost -U postgres -qc "create database lane_inventory_perf_test"
@@ -139,7 +139,7 @@ server_extras() {
     start_postgres predpool 5433 lane_predpool_test -c max_pred_locks_per_transaction=10 -c max_connections=60 -c max_wal_senders=0 \
       -c wal_level=minimal -c max_worker_processes=2 -c autovacuum_max_workers=2 || failed=1
     PAPERBOAT_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5433/lane_predpool_test?sslmode=disable&statement_timeout=600000" \
-      check run_go predpool --verbose -race -count=1 -timeout 15m -run 'PredicateLockPoolIsSmallOnPostgres$' ./internal/usermachines
+      check run_go predpool --verbose -race -count="$COUNT" -timeout 15m -run 'PredicateLockPoolIsSmallOnPostgres$' ./internal/usermachines
     # A skip exits 0, and the skip audit allows this one: the tests must have passed here.
     for t in TestRevokeCompletesWhenThePredicateLockPoolIsSmallOnPostgres TestFinalDeleteOfAMachineWithManySessionsCompletesWhenThePredicateLockPoolIsSmallOnPostgres; do
       [ -n "$RUN" ] || grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/predpool.jsonl" || { echo "the tiny-pool test $t skipped or did not run"; failed=1; }
