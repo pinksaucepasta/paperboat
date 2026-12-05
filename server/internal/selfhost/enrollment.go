@@ -378,7 +378,7 @@ func (s *Service) CheckPorts(ctx context.Context, actor string, in EnrollRequest
 	return checks, e
 }
 
-func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]Installation, error) {
+func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) (_ []Installation, returnErr error) {
 	// Inspect, port checks, publish, the nameservers serving the record (nodeServedTimeout) and the claim.
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -392,10 +392,24 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	if e != nil {
 		return nil, e
 	}
-	components, claimID, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.ExpectRegion, addresses)
+	if addresses != nil {
+		if e = s.dropReplacement(ctx, inspection.EndpointHost, ""); e != nil { // abandoned attempts on this name
+			return nil, e
+		}
+	}
+	components, claimID, created, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.ExpectRegion, addresses)
 	if e != nil {
 		return nil, e
 	}
+	defer func() {
+		if returnErr != nil {
+			if scope.Kind == "global" && s.Names != nil && created { // a reused row may be another request's
+				drop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				returnErr = errors.Join(returnErr, s.dropReplacement(drop, inspection.EndpointHost, claimID))
+			}
+		}
+	}()
 	// The record is at the provider before the claim, so the node is never registered and given to machines without it.
 	// A failure here is retried with the same name.
 	if addresses != nil {
@@ -431,7 +445,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 			return nil, ErrUnauthorized
 		}
 	}
-	if _, e = s.database.SQL().ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET claim_complete=true WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active'`, claimID, scope.Kind, scope.ID); e != nil {
+	if e = s.completeClaim(ctx, actor, scope, claimID, inspection); e != nil {
 		return nil, e
 	}
 	// A server enrolled into one of the workspace's pair regions serves it from now on.
@@ -440,50 +454,46 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	}
 	return s.ListScoped(ctx, actor, scope, operator)
 }
-func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, expectRegion string, addresses []string) (registered []RegisteredComponent, resultClaimID string, returnErr error) {
+func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, expectRegion string, addresses []string) (registered []RegisteredComponent, resultClaimID string, created bool, returnErr error) {
 	tx, e := s.database.SQL().BeginTx(ctx, nil)
 	if e != nil {
-		return nil, "", e
+		return nil, "", false, e
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("reserve_enrollment", returnErr, tx.Rollback()) }()
 	key, _ := publicKey(i.InstallationKey)
 	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, i.InstallationKey); e != nil {
-		return nil, "", e
+		return nil, "", false, e
 	}
 	if e = lockTeamWrite(ctx, tx, actor, scope); e != nil {
-		return nil, "", e
+		return nil, "", false, e
 	}
 	if e = lockScope(ctx, tx, scope); e != nil {
-		return nil, "", e
+		return nil, "", false, e
 	}
-	// A global node's name is its DNS name: one active node per name, checked under a lock on the name.
+	// A global node's name is its DNS name, checked under a lock on the name: a workspace's server holding it refuses
+	// the enrolment; a global node holding it is replaced once this one's claim verifies (supersede).
 	if scope.Kind == "global" && s.Names != nil {
-		var taken bool
-		if e = tx.QueryRowContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('selfhost-node-name:'||$1,0)) IS NULL OR EXISTS(SELECT 1 FROM paperboat.selfhost_installations x
- JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2)`, i.EndpointHost, []byte(key)).Scan(&taken); e != nil {
-			return nil, "", e
-		}
-		if taken {
-			return nil, "", ErrNodeNameTaken
+		if _, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
+			return nil, "", false, e
 		}
 	}
 	if e = checkReserveRegions(ctx, tx, scope, i, expectRegion); e != nil {
-		return nil, "", e
+		return nil, "", false, e
 	}
 	var existing int
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE installation_public_key=$1`, []byte(key)).Scan(&existing); e != nil {
-		return nil, "", e
+		return nil, "", false, e
 	}
 	if existing != 0 && existing != len(i.Components) {
-		return nil, "", ErrUsed
+		return nil, "", false, ErrUsed
 	}
 	// Only a per-scope bound: a server-wide total would let one scope's installations refuse every other scope's.
 	var scoped int
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE state='active' AND scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID).Scan(&scoped); e != nil {
-		return nil, "", e
+		return nil, "", false, e
 	}
 	if existing == 0 && scoped+len(i.Components) > 256 {
-		return nil, "", ErrLimit
+		return nil, "", false, ErrLimit
 	}
 	claimID := "claim_" + randomIdentity()
 	out := []RegisteredComponent{}
@@ -494,41 +504,41 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		e = tx.QueryRowContext(ctx, `SELECT id,node_id,runtime_ciphertext,state,scope_kind,scope_id,claim_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1 AND capability=$2 FOR UPDATE`, []byte(key), c.Capability).Scan(&r.InstallationID, &r.NodeID, &ciphertext, &state, &kind, &id, &oldClaim)
 		if e == nil {
 			if state != "active" {
-				return nil, "", ErrRevoked
+				return nil, "", false, ErrRevoked
 			}
 			if kind != scope.Kind || id != scope.ID {
-				return nil, "", ErrUsed
+				return nil, "", false, ErrUsed
 			}
 			claimID = oldClaim
 			r.RuntimeCredential, e = secrets.Decrypt(s.key, ciphertext)
 			if e != nil {
-				return nil, "", e
+				return nil, "", false, e
 			}
 			if e = tx.QueryRowContext(ctx, `SELECT 1 FROM paperboat.control_tunnel_nodes WHERE id=$1 AND tls_spki_sha256=$2 AND endpoint_host=$3 AND endpoint_tcp_port=$4 AND endpoint_quic_port=$5`, r.NodeID, pin, i.EndpointHost, c.TCPPort, c.QUICPort).Scan(&r.NodeGeneration); e != nil {
-				return nil, "", ErrUsed
+				return nil, "", false, ErrUsed
 			}
 			// A moved server: its name points at the new address, and the ingress there has not been verified yet.
 			if moved, e := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET endpoint_addresses=$2 WHERE id=$1 AND endpoint_addresses IS DISTINCT FROM $2 AND cardinality($2::text[])>0`, r.InstallationID, addresses); e != nil {
-				return nil, "", e
+				return nil, "", false, e
 			} else if n, e := moved.RowsAffected(); e != nil {
-				return nil, "", e
+				return nil, "", false, e
 			} else if n > 0 {
 				if _, e = tx.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4=NULL,public_ingress_ipv6=NULL,public_ingress_verified_at=NULL WHERE id=$1`, r.NodeID); e != nil {
-					return nil, "", e
+					return nil, "", false, e
 				}
 			}
 			// The stored region is what the owner sees and what pairs name: a machine that now reports another one
 			// is added again (removed first), never silently kept in the old region.
 			var stored string
 			if e = tx.QueryRowContext(ctx, `SELECT coalesce(region,'') FROM paperboat.control_tunnel_nodes WHERE id=$1`, r.NodeID).Scan(&stored); e != nil {
-				return nil, "", e
+				return nil, "", false, e
 			}
 			if stored != c.Region {
-				return nil, "", invalidRegion("This machine is already added in region %s but now reports region %s: remove it from its region first, then add it again.", stored, c.Region)
+				return nil, "", false, invalidRegion("This machine is already added in region %s but now reports region %s: remove it from its region first, then add it again.", stored, c.Region)
 			}
 			if c.Capability == "tunnel" {
 				if e = tx.QueryRowContext(ctx, `SELECT key_id FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1 AND public_key=$2 AND revoked_at IS NULL LIMIT 1`, r.NodeID, mustPublicKey(c.UsagePublicKey)).Scan(&r.UsageKeyID); e != nil {
-					return nil, "", e
+					return nil, "", false, e
 				}
 			}
 			r.EdgePool = r.InstallationID
@@ -536,19 +546,19 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 			continue
 		}
 		if e != sql.ErrNoRows {
-			return nil, "", e
+			return nil, "", false, e
 		}
 		if existing != 0 {
 			// The key is already registered with other components (or in another scope): never add one beside them.
-			return nil, "", ErrUsed
+			return nil, "", false, ErrUsed
 		}
 		if !time.Unix(i.ExpiresAt, 0).After(s.now()) {
-			return nil, "", ErrExpired
+			return nil, "", false, ErrExpired
 		}
 		r = Registered{InstallationID: "installation_" + randomIdentity(), NodeID: "node_" + randomIdentity(), RuntimeCredential: randomToken(32), NodeGeneration: 1}
 		ciphertext, e = secrets.Encrypt(s.key, r.RuntimeCredential)
 		if e != nil {
-			return nil, "", e
+			return nil, "", false, e
 		}
 		roles, transports := `["relay"]`, `["derp_quic","derp_wss"]`
 		if c.Capability == "tunnel" {
@@ -557,28 +567,102 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		now := s.now().UTC()
 		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids,tls_spki_sha256) VALUES($1,$2,'1.0',$3,$4,$5,$6,'registered',false,$7,$8,ARRAY(SELECT jsonb_array_elements_text($9::jsonb)),ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),0,$11,$11,NULL,$12)`, r.NodeID, r.InstallationID, "", i.EndpointHost, c.TCPPort, c.QUICPort, c.Region, c.FailureDomain, roles, transports, now, pin)
 		if e != nil {
-			return nil, "", e
+			return nil, "", false, e
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,endpoint_addresses) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, r.InstallationID, r.NodeID, []byte(key), digest(r.RuntimeCredential), ciphertext, i.Name, c.Capability, scope.Kind, scope.ID, claimID, addresses)
 		if e != nil {
-			return nil, "", e
+			return nil, "", false, e
 		}
 		if c.Capability == "tunnel" {
 			usage, _ := publicKey(c.UsagePublicKey)
 			r.UsageKeyID = "shu_" + r.NodeID
 			_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_usage_verification_keys(key_id,edge_node_id,public_key,not_before,expires_at) VALUES($1,$2,$3,$4,$5)`, r.UsageKeyID, r.NodeID, []byte(usage), now.Add(-time.Minute), now.Add(365*24*time.Hour))
 			if e != nil {
-				return nil, "", e
+				return nil, "", false, e
 			}
 		}
 		r.EdgePool = r.InstallationID
 		out = append(out, RegisteredComponent{c.Capability, r})
 	}
 	if e = tx.Commit(); e != nil {
-		return nil, "", e
+		return nil, "", false, e
 	}
-	return out, claimID, nil
+	return out, claimID, existing == 0, nil
 }
+
+// nameHolders returns the active global installations other than key's that hold host, under a lock on the name;
+// ErrNodeNameTaken when a workspace's own server holds it (an operator's enrolment never replaces one).
+func nameHolders(ctx context.Context, tx *sql.Tx, host string, key []byte) ([]string, error) {
+	if _, e := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('selfhost-node-name:'||$1,0))`, host); e != nil {
+		return nil, e
+	}
+	rows, e := tx.QueryContext(ctx, `SELECT x.id,x.scope_kind FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id
+ WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2 FOR UPDATE OF x`, host, []byte(key))
+	if e != nil {
+		return nil, e
+	}
+	var ids []string
+	for rows.Next() {
+		var id, kind string
+		if e = rows.Scan(&id, &kind); e != nil {
+			break
+		}
+		if kind != "global" {
+			e = ErrNodeNameTaken
+			break
+		}
+		ids = append(ids, id)
+	}
+	return ids, errors.Join(e, rows.Err(), rows.Close())
+}
+
+// completeClaim marks the claimed installations complete. A global node takes over its name here, in one transaction:
+// the global node it replaces (a reinstall under the same name) is removed only now, after the claim verified, so a
+// failed reinstall leaves the old node serving, and the name's records are updated in place, never withdrawn.
+// Prior art: headscale hscontrol/db/node.go:286-310 re-registers a node in place.
+func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, claimID string, i Inspection) (returnErr error) {
+	tx, e := s.database.SQL().BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer func() { returnErr = withTransactionRollbackFailure("complete_claim", returnErr, tx.Rollback()) }()
+	var old []string
+	if scope.Kind == "global" && s.Names != nil {
+		key, _ := publicKey(i.InstallationKey)
+		if old, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
+			return e
+		}
+	}
+	done, e := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET claim_complete=true WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active'`, claimID, scope.Kind, scope.ID)
+	if e != nil {
+		return e
+	}
+	if n, e := done.RowsAffected(); e != nil || n == 0 {
+		return errors.Join(e, ErrNodeReplaced)
+	}
+	for _, id := range old {
+		if e = removeTx(ctx, tx, id, actor, scope); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
+}
+
+// dropReplacement deletes never-claimed installations of host while another node holds the name: those of a failed
+// enrolment (claimID), so the name stays with the node it was meant to replace and the same node can enrol again, and
+// any left past the claim window (a server that stopped mid-enrolment). A completed claim matches nothing.
+func (s *Service) dropReplacement(ctx context.Context, host, claimID string) error {
+	_, e := s.database.SQL().ExecContext(ctx, `WITH dropped AS (DELETE FROM paperboat.selfhost_installations x USING paperboat.control_tunnel_nodes m
+ WHERE m.id=x.node_id AND m.endpoint_host=$1 AND x.state='active' AND NOT x.claim_complete
+ AND (x.claim_id=$2 OR x.created_at<now()-`+claimWindowSQL+`) AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations o
+  JOIN paperboat.control_tunnel_nodes n ON n.id=o.node_id WHERE o.state='active' AND n.endpoint_host=$1 AND o.installation_public_key<>x.installation_public_key)
+ RETURNING x.node_id), keys AS (DELETE FROM paperboat.control_usage_verification_keys WHERE edge_node_id IN (SELECT node_id FROM dropped))
+DELETE FROM paperboat.control_tunnel_nodes WHERE id IN (SELECT node_id FROM dropped)`, host, claimID)
+	return e
+}
+
+// claimWindowSQL bounds an enrolment (Enroll's 45 s) with margin: an unclaimed installation older than it is abandoned.
+const claimWindowSQL = `interval '2 minutes'`
 
 func mustPublicKey(value string) []byte { key, _ := publicKey(value); return []byte(key) }
 

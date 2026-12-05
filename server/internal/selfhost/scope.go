@@ -362,6 +362,14 @@ func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope 
 	if err = lockTeamWrite(ctx, tx, actor, authorizedScope); err != nil {
 		return err
 	}
+	if err = removeTx(ctx, tx, id, actor, authorizedScope); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// removeTx removes installation id inside tx: the caller has authorized authorizedScope and holds its write lock.
+func removeTx(ctx context.Context, tx *sql.Tx, id, actor string, authorizedScope Scope) (err error) {
 	var node string
 	var scope Scope
 	err = tx.QueryRowContext(ctx, `UPDATE paperboat.selfhost_installations SET state='removed',claim_complete=false WHERE id=$1 RETURNING node_id,scope_kind,scope_id`, id).Scan(&node, &scope.Kind, &scope.ID)
@@ -399,10 +407,7 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 	if _, err = tx.ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID); err != nil {
 		return err
 	}
-	if err = revokeIneligible(ctx, tx, scope); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return revokeIneligible(ctx, tx, scope)
 }
 
 func lockTeamWrite(ctx context.Context, tx *sql.Tx, actor string, scope Scope) error {

@@ -69,9 +69,12 @@ AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.c
  WHERE i.state='active' AND c.endpoint_host=p.hostname)`); err != nil {
 		return err
 	}
+	// A name held by two nodes mid-reinstall is wanted as the newest one's, as Enroll published it; an unclaimed node
+	// past the claim window (abandoned) never outranks a claimed one.
 	rows, err := n.DB.Pool().Query(ctx, `WITH wanted AS (
- SELECT DISTINCT n.endpoint_host AS host,to_jsonb(i.endpoint_addresses) AS addresses FROM paperboat.selfhost_installations i
- JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.state='active' AND i.endpoint_addresses IS NOT NULL)
+ SELECT DISTINCT ON (n.endpoint_host) n.endpoint_host AS host,to_jsonb(i.endpoint_addresses) AS addresses FROM paperboat.selfhost_installations i
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.state='active' AND i.endpoint_addresses IS NOT NULL
+ ORDER BY n.endpoint_host,(i.claim_complete OR i.created_at>=now()-`+claimWindowSQL+`) DESC,i.created_at DESC)
 SELECT coalesce(w.host,p.hostname),coalesce(w.addresses,'[]'::jsonb) FROM wanted w
 FULL JOIN (SELECT * FROM paperboat.edge_dns_publications WHERE owner_id LIKE 'selfhost\_node:%') p ON p.hostname=w.host
 WHERE p.hostname IS NULL OR p.state<>'verified' OR p.desired_addresses<>coalesce(w.addresses,'[]'::jsonb)
