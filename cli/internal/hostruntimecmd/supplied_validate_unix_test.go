@@ -99,7 +99,7 @@ func TestFailedSuppliedInstallRestartsTheDaemonOnTheRestoredVersion(t *testing.T
 	suppliedUpdateReadyTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { suppliedUpdateReadyTimeout = previous })
 	baseline := updated.UnixParticipantProbe{Running: true, Version: "1", UpdaterVersion: "1", State: "ready", Machines: 1}
-	notReady := &scriptedParticipants{probes: []updated.UnixParticipantProbe{{Running: true, Version: "2", UpdaterVersion: "2", State: "degraded", ControlPlaneUnavailableOnly: true, Machines: 1}}}
+	notReady := &scriptedParticipants{probes: []updated.UnixParticipantProbe{{Running: true, Version: "1", UpdaterVersion: "1", State: "ready", Machines: 1}}}
 	stage, validate, recover := daemonValidation(notReady, "2", baseline)
 	if err := recover(t.Context()); err != nil || notReady.restarts != 0 {
 		t.Fatalf("install failed before validation: recover err=%v restarts=%d, want no restart", err, notReady.restarts)
@@ -125,11 +125,10 @@ func TestFailedSuppliedInstallRestartsTheDaemonOnTheRestoredVersion(t *testing.T
 	}
 }
 
-// the rule: a daemon that was ready must be ready again before an update commits. When it only
-// waits for the control plane (a slow server), validation keeps polling until the deadline instead of
-// failing; when the deadline passes in that state the error names the control plane; any other
-// degradation fails at once.
-func TestSuppliedUpdateWaitsOnlyForTheControlPlane(t *testing.T) {
+// A local update needs no server (S11, 2026-12-05: offline `pb update --from` hung ~95 s and rolled back).
+// A new daemon whose only problem is the unreachable server commits at once; any other degradation fails
+// once the settle window passes.
+func TestSuppliedUpdateCommitsOfflineWithoutWaitingForTheServer(t *testing.T) {
 	previous := suppliedUpdateReadyTimeout
 	suppliedUpdateReadyTimeout = 2 * time.Second
 	t.Cleanup(func() { suppliedUpdateReadyTimeout = previous })
@@ -137,14 +136,16 @@ func TestSuppliedUpdateWaitsOnlyForTheControlPlane(t *testing.T) {
 	waiting := updated.UnixParticipantProbe{Running: true, Version: "2", UpdaterVersion: "2", State: "degraded", ControlPlaneUnavailableOnly: true, Machines: 1}
 	ready := updated.UnixParticipantProbe{Running: true, Version: "2", UpdaterVersion: "2", State: "ready", Machines: 1}
 
-	recovers := &scriptedParticipants{probes: []updated.UnixParticipantProbe{waiting, waiting, ready}}
+	starting := updated.UnixParticipantProbe{Running: true, Version: "1", UpdaterVersion: "1", State: "ready", Machines: 1}
+	recovers := &scriptedParticipants{probes: []updated.UnixParticipantProbe{starting, ready}}
 	if err := restartAndAwaitDaemon(t.Context(), recovers, "2", baseline); err != nil {
-		t.Fatalf("daemon that reached the server after two degraded answers: %v", err)
+		t.Fatalf("daemon that became ready: %v", err)
 	}
 
-	neverAnswers := &scriptedParticipants{probes: []updated.UnixParticipantProbe{waiting}}
-	if err := restartAndAwaitDaemon(t.Context(), neverAnswers, "2", baseline); !errors.Is(err, updated.ErrParticipantControlPlaneTimeout) {
-		t.Fatalf("daemon still waiting for the server at the deadline: %v, want the control-plane error", err)
+	offline := &scriptedParticipants{probes: []updated.UnixParticipantProbe{waiting}}
+	began := time.Now()
+	if err := restartAndAwaitDaemon(t.Context(), offline, "2", baseline); err != nil || time.Since(began) > time.Second {
+		t.Fatalf("offline daemon on the new version: err=%v after %v, want an immediate commit", err, time.Since(began))
 	}
 
 	settle := updated.ParticipantSettle

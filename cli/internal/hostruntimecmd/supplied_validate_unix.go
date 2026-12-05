@@ -90,10 +90,10 @@ func awaitDaemon(ctx context.Context, participants updated.UnixParticipants, ver
 	for {
 		probe, err := participants.Probe(readyCtx)
 		if err == nil {
-			// Only a daemon waiting for the control plane (a slow server) is waited for; an update is
-			// never committed on that state, and any other degradation fails now (the rule, shared
-			// with signed updates).
-			if wait, last = updated.ClassifyParticipant(probe, version, baseline, requireInventory); wait == updated.ParticipantReadyNow {
+			// A local update needs no server: a new daemon whose only problem is an unreachable server
+			// commits and reconnects later (offline until revoked; S11 2026-12-05 hung ~95 s and rolled
+			// back offline). Any other degradation fails once it outlasts the settle window.
+			if wait, last = updated.ClassifyParticipant(probe, version, baseline, requireInventory); wait == updated.ParticipantReadyNow || wait == updated.ParticipantWaitingForControlPlane {
 				return nil
 			} else if wait = settle.Wait(wait, time.Now()); wait == updated.ParticipantDegradedLocally {
 				return errors.Join(fmt.Errorf("the user's Paperboat daemon came up degraded on the new version (%s)", degradedSteps(probe.Health)), last)
@@ -103,9 +103,6 @@ func awaitDaemon(ctx context.Context, participants updated.UnixParticipants, ver
 		}
 		select {
 		case <-readyCtx.Done():
-			if wait == updated.ParticipantWaitingForControlPlane {
-				return errors.Join(updated.ErrParticipantControlPlaneTimeout, last, readyCtx.Err())
-			}
 			return errors.Join(errors.New("the user's Paperboat daemon did not become ready on the new version"), last, readyCtx.Err())
 		case <-time.After(delay):
 		}

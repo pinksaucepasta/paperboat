@@ -19,6 +19,8 @@ func TestLocalDaemonServingAcceptsASignedOutDaemonOnlyOnAnEnrolledMachine(t *tes
 		"awaiting without a sign-out":    {localapi.Snapshot{DaemonVersion: "v2", DaemonState: "awaiting_enrollment"}, true, false},
 		"older daemon still answering":   {localapi.Snapshot{DaemonVersion: "v1", DaemonState: "ready"}, true, false},
 		"degraded is not serving":        {localapi.Snapshot{DaemonVersion: "v2", DaemonState: "degraded"}, true, false},
+		"offline only is serving":        {localapi.Snapshot{DaemonVersion: "v2", DaemonState: "degraded", Health: []localapi.HealthItem{{Code: "control_plane_unavailable"}}}, true, true},
+		"offline and broken locally":     {localapi.Snapshot{DaemonVersion: "v2", DaemonState: "degraded", Health: []localapi.HealthItem{{Code: "control_plane_unavailable"}, {Code: "local_access_unavailable"}}}, true, false},
 		"signed out but another version": {localapi.Snapshot{DaemonVersion: "v1", DaemonState: "awaiting_enrollment", Health: signedOut.Health}, true, false},
 	} {
 		if got := localDaemonServing(c.state, "v2", c.registered); got != c.want {

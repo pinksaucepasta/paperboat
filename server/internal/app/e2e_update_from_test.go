@@ -24,6 +24,7 @@ func (e *e2eCore) updateFromRollback() {
 		e.step("update --from: "+fault+" candidate rolls back", func() error { return e.updateFromBroken(machine, peer, fault) })
 	}
 	e.step("update --from: healthy candidate commits", func() error { return e.updateFromHealthy(machine, peer) })
+	e.step("update --from: commits while the server is unreachable (S11)", func() error { return e.updateFromOffline(machine, peer) })
 }
 
 func candidateVersion(fault string) string { return "dev-e2e-cand-" + fault }
@@ -32,10 +33,10 @@ func (e *e2eCore) buildUpdateCandidates() error {
 	p := "github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	hook := "github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd.e2eHostdFaultMode"
 	url := e.serverURL()
-	for _, fault := range []string{"exit", "degraded", "late", "ok"} {
+	for _, fault := range []string{"exit", "degraded", "late", "ok", "offline"} {
 		flags := fmt.Sprintf("-X %[1]s.Version=%[2]s -X %[1]s.Commit=e2e -X %[1]s.ProtocolVersion=1 -X %[1]s.DefaultServerURL=%[3]s -X %[1]s.DefaultReleaseURL=%[3]s", p, candidateVersion(fault), url)
 		args := []string{"build", "-trimpath"}
-		if fault != "ok" {
+		if fault != "ok" && fault != "offline" {
 			flags += " -X " + hook + "=" + fault
 			args = append(args, "-tags", "pbe2efault")
 		}
@@ -166,5 +167,49 @@ func (e *e2eCore) updateFromHealthy(machine, peer string) error {
 			return fmt.Errorf("version %q (%v), want %q", v, err, want)
 		}
 		return e.pbWant("update-ok", peer, "exec", machine, "--", "echo", "update-ok")
+	})
+}
+
+// updateFromOffline is update-matrix state S11 (2026-12-05): with the server's API port dropped (connects hang, as
+// behind a firewall), a local update must commit without waiting for the server, and the machine reconnects once
+// the network returns. Before the fix it hung ~95 s and rolled back.
+func (e *e2eCore) updateFromOffline(machine, peer string) error {
+	rule := []string{"OUTPUT", "-p", "tcp", "--dport", e.port, "-j", "DROP"}
+	if _, err := e.docker(machine, append([]string{"iptables", "-I"}, rule...)...); err != nil {
+		return err
+	}
+	unblocked := false
+	unblock := func() error {
+		if unblocked {
+			return nil
+		}
+		unblocked = true
+		_, err := e.docker(machine, append([]string{"iptables", "-D"}, rule...)...)
+		return err
+	}
+	defer unblock()
+	started := time.Now()
+	result, err := e.updateFrom(machine, "/home/pbt/pb-cand-offline")
+	if err != nil {
+		return err
+	}
+	took := time.Since(started)
+	want := candidateVersion("offline")
+	data, _ := result["data"].(map[string]any)
+	if v, _ := data["version"].(string); v != want {
+		return fmt.Errorf("offline update result %v after %v, want version %q", result, took, want)
+	}
+	if took > 50*time.Second {
+		return fmt.Errorf("offline update took %v, want no wait for the server", took)
+	}
+	e.t.Logf("update --from committed offline in %v", took)
+	if err := unblock(); err != nil {
+		return err
+	}
+	return waitFor(2*time.Minute, func() error {
+		if v, err := e.pbVersion(machine); err != nil || v != want {
+			return fmt.Errorf("version %q (%v), want %q", v, err, want)
+		}
+		return e.pbWant("offline-ok", peer, "exec", machine, "--", "echo", "offline-ok")
 	})
 }
