@@ -1176,7 +1176,7 @@ and the open review lows; Windows-only and macOS-only findings have `n/a` on the
 
 Nothing reaches users that a machine and a server have not run together first. These rows gate the launch; the progress page shows them as their own card. Owners are proposed; the coordinator confirms them.
 
-Before launch: PAPERBOAT_MAIL_RECORD_ONLY unset on every launch server (check `configuration.mail_mode` is `normal` in `GET /v1/admin/status`, or that the startup log has no `mail record-only is on` warning; `/healthz` does not show it).
+Before launch: the repository variable PAPERBOAT_SKEW_GATE deleted (or `on`), so the release job requires `paperboat/skew-check` again (it is `off` pre-launch under the zero-compat rule; `release-publication` logs `skew gate off` while it is). PAPERBOAT_MAIL_RECORD_ONLY unset on every launch server (check `configuration.mail_mode` is `normal` in `GET /v1/admin/status`, or that the startup log has no `mail record-only is on` warning; `/healthz` does not show it).
 
 | ID | Scenario | L | M | W | Evidence |
 |---|---|---|---|---|---|

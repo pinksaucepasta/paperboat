@@ -84,6 +84,30 @@ class TUFWorkflowSignerTest(unittest.TestCase):
         self.assertIn('"draft") is False', check["run"])
         self.assertIn("/releases/download/", check["run"])
 
+    def test_skew_gate_is_on_by_default_and_off_only_by_the_prelaunch_variable(self):
+        publication = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
+        step = next(s for s in publication["jobs"]["release-publication"]["steps"]
+                    if s.get("name", "").startswith("Wait for the skew check"))
+        self.assertEqual(step["env"]["SKEW_GATE"], "${{ vars.PAPERBOAT_SKEW_GATE }}")
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            gh = directory / "gh"
+            gh.write_text("#!/bin/sh\necho failure\n")
+            gh.chmod(0o755)
+            summary = directory / "summary"
+            for gate, status, text in [("off", 0, "skew gate off: pre-launch zero-compat"),
+                                       ("on", 1, "The skew check is failure"),
+                                       ("", 1, "The skew check is failure"),
+                                       ("Off", 1, "must be unset, on or off")]:
+                with self.subTest(gate=gate):
+                    environment = dict(os.environ, PATH=str(directory)+":"+os.environ["PATH"], SKEW_GATE=gate,
+                                       GITHUB_REPOSITORY="example/source", RELEASE_SOURCE_SHA="a"*40,
+                                       GITHUB_STEP_SUMMARY=str(summary))
+                    result = subprocess.run(["bash", "-c", step["run"]], env=environment,
+                                            capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, status)
+                    self.assertIn(text, (result.stdout + result.stderr).decode())
+
     def test_release_creation_uses_source_repository_and_verified_tag(self):
         publication = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         step = next(s for s in publication["jobs"]["release-publication"]["steps"]

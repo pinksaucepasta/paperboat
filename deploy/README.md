@@ -210,8 +210,22 @@ request or service reference carry that one.
 
 ## Release deploy (one command, every step gated)
 
-A release goes out with one command from the build host's checkout, after its images are built from the release commit
-(see "Building and deploying images"):
+A release goes out in this order: **tag → images → `deploy/release.py` → CLI publish**.
+
+1. Pushing the release tag builds and pushes the server, relay and edge images to ghcr at once, ungated (the Release
+   workflow's `service-containers` job). The platform builds run in parallel. The `server-deployed` job
+   (`tools/check_server_deployed.py`) fails until the server is deployed, so the tag-push run ends red and
+   `release-publication` (binaries, GitHub release assets, TUF/update metadata) and the self-host release stay skipped.
+2. `deploy/release.py` (below) deploys those images from the build host's checkout.
+3. After the deploy, run the gated part: open the tag-push run and **Re-run failed jobs** (artifacts live 7 days), or
+   dispatch the Release workflow with `release_tag` and `qualification_run` (the tag-push run). A dispatch does not
+   rebuild the images.
+
+The skew check before the CLI publishes (`paperboat/skew-check`, see `release.yml`) is on by default. Pre-launch only,
+the repository variable `PAPERBOAT_SKEW_GATE=off` skips it and the job logs `skew gate off: pre-launch zero-compat`;
+delete the variable at launch (CHECKLIST.md "R. Release safety").
+
+The deploy command (see "Building and deploying images" for the images):
 
 ```sh
 python3 deploy/release.py --config ~/.config/paperboat-release/release.json --commit <sha> \

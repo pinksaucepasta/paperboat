@@ -198,16 +198,6 @@ jobs:
           print(f'release_url={release}')
           print(f'release_host={host}')
           PY
-      - name: Require the deployed server to contain this release's server and shared commits
-        env:
-          SERVER_URL: ${{ steps.endpoints.outputs.server_url }}
-          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Server first, then client: a client must not be released before the server that understands it is live.
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --filter=blob:none --unshallow origin; fi
-          python3 ../tools/check_server_deployed.py --server-url "$SERVER_URL" --release "$SOURCE_SHA"
       - name: Configure protected origin read identity
         env:
           PAPERBOAT_RELEASE_SSH_KEY: ${{ secrets.PAPERBOAT_RELEASE_SSH_KEY }}
@@ -248,6 +238,31 @@ jobs:
             --connect-timeout 5 --max-time 15 --max-filesize 1048576 \
             "$RELEASE_URL/metadata/root.json" -o "$RUNNER_TEMP/paperboat-root.json"
           fi
+
+  # Server first, then client: the pb CLI is not published before the server that understands it is live. Only
+  # release-publication waits for this job; the images, which the deploy needs, and the platform builds do not. After
+  # deploy/release.py, rerun this job (Re-run failed jobs) or dispatch with release_tag and qualification_run.
+  server-deployed:
+    name: Require the deployed server to contain this release's server and shared commits
+    needs: release-authority
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-authority.outputs.source_sha }}
+          fetch-depth: 1
+      - name: Require the deployed server to contain this release's server and shared commits
+        env:
+          SERVER_URL: ${{ needs.release-authority.outputs.server_url }}
+          SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --filter=blob:none --unshallow origin; fi
+          python3 ../tools/check_server_deployed.py --server-url "$SERVER_URL" --release "$SOURCE_SHA"
 
   linux-amd64:
     if: github.event_name == 'push'
@@ -612,9 +627,9 @@ jobs:
           retention-days: 7
 
   release-publication:
-    if: ${{ always() && needs.release-authority.result == 'success' && (github.event_name == 'workflow_dispatch' || (needs.linux-amd64.result == 'success' && needs.linux-arm64.result == 'success' && needs.windows-amd64.result == 'success' && needs.windows-arm64.result == 'success' && needs.darwin-arm64.result == 'success')) }}
+    if: ${{ always() && needs.release-authority.result == 'success' && needs.server-deployed.result == 'success' && (github.event_name == 'workflow_dispatch' || (needs.linux-amd64.result == 'success' && needs.linux-arm64.result == 'success' && needs.windows-amd64.result == 'success' && needs.windows-arm64.result == 'success' && needs.darwin-arm64.result == 'success')) }}
     name: Publish five qualified products and signed TUF metadata
-    needs: [release-authority, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64]
+    needs: [release-authority, server-deployed, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 80
     environment: paperboat-tuf-published
@@ -637,9 +652,21 @@ jobs:
         timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
+          # Repository variable PAPERBOAT_SKEW_GATE: unset or "on" requires the check; "off" skips it, pre-launch only
+          # (zero users, zero compatibility: old releases need not work with the new server). Delete it at launch
+          # (CHECKLIST.md "R. Release safety").
+          SKEW_GATE: ${{ vars.PAPERBOAT_SKEW_GATE }}
         shell: bash
         run: |
           set -euo pipefail
+          case "${SKEW_GATE:-on}" in
+            on) ;;
+            off)
+              echo "::warning::skew gate off: pre-launch zero-compat (repository variable PAPERBOAT_SKEW_GATE=off); delete it at launch"
+              echo 'skew gate off: pre-launch zero-compat. paperboat/skew-check was not required.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0 ;;
+            *) echo "::error::PAPERBOAT_SKEW_GATE must be unset, on or off, not '$SKEW_GATE'"; exit 1 ;;
+          esac
           # SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release> runs the previous release's pb, edge
           # and relay against this commit's server, then the previous release's server on this commit's migrated schema
           # (deploy/README.md "Migrations and rollback"), on our own host; records paperboat/skew-check on this commit
@@ -1151,9 +1178,10 @@ jobs:
   # (prior art: ~/ref/headscale/.github/workflows/release.yml publishes ghcr images in the tag's goreleaser run).
   service-containers:
     name: Service images ${{ matrix.service }}
-    # !cancelled(): a dispatched rerun skips the qualification jobs, which would otherwise skip this one.
-    if: ${{ !cancelled() && needs.release-publication.result == 'success' }}
-    needs: release-publication
+    # Ungated: the deploy needs these images before the CLI may publish. Only a tag push builds them; a dispatched
+    # rerun of the gated part must not replace the digests the deploy already pulled.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.release-authority.result == 'success' }}
+    needs: release-authority
     permissions:
       contents: read
       packages: write
@@ -1222,8 +1250,9 @@ jobs:
 
   service-containers-public:
     name: Relay and edge images pull without credentials
-    needs: service-containers
-    if: ${{ !cancelled() && needs.service-containers.result == 'success' }}
+    needs: [release-authority, service-containers]
+    # skipped: a dispatched rerun does not rebuild the images the tag push already published.
+    if: ${{ !cancelled() && needs.release-authority.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.service-containers.result) }}
     permissions:
       contents: read
     defaults:
@@ -1249,8 +1278,9 @@ jobs:
           exit "$failed"
 
   selfhost-release:
-    if: ${{ !cancelled() && needs.service-containers.result == 'success' && needs.service-containers-public.result == 'success' }}
-    needs: [service-containers, service-containers-public]
+    # After release-publication: it also publishes TUF metadata, which only the server-deployed gate lets through.
+    if: ${{ !cancelled() && needs.release-publication.result == 'success' && needs.service-containers-public.result == 'success' }}
+    needs: [release-publication, service-containers-public]
     defaults:
       run:
         working-directory: .
