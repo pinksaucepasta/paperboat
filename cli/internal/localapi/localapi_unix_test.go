@@ -1510,3 +1510,53 @@ func TestPeerStreamFailureOnASignedOutMachineSaysAuthenticationRequired(t *testi
 		}
 	}
 }
+
+// httpServer.Close can cancel a request with plain Canceled before the service
+// context's errLocalServiceStopping reaches it; the service cause must still win.
+func TestPeerStreamServiceStopCauseWinsOverCloseCancel(t *testing.T) {
+	for _, stopping := range []bool{true, false} {
+		t.Run(fmt.Sprintf("service_stopping_%t", stopping), func(t *testing.T) {
+			service, stopService := context.WithCancelCause(context.Background())
+			defer stopService(nil)
+			if stopping {
+				stopService(errLocalServiceStopping)
+			}
+			ctx, cancel := context.WithCancelCause(context.WithValue(context.Background(), serviceContextKey{}, service))
+			cancel(context.Canceled)
+			want, code := error(context.Canceled), "peer_stream_unavailable"
+			if stopping {
+				want, code = errLocalServiceStopping, "peer_transport_unavailable"
+			}
+			if got := requestCause(ctx); got != want {
+				t.Fatalf("requestCause=%v, want %v", got, want)
+			}
+			server, err := NewServer(ServerConfig{SocketPath: filepath.Join(localAPITestDir(t), "unused.sock"), OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(), Source: snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }), PeerStreams: peerStreamBrokerFunc(func(context.Context, Peer, PeerStreamRequest) (net.Conn, error) {
+				return nil, errors.Join(context.Canceled, errLocalServiceStopping)
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			value, err := NewPeerStreamRequest("machine_1", "environment_1", 2, "terminal", "operation_1", "credential", time.Now().Add(time.Minute), 1024, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodPost, "/v1/peer-stream", bytes.NewReader(body)).WithContext(ctx)
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			server.peerStream(response, request, "request_1", Peer{UID: os.Geteuid(), GID: os.Getegid(), PID: os.Getpid()})
+			var envelope struct {
+				Code string `json:"code"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != 503 || envelope.Code != code {
+				t.Fatalf("status=%d code=%s, want 503 %s", response.Code, envelope.Code, code)
+			}
+		})
+	}
+}

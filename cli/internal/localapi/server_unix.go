@@ -638,6 +638,8 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		defer close(setupDone)
 		select {
 		case <-processExit:
+			// A peer process dying during shutdown still reads Canceled here;
+			// wire classification below uses setupCause, not this value.
 			cancelSetup(context.Canceled)
 		case <-request.Context().Done():
 			cancelSetup(requestCause(request.Context()))
