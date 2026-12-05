@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -58,5 +59,21 @@ func TestAdmitNamesRefusalsOnlyWhenTheOpenEndsWithTheContext(t *testing.T) {
 func TestRefusedUntilCountsInPlainWords(t *testing.T) {
 	if got := refusedUntil(context.Canceled, 2).Error(); !strings.Contains(got, "refused 2 times") {
 		t.Fatalf("refusedUntil(2) = %q", got)
+	}
+}
+
+// timedOutConn is a stream whose read timer fired before the context's own timer for the same deadline.
+type timedOutConn struct{ net.Conn }
+
+func (timedOutConn) Read([]byte) (int, error)        { return 0, os.ErrDeadlineExceeded }
+func (timedOutConn) Close() error                    { return nil }
+func (timedOutConn) SetReadDeadline(time.Time) error { return nil }
+
+func TestAdmitReportsContextDeadlineWhenTheStreamTimerFiresFirst(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := (&Session{}).admit(ctx, timedOutConn{}, nil, "r", "terminal", nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("admit = %v, want the context deadline, not the stream's timeout", err)
 	}
 }
