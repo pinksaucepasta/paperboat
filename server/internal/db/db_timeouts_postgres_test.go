@@ -26,7 +26,7 @@ func TestRequestConnectionsAreTimeBoundedOnPostgres(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	store, err := Open(config.Database{Driver: "postgres", DSN: dsn, MaxConns: 4, StatementTimeout: 2 * time.Second, LockTimeout: 500 * time.Millisecond, AcquireTimeout: time.Second})
+	store, err := Open(config.Database{Driver: "postgres", DSN: dsn, MaxConns: 4, StatementTimeout: 2 * time.Second, LockTimeout: 500 * time.Millisecond, IdleInTransactionTimeout: 40 * time.Second, AcquireTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,8 +41,9 @@ func TestRequestConnectionsAreTimeBoundedOnPostgres(t *testing.T) {
 	if err := store.SQL().QueryRowContext(ctx, `SELECT current_setting('statement_timeout'),current_setting('lock_timeout'),current_setting('idle_in_transaction_session_timeout')`).Scan(&statement, &lock, &idle); err != nil {
 		t.Fatal(err)
 	}
-	if statement != "2s" || lock != "500ms" || idle != "1min" {
-		t.Fatalf("session timeouts %s/%s/%s, want 2s/500ms/1min", statement, lock, idle)
+	// Configured timeouts win over any the test DSN names (CI's names statement_timeout=600000).
+	if statement != "2s" || lock != "500ms" || idle != "40s" {
+		t.Fatalf("session timeouts %s/%s/%s, want 2s/500ms/40s", statement, lock, idle)
 	}
 	// A statement waiting on a lock gives up at the lock bound with lock_not_available.
 	holder, err := store.Pool().Begin(ctx)
