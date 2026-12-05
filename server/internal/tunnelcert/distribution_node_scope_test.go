@@ -142,11 +142,22 @@ func TestOnDemandWaitEndingWithTheRequestIsNotReady(t *testing.T) {
 }
 
 // An edge that leaves while we back off between polls is a closed client (499), never "not yet".
+// The edge leaves only once the backoff has begun, and the backoff never ends by itself.
 func TestOnDemandEdgeLeavingMidBackoffIsCanceled(t *testing.T) {
 	parent, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	inBackoff := make(chan struct{})
+	timers := onDemandBackoffTimer
+	onDemandBackoffTimer = func(time.Duration) *time.Timer {
+		close(inBackoff)
+		return time.NewTimer(time.Hour)
+	}
+	defer func() { onDemandBackoffTimer = timers }()
+	go func() {
+		<-inBackoff
+		cancel()
+	}()
 	hub := &DistributionHub{onDemand: func(context.Context, DistributionNodeIdentity, string) error {
-		time.AfterFunc(50*time.Millisecond, cancel) // inside the 250 ms backoff
 		return ErrIssuanceLocked
 	}}
 	identity := DistributionNodeIdentity{NodeID: "edge_01", ProcessEpoch: "epoch_0001"}

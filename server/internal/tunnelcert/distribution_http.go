@@ -884,6 +884,9 @@ func clientClosed(r *http.Request, err error) bool {
 // onDemandWait bounds how long a request waits for an issuance another request already started.
 var onDemandWait = 25 * time.Second
 
+// onDemandBackoffTimer makes the between-polls wait; a test swaps it to know the wait has begun.
+var onDemandBackoffTimer = time.NewTimer
+
 func issuancePending(err error) bool {
 	return pureDistributionError(err, ErrIssuanceLocked) || pureDistributionError(err, ErrCertificateNotReady) || pureDistributionError(err, ErrDNSChallengePending)
 }
@@ -976,7 +979,7 @@ func (h *DistributionHub) awaitOnDemand(parent context.Context, identity Distrib
 		if err == nil || !issuancePending(err) {
 			return err
 		}
-		timer := time.NewTimer(delay)
+		timer := onDemandBackoffTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
