@@ -637,19 +637,35 @@ func TestOneAccountRegistersAThousandMachinesOnOneNode(t *testing.T) {
 		cert := certificate(t)
 		g := f.grant(key.NewNode().Public(), cert, fmt.Sprintf("machine-%04d", i))
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		err := f.client(address, cert, g).Connect(ctx)
 		// Under load one attempt can miss the 5 s auth-read bound (or hit overload); a machine redials on any error
-		// about 1 s later (cli/internal/hostruntime/connector/data_carrier_pool.go repair), so does this.
-		for err != nil && ctx.Err() == nil {
-			select {
-			case <-ctx.Done():
-			case <-time.After(backoff.Jitter(time.Second)):
-				err = f.client(address, cert, g).Connect(ctx)
+		// about 1 s later (cli/internal/hostruntime/connector/data_carrier_pool.go repair), so does this. A refusal
+		// that no redial changes fails at once.
+		var first, err error
+		for attempt := 0; ; attempt++ {
+			if attempt > 0 {
+				select {
+				case <-ctx.Done():
+				case <-time.After(backoff.Jitter(time.Second)):
+				}
+				if ctx.Err() != nil {
+					break
+				}
+			}
+			c := f.client(address, cert, g)
+			if err = c.Connect(ctx); err == nil {
+				break
+			}
+			c.Close() // a failed attempt must not hold a pre-grant slot until cleanup
+			if first == nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+				first = err
+			}
+			if errors.Is(err, ErrAdmission) || errors.Is(err, ErrProtocol) || errors.Is(err, ErrExpired) || errors.Is(err, ErrDraining) {
+				break
 			}
 		}
 		cancel()
 		if err != nil {
-			t.Fatalf("registration %d of %d: %v (relay holds %d)", i+1, machines, err, s.Snapshot().Connections)
+			t.Fatalf("registration %d of %d: %v (first error %v; relay holds %d)", i+1, machines, err, first, s.Snapshot().Connections)
 		}
 	}
 	eventually(t, func() bool { return s.Snapshot().Connections == machines })
