@@ -544,6 +544,10 @@ func terminalSessionTransferDestinations(service *usermachines.Service) http.Han
 			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
 			return
 		}
+		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
+			writeNoEdgeForAccount(w, r)
+			return
+		}
 		if errors.Is(err, usermachines.ErrProvisioningUnavailable) {
 			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
 			return
@@ -860,6 +864,10 @@ func userMachineFileTransferDescriptor(service *usermachines.Service) http.Handl
 		}
 		if errors.Is(err, access.ErrTunnelUnavailable) || errors.Is(err, access.ErrTerminalRuntimeUnavailable) {
 			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
+			return
+		}
+		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
+			writeNoEdgeForAccount(w, r)
 			return
 		}
 		if errors.Is(err, usermachines.ErrProvisioningUnavailable) {

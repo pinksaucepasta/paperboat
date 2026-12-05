@@ -111,6 +111,12 @@ func emptyLists(v reflect.Value) reflect.Value {
 	return v
 }
 
+// writeNoEdgeForAccount answers a terminal file transfer (it needs the runtime route, carried only by a
+// Paperboat-managed edge; native sends go peer to peer) when none serves the caller's account.
+func writeNoEdgeForAccount(w http.ResponseWriter, r *http.Request) {
+	writeError(w, r, http.StatusConflict, "no_edge_for_account", "No Paperboat-managed edge serves this account; terminal file transfers need one.")
+}
+
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string, causes ...error) {
 	writeErrorDetails(w, r, status, code, message, map[string]any{}, causes...)
 }

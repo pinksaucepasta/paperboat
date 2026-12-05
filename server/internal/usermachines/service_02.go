@@ -704,7 +704,10 @@ func (s *Service) EligibleTerminalSessionTransferDestinations(ctx context.Contex
 	}
 	route, err := s.db.Queries().GetActiveHelperRouteForEnvironment(boundContext, host.EnvironmentID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrProvisioningUnavailable
+		if !host.Online {
+			return nil, ErrProvisioningUnavailable // an offline host is "Session host is offline", whatever edges exist
+		}
+		return nil, s.noRouteError(boundContext, host.UserID, host.OwnerTeamID)
 	}
 	if err != nil {
 		return nil, err
