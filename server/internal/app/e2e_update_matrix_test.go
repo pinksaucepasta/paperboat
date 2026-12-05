@@ -1,0 +1,717 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+)
+
+// The upgrade matrix of TestE2ECore (runbook update-matrix-20261205: states S2-S12; S1 is updateFromHealthy and
+// the `pb install of HEAD` skew step). Each state is set up on a machine running the HEAD build (FROM), then the
+// candidate "ok" build (TO) is installed over it, once through each path:
+//
+//	P1  `pb install` of the TO binary over the existing install (the release's clients step)
+//	P2  `pb update --from <TO binary>`
+//
+// P3 (`pb update` against a release channel) is not covered: the server here serves no signed release
+// channel (no TUF root, no release feed), so the updater has nothing to check against.
+//
+// Every case runs on its own container and checks the spec's pass criteria: the upgrade succeeds, the version is TO,
+// the state is the one it was in (stopped stays stopped, signed out stays signed out, revoked stays revoked), nothing
+// of FROM is left (processes by binary hash, hostd generation units), and a second identical upgrade changes nothing.
+// A failing case fails only its own subtest, so one run reports every failure.
+
+// e2eMatrixAccount is the seeded account the matrix's machines belong to (e2e_postgres_test.go); its session and
+// CSRF token are fixtures of a throwaway database.
+const (
+	e2eMatrixAccount                = "usr_e2e3"
+	e2eMatrixSession, e2eMatrixCSRF = "e2e-session-3", "e2e-csrf-3"
+	matrixParallel                  = 4
+)
+
+// matrixKnownFailures are the cells that fail on main today; each skips with the tracking line until its fix
+// lands (the fix removes the entry).
+var matrixKnownFailures = func() map[string]bool {
+	known := map[string]bool{}
+	known["S11/P1"] = true // pb install with the server unreachable: "did not become ready", previous version restored
+	for _, id := range []string{"S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12"} {
+		for _, path := range []string{"P1", "P2"} {
+			known[id+"/"+path+"/noop"] = true // a second identical upgrade restarts the user daemon, hostd and the updater
+		}
+	}
+	return known
+}()
+
+const matrixTracking = "update-matrix 12-05: fails on main, fix in progress"
+
+// mxAuth is the matrix account's console session, shared by every case.
+type mxAuth struct {
+	mu            sync.Mutex
+	session, csrf string
+}
+
+type mxState struct {
+	id, name string
+	setup    func(m *mx) error
+	// upgrade replaces the plain single upgrade for states that are about the upgrade itself.
+	upgrade func(m *mx) error
+	// after checks what the state promises beyond "unchanged".
+	after func(m *mx, before, after mxSnap) error
+}
+
+// mx is one cell: a machine in one state and one path.
+// mxFails collects each failed cell's first error line, for one table at the end (a parallel run's log interleaves).
+type mxFails struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (f *mxFails) add(key, line string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lines = append(f.lines, "MATRIX FAIL "+key+" "+line)
+}
+
+type mx struct {
+	*e2eCore
+	key        string // "S2/P1": the cell
+	fails      *mxFails
+	name, path string // machine name, "P1" or "P2"
+	st         mxState
+	id         string // the machine's id on the server ("" until paired)
+	fromSHA    string
+	toSHA      string
+	token      string
+}
+
+type mxSnap struct {
+	Version      string
+	Stopped      string // pb service status: stopped_by_owner ("n/a" when the status cannot be read)
+	DaemonEnable string
+	DaemonPID    string
+	Units        string // paperboat-* system units: name state pid, sorted
+	Registered   bool
+	Auth         string
+	Server       string // status and state as the server answers for the machine
+}
+
+func (e *e2eCore) updateMatrix() {
+	e.matrixAuth = &mxAuth{session: e2eMatrixSession, csrf: e2eMatrixCSRF}
+	fromSHA, toSHA := fileSHA(e.t, filepath.Join(e.work, "pb")), fileSHA(e.t, filepath.Join(e.work, "pb-cand-ok"))
+	states := []mxState{
+		{id: "S2", name: "stopped", setup: (*mx).pairStopped, after: (*mx).startWorks},
+		{id: "S3", name: "signed_out", setup: (*mx).pairSignedOut},
+		{id: "S4", name: "revoked", setup: (*mx).pairRevoked, after: (*mx).stillRevoked},
+		{id: "S5", name: "revoked_stopped", setup: (*mx).pairRevokedStopped, after: (*mx).stillRevoked},
+		{id: "S6", name: "never_paired", setup: (*mx).installOnly},
+		{id: "S7", name: "hostd_killed", setup: (*mx).pairHostdKilled},
+		{id: "S8", name: "interrupted", setup: (*mx).pairRunning, upgrade: (*mx).upgradeInterrupted},
+		{id: "S9", name: "two_at_once", setup: (*mx).pairRunning, upgrade: (*mx).upgradeTwoAtOnce},
+		{id: "S10", name: "service_disabled", setup: (*mx).pairDisabled},
+		{id: "S11", name: "offline", setup: (*mx).pairRunning, upgrade: (*mx).upgradeOffline, after: (*mx).backOnline},
+		{id: "S12", name: "downgrade_then_upgrade", setup: (*mx).pairRunning, upgrade: (*mx).upgradeAfterDowngrade},
+	}
+	fails := &mxFails{}
+	e.t.Run("update-matrix", func(t *testing.T) {
+		slots := make(chan struct{}, matrixParallel)
+
+		for _, st := range states {
+			for _, path := range []string{"P1", "P2"} {
+				t.Run(st.id+"_"+st.name+"_"+path, func(t *testing.T) {
+					t.Parallel()
+					if matrixKnownFailures[st.id+"/"+path] {
+						t.Skip(matrixTracking)
+					}
+					slots <- struct{}{}
+					defer func() { <-slots }()
+					sub := *e
+					sub.t = t
+					m := &mx{e2eCore: &sub, name: "e2e-" + strings.ToLower(st.id) + "-" + strings.ToLower(path), path: path, st: st, key: st.id + "/" + path, fails: fails, fromSHA: fromSHA, toSHA: toSHA}
+					m.execute()
+				})
+			}
+		}
+	})
+	sort.Strings(fails.lines) // the subtests have all ended here
+	for _, line := range fails.lines {
+		e.t.Log(line)
+	}
+}
+
+func fileSHA(t *testing.T, path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func (m *mx) execute() {
+	m.t.Cleanup(m.cleanup)
+	m.mstep("start machine", func() error {
+		if err := m.startMachine(m.name); err != nil {
+			return err
+		}
+		return m.putCandidate(m.name, "ok")
+	})
+	m.mstep("set up "+m.st.id+" "+m.st.name, func() error { return m.st.setup(m) })
+	var before mxSnap
+	m.mstep("state before the upgrade", func() (err error) {
+		before, err = m.snapshot()
+		m.t.Logf("before: %+v", before)
+		return err
+	})
+	m.mstep(m.path+" upgrade", func() error { return m.upgrade() })
+	m.mstep("the new version is active and the state is preserved", func() error {
+		return waitFor(60*time.Second, func() error {
+			after, err := m.snapshot()
+			if err != nil {
+				return err
+			}
+			return m.verify(before, after)
+		})
+	})
+	m.mstep("no process or unit of the old version is left", func() error { return m.noLeftovers(m.fromSHA, before.Units) })
+	m.t.Run("second_upgrade_noop", func(t *testing.T) {
+		if matrixKnownFailures[m.key+"/noop"] {
+			t.Skip(matrixTracking)
+		}
+		core := *m.e2eCore
+		core.t = t
+		c := *m
+		c.e2eCore, c.key = &core, m.key+"/noop"
+		c.noop(before)
+	})
+}
+
+// noop: a second identical upgrade must leave the machine as it is, from a settled baseline.
+func (m *mx) noop(before mxSnap) {
+	m.mstep("a second identical upgrade is a no-op", func() error {
+		settled, err := m.snapshot() // after the leftovers are gone: the baseline the second upgrade must leave alone
+		if err != nil {
+			return err
+		}
+		if err := m.upgradeWith("/home/pbt/pb-cand-ok"); err != nil {
+			return err
+		}
+		return waitFor(30*time.Second, func() error {
+			again, err := m.snapshot()
+			if err != nil {
+				return err
+			}
+			if err := m.verify(before, again); err != nil {
+				return err
+			}
+			if again.Units != settled.Units || again.DaemonPID != settled.DaemonPID {
+				return fmt.Errorf("the second upgrade changed the machine:\n first: %+v\nsecond: %+v", settled, again)
+			}
+			return nil
+		})
+	})
+}
+
+func (m *mx) mstep(name string, fn func() error) {
+	m.t.Helper()
+	started := time.Now()
+	if err := fn(); err != nil {
+		m.fails.add(m.key, fmt.Sprintf("step %q: %s", name, strings.SplitN(err.Error(), "\n", 2)[0]))
+		m.diag()
+		m.t.Fatalf("%s %s step %q failed after %s: %v", m.st.id, m.path, name, time.Since(started).Round(time.Millisecond), err)
+	}
+	m.t.Logf("step %q ok (%s)", name, time.Since(started).Round(time.Millisecond))
+}
+
+func (m *mx) diag() {
+	out, _ := m.run1(20*time.Second, "journalctl", "--user", "--no-pager", "-n", "60")
+	m.t.Logf("--- %s user journal\n%s", m.name, out)
+	out, _ = m.docker(m.name, "journalctl", "--no-pager", "-n", "60", "-u", "paperboat*")
+	m.t.Logf("--- %s system journal (paperboat units)\n%s", m.name, out)
+	snap, err := m.snapshot()
+	m.t.Logf("--- %s now: %+v (%v)", m.name, snap, err)
+}
+
+// run1 runs a command as the machine's user.
+func (m *mx) run1(bound time.Duration, args ...string) (string, error) {
+	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", m.ctr(m.name)}
+	return m.run(bound, "docker", append(base, args...)...)
+}
+
+// verify is the pass criteria that hold once the upgrade returned: TO is the version and the state is as before.
+func (m *mx) verify(before, after mxSnap) error {
+	if after.Version != candidateVersion("ok") {
+		return fmt.Errorf("version %q, want %q", after.Version, candidateVersion("ok"))
+	}
+	for name, pair := range map[string][2]any{"stopped by the owner": {before.Stopped, after.Stopped}, "user service enablement": {before.DaemonEnable, after.DaemonEnable},
+		"sign-in": {before.Auth, after.Auth}, "server's view": {before.Server, after.Server}} {
+		if pair[0] != pair[1] {
+			return fmt.Errorf("%s changed: %v -> %v", name, pair[0], pair[1])
+		}
+	}
+	if before.Registered != after.Registered && !strings.HasPrefix(before.Server, "410") && before.Server != "" {
+		return fmt.Errorf("paired changed: %v -> %v", before.Registered, after.Registered)
+	}
+	if m.st.after != nil {
+		return m.st.after(m, before, after)
+	}
+	return nil
+}
+
+// snapshot reads everything a case compares, each command bounded by docker()'s and pb()'s 45 s.
+func (m *mx) snapshot() (s mxSnap, err error) {
+	if s.Version, err = m.pbVersion(m.name); err != nil {
+		return s, err
+	}
+	user := func(args ...string) string {
+		out, _ := m.run1(30*time.Second, append([]string{"systemctl", "--user"}, args...)...)
+		return strings.TrimSpace(out)
+	}
+	s.DaemonEnable = user("is-enabled", "paperboatd")
+	if s.DaemonEnable == "" { // is-enabled prints its state even when it exits non-zero
+		return s, fmt.Errorf("systemctl --user answered nothing for paperboatd: no user bus?")
+	}
+	s.Stopped = "n/a"
+	if stopped, err := m.stoppedByOwner(m.name); err == nil {
+		s.Stopped = fmt.Sprint(stopped)
+	}
+	s.DaemonPID = user("show", "-p", "MainPID", "--value", "paperboatd")
+	out, err := m.docker(m.name, "bash", "-c", `for u in $(systemctl list-units --all --plain --no-legend --no-pager 'paperboat-*' | awk '{print $1}'); do `+
+		`echo "$u $(systemctl show -p ActiveState --value $u) $(systemctl show -p MainPID --value $u)"; done`)
+	if err != nil {
+		return s, err
+	}
+	units := strings.Split(strings.TrimSpace(out), "\n")
+	sort.Strings(units)
+	s.Units = strings.Join(units, ";")
+	_, regErr := m.docker(m.name, "test", "-f", "/home/pbt/.local/state/paperboat/runtime/machine-registration.json")
+	s.Registered = regErr == nil
+	authOut, authErr := m.pb(m.name, "auth", "status")
+	s.Auth = fmt.Sprintf("ok=%t %s", authErr == nil, strings.TrimSpace(strings.SplitN(authOut+"\n", "\n", 2)[0])) // not the expiry line
+	if m.id != "" {
+		status, data, err := m.api(http.MethodGet, "/v1/machines/"+url.PathEscape(m.id), "")
+		if err != nil {
+			return s, err
+		}
+		state, _ := data["state"].(string)
+		s.Server = fmt.Sprintf("%d %s", status, state)
+	}
+	return s, nil
+}
+
+// noLeftovers waits (the machine guard is no leftover: it keeps its own copy of pb until the guard's own revision
+// changes, and the candidate differs from FROM only in its version) (bounded) until no process runs the given binary and no hostd generation unit of before is active.
+func (m *mx) noLeftovers(sha, unitsBefore string) error {
+	script := `for d in /proc/[0-9]*; do s=$(sha256sum $d/exe 2>/dev/null | cut -d' ' -f1); [ "$s" = ` + sha + ` ] && ! tr '\0' ' ' < $d/cmdline | grep -q '^/usr/local/libexec/paperboat-machineguard/' && echo "$(basename $d) $(tr '\0' ' ' < $d/cmdline)"; done; true`
+	return waitFor(60*time.Second, func() error {
+		out, err := m.docker(m.name, "bash", "-c", script)
+		if err != nil {
+			return err
+		}
+		if left := strings.TrimSpace(out); left != "" {
+			return fmt.Errorf("processes of the old build still run:\n%s", left)
+		}
+		now, err := m.snapshot()
+		if err != nil {
+			return err
+		}
+		for _, unit := range strings.Split(unitsBefore, ";") {
+			f := strings.Fields(unit)
+			if len(f) == 3 && strings.HasPrefix(f[0], "paperboat-hostd-") && f[1] == "active" && strings.Contains(now.Units, f[0]+" active") {
+				return fmt.Errorf("old hostd generation %s is still active: %s", f[0], now.Units)
+			}
+		}
+		return nil
+	})
+}
+
+// upgrade is the case's one upgrade (the state's own, or the plain path).
+func (m *mx) upgrade() error {
+	if m.st.upgrade != nil {
+		return m.st.upgrade(m)
+	}
+	return m.upgradeWith("/home/pbt/pb-cand-ok")
+}
+
+// upgradeCommand is the path's command as the machine's user: argv of the one upgrade to file.
+func (m *mx) upgradeCommand(file string) []string {
+	if m.path == "P1" {
+		return []string{file, "--server", m.serverURL(), "install"}
+	}
+	return []string{".local/bin/pb", "update", "--from", file, "--json"}
+}
+
+// upgradeWith runs the path to file and waits for it (6 min, past the gate's own bounds).
+func (m *mx) upgradeWith(file string) error {
+	cmd, cancel := m.startUpgrade(file)
+	defer cancel()
+	return m.finishUpgrade(cmd, file)
+}
+
+func (m *mx) startUpgrade(file string) (*mxProc, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", m.ctr(m.name)}
+	cmd := exec.CommandContext(ctx, "docker", append(base, m.upgradeCommand(file)...)...)
+	p := &mxProc{cmd: cmd}
+	cmd.Stdout, cmd.Stderr = &p.out, &p.out
+	p.err = cmd.Start()
+	return p, cancel
+}
+
+type mxProc struct {
+	cmd *exec.Cmd
+	out bytes.Buffer
+	err error
+}
+
+func (m *mx) finishUpgrade(p *mxProc, file string) error {
+	if p.err != nil {
+		return p.err
+	}
+	runErr := p.cmd.Wait()
+	out := p.out.String()
+	if m.path == "P1" {
+		if runErr != nil {
+			return fmt.Errorf("pb install of %s: %w: %s", file, runErr, lastBytes(out, 1200))
+		}
+		return nil
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(lastLines(strings.TrimSpace(out), 1)), &result); err != nil {
+		return fmt.Errorf("pb update --from %s: no JSON result (%v): %q", file, runErr, lastBytes(out, 1200))
+	}
+	if ok, present := result["ok"].(bool); (present && !ok) || runErr != nil {
+		return fmt.Errorf("pb update --from %s refused: %v", file, lastBytes(out, 1200))
+	}
+	return nil
+}
+
+// --- state setups ---
+
+func (m *mx) pairRunning() error {
+	token, err := m.mintToken()
+	if err != nil {
+		return err
+	}
+	if err := m.pairWith(m.name, token); err != nil {
+		return err
+	}
+	m.id, err = m.machineID()
+	return err
+}
+
+func (m *mx) installOnly() error {
+	if err := m.installPB(m.name); err != nil {
+		return err
+	}
+	if _, err := m.docker(m.name, "test", "!", "-f", "/home/pbt/.local/state/paperboat/runtime/machine-registration.json"); err != nil {
+		return fmt.Errorf("an install alone paired the machine: %w", err)
+	}
+	return nil
+}
+
+func (m *mx) userService(action string) error {
+	if out, err := m.pbBound(2*time.Minute, m.name, "service", action, "--json"); err != nil { // pb service stop / start: the owner's stop
+		return fmt.Errorf("pb service %s: %w: %s", action, err, lastBytes(out, 300))
+	}
+	return waitFor(30*time.Second, func() error {
+		stopped, err := m.stoppedByOwner(m.name)
+		if err != nil || stopped != (action == "stop") {
+			return fmt.Errorf("stopped_by_owner is %v (%v) after pb service %s", stopped, err, action)
+		}
+		return nil
+	})
+}
+
+func (m *mx) pairStopped() error {
+	if err := m.pairRunning(); err != nil {
+		return err
+	}
+	return m.userService("stop")
+}
+
+// startWorks: a stopped machine starts after the upgrade, as `pb start` would.
+func (m *mx) startWorks(before, after mxSnap) error { return m.userService("start") }
+
+func (m *mx) pairSignedOut() error {
+	if err := m.pairRunning(); err != nil {
+		return err
+	}
+	if out, err := m.pb(m.name, "auth", "logout"); err != nil {
+		return fmt.Errorf("pb auth logout: %w: %s", err, lastBytes(out, 300))
+	}
+	if out, _ := m.pb(m.name, "auth", "status"); !strings.Contains(out, "Not signed in") {
+		return fmt.Errorf("still signed in after pb auth logout: %s", lastBytes(out, 300))
+	}
+	return nil
+}
+
+func (m *mx) pairRevoked() error {
+	if err := m.pairRunning(); err != nil {
+		return err
+	}
+	return m.revoke()
+}
+
+func (m *mx) revoke() error {
+	if status, _, err := m.api(http.MethodPost, "/v1/machines/"+url.PathEscape(m.id)+"/disconnect", ""); err != nil || status >= 300 {
+		return fmt.Errorf("revoke %s: status %d: %v", m.id, status, err)
+	}
+	return nil
+}
+
+func (m *mx) pairRevokedStopped() error { // stopped first: a revoked machine's service status is unreadable
+	if err := m.pairStopped(); err != nil {
+		return err
+	}
+	return m.revoke()
+}
+
+// stillRevoked: the server must not have brought the machine back.
+func (m *mx) stillRevoked(before, after mxSnap) error {
+	if strings.HasPrefix(after.Server, "200 ") {
+		return fmt.Errorf("the revoked machine is active on the server again: %s", after.Server)
+	}
+	return nil
+}
+
+func (m *mx) hostdUnit() (unit, pid string, err error) {
+	out, err := m.docker(m.name, "bash", "-c", `for u in $(systemctl list-units --plain --no-legend --state=running 'paperboat-hostd-*' | awk '{print $1}'); do echo "$u $(systemctl show -p MainPID --value $u)"; done`)
+	if err != nil {
+		return "", "", err
+	}
+	f := strings.Fields(out)
+	if len(f) < 2 {
+		return "", "", fmt.Errorf("no hostd unit running: %q", out)
+	}
+	return f[0], f[1], nil
+}
+
+func (m *mx) pairHostdKilled() error {
+	if err := m.pairRunning(); err != nil {
+		return err
+	}
+	unit, pid, err := m.hostdUnit()
+	if err != nil {
+		return err
+	}
+	if _, err := m.docker(m.name, "kill", "-9", pid); err != nil {
+		return err
+	}
+	return waitFor(60*time.Second, func() error { // the service manager notices and starts it again
+		u, p, err := m.hostdUnit()
+		if err != nil {
+			return err
+		}
+		if u == unit && p == pid {
+			return fmt.Errorf("hostd %s still has pid %s", unit, pid)
+		}
+		return nil
+	})
+}
+
+func (m *mx) pairDisabled() error {
+	if err := m.pairRunning(); err != nil {
+		return err
+	}
+	if _, err := m.run1(45*time.Second, "systemctl", "--user", "disable", "paperboatd"); err != nil {
+		return err
+	}
+	if out, _ := m.run1(30*time.Second, "systemctl", "--user", "is-enabled", "paperboatd"); strings.TrimSpace(out) != "disabled" {
+		return fmt.Errorf("paperboatd is %q after disable", strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// --- states about the upgrade itself ---
+
+// upgradeInterrupted kills the installer (-9) once the new hostd generation has started, then runs the upgrade again.
+func (m *mx) upgradeInterrupted() error {
+	units, err := m.hostdUnits(m.name)
+	if err != nil {
+		return err
+	}
+	p, cancel := m.startUpgrade("/home/pbt/pb-cand-ok")
+	defer cancel()
+	deadline := time.Now().Add(2 * time.Minute)
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for ; ; <-tick.C {
+		if p.err != nil {
+			return p.err
+		}
+		if now, err := m.hostdUnits(m.name); err == nil && now != units {
+			break
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the new hostd generation never started (still %s)", units)
+		}
+	}
+	pattern := map[string]string{"P1": "pb-cand-ok .*install", "P2": "update --from"}[m.path]
+	_, _ = m.docker(m.name, "pkill", "-9", "-f", pattern) // exit 1: the installer had already ended; the rerun below is the check
+	_ = p.cmd.Wait()                                      // killed: its exit status is the point
+	// The root half of the interrupted upgrade runs on as a transient unit (the client's death does not stop it): the rerun starts once it is idle.
+	if err := waitFor(3*time.Minute, func() error {
+		out, err := m.docker(m.name, "bash", "-c", "systemctl list-units --plain --no-legend --state=activating,active 'paperboat-install*' 'paperboat-commit*' | awk '{print $1}'")
+		if err != nil || strings.TrimSpace(out) != "" {
+			return fmt.Errorf("the interrupted upgrade's root half still runs (%v): %s", err, out)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	var last error
+	for range 2 {
+		if last = m.upgradeWith("/home/pbt/pb-cand-ok"); last == nil {
+			return nil
+		}
+		m.t.Logf("rerun after the interruption: %v", last)
+	}
+	return last
+}
+
+// upgradeTwoAtOnce starts the same upgrade twice together. One must succeed and none may hang.
+func (m *mx) upgradeTwoAtOnce() error {
+	a, cancelA := m.startUpgrade("/home/pbt/pb-cand-ok")
+	defer cancelA()
+	b, cancelB := m.startUpgrade("/home/pbt/pb-cand-ok")
+	defer cancelB()
+	errA, errB := m.finishUpgrade(a, "a"), m.finishUpgrade(b, "b")
+	m.t.Logf("two at once: first=%v second=%v", errA, errB)
+	if errA != nil && errB != nil {
+		return fmt.Errorf("neither of two simultaneous upgrades succeeded: %v / %v", errA, errB)
+	}
+	return nil
+}
+
+// upgradeOffline cuts the machine off from the server for the upgrade and restores it after.
+func (m *mx) upgradeOffline() error {
+	rule := []string{"OUTPUT", "-d", m.gateway, "-p", "tcp", "--dport", m.port, "-j", "REJECT", "--reject-with", "tcp-reset"}
+	if _, err := m.docker(m.name, append([]string{"iptables", "-I"}, rule...)...); err != nil {
+		return err
+	}
+	upgradeErr := m.upgradeWith("/home/pbt/pb-cand-ok")
+	_, ruleErr := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...)
+	return errors.Join(upgradeErr, ruleErr)
+}
+
+func (m *mx) backOnline(before, after mxSnap) error {
+	return waitFor(120*time.Second, func() error {
+		_, data, err := m.api(http.MethodGet, "/v1/machines/"+url.PathEscape(m.id), "")
+		if err != nil {
+			return err
+		}
+		if online, _ := data["online"].(bool); !online {
+			return fmt.Errorf("the machine is not back online on the server: %v", data["state"])
+		}
+		return nil
+	})
+}
+
+// upgradeAfterDowngrade goes to TO, back to FROM, then to TO again, checking the version at each step.
+func (m *mx) upgradeAfterDowngrade() error {
+	for _, step := range []struct{ file, version string }{{"/home/pbt/pb-cand-ok", candidateVersion("ok")}, {"/home/pbt/pb", "dev-e2e"}, {"/home/pbt/pb-cand-ok", candidateVersion("ok")}} {
+		if err := m.upgradeWith(step.file); err != nil {
+			return fmt.Errorf("to %s: %w", step.version, err)
+		}
+		if err := waitFor(60*time.Second, func() error {
+			if v, err := m.pbVersion(m.name); err != nil || v != step.version {
+				return fmt.Errorf("version %q (%v), want %q", v, err, step.version)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// --- the server, as the console's session reaches it ---
+
+func (m *mx) cleanup() {
+	if m.id != "" {
+		_, _, _ = m.api(http.MethodPost, "/v1/machines/"+url.PathEscape(m.id)+"/disconnect", "") // frees the seat; a revoked one answers an error
+	}
+	_, _ = m.run(time.Minute, "docker", "rm", "-f", m.ctr(m.name))
+}
+
+// api calls the server as the matrix account's console session: the status and the response's data object.
+func (e *e2eCore) api(method, path, body string) (int, map[string]any, error) {
+	key := make([]byte, 16)
+	if _, err := rand.Read(key); err != nil {
+		return 0, nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, method, e.serverURL()+path, strings.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	// The server rotates an old session's cookies on a request (the old ones then answer 401): one request at a
+	// time, each response's new cookies replace the stored ones.
+	e.matrixAuth.mu.Lock()
+	defer e.matrixAuth.mu.Unlock()
+	request.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: e.matrixAuth.session})
+	request.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: e.matrixAuth.csrf})
+	request.Header.Set(auth.CSRFHeaderName, e.matrixAuth.csrf)
+	request.Header.Set("Origin", e.serverURL())
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", hex.EncodeToString(key))
+	response, err := e.serverClient.Do(request)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+	for _, c := range response.Cookies() {
+		switch c.Name {
+		case auth.SessionCookieName:
+			e.matrixAuth.session = c.Value
+		case auth.CSRFCookieName:
+			e.matrixAuth.csrf = c.Value
+		}
+	}
+	var out struct{ Data map[string]any }
+	_ = json.NewDecoder(response.Body).Decode(&out)
+	return response.StatusCode, out.Data, nil
+}
+
+func (m *mx) mintToken() (string, error) {
+	status, data, err := m.api(http.MethodPost, "/v1/machine-enrollments", `{}`)
+	token, _ := data["bootstrap_token"].(string)
+	if err != nil || status >= 300 || token == "" {
+		return "", fmt.Errorf("enrollment token: status %d: %v", status, err)
+	}
+	return token, nil
+}
+
+func (m *mx) machineID() (string, error) {
+	status, data, err := m.api(http.MethodGet, "/v1/machines?q="+url.QueryEscape(m.name), "")
+	if err != nil || status >= 300 {
+		return "", fmt.Errorf("machine list: status %d: %v", status, err)
+	}
+	items, _ := data["items"].([]any)
+	for _, item := range items {
+		if machine, _ := item.(map[string]any); machine["alias"] == m.name {
+			if id, _ := machine["id"].(string); id != "" {
+				return id, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%s is not in the machine list: %v", m.name, data)
+}

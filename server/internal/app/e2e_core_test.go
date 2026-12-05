@@ -111,6 +111,7 @@ func TestE2ECore(t *testing.T) {
 	e.assertAll("first run")
 	if e.previous == "" && os.Getenv("PAPERBOAT_E2E_SKIP_UPDATE_FROM") == "" {
 		e.updateFromRollback()
+		e.updateMatrix()
 	}
 	// Relayed before any restart too: a relay restart must not hide a broken relayed pair (c3c381c35: a team-owned
 	// host's scopes at two generations, every relayed packet dropped).
@@ -262,6 +263,8 @@ type e2eCore struct {
 	// previous is the skew check's directory of the previous release's pb, paperboat-edge, paperboat-relay and
 	// selfhost-node.test (tools/device-smoke/skew_check.sh); empty runs HEAD everywhere.
 	previous string
+	// matrixAuth is the upgrade matrix's console session (e2e_update_matrix_test.go), shared by its parallel cases.
+	matrixAuth *mxAuth
 }
 
 // assertCore is every core path, each its own named step. The first command of a phase waits (bounded) for
@@ -540,6 +543,14 @@ func (e *e2eCore) startMachine(name string) error {
 	return nil
 }
 
+// installPB installs the pb the machine holds at /home/pbt/pb (as `pb install` does for a user).
+func (e *e2eCore) installPB(name string) error {
+	if out, err := e.run(2*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(name), "./pb", "--server", e.serverURL(), "install"); err != nil {
+		return fmt.Errorf("pb install: %w (%s)", err, lastBytes(out, 400))
+	}
+	return nil
+}
+
 // pair installs pb in the machine and pairs it with its enrollment token, as the console's Add machine does.
 func (e *e2eCore) pair(name string) error {
 	raw, err := os.ReadFile(filepath.Join(e.work, "tokens.json"))
@@ -550,11 +561,15 @@ func (e *e2eCore) pair(name string) error {
 	if err := json.Unmarshal(raw, &tokens); err != nil {
 		return err
 	}
-	if out, err := e.run(2*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(name), "./pb", "--server", e.serverURL(), "install"); err != nil {
-		return fmt.Errorf("pb install: %w (%s)", err, lastBytes(out, 400))
+	return e.pairWith(name, tokens[name])
+}
+
+func (e *e2eCore) pairWith(name, token string) error {
+	if err := e.installPB(name); err != nil {
+		return err
 	}
 	tokenFile := filepath.Join(e.work, "token-"+name)
-	if err := os.WriteFile(tokenFile, []byte(tokens[name]), 0o600); err != nil {
+	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
 		return err
 	}
 	if _, err := e.run(time.Minute, "docker", "cp", tokenFile, e.ctr(name)+":/home/pbt/token"); err != nil {
