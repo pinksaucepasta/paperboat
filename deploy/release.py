@@ -100,6 +100,9 @@ class Release:
         self.must(rc, out, "the migration check")
 
     def canary(self):
+        img = shlex.quote(self.a.server_image)  # a locally loaded image is used as is; rollout-server.py checks its label
+        rc, out = self.sh(self.c["server_host"], f"docker image inspect {img} >/dev/null 2>&1 || docker pull -q {img}")
+        self.must(rc, out, f"pulling {self.a.server_image} on {self.c['server_host']}")
         self.migrated = True  # from here a failure leaves pre-deploy migrations applied
         self.since = self.state["since"] = iso(self.wall())  # server 5xx count from the pre-deploy migrations on
         rc, out = self.server(f"--canary --image {shlex.quote(self.a.server_image)} --commit {self.a.commit}")

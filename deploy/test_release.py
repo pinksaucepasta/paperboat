@@ -260,6 +260,19 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(india[1:3], ["sudo -n docker pull -q relay:stale",
                          "sudo -n docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' relay:stale"])
 
+    def test_the_canary_pulls_the_server_image_first_and_a_failed_pull_is_red(self):
+        fake = Fake()
+        run(fake)
+        i = index(fake, "docker pull -q srv:new")
+        self.assertEqual(fake.calls[i], ("srv", "docker image inspect srv:new >/dev/null 2>&1 || docker pull -q srv:new"))
+        self.assertLess(i, index(fake, "--canary --image srv:new"))
+        fake = Fake(red="docker pull -q srv:new")
+        code, state, said = run(fake)
+        self.assertEqual((code, list(state["steps"])[-1]), (1, "canary"))
+        self.assertIn("pulling srv:new on srv", said)
+        self.assertFalse(any("--canary --image" in s for _, s in fake.calls))
+        self.assertNotIn("restore", said)  # red before anything was migrated
+
     def test_a_held_lock_changes_nothing(self):
         fake = Fake(red="noclobber")
         code, state, said = run(fake)
