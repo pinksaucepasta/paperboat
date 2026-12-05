@@ -181,6 +181,10 @@ func TestAccessorRouteDiscoveryOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The view requires a heartbeat under 30s old in DB time; the insert above can outlast that on a loaded runner.
+	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at = now() WHERE id = $1`, f.nodeID); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := repository.EdgeAdmissions(ctx, f.nodeID, f.epoch); err != nil || len(got) < accessors {
 		t.Fatalf("edge snapshot of %d accessors = %d admissions, err %v; want all of them", accessors, len(got), err)
 	}
