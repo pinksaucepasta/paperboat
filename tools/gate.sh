@@ -33,7 +33,7 @@ done
 step "shared import boundary"
 tools/check-shared-imports.sh || { echo "FAIL: shared import boundary"; fail=1; }
 
-step "server performance budgets on the seeded PostgreSQL (internal/perf/budgets.json)"
+step "server performance budgets on the seeded PostgreSQL (internal/perf/budgets.json; the 100-machine inventory latency test runs only in CircleCI, tools/ci-job.sh server)"
 if [ -n "${PAPERBOAT_PERF_DATABASE_DSN:-}" ]; then
   (cd server && go test -count=1 -timeout 30m -run TestPerformanceBudgetsOnSeededPostgres ./internal/app) || { echo "FAIL: performance budgets"; fail=1; }
 else

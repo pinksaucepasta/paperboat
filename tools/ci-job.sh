@@ -124,12 +124,12 @@ server_extras() {
     # Latency budgets run serially: no -race and no other package on the PostgreSQL, so a median measures the code, not the neighbours.
     step "server performance budgets (seeded PostgreSQL) and the 100-machine inventory"
     if wants Performance; then
-      psql -h localhost -U postgres -qc "create database lane_perf_test"
+      check psql -h localhost -U postgres -qc "drop database if exists lane_perf_test with (force)" -c "create database lane_perf_test"
       PAPERBOAT_PERF_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_perf_test?sslmode=disable" \
         check run_go perf --verbose -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app
     fi
     if wants AHundredMachines; then
-      psql -h localhost -U postgres -qc "create database lane_inventory_perf_test"
+      check psql -h localhost -U postgres -qc "drop database if exists lane_inventory_perf_test with (force)" -c "create database lane_inventory_perf_test"
       PAPERBOAT_PERF_TESTS=1 PAPERBOAT_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_inventory_perf_test?sslmode=disable&statement_timeout=600000" \
         check run_go inventory-perf --verbose -count="$COUNT" -timeout 30m -run '^TestMachineInventoryListsAHundredMachinesWithoutPerRowQueriesOnPostgres$' ./internal/usermachines
     fi
