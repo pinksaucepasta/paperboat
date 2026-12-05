@@ -45,7 +45,7 @@ MAX_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MAX_RETRIES', 10))
 MIN_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MIN_RETRIES', 2))
 RETRY_BUDGET = float(os.environ.get('PB_TESTWRAPPER_BUDGET', 600))   # seconds of retrying one test
 RETRY_TOTAL = float(os.environ.get('PB_TESTWRAPPER_TOTAL', 600))     # seconds of retrying in the whole run
-ATTEMPT_CAP, ATTEMPT_FLOOR = 300, 30                                  # seconds: a retry's go test -timeout
+ATTEMPT_FLOOR = 30                                                    # seconds: the least a retry's go test -timeout is, unless the caller's is smaller
 OUTPUT_KEPT = 6000                                                    # characters of a flaky test's failing output kept
 # Both lines mean a data race: the race detector's own report (a whole line, as Tailscale matches it, so a test printing captured
 # race output does not count) and what testing says of the test.
@@ -71,9 +71,50 @@ def parse(arguments):
     return items, []
 
 
-def attempt_timeout(first_seconds):
-    """The retry's -timeout: 1.5 x the first failure, within [ATTEMPT_FLOOR, ATTEMPT_CAP] seconds."""
-    return int(max(ATTEMPT_FLOOR, min(ATTEMPT_CAP, first_seconds * 1.5)))
+def go_duration(text):
+    """Seconds in a Go duration such as 15m or 1h30m; None when it is not one."""
+    units = {'ns': 1e-9, 'us': 1e-6, 'µs': 1e-6, 'ms': 1e-3, 's': 1, 'm': 60, 'h': 3600}
+    if text == '0':
+        return 0
+    parts = re.fullmatch(r'(?:\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h))+', text or '')
+    return sum(float(n) * units[u] for n, u in re.findall(r'(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)', text)) if parts else None
+
+
+TIMEOUT_FLAG = re.compile(r'^--?(?:test\.)?timeout(=|$)')
+
+
+def caller_timeout(items, tail):
+    """The smallest positive -timeout / -test.timeout the caller gave go test or the test binary, in seconds; None for none."""
+    tokens = [token for name, args in items if name == 'timeout' for token in args] + tail
+    found = []
+    for index, token in enumerate(tokens):
+        match = TIMEOUT_FLAG.match(token)
+        if match:
+            value = token[match.end():] if match.group(1) == '=' else (tokens[index + 1] if index + 1 < len(tokens) else '')
+            seconds = go_duration(value)
+            if seconds:  # 0 means no timeout
+                found.append(seconds)
+    return min(found) if found else None
+
+
+def without_timeout(tail):
+    """The test-binary arguments without a timeout of their own: a retry's -timeout must not be overridden by one placed after it."""
+    kept, skip = [], False
+    for token in tail:
+        match = TIMEOUT_FLAG.match(token)
+        if skip:
+            skip = False
+        elif match:
+            skip = match.group(1) != '='
+        else:
+            kept.append(token)
+    return kept
+
+
+def attempt_timeout(first_seconds, limit=None):
+    """The retry's -timeout: 1.5 x the first failure, at least ATTEMPT_FLOOR seconds, never more than the caller's own -timeout."""
+    seconds = max(ATTEMPT_FLOOR, int(first_seconds * 1.5))
+    return max(1, int(min(seconds, limit))) if limit else seconds
 
 
 def rerun_command(go_test, items, tail, package, test, timeout):
@@ -87,7 +128,8 @@ class Result:
     def __init__(self):
         self.failed = {}      # package -> top-level tests with a fail event
         self.seconds = {}     # (package, top-level test) -> its first fail event's Elapsed
-        self.output = {}      # (package, top-level test) -> the tail of its output, kept while it runs or has failed
+        self.output = {}      # (package, top-level test) -> the tail of its output while it runs
+        self.failure = {}     # (package, top-level test) -> the output of its first failing run (the test may run again in the stream)
         self.raced = set()    # (package, top-level test) whose output has a data race; a package alone when no test is named
         self.passed = set()   # (package, top-level test) with a pass event
         self.running = set()  # (package, test or subtest) started and not finished
@@ -126,7 +168,10 @@ class Result:
                     self.seconds.setdefault((package, top), event.get('Elapsed') or 0)
             elif action == 'pass' and test == top:
                 self.passed.add((package, top))
-                self.output.pop((package, top), None)  # only tests that fail or are still running keep their output
+            if test == top:
+                shown = self.output.pop((package, top), '')
+                if action == 'fail':
+                    self.failure.setdefault((package, top), shown)
 
     def finish(self):
         for package in self.failed_packages:
@@ -192,7 +237,8 @@ def flaky_record(package, test, attempts, output):
 
 def retry(go_test, items, tail, package, test, first, verbose, saved, deadline):
     """Runs one failed test alone until it passes or a limit is hit: (attempts, passed)."""
-    timeout, spent, attempts = attempt_timeout(first.seconds.get((package, test), 0)), 0.0, 0
+    timeout, spent, attempts = attempt_timeout(first.seconds.get((package, test), 0), caller_timeout(items, tail)), 0.0, 0
+    tail = without_timeout(tail)
     while attempts < MAX_RETRIES and (attempts < MIN_RETRIES or spent < RETRY_BUDGET):
         if time.monotonic() + timeout > deadline:
             print(f'testwrapper: not retrying {package}.{test} again: the run\'s retry time is used up', flush=True)
@@ -240,7 +286,7 @@ def execute(go_test, arguments, verbose, saved):
                 attempts, passed = retry(go_test, items, tail, package, test, first, verbose, saved, deadline)
                 if passed:
                     lines.append(f'FLAKY: {name} (failed, passed on retry {attempts})')
-                    flaky_record(package, test, attempts, first.output.get((package, test), ''))
+                    flaky_record(package, test, attempts, first.failure.get((package, test), ''))
                 else:
                     clean = False
                     lines.append(f'FAILED: {name} (failed, and failed or did not run on {attempts} retries)')

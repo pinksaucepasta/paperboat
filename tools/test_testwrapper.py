@@ -201,6 +201,20 @@ class CommandTests(unittest.TestCase):
         result.finish()
         self.assertEqual(result.broken, {'m/p': 'panic'})
 
+    def test_a_failing_tests_output_survives_a_later_pass_of_the_same_test_in_the_stream(self):
+        sys.dont_write_bytecode = True
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('testwrapper', WRAPPER)
+        wrapper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wrapper)
+        result = wrapper.Result()
+        base = {'Package': 'm/p', 'Test': 'TestA'}
+        for event in ({'Action': 'run'}, {'Action': 'output', 'Output': 'boom\n'}, {'Action': 'fail', 'Elapsed': 2},
+                      {'Action': 'run'}, {'Action': 'output', 'Output': 'fine\n'}, {'Action': 'pass', 'Elapsed': 1}):
+            result.add({**base, **event})
+        self.assertEqual(result.failure, {('m/p', 'TestA'): 'boom\n'})
+        self.assertEqual(result.output, {})
+
     def test_rerun_keeps_build_flags_and_replaces_the_selection(self):
         sys.dont_write_bytecode = True
         import importlib.util
@@ -212,7 +226,13 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(wrapper.rerun_command(['go', 'test'], items, tail, 'm/p', 'TestA', 45),
                          ['go', 'test', '-json', '-race', '-exec', 'x.exe -elevated', '-skip', 'B', '-tags=topology',
                           '-timeout=45s', '-count=1', '-run', '^TestA$', 'm/p', '-args', '-run', 'z'])
-        self.assertEqual([wrapper.attempt_timeout(t) for t in (0, 40, 1000)], [30, 60, 300])
+        self.assertEqual([wrapper.attempt_timeout(t) for t in (0, 40, 1000)], [30, 60, 1500])
+        self.assertEqual([wrapper.attempt_timeout(t, 10) for t in (0, 40)], [10, 10])  # never longer than the caller's own -timeout
+        self.assertEqual([wrapper.go_duration(t) for t in ('15m', '1h30m', '500ms', '0', 'x', '')], [900, 5400, 0.5, 0, None, None])
+        items, tail = wrapper.parse(['-timeout', '10m', './...', '-args', '-test.timeout=5m', '-test.run', 'X'])
+        self.assertEqual(wrapper.caller_timeout(items, tail), 300)
+        self.assertEqual(wrapper.without_timeout(tail), ['-args', '-test.run', 'X'])
+        self.assertIsNone(wrapper.caller_timeout(*wrapper.parse(['-timeout=0', './...'])))
 
 
 if __name__ == '__main__':

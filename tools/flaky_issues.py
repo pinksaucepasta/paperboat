@@ -74,6 +74,22 @@ def body(record):
             f"The first failure's output (its last lines):\n\n~~~text\n{output}\n~~~\n")
 
 
+def open_titled(repo, title, run_gh):
+    """The open issues of exactly this title, oldest first. The list, not a search: search indexing lags."""
+    listed = json.loads(run_gh("issue", "list", "--repo", repo, "--state", "open", "--json", "number,title", "--limit", "1000"))
+    return sorted(i["number"] for i in listed if i.get("title") == title)
+
+
+def create_once(repo, title, record, run_gh):
+    """Creates the issue, then closes it again when another run opened the same title meanwhile: the lowest number stays. List and
+    create are not atomic, so two runs that overlap both create; each then sees the other, and only the newer closes itself."""
+    mine = int(run_gh("issue", "create", "--repo", repo, "--title", title, "--body-file", "-", stdin=body(record)).strip().rsplit("/", 1)[-1])
+    older = [n for n in open_titled(repo, title, run_gh) if n < mine]
+    if older:
+        run_gh("issue", "close", str(mine), "--repo", repo, "--reason", "not planned", "--comment", f"Duplicate of #{older[0]}.")
+        run_gh("issue", "comment", str(older[0]), "--repo", repo, "--body-file", "-", stdin=body(record))
+
+
 def report(repo, records, run_gh=gh):
     """One issue (or one comment on the open one) per distinct test; returns the titles it reported."""
     done = []
@@ -82,13 +98,11 @@ def report(repo, records, run_gh=gh):
         if title in done:
             continue
         try:
-            # The list, not a search: search indexing lags and two runs close together would open two issues.
-            open_issues = json.loads(run_gh("issue", "list", "--repo", repo, "--state", "open", "--json", "number,title", "--limit", "1000"))
-            issue = next((i for i in open_issues if i.get("title") == title), None)
-            if issue:
-                run_gh("issue", "comment", str(issue["number"]), "--repo", repo, "--body-file", "-", stdin=body(record))
+            issues = open_titled(repo, title, run_gh)
+            if issues:
+                run_gh("issue", "comment", str(issues[0]), "--repo", repo, "--body-file", "-", stdin=body(record))
             else:
-                run_gh("issue", "create", "--repo", repo, "--title", title, "--body-file", "-", stdin=body(record))
+                create_once(repo, title, record, run_gh)
         except (OSError, ValueError, subprocess.SubprocessError) as err:
             print(f"flaky issues: {title}: {err}", file=sys.stderr)
             continue

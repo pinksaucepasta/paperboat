@@ -10,12 +10,23 @@ REC = {"test": "m/p.TestA", "package": "m/p", "attempts": 1, "output": "boom\n~~
 
 
 class FakeGh:
-    def __init__(self, open_issues=()):
-        self.open_issues, self.calls = list(open_issues), []
+    """A repository of open issues {number: title}; `create` adds one and prints its URL, `others` are opened by another run meanwhile."""
+    def __init__(self, open_issues=(), others=()):
+        self.issues, self.calls, self.others = {i["number"]: i["title"] for i in open_issues}, [], list(others)
 
     def __call__(self, *args, stdin=None):
         self.calls.append((args, stdin))
-        return json.dumps(self.open_issues) if args[:2] == ("issue", "list") else ""
+        if args[:2] == ("issue", "list"):
+            return json.dumps([{"number": n, "title": t} for n, t in self.issues.items()])
+        if args[:2] == ("issue", "create"):
+            number = max(list(self.issues) + [100]) + 1
+            self.issues[number] = args[args.index("--title") + 1]
+            for other in self.others:  # another run's issue of the same title, opened between our list and our list-again
+                self.issues[other] = self.issues[number]
+            return f"https://example.test/o/r/issues/{number}\n"
+        if args[:2] == ("issue", "close"):
+            del self.issues[int(args[2])]
+        return ""
 
 
 class Flaky(unittest.TestCase):
@@ -33,13 +44,20 @@ class Flaky(unittest.TestCase):
         flaky_issues.report("o/r", [REC], gh)
         self.assertEqual([c[0][:3] for c in gh.calls if c[0][0] == "issue" and c[0][1] != "list"], [("issue", "comment", "7")])
 
+    def test_two_runs_that_both_create_leave_one_open_issue_the_older_one(self):
+        gh = FakeGh(others=[50])  # the other run's issue is older than ours (#101)
+        flaky_issues.report("o/r", [REC], gh)
+        self.assertEqual(gh.issues, {50: "flaky test: m/p.TestA"})
+        self.assertIn(("issue", "close", "101"), [c[0][:3] for c in gh.calls])
+        self.assertEqual([c[0][:3] for c in gh.calls if c[0][1] == "comment"], [("issue", "comment", "50")])
+
     def test_a_failing_gh_is_reported_and_the_other_tests_still_go(self):
         calls = []
         def gh(*args, stdin=None):
             calls.append(args)
             if "TestA" in " ".join(args) and args[1] != "list":
                 raise OSError("rate limited")
-            return "[]"
+            return "https://example.test/o/r/issues/9" if args[1] == "create" else "[]"
         self.assertEqual(flaky_issues.report("o/r", [REC, dict(REC, test="m/p.TestB")], gh), ["flaky test: m/p.TestB"])
 
     def test_directory_records_read_every_flaky_jsonl_and_skip_garbage(self):
