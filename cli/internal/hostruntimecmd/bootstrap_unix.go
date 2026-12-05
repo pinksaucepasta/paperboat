@@ -282,7 +282,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	// Administrator approval is interactive and has no product deadline; only
 	// the installation that follows is bounded.
 	if err := approveAdministrator(ctx, stdin, stderr); err != nil {
-		return &installationStageError{Stage: "service_install", Cause: err}
+		return &installationStageError{Stage: "service_install", Cause: err, Undo: executable}
 	}
 	starting := newPairStep(stderr, "Starting the machine services...")
 	defer starting.end(false)

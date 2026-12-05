@@ -94,3 +94,10 @@ func TestFailedServiceInstallStaysRetryableAndNamesUndo(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedServiceInstallUndoIsQuoted(t *testing.T) {
+	err := &installationStageError{Stage: "service_install", Cause: errAdministratorApproval, Undo: "/home/a b/pb"}
+	if message := err.Error(); !strings.HasSuffix(message, "run: '/home/a b/pb' uninstall") {
+		t.Fatalf("undo not quoted: %q", message)
+	}
+}

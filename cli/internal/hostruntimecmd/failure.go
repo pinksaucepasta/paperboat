@@ -363,7 +363,11 @@ type installationStageError struct {
 func (e *installationStageError) Error() string {
 	message := e.message()
 	if e != nil && e.Undo != "" {
-		message += " To remove what pairing set up instead, run: " + e.Undo + " uninstall"
+		undo := e.Undo
+		if strings.ContainsAny(undo, " \t'\"$`\\") {
+			undo = "'" + strings.ReplaceAll(undo, "'", `'\''`) + "'"
+		}
+		message += " To remove what pairing set up instead, run: " + undo + " uninstall"
 	}
 	return message
 }
