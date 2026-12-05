@@ -5,6 +5,7 @@ package updated
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"net"
 	"os"
@@ -415,10 +416,15 @@ func TestControlPendingInstallationBecomesCommittedWithoutRestart(t *testing.T) 
 	}
 	resolved := errors.New("eligible release resolver reached")
 	_, err = service.downloadWithResolver(ctx, func(context.Context) (workerupdate.Release, bool, error) {
-		return workerupdate.Release{}, false, resolved
+		// S11 (2026-12-05): offline, a lookup holding the activation lock refused every `pb update --from` as busy.
+		free, lockErr := TryLockUnixNativeInstall(service.config.StateRoot)
+		if lockErr != nil {
+			return workerupdate.Release{}, false, fmt.Errorf("release lookup holds the activation lock: %w", lockErr)
+		}
+		return workerupdate.Release{}, false, errors.Join(resolved, free.Close())
 	}, true)
 	if !errors.Is(err, resolved) {
-		t.Fatal("committed source stayed fenced", err)
+		t.Fatal("committed source stayed fenced, or the lookup held the activation lock", err)
 	}
 	// An activation holding the lock is not a failed automatic check (no check_failed, no backoff).
 	lock, err := unixActivationLock(service.config.StateRoot)

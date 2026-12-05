@@ -384,6 +384,15 @@ func (s *Service) downloadWithResolver(ctx context.Context, resolve workerupdate
 	if err := s.requireCommittedSource(); err != nil {
 		return workerupdate.PreparedCandidate{}, err
 	}
+	if err := s.lockedNoHandoff(func() error { return s.refreshManager() }); err != nil {
+		return workerupdate.PreparedCandidate{}, err
+	}
+	// The release lookup runs without the activation lock: offline it waits for its deadline, and holding the lock
+	// meanwhile refused every local `pb update --from` as busy (S11, 2026-12-05).
+	release, found, err := resolve(ctx)
+	if err != nil || !found {
+		return workerupdate.PreparedCandidate{}, err
+	}
 	lock, err := unixActivationLock(s.config.StateRoot)
 	if err != nil {
 		return workerupdate.PreparedCandidate{}, err
@@ -393,10 +402,6 @@ func (s *Service) downloadWithResolver(ctx context.Context, resolve workerupdate
 		return workerupdate.PreparedCandidate{}, errors.Join(ErrActivationPending, err)
 	}
 	if err = s.refreshManager(); err != nil {
-		return workerupdate.PreparedCandidate{}, err
-	}
-	release, found, err := resolve(ctx)
-	if err != nil || !found {
 		return workerupdate.PreparedCandidate{}, err
 	}
 	if manual {
@@ -442,17 +447,32 @@ func (s *Service) Check(ctx context.Context) (workerupdate.Result, error) {
 	if err != nil {
 		return workerupdate.Result{Version: s.currentManager().ActiveVersion()}, err
 	}
-	defer lock.Close()
-	if handoff, err := readUnixHandoff(s.config.StateRoot); err != nil {
-		return workerupdate.Result{}, err
-	} else if handoff != nil {
-		return workerupdate.Result{Version: handoff.Candidate}, nil
+	handoff, err := readUnixHandoff(s.config.StateRoot)
+	if err == nil && handoff == nil {
+		err = s.refreshManager()
 	}
-	if err := s.refreshManager(); err != nil {
-		return workerupdate.Result{}, err
+	// Signed lookups run without the activation lock (see downloadWithResolver).
+	if closeErr := lock.Close(); err != nil || closeErr != nil {
+		return workerupdate.Result{}, errors.Join(err, closeErr)
+	}
+	if handoff != nil {
+		return workerupdate.Result{Version: handoff.Candidate}, nil
 	}
 	s.reevaluateActivePolicy(ctx)
 	return s.observeSignedRelease(ctx)
+}
+
+// lockedNoHandoff runs step under the activation lock when no activation handoff exists.
+func (s *Service) lockedNoHandoff(step func() error) error {
+	lock, err := unixActivationLock(s.config.StateRoot)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if handoff, err := readUnixHandoff(s.config.StateRoot); err != nil || handoff != nil {
+		return errors.Join(ErrActivationPending, err)
+	}
+	return step()
 }
 
 // observeSignedRelease only resolves and verifies the signed release metadata. It must

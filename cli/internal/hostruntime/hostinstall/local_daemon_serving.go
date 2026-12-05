@@ -13,6 +13,11 @@ func localDaemonServing(state localapi.Snapshot, version string, registered bool
 	if state.DaemonState == "ready" {
 		return true
 	}
+	// An install needs no server: a daemon whose only problem is an unreachable server serves and reconnects
+	// later (S11, 2026-12-05: offline upgrades hung and rolled back).
+	if state.DaemonState == "degraded" && len(state.Health) == 1 && state.Health[0].Code == "control_plane_unavailable" {
+		return true
+	}
 	if state.DaemonState != "awaiting_enrollment" || !registered {
 		return false
 	}
