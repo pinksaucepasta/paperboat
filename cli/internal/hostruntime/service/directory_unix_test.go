@@ -9,8 +9,12 @@ import (
 	"testing"
 )
 
-// A unit directory under a parent any account can write to could be swapped for a link to somewhere else.
+// A system unit directory (root) under a parent any account can write to could be swapped for a link to somewhere
+// else. A user's own service directory is not checked (TestPrepareAtomicDirectoryAcceptsLooseUserParent).
 func TestPrepareAtomicDirectoryRefusesAWritableAncestor(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("only root's system declarations check ancestors")
+	}
 	root := t.TempDir()
 	if err := prepareAtomicDirectory(filepath.Join(root, "units")); err != nil {
 		t.Fatalf("a private parent was refused: %v", err)

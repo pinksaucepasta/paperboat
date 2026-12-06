@@ -32,6 +32,12 @@ func prepareAtomicDirectory(directory string) error {
 	if !ok || (int(stat.Uid) != os.Geteuid() && stat.Uid != 0) {
 		return ErrInvalidDefinition
 	}
+	// A user service lives under the user's own home: how they set permissions on their existing directories
+	// (a ~/.config writable by others on Blacksmith ubuntu-24.04) is their choice, so only root's system
+	// declarations, which every account trusts, refuse an ancestor another account can change (user 2026-12-07).
+	if os.Geteuid() != 0 {
+		return nil
+	}
 	if err := ownerpath.CheckAncestors(filepath.Clean(directory), os.Geteuid()); err != nil {
 		return errors.Join(ErrInvalidDefinition, err)
 	}
