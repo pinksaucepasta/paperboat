@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -686,11 +687,11 @@ func (m *mx) upgradeOffline() error {
 }
 
 // automaticUpdateAfterOffline is S11 for the automatic updater. Automatic installs happen in the machine's daily
-// maintenance window (pb update settings --time); the updater's first check after an install only records the window
-// (autoupdate Preferences.Due), so the setup leaves FROM. While the server is unreachable (rule), moving the window to
-// 00:00 makes today's window due and wakes the scheduler: that automatic check cannot reach the server, records no
-// failure and keeps FROM. Once the server is back the updater's own retry (DefaultRetryFloor 5 min, jittered up to
-// 7.5) installs TO with nobody running pb update. Prior art: tailscale ipn/ipnlocal/local.go:716 (offline, no update).
+// maintenance window (pb update settings --time); a retime to a time already passed today waits for tomorrow
+// (updated anchorMaintenanceWindow), so the window moves to a few minutes ahead while the server is unreachable (rule).
+// The check at that window cannot reach the server: it records no failure and keeps FROM, and the window stays due.
+// Once the server is back the updater's own retry (DefaultRetryFloor 5 min, jittered up to 7.5) installs TO with
+// nobody running pb update. Prior art: tailscale ipn/ipnlocal/local.go:716 (offline, no update).
 func (m *mx) automaticUpdateAfterOffline(rule []string) (err error) {
 	restored := false
 	defer func() {
@@ -699,21 +700,33 @@ func (m *mx) automaticUpdateAfterOffline(rule []string) (err error) {
 			err = errors.Join(err, ruleErr)
 		}
 	}()
-	before, err := m.updateStatus()
+	// The window's minute in the machine's local time, and that minute as an instant.
+	out, err := m.docker(m.name, "bash", "-c", `t=$(date -d '+3 min' +%H:%M); echo "$(date +%H:%M) $t $(date -d "$t" +%s)"`)
+	fields := strings.Fields(out)
+	if err != nil || len(fields) != 3 {
+		return fmt.Errorf("machine clock: %v: %q", err, out)
+	}
+	window := fields[1]
+	if fields[0] > window {
+		return fmt.Errorf("the maintenance window %s would fall tomorrow (machine time %s): rerun after midnight", window, fields[0])
+	}
+	epoch, err := strconv.ParseInt(fields[2], 10, 64)
 	if err != nil {
 		return err
 	}
-	if _, err := m.pb(m.name, "update", "settings", "--auto=true", "--time", "00:00", "--json"); err != nil {
+	due := time.Unix(epoch, 0)
+	if _, err := m.pb(m.name, "update", "settings", "--auto=true", "--time", window, "--json"); err != nil {
 		return fmt.Errorf("moving the maintenance window offline: %w", err)
 	}
+	// The scheduler wakes at the window (and at once for the settings change); wait for a check at or after it.
 	var offline mxUpdateStatus
-	if err := waitFor(90*time.Second, func() error {
+	if err := waitFor(6*time.Minute, func() error {
 		status, err := m.updateStatus()
 		if err != nil {
 			return err
 		}
-		if !status.LastCheck.After(before.LastCheck) {
-			return fmt.Errorf("the automatic updater has not checked since the window moved (last check %v)", status.LastCheck)
+		if status.LastCheck.Before(due) {
+			return fmt.Errorf("the automatic updater has not checked at its %s window yet (last check %v, due %v)", window, status.LastCheck, due)
 		}
 		offline = status
 		return nil
@@ -727,11 +740,12 @@ func (m *mx) automaticUpdateAfterOffline(rule []string) (err error) {
 	if offline.LastFailure != "" || version == m.want || !offline.NextCheck.After(offline.LastCheck) {
 		return fmt.Errorf("offline automatic check: version %s, status %+v; want FROM, no failure and a retry", version, offline)
 	}
-	restored = true
 	if _, err := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...); err != nil {
 		return err
 	}
-	return waitFor(9*time.Minute, func() error {
+	restored = true
+	// The retry is 5 to 7.5 minutes after the offline check, then a download and an activation.
+	return waitFor(12*time.Minute, func() error {
 		if v, err := m.pbVersion(m.name); err != nil || v != m.want {
 			return fmt.Errorf("the automatic update has not applied %s once back online: version %q (%v)", m.want, v, err)
 		}

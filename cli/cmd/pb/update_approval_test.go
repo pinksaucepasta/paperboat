@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 	"github.com/spf13/cobra"
@@ -45,6 +46,8 @@ type updateApprovalControlFixture struct {
 	activating bool
 	// activationFailure is the status's ActivationFailure while activating (the candidate failed; rollback runs); guarded by mu
 	activationFailure string
+	// journalFailure is the status journal's Failure while activating (Unix, and a removed machine's pending status); guarded by mu
+	journalFailure updateflow.Failure
 	// drop closes every request unanswered, as an updater restarting after an activation does; guarded by mu
 	drop bool
 }
@@ -118,7 +121,7 @@ func (f *updateApprovalControlFixture) handle(connection *net.UnixConn) {
 		f.mu.Unlock()
 	}
 	f.mu.Lock()
-	activating, drop, activationFailure := f.activating, f.drop, f.activationFailure
+	activating, drop, activationFailure, journalFailure := f.activating, f.drop, f.activationFailure, f.journalFailure
 	f.mu.Unlock()
 	if drop {
 		return
@@ -130,7 +133,7 @@ func (f *updateApprovalControlFixture) handle(connection *net.UnixConn) {
 	} else if request.Operation == "status" && activating {
 		// As the updater reports an approved activation on a removed machine: enrollment pending, handoff present.
 		response.Pending, response.Activating, response.ActivationFailure = true, true, activationFailure
-		response.Transaction = workerupdate.TransactionState{CandidateVersion: updateApprovalCandidateVersion}
+		response.Transaction = workerupdate.TransactionState{CandidateVersion: updateApprovalCandidateVersion, Failure: journalFailure}
 	} else if activating {
 		// A lock-taking request during the activation would wait; the command must not send one.
 		response = updated.ControlResponse{Schema: updated.ControlProtocolV1, Status: "error", ErrorCode: "check_failed"}
@@ -569,18 +572,25 @@ func TestUpdateRerunDuringItsOwnActivationReportsIt(t *testing.T) {
 // A rerun while the same release's activation is failing (TO failed its health check; the helper rolls back) is no
 // success: it gets the busy refusal, never "ok" with activation_pending.
 func TestUpdateRerunDuringAFailedActivationIsNotOK(t *testing.T) {
-	fixture := startUpdateApprovalControlFixture(t)
-	fixture.setActivating()
-	fixture.mu.Lock()
-	fixture.activationFailure = "activation_failed"
-	fixture.mu.Unlock()
-	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
-		deps.socket = func() (string, error) { return fixture.socket, nil }
-		deps.releaseVersion = func(context.Context) (string, error) { return updateApprovalCandidateVersion, nil }
-	})
-	var stdout, stderr bytes.Buffer
-	if code := run(ctx, []string{"update", "--force", "--json"}, &stdout, &stderr); code == 0 || strings.Contains(stdout.String(), `"ok":true`) {
-		t.Fatalf("rerun during a failed activation reported success: %q %q", stdout.String(), stderr.String())
+	for name, fail := range map[string]func(*updateApprovalControlFixture){
+		"windows activation failure": func(f *updateApprovalControlFixture) { f.activationFailure = "activation_failed" },
+		"unix journal failure":       func(f *updateApprovalControlFixture) { f.journalFailure = updateflow.FailureHealth },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := startUpdateApprovalControlFixture(t)
+			fixture.setActivating()
+			fixture.mu.Lock()
+			fail(fixture)
+			fixture.mu.Unlock()
+			ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
+				deps.socket = func() (string, error) { return fixture.socket, nil }
+				deps.releaseVersion = func(context.Context) (string, error) { return updateApprovalCandidateVersion, nil }
+			})
+			var stdout, stderr bytes.Buffer
+			if code := run(ctx, []string{"update", "--force", "--json"}, &stdout, &stderr); code == 0 || strings.Contains(stdout.String(), `"ok":true`) {
+				t.Fatalf("rerun during a failed activation reported success: %q %q", stdout.String(), stderr.String())
+			}
+		})
 	}
 }
 

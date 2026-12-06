@@ -36,7 +36,6 @@ type ProcessOwner struct {
 	durable       *store.Store
 	status        Host
 	listen        string
-	machineID     string
 	token         []byte
 	bridge        *workloadbridge.Server
 	stop          context.CancelFunc
@@ -95,7 +94,7 @@ func NewProductionOwner(ctx context.Context, version string, environ func(string
 		return nil, errors.Join(err, durable.Close())
 	}
 	executions := hostdExecutions{RemoteManager: remote, environment: executionEnvironment(environment)}
-	owner := &ProcessOwner{sessions: sessions, sessionOwners: connections, executions: executions, durable: durable, listen: listen, machineID: environ("PAPERBOAT_MACHINE_ID")}
+	owner := &ProcessOwner{sessions: sessions, sessionOwners: connections, executions: executions, durable: durable, listen: listen}
 	owner.status.sessions = sessions
 	owner.status.executions = executions
 	return owner, nil
@@ -160,13 +159,8 @@ func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.Update
 	//paperboat:allow-source-policy default-http owner=process-owner reason=socket-timeout-bounds-loopback-call
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		// The worker registers the transaction on Target, so a running worker always answers it. Only when no worker
-		// listens (a stopped machine, `pb down`) does hostd answer the target itself: it is fixed by the machine id, and a
-		// stopped machine must still resolve its failure domain and update (update matrix S2/S5 P3). Every mutating
-		// operation still needs the worker.
-		if r.Operation == hostdproto.UpdateGateTarget && o.machineID != "" && r.Validate() == nil && ctx.Err() == nil {
-			return hostdproto.UpdateGateResponse{Target: standaloneTarget(o.machineID)}, nil
-		}
+		// The worker registers the transaction on Target, so every operation goes to it; a stopped machine's hostd is
+		// parked and answers the target through ParkedUpdateGate instead (update matrix S2/S5 P3).
 		return hostdproto.UpdateGateResponse{}, err
 	}
 	defer res.Body.Close()
