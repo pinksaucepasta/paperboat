@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -163,7 +164,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		}
 	}
 	if credentialStoreUnreadable(err) {
-		return "Paperboat could not read this machine's sign-in from the system credential store. " + credentialStoreRecovery
+		return "Paperboat could not read this machine's sign-in from the system credential store. " + credentialStoreRecoveryFor(runtime.GOOS)
 	}
 	// The classifier's owner (a bounded walk; errors.Is never ends on a cyclic join) is the bare or the wrapped form.
 	if gone, ok := failure.owner.(accessTunnelCauseError); failure.kind == commandOperational && (failure.owner == ErrAccessTunnelGone || ok && gone.classification == ErrAccessTunnelGone) {
@@ -498,6 +499,18 @@ const previewSessionLimitMessage = "This computer already keeps the most preview
 
 // Commands that `pb exec` runs on a Mac have no login session, so the login keychain reads as locked to them.
 const credentialStoreRecovery = "On macOS the login keychain is locked or out of reach here (commands run by `pb exec` cannot use it): run the command in the Mac's own Terminal or in an SSH session whose keychain is unlocked (`security unlock-keychain`)."
+
+// credentialStoreRecoveryFor names the platform's own recovery; Linux never shows keychain text.
+func credentialStoreRecoveryFor(goos string) string {
+	switch goos {
+	case "darwin":
+		return credentialStoreRecovery
+	case "linux":
+		return "The desktop keyring (Secret Service) is locked or out of reach here: unlock it in the desktop session, then retry."
+	default:
+		return "Sign in to this computer's desktop session, then retry."
+	}
+}
 
 func credentialStoreUnreadable(err error) bool {
 	if _, ok := soleCommandOwner(err).(*sessionauth.CredentialFailure); !ok {

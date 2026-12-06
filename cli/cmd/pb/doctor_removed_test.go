@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestDoctorNamesARemovedComputerAndTheStepToAddItAgain(t *testing.T) {
 	}
 	// X-38 (fleet Mac, 2026-11-16): a locked login keychain (SSH session) is named, not "check local credential storage".
 	locked := doctorCredentialFailure(base, fmt.Errorf("account credentials: %w", config.ErrCredentialStoreUnavailable))
-	if !strings.Contains(locked.Summary, "credential store") || !strings.Contains(locked.Recovery, "unlock-keychain") || strings.Contains(locked.Recovery, "pb login") {
+	if !strings.Contains(locked.Summary, "credential store") || !strings.Contains(locked.Recovery, credentialStoreRecoveryFor(runtime.GOOS)) || strings.Contains(locked.Recovery, "pb login") {
 		t.Fatalf("a locked credential store was not named: %+v", locked)
 	}
 	// An unrelated credential failure keeps the generic guidance.

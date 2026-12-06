@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -124,8 +125,17 @@ func TestExecEnvironmentValidationDoesNotExposeValues(t *testing.T) {
 func TestUnreadableCredentialStoreNamesTheKeychain(t *testing.T) {
 	locked := &sessionauth.CredentialFailure{Cause: fmt.Errorf("read access token: %w",
 		errors.Join(config.ErrCredentialStoreUnavailable, errors.New("login keychain locked")))}
-	if got := userFacingError(locked); !strings.Contains(got, "security unlock-keychain") || !strings.Contains(got, "pb exec") {
+	if got := userFacingError(locked); !strings.Contains(got, credentialStoreRecoveryFor(runtime.GOOS)) {
 		t.Fatalf("message = %q", got)
+	}
+	if got := credentialStoreRecoveryFor("darwin"); !strings.Contains(got, "security unlock-keychain") || !strings.Contains(got, "pb exec") {
+		t.Fatalf("macOS recovery = %q", got)
+	}
+	// oracle 12-07: Linux showed the macOS keychain text.
+	for _, goos := range []string{"linux", "windows"} {
+		if got := credentialStoreRecoveryFor(goos); strings.Contains(got, "keychain") || strings.Contains(got, "macOS") {
+			t.Fatalf("%s recovery = %q", goos, got)
+		}
 	}
 	if got := userFacingError(&sessionauth.CredentialFailure{Cause: syscall.EIO}); strings.Contains(got, "keychain") {
 		t.Fatalf("unrelated failure names the keychain: %q", got)

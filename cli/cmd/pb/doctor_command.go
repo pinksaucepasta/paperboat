@@ -587,7 +587,7 @@ func doctorCredentialFailure(check doctorpkg.Check, err error) doctorpkg.Check {
 	}
 	if errors.Is(err, config.ErrCredentialStoreUnavailable) {
 		check.Summary = "This session cannot read the operating system's credential store."
-		check.Recovery = "On macOS over SSH the login keychain is locked: run `security unlock-keychain`, or use the Mac's own Terminal."
+		check.Recovery = credentialStoreRecoveryFor(runtime.GOOS)
 		if runtime.GOOS == "darwin" {
 			check.Fix = "security unlock-keychain"
 		}

@@ -56,14 +56,27 @@ func CredentialStoreAvailable() bool {
 	}
 	for _, path := range paths {
 		if path == "/org/freedesktop/secrets/collection/login" {
-			return true
+			return secretCollectionUnlocked(bus, path)
 		}
 	}
 	var defaultCollection dbus.ObjectPath
 	if err := service.Call("org.freedesktop.Secret.Service.ReadAlias", 0, "default").Store(&defaultCollection); err != nil {
 		return false
 	}
-	return defaultCollection.IsValid() && defaultCollection != "/"
+	return defaultCollection.IsValid() && defaultCollection != "/" && secretCollectionUnlocked(bus, defaultCollection)
+}
+
+// secretCollectionUnlocked reports whether a collection can be used without an unlock prompt. Over SSH a
+// desktop's login keyring exists but stays locked and no prompt can be shown, so every read, write and
+// purge failed (oracle 12-07: pb reset incomplete, then pair and login refused); such sessions use the
+// protected owner-only file store instead, like headless hosts.
+func secretCollectionUnlocked(bus *dbus.Conn, path dbus.ObjectPath) bool {
+	locked, err := bus.Object("org.freedesktop.secrets", path).GetProperty("org.freedesktop.Secret.Collection.Locked")
+	if err != nil {
+		return false
+	}
+	value, ok := locked.Value().(bool)
+	return ok && !value
 }
 func linuxSecretItems(service *secretservice.SecretService, ref string) ([]dbus.ObjectPath, error) {
 	collection := service.GetLoginCollection()

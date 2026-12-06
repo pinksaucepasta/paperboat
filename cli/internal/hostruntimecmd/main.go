@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
@@ -224,7 +225,7 @@ func runtimeFailureMessage(err error) string {
 	case errors.Is(err, bootstrap.ErrPairingPlatformUnsupported):
 		return "This enrollment command does not support this operating system. Create a new enrollment with Add machine and choose its command for this operating system."
 	case errors.Is(err, config.ErrCredentialStoreUnavailable):
-		return "Paperboat could not use this account's credential store. On macOS over SSH the login keychain is locked: run `security unlock-keychain` first, or run this in the Mac's own Terminal, then retry."
+		return credentialStoreUnavailableMessage(runtime.GOOS)
 	case errors.Is(err, bootstrap.ErrPairingExpired):
 		return "The machine pairing expired. Create a new enrollment with Add machine and retry."
 	case errors.Is(err, bootstrap.ErrInstallationUnavailable):
@@ -357,3 +358,15 @@ func longRunningRuntimeService(operation string) bool {
 // machineNameTakenMessage: a container restarted with fresh state re-enrolls under its old name (its hostname).
 const machineNameTakenMessage = "A machine with this name is already in your account. Pair with another name (pb pair --name <name>), " +
 	"or remove the old machine with `pb machine revoke <name>`, then create a new enrollment and retry."
+
+// credentialStoreUnavailableMessage names the fix for the platform's own credential store; Linux never shows keychain text.
+func credentialStoreUnavailableMessage(goos string) string {
+	switch goos {
+	case "darwin":
+		return "Paperboat could not use this account's credential store. On macOS over SSH the login keychain is locked: run `security unlock-keychain` first, or run this in the Mac's own Terminal, then retry."
+	case "linux":
+		return "Paperboat could not use this account's credential store. The desktop keyring (Secret Service) is locked or out of reach here: unlock it in the desktop session, or retry from a session without it, where Paperboat uses its protected file store."
+	default:
+		return "Paperboat could not use this account's credential store. Sign in to this computer's desktop session, then retry."
+	}
+}

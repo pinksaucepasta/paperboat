@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -69,8 +70,17 @@ func TestPairEnvironmentStageFailureNamesENVWithoutPrivateCause(t *testing.T) {
 
 func TestRuntimeFailureMessageNamesLockedCredentialStore(t *testing.T) {
 	err := fmt.Errorf("initialize Paperboat CLI session: %w", errors.Join(config.ErrCredentialStoreUnavailable, errors.New("exit status 36")))
-	if got := runtimeFailureMessage(err); !strings.Contains(got, "security unlock-keychain") {
+	if got := runtimeFailureMessage(err); got != credentialStoreUnavailableMessage(runtime.GOOS) {
 		t.Fatalf("message = %q", got)
+	}
+	if got := credentialStoreUnavailableMessage("darwin"); !strings.Contains(got, "security unlock-keychain") {
+		t.Fatalf("macOS message = %q", got)
+	}
+	// oracle 12-07: Linux showed the macOS keychain text.
+	for _, goos := range []string{"linux", "windows"} {
+		if got := credentialStoreUnavailableMessage(goos); strings.Contains(got, "keychain") || strings.Contains(got, "macOS") {
+			t.Fatalf("%s message = %q", goos, got)
+		}
 	}
 }
 
