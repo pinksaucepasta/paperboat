@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
 	"io"
 	"net"
 	"net/http"
@@ -82,17 +83,18 @@ type accessTunnelRuntime interface {
 
 func accessTunnelCobraCommandV1() *cobra.Command {
 	command := tunnelCommand("tunnel <tunnel-or-route>", "Open private TCP access to a private tunnel route", cobra.ExactArgs(1), runAccessTunnel)
-	command.Flags().String("listen", "127.0.0.1:0", "loopback address to listen on, 127.0.0.1 or ::1 with optional port (default: a free port)")
+	command.Flags().String("listen", "127.0.0.1:0", "IP address and port to listen on (default: loopback, a free port); 0.0.0.0 opens it to your network")
 	tunnelJSONFlag(command)
 	return command
 }
 
 func runAccessTunnel(command *cobra.Command, args []string) error {
 	listen, _ := command.Flags().GetString("listen")
-	normalized, err := literalLoopbackAddress(listen)
+	normalized, err := literalListenAddress(listen)
 	if err != nil {
 		return err
 	}
+	listenWarning(command, normalized)
 	runtime, err := accessDependenciesOf(command.Context()).tunnelRuntime()
 	if err != nil {
 		return err
@@ -142,13 +144,14 @@ func runAccessTunnel(command *cobra.Command, args []string) error {
 	return command.Context().Err()
 }
 
-func literalLoopbackAddress(value string) (string, error) {
+// literalListenAddress checks --listen: a literal IP address and port. Loopback is the default; another address
+// (0.0.0.0, ::, a LAN address) is accepted, like ssh -L's bind address, and listenWarning says who can then connect.
+func literalListenAddress(value string) (string, error) {
 	host, port, err := net.SplitHostPort(strings.TrimSpace(value))
 	if err != nil {
 		return "", ErrAccessTunnelInvalid
 	}
-	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsLoopback() || (host != "127.0.0.1" && host != "::1") {
+	if _, ok := privatepreviewproxy.ListenNetwork(host); !ok {
 		return "", ErrAccessTunnelInvalid
 	}
 	parsed, err := strconv.Atoi(port)
@@ -387,4 +390,11 @@ func rejectAccessTunnelDuplicateJSON(data []byte) error {
 		return ErrAccessTunnelInvalid
 	}
 	return nil
+}
+
+// listenWarning prints one line when --listen is not loopback: anyone who can reach that address can use the access.
+func listenWarning(command *cobra.Command, address string) {
+	if !privatepreviewproxy.IsLoopbackListen(address) {
+		fmt.Fprintf(command.ErrOrStderr(), "Warning: listening on %s: anyone who can reach this computer there can use this access.\n", address)
+	}
 }

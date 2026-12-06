@@ -49,6 +49,11 @@ func (g *peerGate) allow(conn net.Conn) bool {
 	if !g.enforced() {
 		return true
 	}
+	// A peer from another host can only reach a listener the user bound to a network address (--listen 0.0.0.0): that
+	// choice opens it to the network, as ssh -L with a bind address does. Local peers are still held to the owning user.
+	if addr, ok := conn.RemoteAddr().(*net.TCPAddr); ok && !addr.IP.IsLoopback() && !isLocalAddress(addr.IP) {
+		return true
+	}
 	var err error
 	other := false
 	if g.ownerSID != nil {
@@ -119,4 +124,19 @@ func (p *AccessProxy) peerAllowed(request *http.Request) bool {
 	}
 	check.once.Do(func() { check.allowed = p.gate.allow(check.conn) })
 	return check.allowed
+}
+
+// isLocalAddress reports whether ip is one of this computer's own addresses: a connection from it is a local process
+// (another user's, perhaps), which the owner check still covers.
+func isLocalAddress(ip net.IP) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return true // unknown: keep the owner check
+	}
+	for _, addr := range addrs {
+		if network, ok := addr.(*net.IPNet); ok && network.IP.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }

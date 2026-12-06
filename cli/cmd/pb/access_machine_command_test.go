@@ -68,7 +68,7 @@ func TestAccessMachineRejectsUnsafeListenerAndPortBeforeAuthentication(t *testin
 			return nil, "", errors.New("unexpected")
 		}
 	})
-	for _, args := range [][]string{{"machine", "--port", "0"}, {"machine", "--port", "70000"}, {"machine", "--port", "443", "--listen", "0.0.0.0:0"}, {"machine", "--port", "443", "--listen", "localhost:0"}} {
+	for _, args := range [][]string{{"machine", "--port", "0"}, {"machine", "--port", "70000"}, {"machine", "--port", "443", "--listen", "localhost:0"}} {
 		command := accessMachineCobraCommandV1()
 		command.SetContext(ctx)
 		command.SetArgs(args)

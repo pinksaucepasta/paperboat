@@ -82,7 +82,7 @@ func configureEphemeralLaunchFlags(command *cobra.Command) {
 	command.MarkFlagsMutuallyExclusive("private", "team")
 	addViewerAllowFlag(command, "preview")
 	command.MarkFlagsMutuallyExclusive(viewerAllowFlag, "team")
-	command.Flags().Duration("ttl", 0, "bounded preview lifetime (maximum 24h)")
+	command.Flags().Duration("ttl", 0, "preview lifetime (maximum 24h); 0 keeps it until stopped (with --background: the 24h maximum)")
 	command.Flags().Bool("background", false, "hand the preview to this computer's background service and return once ready (default lifetime 30m)")
 	command.Flags().StringArray("domain", nil, "attach a verified custom domain (repeatable)")
 	command.Flags().String("host-header", "", "send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)")
@@ -119,9 +119,15 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 		return err
 	}
 	hostHeader = strings.TrimSpace(hostHeader)
+	// A pasted URL names its host: https://app.example.test/ is app.example.test.
+	for _, prefix := range []string{"http://", "https://"} {
+		if len(hostHeader) > len(prefix) && strings.EqualFold(hostHeader[:len(prefix)], prefix) {
+			hostHeader = strings.TrimSuffix(hostHeader[len(prefix):], "/")
+		}
+	}
 	if hostHeader != "" {
-		if target.Scheme != "http" && target.Scheme != "https" && target.Scheme != "h2c" || !connectorprotocol.ValidOriginHostName(hostHeader) {
-			return previewInvalid(ErrPreviewInvalidTarget, "--host-header must be a bare host name (no port) and the target an http, https or h2c address")
+		if !connectorprotocol.ValidOriginHostName(hostHeader) {
+			return previewInvalid(ErrPreviewInvalidTarget, "--host-header must be a bare host name (no port)")
 		}
 		target.HostHeader = strings.ToLower(strings.TrimSpace(hostHeader))
 	}
@@ -131,7 +137,11 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	}
 	background, _ := command.Flags().GetBool("background")
 	if background && ttl == 0 {
+		// An explicit --ttl 0 keeps the preview until it is stopped; the background service holds it for its longest lifetime.
 		ttl = previewBackgroundDefaultTTL
+		if command.Flags().Changed("ttl") {
+			ttl = previewMaximumTTL
+		}
 	}
 	if ttl > previewMaximumTTL {
 		return previewInvalid(ErrPreviewInvalidDuration, "ttl must not exceed 24h")
@@ -160,6 +170,9 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 }
 
 func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, private bool, duration time.Duration, background bool, jsonOutput bool, domains, allowed []string) (resultErr error) {
+	// The path only shapes the printed link: leases and carriers compare targets without it.
+	linkTarget := target
+	target.Path = ""
 	// One live step from here until the preview is ready; JSON output gets no progress text.
 	var progress io.Writer = command.ErrOrStderr()
 	if jsonOutput {
@@ -492,7 +505,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 			return previewFailure("preview output failed", err, waitErr)
 		}
 	} else {
-		if err := writePreviewReady(command.OutOrStdout(), foreground.Lease.Endpoint, target); err != nil {
+		if err := writePreviewReady(command.OutOrStdout(), foreground.Lease.Endpoint, linkTarget); err != nil {
 			cancel()
 			waitErr := foreground.Wait()
 			return previewFailure("preview output failed", err, waitErr)
@@ -661,18 +674,38 @@ func parsePreviewTarget(raw string) (preview.LeaseTarget, error) {
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "tcp" {
 		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "unsupported target scheme: use http, https, h2c, tcp or unix")
 	}
-	if parsed.User != nil || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Hostname() == "" || parsed.Path != "" && parsed.Path != "/" || parsed.RawPath != "" {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target URL must contain only scheme, host, and port")
+	if parsed.User != nil || parsed.Opaque != "" || parsed.Fragment != "" || parsed.Hostname() == "" {
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target URL must be scheme://host[:port][/path], without a user or #fragment")
+	}
+	// A path (and query) is where the printed preview link opens; the whole app is still shared, as with a browser bookmark.
+	path := ""
+	if scheme != "tcp" {
+		path = parsed.EscapedPath()
+		if parsed.RawQuery != "" {
+			path += "?" + parsed.RawQuery
+		}
+		if path == "/" {
+			path = ""
+		}
+	} else if parsed.Path != "" && parsed.Path != "/" || parsed.RawQuery != "" {
+		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "a tcp target has no path")
 	}
 	portText := parsed.Port()
 	if portText == "" {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target URL must include an explicit port")
+		switch scheme {
+		case "http", "h2c":
+			portText = "80"
+		case "https":
+			portText = "443"
+		default:
+			return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "a tcp target must include a port")
+		}
 	}
 	port, err := strconv.ParseUint(portText, 10, 16)
 	if err != nil || port == 0 {
 		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target port must be between 1 and 65535")
 	}
-	return preview.LeaseTarget{Scheme: scheme, Address: net.JoinHostPort(parsed.Hostname(), strconv.FormatUint(port, 10))}, nil
+	return preview.LeaseTarget{Scheme: scheme, Address: net.JoinHostPort(parsed.Hostname(), strconv.FormatUint(port, 10)), Path: path}, nil
 }
 
 func parsePreviewUnixPath(path string) (preview.LeaseTarget, error) {
@@ -716,8 +749,16 @@ func writePreviewReady(writer io.Writer, endpoint string, target preview.LeaseTa
 	if strings.TrimSpace(endpoint) == "" {
 		return fmt.Errorf("%w: readiness did not include an endpoint", preview.ErrSessionInvalid)
 	}
-	_, err := fmt.Fprintf(writer, "Preview ready\n%s -> %s\n\nPress Ctrl+C to stop\n", endpoint, formatPreviewTarget(target))
+	_, err := fmt.Fprintf(writer, "Preview ready\n%s -> %s\n\nPress Ctrl+C to stop\n", previewLink(endpoint, target), formatPreviewTarget(target))
 	return err
+}
+
+// previewLink is the public endpoint opened at the target's path, if it named one.
+func previewLink(endpoint string, target preview.LeaseTarget) string {
+	if target.Path == "" {
+		return endpoint
+	}
+	return strings.TrimSuffix(endpoint, "/") + target.Path
 }
 
 func formatPreviewTarget(target preview.LeaseTarget) string {

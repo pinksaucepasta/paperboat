@@ -32,6 +32,7 @@ func TestParsePreviewTarget(t *testing.T) {
 		input   string
 		scheme  string
 		address string
+		path    string
 		invalid bool
 		// A Unix socket target is a rooted POSIX path, which Windows refuses as not absolute.
 		posixPath bool
@@ -46,10 +47,14 @@ func TestParsePreviewTarget(t *testing.T) {
 		{name: "zero port", input: "0", invalid: true},
 		{name: "too large port", input: "65536", invalid: true},
 		{name: "relative path", input: "./app.sock", invalid: true},
-		{name: "URL missing port", input: "http://localhost", invalid: true},
-		{name: "URL path", input: "http://localhost:3000/health", invalid: true},
+		{name: "http default port", input: "http://localhost", scheme: "http", address: "localhost:80"},
+		{name: "https default port", input: "https://app.local/", scheme: "https", address: "app.local:443"},
+		{name: "URL path", input: "http://localhost:3000/health", scheme: "http", address: "localhost:3000", path: "/health"},
+		{name: "URL path and query", input: "http://localhost:3000/a/b?x=1", scheme: "http", address: "localhost:3000", path: "/a/b?x=1"},
+		{name: "tcp missing port", input: "tcp://relay.example.test", invalid: true},
+		{name: "tcp path", input: "tcp://relay.example.test:9000/x", invalid: true},
 		{name: "URL userinfo", input: "http://user:password@localhost:3000", invalid: true},
-		{name: "URL query", input: "http://localhost:3000?token=secret", invalid: true},
+		{name: "URL fragment", input: "http://localhost:3000/#top", invalid: true},
 		{name: "unsupported scheme", input: "ftp://localhost:21", invalid: true},
 	}
 	for _, test := range tests {
@@ -64,7 +69,7 @@ func TestParsePreviewTarget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Scheme != test.scheme || got.Address != test.address {
+			if got.Scheme != test.scheme || got.Address != test.address || got.Path != test.path {
 				t.Fatalf("target = %#v, want scheme=%q address=%q", got, test.scheme, test.address)
 			}
 		})
@@ -126,17 +131,13 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 	}
 }
 
-// --host-header names the Host the origin receives: a bare host name on an http, https or h2c target only.
+// --host-header names the Host the origin receives: a bare host name (a pasted http(s):// URL gives its host).
 func TestPreviewHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
 	for name, args := range map[string][]string{
 		"with a port": {"3000", "--host-header", "app.example.test:8080"},
-		"a URL":       {"3000", "--host-header", "https://app.example.test"},
-		"unix target": {"unix:///tmp/app.sock", "--host-header", "app.example.test"},
+		"a URL path":  {"3000", "--host-header", "https://app.example.test/x"},
 		"white space": {"3000", "--host-header", "a b"},
 	} {
-		if name == "unix target" && runtime.GOOS == "windows" {
-			continue // /tmp/app.sock is not an absolute path on Windows: the target itself is refused first
-		}
 		command := previewCobraCommandV1()
 		command.SetOut(io.Discard)
 		command.SetErr(io.Discard)
@@ -1012,6 +1013,16 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 	}
 	if strings.Contains(err.Error(), "PRIVATE_PROGRESS_WRITER_FAILURE") || strings.Contains(err.Error(), "PRIVATE_CARRIER_CLOSE_FAILURE") {
 		t.Fatalf("preview failure exposed private causes: %q", err.Error())
+	}
+}
+
+func TestPreviewLinkOpensAtTheTargetPath(t *testing.T) {
+	target := preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000", Path: "/admin?x=1"}
+	if got := previewLink("https://p.example.test/", target); got != "https://p.example.test/admin?x=1" {
+		t.Fatalf("link = %q", got)
+	}
+	if got := previewLink("https://p.example.test/", preview.LeaseTarget{}); got != "https://p.example.test/" {
+		t.Fatalf("link without a path = %q", got)
 	}
 }
 

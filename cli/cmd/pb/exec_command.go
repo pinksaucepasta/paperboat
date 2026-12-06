@@ -13,10 +13,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
+	"github.com/pinksaucepasta/paperboat/shared/remotepath"
 	"golang.org/x/term"
 	"net/url"
 	"os"
 	"os/signal"
+	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -136,6 +138,8 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 	descriptor := placeholder()
 	if request.CWD == "" {
 		request.CWD = machine.WorkspaceRoot
+	} else {
+		request.CWD = remoteWorkingDirectory(machine.Platform, machine.WorkspaceRoot, request.CWD)
 	}
 	if !remoteAbsolutePath(machine.Platform, machine.WorkspaceRoot, request.CWD) {
 		err = cwdRefusal(machine.Platform)
@@ -630,6 +634,20 @@ func watchExecSignals(signals <-chan os.Signal, callerDone, execDone <-chan stru
 			return
 		}
 	}
+}
+
+// remoteWorkingDirectory resolves a relative --cwd against the target's workspace root (its home), as ssh starts in the
+// home directory and `cd dir` is relative to it; an absolute path is kept as given.
+func remoteWorkingDirectory(platform, root, cwd string) string {
+	// An absolute path in either form is kept: one in the other OS's form is refused (cwdRefusal), not joined.
+	if root == "" || remotepath.UnixAbsolute(cwd) || remotepath.WindowsAbsolute(cwd) {
+		return cwd
+	}
+	if platform == "windows" || platform == "" && remotepath.WindowsAbsolute(root) {
+		rel := strings.ReplaceAll(cwd, "/", `\`)
+		return strings.TrimRight(root, `\`) + `\` + strings.TrimPrefix(rel, `.\`)
+	}
+	return path.Join(root, cwd)
 }
 
 // cwdRefusal names the working-directory form the target machine accepts: a Unix client cannot guess

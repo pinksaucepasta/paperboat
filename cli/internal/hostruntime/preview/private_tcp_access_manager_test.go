@@ -148,7 +148,7 @@ func TestPrivateTCPAccessManagerMapsMissingAmbiguousStaleAndBindFailure(t *testi
 		{"missing", ErrPrivateTCPAccessNotFound, nil, "", http.StatusForbidden, "access_forbidden"},
 		{"ambiguous", ErrPrivateTCPAccessUnavailable, nil, "", http.StatusServiceUnavailable, "runtime_unavailable"},
 		{"stale", nil, privatepreviewproxy.ErrAccessForbidden, "", http.StatusForbidden, "access_forbidden"},
-		{"bind", nil, nil, "http://0.0.0.0:22000", http.StatusServiceUnavailable, "runtime_unavailable"},
+		{"bind", nil, nil, "http://localhost:22000", http.StatusServiceUnavailable, "runtime_unavailable"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -331,11 +331,11 @@ func TestPrivateTCPAccessManagerRetainsListenerDuringBoundedOutage(t *testing.T)
 	}
 }
 
-func TestPrivateTCPAccessManagerRejectsNonLoopbackAndUnknownFields(t *testing.T) {
+func TestPrivateTCPAccessManagerRejectsNonLiteralListenAndUnknownFields(t *testing.T) {
 	manager, _ := newPrivateTCPAccessTestManager(t, 1, func(context.Context, string) (string, string, error) { return "route_1", "tun_1", nil }, func(context.Context, PrivateTCPAccessRequest) (privateTCPAccessProxy, error) {
 		return nil, errors.New("must not run")
 	})
-	for _, body := range []string{`{"schema":"paperboat.private-tcp-access/v1","kind":"private_tcp_access_request","selector":"tun_1","listen_address":"0.0.0.0:9000"}`, `{"schema":"paperboat.private-tcp-access/v1","kind":"private_tcp_access_request","selector":"tun_1","listen_address":"127.0.0.1:0","grant":"secret"}`} {
+	for _, body := range []string{`{"schema":"paperboat.private-tcp-access/v1","kind":"private_tcp_access_request","selector":"tun_1","listen_address":"localhost:9000"}`, `{"schema":"paperboat.private-tcp-access/v1","kind":"private_tcp_access_request","selector":"tun_1","listen_address":"127.0.0.1:0","grant":"secret"}`} {
 		response := privateTCPAccessRequest(t, manager, http.MethodPost, "/v1/private-tcp-access", "local-token", body)
 		if response.Code != http.StatusBadRequest {
 			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())

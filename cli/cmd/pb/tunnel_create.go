@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -87,14 +88,26 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	return output.String()
 }
 
+// The name is optional: a terminal is asked (with a generated name ready), a script gets a generated name, as ngrok does.
 func tunnelCreateNameArgs(command *cobra.Command, args []string) error {
-	if len(args) == 1 {
+	if len(args) <= 1 {
 		return nil
 	}
-	if len(args) == 0 && !jsonOutputRequested(command) && previewDependenciesOf(command).isTerminal(command) {
-		return nil
+	return invocationError(errors.New("tunnel create takes at most one name; use `pb tunnel create [NAME] --port PORT`"))
+}
+
+// generatedTunnelName is "tunnel-" and six random lowercase letters and digits.
+func generatedTunnelName() string {
+	const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+	var random [6]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "tunnel-" + strconv.FormatInt(time.Now().UnixNano()%1_000_000, 10)
 	}
-	return invocationError(errors.New("tunnel create requires one name; use `pb tunnel create NAME --port PORT`"))
+	name := []byte("tunnel-")
+	for _, b := range random {
+		name = append(name, alphabet[int(b)%len(alphabet)])
+	}
+	return string(name)
 }
 
 func validateTunnelCreateName(name string) error {
@@ -105,13 +118,13 @@ func validateTunnelCreateName(name string) error {
 }
 
 func tunnelCreateCommand() *cobra.Command {
-	command := tunnelCommand("create <name>", "Create a durable tunnel", tunnelCreateNameArgs, func(command *cobra.Command, args []string) (runErr error) {
+	command := tunnelCommand("create [name]", "Create a durable tunnel", tunnelCreateNameArgs, func(command *cobra.Command, args []string) (runErr error) {
+		if len(args) == 0 && (jsonOutputRequested(command) || !previewDependenciesOf(command).isTerminal(command)) {
+			args = []string{generatedTunnelName()}
+		}
 		if len(args) == 0 {
-			if err := tunnelCreateNameArgs(command, args); err != nil {
-				return err
-			}
 			input, _ := command.InOrStdin().(*os.File)
-			name, err := tunnelDependenciesOf(command.Context()).promptName(prompt.TextOptions{Context: command.Context(), Title: "Create a durable tunnel", Description: "Choose a name for this tunnel. It keeps running after this command exits.", Placeholder: "my-app", Stdin: input, Output: command.ErrOrStderr(), Validate: validateTunnelCreateName})
+			name, err := tunnelDependenciesOf(command.Context()).promptName(prompt.TextOptions{Context: command.Context(), Title: "Create a durable tunnel", Description: "Choose a name for this tunnel. It keeps running after this command exits.", Placeholder: "my-app", Initial: generatedTunnelName(), Stdin: input, Output: command.ErrOrStderr(), Validate: validateTunnelCreateName})
 			if interactiveCanceled(err) {
 				return nil
 			}

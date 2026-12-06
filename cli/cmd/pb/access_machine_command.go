@@ -138,7 +138,7 @@ func accessMachineCobraCommandV1() *cobra.Command {
 	}
 	command.Flags().Int("port", 0, "TCP port on the machine (required, 1-65535)")
 	_ = command.MarkFlagRequired("port")
-	command.Flags().String("listen", "127.0.0.1:0", "loopback address to listen on, 127.0.0.1 or ::1 with optional port (default: a free port)")
+	command.Flags().String("listen", "127.0.0.1:0", "IP address and port to listen on (default: loopback, a free port); 0.0.0.0 opens it to your network")
 	tunnelJSONFlag(command)
 	return command
 }
@@ -166,12 +166,13 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 		return usageError{err: fmt.Errorf("%w: --port must be between 1 and 65535", errAccessMachineInvalid), publicMessage: "--port must be between 1 and 65535"}
 	}
 	listen, _ := command.Flags().GetString("listen")
-	listen, err := literalLoopbackAddress(listen)
+	listen, err := literalListenAddress(listen)
 	if err != nil {
 		// The refusal names its reason: a generic failure left users unable to tell which flag was wrong (X-19).
-		return usageError{err: fmt.Errorf("%w: --listen must be a literal loopback address", errAccessMachineInvalid),
-			publicMessage: "--listen must be a literal loopback address such as 127.0.0.1:8080 or [::1]:8080; other addresses are refused"}
+		return usageError{err: fmt.Errorf("%w: --listen must be an IP address and port", errAccessMachineInvalid),
+			publicMessage: "--listen must be an IP address and port such as 127.0.0.1:8080, [::1]:8080 or 0.0.0.0:8080"}
 	}
+	listenWarning(command, listen)
 	runtime, machineID, err := accessDependenciesOf(command.Context()).machineRuntime(command, args[0])
 	if err != nil {
 		return err

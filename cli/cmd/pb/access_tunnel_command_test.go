@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/spf13/cobra"
 )
 
 type fakeAccessTunnelRuntime struct {
@@ -119,10 +120,26 @@ func TestAccessTunnelCommandCancelsAndCleansUpWithoutSecrets(t *testing.T) {
 	}
 }
 
-func TestAccessTunnelCommandRejectsNonLiteralLoopbackBeforeRuntime(t *testing.T) {
+// A network address is accepted with a one-line warning; loopback stays quiet.
+func TestListenWarningOnlyForNetworkAddresses(t *testing.T) {
+	for address, warns := range map[string]bool{"127.0.0.1:0": false, "[::1]:9000": false, "0.0.0.0:9000": true, "192.168.1.2:9000": true, "[::]:9000": true} {
+		if _, err := literalListenAddress(address); err != nil {
+			t.Fatalf("%s refused: %v", address, err)
+		}
+		var out strings.Builder
+		command := &cobra.Command{}
+		command.SetErr(&out)
+		listenWarning(command, address)
+		if got := strings.Count(out.String(), "\n"); warns && (got != 1 || !strings.Contains(out.String(), "Warning: listening on")) || !warns && got != 0 {
+			t.Fatalf("%s: warning %q", address, out.String())
+		}
+	}
+}
+
+func TestAccessTunnelCommandRejectsNonLiteralListenBeforeRuntime(t *testing.T) {
 	runtime := &fakeAccessTunnelRuntime{}
 	ctx := withAccessTunnelRuntime(t.Context(), runtime)
-	for _, listen := range []string{"localhost:0", "0.0.0.0:9000", "192.168.1.2:9000", "127.0.0.1:http"} {
+	for _, listen := range []string{"localhost:0", "example.test:9000", "127.0.0.1:http", "[fe80::1%eth0]:9000"} {
 		command := accessTunnelCobraCommandV1()
 		command.SetContext(ctx)
 		command.SetArgs([]string{"tun_1", "--listen", listen})

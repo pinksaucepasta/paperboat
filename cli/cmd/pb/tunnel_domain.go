@@ -66,7 +66,12 @@ func domainAddCommand() *cobra.Command {
 		if e != nil {
 			return e
 		}
-		resolvedRoute, e := resolveTunnelRoute(ctx, c, tunnelID, route)
+		var resolvedRoute api.TunnelRoute
+		if route == "" {
+			resolvedRoute, e = onlyTunnelRoute(ctx, c, tunnelID)
+		} else {
+			resolvedRoute, e = resolveTunnelRoute(ctx, c, tunnelID, route)
+		}
 		if e != nil {
 			return e
 		}
@@ -86,8 +91,7 @@ func domainAddCommand() *cobra.Command {
 		}
 		return tunnelOutput(command, out, fmt.Sprintf("Serving https://%s; certificate: %s; status: %s", out.Domain.Hostname, out.Domain.Certificate.State, tunnelOperationHuman(out.Operation)))
 	})
-	command.Flags().String("route", "", "route to serve at the hostname")
-	_ = command.MarkFlagRequired("route")
+	command.Flags().String("route", "", "route to serve at the hostname (default: the tunnel's only route)")
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command

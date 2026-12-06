@@ -60,6 +60,8 @@ type LeaseTarget struct {
 	// PublicHost is the preview's public name, set by the carrier for each forwarded stream (never serialized): an https origin
 	// on localhost or an IP literal is sent it as TLS SNI, as Caddy and Traefik choose their site by it.
 	PublicHost string `json:"-"`
+	// Path is where the printed link opens (path and query of the target URL); the whole origin is shared. Never serialized.
+	Path string `json:"-"`
 }
 
 // Lease is the in-memory, safe projection of a canonical preview lease. The

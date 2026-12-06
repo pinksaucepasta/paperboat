@@ -637,6 +637,24 @@ func TestRemoteExecAbsolutePathUsesTargetPlatform(t *testing.T) {
 	}
 }
 
+// A relative --cwd starts from the target's workspace root (its home), as ssh does.
+func TestRemoteWorkingDirectoryResolvesRelativeAgainstTheWorkspaceRoot(t *testing.T) {
+	for _, test := range []struct{ platform, root, cwd, want string }{
+		{"linux", "/home/u", "project", "/home/u/project"},
+		{"darwin", "/Users/u", "./a/../b", "/Users/u/b"},
+		{"windows", `C:\Users\u`, "project/src", `C:\Users\u\project\src`},
+		{"", `C:\w`, `.\x`, `C:\w\x`},
+		{"linux", "/home/u", "/srv", "/srv"},
+		{"linux", "/home/u", `C:\workspace`, `C:\workspace`},
+		{"windows", `C:\w`, "/root", "/root"},
+		{"linux", "", "project", "project"},
+	} {
+		if got := remoteWorkingDirectory(test.platform, test.root, test.cwd); got != test.want {
+			t.Errorf("remoteWorkingDirectory(%q, %q, %q) = %q, want %q", test.platform, test.root, test.cwd, got, test.want)
+		}
+	}
+}
+
 func TestCwdRefusalNamesTheTargetForm(t *testing.T) {
 	for platform, want := range map[string]string{"windows": "drive letter", "linux": "starting with /", "darwin": "starting with /"} {
 		if got := cwdRefusal(platform).Error(); !strings.Contains(got, "--cwd") || !strings.Contains(got, want) {

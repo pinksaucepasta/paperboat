@@ -470,7 +470,7 @@ recovery instructions before retrying an operation that may have created resourc
 	execCommand := &cobra.Command{Use: "exec <machine> [flags] -- <argv...>", Short: "Execute an exact command on a machine", Args: commandArgs(cobra.ArbitraryArgs), RunE: func(command *cobra.Command, args []string) error {
 		return actionExecCobra(command, args, false)
 	}}
-	execCommand.Flags().String("cwd", "", "working directory on the machine, absolute in its own form (/... or a drive letter); default: its workspace root")
+	execCommand.Flags().String("cwd", "", "working directory on the machine: absolute in its own form, or relative to its workspace root (the default)")
 	execCommand.Flags().Duration("timeout", 0, "stop the command after this long, including its start (maximum 24h)")
 	execCommand.Flags().Bool("pty", false, "allocate a remote terminal sized like this one")
 	execCommand.Flags().StringArray("env", nil, "set a remote environment variable NAME=value (repeatable; each name once)")

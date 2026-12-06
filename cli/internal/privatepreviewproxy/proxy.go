@@ -41,6 +41,26 @@ type Proxy struct {
 	once     sync.Once
 }
 
+// ListenNetwork is the network ("tcp4" or "tcp6") a listener on host uses, for a literal IP address only: loopback by
+// default, or another address (0.0.0.0, ::, a LAN address) the user chose with --listen, like ssh -L's bind address.
+func ListenNetwork(host string) (string, bool) {
+	ip := net.ParseIP(host)
+	if ip == nil || strings.Contains(host, "%") {
+		return "", false
+	}
+	if ip.To4() != nil && !strings.Contains(host, ":") {
+		return "tcp4", true
+	}
+	return "tcp6", true
+}
+
+// IsLoopbackListen reports whether a host:port listens on loopback only.
+func IsLoopbackListen(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	ip := net.ParseIP(host)
+	return err == nil && ip != nil && ip.IsLoopback()
+}
+
 func Start(ctx context.Context, config Config) (*Proxy, error) {
 	if config.MaximumConnections == 0 {
 		config.MaximumConnections = 128
@@ -62,13 +82,12 @@ func Start(ctx context.Context, config Config) (*Proxy, error) {
 	if config.ListenAddress != "" {
 		host, port, splitErr := net.SplitHostPort(strings.TrimSpace(config.ListenAddress))
 		parsedPort, portErr := strconv.ParseUint(port, 10, 16)
-		if splitErr != nil || portErr != nil || strconv.FormatUint(parsedPort, 10) != port || host != "127.0.0.1" && host != "::1" {
+		network, ok := ListenNetwork(host)
+		if splitErr != nil || portErr != nil || strconv.FormatUint(parsedPort, 10) != port || !ok {
 			return nil, ErrInvalid
 		}
-		listenAddress = net.JoinHostPort(host, port)
-		if host == "::1" {
-			listenNetwork = "tcp6"
-		}
+		listenAddress, listenNetwork = net.JoinHostPort(host, port), network
+
 	}
 	gate := config.gate
 	if gate == nil {

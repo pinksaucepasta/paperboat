@@ -318,7 +318,7 @@ func (m *PrivateTCPAccessManager) handleStart(w http.ResponseWriter, r *http.Req
 	}
 	listenPort, err := privateTCPListenPort(document.ListenAddress)
 	if err != nil {
-		writePrivateTCPAccessError(w, http.StatusBadRequest, "invalid_listen_address", "The listen address must be literal loopback.")
+		writePrivateTCPAccessError(w, http.StatusBadRequest, "invalid_listen_address", "The listen address must be a literal IP address with a port.")
 		return
 	}
 	m.mu.Lock()
@@ -509,8 +509,7 @@ func privateTCPListenPort(value string) (uint16, error) {
 	if err != nil {
 		return 0, ErrPrivateTCPAccessInvalid
 	}
-	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsLoopback() || (host != "127.0.0.1" && host != "::1") {
+	if _, ok := privatepreviewproxy.ListenNetwork(host); !ok {
 		return 0, ErrPrivateTCPAccessInvalid
 	}
 	parsed, err := strconv.ParseUint(port, 10, 16)
@@ -525,7 +524,7 @@ func privateTCPProxyAddress(raw string) (string, error) {
 		return "", ErrPrivateTCPAccessUnavailable
 	}
 	host, port, err := net.SplitHostPort(endpoint.Host)
-	if err != nil || host != "127.0.0.1" && host != "::1" {
+	if _, ok := privatepreviewproxy.ListenNetwork(host); err != nil || !ok {
 		return "", ErrPrivateTCPAccessUnavailable
 	}
 	parsed, err := strconv.ParseUint(port, 10, 16)

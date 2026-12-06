@@ -511,3 +511,21 @@ func resolveTunnelRoute(ctx context.Context, client *api.Client, tunnel, value s
 	}
 	return api.TunnelRoute{}, api.ErrUnsafeTunnelResponse
 }
+
+// onlyTunnelRoute is the tunnel's route when it has exactly one, so --route can be left out; with several it asks for --route.
+func onlyTunnelRoute(ctx context.Context, client *api.Client, tunnel string) (api.TunnelRoute, error) {
+	page, err := retryTunnelRead(ctx, func() (api.TunnelRoutePage, error) {
+		return client.ListTunnelRoutesV1(ctx, tunnel, "", 2)
+	})
+	if err != nil {
+		return api.TunnelRoute{}, err
+	}
+	switch {
+	case len(page.Items) == 1 && page.NextCursor == "":
+		return page.Items[0], nil
+	case len(page.Items) == 0:
+		return api.TunnelRoute{}, localArgumentError("the tunnel has no route to serve; add one with pb tunnel route add")
+	default:
+		return api.TunnelRoute{}, localArgumentError("the tunnel has several routes; choose one with --route")
+	}
+}

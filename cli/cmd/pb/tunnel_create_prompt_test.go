@@ -66,7 +66,7 @@ func TestTunnelCreateMissingNameCancelAndAutomation(t *testing.T) {
 	for _, test := range []struct {
 		terminal bool
 		args     []string
-	}{{false, []string{"--port", "3000"}}, {true, []string{"--port", "3000", "--json"}}, {true, []string{"one", "two", "--port", "3000"}}} {
+	}{{true, []string{"one", "two", "--port", "3000"}}} {
 		deps.isTerminal = func(*cobra.Command) bool { return test.terminal }
 		command := tunnelCreateCommand()
 		command.SetOut(io.Discard)
@@ -78,6 +78,34 @@ func TestTunnelCreateMissingNameCancelAndAutomation(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatal("automation unexpectedly prompted")
+	}
+}
+
+// Without a name a script gets a generated one and goes on, as ngrok does; it is never prompted.
+func TestTunnelCreateWithoutNameGeneratesOneForAutomation(t *testing.T) {
+	sentinel := errors.New("reached the network")
+	for _, name := range []string{generatedTunnelName(), generatedTunnelName()} {
+		if err := validateTunnelCreateName(name); err != nil || !strings.HasPrefix(name, "tunnel-") {
+			t.Fatalf("generated name %q: %v", name, err)
+		}
+	}
+	for _, test := range []struct {
+		terminal bool
+		args     []string
+	}{{false, []string{"--port", "3000"}}, {true, []string{"--port", "3000", "--json"}}} {
+		deps := defaultPreviewDependencies()
+		deps.isTerminal = func(*cobra.Command) bool { return test.terminal }
+		base := withTunnelDependencies(t.Context(), func(tunnel *tunnelDependencies) {
+			tunnel.client = func(*cobra.Command) (*api.Client, error) { return nil, sentinel }
+			tunnel.promptName = func(prompt.TextOptions) (string, error) { t.Fatal("automation was prompted"); return "", nil }
+		})
+		command := tunnelCreateCommand()
+		command.SetOut(io.Discard)
+		command.SetErr(io.Discard)
+		command.SetArgs(test.args)
+		if err := command.ExecuteContext(context.WithValue(base, previewDependenciesKey{}, deps)); !errors.Is(err, sentinel) {
+			t.Fatalf("%v: err = %v, want the generated name to reach the network", test.args, err)
+		}
 	}
 }
 
