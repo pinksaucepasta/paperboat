@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
@@ -144,12 +144,8 @@ func machineRemovedOnServer(ctx context.Context, store config.ProfileStore, issu
 	return api.IsMachineRemoved(err)
 }
 
-// errStartFresh is returned from the login prompt when the user asks to remove this computer's setup
-// and add it again; the caller does that after the login lock is released.
-var errStartFresh = errors.New("start fresh")
-
-// offerLoginChoices tells a signed-in, already added computer where it stands and offers to sign in
-// again or start fresh. It reports whether login should go on to a new approval.
+// offerLoginChoices tells a signed-in, already added computer where it stands. It reports whether login should go on
+// to a new approval: only when the computer lost its enrollment or the sign-in is no longer accepted.
 func offerLoginChoices(c *command.Context, store config.ProfileStore, issuer string, old config.Profile, machineID string, state *config.BrowserLoginState) (bool, error) {
 	who := firstNonEmpty(old.Account.Email, old.Account.DisplayName, old.Account.ID)
 	deps := authDependenciesOf(c.Context)
@@ -160,40 +156,22 @@ func offerLoginChoices(c *command.Context, store config.ProfileStore, issuer str
 		state.ExpectedAccountID = old.Account.ID
 		return true, nil
 	}
+	if !signInStillAccepted(c.Context, store, issuer) {
+		// Revoked or unreadable: a new approval is the only way forward, so ask for it (user decision 12-07).
+		return true, nil
+	}
+	// Already signed in and added: plain pb login is a successful no-op that says where this computer stands, as
+	// `tailscale login` on a running node (user decision 12-07). --reauth, --change-account and --fresh change it.
+	where := machineWorkspaceSummary(c.Context, store, issuer, machineID)
+	if c.Bool("json") {
+		return false, writeCLIJSON(c.Writer, map[string]any{"signed_in": true, "already_signed_in": true, "account": old.Account, "machine_id": machineID, "workspaces": where})
+	}
 	summary := "Already signed in as " + who
-	if where := machineWorkspaceSummary(c.Context, store, issuer, machineID); where != "" {
+	if where != "" {
 		summary += " on " + where
 	}
-	summary += "."
-	if c.Bool("json") || !hostDependenciesOf(c.Context).isTerminal() {
-		if !signInStillAccepted(c.Context, store, issuer) {
-			// Revoked or unreadable: a new approval is the only way forward, so ask for it (user decision 12-07).
-			return true, nil
-		}
-		_, err := fmt.Fprintln(c.ErrWriter, summary+" Run pb login --fresh to remove this computer's setup and add it again, or --reauth or --change-account to sign in again.")
-		return false, err
-	}
-	choice, err := deps.chooseLoginAction(selector.Options{Context: c.Context, Title: summary, Items: []selector.Item{
-		{ID: "keep", Title: "Keep as it is"},
-		{ID: "reauth", Title: "Authenticate again"},
-		{ID: "change", Title: "Sign in with another account", Description: "Current login stays usable until the new sign-in succeeds"},
-		{ID: "fresh", Title: "Start fresh", Description: "Remove this computer's setup and its machine record, then add it again"},
-	}, Stdin: os.Stdin, Output: c.ErrWriter})
-	if errors.Is(err, selector.ErrCanceled) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	switch choice.ID {
-	case "keep":
-		return false, nil
-	case "reauth":
-		state.ExpectedAccountID = old.Account.ID
-	case "fresh":
-		return false, errStartFresh
-	}
-	return true, nil
+	_, err := fmt.Fprintln(c.Writer, summary+".")
+	return false, err
 }
 
 // machineWorkspaceSummary names the workspaces a machine of this account is in ("Personal",
@@ -384,7 +362,7 @@ func signInStillAccepted(ctx context.Context, store config.ProfileStore, issuer 
 
 // privilegedCleanupOnly reports a reset whose only failures are steps that need administrator rights this session does
 // not have (each such step's own error says so), plus the user-state step the gate then skipped. A daemon that could
-// not be stopped for any other reason keeps the strict gate: it could restart and pick up the new sign-in.
+// not be stopped, for whatever reason, keeps the strict gate: it could restart and pick up the new sign-in.
 func privilegedCleanupOnly(err error) bool {
 	failures := uninstallStepFailures(err)
 	if len(failures) == 0 {
@@ -396,10 +374,10 @@ func privilegedCleanupOnly(err error) bool {
 			if !errors.Is(failure.err, errFreshResetStateRetained) {
 				return false
 			}
-		case "stop local daemon", uninstallSystemRuntimeStep:
-			var daemonAdmin *localdaemon.AdministratorRequiredError
+		case uninstallSystemRuntimeStep:
+			// The root-owned runtime: sudo refused (macOS, Linux) or the Windows administrator prompt refused or unavailable.
 			var runtimeAdmin *hostruntimecmd.AdministratorRequiredError
-			if !errors.As(failure.err, &daemonAdmin) && !errors.As(failure.err, &runtimeAdmin) {
+			if !errors.As(failure.err, &runtimeAdmin) && !errors.Is(failure.err, elevation.ErrElevationDenied) && !errors.Is(failure.err, elevation.ErrElevationUnavailable) {
 				return false
 			}
 		default:

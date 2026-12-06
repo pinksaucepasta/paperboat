@@ -61,12 +61,6 @@ func authBrowserLogin(c *command.Context) error {
 		}
 	}
 	err := browserLogin(c, nil)
-	if errors.Is(err, errStartFresh) {
-		if err = startFresh(c, true); err != nil {
-			return err
-		}
-		return browserLogin(c, nil)
-	}
 	var removed *machineRemovedError
 	if errors.As(err, &removed) {
 		if _, err = fmt.Fprintf(c.ErrWriter, "This computer was removed from %s; adding it again.\n", removed.account); err != nil {
@@ -236,10 +230,18 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 						return abortBrowserLogin(c.Context, issuer, state, save, errors.New("the approved account is not active"))
 					}
 					if state.ExpectedAccountID != "" && me.ID != state.ExpectedAccountID {
-						state.Credential = nil
 						approved := firstNonEmpty(me.Email, me.DisplayName, me.ID)
 						current := firstNonEmpty(old.Account.Email, old.Account.DisplayName, state.ExpectedAccountID)
-						return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "This computer is signed in as " + current + ", but the approval came from " + approved + ". Approve with " + current + ", or run pb login --change-account to switch this computer to " + approved + "."})
+						if c.Bool("reauth") {
+							// --reauth pins the account: it proves the same account again, never switches.
+							state.Credential = nil
+							return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "This computer is signed in as " + current + ", but the approval came from " + approved + ". Approve with " + current + ", or run pb login --change-account to switch this computer to " + approved + "."})
+						}
+						// Otherwise the approver's account is adopted, as `tailscale login` does (user decision 12-07).
+						if _, err := fmt.Fprintf(c.ErrWriter, "Approved by %s; switching this computer from %s.\n", approved, current); err != nil {
+							return err
+						}
+						state.ExpectedAccountID = ""
 					}
 					if joined := t.Enrollment; joined != nil {
 						state.Enrollment = &config.LoginEnrollment{BootstrapToken: joined.BootstrapToken, WorkspaceID: joined.WorkspaceID, Admission: joined.Admission, ExpiresAt: joined.ExpiresAt}

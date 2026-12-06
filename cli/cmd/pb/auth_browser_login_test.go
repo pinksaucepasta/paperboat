@@ -159,7 +159,7 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 		d.localMachineID = func(*config.Config) (string, error) { return "machine_added", nil }
 	})
 	again, e := runBrowserLogin(t, ctx, path, "login", "--json")
-	if e != nil || !strings.Contains(again, "Already signed in as browser@example.test") || authorizations != 1 {
+	if e != nil || !strings.Contains(again, `"already_signed_in":true`) || !strings.Contains(again, "browser@example.test") || authorizations != 1 {
 		t.Fatalf("existing account was not reported: %v %q grants=%d", e, again, authorizations)
 	}
 }
@@ -819,7 +819,7 @@ func TestBrowserLoginSignsInEnrolledDeviceOnly(t *testing.T) {
 		t.Fatalf("output=%s", out)
 	}
 	again, err := runBrowserLogin(t, ctx, path, "login", "--no-browser")
-	if err != nil || !strings.Contains(again, "Already signed in as browser@example.test on Personal.") || !strings.Contains(again, "pb login --fresh") {
+	if err != nil || !strings.Contains(again, "Already signed in as browser@example.test on Personal.") || strings.Contains(again, "pb login --fresh") {
 		t.Fatalf("login on an added, signed-in machine: %v %s", err, again)
 	}
 }

@@ -33,3 +33,26 @@ func TestReauthApprovedByAnotherAccountNamesBothAccounts(t *testing.T) {
 		}
 	}
 }
+
+// Without --reauth an approval by another account is adopted, as `tailscale login` does (user decision 12-07): one
+// line says it switched and the sign-in finishes.
+func TestLoginApprovedByAnotherAccountSwitchesToIt(t *testing.T) {
+	f := &loginDeviceFixture{}
+	srv := loginDeviceServer(t, f)
+	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
+		d.localMachineID = func(*config.Config) (string, error) { return "", nil } // signed in, not added: same account expected
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+	})
+	path, store := browserLoginFixture(t, srv.URL)
+	if out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser"); err != nil {
+		t.Fatalf("login: %v\n%s", err, out)
+	}
+	f.approvedBy, f.session = "other@example.test", "cls_other"
+	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser")
+	if err != nil || !strings.Contains(out, "Approved by other@example.test; switching this computer from browser@example.test.") {
+		t.Fatalf("login: %v\n%s", err, out)
+	}
+	if profile, err := store.Load(srv.URL); err != nil || profile.Account.ID != "usr_other" {
+		t.Fatalf("approver's account not adopted: %v %+v", err, profile)
+	}
+}

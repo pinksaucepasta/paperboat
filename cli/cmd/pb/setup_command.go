@@ -259,7 +259,7 @@ func setupCommand() *cobra.Command {
 					return err
 				}
 				if setupComputerAdded(ctx) {
-					return nil
+					return setupDoneBySignIn(command, jsonOutput)
 				}
 				client, err = installDependenciesOf(ctx.Context).setupBackend(ctx)
 			}
@@ -624,10 +624,33 @@ func setupSignInFirst(command *cobra.Command) error {
 
 // setupComputerAdded reports whether this computer is now a machine of the account (its local identity has one).
 func setupComputerAdded(ctx *command.Context) bool {
+	// Another server or state root is a different target than the default identity login added: set it up as asked.
+	if ctx.String("server") != "" || ctx.String("state-root") != "" {
+		return false
+	}
 	cfg, err := config.Load(ctx.String("config"))
 	if err != nil {
 		return false
 	}
 	machineID, err := authDependenciesOf(ctx.Context).localMachineID(cfg)
 	return err == nil && machineID != ""
+}
+
+// setupDoneBySignIn reports a setup the sign-in already completed, and names the options it did not apply.
+func setupDoneBySignIn(command *cobra.Command, jsonOutput bool) error {
+	var unapplied []string
+	for _, name := range []string{"name", "shell", "recovery-output"} {
+		if flag := command.Flags().Lookup(name); flag != nil && flag.Changed {
+			unapplied = append(unapplied, "--"+name)
+		}
+	}
+	if jsonOutput {
+		return writeCLIJSON(command.OutOrStdout(), map[string]any{"set_up": true, "added_by_sign_in": true, "not_applied": unapplied})
+	}
+	message := "This computer was added when you signed in; setup is complete."
+	if len(unapplied) > 0 {
+		message += " Not applied: " + strings.Join(unapplied, ", ") + "; rename it with pb machine rename if needed."
+	}
+	_, err := fmt.Fprintln(command.OutOrStdout(), message)
+	return err
 }
