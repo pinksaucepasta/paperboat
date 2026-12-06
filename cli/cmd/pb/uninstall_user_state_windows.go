@@ -17,13 +17,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-var errWindowsUserStateRefused = errors.New("a Paperboat user state path is outside the owner's profile, passes through a link or belongs to another account; it was not removed")
+var errWindowsUserStateRefused = errors.New("a Paperboat user state path is outside the owner's profile or leads out of it through a link; it was not removed")
 
-// checkWindowsUserStatePath refuses a user state path that is not below the owner's profile, or that is or lies
-// below a reparse point. It keeps an honest mistake away from other places; it cannot stop a link planted after
-// the check, which is why the removal runs as the user and administrator rights are used only by handle
-// (retryWindowsRemoval). Below the path nothing is followed: os.RemoveAll removes a link as an entry, and
-// removePathPreserving refuses to descend into one.
+// checkWindowsUserStatePath refuses a user state path that is not below the owner's profile, or that leads out
+// of the profile through a link. A link that stays inside the profile, or an unusual owner, is the user's own
+// setup and never a reason to leave pb's state behind. It cannot stop a link planted after the check, which is
+// why the removal runs as the user and administrator rights are used only by handle (retryWindowsRemoval).
+// Below the path nothing is followed: os.RemoveAll removes a link as an entry, and removePathPreserving refuses
+// to descend into one.
 func checkWindowsUserStatePath(profile, path string) error {
 	current := filepath.Clean(profile)
 	relative, err := filepath.Rel(current, filepath.Clean(path))
@@ -39,13 +40,27 @@ func checkWindowsUserStatePath(profile, path string) error {
 		if err != nil {
 			return err
 		}
-		if unsafeTraversal, err := unsafeCleanupPathTraversal(current, info); err != nil {
+		if link, err := unsafeCleanupPathTraversal(current, info); err != nil {
 			return err
-		} else if unsafeTraversal {
+		} else if link && !linkStaysInProfile(profile, current) {
 			return errWindowsUserStateRefused
 		}
 	}
 	return nil
+}
+
+// linkStaysInProfile reports whether the link at path resolves to a place still below the profile.
+func linkStaysInProfile(profile, path string) bool {
+	root, err := filepath.EvalSymlinks(profile)
+	if err != nil {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(root, target)
+	return err == nil && relative != "." && filepath.IsLocal(relative)
 }
 
 // retryWindowsRemoval removes one user state path for the elevated helper. The user can write there, so a link

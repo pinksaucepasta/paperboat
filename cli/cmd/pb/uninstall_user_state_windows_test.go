@@ -110,6 +110,24 @@ func TestWindowsUserStateRemovalNeverFollowsAPlantedJunction(t *testing.T) {
 			survived(t)
 		})
 	}
+	t.Run("a link that stays in the profile is followed", func(t *testing.T) {
+		realDir := filepath.Join(profile, "RealAppData")
+		state := filepath.Join(realDir, "Paperboat")
+		if err := os.MkdirAll(state, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(state, "config.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		plantJunction(t, filepath.Join(profile, "MovedAppData"), realDir)
+		if err := retryWindowsRemoval(ctx, profile, filepath.Join(profile, "MovedAppData", "Paperboat"), nil, nil); err != nil {
+			t.Fatalf("pb state under a link inside the profile: %v", err)
+		}
+		if _, err := os.Lstat(state); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("pb state under an in-profile link is still there: %v", err)
+		}
+		survived(t)
+	})
 	t.Run("outside the profile is refused", func(t *testing.T) {
 		for _, path := range []string{filepath.Dir(sentinel), profile, filepath.Dir(profile)} {
 			if err := retryWindowsRemoval(ctx, profile, path, nil, nil); !errors.Is(err, errWindowsUserStateRefused) {

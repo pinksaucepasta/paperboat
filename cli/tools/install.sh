@@ -205,9 +205,7 @@ if [ "$pair" = true ]; then
   staged_token_file="$temporary/enrollment-token"
   if [ -n "$token_file" ]; then
     case "$token_file" in /*) ;; *) usage_error "--enrollment-token-file must be absolute" ;; esac
-    if [ ! -f "$token_file" ] || [ -L "$token_file" ] || [ ! -O "$token_file" ]; then usage_error "enrollment token file must be a regular owner-owned file"; fi
-    if stat -f '%Lp' "$token_file" >/dev/null 2>&1; then token_mode=$(stat -f '%Lp' "$token_file"); else token_mode=$(stat -c '%a' "$token_file"); fi
-    case "$token_mode" in *00) ;; *) usage_error "enrollment token file must not grant group or other access" ;; esac
+    if [ ! -f "$token_file" ] || [ ! -r "$token_file" ]; then usage_error "enrollment token file must be a readable file"; fi
     token_size=$(wc -c < "$token_file" | tr -d ' ')
     [ "$token_size" -le 512 ] || usage_error "enrollment token file is too large"
     token=$(cat "$token_file")

@@ -363,9 +363,7 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", storageError(err)
 	}
-	if err := os.Chmod(root, 0o700); err != nil {
-		return "", storageError(err)
-	}
+	_ = os.Chmod(root, 0o700) // best effort: the user's own folder setup is never a reason to refuse
 	// Two daemon generations overlap during an update; the journal read-modify-write is one critical section.
 	// shortcut: the lock is held across the download, so an overlapping generation waits for it (bounded by ctx);
 	// split into load / download / re-load+save if a delivery ever stalls the other generation in practice.
@@ -554,12 +552,9 @@ func EnsurePath(path string) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(path, 0o700); err != nil {
-		return err
-	}
-	if err := secureInboxPath(path); err != nil {
-		return err
-	}
+	// Best effort: a folder the user chose (shared, FAT, another owner) is used as it is.
+	_ = os.Chmod(path, 0o700)
+	_ = secureInboxPath(path)
 	return ValidatePath(path)
 }
 
@@ -567,12 +562,11 @@ func ValidatePath(path string) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return errors.New("inbox path must be an absolute clean path")
 	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("inbox path must be an existing non-symlink directory")
-	}
-	if err := validateInboxPath(path, info); err != nil {
-		return err
+	// The user's folder is used however they set it up (a link, another owner, shared): it only has to be a
+	// directory pb can write into.
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return errors.New("inbox path must be an existing directory")
 	}
 	//paperboat:allow-source-policy atomic-replacement owner=inbox reason=destination-writability-probe
 	probe, err := os.CreateTemp(path, probePrefix+"*")

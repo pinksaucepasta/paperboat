@@ -400,7 +400,7 @@ func discoverLinuxNSSDatabases(home string) ([]linuxNSSDatabase, error) {
 	var databases []linuxNSSDatabase
 	seen := map[string]bool{}
 	add := func(path string, create bool) error {
-		canonical, exists, err := canonicalUserDirectory(path, canonicalHome, uid, create)
+		canonical, exists, err := canonicalBrowserDirectory(path, create)
 		if os.IsNotExist(err) {
 			return nil
 		}
@@ -419,7 +419,7 @@ func discoverLinuxNSSDatabases(home string) ([]linuxNSSDatabase, error) {
 	}
 
 	dataHome := os.Getenv("XDG_DATA_HOME")
-	if dataHome == "" || !filepath.IsAbs(dataHome) || !pathWithin(canonicalHome, filepath.Clean(dataHome)) {
+	if dataHome == "" || !filepath.IsAbs(dataHome) {
 		dataHome = filepath.Join(canonicalHome, ".local", "share")
 	}
 	chromeInstalled := linuxChromiumInstalled(canonicalHome)
@@ -487,14 +487,14 @@ func linuxFirefoxProfileRoots(home string) []string {
 }
 
 func addLinuxFirefoxProfiles(databases *[]linuxNSSDatabase, seen map[string]bool, root, home string, uid uint32) error {
-	canonicalRoot, exists, err := canonicalUserDirectory(root, home, uid, false)
+	canonicalRoot, exists, err := canonicalBrowserDirectory(root, false)
 	if os.IsNotExist(err) || !exists {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	data, err := readLinuxFirefoxProfileIndex(filepath.Join(canonicalRoot, "profiles.ini"), uid, 1<<20)
+	data, err := readLinuxFirefoxProfileIndex(filepath.Join(canonicalRoot, "profiles.ini"), 1<<20)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -508,7 +508,7 @@ func addLinuxFirefoxProfiles(databases *[]linuxNSSDatabase, seen map[string]bool
 		if profile.IsRelative && !filepath.IsAbs(profile.Path) {
 			profile.Path = filepath.Join(canonicalRoot, profile.Path)
 		}
-		canonical, profileExists, err := canonicalUserDirectory(profile.Path, home, uid, false)
+		canonical, profileExists, err := canonicalBrowserDirectory(profile.Path, false)
 		if os.IsNotExist(err) || !profileExists {
 			continue
 		}
@@ -592,7 +592,54 @@ func currentUserHome() (string, error) {
 	return filepath.EvalSymlinks(home)
 }
 
-func canonicalUserDirectory(path, boundary string, uid uint32, allowMissing bool) (string, bool, error) {
+// canonicalBrowserDirectory resolves a browser certificate directory the user's browsers use, wherever the user put
+// it and however they set its owner and mode: pb trusts the root in any NSS database the user's own browsers read.
+func canonicalBrowserDirectory(path string, allowMissing bool) (string, bool, error) {
+	if !filepath.IsAbs(path) {
+		return "", false, errors.New("browser certificate path is not absolute")
+	}
+	resolved, err := resolveMaybeMissing(filepath.Clean(path), allowMissing)
+	if err != nil {
+		return "", false, err
+	}
+	info, err := os.Stat(resolved)
+	if os.IsNotExist(err) && allowMissing {
+		return resolved, false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !info.IsDir() {
+		return "", false, errors.New("browser certificate path is not a directory")
+	}
+	return resolved, true, nil
+}
+
+// resolveMaybeMissing follows links in path; a missing tail is joined onto its nearest existing resolved parent.
+func resolveMaybeMissing(path string, allowMissing bool) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil || !os.IsNotExist(err) || !allowMissing {
+		return resolved, err
+	}
+	parent := filepath.Dir(path)
+	for {
+		resolvedParent, parentErr := filepath.EvalSymlinks(parent)
+		if parentErr == nil {
+			relative, relErr := filepath.Rel(parent, path)
+			if relErr != nil {
+				return "", relErr
+			}
+			return filepath.Join(resolvedParent, relative), nil
+		}
+		if !os.IsNotExist(parentErr) || parent == filepath.Dir(parent) {
+			return "", parentErr
+		}
+		parent = filepath.Dir(parent)
+	}
+}
+
+// canonicalOwnedDirectory is for pb's own browser-trust state: inside the user's home, owned by them, not shared.
+func canonicalOwnedDirectory(path, boundary string, uid uint32, allowMissing bool) (string, bool, error) {
 	if !filepath.IsAbs(path) {
 		return "", false, errors.New("browser certificate path is not absolute")
 	}
@@ -657,7 +704,7 @@ func isNSSSQLDatabase(path string) bool {
 }
 
 func ensureLinuxNSSDatabase(ctx context.Context, database linuxNSSDatabase, home string, uid uint32, run nssCommand) error {
-	path, exists, err := canonicalUserDirectory(database.Path, home, uid, database.Create)
+	path, exists, err := canonicalBrowserDirectory(database.Path, database.Create)
 	if err != nil {
 		return err
 	}
@@ -668,7 +715,7 @@ func ensureLinuxNSSDatabase(ctx context.Context, database linuxNSSDatabase, home
 		if err = os.MkdirAll(path, 0700); err != nil {
 			return err
 		}
-		path, exists, err = canonicalUserDirectory(path, home, uid, false)
+		path, exists, err = canonicalBrowserDirectory(path, false)
 		if err != nil || !exists {
 			return errors.Join(err, errors.New("cannot create browser certificate database"))
 		}
@@ -792,10 +839,10 @@ func linuxUserTrustStateDirectory(home string, uid uint32, create bool) (string,
 		config = filepath.Join(home, ".config")
 	}
 	directory := filepath.Join(config, "paperboat", "machineguard", "trusted-ca")
-	canonical, exists, err := canonicalUserDirectory(directory, home, uid, create)
+	canonical, exists, err := canonicalOwnedDirectory(directory, home, uid, create)
 	if err == nil && !exists && create {
 		if err = os.MkdirAll(canonical, 0700); err == nil {
-			canonical, exists, err = canonicalUserDirectory(canonical, home, uid, false)
+			canonical, exists, err = canonicalOwnedDirectory(canonical, home, uid, false)
 		}
 	}
 	if err != nil || !exists {
@@ -876,26 +923,12 @@ func readLinuxUserTrustState(path string, uid uint32, maxBytes int64) (data []by
 	return data, nil
 }
 
-func readLinuxFirefoxProfileIndex(path string, uid uint32, maxBytes int64) (data []byte, resultErr error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !safeLinuxFirefoxProfileIndex(info, uid) {
-		return nil, errors.New("unsafe Firefox profile index; preserved")
-	}
+func readLinuxFirefoxProfileIndex(path string, maxBytes int64) (data []byte, resultErr error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, file.Close()) }()
-	openedInfo, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(info, openedInfo) || !safeLinuxFirefoxProfileIndex(openedInfo, uid) {
-		return nil, errors.New("unsafe Firefox profile index; preserved")
-	}
 	data, err = io.ReadAll(io.LimitReader(file, maxBytes+1))
 	if err != nil {
 		return nil, err
@@ -904,11 +937,6 @@ func readLinuxFirefoxProfileIndex(path string, uid uint32, maxBytes int64) (data
 		return nil, errors.New("Firefox profile index exceeds size limit")
 	}
 	return data, nil
-}
-
-func safeLinuxFirefoxProfileIndex(info os.FileInfo, uid uint32) bool {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Uid == uid && info.Mode()&os.ModeSymlink == 0 && info.Mode().IsRegular() && info.Mode().Perm()&0022 == 0
 }
 
 func writeLinuxUserTrustState(path string, data []byte, uid uint32, mode os.FileMode) (resultErr error) {
@@ -963,7 +991,7 @@ func verifyLocalUserTrustFile(path string, uid uint32, allowMissing bool) error 
 }
 
 func verifyLinuxUserNSSDatabase(path, home string, uid uint32, create bool) error {
-	canonical, exists, err := canonicalUserDirectory(path, home, uid, create)
+	canonical, exists, err := canonicalBrowserDirectory(path, create)
 	if err != nil {
 		return err
 	}
@@ -979,9 +1007,8 @@ func verifyLinuxUserNSSDatabase(path, home string, uid uint32, create bool) erro
 		if err != nil {
 			return err
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uid || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 {
-			return errors.New("unsafe browser certificate database file")
+		if !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+			return errors.New("browser certificate database entry is not a file")
 		}
 	}
 	return nil
@@ -1005,7 +1032,7 @@ func findLinuxUserTrustDatabase(databases []linuxUserTrustDatabaseReceipt, path 
 }
 
 func verifyLinuxUserTrustDirectory(path, home string, uid uint32) error {
-	canonical, exists, err := canonicalUserDirectory(path, home, uid, false)
+	canonical, exists, err := canonicalOwnedDirectory(path, home, uid, false)
 	if err != nil {
 		return err
 	}

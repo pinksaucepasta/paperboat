@@ -598,15 +598,16 @@ func TestDarwinPurgeSharedManualLifetime(t *testing.T) {
 			if err = sweep.purgeAccount(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			if remaining == "unsafe" && len(warnings) != 1 {
-				t.Fatalf("unsafe shared directory was not reported as a warning: %v", warnings)
+			if remaining == "unsafe" && len(warnings) != 0 {
+				t.Fatalf("a world-writable manual directory still warned: %v", warnings)
 			}
 			for _, page := range pages {
 				_, err := os.Lstat(page)
-				if remaining == "" && !errors.Is(err, os.ErrNotExist) {
+				last := remaining == "" || remaining == "unsafe"
+				if last && !errors.Is(err, os.ErrNotExist) {
 					t.Fatalf("last-account uninstall retained %s: %v", filepath.Base(page), err)
 				}
-				if remaining != "" && err != nil {
+				if !last && err != nil {
 					t.Fatalf("shared manual removed while %s retained: %v", remaining, err)
 				}
 			}
@@ -861,18 +862,17 @@ func TestPurgeRemovedByNameNamesEachItemOnce(t *testing.T) {
 	}
 }
 
-// A shared-manuals custody refusal never stops the purge of the user's own data: it is a named warning with
-// what the user can do. Stock macOS layouts make the parents group-writable (Intel Homebrew: /usr/local/share
-// is user:admin, mode 775) and those parents only have to be real directories.
+// pb's own manual pages are removed however the manual tree is moded (Intel Homebrew: /usr/local/share is
+// user:admin, mode 775), and the user's data is purged either way.
 func TestDarwinPurgeSharedManualCustodyNeverBlocksTheUsersData(t *testing.T) {
 	for name, tc := range map[string]struct {
 		shareMode, man1Mode os.FileMode
 		wantWarning         bool
 	}{
-		"group-writable parent is allowed":   {0775, 0755, false},
-		"group-writable man1 is a warning":   {0755, 0775, true},
-		"world-writable man1 is a warning":   {0755, 0777, true},
-		"group-writable share and man1 warn": {0775, 0775, true},
+		"group-writable parent":         {0775, 0755, false},
+		"group-writable man1":           {0755, 0775, false},
+		"world-writable man1":           {0755, 0777, false},
+		"group-writable share and man1": {0775, 0775, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()

@@ -521,43 +521,8 @@ func (s unixSweep) removeUnneededSharedManuals() error {
 	if _, err := os.Lstat(section); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	// Check the path without creating or repairing shared filesystem paths. Purge runs as root, so the
-	// effective uid is root here; tests run it unprivileged. The root prefix is the existing sweep's isolated
-	// filesystem fixture. Only the manual tree this removes from (man, man1) must be owned by the purging
-	// user and closed to group and others; the parents above it only have to be real directories, because
-	// stock layouts make them group-writable (Intel Homebrew: /usr/local/share is user:admin, mode 775) and
-	// nothing is written there.
-	current := s.at("/")
-	for _, component := range []string{"", "usr", "local", "share", "man", "man1"} {
-		current = filepath.Join(current, component)
-		info, err := os.Lstat(current)
-		if err != nil {
-			return err
-		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		strict := component == "man" || component == "man1"
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !ok || strict && (info.Mode().Perm()&0022 != 0 || int(stat.Uid) != os.Geteuid()) {
-			return errors.New("shared manual directory custody is unsafe")
-		}
-	}
-	entries, err := os.ReadDir(section)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if (name != "pb.1" && (!strings.HasPrefix(name, "pb-") || !strings.HasSuffix(name, ".1"))) || !entry.Type().IsRegular() {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || int(stat.Uid) != os.Geteuid() || info.Mode().Perm()&0022 != 0 {
-			return errors.New("shared manual file custody is unsafe")
-		}
-	}
+	// pb's own manual pages are removed however the user's manual tree is owned or moded: documentation.Remove
+	// takes only files with pb's exact marker and removes entries without following a link.
 	// The documentation owner checks its exact v1 marker and preserves foreign
 	// files and symlinks; do not duplicate that ownership parser here.
 	return documentation.Remove(s.at(directory))

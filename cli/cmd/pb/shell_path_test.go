@@ -78,7 +78,7 @@ func TestInstallAddsPBToShellPathOnceAndUninstallRemovesIt(t *testing.T) {
 	if after := readFile(t, filepath.Join(home, ".zshrc")); after != before || strings.Count(after, "# >>> paperboat >>>") != 1 {
 		t.Fatalf("re-run changed .zshrc: %q", after)
 	}
-	removed, err := removeShellPathBlocks(home, uid)
+	removed, err := removeShellPathBlocks(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,13 +123,6 @@ func TestInstallLeavesStartupFilesWhenOnPathOptedOutOrRoot(t *testing.T) {
 		if got := readFile(t, filepath.Join(home, ".zshrc")); strings.Contains(got, "paperboat") {
 			t.Fatalf("%s: .zshrc changed: %q", name, got)
 		}
-	}
-}
-
-func TestInstallNeverWritesAStartupFileOwnedBySomeoneElse(t *testing.T) {
-	home, bin := shellPathHome(t, ".zshrc")
-	if _, err := writeShellPathBlock(filepath.Join(home, ".zshrc"), posixPathBlock(bin), os.Getuid()+1); err == nil {
-		t.Fatal("wrote a file owned by another user")
 	}
 }
 

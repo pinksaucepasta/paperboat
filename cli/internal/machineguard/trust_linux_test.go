@@ -52,12 +52,12 @@ func TestLinuxSystemTrustInstallActivatesAndIsIdempotent(t *testing.T) {
 	if err = os.WriteFile(foreignPath, []byte("foreign certificate"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err = installLinuxSystemTrustAt(t.Context(), trust, bundle, root, rootPEM, uint32(os.Geteuid()), runner); err == nil || !strings.Contains(err.Error(), "foreign material") {
-		t.Fatalf("foreign trust path was not rejected: %v", err)
+	// Whatever sits at pb's own trust path is replaced by pb's root.
+	if err = installLinuxSystemTrustAt(t.Context(), trust, bundle, root, rootPEM, uint32(os.Geteuid()), runner); err != nil {
+		t.Fatalf("other content at pb's trust path blocked install: %v", err)
 	}
-	contents, readErr := os.ReadFile(foreignPath)
-	if readErr != nil || string(contents) != "foreign certificate" {
-		t.Fatal("conflicting trust file was not preserved")
+	if contents, _ := os.ReadFile(foreignPath); !bytes.Equal(contents, rootPEM) {
+		t.Fatal("pb's trust path does not hold pb's root")
 	}
 }
 
@@ -261,8 +261,9 @@ func TestLinuxFirefoxProfileIndexAllowsOrdinaryReadPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	databases = nil
-	if err := addLinuxFirefoxProfiles(&databases, make(map[string]bool), profileRoot, home, uid); err == nil || !strings.Contains(err.Error(), "unsafe Firefox profile index") {
-		t.Fatalf("group-writable Firefox profiles.ini was accepted: %v", err)
+	// The user's own setup is never a reason to skip their browser: a group-writable index is read as well.
+	if err := addLinuxFirefoxProfiles(&databases, make(map[string]bool), profileRoot, home, uid); err != nil || len(databases) != 1 {
+		t.Fatalf("group-writable Firefox profiles.ini was skipped: %#v, %v", databases, err)
 	}
 }
 

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
@@ -82,29 +81,28 @@ func removeShellPathBlock(content string) (string, bool) {
 	return strings.Join(kept, ""), found
 }
 
-// ownedByUser reports whether path may be written for uid: missing (created by this user) or owned by uid.
-func ownedByUser(path string, uid int) (fs.FileMode, bool) {
+// existingMode is the file's permission bits, or 0644 for a file this run creates.
+func existingMode(path string) (fs.FileMode, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return 0o644, true
+		return 0o644, nil
 	}
 	if err != nil {
-		return 0, false
+		return 0, err
 	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return info.Mode().Perm(), ok && int(stat.Uid) == uid
+	return info.Mode().Perm(), nil
 }
 
 // writeShellPathBlock puts block in path once, replacing an older pb block; reports whether the file changed.
 // A symlinked startup file (a dotfiles checkout) is edited at its target.
-func writeShellPathBlock(path, block string, uid int) (bool, error) {
+func writeShellPathBlock(path, block string) (bool, error) {
 	target := path
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		target = resolved
 	}
-	mode, ok := ownedByUser(target, uid)
-	if !ok {
-		return false, errors.New("not owned by this user; left unchanged")
+	mode, err := existingMode(target)
+	if err != nil {
+		return false, err
 	}
 	data, err := os.ReadFile(target)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -148,14 +146,14 @@ func addInstallDirToShellPath(home, directory, path string, uid int, optOut bool
 	var written []string
 	var failures []error
 	for _, rc := range posix {
-		if _, err := writeShellPathBlock(rc, posixPathBlock(directory), uid); err != nil {
+		if _, err := writeShellPathBlock(rc, posixPathBlock(directory)); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", rc, err))
 			continue
 		}
 		written = append(written, rc)
 	}
 	if fish != "" {
-		if _, err := writeShellPathBlock(fish, fishPathBlock(directory), uid); err != nil {
+		if _, err := writeShellPathBlock(fish, fishPathBlock(directory)); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", fish, err))
 		} else {
 			written = append(written, fish)
@@ -165,7 +163,7 @@ func addInstallDirToShellPath(home, directory, path string, uid int, optOut bool
 }
 
 // removeShellPathBlocks takes pb's block out of every startup file it may have written, and the fish file.
-func removeShellPathBlocks(home string, uid int) ([]string, error) {
+func removeShellPathBlocks(home string) ([]string, error) {
 	var removed []string
 	var failures []error
 	candidates := []string{".zshrc", ".zprofile", ".bashrc", ".bash_profile", ".profile"}
@@ -183,9 +181,9 @@ func removeShellPathBlocks(home string, uid int) ([]string, error) {
 		if !found {
 			continue
 		}
-		mode, ok := ownedByUser(target, uid)
-		if !ok {
-			failures = append(failures, fmt.Errorf("%s: not owned by this user; left unchanged", rc))
+		mode, err := existingMode(target)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", rc, err))
 			continue
 		}
 		kept = strings.TrimSuffix(kept, "\n\n") + map[bool]string{true: "\n", false: ""}[strings.HasSuffix(kept, "\n\n")]

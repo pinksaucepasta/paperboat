@@ -126,7 +126,7 @@ func uninstallCommand() *cobra.Command {
 					if homeErr != nil {
 						return homeErr
 					}
-					_, err := removeShellPathBlocks(home, os.Geteuid())
+					_, err := removeShellPathBlocks(home)
 					return err
 				}},
 				{name: "resolve Paperboat Inbox preservation", run: func() error { return inboxErr }},
