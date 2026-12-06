@@ -43,10 +43,8 @@ func (s *Service) applyPrepared(ctx context.Context, candidate workerupdate.Prep
 		if probe.State == "ready" || probe.Machines > 0 {
 			handoff.RequireInventory = true
 		}
-		// The native cutover has just restarted the machine guard: the old daemon can be briefly degraded
-		// (broken_pipe, then not_found) until it reconnects (canary-b 2026-11-26 .9 to .10 rolled back here).
 		readyCtx, cancel := context.WithTimeout(prepareCtx, timeout)
-		err = readiness.waitReady(readyCtx, handoff.Previous.Version, true)
+		err = readiness.waitPrevious(readyCtx, handoff.Previous.Version)
 		cancel()
 		if err != nil {
 			return err
@@ -147,6 +145,15 @@ func (s *Service) recoverPrepared(ctx context.Context) (installsource.Source, er
 
 // resolveUnixPreparedRelease keeps ordinary queued approval pinned to the current
 // candidate; only protected native progress permits resuming its original bytes.
+
+// waitPrevious waits for the previous daemon before it is restarted into the candidate. The native cutover has just
+// restarted the machine guard, so the old daemon is degraded (broken_pipe, then not_found) until its next local-access
+// retry, which can come after ParticipantSettle (update matrix S8/S10 P3, 2026-12-07: ~33 s; canary-b 2026-11-26 .9 to
+// .10 rolled back here). The candidate's settle rule judges a new daemon; the old one is not on trial, so this keeps
+// polling until it is ready or the recovery timeout ends.
+func (g *unixParticipantReadiness) waitPrevious(ctx context.Context, version string) error {
+	return g.waitReady(ctx, version, false)
+}
 
 // validateReady waits for the candidate daemon, runs the signed health check, then waits again with the
 // same settle rules: the daemon may still be reconciling with a just-restarted machine guard, and a

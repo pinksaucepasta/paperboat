@@ -685,19 +685,51 @@ func (m *mx) upgradeOffline() error {
 	return errors.Join(upgradeErr, ruleErr)
 }
 
-// automaticUpdateAfterOffline is S11 for the automatic updater: a check while the server is unreachable (rule) leaves
-// no failure and FROM in place; once the server is back the updater's own retry (DefaultRetryFloor 5 min, jittered up
-// to 7.5) applies TO with nobody running pb update.
-func (m *mx) automaticUpdateAfterOffline(rule []string) error {
-	_, _ = m.pb(m.name, "update", "check", "--json") // fails offline: the point is what it leaves behind
-	status, statusErr := m.pb(m.name, "update", "status", "--json")
-	version, versionErr := m.pbVersion(m.name)
-	_, ruleErr := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...)
-	if err := errors.Join(statusErr, versionErr, ruleErr); err != nil {
+// automaticUpdateAfterOffline is S11 for the automatic updater. Automatic installs happen in the machine's daily
+// maintenance window (pb update settings --time); the updater's first check after an install only records the window
+// (autoupdate Preferences.Due), so the setup leaves FROM. While the server is unreachable (rule), moving the window to
+// 00:00 makes today's window due and wakes the scheduler: that automatic check cannot reach the server, records no
+// failure and keeps FROM. Once the server is back the updater's own retry (DefaultRetryFloor 5 min, jittered up to
+// 7.5) installs TO with nobody running pb update. Prior art: tailscale ipn/ipnlocal/local.go:716 (offline, no update).
+func (m *mx) automaticUpdateAfterOffline(rule []string) (err error) {
+	restored := false
+	defer func() {
+		if !restored {
+			_, ruleErr := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...)
+			err = errors.Join(err, ruleErr)
+		}
+	}()
+	before, err := m.updateStatus()
+	if err != nil {
 		return err
 	}
-	if strings.Contains(status, `"last_failure"`) || version == m.want {
-		return fmt.Errorf("offline check: version %s, status %s; want FROM and no failure", version, lastBytes(status, 600))
+	if _, err := m.pb(m.name, "update", "settings", "--auto=true", "--time", "00:00", "--json"); err != nil {
+		return fmt.Errorf("moving the maintenance window offline: %w", err)
+	}
+	var offline mxUpdateStatus
+	if err := waitFor(90*time.Second, func() error {
+		status, err := m.updateStatus()
+		if err != nil {
+			return err
+		}
+		if !status.LastCheck.After(before.LastCheck) {
+			return fmt.Errorf("the automatic updater has not checked since the window moved (last check %v)", status.LastCheck)
+		}
+		offline = status
+		return nil
+	}); err != nil {
+		return err
+	}
+	version, err := m.pbVersion(m.name)
+	if err != nil {
+		return err
+	}
+	if offline.LastFailure != "" || version == m.want || !offline.NextCheck.After(offline.LastCheck) {
+		return fmt.Errorf("offline automatic check: version %s, status %+v; want FROM, no failure and a retry", version, offline)
+	}
+	restored = true
+	if _, err := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...); err != nil {
+		return err
 	}
 	return waitFor(9*time.Minute, func() error {
 		if v, err := m.pbVersion(m.name); err != nil || v != m.want {
@@ -705,6 +737,27 @@ func (m *mx) automaticUpdateAfterOffline(rule []string) error {
 		}
 		return nil
 	})
+}
+
+// mxUpdateStatus is the part of `pb update status --json` the automatic-update cells read.
+type mxUpdateStatus struct {
+	LastCheck   time.Time `json:"last_check"`
+	NextCheck   time.Time `json:"next_check"`
+	LastFailure string    `json:"last_failure"`
+}
+
+func (m *mx) updateStatus() (mxUpdateStatus, error) {
+	out, err := m.pb(m.name, "update", "status", "--json")
+	if err != nil {
+		return mxUpdateStatus{}, fmt.Errorf("pb update status: %w", err)
+	}
+	var envelope struct {
+		Data *mxUpdateStatus `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &envelope); err != nil || envelope.Data == nil {
+		return mxUpdateStatus{}, fmt.Errorf("pb update status: %v: %s", err, lastBytes(out, 400))
+	}
+	return *envelope.Data, nil
 }
 
 // upgradeNetworkDown drops all of the machine's egress but loopback for the upgrade (no network at all, not only

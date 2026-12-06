@@ -129,3 +129,26 @@ func TestRemovedMachineUpdatesWhileAwaitingEnrollment(t *testing.T) {
 		t.Fatal("ready machine accepted awaiting_enrollment")
 	}
 }
+
+// The machine guard restart of the native cutover leaves the previous daemon degraded until its next local-access
+// retry, longer than ParticipantSettle: the wait before restarting it into the candidate keeps polling (update matrix
+// S8/S10 P3 rolled back after ~30 s), and still fails once the recovery timeout ends.
+func TestPreviousDaemonDegradedPastTheSettleWindowIsWaitedFor(t *testing.T) {
+	settle := ParticipantSettle
+	ParticipantSettle = 300 * time.Millisecond
+	t.Cleanup(func() { ParticipantSettle = settle })
+	handoff := &unixActivationHandoff{Baseline: UnixParticipantProbe{Running: true, Version: "1", UpdaterVersion: "1", State: "ready", Machines: 1}, RequireInventory: true}
+	local := UnixParticipantProbe{Running: true, Version: "1", UpdaterVersion: "1", State: "degraded", Machines: 1}
+	ready := UnixParticipantProbe{Running: true, Version: "1", UpdaterVersion: "1", State: "ready", Machines: 1}
+	probes := []UnixParticipantProbe{local, local, local, local, local, local, ready} // ~1.2 s degraded at 200 ms per probe
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := (&unixParticipantReadiness{participants: &sequencedParticipants{probes: probes}, handoff: handoff}).waitPrevious(ctx, "1"); err != nil {
+		t.Fatalf("previous daemon recovering after the settle window: %v", err)
+	}
+	stuckCtx, stuckCancel := context.WithTimeout(t.Context(), 800*time.Millisecond)
+	defer stuckCancel()
+	if err := (&unixParticipantReadiness{participants: &sequencedParticipants{probes: []UnixParticipantProbe{local}}, handoff: handoff}).waitPrevious(stuckCtx, "1"); !errors.Is(err, ErrParticipantReadiness) {
+		t.Fatalf("previous daemon degraded until the timeout: %v, want a readiness failure", err)
+	}
+}
