@@ -377,6 +377,12 @@ func waitSuppliedInstall(ctx context.Context, root string) (io.Closer, error) {
 	for {
 		select {
 		case <-ctx.Done():
+			// wait is clamped to the caller's deadline, so both timers fire
+			// together; a deadline running out is the same busy refusal as
+			// timeout.C, whichever case select picks. Cancel still propagates.
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, hostdproto.ErrMaintenanceBusy
+			}
 			return nil, ctx.Err()
 		case <-timeout.C:
 			return nil, hostdproto.ErrMaintenanceBusy
