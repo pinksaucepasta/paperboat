@@ -239,7 +239,7 @@ func setInboxPath(c *command.Context, typed string) error {
 	}
 	if err := inbox.EnsurePath(path); err != nil {
 		return usageError{err: err, refusal: true,
-			publicMessage: fmt.Sprintf("Paperboat cannot use %s as the Inbox (%v). Choose a folder that exists or that you can create, and that only you can write to.", path, err)}
+			publicMessage: fmt.Sprintf("Paperboat cannot use %s as the Inbox (%v). Choose a folder that exists or that you can create, and that you can write to.", path, err)}
 	}
 	store, err := runtimeIdentityStore()
 	if err != nil {

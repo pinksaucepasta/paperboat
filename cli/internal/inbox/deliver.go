@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -24,6 +25,9 @@ var ErrDeliveredDigest = errors.New("delivered file does not match its digest")
 // is readable only by the owner, and never replaces a file already there (a taken name gets " (2)",
 // " (3)" ... before the extension). It returns the path the file was given.
 func Deliver(root, name string, size int64, digest [sha256.Size]byte, content io.Reader) (path string, err error) {
+	if resolved, resolveErr := filepath.EvalSymlinks(root); resolveErr == nil {
+		root = resolved
+	}
 	if err := ValidatePath(root); err != nil {
 		return "", err
 	}
@@ -55,7 +59,7 @@ func Deliver(root, name string, size int64, digest [sha256.Size]byte, content io
 	}
 	for index := 1; index <= maxDeliveredNames; index++ {
 		candidate := filepath.Join(root, transfername.Numbered(name, index))
-		linkErr := os.Link(staging, candidate)
+		linkErr := publishExclusive(staging, candidate)
 		if linkErr == nil {
 			return candidate, nil
 		}
@@ -75,4 +79,27 @@ func hmacEqual(a, b []byte) bool {
 		difference |= a[i] ^ b[i]
 	}
 	return difference == 0
+}
+
+// publishExclusive puts staged at name without replacing anything there. A hard link does that atomically; a
+// volume without hard links (FAT, exFAT) claims the name with an exclusive create and renames over the claim.
+func publishExclusive(staged, name string) error {
+	err := os.Link(staged, name)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	claim, claimErr := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if claimErr != nil {
+		return claimErr
+	}
+	if closeErr := claim.Close(); closeErr != nil {
+		_ = os.Remove(name)
+		return closeErr
+	}
+	//paperboat:allow-source-policy atomic-replacement owner=inbox reason=no-hard-link-volume-claimed-name
+	if renameErr := os.Rename(staged, name); renameErr != nil {
+		_ = os.Remove(name)
+		return renameErr
+	}
+	return nil
 }

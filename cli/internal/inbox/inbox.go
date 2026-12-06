@@ -271,6 +271,11 @@ func New(config Config) (*Inbox, error) {
 	if err := EnsurePath(config.Path); err != nil {
 		return nil, err
 	}
+	// A linked Inbox (a junction or symlink the user made) is written at its target, so file-level writes that
+	// refuse a link parent still work.
+	if resolved, err := filepath.EvalSymlinks(config.Path); err == nil {
+		config.Path = resolved
+	}
 	if config.PollSeconds == 0 {
 		config.PollSeconds = 30
 	}
@@ -521,7 +526,7 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 			return "", storageError(err)
 		}
 	}
-	if err := os.Link(tempPath, filepath.Join(root, filepath.FromSlash(finalName))); err != nil {
+	if err := publishExclusive(tempPath, filepath.Join(root, filepath.FromSlash(finalName))); err != nil {
 		return "", storageError(err)
 	}
 	if err := syncDir(root); err != nil {

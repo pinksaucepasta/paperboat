@@ -167,12 +167,14 @@ func installLinuxUserTrustDatabases(ctx context.Context, home string, uid uint32
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err = ensureLinuxNSSDatabase(ctx, database, home, uid, run); err != nil {
-			return fmt.Errorf("prepare browser certificate database %s: %w", filepath.Base(database.Path), err)
-		}
 		relative, err := filepath.Rel(home, database.Path)
 		if err != nil || !userTrustRelativePath(relative) {
-			return errors.New("browser certificate database is outside the signed-in user's home")
+			// Receipts name databases relative to home; one the user keeps elsewhere is skipped, never a reason
+			// to leave the databases in home untrusted.
+			continue
+		}
+		if err = ensureLinuxNSSDatabase(ctx, database, home, uid, run); err != nil {
+			return fmt.Errorf("prepare browser certificate database %s: %w", filepath.Base(database.Path), err)
 		}
 		entryIndex := findLinuxUserTrustDatabase(receipt.Databases, relative)
 		if entryIndex >= 0 && receipt.Databases[entryIndex].State != "pending" && receipt.Databases[entryIndex].State != "installed" {

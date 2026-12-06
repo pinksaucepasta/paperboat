@@ -403,7 +403,7 @@ func (s unixSweep) purgeAccount(ctx context.Context) error {
 		}
 	}
 	if s.plan.platform == "darwin" && s.keepCLI == "" {
-		// The pages are shared with the machine, not the user's data: a custody refusal is a warning, never a
+		// The pages are shared with the machine, not the user's data: a failure to remove them is a warning, never a
 		// failure that stops the user's own credentials, runtime and state from being removed.
 		if err := s.removeUnneededSharedManuals(); err != nil && s.warnings != nil {
 			*s.warnings = append(*s.warnings, purgeWarningSharedManuals)

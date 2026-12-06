@@ -60,7 +60,7 @@ func linkStaysInProfile(profile, path string) bool {
 		return false
 	}
 	relative, err := filepath.Rel(root, target)
-	return err == nil && relative != "." && filepath.IsLocal(relative)
+	return err == nil && (relative == "." || filepath.IsLocal(relative))
 }
 
 // retryWindowsRemoval removes one user state path for the elevated helper. The user can write there, so a link

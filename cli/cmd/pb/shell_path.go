@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
@@ -81,16 +82,22 @@ func removeShellPathBlock(content string) (string, bool) {
 	return strings.Join(kept, ""), found
 }
 
-// existingMode is the file's permission bits, or 0644 for a file this run creates.
-func existingMode(path string) (fs.FileMode, error) {
+// existingFile is how to rewrite path: its permission bits and owner kept (a rewrite by root leaves the user's
+// file theirs; a user replaces a file they can write as their own), or 0644 and the writer's owner for a file this run creates.
+func existingFile(path string) (atomicfile.Options, error) {
+	options := atomicfile.Options{Mode: 0o644, OwnerUID: -1, OwnerGID: -1}
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return 0o644, nil
+		return options, nil
 	}
 	if err != nil {
-		return 0, err
+		return options, err
 	}
-	return info.Mode().Perm(), nil
+	options.Mode = info.Mode().Perm()
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 && int(stat.Uid) != 0 {
+		options.OwnerUID, options.OwnerGID = int(stat.Uid), int(stat.Gid)
+	}
+	return options, nil
 }
 
 // writeShellPathBlock puts block in path once, replacing an older pb block; reports whether the file changed.
@@ -100,7 +107,7 @@ func writeShellPathBlock(path, block string) (bool, error) {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		target = resolved
 	}
-	mode, err := existingMode(target)
+	options, err := existingFile(target)
 	if err != nil {
 		return false, err
 	}
@@ -123,7 +130,7 @@ func writeShellPathBlock(path, block string) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return false, err
 	}
-	return true, atomicfile.Write(target, []byte(next), atomicfile.Options{Mode: mode, OwnerUID: -1, OwnerGID: -1})
+	return true, atomicfile.Write(target, []byte(next), options)
 }
 
 // pathListHas reports whether directory is an entry of the PATH value.
@@ -181,13 +188,13 @@ func removeShellPathBlocks(home string) ([]string, error) {
 		if !found {
 			continue
 		}
-		mode, err := existingMode(target)
+		options, err := existingFile(target)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", rc, err))
 			continue
 		}
 		kept = strings.TrimSuffix(kept, "\n\n") + map[bool]string{true: "\n", false: ""}[strings.HasSuffix(kept, "\n\n")]
-		if err := atomicfile.Write(target, []byte(kept), atomicfile.Options{Mode: mode, OwnerUID: -1, OwnerGID: -1}); err != nil {
+		if err := atomicfile.Write(target, []byte(kept), options); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", rc, err))
 			continue
 		}
