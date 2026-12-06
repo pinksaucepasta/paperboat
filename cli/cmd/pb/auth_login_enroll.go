@@ -164,7 +164,11 @@ func offerLoginChoices(c *command.Context, store config.ProfileStore, issuer str
 	// `tailscale login` on a running node (user decision 12-07). --reauth, --change-account and --fresh change it.
 	where := machineWorkspaceSummary(c.Context, store, issuer, machineID)
 	if c.Bool("json") {
-		return false, writeCLIJSON(c.Writer, map[string]any{"signed_in": true, "already_signed_in": true, "account": old.Account, "machine_id": machineID, "workspaces": where})
+		result := map[string]any{"signed_in": true, "already_signed_in": true, "account": old.Account, "machine_id": machineID}
+		if where != "" {
+			result["workspace_summary"] = where
+		}
+		return false, writeCLIJSON(c.Writer, result)
 	}
 	summary := "Already signed in as " + who
 	if where != "" {
@@ -287,7 +291,7 @@ func (e *machineRemovedError) Error() string { return "this computer was removed
 // then asks for a new enrollment in the account's workspace, so login adds the computer again as a new machine, as
 // `tailscale up` re-registers a node deleted in the admin panel. nil means not that case; a server refusal (plan
 // limit, policy) is returned to the user.
-func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string, state *config.BrowserLoginState) error {
+func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string, state *config.BrowserLoginState, adoptedAccount bool) error {
 	deps := authDependenciesOf(c.Context)
 	machineID, err := deps.localMachineID(cfg)
 	if err != nil || machineID == "" {
@@ -297,7 +301,9 @@ func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string,
 	client := api.New(issuer, credential, deps.httpClient())
 	// Only the server's explicit "no such machine" counts: team-owned machines are not in the personal list, and a
 	// refusal or a failure to answer proves nothing, so none of those may wipe a working setup.
-	if _, err = client.GetUserMachine(ctx, machineID); !api.IsMachineRemoved(err) {
+	// An adopted account (approved by another account than this computer was added to) never owns the old record:
+	// the computer is added again under the approver, as when the record was removed.
+	if _, err = client.GetUserMachine(ctx, machineID); !adoptedAccount && !api.IsMachineRemoved(err) {
 		return nil
 	}
 	account := firstNonEmpty(profile.Account.Email, profile.Account.DisplayName, profile.Account.ID)

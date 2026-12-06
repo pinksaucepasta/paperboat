@@ -638,8 +638,8 @@ func setupComputerAdded(ctx *command.Context) bool {
 
 // setupDoneBySignIn reports a setup the sign-in already completed, and names the options it did not apply.
 func setupDoneBySignIn(command *cobra.Command, jsonOutput bool) error {
-	var unapplied []string
-	for _, name := range []string{"name", "shell", "recovery-output"} {
+	unapplied := []string{}
+	for _, name := range []string{"name", "ssh-port", "recovery-output"} {
 		if flag := command.Flags().Lookup(name); flag != nil && flag.Changed {
 			unapplied = append(unapplied, "--"+name)
 		}

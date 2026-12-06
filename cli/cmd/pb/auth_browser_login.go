@@ -109,6 +109,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	}
 	defer endPrepare(false)
 	return loginInProgressFailure(store.WithBrowserLogin(issuer, func(state *config.BrowserLoginState, save func() error) error {
+		switchedNotice := ""
 		if resume != nil {
 			*state = *resume
 			if err := save(); err != nil {
@@ -237,10 +238,9 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 							state.Credential = nil
 							return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "This computer is signed in as " + current + ", but the approval came from " + approved + ". Approve with " + current + ", or run pb login --change-account to switch this computer to " + approved + "."})
 						}
-						// Otherwise the approver's account is adopted, as `tailscale login` does (user decision 12-07).
-						if _, err := fmt.Fprintf(c.ErrWriter, "Approved by %s; switching this computer from %s.\n", approved, current); err != nil {
-							return err
-						}
+						// Otherwise the approver's account is adopted, as `tailscale login` does (user decision 12-07); the line is
+						// printed once the approval wait has ended, so its spinner does not erase it.
+						switchedNotice = "Approved by " + approved + "; switching this computer from " + current + "."
 						state.ExpectedAccountID = ""
 					}
 					if joined := t.Enrollment; joined != nil {
@@ -301,10 +301,17 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			if !serverclock.Now().Before(state.Credential.ExpiresAt) {
 				return abortBrowserLogin(c.Context, issuer, state, save, errors.New("approved login session expired; run `pb login` again"))
 			}
+			if switchedNotice != "" {
+				if _, err := fmt.Fprintln(c.ErrWriter, switchedNotice); err != nil {
+					return err
+				}
+			}
 			if state.Enrollment == nil {
 				// Before activating: the wipe re-adding needs would also remove this session's new E2EE identity. Only
-				// the server's 410 for this account's own record re-adds (a token-paired, revoked machine signs in fine).
-				if readd := readdRemovedComputer(c, cfg, issuer, state); readd != nil {
+				// the server's 410 for this account's own record re-adds (a token-paired, revoked machine signs in fine),
+				// or an adopted account on a computer added to the previous one: its record is not the new account's.
+				adopted := e == nil && old.Account.ID != "" && old.Account.ID != state.Profile.Account.ID
+				if readd := readdRemovedComputer(c, cfg, issuer, state, adopted); readd != nil {
 					return readd
 				}
 			}

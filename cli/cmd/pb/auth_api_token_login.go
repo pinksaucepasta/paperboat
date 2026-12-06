@@ -117,7 +117,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 		}
 		// A computer whose record the server removed is added again, as a browser sign-in does (U5).
 		state := config.BrowserLoginState{Credential: &credential, Profile: &config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: t.CLIClientSessionID}}
-		if err := readdRemovedComputer(c, cfg, issuer, &state); err != nil {
+		if err := readdRemovedComputer(c, cfg, issuer, &state, false); err != nil {
 			var removed *machineRemovedError
 			if !errors.As(err, &removed) {
 				return err
