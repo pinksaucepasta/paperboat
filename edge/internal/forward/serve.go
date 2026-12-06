@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/libp2p/go-yamux/v5"
@@ -60,13 +61,13 @@ func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 		refuse(refusalFor(err))
 		return
 	}
-	if l.active.Add(1) > int64(m.cfg.MaxStreamsPerPeer) {
-		l.active.Add(-1)
+	release, ok := m.admitInbound(l)
+	if !ok {
 		refuse(nodemesh.RefusalBusy)
 		return
 	}
 	gate := make(chan struct{})
-	conn := newStreamConn(st, attestedAddr{l.remote}, visitor, gate, func() { l.active.Add(-1) })
+	conn := newStreamConn(st, attestedAddr{l.remote}, visitor, gate, release)
 	if err := m.inject(conn, open.Name, visitor); err != nil {
 		refuse(refusalFor(err))
 		_ = conn.Close() // releases the per-peer slot
@@ -80,6 +81,26 @@ func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 	_ = st.SetWriteDeadline(time.Time{})
 	m.accepted.Add(1)
 	close(gate)
+}
+
+// admitInbound takes one of the MaxStreamsPerPeer slots of l's peer node and returns the func that gives it back, or
+// false when the peer already holds them all. The count is the node's over every link it has here, not the link's: a
+// duplicate link (both sides dial at start) or a replacement link must not give the peer the cap again. l.active stays
+// the link's own count, which a draining duplicate waits on.
+func (m *Mesh) admitInbound(l *link) (release func(), ok bool) {
+	m.mu.Lock()
+	peer := m.inbound[l.peer.NodeID]
+	if peer == nil {
+		peer = new(atomic.Int64)
+		m.inbound[l.peer.NodeID] = peer
+	}
+	m.mu.Unlock()
+	if peer.Add(1) > int64(m.cfg.MaxStreamsPerPeer) {
+		peer.Add(-1)
+		return nil, false
+	}
+	l.active.Add(1)
+	return func() { l.active.Add(-1); peer.Add(-1) }, true
 }
 
 // attestedAddr is the local address of a forwarded visitor's connection. Its RemoteAddr was attested by the link, so

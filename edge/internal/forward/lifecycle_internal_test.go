@@ -523,3 +523,49 @@ func TestHalfOpenKeptLinkIsProbed(t *testing.T) {
 		}
 	}
 }
+
+// TestPerPeerStreamCapCountsEveryLinkOfThePeer: MaxStreamsPerPeer bounds a peer node, not one of its links. A peer has
+// two links to this node while a duplicate or a replacement is up (both sides dial at start); counted per link, a
+// third visitor over the replacement was accepted after two filled the first (TestForwardPerPeerStreamCap, 1 in a
+// full CI run).
+func TestPerPeerStreamCapCountsEveryLinkOfThePeer(t *testing.T) {
+	m := internalMesh(t, &stubHolders{}, nil)
+	m.cfg.MaxStreamsPerPeer = 2
+	b, c := testPeer("b", 1, ""), testPeer("c", 2, "")
+	setPeers(t, m, b, c)
+	first, _ := testLink(t, m, b)
+	second, _ := testLink(t, m, b)
+	other, _ := testLink(t, m, c)
+	var held []func()
+	for range 2 {
+		release, ok := m.admitInbound(first)
+		if !ok {
+			t.Fatal("a slot under the cap was refused")
+		}
+		held = append(held, release)
+	}
+	if _, ok := m.admitInbound(first); ok {
+		t.Fatal("a third visitor over the same link was accepted")
+	}
+	if _, ok := m.admitInbound(second); ok {
+		t.Fatal("a third visitor over a second link of the same peer was accepted")
+	}
+	if release, ok := m.admitInbound(other); !ok {
+		t.Fatal("another peer's visitor was refused for b's slots")
+	} else {
+		release()
+	}
+	if first.active.Load() != 2 || second.active.Load() != 0 {
+		t.Fatalf("link counts first=%d second=%d, want 2 and 0 (a draining link waits on its own)", first.active.Load(), second.active.Load())
+	}
+	held[0]()
+	release, ok := m.admitInbound(second)
+	if !ok {
+		t.Fatal("a freed slot was not available to the peer's other link")
+	}
+	release()
+	held[1]()
+	if first.active.Load() != 0 || second.active.Load() != 0 {
+		t.Fatalf("link counts first=%d second=%d after every release", first.active.Load(), second.active.Load())
+	}
+}

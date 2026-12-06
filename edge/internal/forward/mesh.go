@@ -106,6 +106,9 @@ type Mesh struct {
 	stop  context.CancelFunc
 	wg    sync.WaitGroup
 	links map[Source]*link // per peer process
+	// inbound counts the forwarded visitors each peer node has open here over all its links (serveForward): MaxStreamsPerPeer
+	// bounds the node, not one link, or a duplicate or replacement link would give it the cap again.
+	inbound map[string]*atomic.Int64
 	// dialing holds one token per peer id while connect dials it.
 	dialing map[string]chan struct{}
 	// instance identifies this process in the link hello; a node's next process has another.
@@ -172,7 +175,7 @@ func New(cfg Config) (*Mesh, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	m := &Mesh{cfg: cfg, dir: NewDirectory(2*cfg.SeedInterval, cfg.Now), handshakes: make(chan struct{}, maxPendingHandshakes), peersReady: make(chan struct{}), seeded: make(chan struct{}), createdAt: cfg.Now(), links: map[Source]*link{}, dialing: map[string]chan struct{}{}, instance: rand.Text(), linked: make(chan struct{}), pending: map[*pendingHandshake]struct{}{}, loops: map[string]*dialLoop{}, reported: map[string]bool{}}
+	m := &Mesh{cfg: cfg, dir: NewDirectory(2*cfg.SeedInterval, cfg.Now), handshakes: make(chan struct{}, maxPendingHandshakes), peersReady: make(chan struct{}), seeded: make(chan struct{}), createdAt: cfg.Now(), links: map[Source]*link{}, inbound: map[string]*atomic.Int64{}, dialing: map[string]chan struct{}{}, instance: rand.Text(), linked: make(chan struct{}), pending: map[*pendingHandshake]struct{}{}, loops: map[string]*dialLoop{}, reported: map[string]bool{}}
 	empty, _ := nodemesh.NewPeerSet(nil)
 	m.peers.Store(&empty)
 	return m, nil
