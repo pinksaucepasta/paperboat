@@ -494,6 +494,10 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 		return commandRejection{reason: commandRejectUpdateApprovalID}
 	}
 	if err := refuseUpdateWhileActivating(ctx); err != nil {
+		// A rerun (an interrupted `pb update`) of the activation in its stability window gets that activation's result.
+		if result, same := sameActivationResult(ctx); approvalID == "" && same {
+			return writeUpdateResult(command, result, result.Version)
+		}
 		return err
 	}
 	targetVersion := ""
@@ -568,10 +572,11 @@ func updateCommandResult(previousVersion string, response updated.ControlRespons
 // activationFinishingText says what a pending activation is doing and roughly when it ends. Without a
 // recorded deadline the signed stability window bounds it (releasepolicy StabilityWindowSeconds, 600).
 func activationFinishingText(deadline, now time.Time) string {
-	const text = "installed, finishing its health check"
+	text := "installed, verifying the new version"
 	if deadline.IsZero() {
 		return text + " (up to 10 minutes)"
 	}
+	text += " until " + deadline.Local().Format("15:04")
 	left := deadline.Sub(now)
 	if left <= time.Minute {
 		return text + " (about a minute left)"

@@ -139,7 +139,7 @@ func TestDoctorOutputForTheReviewStates(t *testing.T) {
 				"✓ Account        signed in, accepted by the server\n" +
 				"✓ This computer  background service ready\n" +
 				"✓ Network        UDP sockets ok, home relay india\n" +
-				"✓ Updates        Update 2026.12.01.1 installed, finishing its health check (about 3 minutes left)\n" +
+				"✓ Updates        Update 2026.12.01.1 installed, verifying the new version until " + now.Add(3*time.Minute).Local().Format("15:04") + " (about 3 minutes left)\n" +
 				"\n" +
 				footer + "4 checks in 3.7s (pb doctor -v lists them)\n",
 		},

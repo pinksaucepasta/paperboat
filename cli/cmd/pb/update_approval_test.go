@@ -249,7 +249,7 @@ func TestUpdateApprovalFlowStagesAndInstallsOnlyTheReviewedCandidate(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(stdout, "is installed, finishing its health check") {
+		if !strings.Contains(stdout, "is installed, verifying the new version") {
 			t.Fatalf("installation response was not rendered: %q", stdout)
 		}
 		requireUpdateRequests(t, fixture,
@@ -264,7 +264,7 @@ func TestUpdateApprovalFlowStagesAndInstallsOnlyTheReviewedCandidate(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(stdout, "is installed, finishing its health check") {
+		if !strings.Contains(stdout, "is installed, verifying the new version") {
 			t.Fatalf("approved installation response was not rendered: %q", stdout)
 		}
 		requireUpdateRequests(t, fixture, expectedUpdateRequest("install", updateApprovalCandidateID))
@@ -531,13 +531,36 @@ func TestUpdateWhileAnActivationFinishesSaysSoAtOnce(t *testing.T) {
 		deps.install = func(context.Context, string, installsource.Source, string, bool, string, string) (string, error) {
 			return "", hostdproto.ErrMaintenanceBusy
 		}
+		deps.releaseVersion = func(context.Context) (string, error) { return "2026.09.03.1", nil }
 	})
 	var stdout, stderr bytes.Buffer
 	if code := run(ctx, []string{"update", "--force"}, &stdout, &stderr); code == 0 {
 		t.Fatalf("update during an activation succeeded: %q", stdout.String())
 	}
-	if want := "An update to " + updateApprovalCandidateVersion + " is in progress: finishing its health check (about 5 minutes left). Run `pb update status` to follow it."; !strings.Contains(stderr.String(), want) {
+	if want := "An update to " + updateApprovalCandidateVersion + " is in progress: verifying the new version until "; !strings.Contains(stderr.String(), want) || !strings.Contains(stderr.String(), "(about 5 minutes left). Run `pb update status` to follow it, and `pb update` again once it has finished.") {
 		t.Fatalf("stderr %q lacks %q", stderr.String(), want)
+	}
+}
+
+// Update matrix S8 P3: `pb update --force` killed after the activation started; the rerun (same signed release) reports
+// that activation, installed and verifying until its deadline, instead of update_busy for the whole stability window.
+func TestUpdateRerunDuringItsOwnActivationReportsIt(t *testing.T) {
+	fixture := startUpdateApprovalControlFixture(t)
+	fixture.setActivating()
+	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
+		deps.socket = func() (string, error) { return fixture.socket, nil }
+		deps.releaseVersion = func(context.Context) (string, error) { return updateApprovalCandidateVersion, nil }
+	})
+	var stdout, stderr bytes.Buffer
+	if code := run(ctx, []string{"update", "--force", "--json"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("rerun of the activating update failed: %q %q", stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"ok":true`) || !strings.Contains(stdout.String(), `"version":"`+updateApprovalCandidateVersion+`"`) {
+		t.Fatalf("rerun result = %q", stdout.String())
+	}
+	var approve bytes.Buffer
+	if code := run(ctx, []string{"update", "--approve", updateApprovalCandidateID, "--json"}, &approve, &approve); code == 0 {
+		t.Fatalf("an explicit approval during an activation was not refused: %q", approve.String())
 	}
 }
 
@@ -556,6 +579,7 @@ func TestUpdateDuringAnActivationRefusesAtOnceAsBusy(t *testing.T) {
 			ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
 				deps.socket = func() (string, error) { return fixture.socket, nil }
 				deps.inputIsTerminal = func(*cobra.Command) bool { return true }
+				deps.releaseVersion = func(context.Context) (string, error) { return "2026.09.03.1", nil } // a newer release than the activation's
 			})
 			var stdout, stderr bytes.Buffer
 			started := time.Now()
@@ -564,7 +588,7 @@ func TestUpdateDuringAnActivationRefusesAtOnceAsBusy(t *testing.T) {
 			if code == 0 || time.Since(started) > 10*time.Second {
 				t.Fatalf("exit %d after %v: %q", code, time.Since(started), output)
 			}
-			want := "An update to " + updateApprovalCandidateVersion + " is in progress: finishing its health check (up to 10 minutes). Run `pb update status` to follow it."
+			want := "An update to " + updateApprovalCandidateVersion + " is in progress: verifying the new version (up to 10 minutes). Run `pb update status` to follow it, and `pb update` again once it has finished."
 			if !strings.Contains(output, want) || strings.Contains(output, `"ok":true`) {
 				t.Fatalf("busy refusal missing: %q", output)
 			}
@@ -609,7 +633,7 @@ func TestUpdateBusyTextForAStuckActivationSaysHowToRecover(t *testing.T) {
 		t.Fatalf("an activation in progress was called unchanged: %q", text)
 	}
 	response.Transaction.UpdatedAt = time.Now()
-	if text := activationRefusal(response, nil).Error(); text != "An update to 2026.11.26.11 is in progress: finishing its health check (up to 10 minutes). Run `pb update status` to follow it." {
+	if text := activationRefusal(response, nil).Error(); text != "An update to 2026.11.26.11 is in progress: verifying the new version (up to 10 minutes). Run `pb update status` to follow it, and `pb update` again once it has finished." {
 		t.Fatalf("fresh activation text = %q", text)
 	}
 }

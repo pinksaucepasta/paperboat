@@ -280,7 +280,7 @@ func TestUpdateReturnsStagedResultSoCanonicalCallerCanExit(t *testing.T) {
 	if err := writeUpdateResult(command, result, response.Version); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "is installed, finishing its health check") || !strings.Contains(output.String(), "pb update status") {
+	if !strings.Contains(output.String(), "is installed, verifying the new version") || !strings.Contains(output.String(), "pb update status") {
 		t.Fatalf("output = %q", output.String())
 	}
 }
@@ -322,7 +322,7 @@ func TestUpdateStatusPendingTransactionReportsTargetWithoutOfferingAnotherUpdate
 	if err := writeUpdateStatusResult(command, result); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "Activation: installed, finishing its health check (up to 10 minutes)") || strings.Contains(output.String(), "Run `pb update`") {
+	if !strings.Contains(output.String(), "Activation: installed, verifying the new version (up to 10 minutes)") || strings.Contains(output.String(), "Run `pb update`") {
 		t.Fatalf("pending status = %q", output.String())
 	}
 }
@@ -342,7 +342,7 @@ func TestUpdateStatusPreservesWindowsActivationState(t *testing.T) {
 	if err := writeUpdateStatusResult(command, result); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "Activation: installed, finishing its health check (up to 10 minutes)") {
+	if !strings.Contains(output.String(), "Activation: installed, verifying the new version (up to 10 minutes)") {
 		t.Fatalf("output = %q", output.String())
 	}
 	result.ActivationPending = false
@@ -921,7 +921,7 @@ func TestActivationFinishingTextSaysTimeLeft(t *testing.T) {
 		{now.Add(30 * time.Second), "(about a minute left)"},
 		{now.Add(-time.Minute), "(about a minute left)"},
 	} {
-		if got := activationFinishingText(c.deadline, now); !strings.HasPrefix(got, "installed, finishing its health check ") || !strings.HasSuffix(got, c.want) {
+		if got := activationFinishingText(c.deadline, now); !strings.HasPrefix(got, "installed, verifying the new version ") || !strings.HasSuffix(got, c.want) {
 			t.Fatalf("deadline %v: %q", c.deadline, got)
 		}
 	}
@@ -947,10 +947,10 @@ func TestRolledBackUpdateIsReported(t *testing.T) {
 func TestDoctorUpdateActivationPendingSaysFinishing(t *testing.T) {
 	now := time.Date(2026, 11, 26, 8, 44, 0, 0, time.UTC)
 	check := doctorUpdateActivationPending("2026.11.30.2", now.Add(5*time.Minute), now)
-	if check.Status != doctorpkg.StatusPending || check.Summary != "Update 2026.11.30.2 installed, finishing its health check (about 5 minutes left)." || check.Validate() != nil {
+	if check.Status != doctorpkg.StatusPending || check.Summary != "Update 2026.11.30.2 installed, verifying the new version until "+now.Add(5*time.Minute).Local().Format("15:04")+" (about 5 minutes left)." || check.Validate() != nil {
 		t.Fatalf("%+v validate=%v", check, check.Validate())
 	}
-	if unnamed := doctorUpdateActivationPending("", now.Add(5*time.Minute), now); unnamed.Summary != "An update is installed, finishing its health check (about 5 minutes left)." {
+	if unnamed := doctorUpdateActivationPending("", now.Add(5*time.Minute), now); unnamed.Summary != "An update is installed, verifying the new version until "+now.Add(5*time.Minute).Local().Format("15:04")+" (about 5 minutes left)." {
 		t.Fatalf("%+v", unnamed)
 	}
 }

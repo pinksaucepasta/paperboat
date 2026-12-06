@@ -286,7 +286,21 @@ func activationRefusal(response updated.ControlResponse, cause error) error {
 		return commandRejection{reason: commandRejectUpdateActivating, cause: cause, detail: "A" + update[1:] + " has not finished its health check after 10 minutes. Run `pb doctor`, and `pb update status` to see whether it recovered."}
 	}
 	finishing := strings.TrimPrefix(activationFinishingText(state.HealthDeadline, time.Now()), "installed, ")
-	return commandRejection{reason: commandRejectUpdateActivating, cause: cause, detail: "A" + update[1:] + " is in progress: " + finishing + ". Run `pb update status` to follow it."}
+	return commandRejection{reason: commandRejectUpdateActivating, cause: cause, detail: "A" + update[1:] + " is in progress: " + finishing + ". Run `pb update status` to follow it, and `pb update` again once it has finished."}
+}
+
+// sameActivationResult is the result of the activation in its stability window when it installs the signed release a
+// new `pb update` would install: the rerun of an interrupted update reports it as the first run did, instead of busy.
+func sameActivationResult(ctx context.Context) (updateResult, bool) {
+	response, err := updaterActivation(ctx)
+	state := response.Transaction
+	if err != nil || !response.Activating || state.CandidateVersion == "" || activationOverdue(state, time.Now()) {
+		return updateResult{}, false
+	}
+	if version, err := updateDependenciesOf(ctx).releaseVersion(ctx); err != nil || version != state.CandidateVersion {
+		return updateResult{}, false
+	}
+	return updateResult{PreviousVersion: buildinfo.Version, Version: state.CandidateVersion, ActivationPending: true, HealthDeadline: state.HealthDeadline}, true
 }
 
 // activationWindow is the signed stability window (releasepolicy StabilityWindowSeconds) that bounds an activation;
