@@ -2,6 +2,7 @@ package autoupdate
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -474,5 +475,24 @@ func TestSchedulerOfflineCheckIsNoFailureAndRetries(t *testing.T) {
 	}
 	if state := scheduler.Snapshot(); state.Failure != "" || state.Failures != 0 || !state.Updated {
 		t.Fatalf("check after the server came back = %+v", state)
+	}
+}
+
+// A check that reached a server and failed its TLS (a TLS-inspecting proxy) is a failure, not offline: url.Error is a
+// net.Error, so offline must mean the server was never reached.
+func TestSchedulerTLSFailureIsAFailure(t *testing.T) {
+	now := time.Now().UTC()
+	tlsErr := fmt.Errorf("fetch signed metadata: %w", &url.Error{Op: "Get", URL: "https://example.test/metadata", Err: x509.UnknownAuthorityError{}})
+	scheduler, err := New(Config{Now: func() time.Time { return now }, Random: func(time.Duration) (time.Duration, error) { return 0, nil },
+		Check: func(context.Context) (Result, error) { return Result{}, tlsErr }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = scheduler.CheckNow(context.Background())
+	if state := scheduler.Snapshot(); state.Failure != "check_failed" {
+		t.Fatalf("TLS failure state = %+v, want check_failed", state)
+	}
+	if !releaseServerUnreachable(&net.DNSError{Err: "no such host", Name: "example.test", IsNotFound: true}) {
+		t.Fatal("an unresolvable release host is not offline")
 	}
 }

@@ -4,6 +4,11 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -19,5 +24,21 @@ func TestProcessOwnerAnswersTheUpdateTargetWithoutTheWorker(t *testing.T) {
 	}
 	if _, err := owner.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateCandidate, nil)); err == nil {
 		t.Fatal("a mutating gate operation was answered without the worker")
+	}
+}
+
+// A running worker registers the transaction on Target, and Candidate/Drain/Commit require it: hostd must proxy Target
+// to the worker, never answer it locally, or a healthy machine's update fails its candidate probe.
+func TestProcessOwnerProxiesTheUpdateTargetToARunningWorker(t *testing.T) {
+	var calls atomic.Int32
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_ = json.NewEncoder(w).Encode(hostdproto.UpdateGateResponse{Target: standaloneTarget("mch_worker")})
+	}))
+	defer worker.Close()
+	owner := &ProcessOwner{listen: strings.TrimPrefix(worker.URL, "http://"), machineID: "mch_01"}
+	response, err := owner.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil))
+	if err != nil || calls.Load() != 1 || response.Target != standaloneTarget("mch_worker") {
+		t.Fatalf("target = %+v, %v, worker calls %d; want the worker's answer", response.Target, err, calls.Load())
 	}
 }

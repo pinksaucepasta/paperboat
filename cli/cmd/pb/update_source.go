@@ -294,7 +294,8 @@ func activationRefusal(response updated.ControlResponse, cause error) error {
 func sameActivationResult(ctx context.Context) (updateResult, bool) {
 	response, err := updaterActivation(ctx)
 	state := response.Transaction
-	if err != nil || !response.Activating || state.CandidateVersion == "" || activationOverdue(state, time.Now()) {
+	// A failed activation (TO's health check failed; the helper is rolling back) is no result to report as pending.
+	if err != nil || !response.Activating || response.ActivationFailure != "" || state.Quarantined || state.CandidateVersion == "" || activationOverdue(state, time.Now()) {
 		return updateResult{}, false
 	}
 	if version, err := updateDependenciesOf(ctx).releaseVersion(ctx); err != nil || version != state.CandidateVersion {

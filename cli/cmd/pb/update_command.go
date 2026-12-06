@@ -495,8 +495,10 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 	}
 	if err := refuseUpdateWhileActivating(ctx); err != nil {
 		// A rerun (an interrupted `pb update`) of the activation in its stability window gets that activation's result.
-		if result, same := sameActivationResult(ctx); approvalID == "" && same {
-			return writeUpdateResult(command, result, result.Version)
+		if approvalID == "" {
+			if result, same := sameActivationResult(ctx); same {
+				return writeUpdateResult(command, result, result.Version)
+			}
 		}
 		return err
 	}

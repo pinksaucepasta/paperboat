@@ -148,11 +148,6 @@ func (o *ProcessOwner) WorkloadStatus() hostdproto.WorkloadStatus {
 
 func (o *ProcessOwner) UpdateGate() hostdproto.UpdateGateHandler { return o }
 func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
-	// The target (a release check's failure domain) is fixed by the machine id, so hostd answers it without the worker:
-	// a stopped machine (`pb down`) must still resolve its cohort and update (update matrix S2/S5 P3).
-	if r.Operation == hostdproto.UpdateGateTarget && o.machineID != "" && r.Validate() == nil {
-		return hostdproto.UpdateGateResponse{Target: standaloneTarget(o.machineID)}, nil
-	}
 	body, err := json.Marshal(r)
 	if err != nil {
 		return hostdproto.UpdateGateResponse{}, err
@@ -165,6 +160,13 @@ func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.Update
 	//paperboat:allow-source-policy default-http owner=process-owner reason=socket-timeout-bounds-loopback-call
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
+		// The worker registers the transaction on Target, so a running worker always answers it. Only when no worker
+		// listens (a stopped machine, `pb down`) does hostd answer the target itself: it is fixed by the machine id, and a
+		// stopped machine must still resolve its failure domain and update (update matrix S2/S5 P3). Every mutating
+		// operation still needs the worker.
+		if r.Operation == hostdproto.UpdateGateTarget && o.machineID != "" && r.Validate() == nil && ctx.Err() == nil {
+			return hostdproto.UpdateGateResponse{Target: standaloneTarget(o.machineID)}, nil
+		}
 		return hostdproto.UpdateGateResponse{}, err
 	}
 	defer res.Body.Close()

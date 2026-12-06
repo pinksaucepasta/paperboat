@@ -190,10 +190,19 @@ func (e *e2eCore) p3Plan(work, artifacts, version string) (manifest, plan string
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return "", "", err
 	}
-	for _, cohort := range doc["cohorts"].([]any) {
-		cohort.(map[string]any)["percentage"] = 100
+	cohorts, ok := doc["cohorts"].([]any)
+	activation, okActivation := doc["activation"].(map[string]any)
+	if !ok || !okActivation {
+		return "", "", fmt.Errorf("release plan %s has no cohorts or activation", plan)
 	}
-	doc["activation"].(map[string]any)["stability_window_seconds"] = int(p3StabilityWindow / time.Second)
+	for _, cohort := range cohorts {
+		entry, ok := cohort.(map[string]any)
+		if !ok {
+			return "", "", fmt.Errorf("release plan %s has a malformed cohort", plan)
+		}
+		entry["percentage"] = 100
+	}
+	activation["stability_window_seconds"] = int(p3StabilityWindow / time.Second)
 	if raw, err = json.Marshal(doc); err != nil {
 		return "", "", err
 	}

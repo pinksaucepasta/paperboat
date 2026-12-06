@@ -229,8 +229,7 @@ func (s *Scheduler) runCheck(ctx context.Context, check Check) (Result, error) {
 		// applies once the server answers. Prior art: tailscale ipn/ipnlocal/local.go:716, update decisions arrive only
 		// from the control plane, so an offline node simply does not update.
 		state.Failure = "check_failed"
-		var netErr net.Error
-		if errors.As(err, &netErr) {
+		if releaseServerUnreachable(err) {
 			state.Failure = ""
 		}
 		state.NextCheckAt = checkedAt.Add(s.retryDelay(state.Failures))
@@ -277,4 +276,20 @@ func secureDuration(limit time.Duration) (time.Duration, error) {
 		return 0, err
 	}
 	return time.Duration(binary.LittleEndian.Uint64(value[:]) % uint64(limit)), nil
+}
+
+// releaseServerUnreachable is a check that never reached the release server: its name did not resolve, the connection
+// could not be made, or the network timed out. A TLS, certificate, redirect or protocol error reached a server and stays
+// a failure (url.Error implements net.Error, so net.Error alone would hide those).
+func releaseServerUnreachable(err error) bool {
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
