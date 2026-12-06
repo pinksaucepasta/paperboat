@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // A damaged pending sign-in, a wrongly-moded secret directory or another file in its place never stops a
@@ -68,5 +69,35 @@ func TestLoginStartsFromDamagedLocalState(t *testing.T) {
 	}
 	if err := store.Secrets.Set("probe", "1"); err != nil {
 		t.Fatalf("file store unusable after a file sat in its place: %v", err)
+	}
+}
+
+// Pairing and sign-in replace a saved sign-in whose secrets are gone (half reset, or kept in a keyring this
+// session cannot use) instead of refusing; a usable one is kept.
+func TestPrepareSignInAbandonsUnreadableSignIn(t *testing.T) {
+	dir := t.TempDir()
+	store := ProfileStore{Path: dir, Secrets: FileSecretStore{Dir: filepath.Join(dir, "secrets")}}
+	const issuer = "https://paperboat.example.test"
+	profile := Profile{Issuer: issuer, Account: Account{ID: "usr_old"}, CLIClientSessionID: "cls_old", AccessExpiresAt: time.Now().Add(time.Hour)}
+	if err := store.Save(profile, Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PrepareSignIn(issuer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Load(issuer); err != nil {
+		t.Fatalf("a usable sign-in was dropped: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "secrets")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PrepareSignIn(issuer); err != nil {
+		t.Fatalf("an unreadable sign-in stopped a new one: %v", err)
+	}
+	if _, err := store.Load(issuer); !errors.Is(err, ErrNoCredentials) {
+		t.Fatalf("an unreadable sign-in was kept: %v", err)
+	}
+	if err := store.Save(profile, Credential{AccessToken: "a2", RefreshToken: "r2", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatalf("new sign-in could not be saved: %v", err)
 	}
 }

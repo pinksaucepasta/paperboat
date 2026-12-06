@@ -38,3 +38,28 @@ func (s ProfileStore) AbandonLocalSignIn(issuer string) error {
 	}
 	return errors.Join(errs...)
 }
+
+// PrepareSignIn makes this issuer's local state ready for a new sign-in: staged changes recover and a saved
+// sign-in, if any, has its secrets. Otherwise that state is abandoned (AbandonLocalSignIn), never refused.
+func (s ProfileStore) PrepareSignIn(issuer string) error {
+	if s.signInStateUsable(issuer) {
+		return nil
+	}
+	if err := s.AbandonLocalSignIn(issuer); err != nil {
+		return err
+	}
+	return s.Recover(issuer)
+}
+
+func (s ProfileStore) signInStateUsable(issuer string) bool {
+	if s.Recover(issuer) != nil {
+		return false
+	}
+	if _, err := s.Load(issuer); errors.Is(err, ErrNoCredentials) {
+		return true
+	} else if err != nil {
+		return false
+	}
+	_, err := s.CredentialFor(issuer)
+	return err == nil
+}

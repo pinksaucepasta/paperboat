@@ -418,9 +418,6 @@ func daemonRefreshFailureMessage(err error) string {
 	return "Sign-in is saved, but the installed daemon could not refresh. Run pb login again to finish, or pb doctor to check recovery."
 }
 
-// loginProfileStore is the credential store a sign-in saves to. Without an OS credential store
-// (a headless Linux machine or container) the first sign-in uses owner-only files, as recorded in the
-// config; saved credentials that need the configured store are never replaced silently.
 // loginProfileStore opens the profile store a sign-in writes to. Sign-in never depends on old local state
 // and never stops to have the environment fixed (Tailscale model, user decision 12-07): when the system
 // keyring cannot be used here (locked over SSH, none on a headless host) the protected file store takes
@@ -441,26 +438,5 @@ func loginProfileStore(ctx context.Context, w io.Writer, cfg *config.Config, iss
 	if err != nil {
 		return store, err
 	}
-	if loginStoreUsable(store, issuer) {
-		return store, nil
-	}
-	if err := store.AbandonLocalSignIn(issuer); err != nil {
-		return store, err
-	}
-	return store, store.Recover(issuer)
-}
-
-// loginStoreUsable reports whether this issuer's local sign-in state can be used as it is: staged changes
-// recover, and a saved sign-in (if any) has its secrets.
-func loginStoreUsable(store config.ProfileStore, issuer string) bool {
-	if store.Recover(issuer) != nil {
-		return false
-	}
-	if _, err := store.Load(issuer); errors.Is(err, config.ErrNoCredentials) {
-		return true
-	} else if err != nil {
-		return false
-	}
-	_, err := store.CredentialFor(issuer)
-	return err == nil
+	return store, store.PrepareSignIn(issuer)
 }

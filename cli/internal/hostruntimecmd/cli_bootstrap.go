@@ -39,6 +39,11 @@ func installBootstrapCLI(ctx context.Context, session *bootstrap.ClientSession, 
 	if err != nil {
 		return err
 	}
+	// A pairing replaces whatever sign-in was left (revoked, half reset, unreadable, or in a keyring this
+	// session cannot use): it is abandoned, never a reason to refuse (user decision 12-07).
+	if err := store.PrepareSignIn(cfg.ServerURL); err != nil {
+		return err
+	}
 	cred := config.Credential{AccessToken: session.AccessToken, RefreshToken: session.RefreshToken, TokenType: session.TokenType, ExpiresAt: serverclock.Now().UTC().Add(time.Duration(session.ExpiresIn) * time.Second)}
 	client := api.New(cfg.ServerURL, cred, nil)
 	return installBootstrapCLIWith(ctx, session, cfg.ServerURL, store, cred, client, bootstrapLocalDaemonInstaller(cfg))
