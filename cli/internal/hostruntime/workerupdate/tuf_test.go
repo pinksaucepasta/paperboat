@@ -269,3 +269,26 @@ func TestTUFSourceIgnoresADeferralGrantedForAnOlderRelease(t *testing.T) {
 		t.Fatalf("a grant bound to another plan of this version must fail closed: %v", err)
 	}
 }
+
+// A machine whose clock is four hours behind a release created three hours before the real clock sees that release as
+// created in its future. The release is refused as invalid, so nothing is selected to stage or install.
+func TestTUFSourceRefusesReleaseWhenMachineClockIsFarBehind(t *testing.T) {
+	index, now := validEligibilityIndex(t)
+	behind := now.Add(-4 * time.Hour)
+	source := TUFSource{
+		MachineID: "machine_1",
+		Now:       func() time.Time { return behind },
+		Deferral: DeferralSourceFunc(func(context.Context) (releasepolicy.Deferral, bool, error) {
+			return releasepolicy.Deferral{}, false, nil
+		}),
+		FailureDomain: FailureDomainSourceFunc(func(context.Context, FailureDomainRequest) (string, error) {
+			return "iad-1", nil
+		}),
+	}
+	for _, bypassCohort := range []bool{false, true} {
+		eligible, err := source.eligible(context.Background(), index, source.now(), bypassCohort)
+		if eligible || !errors.Is(err, ErrInvalidRelease) {
+			t.Fatalf("bypassCohort=%v: eligible=%v err=%v", bypassCohort, eligible, err)
+		}
+	}
+}

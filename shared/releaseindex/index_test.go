@@ -388,3 +388,36 @@ func TestAuthenticodeMarkIsOnlyValidOnAWindowsTarget(t *testing.T) {
 		t.Fatalf("a Linux target marked Authenticode-signed was accepted: %v", err)
 	}
 }
+
+// A machine whose clock is far behind the signer cannot see a release created
+// in its future: Validate refuses anything more than five minutes ahead, and
+// the eligibility and new-install gates refuse every release before CreatedAt.
+func TestMachineClockBehindCreatedAtIsRefused(t *testing.T) {
+	i := fixture()
+	now := time.Now().UTC()
+	i.CreatedAt = now.Add(5*time.Minute + time.Second)
+	if err := i.Validate(now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("CreatedAt 5m1s after now was accepted: %v", err)
+	}
+	i.CreatedAt = now.Add(5 * time.Minute)
+	if err := i.Validate(now); err != nil {
+		t.Fatalf("CreatedAt exactly 5m after now was rejected: %v", err)
+	}
+
+	i = fixture()
+	i.CreatedAt = now.Add(time.Minute)
+	if err := i.Validate(now); err != nil {
+		t.Fatalf("CreatedAt 1m after now (within tolerance) was rejected by Validate: %v", err)
+	}
+	input := EligibilityInput{MachineID: "machine", Platform: i.Platform, Architecture: i.Architecture, FailureDomain: "iad-1", Now: now}
+	if i.EligibleFor(input) {
+		t.Fatal("release created after the machine clock was eligible")
+	}
+	if i.AvailableForNewInstall(now) {
+		t.Fatal("release created after the machine clock was available for a new install")
+	}
+	i.CreatedAt = now
+	if !i.AvailableForNewInstall(now) {
+		t.Fatal("release created exactly at the machine clock was refused for a new install")
+	}
+}
