@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -133,12 +134,17 @@ func (e *e2eCore) p3Publish(tool, keys, work, assets, version string) error {
 	if err != nil {
 		return err
 	}
+	manifest, plan, err := e.p3Plan(work, artifacts, version)
+	if err != nil {
+		return err
+	}
 	repository := filepath.Join(e.work, "release", "tuf")
 	env := append(os.Environ(), "PAPERBOAT_TUF_CI=1", "PAPERBOAT_TUF_ONLINE_KEY="+string(online), "PAPERBOAT_GITHUB_REPOSITORY="+p3Repository,
-		"PAPERBOAT_RELEASE_SOURCE_COMMIT="+strings.Repeat("e", 40))
+		"PAPERBOAT_RELEASE_SOURCE_COMMIT="+p3SourceCommit)
 	for _, args := range [][]string{
 		{"init", "-repository", repository, "-trusted-root", filepath.Join(keys, "root.json")},
 		{"publish", "-repository", repository, "-version", version, "-artifacts", artifacts, "-rollout-revision", "1",
+			"-manifest", manifest, "-deployment-plan", plan,
 			"-windows-amd64-native-evidence", evidence["amd64"], "-windows-arm64-native-evidence", evidence["arm64"]},
 		{"verify-published", "-repository", repository},
 	} {
@@ -147,6 +153,54 @@ func (e *e2eCore) p3Publish(tool, keys, work, assets, version string) error {
 		}
 	}
 	return nil
+}
+
+// p3StabilityWindow is the channel's signed stability window: the release default (10 min) shortened so a cell sees the
+// activation helper finish and FROM retire; the rollback design is the release's.
+const (
+	p3StabilityWindow = time.Minute
+	p3SourceCommit    = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+)
+
+// p3Plan writes the release's manifest and deployment plan as release.yml does (tools/release-plan), every wave open
+// at once (the dev acceptance edit) and the stability window shortened to p3StabilityWindow.
+func (e *e2eCore) p3Plan(work, artifacts, version string) (manifest, plan string, err error) {
+	tool := filepath.Join(work, "release-plan")
+	if err := runIn(10*time.Minute, filepath.Join(e.root, "cli"), os.Environ(), "go", "build", "-o", tool, "./tools/release-plan"); err != nil {
+		return "", "", err
+	}
+	toolchain, err := e.run(time.Minute, "go", "env", "GOVERSION")
+	if err != nil {
+		return "", "", err
+	}
+	manifest, plan = filepath.Join(work, "manifest.json"), filepath.Join(work, "deployment-plan.json")
+	if err := runIn(time.Minute, work, os.Environ(), tool, "manifest", "-version", version, "-source-commit", p3SourceCommit,
+		"-toolchain", strings.TrimSpace(toolchain), "-artifacts", artifacts, "-output", manifest); err != nil {
+		return "", "", err
+	}
+	if err := runIn(time.Minute, work, os.Environ(), tool, "plan", "-manifest", manifest, "-policy-revision", "1", "-severity", "routine",
+		"-cohort-seed", "e2e-"+version, "-output", plan); err != nil {
+		return "", "", err
+	}
+	raw, err := os.ReadFile(plan)
+	if err != nil {
+		return "", "", err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return "", "", err
+	}
+	for _, cohort := range doc["cohorts"].([]any) {
+		cohort.(map[string]any)["percentage"] = 100
+	}
+	doc["activation"].(map[string]any)["stability_window_seconds"] = int(p3StabilityWindow / time.Second)
+	if raw, err = json.Marshal(doc); err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(plan, append(raw, '\n'), 0o600); err != nil {
+		return "", "", err
+	}
+	return manifest, plan, runIn(time.Minute, work, os.Environ(), tool, "validate", "-manifest", manifest, "-plan", plan, "-artifacts", artifacts)
 }
 
 // goBuild builds a cli package with the e2etest tag (the P3 seam) for linux.

@@ -53,16 +53,6 @@ const (
 // lands (the fix removes the entry).
 var matrixKnownFailures = func() map[string]bool {
 	known := map[string]bool{}
-	// P3 (first run 12-06, a8322879ca):
-	known["S1/P3"] = true  // activation fails: "verified update activation is owned by the persistent recovery helper", FROM restored
-	known["S8/P3"] = true  // the rerun is refused update_busy: the killed update's health check holds the updater ~10 min
-	known["S11/P3"] = true // the signed channel is on the unreachable server: update_download unavailable_retryable
-	for _, id := range []string{"S2", "S5"} {
-		known[id+"/P3"] = true // stopped machine: update_download "could not verify or download the signed update"
-	}
-	for _, id := range []string{"S3", "S4", "S7", "S10"} {
-		known[id+"/P3"] = true // TO is active but FROM's session owner and activation helper keep running
-	}
 	return known
 }()
 
@@ -395,7 +385,13 @@ const noLeftoversWait = 3 * time.Minute
 // it never talks to the server itself: the installing build asks for its domain, cli/internal/hostruntime/hostinstall/machine_guard.go:44) (bounded) until no process runs the given binary and no hostd generation unit of before is active.
 func (m *mx) noLeftovers(sha, unitsBefore string) error {
 	script := `for d in /proc/[0-9]*; do s=$(sha256sum $d/exe 2>/dev/null | cut -d' ' -f1); [ "$s" = ` + sha + ` ] && ! tr '\0' ' ' < $d/cmdline | grep -q '^/usr/local/libexec/paperboat-machineguard/' && echo "$(basename $d) $(tr '\0' ' ' < $d/cmdline)"; done; true`
-	return waitFor(noLeftoversWait, func() error {
+	bound := noLeftoversWait
+	if m.path == "P3" {
+		// FROM's activation helper owns the rollback until the signed stability window (and its 30 s margin) ends; the
+		// TO updater's session-owner reconcile (every minute) then retires FROM's owner.
+		bound += p3StabilityWindow + 30*time.Second
+	}
+	return waitFor(bound, func() error {
 		out, err := m.docker(m.name, "bash", "-c", script)
 		if err != nil {
 			return err
@@ -681,9 +677,34 @@ func (m *mx) upgradeOffline() error {
 	if _, err := m.docker(m.name, append([]string{"iptables", "-I"}, rule...)...); err != nil {
 		return err
 	}
+	if m.path == "P3" {
+		return m.automaticUpdateAfterOffline(rule)
+	}
 	upgradeErr := m.upgradeWith(m.toFile)
 	_, ruleErr := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...)
 	return errors.Join(upgradeErr, ruleErr)
+}
+
+// automaticUpdateAfterOffline is S11 for the automatic updater: a check while the server is unreachable (rule) leaves
+// no failure and FROM in place; once the server is back the updater's own retry (DefaultRetryFloor 5 min, jittered up
+// to 7.5) applies TO with nobody running pb update.
+func (m *mx) automaticUpdateAfterOffline(rule []string) error {
+	_, _ = m.pb(m.name, "update", "check", "--json") // fails offline: the point is what it leaves behind
+	status, statusErr := m.pb(m.name, "update", "status", "--json")
+	version, versionErr := m.pbVersion(m.name)
+	_, ruleErr := m.docker(m.name, append([]string{"iptables", "-D"}, rule...)...)
+	if err := errors.Join(statusErr, versionErr, ruleErr); err != nil {
+		return err
+	}
+	if strings.Contains(status, `"last_failure"`) || version == m.want {
+		return fmt.Errorf("offline check: version %s, status %s; want FROM and no failure", version, lastBytes(status, 600))
+	}
+	return waitFor(9*time.Minute, func() error {
+		if v, err := m.pbVersion(m.name); err != nil || v != m.want {
+			return fmt.Errorf("the automatic update has not applied %s once back online: version %q (%v)", m.want, v, err)
+		}
+		return nil
+	})
 }
 
 // upgradeNetworkDown drops all of the machine's egress but loopback for the upgrade (no network at all, not only
