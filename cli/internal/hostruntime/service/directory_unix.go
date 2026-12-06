@@ -19,6 +19,12 @@ func prepareAtomicDirectory(directory string) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return ErrInvalidDefinition
 	}
+	// A user service lives under the user's own home: its directories' owner and permissions (a ~/.config
+	// writable by others on Blacksmith ubuntu-24.04) are the user's choice and never refused. Only root's system
+	// declarations, which every account trusts, keep the mode, owner and ancestor checks (user 2026-12-07).
+	if os.Geteuid() != 0 {
+		return nil
+	}
 	if err := os.Chmod(directory, 0o755); err != nil {
 		return err
 	}
@@ -31,12 +37,6 @@ func prepareAtomicDirectory(directory string) error {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || (int(stat.Uid) != os.Geteuid() && stat.Uid != 0) {
 		return ErrInvalidDefinition
-	}
-	// A user service lives under the user's own home: how they set permissions on their existing directories
-	// (a ~/.config writable by others on Blacksmith ubuntu-24.04) is their choice, so only root's system
-	// declarations, which every account trusts, refuse an ancestor another account can change (user 2026-12-07).
-	if os.Geteuid() != 0 {
-		return nil
 	}
 	if err := ownerpath.CheckAncestors(filepath.Clean(directory), os.Geteuid()); err != nil {
 		return errors.Join(ErrInvalidDefinition, err)

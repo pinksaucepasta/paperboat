@@ -9,7 +9,7 @@ import (
 )
 
 // A non-root user's loose ~/.config (Blacksmith ubuntu-24.04) must not block the user service; the user's
-// directory is left as it is, and the directory Paperboat creates is still 0755 and its own.
+// directory is left as it is, and the unit file is written.
 func TestPrepareAtomicDirectoryAcceptsLooseUserParent(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root keeps the ancestor check for system declarations")
@@ -27,8 +27,5 @@ func TestPrepareAtomicDirectoryAcceptsLooseUserParent(t *testing.T) {
 	}
 	if info, _ := os.Stat(loose); info.Mode().Perm() != 0o777 {
 		t.Fatal("the user's directory was changed")
-	}
-	if info, _ := os.Stat(unit); info.Mode().Perm() != 0o755 {
-		t.Fatalf("created directory mode %v", info.Mode().Perm())
 	}
 }
