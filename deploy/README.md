@@ -145,9 +145,10 @@ checkout (step 6).
 (`systemctl start paperboat-backup` on the database host) and rehearse any new migration against a restored copy in the isolated
 test PostgreSQL before rolling out. Never run test suites against the production database.
 
-Edges are `pbh`-managed. Copy the image to the host (`docker save | ssh host docker load`) and run,
-one host at a time, `/usr/local/lib/paperboat-selfhost/pbh install -relay-image <relay> -edge-image
-<edge>`: both images must be named, and the installation keeps its ownership and configuration.
+Edges are `pbh`-managed. Run, one host at a time, `/usr/local/lib/paperboat-selfhost/pbh install
+-relay-image ghcr.io/pinksaucepasta/paperboat/relay:<release> -edge-image
+ghcr.io/pinksaucepasta/paperboat/edge:<release>`: pbh pulls the release images itself. Copy an image in
+(`docker save | ssh host docker load`) only when the pull fails, and note it in the PLAN Log. Both images must be named, and the installation keeps its ownership and configuration.
 After each host, check that its node row heartbeats (`control_tunnel_nodes.last_heartbeat_at`) and
 the edge logs show no `route_invalid`/`edge_route_reconcile_failed` before touching the next.
 Rolling back is the same command with the previous image tags.
@@ -411,7 +412,11 @@ runs the command (check-edges.sh keeps the 5xx, preview and offline checks), the
 until one that started after the switch passes, for up to `--wait` (420) seconds. A failed command or no
 green run rolls back every image that changed, server first (after `--reap`), then each edge with
 `pbh install` of the noted images, runs the canary again and reports (exit 1 green again, 2 still red or a
-rollback step failed; 0 kept). Previous images stay on the hosts; never prune the last two tags. Tests:
+rollback step failed; 0 kept). After a roll passes its readiness gate, pbh removes every relay/edge image except the running one and
+the previous one (rollback), never one a container uses and never another repository's image, then runs
+`docker builder prune -f`; do not prune edge hosts by hand. Canary images are still built on the region
+nodes from /opt/pb-probe/src (pb-browser-canary, ~3.7 GB plus build cache); moving that build to CI is
+open. Tests:
 `python3 deploy/test_gated_deploy.py`.
 
 **Label checks and rollback.** Only a switched image whose revision label was read and is a 40-hex commit that is not a
