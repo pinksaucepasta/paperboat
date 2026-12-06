@@ -36,6 +36,7 @@ type ProcessOwner struct {
 	durable       *store.Store
 	status        Host
 	listen        string
+	machineID     string
 	token         []byte
 	bridge        *workloadbridge.Server
 	stop          context.CancelFunc
@@ -94,7 +95,7 @@ func NewProductionOwner(ctx context.Context, version string, environ func(string
 		return nil, errors.Join(err, durable.Close())
 	}
 	executions := hostdExecutions{RemoteManager: remote, environment: executionEnvironment(environment)}
-	owner := &ProcessOwner{sessions: sessions, sessionOwners: connections, executions: executions, durable: durable, listen: listen}
+	owner := &ProcessOwner{sessions: sessions, sessionOwners: connections, executions: executions, durable: durable, listen: listen, machineID: environ("PAPERBOAT_MACHINE_ID")}
 	owner.status.sessions = sessions
 	owner.status.executions = executions
 	return owner, nil
@@ -147,6 +148,11 @@ func (o *ProcessOwner) WorkloadStatus() hostdproto.WorkloadStatus {
 
 func (o *ProcessOwner) UpdateGate() hostdproto.UpdateGateHandler { return o }
 func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
+	// The target (a release check's failure domain) is fixed by the machine id, so hostd answers it without the worker:
+	// a stopped machine (`pb down`) must still resolve its cohort and update (update matrix S2/S5 P3).
+	if r.Operation == hostdproto.UpdateGateTarget && o.machineID != "" && r.Validate() == nil {
+		return hostdproto.UpdateGateResponse{Target: standaloneTarget(o.machineID)}, nil
+	}
 	body, err := json.Marshal(r)
 	if err != nil {
 		return hostdproto.UpdateGateResponse{}, err
