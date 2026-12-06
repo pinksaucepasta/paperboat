@@ -134,6 +134,33 @@ func uniquePort(seen map[string]bool, pick func() string) string {
 	}
 }
 
+// freePublicHTTPSPort is a loopback address whose port number is free for TCP and for UDP: the edge serves HTTP/3 on UDP at
+// the public HTTPS address (HTTP3Server.Start), so a TCP-only check left the start failing with "address already in use"
+// whenever an unrelated UDP socket held that number (TestEdgeReadyzOverHTTPFollowsTheReportingRequirement, 1 in a full CI run).
+func freePublicHTTPSPort(t *testing.T) string {
+	t.Helper()
+	handedOutMu.Lock()
+	defer handedOutMu.Unlock()
+	return uniqueDualPort(handedOut, func() string { return ephemeralAddress(t, "tcp") }, func(address string) bool {
+		conn, err := net.ListenPacket("udp", address)
+		if err != nil {
+			return false
+		}
+		_ = conn.Close()
+		return true
+	})
+}
+
+// uniqueDualPort is uniquePort for a port number that must also pass udpFree.
+func uniqueDualPort(seen map[string]bool, pick func() string, udpFree func(address string) bool) string {
+	for {
+		address := uniquePort(seen, pick)
+		if udpFree(address) {
+			return address
+		}
+	}
+}
+
 func ephemeralAddress(t *testing.T, network string) string {
 	t.Helper()
 	if network == "udp" {
@@ -159,6 +186,16 @@ func TestUniquePortNeverHandsOutAPortNumberTwice(t *testing.T) {
 	got := []string{uniquePort(seen, pick), uniquePort(seen, pick), uniquePort(seen, pick)}
 	if got[0] != "127.0.0.1:41000" || got[1] != "127.0.0.1:41001" || got[2] != "127.0.0.1:41002" {
 		t.Fatalf("handed out %v, want 41000, 41001, 41002 (repeats skipped)", got)
+	}
+}
+
+func TestUniqueDualPortSkipsAPortUDPHolds(t *testing.T) {
+	answers := []string{"127.0.0.1:41000", "127.0.0.1:41001"}
+	pick := func() string { a := answers[0]; answers = answers[1:]; return a }
+	udpFree := func(address string) bool { return address != "127.0.0.1:41000" }
+	seen := map[string]bool{}
+	if got := uniqueDualPort(seen, pick, udpFree); got != "127.0.0.1:41001" {
+		t.Fatalf("handed out %s, want 127.0.0.1:41001 (41000 is held on UDP)", got)
 	}
 }
 
@@ -208,7 +245,7 @@ func startReadinessEdge(t *testing.T) config.Config {
 		"connector_advertise_host":     "edge.example.test",
 		"carrier_tcp_listen_address":   freePort(t, "tcp"),
 		"carrier_quic_listen_address":  freePort(t, "udp"),
-		"public_https_listen_address":  freePort(t, "tcp"),
+		"public_https_listen_address":  freePublicHTTPSPort(t),
 		"private_https_listen_address": freePort(t, "tcp"),
 		"public_http_listen_address":   freePort(t, "tcp"),
 		"preview_base_domain":          "preview.example.test",
@@ -237,7 +274,7 @@ func startReadinessEdge(t *testing.T) config.Config {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	if err := service.Start(ctx); err != nil {
-		t.Fatal(err)
+		t.Fatalf("start the edge service: %s: %v", serviceDiagnostic(err), err)
 	}
 	t.Cleanup(func() {
 		stop, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)
