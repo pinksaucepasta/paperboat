@@ -385,12 +385,17 @@ func (m *mx) snapshot() (s mxSnap, err error) {
 	return s, nil
 }
 
+// noLeftoversWait bounds noLeftovers. It must exceed the updater's session-owner reconcile tick
+// (cli/internal/hostruntime/updated/session_owner_reconcile_interval.go:8, one minute): old session-owner processes can
+// legitimately linger ~45-60 s after an upgrade until the next reconcile retires them, and loaded CI runners overrun 60 s.
+const noLeftoversWait = 3 * time.Minute
+
 // noLeftovers waits (the machine guard is no leftover: one guard serves every OS user's install, so it is replaced only
 // by a higher revision, cli/internal/machineguard/revision.go:10, and the candidate differs from FROM only in its version;
 // it never talks to the server itself: the installing build asks for its domain, cli/internal/hostruntime/hostinstall/machine_guard.go:44) (bounded) until no process runs the given binary and no hostd generation unit of before is active.
 func (m *mx) noLeftovers(sha, unitsBefore string) error {
 	script := `for d in /proc/[0-9]*; do s=$(sha256sum $d/exe 2>/dev/null | cut -d' ' -f1); [ "$s" = ` + sha + ` ] && ! tr '\0' ' ' < $d/cmdline | grep -q '^/usr/local/libexec/paperboat-machineguard/' && echo "$(basename $d) $(tr '\0' ' ' < $d/cmdline)"; done; true`
-	return waitFor(60*time.Second, func() error {
+	return waitFor(noLeftoversWait, func() error {
 		out, err := m.docker(m.name, "bash", "-c", script)
 		if err != nil {
 			return err
