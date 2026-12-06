@@ -242,8 +242,9 @@ func (s *Service) auditRename(ctx context.Context, tx *db.Tx, userID, previous s
 }
 
 func (s *Service) Rename(ctx context.Context, userID, userMachineID, alias string) (UserMachine, error) {
+	blank := strings.TrimSpace(alias) == "" // a cleared name is refused, never replaced by a fallback
 	userID, userMachineID, alias = strings.TrimSpace(userID), strings.TrimSpace(userMachineID), sanitizeMachineAlias(alias)
-	if userID == "" || userMachineID == "" || invalidMachineAlias(alias) {
+	if blank || userID == "" || userMachineID == "" || invalidMachineAlias(alias) {
 		return UserMachine{}, ErrInvalidMachineName
 	}
 	var result UserMachine

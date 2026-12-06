@@ -27,7 +27,9 @@ import xplat_fleet as fleet  # noqa: E402
 
 results = {}
 BAD = re.compile(r'panic|goroutine |Traceback|runtime error|nil pointer')
-REFUSED = ['has space', 'under_score', 'ünïcode', "alice's-macbook", '-leading', 'trailing.', 'a' * 64, 'x/y']
+# Names are sanitized like Tailscale, never refused (only an empty rename is refused).
+SANITIZED = [('has space', 'has-space'), ('under_score', 'under-score'), ('ünïcode', 'unicode'), ("alice's-macbook", 'alices-macbook'),
+             ('-leading', 'leading'), ('trailing.', 'trailing'), ('a' * 64, 'a' * 63), ('x/y', 'x-y'), ("Zoë's_Build.local", 'zoes-build-local')]
 LABEL = re.compile(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')
 
 
@@ -113,16 +115,21 @@ def completes(dev, name):
 
 
 def t_refused(src, dst, third, mid):
-    for name in REFUSED + ['']:
+    done = src.pb('machine', 'rename', mid, '', '--json', timeout=90)
+    text = done.text + done.errtext
+    assert done.rc != 0, 'rename to an empty name was accepted (now %s)' % alias_of(mid)
+    assert text.strip() and len(text) < 1500 and not BAD.search(text), 'unclear refusal for an empty name: %r' % text[-200:]
+    assert alias_of(mid) == dst.alias, 'a refused empty rename changed the name to %s' % alias_of(mid)
+    for name, want in SANITIZED:
         done = src.pb('machine', 'rename', mid, name, '--json', timeout=90)
-        text = done.text + done.errtext
-        assert done.rc != 0, 'rename to %r was accepted (now %s)' % (name, alias_of(mid))
-        assert text.strip() and len(text) < 1500 and not BAD.search(text), 'unclear refusal for %r: %r' % (name, text[-200:])
-        assert alias_of(mid) == dst.alias, 'a refused rename to %r changed the name to %s' % (name, alias_of(mid))
-    for name in REFUSED:  # at enroll: the enrollment token for such a name is refused before any machine exists
+        assert done.rc == 0 and not BAD.search(done.text + done.errtext), 'rename to %r failed: %s' % (name, (done.text + done.errtext)[-200:])
+        got = alias_of(mid)
+        assert got == want and LABEL.match(got), 'rename to %r stored %r, want %r' % (name, got, want)
         done = src.pb('machine', 'add', '--name', name, '--json', timeout=90)
-        assert done.rc != 0, 'pb machine add --name %r was accepted' % name
-    return '%d invalid names refused at rename and at enroll with a message, name unchanged' % (len(REFUSED) + 1)
+        assert done.rc == 0, 'pb machine add --name %r failed: %s' % (name, (done.text + done.errtext)[-200:])
+    done = src.pb('machine', 'rename', mid, dst.alias, '--json', timeout=90)
+    assert done.rc == 0 and alias_of(mid) == dst.alias, 'could not restore the name %s' % dst.alias
+    return 'empty rename refused; %d odd names sanitized like Tailscale at rename and enroll' % len(SANITIZED)
 
 
 def t_case(src, dst, third, mid):

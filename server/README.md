@@ -211,8 +211,8 @@ overrides accept Go duration strings:
 | --- | --- |
 | `PAPERBOAT_BROWSER_SESSIONS_LOGIN_LIFETIME` | `720h` |
 | `PAPERBOAT_BROWSER_SESSIONS_LOGIN_ROTATE_BEFORE` | `168h` |
-| `PAPERBOAT_BROWSER_SESSIONS_RESOURCE_ABSOLUTE_LIFETIME` | `12h` |
-| `PAPERBOAT_BROWSER_SESSIONS_RESOURCE_IDLE_LIFETIME` | `30m` |
+| `PAPERBOAT_BROWSER_SESSIONS_RESOURCE_ABSOLUTE_LIFETIME` | `720h` |
+| `PAPERBOAT_BROWSER_SESSIONS_RESOURCE_IDLE_LIFETIME` | `24h` |
 
 Durations must be positive whole seconds. Rotation must precede login expiry; resource
 idle expiry cannot exceed its absolute lifetime. Restart to apply policy to subsequent

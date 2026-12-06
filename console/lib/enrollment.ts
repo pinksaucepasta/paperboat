@@ -45,10 +45,17 @@ const reservedNames = new Set(
   ),
 )
 
-/** Lowercases and turns anything outside a-z0-9 into single dashes, as the server does. */
+const transliterations: Record<string, string> = { ß: "ss", æ: "ae", œ: "oe", ø: "o", ł: "l", đ: "d", ð: "d", þ: "th", ı: "i" }
+
+/** Sanitizes like the server (shared/machinename.Sanitize): lowercase, accents dropped, apostrophes
+ * dropped, other runs of characters become one dash ("Zoë's Mac" → "zoes-mac"). */
 export function normalizeName(value: string): string {
   return value
+    .normalize("NFKD")
     .toLowerCase()
+    .replace(/[\u0300-\u036f'’`ʼ]/g, "")
+    .replace(/[ßæœøłđðþı]/g, (c) => transliterations[c] ?? "")
+    .replace(/\p{L}/gu, (c) => (/[a-z]/.test(c) ? c : ""))
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+/, "")
     .slice(0, 63)

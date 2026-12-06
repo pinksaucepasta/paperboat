@@ -108,6 +108,9 @@ func machineListCommand() *cobra.Command {
 
 func machineRenameCommand() *cobra.Command {
 	rename := &cobra.Command{Use: "rename <machine> <name>", Short: "Rename a machine", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(command *cobra.Command, args []string) error {
+		if strings.TrimSpace(args[1]) == "" {
+			return localArgumentError("the new machine name is empty")
+		}
 		newName := machinename.Sanitize(args[1]) // like Tailscale: any name is accepted; the assigned name is echoed
 		ctx := actionContext(command, args)
 		client, err := backendClient(ctx)

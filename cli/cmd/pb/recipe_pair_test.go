@@ -161,8 +161,8 @@ func TestRecipePairRefusesBadInputAtOnce(t *testing.T) {
 	}
 }
 
-func TestHostMachineNameKeepsTheFirstLabel(t *testing.T) {
-	for host, want := range map[string]string{"Manageds-Virtual-Machine.local": "Manageds-Virtual-Machine", "rcp-l": "rcp-l", " macmini.lan ": "macmini"} {
+func TestHostMachineNameSanitizesLikeBootstrap(t *testing.T) {
+	for host, want := range map[string]string{"Manageds-Virtual-Machine.local": "manageds-virtual-machine-local", "rcp-l": "rcp-l", " macmini.lan ": "macmini-lan", "Zoë's_Build.local": "zoes-build-local"} {
 		if got := hostMachineName(host); got != want {
 			t.Fatalf("%q -> %q, want %q", host, got, want)
 		}

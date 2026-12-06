@@ -62,7 +62,7 @@
     "mint_active_key_id": "",
     "mint_jwks_max_age": 3600000000000,
     "mint_proof_lifetime": 120000000000,
-    "device_grant_lifetime": 600000000000,
+    "device_grant_lifetime": 1800000000000,
     "access_token_lifetime": 900000000000,
     "refresh_token_lifetime": 7776000000000000,
     "poll_interval": 5000000000,
@@ -102,7 +102,7 @@
   "browser_sessions": {
     "login_lifetime": 2592000000000000,
     "login_rotate_before": 604800000000000,
-    "resource_absolute_lifetime": 43200000000000,
-    "resource_idle_lifetime": 1800000000000
+    "resource_absolute_lifetime": 2592000000000000,
+    "resource_idle_lifetime": 86400000000000
   }
 }

@@ -49,8 +49,14 @@ func TestMachineMetadataOwnershipAndNamespace(t *testing.T) {
 	if err != nil || got.ID != a || got.Alias != "office" {
 		t.Fatalf("metadata update: %+v %v", got, err)
 	}
-	if _, err := service.Rename(ctx, owner, a, strings.Repeat("a", 64)); !errors.Is(err, ErrInvalidMachineName) {
-		t.Fatalf("alias overflow: %v", err)
+	if got, err := service.Rename(ctx, owner, a, "Zoë's Office"); err != nil || got.Alias != "zoes-office" {
+		t.Fatalf("sanitized rename: %+v %v", got, err)
+	}
+	if got, err := service.Rename(ctx, owner, a, strings.Repeat("a", 64)); err != nil || got.Alias != strings.Repeat("a", 63) {
+		t.Fatalf("alias overflow is cut to 63: %+v %v", got, err)
+	}
+	if _, err := service.Rename(ctx, owner, a, "office"); err != nil {
+		t.Fatal(err)
 	}
 	current, err = authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: "transfer-a", ExpectedGeneration: current.Generation, Action: "transfer_to_team", MachineID: a, Confirmation: a})
 	if err != nil {

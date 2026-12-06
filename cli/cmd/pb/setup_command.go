@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/recoverykey"
+	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 )
@@ -587,12 +588,6 @@ func registeredSSHTarget(machine api.UserMachine, generation int64) api.MachineS
 	return api.MachineSSH{}
 }
 
-// hostMachineName is the machine name a hostname gives: its first label, as bootstrap does (macOS
-// reports Name.local; machine names are single DNS labels, so the whole name was refused, F26-02 Mac).
-func hostMachineName(host string) string {
-	host = strings.TrimSpace(host)
-	if dot := strings.IndexByte(host, '.'); dot > 0 {
-		host = host[:dot]
-	}
-	return host
-}
+// hostMachineName is the machine name a hostname gives, sanitized like Tailscale exactly as
+// bootstrap does: "Zoë's_Build.local" becomes zoes-build-local.
+func hostMachineName(host string) string { return machinename.Sanitize(host) }

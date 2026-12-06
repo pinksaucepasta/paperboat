@@ -212,11 +212,7 @@ func TestSetupIsIdempotentAndPreservesCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	collision := input
-	collision.Alias = "Studio!!!"
 	collision.PublicIdentityKey = base64.RawURLEncoding.EncodeToString(collisionPublic)
-	if _, err := service.Setup(ctx, userID, collision); !errors.Is(err, ErrInvalidSetup) {
-		t.Fatalf("invalid alias setup = %v", err)
-	}
 	collision.Alias = "studio-4"
 	collidingMachine, err := service.Setup(ctx, userID, collision)
 	if err != nil {

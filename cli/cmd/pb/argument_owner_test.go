@@ -51,10 +51,10 @@ func TestLocalCommandArgumentsFailBeforeAuthenticationWithoutFaultCapture(t *tes
 	}
 }
 
-// X-42: a refused machine name says why (the name rule) instead of "the command arguments are invalid", and still never
-// echoes the typed value.
+// X-42: names are sanitized like Tailscale, so only an empty rename is refused, with a reason and without
+// echoing the input.
 func TestInvalidMachineNameStatesTheRule(t *testing.T) {
-	for _, args := range [][]string{{"machine", "rename", "PRIVATE_MACHINE", "rel-x-ünï-PRIVATE"}, {"machine", "add", "--name", "a b PRIVATE"}} {
+	for _, args := range [][]string{{"machine", "rename", "PRIVATE_MACHINE", "  "}} {
 		root := t.TempDir()
 		isolateCommandCredentialLocation(t, root)
 		var stdout, stderr bytes.Buffer
@@ -62,7 +62,7 @@ func TestInvalidMachineNameStatesTheRule(t *testing.T) {
 			t.Fatalf("%v returned %d; stdout=%s stderr=%s", args, code, stdout.String(), stderr.String())
 		}
 		output := stdout.String() + stderr.String()
-		if !strings.Contains(output, "1-63 ASCII letters, digits or hyphens") || strings.Contains(output, "PRIVATE") {
+		if !strings.Contains(output, "machine name is empty") || strings.Contains(output, "PRIVATE") {
 			t.Fatalf("%v: the refusal does not state the rule, or echoes the input: %s", args, output)
 		}
 	}

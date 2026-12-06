@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/fileindex"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/spf13/cobra"
 )
 
@@ -329,14 +330,19 @@ func actionHomeMachines(command *cobra.Command) error {
 			case "send":
 				runErr = actionHomeSendToMachine(command, machine)
 			case "rename":
-				name, readErr := prompt.Text(prompt.TextOptions{Title: "Rename machine", Description: machine.Alias, Initial: machine.Alias, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(string) error { return nil }})
+				name, readErr := prompt.Text(prompt.TextOptions{Title: "Rename machine", Description: machine.Alias, Initial: machine.Alias, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
+					if strings.TrimSpace(value) == "" {
+						return errors.New("enter a name")
+					}
+					return nil
+				}})
 				if readErr != nil {
 					runErr = readErr
 					break
 				}
 				runErr = runHomeResult(command, []string{"machine", "rename", machine.ID, name})
 				if runErr == nil {
-					machine.Alias = name
+					machine.Alias = machinename.Sanitize(name) // the name the server stores
 				}
 			case "allow-sleep":
 				if runErr = runHomeResult(command, []string{"machine", "availability", machine.ID, "--mode", "allow-sleep"}); runErr == nil {
