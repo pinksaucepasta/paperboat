@@ -126,3 +126,6 @@ func CredentialStoreAvailable() bool {
 	_ = keychainDelete(probe)
 	return true
 }
+
+// CredentialStoreLocked is Linux-only: macOS reports a locked keychain through its own errors.
+func CredentialStoreLocked() bool { return false }

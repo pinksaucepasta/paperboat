@@ -220,3 +220,32 @@ func (KeyringStore) Delete(ref string) error {
 	}
 	return nil
 }
+
+// CredentialStoreLocked reports whether this session has a Secret Service whose login or default collection
+// exists but is locked: Paperboat cannot read or remove its items there, so reset and uninstall say so.
+func CredentialStoreLocked() bool {
+	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
+		return false
+	}
+	bus, err := dbus.SessionBus()
+	if err != nil {
+		return false
+	}
+	defer bus.Close()
+	var owned bool
+	if err := bus.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, "org.freedesktop.secrets").Store(&owned); err != nil || !owned {
+		return false
+	}
+	path := dbus.ObjectPath("/org/freedesktop/secrets/collection/login")
+	if _, err := bus.Object("org.freedesktop.secrets", path).GetProperty("org.freedesktop.Secret.Collection.Locked"); err != nil {
+		if err := bus.Object("org.freedesktop.secrets", "/org/freedesktop/secrets").Call("org.freedesktop.Secret.Service.ReadAlias", 0, "default").Store(&path); err != nil || !path.IsValid() || path == "/" {
+			return false
+		}
+	}
+	locked, err := bus.Object("org.freedesktop.secrets", path).GetProperty("org.freedesktop.Secret.Collection.Locked")
+	if err != nil {
+		return false
+	}
+	value, ok := locked.Value().(bool)
+	return ok && value
+}
