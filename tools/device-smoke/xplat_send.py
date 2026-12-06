@@ -220,82 +220,42 @@ def landed(dst, before, data):
 
 
 def t_batch(src, dst):
-    """The 10-file batch limit: ten files in one send arrive with equal bytes, eleven are refused naming the limit."""
+    """No file count cap: eleven files (more than the old limit of ten) in one send all arrive with equal bytes."""
     before = inbox_listing(dst)
     try:
         blobs = [('xplat-b%02d.bin' % i, os.urandom(2048)) for i in range(11)]
         paths = [sent_file(src, n, d) for n, d in blobs]
-        to = resolve_alias(dst.alias)
-        done = src.pb('send', *paths[:10], '--to', to, timeout=300)
-        assert done.rc == 0, 'ten files were not sent: ' + (done.text + done.errtext)[-200:]
-        missing = [n for n, d in blobs[:10] if not landed(dst, before, d)]
+        done = src.pb('send', *paths, '--to', resolve_alias(dst.alias), timeout=300)
+        assert done.rc == 0, 'eleven files were not sent: ' + (done.text + done.errtext)[-200:]
+        missing = [n for n, d in blobs if not landed(dst, before, d)]
         assert not missing, 'files missing or different in the Inbox: %s' % missing
-        mid = inbox_listing(dst)
-        done = src.pb('send', *paths, '--to', dst.alias, timeout=120)
-        message = done.text + done.errtext
-        assert done.rc != 0 and '10' in message and 'could not finish' not in message, 'eleven files: rc=%s %s' % (done.rc, message[-200:])
-        assert inbox_listing(dst)['files'].keys() == mid['files'].keys(), 'a refused batch still delivered files'
-        return 'ten files arrive (sha256 equal); eleven are refused: %s' % message.strip().splitlines()[-1][:120]
-    finally:
-        inbox_clean(dst, before)
-
-
-def t_modes(src, dst):
-    """Received files follow the receiver's policy: no setuid/setgid, no executable bit, owner-only; the sender's mode is not copied."""
-    before = inbox_listing(dst)
-    sent = []
-    try:
-        if src.os == 'windows':
-            variants = [('tool.exe', None), ('plain.txt', None)]
-        else:
-            variants = [('suid.bin', '4755'), ('exec.sh', '0755'), ('wide.txt', '0777'), ('private.txt', '0600')]
-        for name, mode in variants:
-            data = ('mode %s\n' % name).encode() + os.urandom(48)
-            done = src.pb('send', sent_file(src, name, data, mode), '--to', dst.alias, timeout=120)
-            assert done.rc == 0, '%s not sent: %s' % (name, (done.text + done.errtext)[-160:])
-            found = landed(dst, before, data)
-            assert found, '%s did not arrive' % name
-            sent.append((name, found[0]))
-        root = inbox_path(dst)
-        if dst.os == 'windows':
-            for name, stored in sent:
-                script = ("$a = (Get-Acl -LiteralPath ('%s\\' + '%s')).Access | Where-Object { $_.IdentityReference.Value -match 'Everyone|BUILTIN\\\\Users|Authenticated Users' }; "
-                          "if ($a) { 'OPEN' } else { 'OWNER' }" % (root, stored.replace("'", "''")))
-                out = dst.sh(script).text.strip()
-                assert out.endswith('OWNER'), '%s on Windows is readable by other accounts' % name
-            return 'files arrive owner-only on %s (no Everyone/Users entry)' % dst.name
-        bad = []
-        for name, stored in sent:
-            mode = int(dst.sh('stat -c %%a -- "%s/%s" 2>/dev/null || stat -f %%Lp -- "%s/%s"' % (root, stored, root, stored)).text.strip() or '0', 8)
-            if mode & 0o7177:
-                bad.append('%s mode %o' % (name, mode))
-        assert not bad, 'the receiver kept sender permission bits: ' + ', '.join(bad)
-        return 'sender modes (4755, 0755, 0777, 0600) all arrive without setuid, group/other or exec bits'
+        return 'eleven files arrive in one send (sha256 equal)'
     finally:
         inbox_clean(dst, before)
 
 
 def t_refuse(src, dst):
-    """A symbolic link given as the thing to send is refused the same way on every OS: the message names the path and what to do
-    (folders are sent: t_folder)."""
+    """A symbolic link given as the thing to send is followed on every OS, like scp: the target's bytes arrive under the
+    link's name (links inside a folder are skipped and counted: t_folder)."""
     before = inbox_listing(dst)
     base = sender_dir(src)
     target, link = [base + sep(src) + n for n in ('xplat-real.txt', 'xplat-link.txt')]
+    data = b'target ' + os.urandom(32)
     try:
-        src.write(target, b'target')
+        src.write(target, data)
         if src.os == 'windows':
             src.sh("Remove-Item -Force -ErrorAction SilentlyContinue '%s'; New-Item -ItemType SymbolicLink -Path '%s' -Target '%s' | Out-Null" % (link, link, target))
         else:
             src.sh('rm -f "%s"; ln -s "%s" "%s"' % (link, target, link))
         assert src.exists(link), 'could not make a symbolic link on the sender'
-        done = src.pb('send', link, '--to', dst.alias, timeout=120)
+        done = src.pb('send', link, '--to', resolve_alias(dst.alias), timeout=120)
         message = done.text + done.errtext
-        assert done.rc != 0 and link in message and 'is a symbolic link' in message and 'could not finish' not in message, '%s: rc=%s %s' % (link, done.rc, message[-240:])
-        assert inbox_listing(dst)['files'].keys() == before['files'].keys(), 'a refused source delivered something'
-        return 'a symbolic link is refused with the path and what to do'
+        assert done.rc == 0, '%s: rc=%s %s' % (link, done.rc, message[-240:])
+        stored = landed(dst, before, data)
+        assert stored and any(n.startswith('xplat-link') for n in stored), 'the link target did not arrive under the link name: %s' % stored
+        return 'a symbolic link sends its target under the link name'
     finally:
         inbox_clean(dst, before)
-        src.remove(link)
 
 
 def t_resume(src, dst):

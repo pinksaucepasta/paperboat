@@ -5,13 +5,14 @@ Expose a local target through a temporary preview
 ### Synopsis
 
 Expose a local target through a temporary preview URL. The target is a bare port (3000
-means http://127.0.0.1:3000), an http, https, h2c or tcp URL with an explicit port and nothing
-else (no path, query or user), or an absolute Unix socket path (also written unix:///path).
+means http://127.0.0.1:3000), an http, https, h2c or tcp URL (http and https default to ports
+80 and 443; a path opens the printed link there), or an absolute Unix socket path (also written
+unix:///path).
 
 A preview is public by default. --private limits it to your account and --team requires an
-explicit team grant (they cannot be combined). --ttl limits its lifetime to at most 24h.
---host-header sends a different Host to the origin, for servers that allow-list one (http, https
-and h2c targets; give a bare name without a port). --domain attaches a verified custom domain
+explicit team grant (they cannot be combined). --ttl limits its lifetime to at most 24h; 0
+keeps it until stopped. --host-header sends a different Host to the origin, for servers that
+allow-list one (a bare name without a port). --domain attaches a verified custom domain
 and waits up to 15 minutes for its DNS and certificate.
 
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this

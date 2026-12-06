@@ -86,8 +86,8 @@ example a database that only listens on that machine. The command runs in the fo
 the address it listens on, and stops on Ctrl-C (exit status 130). Only this computer can reach
 the listener, up to 128 connections at once.
 
---port is required. --listen must be a literal loopback address, 127.0.0.1 or ::1 with an
-optional port; the default 127.0.0.1:0 picks a free port. The target machine must offer the
+--port is required. --listen is an IP address with an optional port; the default 127.0.0.1:0
+picks a free loopback port. 0.0.0.0 or a LAN address opens it to your network (with a warning). The target machine must offer the
 service and its connection must be authorized. For a team machine that includes a grant of
 private_access.`,
 		Example: `
@@ -100,8 +100,8 @@ The command opens a loopback listener on this computer, prints its address and k
 alive with periodic heartbeats; the access is released when the command ends or stops
 heartbeating.
 
---listen must be a literal loopback address, 127.0.0.1 or ::1 with an optional port; the
-default 127.0.0.1:0 picks a free port.`,
+--listen is an IP address with an optional port; the default 127.0.0.1:0 picks a free
+loopback port. 0.0.0.0 or a LAN address opens it to your network (with a warning).`,
 		Example: `
   pb access tunnel myroute
   pb access tunnel tun_abc123 --listen 127.0.0.1:8080`},

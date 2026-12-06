@@ -9,8 +9,8 @@ The command opens a loopback listener on this computer, prints its address and k
 alive with periodic heartbeats; the access is released when the command ends or stops
 heartbeating.
 
---listen must be a literal loopback address, 127.0.0.1 or ::1 with an optional port; the
-default 127.0.0.1:0 picks a free port.
+--listen is an IP address with an optional port; the default 127.0.0.1:0 picks a free
+loopback port. 0.0.0.0 or a LAN address opens it to your network (with a warning).
 
 JSON output is supported with --json.
 

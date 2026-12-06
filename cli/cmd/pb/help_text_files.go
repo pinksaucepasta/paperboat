@@ -72,12 +72,15 @@ receipt email, leave it out to turn receipt email off.`,
 --to the command uses the saved default (pb send destination set) or, inside a terminal
 session, that session's destination; it refuses to guess when more than one machine fits.
 
-A folder arrives as a folder of the same name. Links and special files are not sent and are
-listed as skipped. The destination must be enrolled, not revoked, and the policy must allow you
+A link named on the command line sends what it points to. A folder arrives as a folder of the
+same name; links and special files inside it are not sent and are counted as skipped. A name
+the receiving OS cannot store is sent under a safe form (CON.txt becomes _CON.txt), one line
+each. The destination must be enrolled, not revoked, and the policy must allow you
 files on it (pb policy explain). Sending to this computer copies into its own Inbox.
 
-On a team that approves incoming files, the command waits for the recipient's decision and
-exits with an error if it is declined. The command succeeds only once the receiver has verified
+Sends between your own machines need no approval. On a team that approves incoming files, the
+command waits for the recipient's decision (--no-wait asks and exits) and exits with an error
+if it is declined. The command succeeds only once the receiver has verified
 and recorded the files. --unlimited lifts the size limit by sending only directly between the
 two machines or through your own relay, and waits while neither is available; without it your
 account's transfer mode applies.`,

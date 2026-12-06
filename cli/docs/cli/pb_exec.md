@@ -8,8 +8,8 @@ Run a command on a machine without a terminal session: pb exec <machine> -- <com
 The -- is required, and the arguments after it run exactly as given, with no shell unless you
 name one. Output and the exit status come from the remote command.
 
---cwd sets the working directory and must be absolute in the machine's own form: /... on
-Unix, a drive letter on Windows. --env NAME=value sets a variable (repeatable; valid names,
+--cwd sets the working directory: absolute in the machine's own form (/... on Unix, a drive
+letter on Windows) or relative to its workspace root. --env NAME=value sets a variable (repeatable; valid names,
 each once). --timeout bounds the whole run, including its start (at most 24h). --pty allocates
 a remote terminal sized like this one (80x24 when unknown). --json prints
 paperboat.exec-event/v1 events, one JSON object per line.
