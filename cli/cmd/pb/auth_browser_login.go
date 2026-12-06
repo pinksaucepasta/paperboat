@@ -90,6 +90,9 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	if v := strings.TrimSpace(c.String("server")); v != "" {
 		issuer = v
 	}
+	if resume != nil {
+		issuer = resume.Issuer // the wipe before a resume may have removed the config that named this server
+	}
 	issuer, err = config.NormalizeServerURL(issuer)
 	if err != nil {
 		return invocationError(err)

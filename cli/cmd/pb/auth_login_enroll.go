@@ -133,6 +133,17 @@ func localDaemonAwaitingEnrollment(ctx context.Context) bool {
 	return err == nil && snapshot.DaemonState == "awaiting_enrollment"
 }
 
+// machineRemovedOnServer reports whether the server answers 410 user_machine_removed for this computer's machine
+// with the saved sign-in. Any other answer, or no usable sign-in, is false: only the server's word starts a re-add.
+func machineRemovedOnServer(ctx context.Context, store config.ProfileStore, issuer, machineID string) bool {
+	credential, err := store.CredentialFor(issuer)
+	if err != nil {
+		return false
+	}
+	_, err = api.New(issuer, credential, authDependenciesOf(ctx).httpClient()).GetUserMachine(ctx, machineID)
+	return api.IsMachineRemoved(err)
+}
+
 // errStartFresh is returned from the login prompt when the user asks to remove this computer's setup
 // and add it again; the caller does that after the login lock is released.
 var errStartFresh = errors.New("start fresh")
@@ -142,9 +153,10 @@ var errStartFresh = errors.New("start fresh")
 func offerLoginChoices(c *command.Context, store config.ProfileStore, issuer string, old config.Profile, machineID string, state *config.BrowserLoginState) (bool, error) {
 	who := firstNonEmpty(old.Account.Email, old.Account.DisplayName, old.Account.ID)
 	deps := authDependenciesOf(c.Context)
-	if deps.daemonAwaitingEnrollment(c.Context) {
-		// The sign-in is valid but this computer's service lost its enrollment; signing in again cannot restore it.
-		// Approving again proves the account; login then re-adds the computer if its machine record is gone.
+	if deps.daemonAwaitingEnrollment(c.Context) || machineRemovedOnServer(c.Context, store, issuer, machineID) {
+		// The sign-in is valid but this computer's service lost its enrollment (or the server removed its record while
+		// the service was stopped); signing in again alone cannot restore it. Approving again proves the account;
+		// login then re-adds the computer once the server confirms its machine record is gone.
 		state.ExpectedAccountID = old.Account.ID
 		return true, nil
 	}

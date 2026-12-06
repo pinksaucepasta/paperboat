@@ -100,6 +100,8 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 			acceptBrowserPeerEnrollment(t, w, r, "usr_browser", "cls_browser")
 		case "/v1/machines":
 			writeAPIData(t, w, map[string]any{"items": []any{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}})
+		case "/v1/machines/machine_added": // login of an added computer asks whether the server removed it
+			writeAPIData(t, w, map[string]any{"id": "machine_added", "alias": "laptop"})
 		case "/v1/teams":
 			writeAPIData(t, w, []any{})
 		case "/v1/auth/device/cancel":
@@ -658,6 +660,7 @@ type loginDeviceFixture struct {
 	// enrollRefusal: set, POST /v1/machine-enrollments answers 403 with this message; enrollCalls counts them.
 	enrollRefusal string
 	enrollCalls   int
+	lookups       int // GET /v1/machines/machine_login calls
 	// enrollWorkspaces records the workspace each enrollment asked for; forbidTeam makes a team one answer 403
 	// workspace_forbidden.
 	enrollWorkspaces []string
@@ -701,6 +704,7 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			}
 			writeAPIData(t, w, map[string]any{"items": items, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}})
 		case "/v1/machines/machine_login":
+			f.lookups++
 			if f.lookupFail != 0 {
 				w.WriteHeader(f.lookupFail)
 				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "internal_error", "message": "failed"}})

@@ -170,10 +170,10 @@ func TestLoginDoesNotReaddAComputerThatIsStillOnTheAccount(t *testing.T) {
 
 func assertNotReadded(t *testing.T, f *loginDeviceFixture) {
 	s := newRemovedScenario(t, f)
-	f.session = "" // reauth activates the same session, so the daemon's refusal is what login reports
 	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser", "--reauth")
-	if err == nil || !strings.Contains(err.Error(), "pb login --fresh") || len(*s.steps) != 0 || s.f.enrollCalls != 0 {
-		t.Fatalf("err=%v steps=%v enrollments=%d\n%s", err, *s.steps, s.f.enrollCalls, out)
+	// The lookup ran and did not say "removed": nothing is wiped or enrolled; the daemon's refusal is what login reports.
+	if err == nil || s.f.lookups == 0 || len(*s.steps) != 0 || s.f.enrollCalls != 0 {
+		t.Fatalf("err=%v lookups=%d steps=%v enrollments=%d\n%s", err, s.f.lookups, *s.steps, s.f.enrollCalls, out)
 	}
 }
 
@@ -211,6 +211,32 @@ func TestLoginReaddsARemovedComputerWithoutATerminal(t *testing.T) {
 				t.Fatalf("err=%v steps=%v enrollments=%d\n%s", err, *s.steps, s.f.enrollCalls, out)
 			}
 		})
+	}
+}
+
+// Signed in, the service stopped (it cannot say it lost its enrollment) and no terminal: plain pb login, the
+// command doctor names, still asks the server and re-adds. The wipe also removes the config naming the server, so
+// the resumed sign-in must keep the server it was approved on.
+func TestLoginReaddsARemovedComputerWhoseServiceIsStopped(t *testing.T) {
+	s := newRemovedScenario(t, &loginDeviceFixture{})
+	s.ctx = withHostDependencies(s.ctx, func(d *hostDependencies) { d.isTerminal = func() bool { return false } })
+	s.ctx = withInstallDependencies(s.ctx, func(d *installDependencies) {
+		wipe := d.freshCleanup
+		d.freshCleanup = func(cmd *cobra.Command) error {
+			cfg, err := config.Load(s.configPath)
+			if err == nil {
+				cfg.ServerURL = ""
+				err = cfg.Save()
+			}
+			if err != nil {
+				return err
+			}
+			return wipe(cmd)
+		}
+	})
+	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser")
+	if err != nil || strings.Join(*s.steps, ",") != "cleanup,install,pair" || *s.token != "readd-token" || s.f.enrollCalls != 1 {
+		t.Fatalf("err=%v steps=%v token=%q enrollments=%d\n%s", err, *s.steps, *s.token, s.f.enrollCalls, out)
 	}
 }
 
