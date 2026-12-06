@@ -15,8 +15,17 @@ func prepareAtomicDirectory(directory string) error {
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return err
 	}
+	if os.Geteuid() != 0 {
+		// A dotfiles link for the unit directory is the user's choice too.
+		if info, err := os.Stat(directory); err != nil || !info.IsDir() {
+			return ErrInvalidDefinition
+		}
+	}
 	info, err := os.Lstat(directory)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		if os.Geteuid() != 0 {
+			return nil
+		}
 		return ErrInvalidDefinition
 	}
 	// A user service lives under the user's own home: its directories' owner and permissions (a ~/.config
