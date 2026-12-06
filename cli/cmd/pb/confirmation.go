@@ -22,7 +22,6 @@ func addYesFlag(command *cobra.Command) {
 	command.Flags().Bool("yes", false, "do not ask for confirmation")
 	command.Flags().String("confirm", "", "deprecated alias for --yes")
 	_ = command.Flags().MarkHidden("confirm")
-	command.Flags().Lookup("confirm").NoOptDefVal = "yes"
 }
 
 func confirmMutation(command *cobra.Command, scope, impact string) error {
@@ -88,7 +87,6 @@ func confirmContextMutationWithArgs(c *command.Context, scope, impact string, ex
 	return confirmMutationWithArgs(command, scope, impact, explicitArgs)
 }
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
 
 func sortedSessionScope(ids []string) string {
 	ids = append([]string(nil), ids...)
