@@ -1494,6 +1494,32 @@ func WindowsLocalDaemonServiceReady(ownerSID, stateRoot string) bool {
 	return err == nil && status.Registered && status.Running && status.Ready
 }
 
+// WindowsAutomaticUpdateEligible reports a machine the automatic updater may act on (user decision 2026-12-07): hostd
+// is not parked by its owner (`pb stop`) and the owner's local daemon service is registered, running and not Disabled.
+func WindowsAutomaticUpdateEligible(ownerSID, stateRoot string) bool {
+	if windowsHostdParked(stateRoot) || !validSID(ownerSID) || !safeAbsolute(stateRoot) {
+		return false
+	}
+	instance, err := WindowsInstanceForSID(ownerSID)
+	if err != nil {
+		return false
+	}
+	layout, err := WindowsLayoutForInstance(instance)
+	if err != nil {
+		return false
+	}
+	installer, err := service.New(service.Config{
+		Platform: "windows", Kind: service.DaemonKind, Instance: instance, ConfigRoot: filepath.Dir(layout.UpdateStateRoot),
+		Executable: windowsPinnedRuntimeOrInvalid(layout), User: "Paperboat", Group: "Paperboat",
+		Arguments: []string{"daemon", "__runtime-local-daemon", "--instance", instance}, Controller: service.WindowsController{},
+	})
+	if err != nil {
+		return false
+	}
+	status, err := (service.WindowsController{}).Inspect(context.Background(), installer.DefinitionPath())
+	return err == nil && status.Registered && status.Running && status.Enabled
+}
+
 // The activator and the newly restarted updater can both observe a committed
 // activation journal. Serialize their idempotent service migration so one
 // caller cannot stop an SCM service while the other is waiting for readiness.

@@ -44,6 +44,7 @@ type UnixParticipantProbe struct {
 	State                       string   `json:"state"`
 	Machines                    uint32   `json:"machines"`
 	Running                     bool     `json:"running"`
+	Enabled                     bool     `json:"enabled"`
 	ControlPlaneUnavailableOnly bool     `json:"control_plane_unavailable_only"`
 	Health                      []string `json:"health,omitempty"` // the daemon's health item codes
 }

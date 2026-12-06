@@ -360,7 +360,7 @@ func TestControlPendingInstallationBecomesCommittedWithoutRestart(t *testing.T) 
 		t.Fatal(err)
 	}
 	pending := true
-	service, err := New(nativeFixtureConfig(Config{StateRoot: root, Binary: binary, BinaryRollback: filepath.Join(root, "previous"), BinaryStaged: filepath.Join(root, "next"), Active: active, WorkerUID: 0, WorkerGID: 0, SocketPath: filepath.Join(root, "hostd.sock"), Token: make([]byte, 32), RepositoryURL: "https://127.0.0.1:1/tuf", MachineID: "machine_test", Health: HTTPHealth{Endpoint: "http://127.0.0.1:1/healthz"}, ActivationGate: &gateFixture{}, ControlSocket: filepath.Join(root, "control.sock"), ActivationController: &controllerFixture{}, Participants: &participantFixture{}, LoadInstalledSource: func() (installsource.Source, error) {
+	service, err := New(nativeFixtureConfig(Config{StateRoot: root, Binary: binary, BinaryRollback: filepath.Join(root, "previous"), BinaryStaged: filepath.Join(root, "next"), Active: active, WorkerUID: 0, WorkerGID: 0, SocketPath: filepath.Join(root, "hostd.sock"), Token: make([]byte, 32), RepositoryURL: "https://127.0.0.1:1/tuf", MachineID: "machine_test", Health: HTTPHealth{Endpoint: "http://127.0.0.1:1/healthz"}, ActivationGate: &gateFixture{}, ControlSocket: filepath.Join(root, "control.sock"), ActivationController: &controllerFixture{}, Participants: &participantFixture{probe: UnixParticipantProbe{Running: true, Enabled: true, State: "ready"}}, LoadInstalledSource: func() (installsource.Source, error) {
 		if pending {
 			return installsource.Source{}, ErrInstallationPending
 		}

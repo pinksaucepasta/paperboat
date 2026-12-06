@@ -75,6 +75,9 @@ type mxState struct {
 	after func(m *mx, before, after mxSnap) error
 	// follow is the action the state's user takes next (start, sign in, pair again); nil: the machine is reachable.
 	follow func(m *mx) error
+	// noAutomatic: the automatic updater (P3) leaves this state as it is (user decision 2026-12-07: it acts only on a
+	// running, signed-in machine); `pb install` and `pb update --from` (P1/P2) still update it.
+	noAutomatic bool
 }
 
 // mx is one cell: a machine in one state and one path.
@@ -144,15 +147,15 @@ func (e *e2eCore) updateMatrix() {
 	all := []string{"P1", "P2", "P3"}
 	states := []mxState{
 		{id: "S1", name: "healthy", setup: (*mx).pairRunning, paths: []string{"P3"}},
-		{id: "S2", name: "stopped", setup: (*mx).pairStopped, follow: (*mx).startWorks, paths: all},
-		{id: "S3", name: "signed_out", setup: (*mx).pairSignedOut, follow: (*mx).loginWorks, paths: all},
-		{id: "S4", name: "revoked", setup: (*mx).pairRevoked, after: (*mx).stillRevoked, follow: (*mx).loginAgain, paths: all},
-		{id: "S5", name: "revoked_stopped", setup: (*mx).pairRevokedStopped, after: (*mx).stillRevoked, follow: (*mx).loginAgain, paths: all},
+		{id: "S2", name: "stopped", setup: (*mx).pairStopped, follow: (*mx).startWorks, paths: all, noAutomatic: true},
+		{id: "S3", name: "signed_out", setup: (*mx).pairSignedOut, follow: (*mx).loginWorks, paths: all, noAutomatic: true},
+		{id: "S4", name: "revoked", setup: (*mx).pairRevoked, after: (*mx).stillRevoked, follow: (*mx).loginAgain, paths: all, noAutomatic: true},
+		{id: "S5", name: "revoked_stopped", setup: (*mx).pairRevokedStopped, after: (*mx).stillRevoked, follow: (*mx).loginAgain, paths: all, noAutomatic: true},
 		{id: "S6", name: "never_paired", setup: (*mx).installOnly, follow: (*mx).pairAgain},
 		{id: "S7", name: "hostd_killed", setup: (*mx).pairHostdKilled, paths: all},
 		{id: "S8", name: "interrupted", setup: (*mx).pairRunning, upgrade: (*mx).upgradeInterrupted, paths: all},
 		{id: "S9", name: "two_at_once", setup: (*mx).pairRunning, upgrade: (*mx).upgradeTwoAtOnce},
-		{id: "S10", name: "service_disabled", setup: (*mx).pairDisabled, paths: all},
+		{id: "S10", name: "service_disabled", setup: (*mx).pairDisabled, paths: all, noAutomatic: true},
 		{id: "S11", name: "offline", setup: (*mx).pairRunning, upgrade: (*mx).upgradeOffline, after: (*mx).backOnline, paths: all},
 		{id: "S11n", name: "network_down", setup: (*mx).pairRunning, upgrade: (*mx).upgradeNetworkDown, after: (*mx).backOnline},
 		{id: "S12", name: "downgrade_then_upgrade", setup: (*mx).pairRunning, upgrade: (*mx).upgradeAfterDowngrade},
@@ -227,6 +230,12 @@ func (m *mx) execute() {
 		m.t.Logf("before: %+v", before)
 		return err
 	})
+	if m.path == "P3" && m.st.noAutomatic {
+		m.mstep("the automatic updater leaves the machine as it is", func() error { return m.noAutomaticUpdate(before) })
+		m.child("doctor", "doctor", func(c *mx) { c.mstep("pb doctor shows no setup failure", c.doctor) })
+		m.child("follow_up", "follow", func(c *mx) { c.mstep("the state's next action works", c.followUp) })
+		return
+	}
 	m.mstep(m.path+" upgrade", func() error { return m.upgrade() })
 	m.mstep("the new version is active and the state is preserved", func() error {
 		return waitFor(60*time.Second, func() error {
@@ -418,6 +427,9 @@ func (m *mx) noLeftovers(sha, unitsBefore string) error {
 func (m *mx) upgrade() error {
 	if m.st.upgrade != nil {
 		return m.st.upgrade(m)
+	}
+	if m.path == "P3" {
+		return m.automaticUpgrade()
 	}
 	return m.upgradeWith(m.toFile)
 }
@@ -686,6 +698,87 @@ func (m *mx) upgradeOffline() error {
 	return errors.Join(upgradeErr, ruleErr)
 }
 
+// maintenanceSoon moves the machine's daily maintenance window to the next minute at least three minutes away and
+// returns that window's start. A retime to a time already passed today waits for tomorrow (updated
+// anchorMaintenanceWindow), and a window minutes ahead is what an owner who wants the update today sets.
+func (m *mx) maintenanceSoon() (time.Time, error) {
+	out, err := m.docker(m.name, "bash", "-c", `t=$(date -d '+3 min' +%H:%M); echo "$(date +%H:%M) $t $(date -d "$t" +%s)"`)
+	fields := strings.Fields(out)
+	if err != nil || len(fields) != 3 {
+		return time.Time{}, fmt.Errorf("machine clock: %v: %q", err, out)
+	}
+	if fields[0] > fields[1] {
+		return time.Time{}, fmt.Errorf("the maintenance window %s would fall tomorrow (machine time %s): rerun after midnight", fields[1], fields[0])
+	}
+	epoch, err := strconv.ParseInt(fields[2], 10, 64)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if _, err := m.pb(m.name, "update", "settings", "--auto=true", "--time", fields[1], "--json"); err != nil {
+		return time.Time{}, fmt.Errorf("moving the maintenance window to %s: %w", fields[1], err)
+	}
+	return time.Unix(epoch, 0), nil
+}
+
+// checkedSince waits for an automatic check at or after due and returns the status it left.
+func (m *mx) checkedSince(due time.Time, bound time.Duration) (mxUpdateStatus, error) {
+	var status mxUpdateStatus
+	err := waitFor(bound, func() (err error) {
+		if status, err = m.updateStatus(); err != nil {
+			return err
+		}
+		if status.LastCheck.Before(due) {
+			return fmt.Errorf("the automatic updater has not checked at its window yet (last check %v, window %v)", status.LastCheck, due)
+		}
+		return nil
+	})
+	return status, err
+}
+
+// automaticUpgrade is P3 for a running, signed-in machine: nobody runs pb update; the automatic updater installs TO
+// at the machine's maintenance window.
+func (m *mx) automaticUpgrade() error {
+	if _, err := m.maintenanceSoon(); err != nil {
+		return err
+	}
+	return waitFor(7*time.Minute, func() error {
+		if v, err := m.pbVersion(m.name); err != nil || v != m.want {
+			return fmt.Errorf("the automatic updater has not installed %s at the window: version %q (%v)", m.want, v, err)
+		}
+		return nil
+	})
+}
+
+// noAutomaticUpdate is P3 for a state the automatic updater does not act on: a due maintenance window passes with a
+// check that installs nothing and records no failure, and the version and the state stay as they were.
+func (m *mx) noAutomaticUpdate(before mxSnap) error {
+	due, err := m.maintenanceSoon()
+	if err != nil {
+		return err
+	}
+	status, err := m.checkedSince(due, 6*time.Minute)
+	if err != nil {
+		return err
+	}
+	if status.LastFailure != "" {
+		return fmt.Errorf("the automatic updater recorded a failure on a machine it must leave: %+v", status)
+	}
+	after, err := m.snapshot()
+	if err != nil {
+		return err
+	}
+	if after.Version != before.Version {
+		return fmt.Errorf("version %q -> %q: the automatic updater updated a machine it must leave", before.Version, after.Version)
+	}
+	for name, pair := range map[string][2]any{"stopped by the owner": {before.Stopped, after.Stopped}, "user service enablement": {before.DaemonEnable, after.DaemonEnable},
+		"sign-in": {before.Auth, after.Auth}, "registration": {before.Registered, after.Registered}} {
+		if pair[0] != pair[1] {
+			return fmt.Errorf("%s changed: %v -> %v", name, pair[0], pair[1])
+		}
+	}
+	return nil
+}
+
 // automaticUpdateAfterOffline is S11 for the automatic updater. Automatic installs happen in the machine's daily
 // maintenance window (pb update settings --time); a retime to a time already passed today waits for tomorrow
 // (updated anchorMaintenanceWindow), so the window moves to a few minutes ahead while the server is unreachable (rule).
@@ -700,37 +793,12 @@ func (m *mx) automaticUpdateAfterOffline(rule []string) (err error) {
 			err = errors.Join(err, ruleErr)
 		}
 	}()
-	// The window's minute in the machine's local time, and that minute as an instant.
-	out, err := m.docker(m.name, "bash", "-c", `t=$(date -d '+3 min' +%H:%M); echo "$(date +%H:%M) $t $(date -d "$t" +%s)"`)
-	fields := strings.Fields(out)
-	if err != nil || len(fields) != 3 {
-		return fmt.Errorf("machine clock: %v: %q", err, out)
-	}
-	window := fields[1]
-	if fields[0] > window {
-		return fmt.Errorf("the maintenance window %s would fall tomorrow (machine time %s): rerun after midnight", window, fields[0])
-	}
-	epoch, err := strconv.ParseInt(fields[2], 10, 64)
+	due, err := m.maintenanceSoon()
 	if err != nil {
 		return err
 	}
-	due := time.Unix(epoch, 0)
-	if _, err := m.pb(m.name, "update", "settings", "--auto=true", "--time", window, "--json"); err != nil {
-		return fmt.Errorf("moving the maintenance window offline: %w", err)
-	}
-	// The scheduler wakes at the window (and at once for the settings change); wait for a check at or after it.
-	var offline mxUpdateStatus
-	if err := waitFor(6*time.Minute, func() error {
-		status, err := m.updateStatus()
-		if err != nil {
-			return err
-		}
-		if status.LastCheck.Before(due) {
-			return fmt.Errorf("the automatic updater has not checked at its %s window yet (last check %v, due %v)", window, status.LastCheck, due)
-		}
-		offline = status
-		return nil
-	}); err != nil {
+	offline, err := m.checkedSince(due, 6*time.Minute)
+	if err != nil {
 		return err
 	}
 	version, err := m.pbVersion(m.name)

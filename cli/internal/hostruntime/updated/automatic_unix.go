@@ -22,6 +22,13 @@ func (s *Service) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	if s.config.Active.LocalSource != nil && s.config.Active.LocalSource.Distribution == installsource.Custom {
 		return autoupdate.Result{Version: s.currentManager().ActiveVersion()}, nil
 	}
+	// The automatic updater acts only on a running, signed-in machine (user decision 2026-12-07; Tailscale, NetBird
+	// and Pangolin update only a running client). A stopped, disabled or signed-out machine is left as it is, with no
+	// download and no failure, and checked again soon: it updates once it runs and is signed in, or by `pb update`.
+	// A probe that cannot answer does not block: the updater must still repair a broken app.
+	if probe, err := s.config.Participants.Probe(ctx); err == nil && !automaticUpdateEligible(probe) {
+		return autoupdate.Result{Version: s.currentManager().ActiveVersion(), Deferred: true}, nil
+	}
 	s.controlMu.Lock()
 	defer s.controlMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, maxUpdateControlTimeout)
@@ -98,4 +105,10 @@ func (s *Service) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		logWindowEnded("activation did not start (no release for this machine, or an activation already in progress)", settings, installed.Version)
 	}
 	return result, autoupdate.SaveMaintenanceState(statePath, settings, now, false, active)
+}
+
+// automaticUpdateEligible is a machine the automatic updater may act on: its daemon runs, its service is enabled, and
+// it is signed in (signed out, removed and revoked machines all wait for enrollment).
+func automaticUpdateEligible(probe UnixParticipantProbe) bool {
+	return probe.Running && probe.Enabled && probe.State != "awaiting_enrollment"
 }

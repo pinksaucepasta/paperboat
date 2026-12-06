@@ -496,3 +496,20 @@ func TestSchedulerTLSFailureIsAFailure(t *testing.T) {
 		t.Fatal("an unresolvable release host is not offline")
 	}
 }
+
+// A deferred check (the machine is not one the automatic updater acts on) is no failure and is retried after
+// RetryFloor, not the full interval: the machine updates soon after it runs and is signed in again.
+func TestSchedulerDeferredCheckRetriesSoonWithoutFailure(t *testing.T) {
+	now := time.Now().UTC()
+	scheduler, err := New(Config{Now: func() time.Time { return now }, Random: func(time.Duration) (time.Duration, error) { return 0, nil },
+		Check: func(context.Context) (Result, error) { return Result{Version: "2026.10.08.1", Deferred: true}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if state := scheduler.Snapshot(); state.Failure != "" || state.Failures != 0 || !state.NextCheckAt.Equal(now.Add(DefaultRetryFloor)) {
+		t.Fatalf("deferred check state = %+v, want no failure and a retry after %v", state, DefaultRetryFloor)
+	}
+}

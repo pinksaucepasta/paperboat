@@ -18,6 +18,11 @@ func (c *windowsController) automaticCheck(ctx context.Context) (autoupdate.Resu
 	if c.config.Source.Distribution == installsource.Custom {
 		return autoupdate.Result{Version: c.activeVersion}, nil
 	}
+	// As Unix (automatic_unix.go): a stopped or disabled machine is left as it is, no download, no failure, checked
+	// again soon. Signed-out Windows machines are not yet told apart here (no daemon-state probe in this updater).
+	if !c.config.AutomaticUpdateEligible() {
+		return autoupdate.Result{Version: c.activeVersion, Deferred: true}, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, maxUpdateControlTimeout)
 	defer cancel()
 	settings, err := machineUpdateSettings(c.config.StateRoot, c.config.AutomaticChecks, nil)

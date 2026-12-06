@@ -153,6 +153,15 @@ func (config WindowsConfig) LocalDaemonReady() bool {
 	return hostinstall.WindowsLocalDaemonServiceReady(config.OwnerSID, config.RuntimeStateRoot)
 }
 
+// AutomaticUpdateEligible is a machine the automatic updater acts on: not stopped by its owner, local daemon running
+// and not Disabled (user decision 2026-12-07).
+func (config WindowsConfig) AutomaticUpdateEligible() bool {
+	return windowsAutomaticEligible(config.OwnerSID, config.RuntimeStateRoot)
+}
+
+// windowsAutomaticEligible is a variable only so tests can replace the service and owner-stop probe.
+var windowsAutomaticEligible = hostinstall.WindowsAutomaticUpdateEligible
+
 func validWindowsConfig(config WindowsConfig) bool {
 	paths := []string{config.StateRoot, config.RuntimeStateRoot, config.Binary, config.BinaryRollback, config.BinaryStaged, config.TokenFile, config.InstallState}
 	for _, value := range paths {

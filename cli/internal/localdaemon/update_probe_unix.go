@@ -34,6 +34,9 @@ type UpdateProbe struct {
 	Machines                    uint32 `json:"machines"`
 	ControlPlaneUnavailableOnly bool   `json:"control_plane_unavailable_only"`
 	Running                     bool   `json:"running"`
+	// Enabled is the daemon's service enablement (systemd UnitFileState enabled; launchd: registered). The automatic
+	// updater acts only on an enabled, running, signed-in daemon (user decision 2026-12-07).
+	Enabled bool `json:"enabled"`
 	// Health is the codes of the daemon's health items, so a failed install names the step that failed.
 	Health []string `json:"health,omitempty"`
 	// HealthTitles are the same items' titles (they name the failing step, e.g. "the machine names step failed").
@@ -45,7 +48,8 @@ type UpdateProbe struct {
 // privileged updater's HOME, TMPDIR or XDG namespace.
 func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 	result := UpdateProbe{Schema: UpdateProbeSchema}
-	client, err := currentUserDaemonClient(ctx)
+	client, status, err := currentUserDaemon(ctx)
+	result.Enabled = status.Enabled
 	if err != nil || client == nil {
 		return result, err
 	}
@@ -83,26 +87,33 @@ func OpenConnectionsCurrentUser(ctx context.Context) (localapi.OpenConnections, 
 // currentUserDaemonClient returns a local API client for the enrolled user's daemon, or nil when it
 // is not installed or not running.
 func currentUserDaemonClient(ctx context.Context) (*localapi.Client, error) {
+	client, _, err := currentUserDaemon(ctx)
+	return client, err
+}
+
+// currentUserDaemon is currentUserDaemonClient with the daemon service's status.
+func currentUserDaemon(ctx context.Context) (*localapi.Client, service.NativeControllerStatus, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, err
+		return nil, service.NativeControllerStatus{}, err
 	}
 	environment, err := updateServiceEnvironment(runtime.GOOS, home, os.Geteuid())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, service.NativeControllerStatus{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, service.NativeControllerStatus{}, err
 	}
 	status, err := updateDaemonController().Inspect(ctx, "")
 	if err != nil || !status.Running {
-		return nil, err
+		return nil, status, err
 	}
 	paths, err := localapi.ResolvePaths(func(key string) string { return environment[key] }, home, os.Geteuid())
 	if err != nil {
-		return nil, err
+		return nil, status, err
 	}
-	return localapi.NewOwnerClient(paths.SocketPath, time.Second, os.Geteuid())
+	client, err := localapi.NewOwnerClient(paths.SocketPath, time.Second, os.Geteuid())
+	return client, status, err
 }
 
 func RestartCurrentUserForUpdate(ctx context.Context) error {

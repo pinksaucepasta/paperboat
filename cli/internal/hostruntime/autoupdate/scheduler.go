@@ -26,6 +26,9 @@ const (
 type Result struct {
 	Version string
 	Updated bool
+	// Deferred is a check that did nothing because the machine is not one the automatic updater acts on (stopped,
+	// disabled, signed out): no failure, and the next check comes after RetryFloor instead of the full interval.
+	Deferred bool
 }
 
 type Check func(context.Context) (Result, error)
@@ -216,7 +219,7 @@ func (s *Scheduler) runCheck(ctx context.Context, check Check) (Result, error) {
 		state.NextCheckAt = checkedAt.Add(s.config.RetryFloor)
 	} else if err == nil {
 		state.Failure, state.Failures = "", 0
-		if pending {
+		if pending || result.Deferred {
 			state.NextCheckAt = checkedAt.Add(s.config.RetryFloor)
 		} else {
 			state.NextCheckAt = checkedAt.Add(s.jitteredInterval(ctx))
