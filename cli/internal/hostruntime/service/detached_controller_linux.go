@@ -64,8 +64,7 @@ func detachedCommand(definitionPath string) (string, []string, []string, error) 
 	if err != nil {
 		return "", nil, nil, err
 	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || int(stat.Uid) != os.Geteuid() || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || info.Size() > 64<<10 {
+	if !info.Mode().IsRegular() || info.Size() > 64<<10 {
 		return "", nil, nil, ErrInvalidDefinition
 	}
 	body, err := io.ReadAll(io.LimitReader(file, 64<<10))

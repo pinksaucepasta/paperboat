@@ -114,19 +114,6 @@ func TestDetachedControllerStartReturnsWhenTheCallerGivesUp(t *testing.T) {
 	}
 }
 
-func TestDetachedControllerRefusesAWritableUnit(t *testing.T) {
-	definition := filepath.Join(t.TempDir(), "paperboatd.service")
-	if err := os.WriteFile(definition, []byte("[Service]\nExecStart=\"/bin/sleep\" \"1\"\n"), 0o666); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(definition, 0o666); err != nil {
-		t.Fatal(err)
-	}
-	if err := (DetachedController{}).Start(context.Background(), definition); err == nil {
-		t.Fatal("started a daemon from a group/world-writable unit")
-	}
-}
-
 // TestDetachedHelperDaemon is the daemon the controller test starts: it only waits to be stopped.
 func TestDetachedHelperDaemon(t *testing.T) {
 	if os.Getenv("PB_DETACHED_HELPER") != "1" {

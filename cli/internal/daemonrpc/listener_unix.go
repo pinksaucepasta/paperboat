@@ -14,11 +14,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/ospeer"
-	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
 // Listen takes a process lock that fences both stale-socket cleanup and the entire listener
-// lifetime. The protected parent prevents another OS user replacing either.
+// lifetime. Callers are authenticated by uid (checkPeer); the parent directories are the user's.
 func Listen(addr string) (net.Listener, error) {
 	path := strings.TrimPrefix(addr, "unix://")
 	if !filepath.IsAbs(path) {
@@ -28,17 +27,7 @@ func Listen(addr string) (net.Listener, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return nil, err
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() || info.Mode().Perm()&0022 != 0 || int(st.Uid) != os.Geteuid() {
-		return nil, fmt.Errorf("daemon socket directory must be owned by user %d and not writable by others (mode %s, stat type %T)", os.Geteuid(), info.Mode(), info.Sys())
-	}
-	if err := ownerpath.CheckAncestors(dir, os.Geteuid()); err != nil {
-		return nil, fmt.Errorf("daemon socket directory: %w", err)
-	}
+	// The user's own directory permissions are theirs to choose; peers are authenticated by uid (checkPeer).
 	lockPath := path + ".lock"
 	fd, err := syscall.Open(lockPath, syscall.O_CREAT|syscall.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0600)
 	if err != nil {
@@ -56,10 +45,9 @@ func Listen(addr string) (net.Listener, error) {
 			lock.Close()
 		}
 	}()
-	if info, err = os.Lstat(path); err == nil {
-		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || info.Mode()&os.ModeSocket == 0 || int(st.Uid) != os.Geteuid() {
-			return nil, errors.New("refusing to remove an unowned or non-socket daemon path")
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return nil, errors.New("refusing to remove a non-socket daemon path")
 		}
 		conn, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
 		if dialErr == nil {

@@ -3,13 +3,10 @@
 package localapi
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
 type Paths struct {
@@ -87,10 +84,10 @@ func ResolvePaths(environ func(string) string, home string, uid int) (Paths, err
 func userStateRoot(environ func(string) string, home string) (string, error) {
 	if runtime.GOOS == "linux" {
 		if base := environ("XDG_STATE_HOME"); base != "" {
-			if !filepath.IsAbs(base) {
-				return "", ErrInvalidConfig
+			// A relative XDG_STATE_HOME is ignored, as the XDG spec says, and the default is used.
+			if filepath.IsAbs(base) {
+				return filepath.Join(filepath.Clean(base), "paperboat"), nil
 			}
-			return filepath.Join(filepath.Clean(base), "paperboat"), nil
 		}
 		return filepath.Join(home, ".local", "state", "paperboat"), nil
 	}
@@ -108,7 +105,7 @@ func linuxRuntimeBase(environ func(string) string, uid int) (string, error) {
 	if candidate == "" {
 		candidate = filepath.Join("/run/user", strconv.Itoa(uid))
 	} else if !filepath.IsAbs(candidate) {
-		return "", ErrInvalidConfig
+		candidate = filepath.Join("/run/user", strconv.Itoa(uid)) // relative values are ignored (XDG spec)
 	}
 	if safeOwnerDirectory(candidate, uid) {
 		return candidate, nil
@@ -123,15 +120,17 @@ func ensureOwnerDirectory(path string, uid int) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || fileOwner(info) != uid || info.Mode().Perm()&0o077 != 0 {
-		if err != nil {
-			return err
-		}
-		return ErrUnsafeSocket
+	// This is Paperboat's own directory: keep it 0700 when it is ours. How the user set up the directories
+	// above it (owner, mode, links) is their choice and never refused.
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
 	}
-	if err := ownerpath.CheckAncestors(path, uid); err != nil {
-		return errors.Join(ErrUnsafeSocket, err)
+	if !info.IsDir() {
+		return ErrInvalidConfig
+	}
+	if fileOwner(info) == uid && info.Mode().Perm()&0o077 != 0 {
+		return os.Chmod(path, 0o700)
 	}
 	return nil
 }

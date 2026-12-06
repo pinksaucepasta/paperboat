@@ -37,7 +37,7 @@ func TestResolvePathsUsesCanonicalStateAndSafeRuntimeFallback(t *testing.T) {
 	}
 }
 
-func TestResolvePathsUsesSafeRuntimeAndRejectsRelativeOverrides(t *testing.T) {
+func TestResolvePathsUsesSafeRuntimeAndIgnoresRelativeOverrides(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux XDG runtime overrides")
 	}
@@ -66,8 +66,10 @@ func TestResolvePathsUsesSafeRuntimeAndRejectsRelativeOverrides(t *testing.T) {
 	} else {
 		environment["TMPDIR"] = "relative"
 	}
-	if _, err := ResolvePaths(func(key string) string { return environment[key] }, home, os.Geteuid()); err == nil {
-		t.Fatal("relative override was accepted")
+	// A relative XDG value is ignored (XDG spec) and the default is used, never an error.
+	paths, err = ResolvePaths(func(key string) string { return environment[key] }, home, os.Geteuid())
+	if err != nil || paths.StateRoot != filepath.Join(home, ".local", "state", "paperboat") {
+		t.Fatalf("relative override: paths=%#v err=%v", paths, err)
 	}
 }
 
@@ -125,7 +127,38 @@ func TestRootSocketIgnoresTheLoginSessionRuntimeDirectory(t *testing.T) {
 	if err != nil || base != "" {
 		t.Fatalf("root runtime base = %q, %v", base, err)
 	}
-	if _, err := linuxRuntimeBase(func(string) string { return "relative" }, 1000); err == nil {
-		t.Fatal("relative XDG_RUNTIME_DIR was accepted")
+	if base, err := linuxRuntimeBase(func(string) string { return "relative" }, 1000); err != nil || base == "relative" {
+		t.Fatalf("relative XDG_RUNTIME_DIR = %q, %v; want the default", base, err)
+	}
+}
+
+// The user's own directory permissions never block Paperboat: a loose state parent (group-writable home, 0777
+// ~/.local) is accepted and only Paperboat's own directories are kept 0700.
+func TestResolvePathsAcceptsLooseUserParents(t *testing.T) {
+	home := localAPITestDir(t)
+	loose := filepath.Join(home, "loose")
+	if err := os.Mkdir(loose, 0o777); err != nil || os.Chmod(loose, 0o777) != nil {
+		t.Fatal(err)
+	}
+	environment := map[string]string{"XDG_STATE_HOME": loose}
+	paths, err := ResolvePaths(func(key string) string { return environment[key] }, filepath.Join(loose, "home"), os.Geteuid())
+	if err != nil {
+		t.Fatalf("loose parent refused: %v", err)
+	}
+	if info, err := os.Stat(paths.StateRoot); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("state root %s: %v %v", paths.StateRoot, info, err)
+	}
+	if info, _ := os.Stat(loose); info.Mode().Perm() != 0o777 {
+		t.Fatal("the user's directory was changed")
+	}
+	// Paperboat's own directory loosened afterwards is put back to 0700, not refused.
+	if err := os.Chmod(paths.StateRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolvePaths(func(key string) string { return environment[key] }, filepath.Join(loose, "home"), os.Geteuid()); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(paths.StateRoot); info.Mode().Perm() != 0o700 {
+		t.Fatalf("own directory mode %v", info.Mode().Perm())
 	}
 }
