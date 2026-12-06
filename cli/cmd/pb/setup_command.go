@@ -19,6 +19,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
@@ -251,9 +253,15 @@ func setupCommand() *cobra.Command {
 			ctx := actionContext(command, nil)
 			client, err := installDependenciesOf(ctx.Context).setupBackend(ctx)
 			if err != nil && signInCredentialsMissing(err) {
-				// Signed out (a reset, a revoked computer): sign in here instead of stopping (user decision 12-07).
-				// That sign-in also adds this computer, so setup is then done.
-				return setupSignInFirst(command)
+				// Signed out (a reset, a revoked computer): sign in here instead of stopping (user decision 12-07), then
+				// set up as asked. A sign-in whose approval already added this computer has nothing left to set up.
+				if err = setupSignInFirst(command); err != nil {
+					return err
+				}
+				if setupComputerAdded(ctx) {
+					return nil
+				}
+				client, err = installDependenciesOf(ctx.Context).setupBackend(ctx)
 			}
 			if err != nil {
 				return err
@@ -605,13 +613,21 @@ func setupSignInFirst(command *cobra.Command) error {
 			args = append(args, "--"+name, value)
 		}
 	}
-	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput {
-		args = append(args, "--json")
-	}
+	// Never --json: setup's own JSON result is what its caller reads; the sign-in link goes to stderr.
 	login := newRootCommand()
 	login.SetArgs(args)
-	login.SetOut(command.OutOrStdout())
+	login.SetOut(command.ErrOrStderr())
 	login.SetErr(command.ErrOrStderr())
 	login.SetIn(command.InOrStdin())
 	return login.ExecuteContext(command.Context())
+}
+
+// setupComputerAdded reports whether this computer is now a machine of the account (its local identity has one).
+func setupComputerAdded(ctx *command.Context) bool {
+	cfg, err := config.Load(ctx.String("config"))
+	if err != nil {
+		return false
+	}
+	machineID, err := authDependenciesOf(ctx.Context).localMachineID(cfg)
+	return err == nil && machineID != ""
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
@@ -327,7 +328,7 @@ func TestReaddWithoutAdministratorRightsStillSignsIn(t *testing.T) {
 		d.freshCleanup = func(*cobra.Command) error {
 			*s.steps = append(*s.steps, "cleanup")
 			return freshResetCleanupError{err: errors.Join(
-				uninstallStepFailure{name: uninstallSystemRuntimeStep, err: errors.New("administrator rights required")},
+				uninstallStepFailure{name: uninstallSystemRuntimeStep, err: &hostruntimecmd.AdministratorRequiredError{Step: "remove system Paperboat runtime", Reason: "no terminal can ask for a password"}},
 				uninstallStepFailure{name: "remove user Paperboat state", err: errFreshResetStateRetained})}
 		}
 		d.purgeUserState = func(*cobra.Command, []string) error {
@@ -342,10 +343,31 @@ func TestReaddWithoutAdministratorRightsStillSignsIn(t *testing.T) {
 	if got := strings.Join(*s.steps, ","); got != "cleanup,purge,install,pair" {
 		t.Fatalf("steps=%s", got)
 	}
-	if strings.Count(out, "sudo pb setup") != 1 {
+	if strings.Count(out, "Run pb login again in a terminal where sudo can ask for your password") != 1 {
 		t.Fatalf("the left service and its command were not named once:\n%s", out)
 	}
 	if profile, err := s.profiles.Load(s.url); err != nil || profile.Account.ID != "usr_browser" {
 		t.Fatalf("sign-in not saved: %v %+v", err, profile)
+	}
+}
+
+// A daemon that could not be stopped for another reason keeps the strict gate: it could restart and pick up the new
+// sign-in, so nothing user-level is wiped and the re-add reports the incomplete reset.
+func TestReaddKeepsTheGateForADaemonThatDidNotStop(t *testing.T) {
+	s := newRemovedScenario(t, &loginDeviceFixture{})
+	s.ctx = withInstallDependencies(s.ctx, func(d *installDependencies) {
+		d.freshCleanup = func(*cobra.Command) error {
+			*s.steps = append(*s.steps, "cleanup")
+			return freshResetCleanupError{err: errors.Join(
+				uninstallStepFailure{name: "stop local daemon", err: errors.New("service still running")},
+				uninstallStepFailure{name: "remove user Paperboat state", err: errFreshResetStateRetained})}
+		}
+		d.purgeUserState = func(*cobra.Command, []string) error {
+			t.Fatal("user state wiped while the daemon may still run")
+			return nil
+		}
+	})
+	if _, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser", "--reauth"); err == nil {
+		t.Fatal("a re-add with a running daemon succeeded")
 	}
 }

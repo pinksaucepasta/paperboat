@@ -382,25 +382,61 @@ func signInStillAccepted(ctx context.Context, store config.ProfileStore, issuer 
 	return !errors.Is(err, api.ErrUnauthenticated)
 }
 
-// privilegedCleanupOnly reports a reset whose only failed steps need administrator rights (the daemon service, the
-// system runtime) or were skipped because of them (user state kept for a safe retry).
+// privilegedCleanupOnly reports a reset whose only failures are steps that need administrator rights this session does
+// not have (each such step's own error says so), plus the user-state step the gate then skipped. A daemon that could
+// not be stopped for any other reason keeps the strict gate: it could restart and pick up the new sign-in.
 func privilegedCleanupOnly(err error) bool {
-	steps := uninstallFailureStepNames(err)
-	if len(steps) == 0 {
+	failures := uninstallStepFailures(err)
+	if len(failures) == 0 {
 		return false
 	}
-	for _, step := range steps {
-		if step != "stop local daemon" && step != uninstallSystemRuntimeStep && step != "remove user Paperboat state" {
+	for _, failure := range failures {
+		switch failure.name {
+		case "remove user Paperboat state":
+			if !errors.Is(failure.err, errFreshResetStateRetained) {
+				return false
+			}
+		case "stop local daemon", uninstallSystemRuntimeStep:
+			var daemonAdmin *localdaemon.AdministratorRequiredError
+			var runtimeAdmin *hostruntimecmd.AdministratorRequiredError
+			if !errors.As(failure.err, &daemonAdmin) && !errors.As(failure.err, &runtimeAdmin) {
+				return false
+			}
+		default:
 			return false
 		}
 	}
 	return true
 }
 
-// leftSystemServiceLine names the one command that replaces the old system service a re-add could not remove.
+// uninstallStepFailures lists the named step failures inside a cleanup error (a bounded walk of joins and wraps).
+func uninstallStepFailures(err error) []uninstallStepFailure {
+	var found []uninstallStepFailure
+	remaining := []error{err}
+	for count := 0; len(remaining) > 0 && count < 64; count++ {
+		current := remaining[0]
+		remaining = remaining[1:]
+		if current == nil {
+			continue
+		}
+		if failure, ok := current.(uninstallStepFailure); ok {
+			found = append(found, failure)
+			continue
+		}
+		if joined, ok := current.(interface{ Unwrap() []error }); ok {
+			remaining = append(remaining, joined.Unwrap()...)
+		} else if next := errors.Unwrap(current); next != nil {
+			remaining = append(remaining, next)
+		}
+	}
+	return found
+}
+
+// leftSystemServiceLine names the one command that replaces the old system service a re-add could not remove or
+// reinstall: a sign-in from a terminal where the system can ask for administrator rights (never a root sign-in).
 func leftSystemServiceLine(goos string) string {
 	if goos == "windows" {
-		return "Paperboat left its old system service in place (removing it needs administrator rights). Run pb setup in an administrator terminal to replace it."
+		return "Paperboat left its old system service in place (replacing it needs administrator rights). Run pb login again and approve the Windows administrator prompt to replace it."
 	}
-	return "Paperboat left its old system service in place (removing it needs administrator rights). Run `sudo pb setup` to replace it."
+	return "Paperboat left its old system service in place (replacing it needs administrator rights). Run pb login again in a terminal where sudo can ask for your password to replace it."
 }
