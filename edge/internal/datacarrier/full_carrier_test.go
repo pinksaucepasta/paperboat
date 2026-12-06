@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -17,7 +19,18 @@ import (
 func TestOneCarrierHoldsTheDefaultStreamsAtOnce(t *testing.T) {
 	// The production time limits: the short ones of testCarrierConfig (1 s to write, a keepalive every 20 ms)
 	// close a stream or the whole carrier when a loaded runner schedules 16,384 streams late.
-	config := testCarrierConfig(defaultMaximumStreams)
+	streams := defaultMaximumStreams
+	if value := os.Getenv("PB_TEST_MAX_STREAMS"); value != "" {
+		// tools/remote-test.sh sets it for -race runs: 16,384 live streams under the race detector need several GB,
+		// more than a 1.6 GB test host's memory cap allows, and the cap kills the whole run with its ssh session.
+		// CI does not set it and holds the full default.
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit < 1 || limit > defaultMaximumStreams {
+			t.Fatalf("PB_TEST_MAX_STREAMS=%q: want a stream count from 1 to %d", value, defaultMaximumStreams)
+		}
+		streams = limit
+	}
+	config := testCarrierConfig(streams)
 	config.KeepAliveInterval, config.ConnectionWriteLimit = defaultKeepAliveInterval, defaultWriteLimit
 	config.StreamOpenLimit, config.StreamCloseLimit = defaultOpenLimit, defaultCloseLimit
 	edge, connector := dataCarrierPair(t, config)
@@ -43,8 +56,8 @@ func TestOneCarrierHoldsTheDefaultStreamsAtOnce(t *testing.T) {
 	defer cancel()
 	release := make(chan struct{})
 	var open, done sync.WaitGroup
-	errs := make(chan error, defaultMaximumStreams)
-	for i := range defaultMaximumStreams {
+	errs := make(chan error, streams)
+	for i := range streams {
 		open.Add(1)
 		done.Add(1)
 		go func() {
@@ -79,11 +92,11 @@ func TestOneCarrierHoldsTheDefaultStreamsAtOnce(t *testing.T) {
 		done.Wait()
 		t.Fatal(err)
 	}
-	if active := edge.ActiveStreams(); active != defaultMaximumStreams {
-		t.Errorf("%d streams are open, want %d", active, defaultMaximumStreams)
+	if active := edge.ActiveStreams(); active != streams {
+		t.Errorf("%d streams are open, want %d", active, streams)
 	}
 	if _, err := edge.OpenStream(context.Background(), testStreamOpen("route-a", "request-over-the-limit")); !errors.Is(err, ErrStreamLimit) {
-		t.Errorf("stream %d: %v, want the stream limit", defaultMaximumStreams+1, err)
+		t.Errorf("stream %d: %v, want the stream limit", streams+1, err)
 	}
 	close(release)
 	done.Wait()

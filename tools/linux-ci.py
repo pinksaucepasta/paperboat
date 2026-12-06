@@ -60,6 +60,8 @@ def run(host, module, pkgs, race, results, index, logdir):
     text = done.stdout + done.stderr
     failing = sorted(set(re.findall(r"^--- FAIL: (\S+)", text, re.M) + re.findall(r"^FAIL\s+(\S+)", text, re.M)))
     (logdir / f"{index}-{module}.log").write_text(text)
+    if done.returncode != 0 and not failing:
+        print(f"{host} {module}: exit {done.returncode} without a failing test; last output:\n" + "\n".join(text.splitlines()[-15:]), flush=True)
     results[index] = (host, module, len(pkgs), int(time.time() - start), done.returncode, failing[:6])
     print(f"{host} {module} ({len(pkgs)} pkgs): {'ok' if done.returncode == 0 else 'FAIL'} in {results[index][3]}s" + (f" failing: {failing[:6]}" if failing else ""), flush=True)
 

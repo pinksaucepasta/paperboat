@@ -82,8 +82,12 @@ else
 fi
 printf -v quoted ' %q' "$@"
 # Not exec: the EXIT trap releases the board lock. The script ends with this command's status.
-ssh -o BatchMode=yes -o ServerAliveInterval=30 "$host" \
-  "cap=; systemctl --user show-environment >/dev/null 2>&1 && cap='systemd-run --user --scope -q -p MemoryMax=60%'; lock='flock -w 3600'; command -v flock >/dev/null || lock='lockf -t 3600'; GITHUB_SHA=$full \$cap \$lock \$HOME/pb-remote-test/host.lock bash -s -- $module $worktree$quoted" <<'REMOTE'
+# A non-zero status always prints one line saying what died: 255 is ssh itself (connection lost), 2 is a usage or
+# flag error or a test binary panic, 1 is a test failure. Callers that capture the output (tools/linux-ci.py)
+# otherwise see an empty log for a run that failed before go test printed anything.
+rc=0
+ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$host" \
+  "cap=; systemctl --user show-environment >/dev/null 2>&1 && cap='systemd-run --user --scope -q -p MemoryMax=60%'; lock='flock -w 3600'; command -v flock >/dev/null || lock='lockf -t 3600'; GITHUB_SHA=$full \$cap \$lock \$HOME/pb-remote-test/host.lock bash -s -- $module $worktree$quoted" <<'REMOTE' || rc=$?
 set -euo pipefail
 umask 022 # a host default of 002 makes every t.TempDir group-writable, which the daemon socket check refuses
 module=$1 worktree=$2
@@ -103,6 +107,9 @@ if [ "$module" = prepush ]; then
 fi
 # Keep each job’s build cache separate from other jobs and the host default.
 export GOCACHE=$HOME/.cache/go-build-$worktree
+# A -race run holds several times its plain memory, and these hosts have ~1.6 GB under a 60% cap that kills the whole
+# run with its ssh session: tests that scale by memory read this limit (datacarrier's default-streams test); CI sets none.
+case " $* " in *" -race "*) export PB_TEST_MAX_STREAMS=1024 ;; esac
 cd "$HOME/pb-remote-test/$worktree/$module"
 go version
 wrapper=$HOME/pb-remote-test/$worktree/tools/testwrapper.py
@@ -112,3 +119,8 @@ case $module in server | edge | helper) ;; *) exec nice python3 "$wrapper" go te
 # One go test run: tools/pg-test-exec.sh (git archive ships tools/) gives each package a fresh database, packages in parallel.
 PAPERBOAT_TEST_DATABASE_DSN=$(cat "$HOME/.pb-test-pg-dsn") exec nice python3 "$wrapper" go test -p 2 -exec "$HOME/pb-remote-test/$worktree/tools/pg-test-exec.sh" "$@"
 REMOTE
+if [ "$rc" -ne 0 ]; then
+  echo "remote-test: FAILED rc=$rc module=$module host=$host sha=$sha args:$quoted" >&2
+  [ "$rc" -ne 255 ] || echo "remote-test: rc=255 means the ssh session itself ended (host out of memory or unreachable); check 'journalctl -k | grep -i oom' on $host" >&2
+fi
+exit "$rc"
