@@ -91,31 +91,7 @@ func (e *MaintenanceBusyTimeoutError) Unwrap() []error {
 }
 
 func prepareMaintenance(ctx context.Context, socket, tokenFile string, force bool, timeout time.Duration, ownerSID string) (func() error, error) {
-	info, err := os.Lstat(tokenFile)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() != 32 {
-		return nil, ErrInvalidRequest
-	}
-	file, err := os.Open(tokenFile)
-	if err != nil {
-		return nil, err
-	}
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		file.Close()
-		return nil, ErrInvalidRequest
-	}
-	token, readErr := io.ReadAll(io.LimitReader(file, 33))
-	closeErr := file.Close()
-	if readErr != nil || closeErr != nil {
-		return nil, errors.Join(readErr, closeErr)
-	}
-	if len(token) != 32 {
-		return nil, ErrInvalidRequest
-	}
-	client, err := hostdproto.NewClient(socket, token, timeout, ownerSID)
+	client, err := hostdTokenClient(socket, tokenFile, timeout, ownerSID)
 	if err != nil {
 		return nil, err
 	}
@@ -183,4 +159,33 @@ func ReplaceBundleSource(previous installsource.Source, previousPending bool, ca
 // know it, so a differing policy alone made a finished update report an unconfirmed commit.
 func sameCommittedArtifact(recorded, requested installsource.Source) bool {
 	return recorded.SameArtifact(requested) && recorded.Distribution == requested.Distribution
+}
+
+// hostdTokenClient opens hostd's lifecycle socket with the installation capability from its root-owned token file.
+func hostdTokenClient(socket, tokenFile string, timeout time.Duration, ownerSID string) (*hostdproto.Client, error) {
+	info, err := os.Lstat(tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() != 32 {
+		return nil, ErrInvalidRequest
+	}
+	file, err := os.Open(tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		file.Close()
+		return nil, ErrInvalidRequest
+	}
+	token, readErr := io.ReadAll(io.LimitReader(file, 33))
+	closeErr := file.Close()
+	if readErr != nil || closeErr != nil {
+		return nil, errors.Join(readErr, closeErr)
+	}
+	if len(token) != 32 {
+		return nil, ErrInvalidRequest
+	}
+	return hostdproto.NewClient(socket, token, timeout, ownerSID)
 }

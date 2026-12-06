@@ -110,6 +110,10 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 		}
 	}
 
+	if intent == unixSuppliedInstall && !coldCarrier {
+		releaseCommittedStartupFence(ctx, hostd, paths)
+	}
+
 	// The guard is a separate system component: the update keeps the replaced one restorable and puts
 	// it back if any later step fails, so a failed update leaves no component on the new version.
 	var guardRestore guardUndo
@@ -329,6 +333,31 @@ func prepareInstallMaintenance(ctx context.Context, hostd *service.Installer, pa
 	}
 	return prepareMaintenance(ctx, paths.hostdSocket, paths.hostdToken, force, timeout, "")
 }
+
+// releaseCommittedStartupFence lets the serving hostd drop the startup fence an earlier install left, before this
+// install writes its own install journal, native-install state or lifecycle journal (each makes the updater report
+// pending). Signed activations (unixPreparedUpdate) are not affected. hostd keeps that fence until the updater reports the earlier install committed, and
+// probes once a second. An earlier install whose pb was killed finishes in its root step on its own; the next
+// pb install takes the activation lock the moment that step ends and writes its own journals within that second,
+// so the updater reports this install pending, the fence never drops, and the maintenance admission below
+// refused it as busy (update matrix 12-05 S8, macOS: rerun after kill -9 failed, a retry ~30 s later passed).
+// hostd runs the commit check itself and keeps the fence if the install did not commit; a failure here only
+// leaves the admission below to refuse as before.
+func releaseCommittedStartupFence(ctx context.Context, hostd *service.Installer, paths installPaths) {
+	if running, err := hostdRunning(ctx, hostd); err != nil || !running {
+		return
+	}
+	client, err := hostdTokenClient(paths.hostdSocket, paths.hostdToken, startupFenceCheckWait, "")
+	if err != nil {
+		return
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, startupFenceCheckWait)
+	defer cancel()
+	_ = client.CompleteMaintenance(checkCtx)
+}
+
+// startupFenceCheckWait covers hostd's commit check (one updater status call, at most 3 s).
+const startupFenceCheckWait = 5 * time.Second
 
 // hostdHandover reports an update to another hostd generation: the candidate
 // imports the serving generation's listeners instead of replacing a stopped one.
