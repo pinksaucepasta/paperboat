@@ -14,17 +14,23 @@ type LocalImage struct {
 	Repo, Tag, ID string
 }
 
-// runtimeRole names the role a repository holds: "relay", "edge" or "" for any other image
-// (server, canary, base images), which pruning never touches.
-func runtimeRole(repo string) string {
-	name := repo[strings.LastIndex(repo, "/")+1:]
-	switch name {
-	case "relay", "paperboat-relay":
-		return "relay"
-	case "edge", "paperboat-edge":
-		return "edge"
+// runtimeRepos are the repositories a role's images come from: release images on ghcr and the
+// locally loaded names older deploys used. Any other repository (server, canary, unrelated
+// images) is never pruned, whatever its basename.
+var runtimeRepos = map[string][]string{
+	"relay": {"ghcr.io/pinksaucepasta/paperboat/relay", "paperboat-relay"},
+	"edge":  {"ghcr.io/pinksaucepasta/paperboat/edge", "paperboat-edge"},
+}
+
+// refRepoTag splits repo[:tag][@digest].
+func refRepoTag(ref string) (string, string) {
+	if i := strings.Index(ref, "@"); i >= 0 {
+		ref = ref[:i]
 	}
-	return ""
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		return ref[:i], ref[i+1:]
+	}
+	return ref, ""
 }
 
 // versionKey orders tags like v1.2.3 / 1.2.3-rc1 numerically; non-version tags sort first.
@@ -54,43 +60,57 @@ func versionLess(a, b string) bool {
 	return len(ka) < len(kb)
 }
 
-// PruneSet returns the relay/edge image IDs to remove. Per role it keeps the current image,
-// the previous installed image (rollback) and, when the previous is unknown or the same as the
-// current, the highest other version. Images used by any container and every image of another
-// repository are never returned.
-func PruneSet(local []LocalImage, current, previous map[string]string, inUse map[string]bool) []string {
-	keep := map[string]bool{}
-	for id := range inUse {
-		keep[id] = true
-	}
-	byRole := map[string][]LocalImage{}
-	for _, img := range local {
-		if role := runtimeRole(img.Repo); role != "" && img.ID != "" {
-			byRole[role] = append(byRole[role], img)
-		}
-	}
+// RoleImages is one installed role: its running and previous image refs and IDs.
+type RoleImages struct {
+	CurrentRef, CurrentID, PreviousRef, PreviousID string
+}
+
+// PruneSet returns the repo:tag refs to remove. Per role it keeps the current image, the
+// previous installed image (rollback) and, when the previous is unknown or the same as the
+// current, the highest version below the current one. Only the role's own repositories (and
+// those of its current/previous refs) are considered; images used by any container are kept.
+func PruneSet(local []LocalImage, roles map[string]RoleImages, inUse map[string]bool) []string {
 	var remove []string
-	seen := map[string]bool{}
-	for role, imgs := range byRole {
-		cur, prev := current[role], previous[role]
-		if cur != "" {
-			keep[cur] = true
+	for role, r := range roles {
+		if r.CurrentID == "" {
+			continue
 		}
-		if prev != "" && prev != cur {
-			keep[prev] = true
+		repos := map[string]bool{}
+		for _, repo := range runtimeRepos[role] {
+			repos[repo] = true
+		}
+		for _, ref := range []string{r.CurrentRef, r.PreviousRef} {
+			if ref != "" {
+				repo, _ := refRepoTag(ref)
+				repos[repo] = true
+			}
+		}
+		keep := map[string]bool{r.CurrentID: true}
+		var imgs []LocalImage
+		for _, img := range local {
+			if repos[img.Repo] && img.ID != "" && img.Tag != "" && img.Tag != "<none>" {
+				imgs = append(imgs, img)
+			}
+		}
+		if r.PreviousID != "" && r.PreviousID != r.CurrentID {
+			keep[r.PreviousID] = true
 		} else {
+			_, curTag := refRepoTag(r.CurrentRef)
 			sort.SliceStable(imgs, func(i, j int) bool { return versionLess(imgs[j].Tag, imgs[i].Tag) })
 			for _, img := range imgs {
-				if img.ID != cur && versionKey(img.Tag) != nil {
-					keep[img.ID] = true
-					break
+				if img.ID == r.CurrentID || versionKey(img.Tag) == nil {
+					continue
 				}
+				if versionKey(curTag) != nil && !versionLess(img.Tag, curTag) {
+					continue // a newer, failed or unused image is not the rollback target
+				}
+				keep[img.ID] = true
+				break
 			}
 		}
 		for _, img := range imgs {
-			if !keep[img.ID] && !seen[img.ID] {
-				seen[img.ID] = true
-				remove = append(remove, img.ID)
+			if !keep[img.ID] && !inUse[img.ID] {
+				remove = append(remove, img.Repo+":"+img.Tag)
 			}
 		}
 	}
@@ -102,21 +122,23 @@ func PruneSet(local []LocalImage, current, previous map[string]string, inUse map
 // other than the running and previous ones, then dangling build cache. Best effort: failures
 // are logged and never fail the install.
 func PruneRuntimeImages(ctx context.Context, current, previous Images) {
-	ids := func(i Images) map[string]string {
-		m := map[string]string{}
-		for role, ref := range map[string]string{"relay": i.Relay, "edge": i.Edge} {
-			if ref == "" {
-				continue
-			}
-			if id, err := resolvedImage(ctx, ref); err == nil {
-				m[role] = id
-			}
+	roles := map[string]RoleImages{}
+	for role, refs := range map[string][2]string{"relay": {current.Relay, previous.Relay}, "edge": {current.Edge, previous.Edge}} {
+		if refs[0] == "" {
+			continue
 		}
-		return m
+		// A role this installation does not run has no local image: nothing to prune for it.
+		id, err := resolvedImage(ctx, refs[0])
+		if err != nil {
+			continue
+		}
+		r := RoleImages{CurrentRef: refs[0], CurrentID: id, PreviousRef: refs[1]}
+		if refs[1] != "" {
+			r.PreviousID, _ = resolvedImage(ctx, refs[1])
+		}
+		roles[role] = r
 	}
-	cur := ids(current)
-	if cur["relay"] == "" && current.Relay != "" || cur["edge"] == "" && current.Edge != "" {
-		fmt.Fprintln(os.Stderr, "pbh: image cleanup skipped: running image identity unknown")
+	if len(roles) == 0 {
 		return
 	}
 	out, err := docker(ctx, "image", "ls", "--no-trunc", "--format", "{{.Repository}}\t{{.Tag}}\t{{.ID}}")
@@ -144,10 +166,10 @@ func PruneRuntimeImages(ctx context.Context, current, previous Images) {
 			return
 		}
 	}
-	for _, id := range PruneSet(local, cur, ids(previous), inUse) {
-		// No --force: Docker itself refuses an image a container still uses.
-		if _, err := docker(ctx, "rmi", id); err != nil {
-			fmt.Fprintf(os.Stderr, "pbh: remove old runtime image %s failed\n", id)
+	for _, ref := range PruneSet(local, roles, inUse) {
+		// By tag, no --force: Docker itself refuses an image a container still uses.
+		if _, err := docker(ctx, "rmi", ref); err != nil {
+			fmt.Fprintf(os.Stderr, "pbh: remove old runtime image %s failed\n", ref)
 		}
 	}
 	if _, err := docker(ctx, "builder", "prune", "-f"); err != nil {
