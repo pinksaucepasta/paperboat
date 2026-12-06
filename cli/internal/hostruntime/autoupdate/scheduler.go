@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"net"
 	"sync"
 	"time"
 
@@ -224,7 +225,14 @@ func (s *Scheduler) runCheck(ctx context.Context, check Check) (Result, error) {
 		if state.Failures < ^uint32(0) {
 			state.Failures++
 		}
+		// Offline (the release server unreachable) is no failure: the check retries with the same backoff and the update
+		// applies once the server answers. Prior art: tailscale ipn/ipnlocal/local.go:716, update decisions arrive only
+		// from the control plane, so an offline node simply does not update.
 		state.Failure = "check_failed"
+		var netErr net.Error
+		if errors.As(err, &netErr) {
+			state.Failure = ""
+		}
 		state.NextCheckAt = checkedAt.Add(s.retryDelay(state.Failures))
 	}
 	if s.config.NextCheck != nil {

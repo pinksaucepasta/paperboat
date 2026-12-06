@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"net"
+	"net/url"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -444,5 +446,33 @@ func TestSchedulerFailureRetriesAreJitteredAndCapped(t *testing.T) {
 		if delay := scheduler.Snapshot().NextCheckAt.Sub(now); delay <= 0 || delay > DefaultRetryLimit {
 			t.Fatalf("retry after %d failures is %v, want within (0, %v]", scheduler.Snapshot().Failures, delay, DefaultRetryLimit)
 		}
+	}
+}
+
+// Update matrix S11 P3: an automatic check while the release server is unreachable is no failure (pb update status shows
+// none); it backs off like any failed check and the next check, once the server answers, applies the update.
+func TestSchedulerOfflineCheckIsNoFailureAndRetries(t *testing.T) {
+	now := time.Now().UTC()
+	offline := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	var result error = fmt.Errorf("fetch signed metadata: %w", &url.Error{Op: "Get", URL: "https://example.test/metadata", Err: offline})
+	scheduler, err := New(Config{Now: func() time.Time { return now }, Random: func(time.Duration) (time.Duration, error) { return 0, nil },
+		Check: func(context.Context) (Result, error) {
+			return Result{Version: "2026.10.08.2", Updated: result == nil}, result
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = scheduler.CheckNow(context.Background()); err == nil {
+		t.Fatal("the offline check reported success")
+	}
+	if state := scheduler.Snapshot(); state.Failure != "" || state.Failures != 1 || !state.NextCheckAt.After(now) {
+		t.Fatalf("offline check state = %+v, want no failure and a backoff", state)
+	}
+	result = nil
+	if _, err = scheduler.CheckNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if state := scheduler.Snapshot(); state.Failure != "" || state.Failures != 0 || !state.Updated {
+		t.Fatalf("check after the server came back = %+v", state)
 	}
 }
