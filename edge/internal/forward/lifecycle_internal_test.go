@@ -569,3 +569,65 @@ func TestPerPeerStreamCapCountsEveryLinkOfThePeer(t *testing.T) {
 		t.Fatalf("link counts first=%d second=%d after every release", first.active.Load(), second.active.Load())
 	}
 }
+
+type heldKeys []string
+
+func (h heldKeys) Held() []string { return h }
+
+// keepTCP accepts every injected connection and holds it open until the test ends.
+type keepTCP struct{}
+
+func (keepTCP) InjectTCP(net.Conn, uint16) error { return nil }
+
+// TestForwardCapSharedAcrossLinksOfOnePeer drives serveForward end to end: with MaxStreamsPerPeer N, a peer that fills
+// N slots over one link is refused (busy) for the next visitor over its second link too. Counted per link (#133) the
+// second link started from zero and the N+1th visitor was accepted.
+func TestForwardCapSharedAcrossLinksOfOnePeer(t *testing.T) {
+	key := nodemesh.TCPKey(2222)
+	m := internalMesh(t, &stubHolders{}, nil)
+	m.cfg.MaxStreamsPerPeer = 2
+	m.cfg.Held = heldKeys{key}
+	m.cfg.TCPInjector = keepTCP{}
+	m.refreshHeld()
+	b := testPeer("b", 1, "")
+	setPeers(t, m, b)
+	first, farFirst := testLink(t, m, b)
+	second, farSecond := testLink(t, m, b)
+	open := func(l *link, far *yamux.Session) string {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			st, err := l.sess.AcceptStream()
+			if err != nil {
+				return
+			}
+			m.serveForward(m.ctx, l, st)
+		}()
+		st, err := far.OpenStream(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = st.SetDeadline(time.Now().Add(5 * time.Second))
+		if err := nodemesh.WriteMessage(st, nodemesh.Open{V: 1, Name: key, Visitor: "192.0.2.7:4000", From: "b", Hop: nodemesh.ForwardHop}); err != nil {
+			t.Fatal(err)
+		}
+		var ack nodemesh.OpenAck
+		if err := nodemesh.ReadMessage(st, &ack); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		if ack.OK {
+			return "ok"
+		}
+		return ack.Refusal
+	}
+	for i := range 2 {
+		if got := open(first, farFirst); got != "ok" {
+			t.Fatalf("visitor %d under the cap: %q", i+1, got)
+		}
+	}
+	if got := open(second, farSecond); got != nodemesh.RefusalBusy {
+		t.Fatalf("visitor over the cap on the peer's second link: %q, want %q", got, nodemesh.RefusalBusy)
+	}
+}
