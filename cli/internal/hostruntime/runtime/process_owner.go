@@ -159,8 +159,8 @@ func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.Update
 	//paperboat:allow-source-policy default-http owner=process-owner reason=socket-timeout-bounds-loopback-call
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		// The worker registers the transaction on Target, so every operation goes to it; a stopped machine's hostd is
-		// parked and answers the target through ParkedUpdateGate instead (update matrix S2/S5 P3).
+		// The worker registers the transaction on Target, so every operation goes to it. A stopped machine's hostd is
+		// parked and answers no gate: the automatic updater acts only on a running machine (user decision 2026-12-07).
 		return hostdproto.UpdateGateResponse{}, err
 	}
 	defer res.Body.Close()
@@ -170,22 +170,6 @@ func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.Update
 	var result hostdproto.UpdateGateResponse
 	err = json.NewDecoder(http.MaxBytesReader(nil, res.Body, 64<<10)).Decode(&result)
 	return result, err
-}
-
-// ParkedUpdateGate is the update gate of hostd stopped by its owner (`pb down`): no worker runs, so it answers only the
-// target, which the machine id fixes, and refuses every mutating operation. The automatic updater resolves a stopped
-// machine's failure domain through it and still updates it (update matrix S2/S5 P3).
-func ParkedUpdateGate(machineID string) hostdproto.UpdateGateHandler {
-	return parkedUpdateGate(machineID)
-}
-
-type parkedUpdateGate string
-
-func (m parkedUpdateGate) HandleUpdateGate(_ context.Context, r hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
-	if r.Operation == hostdproto.UpdateGateTarget && m != "" && r.Validate() == nil {
-		return hostdproto.UpdateGateResponse{Target: standaloneTarget(string(m))}, nil
-	}
-	return hostdproto.UpdateGateResponse{}, hostdproto.ErrNotReady
 }
 
 // OpenSSHStreams asks the active worker how many managed SSH connections it bridges. A worker from

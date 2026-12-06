@@ -334,7 +334,7 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 		return err
 	}
 	if hostdproto.OwnerStoppedAt(ownerPath) {
-		return parkWindowsHostd(ctx, output, socket, statePath, ownerPath, sid, install.MachineID, token)
+		return parkWindowsHostd(ctx, output, socket, statePath, ownerPath, sid, token)
 	}
 	// The worker's final observation reads the flag: after `pb service stop` it is the offline goodbye.
 	if err := os.Setenv(hostruntime.OwnerStoppedFileEnv, ownerPath); err != nil {
@@ -1046,13 +1046,12 @@ func parseWindowsWorkerStatus(line, state, workerID string) (hostdproto.Status, 
 var _ = gort.GOARCH
 
 // parkWindowsHostd is hostd stopped by its owner: no host runtime, no worker, no presence. Only the owner
-// operations and the update gate's target are answered on the owner-only pipe; `pb service start` clears the flag and the nonzero exit
+// operations are answered on the owner-only pipe; `pb service start` clears the flag and the nonzero exit
 // makes the SCM recovery action restart hostd serving.
-func parkWindowsHostd(ctx context.Context, output io.Writer, socket, statePath, ownerPath, sid, machineID string, token []byte) error {
+func parkWindowsHostd(ctx context.Context, output io.Writer, socket, statePath, ownerPath, sid string, token []byte) error {
 	changed := make(chan struct{}, 1)
 	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, SID: sid, Token: token, APIMin: 1, APIMax: 1,
-		UpdateGate: hostruntime.ParkedUpdateGate(machineID),
-		Owner:      &hostdproto.OwnerSwitch{Path: ownerPath, Parked: true, Changed: func() { signalOwnerChange(changed) }}})
+		Owner: &hostdproto.OwnerSwitch{Path: ownerPath, Parked: true, Changed: func() { signalOwnerChange(changed) }}})
 	if err != nil {
 		return err
 	}

@@ -444,13 +444,12 @@ func handleStackDumpSignal(sink io.Writer) (stop func()) {
 }
 
 // parkHostd is hostd stopped by its owner: no host runtime, no worker, no presence. It answers only the owner
-// operations and the update gate's target (the updater still updates a stopped machine) on the lifecycle socket; `pb service start` clears the flag and the nonzero exit restarts hostd
+// operations on the lifecycle socket; `pb service start` clears the flag and the nonzero exit restarts hostd
 // serving (systemd Restart=, launchd KeepAlive SuccessfulExit=false).
 func parkHostd(ctx context.Context, output io.Writer, notifier *service.ProcessNotifier, socket, statePath, ownerPath string, token []byte) error {
 	changed := make(chan struct{}, 1)
 	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1,
-		UpdateGate: hostruntime.ParkedUpdateGate(os.Getenv("PAPERBOAT_MACHINE_ID")),
-		Owner:      &hostdproto.OwnerSwitch{Path: ownerPath, Parked: true, Changed: func() { signalOwnerChange(changed) }}})
+		Owner: &hostdproto.OwnerSwitch{Path: ownerPath, Parked: true, Changed: func() { signalOwnerChange(changed) }}})
 	if err != nil {
 		return err
 	}
