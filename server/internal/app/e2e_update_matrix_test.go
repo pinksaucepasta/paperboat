@@ -776,6 +776,9 @@ func (m *mx) noAutomaticUpdate(before mxSnap) error {
 			return fmt.Errorf("%s changed: %v -> %v", name, pair[0], pair[1])
 		}
 	}
+	if m.st.after != nil { // what the state promises beyond "unchanged" (S4/S5: still revoked on the server)
+		return m.st.after(m, before, after)
+	}
 	return nil
 }
 

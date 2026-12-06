@@ -605,7 +605,15 @@ func (e *e2eCore) pairToken(name, token string) error {
 func (e *e2eCore) diagnose() {
 	for _, log := range []string{"server.log", "edge.log"} {
 		if raw, err := os.ReadFile(filepath.Join(e.work, log)); err == nil {
-			e.t.Logf("--- %s (last lines)\n%s", log, lastLines(string(raw), 80))
+			// A crash dump's last lines are its bottom frames: print where it starts too.
+			text := string(raw)
+			for _, marker := range []string{"panic:", "fatal error:", "WARNING: DATA RACE"} {
+				if at := strings.Index(text, marker); at >= 0 {
+					e.t.Logf("--- %s (%s)\n%s", log, marker, firstLines(text[at:], 60))
+					break
+				}
+			}
+			e.t.Logf("--- %s (last lines)\n%s", log, lastLines(text, 80))
 		}
 	}
 	for _, name := range e.machines {
@@ -650,4 +658,12 @@ func lastBytes(s string, n int) string {
 func lastLines(s string, n int) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	return strings.Join(lines[max(0, len(lines)-n):], "\n")
+}
+
+func firstLines(s string, n int) string {
+	lines := strings.SplitN(s, "\n", n+1)
+	if len(lines) > n {
+		lines = lines[:n]
+	}
+	return strings.Join(lines, "\n")
 }
