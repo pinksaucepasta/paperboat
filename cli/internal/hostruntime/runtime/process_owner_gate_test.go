@@ -42,3 +42,18 @@ func TestProcessOwnerProxiesTheUpdateTargetToARunningWorker(t *testing.T) {
 		t.Fatalf("target = %+v, %v, worker calls %d; want the worker's answer", response.Target, err, calls.Load())
 	}
 }
+
+// hostd stopped by its owner serves no worker; its gate answers the target from the machine id and refuses the rest.
+func TestParkedUpdateGateAnswersOnlyTheTarget(t *testing.T) {
+	gate := ParkedUpdateGate("mch_01")
+	response, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil))
+	if err != nil || response.Target != standaloneTarget("mch_01") {
+		t.Fatalf("parked target = %+v, %v", response.Target, err)
+	}
+	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateCandidate, nil)); err == nil {
+		t.Fatal("a parked hostd answered a mutating gate operation")
+	}
+	if _, err := ParkedUpdateGate("").HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil)); err == nil {
+		t.Fatal("a parked hostd without a machine id answered the target")
+	}
+}
