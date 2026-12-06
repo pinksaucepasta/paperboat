@@ -349,7 +349,8 @@ func otherProfileServes(ctx context.Context, cfg *config.Config) *localdaemon.Ot
 }
 
 // signInStillAccepted reports whether the saved sign-in can be read and the server has not rejected it.
-// A network failure is not a rejection: the sign-in is kept as it is.
+// A network failure is not a rejection: the sign-in is kept. A rejected expired access token asks for a
+// new approval too, which pb login then does (user decision 12-07).
 func signInStillAccepted(ctx context.Context, store config.ProfileStore, issuer string) bool {
 	credential, err := store.CredentialFor(issuer)
 	if err != nil {

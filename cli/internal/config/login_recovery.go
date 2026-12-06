@@ -2,8 +2,10 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // browserLoginRef names the pending browser sign-in for this issuer and profile directory.
@@ -31,19 +33,40 @@ func (s ProfileStore) AbandonLocalSignIn(issuer string) error {
 	} else if s.Secrets != nil {
 		_ = s.Secrets.Delete(s.browserLoginRef(normalized)) // a locked keyring keeps it; it is never read again
 	}
+	if err := ensureProfileDirectory(filepath.Dir(s.profilePath(normalized))); err != nil {
+		errs = append(errs, err)
+	}
+	// The same lock as every profile writer: a daemon refresh never resurrects what is removed here.
+	lock := newSharedLock(s.profilePath(normalized) + ".lock")
+	if err := lock.Lock(); err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	defer func() { _ = lock.Unlock() }()
 	for _, path := range []string{s.profilePath(normalized), s.authTransactionPath(normalized), s.refreshAttemptPath(normalized)} {
-		if err := os.Remove(path); err != nil && !credentialAbsenceOnly(err) {
-			errs = append(errs, err)
-		}
+		errs = append(errs, removeOrMoveAside(path))
 	}
 	return errors.Join(errs...)
+}
+
+// removeOrMoveAside removes a file of Paperboat's own state; what cannot be removed (a directory in its
+// place, an entry left by another owner) is moved aside so a new one can be written.
+func removeOrMoveAside(path string) error {
+	err := os.Remove(path)
+	if err == nil || credentialAbsenceOnly(err) {
+		return nil
+	}
+	if renameErr := os.Rename(path, fmt.Sprintf("%s.replaced-%d", path, time.Now().UnixNano())); renameErr != nil {
+		return errors.Join(err, renameErr)
+	}
+	return nil
 }
 
 // PrepareSignIn makes this issuer's local state ready for a new sign-in: staged changes recover and a saved
 // sign-in, if any, has its secrets. Otherwise that state is abandoned (AbandonLocalSignIn), never refused.
 func (s ProfileStore) PrepareSignIn(issuer string) error {
-	if s.signInStateUsable(issuer) {
-		return nil
+	usable, err := s.signInStateUsable(issuer)
+	if err != nil || usable {
+		return err
 	}
 	if err := s.AbandonLocalSignIn(issuer); err != nil {
 		return err
@@ -51,15 +74,22 @@ func (s ProfileStore) PrepareSignIn(issuer string) error {
 	return s.Recover(issuer)
 }
 
-func (s ProfileStore) signInStateUsable(issuer string) bool {
-	if s.Recover(issuer) != nil {
-		return false
+// signInStateUsable reports whether the local state can be used as it is. Another sign-in or refresh holding
+// the profile lock is an error, never a reason to drop a sign-in that may be valid.
+func (s ProfileStore) signInStateUsable(issuer string) (bool, error) {
+	if err := s.Recover(issuer); errors.Is(err, errSharedLockTimeout) {
+		return false, errors.Join(ErrLoginInProgress, err)
+	} else if err != nil {
+		return false, nil
 	}
 	if _, err := s.Load(issuer); errors.Is(err, ErrNoCredentials) {
-		return true
+		return true, nil
 	} else if err != nil {
-		return false
+		return false, nil
 	}
 	_, err := s.CredentialFor(issuer)
-	return err == nil
+	if errors.Is(err, errSharedLockTimeout) {
+		return false, errors.Join(ErrLoginInProgress, err)
+	}
+	return err == nil, nil
 }

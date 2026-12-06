@@ -57,6 +57,16 @@ func TestLoginStartsFromDamagedLocalState(t *testing.T) {
 	if err := store.Secrets.Set("probe", "1"); err != nil {
 		t.Fatalf("file store unusable after repair: %v", err)
 	}
+	// A directory where the profile file belongs is moved aside, not refused.
+	if err := os.MkdirAll(filepath.Join(store.profilePath(normalized), "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonLocalSignIn(issuer); err != nil {
+		t.Fatalf("a directory in place of the profile stopped sign-in: %v", err)
+	}
+	if _, err := os.Lstat(store.profilePath(normalized)); !os.IsNotExist(err) {
+		t.Fatalf("profile path still occupied: %v", err)
+	}
 	// Something else where the secret directory belongs is moved aside, not refused.
 	if err := os.RemoveAll(secrets); err != nil {
 		t.Fatal(err)
