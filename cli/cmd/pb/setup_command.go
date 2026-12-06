@@ -250,6 +250,11 @@ func setupCommand() *cobra.Command {
 			sshUser := bareWindowsAccountName(account.Username)
 			ctx := actionContext(command, nil)
 			client, err := installDependenciesOf(ctx.Context).setupBackend(ctx)
+			if err != nil && signInCredentialsMissing(err) {
+				// Signed out (a reset, a revoked computer): sign in here instead of stopping (user decision 12-07).
+				// That sign-in also adds this computer, so setup is then done.
+				return setupSignInFirst(command)
+			}
 			if err != nil {
 				return err
 			}
@@ -591,3 +596,22 @@ func registeredSSHTarget(machine api.UserMachine, generation int64) api.MachineS
 // hostMachineName is the machine name a hostname gives, sanitized like Tailscale exactly as
 // bootstrap does: "Zoë's_Build.local" becomes zoes-build-local.
 func hostMachineName(host string) string { return machinename.Sanitize(host) }
+
+// setupSignInFirst runs pb login with this command's global options and output.
+func setupSignInFirst(command *cobra.Command) error {
+	args := []string{"login"}
+	for _, name := range []string{"config", "server", "workspace"} {
+		if value, err := command.Flags().GetString(name); err == nil && value != "" {
+			args = append(args, "--"+name, value)
+		}
+	}
+	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput {
+		args = append(args, "--json")
+	}
+	login := newRootCommand()
+	login.SetArgs(args)
+	login.SetOut(command.OutOrStdout())
+	login.SetErr(command.ErrOrStderr())
+	login.SetIn(command.InOrStdin())
+	return login.ExecuteContext(command.Context())
+}

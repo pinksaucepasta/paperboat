@@ -154,9 +154,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	}
 	const generic = "Paperboat could not finish the command. Check the current state before retrying; run `pb doctor` if this continues."
 	if failure.kind == commandRejected {
-		if _, accountCredentials := soleCommandOwner(err).(*sessionauth.CredentialFailure); accountCredentials && onlyEnvironmentFailureLeaves(err, func(leaf error) bool {
-			return leaf == config.ErrSecretNotFound || leaf == config.ErrNoCredentials
-		}) {
+		if signInCredentialsMissing(err) {
 			return "Paperboat sign-in credentials are unavailable. " + dashboardEnrollmentGuidance + " Then retry."
 		}
 		if rejected, ok := soleCommandOwner(err).(commandRejection); ok && rejected.valid() {
@@ -537,3 +535,11 @@ func localPathFailure(err *os.PathError) string {
 }
 
 const localServiceUnavailableMessage = "This computer's Paperboat service is not running, so the command could not be sent. Run `pb login` to start it (or `pb doctor` to see why it stopped), then retry."
+
+// signInCredentialsMissing reports a command that failed only because this computer has no readable sign-in.
+func signInCredentialsMissing(err error) bool {
+	_, accountCredentials := soleCommandOwner(err).(*sessionauth.CredentialFailure)
+	return accountCredentials && onlyEnvironmentFailureLeaves(err, func(leaf error) bool {
+		return leaf == config.ErrSecretNotFound || leaf == config.ErrNoCredentials
+	})
+}

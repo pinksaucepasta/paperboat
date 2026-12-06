@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
@@ -95,5 +98,38 @@ func TestLoginPrintsSignInLinkFromAnyLocalState(t *testing.T) {
 				t.Fatalf("the switch to the file store was not named:\n%s", out)
 			}
 		})
+	}
+}
+
+// pb setup on a signed-out computer (after pb reset, or revoked) signs in instead of stopping with
+// "sign-in credentials are unavailable" (oracle 12-07, user decision).
+func TestSetupSignedOutStartsSignIn(t *testing.T) {
+	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{10}, 32))
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/device/authorize":
+			writeAPIData(t, w, map[string]any{"device_code": code, "user_code": "SETU-P123", "verification_uri": srv.URL + "/cli/authorize", "verification_uri_complete": srv.URL + "/cli/authorize?code=SETU-P123", "expires_in": 600, "interval": 1})
+		case "/v1/auth/device/token":
+			w.WriteHeader(400)
+			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "access_denied"}})
+		case "/v1/auth/device/cancel":
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	path, _ := browserLoginFixture(t, srv.URL)
+	ctx := loginDeviceContext(t, srv, nil)
+	ctx = withHostDependencies(ctx, func(d *hostDependencies) { d.openBrowser = func(string) error { return nil } })
+	ctx = withInstallDependencies(ctx, func(d *installDependencies) {
+		d.setupBackend = func(*command.Context) (*api.Client, error) {
+			return nil, &sessionauth.CredentialFailure{Cause: config.ErrNoCredentials}
+		}
+	})
+	out, _ := runBrowserLogin(t, ctx, path, "setup")
+	if !strings.Contains(out, "/cli/authorize?code=SETU-P123") || strings.Contains(out, "credentials are unavailable") {
+		t.Fatalf("setup did not start a sign-in:\n%s", out)
 	}
 }
