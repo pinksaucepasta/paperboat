@@ -166,7 +166,18 @@ func TestProductionEnvironmentKeyCustodySurvivesDesktopToService(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", address.Text())
-	if !clientconfig.CredentialStoreAvailable() {
+	// A login keyring locked over SSH cannot be used without a prompt (oracle 12-07): it must read as unavailable.
+	locked, err := prop.Export(bus, "/org/freedesktop/secrets/collection/login", prop.Map{"org.freedesktop.Secret.Collection": {"Locked": &prop.Prop{Value: true, Writable: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clientconfig.CredentialStoreAvailable() || !clientconfig.CredentialStoreLocked() {
+		t.Fatal("a locked login keyring was treated as usable")
+	}
+	if err := locked.Set("org.freedesktop.Secret.Collection", "Locked", dbus.MakeVariant(false)); err != nil {
+		t.Fatal(err)
+	}
+	if !clientconfig.CredentialStoreAvailable() || clientconfig.CredentialStoreLocked() {
 		t.Fatal("desktop fixture does not expose a usable Secret Service collection")
 	}
 	root := filepath.Join(t.TempDir(), "runtime")
