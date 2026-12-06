@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/spf13/cobra"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -99,7 +100,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	}
 	cfg.ServerURL = issuer
 	deps := authDependenciesOf(c.Context)
-	store, err := loginProfileStore(c.Context, cfg, issuer)
+	store, err := loginProfileStore(c.Context, c.ErrWriter, cfg, issuer)
 	if err != nil {
 		return err
 	}
@@ -127,7 +128,11 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		}
 		old, e := store.Load(issuer)
 		if e != nil && !errors.Is(e, config.ErrNoCredentials) {
-			return e
+			// Unreadable since the store was opened: sign in as if signed out (user decision 12-07).
+			if err := store.AbandonLocalSignIn(issuer); err != nil {
+				return err
+			}
+			old, e = config.Profile{}, config.ErrNoCredentials
 		}
 		if state.DeviceCode == "" {
 			if e == nil && !c.Bool("reauth") && !c.Bool("change-account") {
@@ -416,24 +421,46 @@ func daemonRefreshFailureMessage(err error) string {
 // loginProfileStore is the credential store a sign-in saves to. Without an OS credential store
 // (a headless Linux machine or container) the first sign-in uses owner-only files, as recorded in the
 // config; saved credentials that need the configured store are never replaced silently.
-func loginProfileStore(ctx context.Context, cfg *config.Config, issuer string) (config.ProfileStore, error) {
+// loginProfileStore opens the profile store a sign-in writes to. Sign-in never depends on old local state
+// and never stops to have the environment fixed (Tailscale model, user decision 12-07): when the system
+// keyring cannot be used here (locked over SSH, none on a headless host) the protected file store takes
+// over and one line says so; secrets left in the unusable keyring are abandoned, never read. A sign-in
+// that cannot be read or recovered (revoked, half reset, damaged or wrongly owned files) is forgotten,
+// so the caller asks for a new approval.
+func loginProfileStore(ctx context.Context, w io.Writer, cfg *config.Config, issuer string) (config.ProfileStore, error) {
+	if !cfg.Auth.AllowFileFallback && !authDependenciesOf(ctx).credentialStoreAvailable() {
+		cfg.Auth.AllowFileFallback = true
+		if err := cfg.Save(); err != nil {
+			return config.ProfileStore{}, err
+		}
+		if w != nil {
+			fmt.Fprintln(w, "The system keyring cannot be used in this session; Paperboat keeps this sign-in in its protected file store.")
+		}
+	}
 	store, err := config.ProfileStoreFor(cfg)
 	if err != nil {
 		return store, err
 	}
-	if !cfg.Auth.AllowFileFallback && !authDependenciesOf(ctx).credentialStoreAvailable() {
-		if _, e := store.Load(issuer); e == nil {
-			return store, errors.New("saved credentials require the configured credential store; unlock it before signing in again")
-		} else if !errors.Is(e, config.ErrNoCredentials) {
-			return store, e
-		}
-		cfg.Auth.AllowFileFallback = true
-		if err = cfg.Save(); err != nil {
-			return store, err
-		}
-		if store, err = config.ProfileStoreFor(cfg); err != nil {
-			return store, err
-		}
+	if loginStoreUsable(store, issuer) {
+		return store, nil
+	}
+	if err := store.AbandonLocalSignIn(issuer); err != nil {
+		return store, err
 	}
 	return store, store.Recover(issuer)
+}
+
+// loginStoreUsable reports whether this issuer's local sign-in state can be used as it is: staged changes
+// recover, and a saved sign-in (if any) has its secrets.
+func loginStoreUsable(store config.ProfileStore, issuer string) bool {
+	if store.Recover(issuer) != nil {
+		return false
+	}
+	if _, err := store.Load(issuer); errors.Is(err, config.ErrNoCredentials) {
+		return true
+	} else if err != nil {
+		return false
+	}
+	_, err := store.CredentialFor(issuer)
+	return err == nil
 }

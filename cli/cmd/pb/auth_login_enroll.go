@@ -166,6 +166,10 @@ func offerLoginChoices(c *command.Context, store config.ProfileStore, issuer str
 	}
 	summary += "."
 	if c.Bool("json") || !hostDependenciesOf(c.Context).isTerminal() {
+		if !signInStillAccepted(c.Context, store, issuer) {
+			// Revoked or unreadable: a new approval is the only way forward, so ask for it (user decision 12-07).
+			return true, nil
+		}
 		_, err := fmt.Fprintln(c.ErrWriter, summary+" Run pb login --fresh to remove this computer's setup and add it again, or --reauth or --change-account to sign in again.")
 		return false, err
 	}
@@ -342,4 +346,15 @@ func otherProfileServes(ctx context.Context, cfg *config.Config) *localdaemon.Ot
 		return nil
 	}
 	return &localdaemon.OtherProfileError{Existing: existing, Requested: filepath.Clean(requested)}
+}
+
+// signInStillAccepted reports whether the saved sign-in can be read and the server has not rejected it.
+// A network failure is not a rejection: the sign-in is kept as it is.
+func signInStillAccepted(ctx context.Context, store config.ProfileStore, issuer string) bool {
+	credential, err := store.CredentialFor(issuer)
+	if err != nil {
+		return false
+	}
+	_, err = api.New(issuer, credential, authDependenciesOf(ctx).httpClient()).Me(ctx)
+	return !errors.Is(err, api.ErrUnauthenticated)
 }

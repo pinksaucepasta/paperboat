@@ -59,31 +59,13 @@ func (s ProfileStore) WithBrowserLogin(issuer string, fn func(*BrowserLoginState
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Unlock()) }()
-	ref := "browser-login-v1-" + profileKey(normalized+"\x00"+filepath.Clean(s.Path))
-	var state BrowserLoginState
-	encoded, err := s.Secrets.Get(ref)
-	if err != nil && !credentialAbsenceOnly(err) {
-		return safeConfigCause("pending login state could not be loaded", err)
-	}
-	if err == nil {
-		if len(encoded) > 4<<10 {
-			return errors.New("pending login exceeds storage limit")
-		}
-		decoder := json.NewDecoder(strings.NewReader(encoded))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&state); err != nil {
-			return safeConfigCause("pending login is invalid", err)
-		}
-		b, e := json.Marshal(state)
-		if e != nil {
-			return safeConfigCause("pending login state could not be validated", e)
-		}
-		if string(b) != encoded {
-			return errors.New("pending login is invalid")
-		}
-		if err = validateBrowserLogin(state, normalized); err != nil {
-			return err
-		}
+	ref := s.browserLoginRef(normalized)
+	// A pending sign-in that cannot be read back (damaged, from another version, or in a store that is
+	// unreachable now) is dropped: sign-in then asks for a new approval instead of stopping (user decision 12-07).
+	state, loadErr := s.loadBrowserLogin(ref, normalized)
+	if loadErr != nil {
+		state = BrowserLoginState{}
+		_ = s.Secrets.Delete(ref)
 	}
 	save := func() error {
 		if state == (BrowserLoginState{}) {
@@ -134,4 +116,31 @@ func validateBrowserLogin(s BrowserLoginState, issuer string) error {
 		}
 	}
 	return nil
+}
+
+func (s ProfileStore) loadBrowserLogin(ref, normalized string) (BrowserLoginState, error) {
+	var state BrowserLoginState
+	encoded, err := s.Secrets.Get(ref)
+	if credentialAbsenceOnly(err) {
+		return state, nil
+	}
+	if err != nil {
+		return state, safeConfigCause("pending login state could not be loaded", err)
+	}
+	if len(encoded) > 4<<10 {
+		return state, errors.New("pending login exceeds storage limit")
+	}
+	decoder := json.NewDecoder(strings.NewReader(encoded))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&state); err != nil {
+		return BrowserLoginState{}, safeConfigCause("pending login is invalid", err)
+	}
+	b, err := json.Marshal(state)
+	if err != nil || string(b) != encoded {
+		return BrowserLoginState{}, errors.New("pending login is invalid")
+	}
+	if err := validateBrowserLogin(state, normalized); err != nil {
+		return BrowserLoginState{}, err
+	}
+	return state, nil
 }

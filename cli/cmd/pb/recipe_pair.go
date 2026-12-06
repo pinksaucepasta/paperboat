@@ -55,7 +55,7 @@ func recipePair(c *command.Context, tokenText string, setupArgs []string) error 
 		return invocationError(err)
 	}
 	cfg.ServerURL = issuer
-	store, err := loginProfileStore(c.Context, cfg, issuer)
+	store, err := loginProfileStore(c.Context, c.ErrWriter, cfg, issuer)
 	if err != nil {
 		return err
 	}
