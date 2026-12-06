@@ -467,7 +467,7 @@ func routeRemoveCommand() *cobra.Command {
 		}
 		return tunnelOutput(command, out, fmt.Sprintf("Removed route %s; the tunnel is preserved; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation)))
 	})
-	command.Flags().String("confirm", "", "six-character confirmation code from the preview")
+	addYesFlag(command)
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command

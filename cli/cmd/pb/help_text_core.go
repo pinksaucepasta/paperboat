@@ -27,16 +27,16 @@ server removes the setting.`,
   pb config sync validate --repository config-repo --json`},
 	"pb config sync apply": {Example: `
   pb config sync apply
-  pb config sync apply --confirm A1B2C3`},
+  pb config sync apply --yes`},
 	"pb session rename": {Example: `
   pb session rename Studio sess-1234 demo`},
 	"pb session close": {Example: `
   pb session close Studio sess-1234
   pb session close Studio --all
-  pb session close Studio --all --confirm A1B2C3`},
+  pb session close Studio --all --yes`},
 	"pb session delete": {Example: `
   pb session delete Studio sess-1234
-  pb session delete Studio --all --confirm A1B2C3`},
+  pb session delete Studio --all --yes`},
 	"pb new": {Example: `
   pb new
   pb new --name demo`},

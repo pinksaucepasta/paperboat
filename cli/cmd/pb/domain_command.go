@@ -151,7 +151,7 @@ func domainRemoveCommandV1() *cobra.Command {
 		_, err = fmt.Fprintf(c.OutOrStdout(), "Removed %s. Its DNS records stay at your provider.\n", domain.Hostname)
 		return err
 	}}
-	c.Flags().String("confirm", "", "six-character confirmation code from the preview")
+	addYesFlag(c)
 	c.Flags().Bool("json", false, "print JSON")
 	return c
 }

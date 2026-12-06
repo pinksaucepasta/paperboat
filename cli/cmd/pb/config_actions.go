@@ -423,7 +423,7 @@ func configForceCobraCommand() *cobra.Command {
 		Use: "force <pull|push> <environment> [path]", Short: "Force a scoped configuration direction",
 		Args: commandArgs(cobra.RangeArgs(2, 3)), RunE: actionRun(configForce),
 	}
-	command.Flags().String("confirm", "", "six-character confirmation code from the preview")
+	addYesFlag(command)
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }

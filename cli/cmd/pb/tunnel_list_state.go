@@ -144,7 +144,7 @@ func tunnelStateCommand(action string) *cobra.Command {
 		return tunnelOutput(command, out, fmt.Sprintf("%s tunnel %s; status: %s", tunnelActionPastTense(action), out.Tunnel.ID, status))
 	})
 	if action == "delete" {
-		command.Flags().String("confirm", "", "six-character confirmation code from the preview")
+		addYesFlag(command)
 	}
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)

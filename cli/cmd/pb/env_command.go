@@ -303,7 +303,7 @@ func environmentVariablesCobraCommand() *cobra.Command {
 	unset.Flags().String("team", "", "team scope; cannot be combined with --machine")
 	unset.Flags().String("machine", "", "Private device override in the active workspace; omitted uses your global values")
 	unset.Flags().String("vault", "", "remove the name from this named vault instead of your ENV")
-	unset.Flags().String("confirm", "", "six-character confirmation code from the preview")
+	addYesFlag(unset)
 	unset.Flags().Bool("json", false, "print redacted JSON metadata")
 
 	root.AddCommand(list, set, unset)

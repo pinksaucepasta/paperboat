@@ -130,7 +130,7 @@ func domainRemoveCommand() *cobra.Command {
 		}
 		return tunnelOutput(command, out, fmt.Sprintf("Removed %s from tunnel %s; status: %s", current.Hostname, tunnelID, tunnelOperationHuman(out.Operation)))
 	})
-	command.Flags().String("confirm", "", "six-character confirmation code from the preview")
+	addYesFlag(command)
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command

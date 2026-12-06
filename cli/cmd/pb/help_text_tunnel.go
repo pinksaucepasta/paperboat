@@ -156,7 +156,7 @@ temporary preview instead.
 ` + confirmNote,
 		Example: `
   pb tunnel delete web
-  pb tunnel delete web --confirm A1B2C3 --json`},
+  pb tunnel delete web --yes --json`},
 	"pb tunnel stop": {
 		Long: `Stop a temporary preview (the ephemeral lifecycle) by its preview ID. A durable tunnel's ID
 (tunnel_...) is refused: use pb tunnel pause or pb tunnel delete for those.`,
@@ -200,7 +200,7 @@ with route update, route remove, domain add and inspect. Page with --cursor and 
 ` + confirmNote,
 		Example: `
   pb tunnel route remove web route_xyz
-  pb tunnel route remove web route_xyz --confirm A1B2C3`},
+  pb tunnel route remove web route_xyz --yes`},
 	"pb tunnel route update": {
 		Long: `Change the fields you name on one route; the rest stay as they are. The flags are the ones of
 route add. --clear-* flags remove a single override (the Host override, path prefix, TLS server
@@ -234,7 +234,7 @@ hostnames with pb tunnel domain add and withdraw them with pb tunnel domain remo
 ` + confirmNote,
 		Example: `
   pb tunnel domain remove web app.example.com
-  pb tunnel domain remove web app.example.com --confirm A1B2C3`},
+  pb tunnel domain remove web app.example.com --yes`},
 	"pb tunnel policy": {
 		Long: `Manage permission to open a private port on a machine when someone asks for it, without
 making a tunnel first. A policy authorizes one exact machine port for private or team access. It

@@ -96,7 +96,7 @@ func sessionCobraCommand() *cobra.Command {
 		if child.name == "rename" {
 			entry.Flags().Bool("json", false, "print JSON")
 		} else {
-			entry.Flags().String("confirm", "", "six-character confirmation code from the preview")
+			addYesFlag(entry)
 			entry.Flags().Bool("json", false, "print JSON")
 			entry.Flags().Bool("all", false, child.name+" all sessions in the environment")
 		}
@@ -219,7 +219,7 @@ func sessionRename(c *command.Context) error {
 func sessionClose(c *command.Context) error {
 	all := c.Bool("all")
 	if c.Args().Len() < 1 || c.Args().Len() > 2 || all && c.Args().Len() != 1 {
-		return localArgumentError("usage: pb session close <environment> [<session>] [--all] [--confirm CODE]")
+		return localArgumentError("usage: pb session close <environment> [<session>] [--all] [--yes]")
 	}
 	client, err := backendClient(c)
 	if err != nil {
@@ -322,7 +322,7 @@ func sessionClose(c *command.Context) error {
 func sessionDelete(c *command.Context) error {
 	all := c.Bool("all")
 	if c.Args().Len() < 1 || c.Args().Len() > 2 || all && c.Args().Len() != 1 {
-		return localArgumentError("usage: pb session delete <environment> [<session>] [--all] [--confirm CODE]")
+		return localArgumentError("usage: pb session delete <environment> [<session>] [--all] [--yes]")
 	}
 	client, err := backendClient(c)
 	if err != nil {

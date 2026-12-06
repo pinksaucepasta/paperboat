@@ -29,7 +29,7 @@ func configCobraCommand() *cobra.Command {
 		{"status [environment]", "Show configuration synchronization status", cobra.MaximumNArgs(1), configStatus, func(c *cobra.Command) { c.Flags().Bool("json", false, "print JSON") }},
 		{"unassign <environment>", "Remove a config repository assignment", cobra.ExactArgs(1), configUnassign, func(c *cobra.Command) {
 			c.Flags().Bool("json", false, "print JSON")
-			c.Flags().String("confirm", "", "six-character confirmation code from the preview")
+			addYesFlag(c)
 		}},
 		{"approve <environment>", "Approve the currently reviewed pull revision", cobra.ExactArgs(1), configApproveRevision, jsonFlag},
 		{"team-default-set <team> <repository>", "Set a team's default pull repository", cobra.ExactArgs(2), configTeamDefaultSet, jsonFlag},

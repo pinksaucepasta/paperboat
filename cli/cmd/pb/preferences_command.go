@@ -116,7 +116,7 @@ the invalid file. --json displays preferences without starting the editor.`
 		}
 		return preferenceResult(c, map[string]any{"reset": true, "path": path}, "Local preferences reset.")
 	}}
-	reset.Flags().String("confirm", "", "six-character confirmation code from the preview")
+	addYesFlag(reset)
 	explain := &cobra.Command{Use: "explain -- <arguments...>", Short: "Show command expansion without executing it", Args: commandArgs(cobra.MinimumNArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		// Only use explicit input arguments; resolution performs no command execution.
 		root := newRootCommand()

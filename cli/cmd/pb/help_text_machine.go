@@ -54,21 +54,18 @@ Revoking a machine that is already disconnected reports success. If the device w
 compromised, rotate your ENV keys afterwards.`,
 		Example: `
   pb machine revoke old-laptop
-  pb machine revoke old-laptop --confirm K3M9QX --json`},
+  pb machine revoke old-laptop --yes --json`},
 	"pb machine availability": {
 		Long: `Choose whether a machine may sleep. --mode allow-sleep lets it sleep when idle; --mode
 keep-awake keeps it available while idle, which can raise battery use and heat and keep a laptop
-awake with the lid closed, so it needs a confirmation (--confirm, below).
+awake with the lid closed, so pb prints a one-line note when you choose it.
 
 
 The setting is saved first. The command then waits up to 5 seconds for the machine to report
 that it applied it and says either "applied" or "saved; application is pending" (for example
-while the machine is offline).
-
-` + confirmNote + `(Only keep-awake needs it.)`,
+while the machine is offline).`,
 		Example: `
   pb machine availability db --mode keep-awake
-  pb machine availability db --mode keep-awake --confirm K3M9QX
   pb machine availability db --mode allow-sleep`},
 	"pb access": {
 		Long: `Open private access to something that is never published: a service on one of your

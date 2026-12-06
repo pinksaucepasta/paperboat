@@ -33,7 +33,7 @@ your provider are not touched; delete them there.
 ` + confirmNote,
 		Example: `
   pb domain remove dev.example.com
-  pb domain remove dev.example.com --confirm A1B2C3`},
+  pb domain remove dev.example.com --yes`},
 	"pb port name list": {Example: `
   pb port name list
   pb port name list --json`},

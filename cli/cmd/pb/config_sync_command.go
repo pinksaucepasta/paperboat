@@ -64,7 +64,7 @@ release also publishes it as config-sync.schema.json, which a file's "$schema" k
 		cmd.Flags().String("repository", "", "registered repository ID or name for initial bootstrap")
 		cmd.Flags().Bool("json", false, "print safe effective projection as JSON")
 		if operation == "apply" {
-			cmd.Flags().String("confirm", "", "six-character confirmation code from the preview")
+			addYesFlag(cmd)
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
 			return runConfigSyncSourceCommand(cmd, args, operation == "apply")

@@ -20,7 +20,6 @@ func lookupHelpText(path string) (helpText, bool) {
 	return helpText{}, false
 }
 
-// confirmNote explains the two-step confirmation every destructive command shares (confirmMutation).
-const confirmNote = `Confirmation is two steps. Run the command without --confirm: it changes nothing, shows what
-would happen and prints a six-character code (exit status 2). Run the same command again with
---confirm CODE within 5 minutes. The code works once and only for that exact command and target.`
+// confirmNote explains the confirmation every destructive command shares (confirmMutation).
+const confirmNote = `Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
+the command needs --yes.`

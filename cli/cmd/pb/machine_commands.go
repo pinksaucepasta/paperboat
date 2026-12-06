@@ -168,7 +168,7 @@ func machineRevokeCommand() *cobra.Command {
 		}
 		return reportMachineRevoked(cobraCommand, jsonOutput, userMachineID, alias, "confirmed")
 	}}
-	revoke.Flags().String("confirm", "", "six-character confirmation code from the preview")
+	addYesFlag(revoke)
 	revoke.Flags().Bool("json", false, "print JSON")
 	return revoke
 }
@@ -190,9 +190,7 @@ func machineAvailabilityCommand() *cobra.Command {
 			return friendlyCommandError(err)
 		}
 		if mode == "keep_awake" {
-			if err := confirmMutation(command, fmt.Sprintf("machine-keep-awake:%s:%d", machine.ID, machine.Availability.DesiredVersion), fmt.Sprintf("Keep machine %s (%s) available while idle? This can increase battery use and heat and keep a closed-lid machine awake.", machine.Alias, machine.ID)); err != nil {
-				return err
-			}
+			fmt.Fprintf(command.ErrOrStderr(), "Note: %s stays awake while idle, which can use more battery and keep a closed-lid machine awake.\n", machine.Alias)
 		}
 		jsonOutput, _ := command.Flags().GetBool("json")
 		if !jsonOutput {
@@ -218,7 +216,6 @@ func machineAvailabilityCommand() *cobra.Command {
 		return nil
 	}}
 	availability.Flags().String("mode", "", "availability mode: allow-sleep or keep-awake")
-	availability.Flags().String("confirm", "", "six-character confirmation code for keep-awake mode")
 	availability.Flags().Bool("json", false, "print JSON")
 	return availability
 }
