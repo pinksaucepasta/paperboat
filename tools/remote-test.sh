@@ -109,15 +109,21 @@ fi
 export GOCACHE=$HOME/.cache/go-build-$worktree
 # A -race run holds several times its plain memory, and these hosts have ~1.6 GB under a 60% cap that kills the whole
 # run with its ssh session: tests that scale by memory read this limit (datacarrier's default-streams test); CI sets none.
-case " $* " in *" -race "*) export PB_TEST_MAX_STREAMS=1024 ;; esac
+# Two packages at once under -race on such a host also starve each other (edgehttp's 1,100-handshake test timed out
+# dialling 3 of 3 times on pbvm3 while another package ran): one package at a time below 4 GB.
+parallel=2
+case " $* " in *" -race "*)
+  export PB_TEST_MAX_STREAMS=1024
+  [ "$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99)" -ge 4 ] || parallel=1 ;;
+esac
 cd "$HOME/pb-remote-test/$worktree/$module"
 go version
 wrapper=$HOME/pb-remote-test/$worktree/tools/testwrapper.py
 # A host with ~/.pb-test-pg-dsn runs PostgreSQL suites like CI: each package gets its own fresh database.
-case $module in server | edge | helper) ;; *) exec nice python3 "$wrapper" go test -p 2 "$@" ;; esac # no database suites elsewhere
-[ -f "$HOME/.pb-test-pg-dsn" ] || exec nice python3 "$wrapper" go test -p 2 "$@"
+case $module in server | edge | helper) ;; *) exec nice python3 "$wrapper" go test -p "$parallel" "$@" ;; esac # no database suites elsewhere
+[ -f "$HOME/.pb-test-pg-dsn" ] || exec nice python3 "$wrapper" go test -p "$parallel" "$@"
 # One go test run: tools/pg-test-exec.sh (git archive ships tools/) gives each package a fresh database, packages in parallel.
-PAPERBOAT_TEST_DATABASE_DSN=$(cat "$HOME/.pb-test-pg-dsn") exec nice python3 "$wrapper" go test -p 2 -exec "$HOME/pb-remote-test/$worktree/tools/pg-test-exec.sh" "$@"
+PAPERBOAT_TEST_DATABASE_DSN=$(cat "$HOME/.pb-test-pg-dsn") exec nice python3 "$wrapper" go test -p "$parallel" -exec "$HOME/pb-remote-test/$worktree/tools/pg-test-exec.sh" "$@"
 REMOTE
 if [ "$rc" -ne 0 ]; then
   echo "remote-test: FAILED rc=$rc module=$module host=$host sha=$sha args:$quoted" >&2
