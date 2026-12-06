@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -297,5 +298,54 @@ func TestLoginReaddStopsBeforeTheWipeWhenTheStaleNoteCannotBeCleared(t *testing.
 	_, err = runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser", "--reauth")
 	if err == nil || !strings.Contains(err.Error(), "replacement note") || len(*s.steps) != 0 {
 		t.Fatalf("err=%v steps=%v", err, *s.steps)
+	}
+}
+
+// pb login --api-token re-adds a computer the server removed, as a browser sign-in does (U5 open item 1).
+func TestAPITokenLoginAddsRemovedComputerBack(t *testing.T) {
+	s := newRemovedScenario(t, &loginDeviceFixture{})
+	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--api-token", "pbat_"+strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatalf("login --api-token: %v\n%s", err, out)
+	}
+	if got := strings.Join(*s.steps, ","); got != "cleanup,install,pair" || *s.token != "readd-token" || s.f.enrollCalls != 1 {
+		t.Fatalf("steps=%s token=%q enrollments=%d", got, *s.token, s.f.enrollCalls)
+	}
+	if !strings.Contains(out, "This computer was removed from browser@example.test; adding it again.") || !strings.Contains(out, "with an API token") {
+		t.Fatalf("output:\n%s", out)
+	}
+	if profile, err := s.profiles.Load(s.url); err != nil || profile.Account.ID != "usr_browser" {
+		t.Fatalf("sign-in not saved after the wipe: %v %+v", err, profile)
+	}
+}
+
+// Without a terminal or sudo the re-add cannot remove the old system service: the user-level part is wiped anyway,
+// the sign-in finishes, and one line names the command that replaces the service (U5 open item 2).
+func TestReaddWithoutAdministratorRightsStillSignsIn(t *testing.T) {
+	s := newRemovedScenario(t, &loginDeviceFixture{})
+	s.ctx = withInstallDependencies(s.ctx, func(d *installDependencies) {
+		d.freshCleanup = func(*cobra.Command) error {
+			*s.steps = append(*s.steps, "cleanup")
+			return freshResetCleanupError{err: errors.Join(
+				uninstallStepFailure{name: uninstallSystemRuntimeStep, err: errors.New("administrator rights required")},
+				uninstallStepFailure{name: "remove user Paperboat state", err: errFreshResetStateRetained})}
+		}
+		d.purgeUserState = func(*cobra.Command, []string) error {
+			*s.steps = append(*s.steps, "purge")
+			return s.profiles.Delete(s.url)
+		}
+	})
+	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser", "--reauth")
+	if err != nil || strings.Contains(out, "reset was incomplete") {
+		t.Fatalf("login: %v\n%s", err, out)
+	}
+	if got := strings.Join(*s.steps, ","); got != "cleanup,purge,install,pair" {
+		t.Fatalf("steps=%s", got)
+	}
+	if strings.Count(out, "sudo pb setup") != 1 {
+		t.Fatalf("the left service and its command were not named once:\n%s", out)
+	}
+	if profile, err := s.profiles.Load(s.url); err != nil || profile.Account.ID != "usr_browser" {
+		t.Fatalf("sign-in not saved: %v %+v", err, profile)
 	}
 }

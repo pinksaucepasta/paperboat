@@ -31,6 +31,7 @@ type installDependencies struct {
 	setupBackend       func(*command.Context) (*api.Client, error)
 	setupPrerequisites func(context.Context) (uint16, error) // Windows: OpenSSH, with an administrator prompt
 	freshCleanup       func(*cobra.Command) error
+	purgeUserState     func(*cobra.Command, []string) error
 	rememberReplaced   func() (string, error)
 	replaceMachine     func(*command.Context, string, string) error
 	freshExecutable    func() (string, error)
@@ -53,6 +54,7 @@ func defaultInstallDependencies() installDependencies {
 		setupBackend:       backendClient,
 		setupPrerequisites: setupPlatformHostPrerequisites,
 		freshCleanup:       runFreshEnrollmentCleanup,
+		purgeUserState:     purgeUserPaperboatState,
 		rememberReplaced:   rememberReplacedMachine,
 		replaceMachine:     replaceUserMachine,
 		freshExecutable:    existingFreshEnrollmentExecutable,

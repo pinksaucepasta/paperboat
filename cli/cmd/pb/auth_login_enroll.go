@@ -254,17 +254,39 @@ func startFresh(c *command.Context, replacesRecord bool) error {
 		// anything is wiped, so a failure here leaves the working setup untouched.
 		return fmt.Errorf("clear the old replacement note before resetting this computer: %w", err)
 	}
+	leftSystemService := false
 	if err := installDependenciesOf(c.Context).freshCleanup(cobraCommand); err != nil {
-		return err
+		// Re-adding a removed computer (no terminal or sudo, U5): its record is gone, so its old identity is dead and the
+		// user-level part is wiped regardless; a root-owned piece that needs administrator rights is left in place and
+		// named, never a reason to fail the sign-in (user decision 12-07). --fresh keeps the strict reset.
+		if replacesRecord || !privilegedCleanupOnly(err) {
+			return err
+		}
+		preserved, inboxErr := freshResetPreserved(cobraCommand)
+		if inboxErr != nil {
+			return err
+		}
+		if purgeErr := installDependenciesOf(c.Context).purgeUserState(cobraCommand, preserved); purgeErr != nil {
+			return errors.Join(err, purgeErr)
+		}
+		leftSystemService = true
 	}
 	executable, source, err := installDependenciesOf(c.Context).runningSource()
-	if err != nil {
-		return fmt.Errorf("reinstall after cleanup: %w", err)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(c.Context, suppliedInstallTimeout(runtime.GOOS))
+		_, err = installDependenciesOf(c.Context).installExecutable(ctx, executable, source, "", selectedInstallServer(cobraCommand))
+		cancel()
 	}
-	ctx, cancel := context.WithTimeout(c.Context, suppliedInstallTimeout(runtime.GOOS))
-	defer cancel()
-	if _, err = installDependenciesOf(c.Context).installExecutable(ctx, executable, source, "", selectedInstallServer(cobraCommand)); err != nil {
-		return fmt.Errorf("reinstall after cleanup: %w", err)
+	if err != nil {
+		if replacesRecord {
+			return fmt.Errorf("reinstall after cleanup: %w", err)
+		}
+		leftSystemService = true // sign-in still finishes; adding the computer then says what it needs
+	}
+	if leftSystemService {
+		if _, err := fmt.Fprintln(c.ErrWriter, leftSystemServiceLine(runtime.GOOS)); err != nil {
+			return err
+		}
 	}
 	if !replacesRecord {
 		return nil
@@ -358,4 +380,27 @@ func signInStillAccepted(ctx context.Context, store config.ProfileStore, issuer 
 	}
 	_, err = api.New(issuer, credential, authDependenciesOf(ctx).httpClient()).Me(ctx)
 	return !errors.Is(err, api.ErrUnauthenticated)
+}
+
+// privilegedCleanupOnly reports a reset whose only failed steps need administrator rights (the daemon service, the
+// system runtime) or were skipped because of them (user state kept for a safe retry).
+func privilegedCleanupOnly(err error) bool {
+	steps := uninstallFailureStepNames(err)
+	if len(steps) == 0 {
+		return false
+	}
+	for _, step := range steps {
+		if step != "stop local daemon" && step != uninstallSystemRuntimeStep && step != "remove user Paperboat state" {
+			return false
+		}
+	}
+	return true
+}
+
+// leftSystemServiceLine names the one command that replaces the old system service a re-add could not remove.
+func leftSystemServiceLine(goos string) string {
+	if goos == "windows" {
+		return "Paperboat left its old system service in place (removing it needs administrator rights). Run pb setup in an administrator terminal to replace it."
+	}
+	return "Paperboat left its old system service in place (removing it needs administrator rights). Run `sudo pb setup` to replace it."
 }

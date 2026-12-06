@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -50,34 +51,79 @@ func apiTokenLogin(c *command.Context, token string) error {
 		return err
 	}
 	// The browser-login lock serializes every sign-in on this profile, so two logins never interleave their writes.
+	err = loginInProgressFailure(store.WithBrowserLogin(issuer, func(*config.BrowserLoginState, func() error) error {
+		return apiTokenSignIn(c, cfg, store, issuer, token, nil)
+	}))
+	var removed *apiTokenMachineRemoved
+	if !errors.As(err, &removed) {
+		return err
+	}
+	// As a browser sign-in (U5): the server removed this computer's record, so its setup is wiped (outside the
+	// sign-in lock, which the wipe removes) and the computer added again with the session already issued.
+	if _, err = fmt.Fprintf(c.ErrWriter, "This computer was removed from %s; adding it again.\n", removed.account); err != nil {
+		return err
+	}
+	if err = startFresh(c, false); err != nil {
+		return err
+	}
+	if store, err = loginProfileStore(c.Context, c.ErrWriter, cfg, issuer); err != nil {
+		return err
+	}
 	return loginInProgressFailure(store.WithBrowserLogin(issuer, func(*config.BrowserLoginState, func() error) error {
-		return apiTokenSignIn(c, cfg, store, issuer, token)
+		return apiTokenSignIn(c, cfg, store, issuer, token, removed)
 	}))
 }
 
-func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.ProfileStore, issuer, token string) error {
-	label := "API token on " + firstNonEmpty(loginDeviceName(), runtime.GOOS)
-	// On a paired machine the session becomes that machine's login, as a browser login there (F18-06).
+// apiTokenMachineRemoved carries an issued API-token session and a new enrollment across the wipe that re-adds a
+// computer the server removed.
+type apiTokenMachineRemoved struct {
+	account    string
+	session    clientapi.TokenSet
+	me         api.Me
+	enrollment *config.LoginEnrollment
+}
+
+func (e *apiTokenMachineRemoved) Error() string { return "this computer was removed from " + e.account }
+
+func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.ProfileStore, issuer, token string, readd *apiTokenMachineRemoved) error {
 	deps := authDependenciesOf(c.Context)
-	machineID, err := deps.localMachineID(cfg)
-	if err != nil {
-		return err
-	}
-	t, err := api.StartAPITokenSession(c.Context, issuer, token, label, apiTokenDeviceType(), runtime.GOOS, machineID, deps.httpClient())
-	if err != nil {
-		return fmt.Errorf("sign in with the API token: %w", friendlyCommandError(err))
+	var t clientapi.TokenSet
+	var me api.Me
+	if readd != nil {
+		t, me = readd.session, readd.me
+	} else {
+		label := "API token on " + firstNonEmpty(loginDeviceName(), runtime.GOOS)
+		// On a paired machine the session becomes that machine's login, as a browser login there (F18-06).
+		machineID, err := deps.localMachineID(cfg)
+		if err != nil {
+			return err
+		}
+		if t, err = api.StartAPITokenSession(c.Context, issuer, token, label, apiTokenDeviceType(), runtime.GOOS, machineID, deps.httpClient()); err != nil {
+			return fmt.Errorf("sign in with the API token: %w", friendlyCommandError(err))
+		}
 	}
 	if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 {
 		return errors.New("the server returned an invalid session for the API token")
 	}
 	credential := config.Credential{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, TokenType: t.TokenType, ExpiresAt: serverclock.Now().UTC().Add(time.Duration(t.ExpiresIn) * time.Second)}
 	client := api.New(issuer, credential, deps.httpClient())
-	me, err := client.Me(c.Context)
-	if err != nil {
-		return fmt.Errorf("check the API token's account: %w", friendlyCommandError(err))
-	}
-	if me.ID == "" || me.Status != "active" {
-		return errors.New("the API token's account is not active")
+	if readd == nil {
+		var err error
+		if me, err = client.Me(c.Context); err != nil {
+			return fmt.Errorf("check the API token's account: %w", friendlyCommandError(err))
+		}
+		if me.ID == "" || me.Status != "active" {
+			return errors.New("the API token's account is not active")
+		}
+		// A computer whose record the server removed is added again, as a browser sign-in does (U5).
+		state := config.BrowserLoginState{Credential: &credential, Profile: &config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: t.CLIClientSessionID}}
+		if err := readdRemovedComputer(c, cfg, issuer, &state); err != nil {
+			var removed *machineRemovedError
+			if !errors.As(err, &removed) {
+				return err
+			}
+			return &apiTokenMachineRemoved{account: removed.account, session: t, me: me, enrollment: removed.resume.Enrollment}
+		}
 	}
 	previous, previousAccount := "", ""
 	if old, e := store.Load(issuer); e == nil {
@@ -93,6 +139,11 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 	}
 	if err = refreshSignedInDaemon(c.Context, cfg, previous != "" && signInChanged(previousAccount, previous, me.ID, t.CLIClientSessionID)); err != nil {
 		return browserLoginFailure{message: "Signed in with the API token, but the installed daemon could not refresh. Run the same pb login again, or pb doctor to check recovery.", cause: err}
+	}
+	if readd != nil && readd.enrollment != nil {
+		if err = deps.pairLoginDevice(c, issuer, readd.enrollment, ""); err != nil {
+			return browserLoginFailure{message: "Signed in with the API token, but this computer could not be added: " + err.Error() + ". Run the same pb login again to retry.", cause: err}
+		}
 	}
 	if c.Bool("json") {
 		return writeCLIJSON(c.Writer, map[string]any{"signed_in": true, "with_api_token": true, "account": config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}})

@@ -677,7 +677,7 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			f.authorize = map[string]any{}
 			_ = json.NewDecoder(r.Body).Decode(&f.authorize)
 			writeAPIData(t, w, map[string]any{"device_code": code, "user_code": "ABCD-EFGH", "verification_uri": srv.URL + "/cli/authorize", "verification_uri_complete": srv.URL + "/cli/authorize?code=ABCD-EFGH", "expires_in": 600, "interval": 1})
-		case "/v1/auth/device/token":
+		case "/v1/auth/device/token", "/v1/auth/api-token-sessions": // an API-token sign-in issues the same session
 			token := map[string]any{"access_token": "test-access", "refresh_token": "test-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": firstNonEmpty(f.session, "cls_browser")}
 			if f.enrollment != nil {
 				token["enrollment"] = f.enrollment
