@@ -81,18 +81,17 @@ func TestMeasureReadinessTimeoutJoinsLocalProcessCleanup(t *testing.T) {
 	}
 }
 
-func TestDeletePBSessionReportsFailedConfirmationSafely(t *testing.T) {
-	const privateToken = "PRIVATE_SESSION_CONFIRMATION_TOKEN"
+func TestDeletePBSessionReportsFailureSafely(t *testing.T) {
 	binDir := t.TempDir()
 	pb := filepath.Join(binDir, "pb")
 	trace := filepath.Join(binDir, "calls")
 	t.Setenv("PB_BENCH_TRACE", trace)
-	script := "#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$PB_BENCH_TRACE\"\nconfirmed=0\nfor arg in \"$@\"; do [ \"$arg\" = --confirm ] && confirmed=1; done\ncase \"$1:$2\" in\nsession:close) if [ \"$confirmed\" -eq 1 ]; then printf '{\"state\":\"closed\",\"operation_state\":\"applied\"}\\n'; exit 0; fi; printf '{\"data\":{\"confirmation_token\":\"C12345\"}}\\n'; exit 2 ;;\nsession:delete) if [ \"$confirmed\" -eq 1 ]; then exit 19; fi; printf '{\"data\":{\"confirmation_token\":\"" + privateToken + "\"}}\\n'; exit 2 ;;\nesac\nexit 0\n"
+	script := "#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$PB_BENCH_TRACE\"\nconfirmed=0\nfor arg in \"$@\"; do [ \"$arg\" = --yes ] && confirmed=1; done\ncase \"$1:$2\" in\nsession:close) if [ \"$confirmed\" -eq 1 ]; then printf '{\"state\":\"closed\",\"operation_state\":\"applied\"}\\n'; exit 0; fi; printf '{\"data\":{\"confirmation_token\":\"C12345\"}}\\n'; exit 2 ;;\nsession:delete) if [ \"$confirmed\" -eq 1 ]; then exit 19; fi; exit 2 ;;\nesac\nexit 0\n"
 	if err := os.WriteFile(pb, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	err := deletePBSession(pb, "PRIVATE_TARGET", "PRIVATE_SESSION")
-	if err == nil || err.Error() != "temporary session cleanup failed" || strings.Contains(err.Error(), privateToken) || strings.Contains(err.Error(), "PRIVATE_TARGET") || strings.Contains(err.Error(), "PRIVATE_SESSION") {
+	if err == nil || err.Error() != "temporary session cleanup failed" || strings.Contains(err.Error(), "PRIVATE_TARGET") || strings.Contains(err.Error(), "PRIVATE_SESSION") {
 		t.Fatalf("session cleanup exposed inputs or missed failure: %v", err)
 	}
 	var exitErr *exec.ExitError
@@ -103,7 +102,7 @@ func TestDeletePBSessionReportsFailedConfirmationSafely(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	if got, want := strings.TrimSpace(string(calls)), "session close\nsession close\nsession delete\nsession delete"; got != want {
+	if got, want := strings.TrimSpace(string(calls)), "session close\nsession delete"; got != want {
 		t.Fatalf("session cleanup did not close before delete:\n got %q\nwant %q", got, want)
 	}
 }

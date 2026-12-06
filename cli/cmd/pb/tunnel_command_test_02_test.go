@@ -172,8 +172,6 @@ func TestTunnelDeleteRequiresConfirmationAndUsesCurrentETag(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": tunnel})
 	})
 	command := tunnelCobraCommandV1()
-	var preview bytes.Buffer
-	command.SetOut(&preview)
 	command.SetArgs([]string{"delete", "tun_1"})
 	if err := command.ExecuteContext(deps.context(t.Context())); err == nil || err.(exitCodeError).code != 2 {
 		t.Fatalf("error = %v", err)
@@ -181,11 +179,10 @@ func TestTunnelDeleteRequiresConfirmationAndUsesCurrentETag(t *testing.T) {
 	if requests != 1 {
 		t.Fatalf("requests before confirmation = %d", requests)
 	}
-	token := previewConfirmationCode(t, preview.String())
 	var output bytes.Buffer
 	command = tunnelCobraCommandV1()
 	command.SetOut(&output)
-	command.SetArgs([]string{"delete", "tun_1", "--confirm", token, "--json"})
+	command.SetArgs([]string{"delete", "tun_1", "--yes", "--json"})
 	if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
 		t.Fatal(err)
 	}

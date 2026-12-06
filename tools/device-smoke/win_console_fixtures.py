@@ -56,8 +56,7 @@ def main():
                 name = 'final-win-%d' % time.time()
                 made = pb(device, 'tunnel', 'create', name, '--port', str(port), '--wait', '--timeout', '90s')['tunnel']
                 values.update(TUNNEL_ID=made['id'], TUNNEL_NAME=name)
-                undo = lambda: pb(device, 'tunnel', 'delete', made['id'], '--confirm',
-                                  pb(device, 'tunnel', 'delete', made['id'], ok=(0, 2))['confirmation_token'])
+                undo = lambda: pb(device, 'tunnel', 'delete', made['id'], '--yes')
             elif fixture != 'origin':
                 sys.exit(__doc__)
             return subprocess.run(command, env=dict(os.environ, **values)).returncode

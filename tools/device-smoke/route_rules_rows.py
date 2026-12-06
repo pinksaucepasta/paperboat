@@ -200,10 +200,7 @@ def main():
         state['id'], state['url'] = created['tunnel']['id'], created['tunnel']['stable_endpoint'].rstrip('/')
 
         def delete():
-            code, value = pb('tunnel', 'delete', state['id'], '--json')
-            token = value.get('confirmation_token') if isinstance(value, dict) else None
-            if token:
-                pb('tunnel', 'delete', state['id'], '--confirm', token, '--json')
+            pb('tunnel', 'delete', state['id'], '--json', '--yes')
         cleanup.append(delete)
         state['route'] = good('tunnel', 'route', 'list', state['id'])['items'][0]['id']
         step('baseline: the tunnel serves and its route has no rules', baseline)

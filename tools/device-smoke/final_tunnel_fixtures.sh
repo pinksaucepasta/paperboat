@@ -20,8 +20,7 @@ json_field() { python3 -c 'import json,sys;d=json.load(sys.stdin);d=d.get("data"
 
 cleanup() {
   if [ -n "$TUNNEL_ID" ]; then
-    token=$(in_ct "$TUNNEL_CT" ".local/bin/pb tunnel delete $TUNNEL_ID --json" 2>/dev/null | json_field 'd["confirmation_token"]' 2>/dev/null)
-    [ -n "$token" ] && in_ct "$TUNNEL_CT" ".local/bin/pb tunnel delete $TUNNEL_ID --confirm $token --json" >/dev/null 2>&1
+    in_ct "$TUNNEL_CT" ".local/bin/pb tunnel delete $TUNNEL_ID --yes --json" >/dev/null 2>&1
   fi
   for ct in "$CT_A" "$CT_B"; do in_ct "$ct" "pkill -f '^python3 -c .*final-fixture-$STAMP' || true" >/dev/null 2>&1; done
 }

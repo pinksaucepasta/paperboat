@@ -263,7 +263,7 @@ func TestConfigCommandsAreDiscoverableAndUnassignRequiresConfirmation(t *testing
 		}
 	}
 	command, _, err := root.Find([]string{"config", "unassign"})
-	if err != nil || command.Flags().Lookup("confirm") == nil || command.Flags().Lookup("yes") != nil {
+	if err != nil || command.Flags().Lookup("yes") == nil || command.Flags().Lookup("confirm") == nil || !command.Flags().Lookup("confirm").Hidden {
 		t.Fatalf("confirmation flags: command=%v err=%v", command, err)
 	}
 }
@@ -422,7 +422,7 @@ func TestMachineRevokeJSONOutputContract(t *testing.T) {
 	defer srv.Close()
 	writeTestProfile(t, dir, configPath, srv.URL)
 	var output bytes.Buffer
-	if code := runWithConfirmation(t, []string{"--config", configPath, "machine", "revoke", "studio", "--json"}, &output, &output); code != 0 {
+	if code := runWithYes(t, []string{"--config", configPath, "machine", "revoke", "studio", "--json"}, &output, &output); code != 0 {
 		t.Fatalf("exit code=%d output=%q", code, output.String())
 	}
 	if !disconnected {

@@ -61,15 +61,7 @@ def run(*args, timeout=120):
 
 
 def confirmed(*args, timeout=120):
-    result = command_result(winhost.pb_path(), *args, '--json', timeout=timeout)
-    try:
-        preview = json.loads(result.stdout)
-    except ValueError:
-        raise RuntimeError('delete did not return a JSON preview')
-    data = preview.get('data', preview) if isinstance(preview, dict) else {}
-    token = (data or {}).get('confirmation_token')
-    assert token, 'no confirmation preview for tunnel delete'
-    return run(*args, '--confirm', token, timeout=timeout)
+    return run(*args, '--yes', timeout=timeout)
 
 
 def fetch(url, timeout=20):

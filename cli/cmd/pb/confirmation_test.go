@@ -4,173 +4,91 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/spf13/cobra"
 )
 
-func TestConfirmationCodesAreIndependentAndServerBound(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	newCommand := func(server, token string, output *bytes.Buffer) *cobra.Command {
-		command := &cobra.Command{Use: "delete"}
-		command.Flags().String("config", "", "")
-		if err := command.Flags().Set("config", configPath); err != nil {
-			t.Fatal(err)
-		}
-		command.Flags().String("server", "", "")
-		command.Flags().String("confirm", "", "")
-		if err := command.Flags().Set("server", server); err != nil {
-			t.Fatal(err)
-		}
-		if token != "" {
-			if err := command.Flags().Set("confirm", token); err != nil {
-				t.Fatal(err)
-			}
-		}
-		command.SetOut(output)
-		return command
+// confirmationTestCommand is one destructive command whose mutation body is the shared confirmation.
+func confirmationTestCommand(args ...string) (*cobra.Command, *bytes.Buffer, *bytes.Buffer) {
+	command := &cobra.Command{Use: "mutate", RunE: func(command *cobra.Command, _ []string) error {
+		return confirmMutation(command, "scope", "Delete the test resource?")
+	}}
+	addYesFlag(command)
+	command.SetIn(&bytes.Buffer{}) // never a terminal: the command cannot prompt in a test
+	var output, errorsOutput bytes.Buffer
+	command.SetOut(&output)
+	command.SetErr(&errorsOutput)
+	command.SetArgs(args)
+	return command, &output, &errorsOutput
+}
+
+func TestConfirmMutationYesProceeds(t *testing.T) {
+	command, output, errorsOutput := confirmationTestCommand("--yes")
+	if err := command.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("--yes did not proceed: %v", err)
 	}
-	var first, second bytes.Buffer
-	if err := confirmMutation(newCommand("https://one.example.test", "", &first), "first", "Delete first?"); err == nil || err.(exitCodeError).code != 2 {
-		t.Fatalf("first preview: %v", err)
-	}
-	if err := confirmMutation(newCommand("https://one.example.test", "", &second), "second", "Delete second?"); err == nil || err.(exitCodeError).code != 2 {
-		t.Fatalf("second preview: %v", err)
-	}
-	firstToken, secondToken := previewConfirmationCode(t, first.String()), previewConfirmationCode(t, second.String())
-	if !strings.Contains(first.String(), "--server 'https://one.example.test'") {
-		t.Fatalf("preview command lost server override: %q", first.String())
-	}
-	if err := confirmMutation(newCommand("https://two.example.test", firstToken, &bytes.Buffer{}), "first", "Delete first?"); err == nil || !errors.Is(err, errUsage) || strings.Contains(err.Error(), "https://one.example.test") {
-		t.Fatalf("cross-server code accepted: %v", err)
-	}
-	if err := confirmMutation(newCommand("https://one.example.test", secondToken, &bytes.Buffer{}), "second", "Delete second?"); err != nil {
-		t.Fatalf("second preview was invalidated: %v", err)
+	if output.Len() != 0 || errorsOutput.Len() != 0 {
+		t.Fatalf("--yes printed stdout=%q stderr=%q", output.String(), errorsOutput.String())
 	}
 }
 
-func TestSessionDeleteAllTokenScopeExpiryAndReplay(t *testing.T) {
-	dir := t.TempDir()
-	configPath := filepath.Join(dir, "config.json")
-	ids := []string{"ses_1"}
-	deletes := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines":
-			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "um_1", "alias": "demo", "state": "ready", "online": true, "capabilities": map[string]any{"terminal_host": map[string]any{"configured": true, "observed": true}}}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/um_1/terminal-sessions":
-			items := make([]map[string]any, 0, len(ids))
-			for _, id := range ids {
-				items = append(items, map[string]any{"id": id, "name": id, "state": "closed"})
-			}
-			writeAPIData(t, w, map[string]any{"items": items, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}})
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/machines/um_1/terminal-sessions/"):
-			deletes++
-			writeAPIData(t, w, map[string]any{})
-		default:
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL)
-		}
-	}))
-	defer srv.Close()
-	writeTestProfile(t, dir, configPath, srv.URL)
-	runDelete := func(extra ...string) (int, string) {
-		t.Helper()
-		args := append([]string{"--config", configPath, "session", "delete", "demo", "--all"}, extra...)
-		var output bytes.Buffer
-		code := run(context.Background(), args, &output, &output)
-		return code, output.String()
+func TestConfirmMutationWithoutTerminalNamesYes(t *testing.T) {
+	command, output, errorsOutput := confirmationTestCommand()
+	err := command.ExecuteContext(context.Background())
+	exit, ok := err.(exitCodeError)
+	if !ok || exit.code != 2 {
+		t.Fatalf("error = %v, want exit code 2", err)
 	}
-	code, output := runDelete("--yes")
-	if code != 2 || deletes != 0 || !strings.Contains(output, "The command arguments are invalid.") || !strings.Contains(output, "Usage:") {
-		t.Fatalf("--yes bypassed preview: code=%d deletes=%d output=%q", code, deletes, output)
+	if output.Len() != 0 {
+		t.Fatalf("stdout=%q, want nothing", output.String())
 	}
-	code, output = runDelete()
-	if code != 2 {
-		t.Fatalf("preview code=%d output=%q", code, output)
-	}
-	token := previewConfirmationCode(t, output)
-	wrong := "AAAAAA"
-	if token == wrong {
-		wrong = "BBBBBB"
-	}
-	if code, output = runDelete("--confirm", wrong); code != 2 || deletes != 0 || !strings.Contains(output, "confirmation code missing or already used") || strings.Contains(output, wrong) || strings.Contains(output, configPath) {
-		t.Fatalf("wrong token accepted: code=%d deletes=%d output=%q", code, deletes, output)
-	}
-	ids = append(ids, "ses_2")
-	if code, output = runDelete("--confirm", token); code != 2 || deletes != 0 || !strings.Contains(output, "does not match") || strings.Contains(output, token) || strings.Contains(output, configPath) {
-		t.Fatalf("changed scope accepted: code=%d deletes=%d output=%q", code, deletes, output)
-	}
-	code, output = runDelete()
-	if code != 2 {
-		t.Fatalf("second preview: code=%d output=%q", code, output)
-	}
-	token = previewConfirmationCode(t, output)
-	path := configPath + ".confirmation.json." + token
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var challenge confirmationChallenge
-	if err := json.Unmarshal(data, &challenge); err != nil {
-		t.Fatal(err)
-	}
-	challenge.ExpiresAt = time.Now().Add(-time.Second)
-	data, err = json.Marshal(challenge)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if code, output = runDelete("--confirm", token); code != 2 || deletes != 0 || !strings.Contains(output, "expired") || strings.Contains(output, token) || strings.Contains(output, configPath) {
-		t.Fatalf("expired token accepted: code=%d deletes=%d output=%q", code, deletes, output)
-	}
-	code, output = runDelete()
-	if code != 2 {
-		t.Fatalf("third preview: code=%d output=%q", code, output)
-	}
-	token = previewConfirmationCode(t, output)
-	if code, output = runDelete("--confirm", token); code != 0 || deletes != 2 {
-		t.Fatalf("confirmation failed: code=%d deletes=%d output=%q", code, deletes, output)
-	}
-	if code, output = runDelete("--confirm", token); code != 2 || deletes != 2 || !strings.Contains(output, "confirmation code missing or already used") || strings.Contains(output, token) || strings.Contains(output, configPath) {
-		t.Fatalf("token replay accepted: code=%d deletes=%d output=%q", code, deletes, output)
+	if got := errorsOutput.String(); got != "This changes resources and needs confirmation; run it again with --yes.\n" {
+		t.Fatalf("stderr=%q", got)
 	}
 }
 
-func TestCorruptConfirmationStateKeepsCauseWithoutDisclosingFileContents(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	newCommand := func(token string, output *bytes.Buffer) *cobra.Command {
-		command := &cobra.Command{Use: "delete"}
-		command.Flags().String("config", configPath, "")
-		command.Flags().String("server", "", "")
-		command.Flags().String("confirm", token, "")
-		command.SetOut(output)
-		return command
+func TestConfirmMutationJSONReportsOneConfirmationErrorWithoutToken(t *testing.T) {
+	command, output, errorsOutput := confirmationTestCommand("--json")
+	err := command.ExecuteContext(context.Background())
+	exit, ok := err.(exitCodeError)
+	if !ok || exit.code != 2 {
+		t.Fatalf("error = %v, want exit code 2", err)
 	}
-	var preview bytes.Buffer
-	if err := confirmMutation(newCommand("", &preview), "scope", "Change the resource?"); err == nil {
-		t.Fatal("confirmation preview did not require a token")
+	if errorsOutput.Len() != 0 {
+		t.Fatalf("stderr=%q, want nothing", errorsOutput.String())
 	}
-	token := previewConfirmationCode(t, preview.String())
-	marker := `{"credential":"confirmation-private-marker"`
-	path := configPath + ".confirmation.json." + token
-	if err := os.WriteFile(path, []byte(marker), 0o600); err != nil {
-		t.Fatal("write malformed confirmation")
+	text := strings.TrimSpace(output.String())
+	if strings.Contains(text, "confirmation_token") || strings.Contains(text, `"data"`) {
+		t.Fatalf("JSON exposed confirmation state: %s", text)
 	}
-	err := confirmMutation(newCommand(token, &bytes.Buffer{}), "scope", "Change the resource?")
-	if err == nil || errors.Is(err, errUsage) || strings.Contains(err.Error(), marker) || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), configPath) {
-		t.Fatalf("corrupt confirmation was not safely classified: %v", err)
+	decoder := json.NewDecoder(strings.NewReader(text))
+	var envelope struct {
+		OK    bool            `json:"ok"`
+		Data  json.RawMessage `json:"data"`
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
 	}
-	var syntaxErr *json.SyntaxError
-	if !errors.As(err, &syntaxErr) {
-		t.Fatalf("confirmation parser cause lost: %T", err)
+	if err := decoder.Decode(&envelope); err != nil {
+		t.Fatalf("decode %s: %v", text, err)
+	}
+	if decoder.More() {
+		t.Fatalf("JSON output has more than one value: %s", text)
+	}
+	if envelope.OK || envelope.Error.Code != "confirmation_required" || len(envelope.Data) != 0 || !strings.Contains(envelope.Error.Message, "--yes") {
+		t.Fatalf("envelope=%+v raw=%s", envelope, text)
+	}
+}
+
+func TestConfirmMutationAcceptsConfirmValueAsYes(t *testing.T) {
+	command, output, errorsOutput := confirmationTestCommand("--confirm", "ABC123")
+	if err := command.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("--confirm ABC123 did not proceed: %v", err)
+	}
+	if output.Len() != 0 || errorsOutput.Len() != 0 {
+		t.Fatalf("--confirm printed stdout=%q stderr=%q", output.String(), errorsOutput.String())
 	}
 }

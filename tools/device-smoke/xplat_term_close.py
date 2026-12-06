@@ -37,10 +37,8 @@ def session_id(src, dst, name):
 
 
 def close_session(src, dst, session):
-    first = json.loads(src.pb('session', 'close', dst.alias, session, '--json').text)
-    token = first['data']['confirmation_token']
-    began = time.time()  # only the confirmed close is timed, not the preview before it
-    done = src.pb('session', 'close', dst.alias, session, '--json', '--confirm', token, timeout=60)
+    began = time.time()
+    done = src.pb('session', 'close', dst.alias, session, '--json', '--yes', timeout=60)
     assert done.rc == 0, 'close failed: ' + (done.text + done.errtext)[-200:]
     return time.time() - began
 

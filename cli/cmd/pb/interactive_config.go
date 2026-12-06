@@ -250,7 +250,7 @@ func configRepositoryChoice(command *cobra.Command) (string, error) {
 }
 
 // runConfirmingHomeResult runs a command whose mutation confirmation is asked
-// in the home TUI (confirmMutation prompts) instead of by a printed confirm code.
+// in the home TUI (confirmMutation prompts) instead of by the noninteractive --yes rule.
 func runConfirmingHomeResult(parent *cobra.Command, args []string) error {
 	original := parent.Context()
 	parent.SetContext(context.WithValue(original, homeInteractiveConfirmation{}, true))

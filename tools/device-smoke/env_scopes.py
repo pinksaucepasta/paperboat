@@ -142,13 +142,9 @@ def terminal_sees(machine, name, marker, wait=90):
 
 
 def unset(name, *scope):
-    _, out, err = run('env', 'unset', name, *scope, '--json')  # exits non-zero: confirmation_required
-    token = (json.loads(out or '{}').get('data') or {}).get('confirmation_token')
-    if not token:
-        raise RuntimeError('unset %s gave no confirmation to confirm: %s' % (' '.join(scope) or 'personal', err[:120]))
-    code, _, err = run('env', 'unset', name, *scope, '--json', '--confirm', token)
+    code, _, err = run('env', 'unset', name, *scope, '--json', '--yes')
     if code:
-        raise RuntimeError('confirmed unset failed: ' + err[:120])
+        raise RuntimeError('unset failed: ' + err[:120])
 
 
 def listed(name):

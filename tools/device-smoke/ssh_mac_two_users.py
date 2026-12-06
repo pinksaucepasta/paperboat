@@ -64,9 +64,7 @@ def resolve(env, alias):
 
 
 def revoke(env, mid):
-    rc, out = m.run(env, '%s machine revoke %s --json 2>&1' % (PB, mid), 60)
-    token = json.loads(out[out.index('{'):])['data']['confirmation_token']
-    rc, out = m.run(env, '%s machine revoke %s --json --confirm %s 2>&1' % (PB, mid, token), 60)
+    rc, out = m.run(env, '%s machine revoke %s --json --yes 2>&1' % (PB, mid), 60)
     return '"confirmed"' in out
 
 

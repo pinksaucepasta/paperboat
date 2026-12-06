@@ -354,7 +354,7 @@ exit "$FAILED"
 
     def test_terminal_removes_only_its_exact_session_and_preserves_primary_failure(self):
         prefix = (HERE / 'smoke.sh').read_text().split('# ---------------------------------------------------------------- run')[0]
-        for terminal_exit, fault in [(0, ""), (7, ""), (0, "foreign_scope"), (0, "failed_delete"), (0, "foreign_ack")]:
+        for terminal_exit, fault in [(0, ""), (7, ""), (0, "failed_delete"), (0, "foreign_ack")]:
             with self.subTest(terminal_exit=terminal_exit, fault=fault), tempfile.TemporaryDirectory() as directory:
                 root = pathlib.Path(directory)
                 state = root / "state.json"
@@ -393,8 +393,6 @@ exit "$FAILED"
                 else:
                     self.assertNotIn('session_owned', [x['id'] for x in final['sessions']])
                     self.assertIn('delete:session_owned', final['mutations'])
-                if fault == 'foreign_scope':
-                    self.assertEqual(final['mutations'], [])
                 self.assertNotIn('PRIVATE_SESSION_DETAIL', result.stdout + result.stderr)
 
     def test_preview_stops_its_exact_lease_and_cleanup_failure_fails_run(self):
@@ -1263,8 +1261,8 @@ class EnvScopesCheck(unittest.TestCase):
             if args[:2] == ('env', 'host'):
                 return ok({'layers': [{'source': {'machine_id': 'machine_target'}}]})
             if args[:2] == ('env', 'unset'):
-                if '--confirm' not in args:
-                    return (1, json.dumps({'ok': False, 'data': {'confirmation_token': 'TOK'}}), '')
+                if '--yes' not in args:
+                    return (1, json.dumps({'ok': False}), '')
                 if not self.unset_keeps:
                     if '--machine' in args:
                         self.override = None
@@ -1520,11 +1518,8 @@ session=sys.argv[4]
 if session!='session_owned':
     print('PRIVATE_SESSION_DETAIL',file=sys.stderr)
     sys.exit(9)
-if '--confirm' not in sys.argv:
-    scope='session-'+action+':machine_owned:'+session
-    if fault=='foreign_scope': scope='session-close:machine_foreign:session_other'
-    print(json.dumps({'ok':False,'data':{'outcome':'confirmation_required','scope':scope,'confirmation_token':'ABC123'},
-                      'error':{'code':'confirmation_required'}}))
+if '--yes' not in sys.argv:
+    print(json.dumps({'ok':False,'error':{'code':'confirmation_required'}}))
     sys.exit(2)
 state['mutations'].append(action+':'+session)
 if action=='close':

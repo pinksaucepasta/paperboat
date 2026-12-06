@@ -204,7 +204,7 @@ func TestConfigSyncSourceNoOpDisabledAndConfirmationFencing(t *testing.T) {
 	}
 }
 
-func TestConfigSyncSourceCommandPreviewConsentAndStaleConfirmation(t *testing.T) {
+func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	root := shorttemp.Dir(t)
 	state := filepath.Join(root, "state")
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", state)
@@ -299,53 +299,14 @@ func TestConfigSyncSourceCommandPreviewConsentAndStaleConfirmation(t *testing.T)
 		err = command.Execute()
 		return output.String(), err
 	}
-	output, err := execute("apply")
-	if err == nil || mutations != 0 || !strings.Contains(output, "ordinary plaintext") {
-		t.Fatalf("preview mutated or omitted consent: %v %s", err, output)
+	output, err := execute("apply", "--json")
+	if err == nil || mutations != 0 {
+		t.Fatalf("apply without --yes mutated: %v %s", err, output)
 	}
-	token := previewConfirmationCode(t, output)
-	version = 1
-	if _, err := execute("apply", "--confirm", token); err == nil || mutations != 0 {
-		t.Fatal("stale assignment confirmation accepted")
+	if !strings.Contains(output, `"code":"confirmation_required"`) || strings.Contains(output, "confirmation_token") || strings.Contains(output, `"data"`) {
+		t.Fatalf("apply without --yes did not report one confirmation error: %s", output)
 	}
-	version = 0
-	output, err = execute("apply")
-	if err == nil {
-		t.Fatal("preview skipped")
-	}
-	token = previewConfirmationCode(t, output)
-	machine := []byte(`{"automatic_updates": true}`)
-	os.WriteFile(path, machine, 0600)
-	if _, err := execute("apply", "--confirm", token); err == nil || mutations != 0 {
-		t.Fatal("changed file confirmed silently")
-	}
-	os.WriteFile(path, []byte("// Paperboat config sync\n"), 0600)
-	output, err = execute("apply")
-	if err == nil {
-		t.Fatal("preview skipped")
-	}
-	token = previewConfirmationCode(t, output)
-	repo, openErr := git.PlainOpen(bare)
-	if openErr != nil {
-		t.Fatal(openErr)
-	}
-	head, _ := repo.Head()
-	commit, _ := repo.CommitObject(head.Hash())
-	commit.ParentHashes = []plumbing.Hash{head.Hash()}
-	commit.Message = "new commit, same source"
-	encoded := repo.Storer.NewEncodedObject()
-	commit.Encode(encoded)
-	hash, _ := repo.Storer.SetEncodedObject(encoded)
-	repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName("main"), hash))
-	if _, err := execute("apply", "--confirm", token); err == nil || mutations != 0 {
-		t.Fatal("changed observed Git commit confirmed silently")
-	}
-	output, err = execute("apply")
-	if err == nil {
-		t.Fatal("preview skipped")
-	}
-	token = previewConfirmationCode(t, output)
-	if output, err = execute("apply", "--confirm", token, "--json"); err != nil {
+	if output, err = execute("apply", "--yes", "--json"); err != nil {
 		t.Fatalf("apply failed %v %s", err, output)
 	}
 	if mutations != 1 || consents != 1 || started != 1 {
@@ -360,8 +321,8 @@ func TestConfigSyncSourceCommandPreviewConsentAndStaleConfirmation(t *testing.T)
 	if !ok || len(rules) != 1 || rules[0].(map[string]any)["source"] != "shared" {
 		t.Fatal("rule provenance omitted")
 	}
-	if _, err := execute("apply", "--confirm", token); err == nil || mutations != 1 {
-		t.Fatal("confirmation replay accepted")
+	if _, err := execute("apply", "--json"); err == nil || mutations != 1 {
+		t.Fatal("apply ran again without --yes")
 	}
 	output, err = execute("validate", "--json")
 	if err != nil || !strings.Contains(output, `"schema_version":"1.0"`) || strings.Contains(output, `"password"`) {

@@ -50,8 +50,7 @@ tunnel-up)
 tunnel-down)
   if [ -f "$D/tunnel.id" ]; then
     id=$(cat "$D/tunnel.id")
-    tok=$("$PB" tunnel delete "$id" --json 2>/dev/null | jf 'd["confirmation_token"]') &&
-      "$PB" tunnel delete "$id" --confirm "$tok" --json >/dev/null 2>&1
+    "$PB" tunnel delete "$id" --yes --json >/dev/null 2>&1
     rm -f "$D/tunnel.id"
   fi
   origin_down tunnel-origin ;;

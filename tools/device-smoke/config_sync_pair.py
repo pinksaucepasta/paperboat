@@ -126,8 +126,7 @@ class Machine(Shell):
         self.sh('rm -f %s; rm -rf "$HOME/%s"' % (self.sync_file, DIR))
 
     def apply(self):
-        preview = self.pb('config', 'sync', 'apply', ok=False)
-        return self.pb('config', 'sync', 'apply', '--confirm', preview['confirmation_token'])
+        return self.pb('config', 'sync', 'apply', '--yes')
 
     def state(self):
         return next(e for e in self.pb('config', 'status')['environments'] if e['alias'] == self.alias)
@@ -300,9 +299,7 @@ def run_checks(repo, a, b, url, profile, password, sections, repository):
 
 def cleanup(machine, repository):
     try:
-        preview = machine.pb('config', 'unassign', machine.alias, ok=False)
-        if isinstance(preview, dict) and preview.get('confirmation_token'):
-            machine.pb('config', 'unassign', machine.alias, '--confirm', preview['confirmation_token'], ok=False)
+        machine.pb('config', 'unassign', machine.alias, '--yes', ok=False)
         if repository.get('id'):
             machine.pb('config', 'repository', 'credentials', 'remove', repository['id'], ok=False)
     except Exception as error:  # noqa: BLE001

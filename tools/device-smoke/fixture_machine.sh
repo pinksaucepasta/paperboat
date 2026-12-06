@@ -7,7 +7,7 @@
 #         container user in its home (`ssh HOST docker exec -i ... NAME`), and the pb path in it is $HOME/.local/bin/pb. On any
 #         failure it removes what it made, says why on stderr (token-like strings redacted) and exits 1.
 #   bare  the same container with nothing of Paperboat in it (recipe_checks.py installs with the product's one-liner)
-#   down  the machine revokes itself by exact id (its own session, `pb machine revoke ID`, then --confirm TOKEN), then the container
+#   down  the machine revokes itself by exact id (its own session, `pb machine revoke ID --yes`), then the container
 #         goes. No MACHINE_ID: only the container. Exit 1 when the revoke failed. Safe to run twice.
 # env: ORIGIN, PW_CHROMIUM, [PW_MODULE] (as mint_enrollment_token.mjs); SMOKE_CT_* as in ct_env.sh; [SMOKE_CT_TZ] the local zone. The enrollment token goes from
 # the controller into the container's stdin; it is never printed.
@@ -27,7 +27,7 @@ down() { # down MACHINE_ID
   local rc=0 id=${1:-}
   if [ -n "$id" ]; then
     ssh "$HOST" "$XI sh -s" >/dev/null 2>&1 <<EOF2 || { echo "fixture_machine: revoke of $id failed; revoke it by exact id" >&2; rc=1; }
-t=\$($PB machine revoke $id --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"]["confirmation_token"])') && $PB machine revoke $id --json --confirm "\$t"
+$PB machine revoke $id --json --yes
 EOF2
   fi
   ssh -n "$HOST" "$CT_DOCKER rm -f $NAME >/dev/null 2>&1; rm -f /tmp/$NAME.pb" || true

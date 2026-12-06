@@ -37,14 +37,8 @@ def create(port, tunnel=None):
 
 
 def delete_tunnel(i):
-    """pb tunnel delete asks first and prints the code that confirms it: run it twice."""
-    name = f"f21168-t{i}"
-    first = run(["tunnel", "delete", name])
-    text = first.stdout + first.stderr
-    if "--confirm " not in text:
-        return first.returncode or 1
-    code = text.split("--confirm ")[1].split()[0]
-    return run(["tunnel", "delete", name, "--confirm", code]).returncode
+    """pb tunnel delete needs --yes when it cannot ask on a terminal."""
+    return run(["tunnel", "delete", f"f21168-t{i}", "--yes"]).returncode
 
 
 def pages(state=None):

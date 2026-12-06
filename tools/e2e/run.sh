@@ -127,9 +127,7 @@ if has multi; then
   kill -9 "${pids[$victim]}"; killed=$(date +%s); echo "killed leader instance $victim at $killed"
   wait "${pids[$victim]}" || [ $? = 137 ] || { echo "instance $victim did not die of SIGKILL" >&2; exit 1; } # reaps it
   sleep 3
-  code=$( (pbx e2e-a machine revoke e2e-c 2>&1 || true) | grep -o -- '--confirm [A-Za-z0-9]\{6\}' | head -1 | cut -d' ' -f2)
-  [ -n "$code" ] || { echo "no revoke confirmation code" >&2; exit 1; }
-  out=$(pbx e2e-a machine revoke e2e-c --confirm "$code"); echo "$out"
+  out=$(pbx e2e-a machine revoke e2e-c --yes); echo "$out"
   mid=$(printf '%s' "$out" | grep -o 'machine_[0-9a-f-]\{36\}' | head -1)
   [ -n "$mid" ] || { echo "revoke did not name the machine" >&2; exit 1; }
   # The new leader's worker_machines may already have final-deleted the revoked row (service_06.go finalDeleteMachine):

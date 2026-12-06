@@ -254,8 +254,7 @@ def t_tcp_tls(dev):
                 made.append('xpc-tls-' + suffix)
                 created, _ = create(dev, made[-1], '--port', str(tls_port))
                 default = route_id(dev, made[-1])
-                token = json.loads(dev.pb('tunnel', 'route', 'remove', made[-1], default, '--json').text)['data']['confirmation_token']
-                dev.pb('tunnel', 'route', 'remove', made[-1], default, '--json', '--confirm', token)
+                dev.pb('tunnel', 'route', 'remove', made[-1], default, '--json', '--yes')
                 fleet.json_pb(dev, 'tunnel', 'route', 'add', made[-1], '--name', 'tls1', '--protocol', 'tls', '--to', 'tcp://127.0.0.1:%d' % tls_port, '--wait', timeout=240)
                 added = fleet.json_pb(dev, 'tunnel', 'route', 'list', made[-1])['items']
                 assert [r['protocol'] for r in added] == ['tls'] and added[0]['public_tcp_port'] == 443, added

@@ -45,15 +45,9 @@ import winhost
 
 PB = '$HOME/.local/bin/pb'
 PROBE = 'PB_ENV_HOOK_PROBE'
-# `pb env unset` previews first and needs the preview's confirmation code.
-UNSET = (f'c=$({PB} env unset {PROBE} --json 2>/dev/null | python3 -c "import json,sys;'
-         f'print(json.load(sys.stdin).get(\'data\',{{}}).get(\'confirmation_token\',\'\'))");'
-         f' [ -n "$c" ] && {PB} env unset {PROBE} --json --confirm "$c" >/dev/null 2>&1')
-
-# macOS has no python3 guarantee on a non-interactive ssh PATH: pull the token out with sed.
-TOKEN_SED = r"""sed -n 's/.*"confirmation_token" *: *"\([^"]*\)".*/\1/p'"""
-UNSET_MAC = (f'c=$({PB} env unset {PROBE} --json 2>/dev/null | {TOKEN_SED});'
-             f' [ -n "$c" ] && {PB} env unset {PROBE} --json --confirm "$c" >/dev/null 2>&1')
+# `pb env unset` needs --yes when it cannot ask on a terminal.
+UNSET = f'{PB} env unset {PROBE} --json --yes >/dev/null 2>&1'
+UNSET_MAC = UNSET
 
 MARKER = '# paperboat-env-hook'
 
@@ -182,10 +176,7 @@ def windows_cleanup(*steps):
 
 
 def windows_unset():
-    preview = windows_pb('env', 'unset', PROBE, '--json')  # exits non-zero: confirmation_required
-    token = (json.loads(preview.stdout or '{}').get('data') or {}).get('confirmation_token')
-    if token:
-        windows_pb('env', 'unset', PROBE, '--json', '--confirm', token)
+    windows_pb('env', 'unset', PROBE, '--json', '--yes')
 
 
 def main_windows(host, device, password_file):

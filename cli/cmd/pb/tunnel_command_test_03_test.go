@@ -111,14 +111,12 @@ func TestTunnelRouteSelectorsResolveNamesToCanonicalIDs(t *testing.T) {
 			}
 		})
 		command := tunnelCobraCommandV1()
-		var preview bytes.Buffer
-		command.SetOut(&preview)
 		command.SetArgs([]string{"route", "remove", "tun_1", "default"})
 		if err := command.ExecuteContext(deps.context(t.Context())); err == nil || err.(exitCodeError).code != 2 {
-			t.Fatalf("preview error=%v", err)
+			t.Fatalf("confirmation error=%v", err)
 		}
 		command = tunnelCobraCommandV1()
-		command.SetArgs([]string{"route", "remove", "tun_1", "default", "--confirm", previewConfirmationCode(t, preview.String())})
+		command.SetArgs([]string{"route", "remove", "tun_1", "default", "--yes"})
 		if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
 			t.Fatal(err)
 		}

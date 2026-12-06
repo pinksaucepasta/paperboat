@@ -61,7 +61,7 @@ func TestMeasureReportsPBSessionCleanupFailure(t *testing.T) {
 	pb := filepath.Join(dir, "pb")
 	trace := filepath.Join(dir, "calls")
 	t.Setenv("PB_BENCH_TRACE", trace)
-	script := "#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$PB_BENCH_TRACE\"\nconfirmed=0\nfor arg in \"$@\"; do [ \"$arg\" = --confirm ] && confirmed=1; done\ncase \"$1:$2\" in\nconnect:*) printf 'PRIVATE_OUTPUT_CANARY\\n'; exit 0 ;;\nsession:close) if [ \"$confirmed\" -eq 1 ]; then printf '{\"state\":\"closed\",\"operation_state\":\"applied\"}\\n'; exit 0; fi; printf '{\"data\":{\"confirmation_token\":\"C12345\"}}\\n'; exit 2 ;;\nsession:delete) if [ \"$confirmed\" -eq 1 ]; then exit 23; fi; printf '{\"data\":{\"confirmation_token\":\"D12345\"}}\\n'; exit 2 ;;\nesac\nexit 0\n"
+	script := "#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$PB_BENCH_TRACE\"\nconfirmed=0\nfor arg in \"$@\"; do [ \"$arg\" = --yes ] && confirmed=1; done\ncase \"$1:$2\" in\nconnect:*) printf 'PRIVATE_OUTPUT_CANARY\\n'; exit 0 ;;\nsession:close) if [ \"$confirmed\" -eq 1 ]; then printf '{\"state\":\"closed\",\"operation_state\":\"applied\"}\\n'; exit 0; fi; printf '{\"data\":{\"confirmation_token\":\"C12345\"}}\\n'; exit 2 ;;\nsession:delete) if [ \"$confirmed\" -eq 1 ]; then exit 23; fi; printf '{\"data\":{\"confirmation_token\":\"D12345\"}}\\n'; exit 2 ;;\nesac\nexit 0\n"
 	if err := os.WriteFile(pb, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +88,8 @@ func TestMeasureReportsPBSessionCleanupFailure(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	if got, want := strings.TrimSpace(string(calls)), "connect fixture\nsession close\nsession close\nsession delete\nsession delete"; got != want {
-		t.Fatalf("session cleanup did not close and confirm before deletion:\n got %q\nwant %q", got, want)
+	if got, want := strings.TrimSpace(string(calls)), "connect fixture\nsession close\nsession delete"; got != want {
+		t.Fatalf("session cleanup did not close before deletion:\n got %q\nwant %q", got, want)
 	}
 }
 

@@ -173,8 +173,7 @@ def tunnel_create(dst):
 
 
 def tunnel_delete(dev, tunnel_id):
-    first = json.loads(dev.pb('tunnel', 'delete', tunnel_id, '--json').text)
-    dev.pb('tunnel', 'delete', tunnel_id, '--json', '--confirm', first.get('data', first)['confirmation_token'])
+    dev.pb('tunnel', 'delete', tunnel_id, '--json', '--yes')
 
 
 def t_propagate(src, dst, third, mid):

@@ -55,16 +55,7 @@ def inventory(pb, target, environment=None):
 
 
 def mutate(pb, action, target, environment, session):
-    code, challenge = command(pb, action, target, session)
-    data = challenge.get("data", {})
-    token = data.get("confirmation_token", "")
-    if (code != 2 or challenge.get("ok") is not False
-            or challenge.get("error", {}).get("code") != "confirmation_required"
-            or data.get("outcome") != "confirmation_required"
-            or data.get("scope") != f"session-{action}:{environment}:{session}"
-            or not isinstance(token, str) or not re.fullmatch(r"[A-Z0-9]{6}", token)):
-        raise CleanupError('the confirmation challenge did not match')
-    code, receipt = command(pb, action, target, session, "--confirm", token)
+    code, receipt = command(pb, action, target, session, "--yes")
     if (code or receipt.get("version") != "1" or receipt.get("session_id") != session
             or receipt.get("environment", {}).get("id") != environment):
         raise CleanupError('the confirmed operation gave a wrong receipt')

@@ -37,7 +37,7 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 	if setCommand.Flags().Lookup("value") != nil || setCommand.Flags().Lookup("value-stdin") == nil || setCommand.Flags().Lookup("value-file") == nil || setCommand.Flags().Lookup("team") == nil || setCommand.Flags().Lookup("machine") == nil {
 		t.Fatalf("set flags expose an unsafe value input: %v", setCommand.Flags().FlagUsages())
 	}
-	if unsetCommand, _, _ := root.Find([]string{"env", "unset"}); unsetCommand.Flags().Lookup("confirm") == nil || unsetCommand.Flags().Lookup("yes") != nil || unsetCommand.Flags().Lookup("value") != nil {
+	if unsetCommand, _, _ := root.Find([]string{"env", "unset"}); unsetCommand.Flags().Lookup("yes") == nil || unsetCommand.Flags().Lookup("confirm") == nil || !unsetCommand.Flags().Lookup("confirm").Hidden || unsetCommand.Flags().Lookup("value") != nil {
 		t.Fatalf("unset flags are incorrect: %v", unsetCommand.Flags().FlagUsages())
 	}
 	if listCommand, _, _ := root.Find([]string{"env", "list"}); listCommand.Flags().Lookup("json") == nil || listCommand.Flags().Lookup("team") == nil || listCommand.Flags().Lookup("machine") == nil {
@@ -343,19 +343,19 @@ func TestEnvironmentVariableUnsetCommandUsesEncryptedManagerAndYes(t *testing.T)
 	previewCommand := newEnvironmentTestCommand(strings.NewReader(""), &preview)
 	previewCommand.SetContext(ctx)
 	previewCommand.Flags().String("config", configPath, "")
-	previewCommand.Flags().String("confirm", "", "")
+	addYesFlag(previewCommand)
 	if err := unsetEnvironmentVariable(previewCommand, "", "API_MODE"); err == nil || err.(exitCodeError).code != 2 {
-		t.Fatalf("preview error=%v", err)
+		t.Fatalf("unconfirmed error=%v", err)
 	}
 	if len(fixture.control.recordRequests) != 1 || len(fixture.control.sourceRefreshes) != 0 {
-		t.Fatal("preview mutated ENV before confirmation")
+		t.Fatal("unconfirmed unset mutated ENV")
 	}
 	var output bytes.Buffer
 	command := newEnvironmentTestCommand(strings.NewReader(""), &output)
 	command.SetContext(ctx)
 	command.Flags().String("config", configPath, "")
-	command.Flags().String("confirm", "", "")
-	if err := command.Flags().Set("confirm", previewConfirmationCode(t, preview.String())); err != nil {
+	addYesFlag(command)
+	if err := command.Flags().Set("yes", "true"); err != nil {
 		t.Fatal(err)
 	}
 	if err := unsetEnvironmentVariable(command, "", "API_MODE"); err != nil {

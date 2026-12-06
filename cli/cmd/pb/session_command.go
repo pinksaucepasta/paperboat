@@ -273,7 +273,7 @@ func sessionClose(c *command.Context) error {
 			}
 		}
 		if len(closeErrors) > 0 {
-			return fmt.Errorf("closed %d sessions, with %d close requests pending in %s; rerun without --confirm to inspect remaining sessions: %w", closed, pending, target.name, errors.Join(closeErrors...))
+			return fmt.Errorf("closed %d sessions, with %d close requests pending in %s; rerun with --yes to close the remaining sessions: %w", closed, pending, target.name, errors.Join(closeErrors...))
 		}
 		if c.Bool("json") {
 			return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "environment": map[string]string{"id": target.id, "kind": target.kind, "alias": target.name}, "closed": closed, "pending": pending})
@@ -366,7 +366,7 @@ func sessionDelete(c *command.Context) error {
 			deleted++
 		}
 		if len(deleteErrors) > 0 {
-			return fmt.Errorf("deleted %d of %d sessions in %s; remote state changed; rerun without --confirm to preview the remaining sessions: %w", deleted, len(selected), target.name, errors.Join(deleteErrors...))
+			return fmt.Errorf("deleted %d of %d sessions in %s; remote state changed; rerun with --yes to delete the remaining sessions: %w", deleted, len(selected), target.name, errors.Join(deleteErrors...))
 		}
 		if c.Bool("json") {
 			return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "environment": map[string]string{"id": target.id, "kind": target.kind, "alias": target.name}, "deleted": deleted})

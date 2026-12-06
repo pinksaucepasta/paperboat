@@ -382,55 +382,16 @@ func deletePBSession(pb, target, session string) error {
 	if err := closePBSession(ctx, pb, target, session); err != nil {
 		return err
 	}
-	preview, err := exec.CommandContext(ctx, pb, "session", "delete", target, session, "--json").Output()
-	if err == nil {
-		return nil
-	}
-	var confirmation struct {
-		Data struct {
-			Token string `json:"confirmation_token"`
-		} `json:"data"`
-	}
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
+	if err := exec.CommandContext(ctx, pb, "session", "delete", target, session, "--yes", "--json").Run(); err != nil {
 		return newBenchmarkFailure("delete Paperboat session", err)
-	}
-	if err := json.Unmarshal(preview, &confirmation); err != nil {
-		return newBenchmarkFailure("read Paperboat session deletion confirmation", err)
-	}
-	if confirmation.Data.Token == "" {
-		return errors.New("Paperboat session deletion requires confirmation but returned no token")
-	}
-	if err := exec.CommandContext(ctx, pb, "session", "delete", target, session, "--confirm", confirmation.Data.Token, "--json").Run(); err != nil {
-		return newBenchmarkFailure("confirm Paperboat session deletion", err)
 	}
 	return nil
 }
 
 func closePBSession(ctx context.Context, pb, target, session string) error {
-	args := []string{"session", "close", target, session, "--json"}
-	output, err := exec.CommandContext(ctx, pb, args...).Output()
+	output, err := exec.CommandContext(ctx, pb, "session", "close", target, session, "--yes", "--json").Output()
 	if err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 2 {
-			return newBenchmarkFailure("close Paperboat session", err)
-		}
-		var confirmation struct {
-			Data struct {
-				Token string `json:"confirmation_token"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(output, &confirmation); err != nil {
-			return newBenchmarkFailure("read Paperboat session close confirmation", err)
-		}
-		if confirmation.Data.Token == "" {
-			return errors.New("Paperboat session close requires confirmation but returned no token")
-		}
-		args = append(args, "--confirm", confirmation.Data.Token)
-		output, err = exec.CommandContext(ctx, pb, args...).Output()
-		if err != nil {
-			return newBenchmarkFailure("confirm Paperboat session close", err)
-		}
+		return newBenchmarkFailure("close Paperboat session", err)
 	}
 	var result struct {
 		State          string `json:"state"`

@@ -286,12 +286,8 @@ def active_name(host, from_ct, stem):
 
 
 def revoke_machine(host, from_ct, name):
-    """Revoke one exact enrollment from a signed-in machine of the account: preview, then the confirmation it prints."""
-    rc, out = in_ct(host, from_ct, f"{PB} machine revoke {name} --json", 90)
-    token = re.search(r'"confirmation_token":"([A-Z0-9]+)"', out)
-    if not token:
-        return False, out.strip()[-150:]
-    rc, out = in_ct(host, from_ct, f"{PB} machine revoke {name} --json --confirm {token.group(1)}", 90)
+    """Revoke one exact enrollment from a signed-in machine of the account."""
+    rc, out = in_ct(host, from_ct, f"{PB} machine revoke {name} --json --yes", 90)
     return rc == 0, out.strip()[-150:]
 
 

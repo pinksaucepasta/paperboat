@@ -37,10 +37,8 @@ from env_ssh_hook import (PS_SHOW, UNSET_MAC, account, arguments, host_is_mac, p
 PB = '$HOME/.local/bin/pb'
 PROBE = 'PB_ENV_HOOK_PROBE'
 DIR = '$HOME/.test-vscode-server'
-# `pb env unset` previews first and needs the preview's confirmation code.
-UNSET = (f'c=$({PB} env unset {PROBE} --json 2>/dev/null | python3 -c "import json,sys;'
-         f'print(json.load(sys.stdin).get(\'data\',{{}}).get(\'confirmation_token\',\'\'))");'
-         f' [ -n "$c" ] && {PB} env unset {PROBE} --json --confirm "$c" >/dev/null 2>&1')
+# `pb env unset` needs --yes when it cannot ask on a terminal.
+UNSET = f'{PB} env unset {PROBE} --json --yes >/dev/null 2>&1'
 SERVER_URL = 'https://update.code.visualstudio.com/latest/server-linux-x64/stable'
 SERVER_URL_MAC = SERVER_URL.replace('server-linux-x64', 'server-darwin-arm64')
 

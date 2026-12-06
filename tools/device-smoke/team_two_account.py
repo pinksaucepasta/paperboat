@@ -368,10 +368,7 @@ def main():
         owner('team', 'attach', team, 'preview', preview, '--active=false', '--generation', generation())
 
     def delete_tunnel(tunnel):
-        code, value = parse(*owner_raw('tunnel', 'delete', tunnel, '--json'))
-        token = (value.get('data') or {}).get('confirmation_token') if isinstance(value, dict) else None
-        if token:
-            owner_raw('tunnel', 'delete', tunnel, '--confirm', token, '--json')
+        owner_raw('tunnel', 'delete', tunnel, '--yes', '--json')
 
     def activity():
         feed = owner('team', 'activity', team, '--limit', '100')

@@ -19,8 +19,8 @@ pb config sync apply --repository <repository-id> --json
 
 `init` creates an empty machine file without overwriting an existing one. Edit that file
 or commit shared defaults in the repository, then validate. `apply` previews the effective
-configuration and supplies a confirmation command; repeat it with the displayed
-`--confirm` code to approve the exact configuration and current assignment version.
+configuration, then asks before applying it; pass `--yes` to skip the question, and
+without a terminal the command needs `--yes`.
 The interactive Config sync menu offers repository setup, file instructions, applying
 configuration, review, status, worker repair, and disabling. Files are configured for
 the machine running the CLI; a remote terminal configures that remote machine.

@@ -87,7 +87,6 @@ func confirmContextMutationWithArgs(c *command.Context, scope, impact string, ex
 	return confirmMutationWithArgs(command, scope, impact, explicitArgs)
 }
 
-
 func sortedSessionScope(ids []string) string {
 	ids = append([]string(nil), ids...)
 	sort.Strings(ids)

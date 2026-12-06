@@ -56,11 +56,7 @@ def check_throwaway(target, machine_id):
 
 
 def revoke(machine_id):
-    code, out, err = pb('machine', 'revoke', machine_id)
-    token = re.search(r'--confirm ([A-Za-z0-9]{6})', out + err)
-    if not token:
-        raise RuntimeError('revoke gave no confirmation code')
-    code, out, err = pb('machine', 'revoke', machine_id, '--confirm', token.group(1))
+    code, out, err = pb('machine', 'revoke', machine_id, '--yes')
     if code != 0:
         raise RuntimeError('revoke failed: ' + (out + err).strip()[-200:])
 
@@ -97,12 +93,8 @@ def main():
     for action in ('close', 'delete'):
         t0 = time.monotonic()
         try:
-            code, out, err = pb('session', action, target, session['id'], '--json', timeout=30)
+            code, out, err = pb('session', action, target, session['id'], '--json', '--yes', timeout=30)
             receipt = parse(out)
-            token = (receipt.get('data') or {}).get('confirmation_token')
-            if token:
-                code, out, err = pb('session', action, target, session['id'], '--confirm', token, '--json', timeout=30)
-                receipt = parse(out)
             failure = receipt.get('error') or {}
             finished = receipt.get('ok') is True or (failure.get('retryable') is False and re.search(
                 # a revoked machine leaves the account's list, so pb may refuse at the name: also a finished, typed end

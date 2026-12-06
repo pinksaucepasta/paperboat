@@ -28,12 +28,8 @@ def run(*args, expect_ok=True):
 
 
 def confirmed(*args):
-    """Run a command that previews first and applies only with its confirmation code."""
-    preview = run(*args, expect_ok=False)
-    token = preview.get('confirmation_token')
-    # A refusal (unreachable, forbidden, state) is not a preview: say which, so the cause is in the failure.
-    assert token, 'no confirmation preview for %s: %s' % (' '.join(args), {k: preview.get(k) for k in ('outcome', 'code', 'message', 'error') if preview.get(k)})
-    return run(*args, '--confirm', token)
+    """Run a destructive command that needs --yes off a terminal."""
+    return run(*args, '--yes')
 
 
 def fixture_repository():

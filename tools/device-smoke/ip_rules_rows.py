@@ -174,10 +174,7 @@ def main():
             resource['id'], resource['url'] = created['tunnel']['id'], created['tunnel']['stable_endpoint']
 
             def delete():
-                code, value = pb('tunnel', 'delete', resource['id'], '--json')
-                token = (value.get('confirmation_token') if isinstance(value, dict) else None)
-                if token:
-                    pb('tunnel', 'delete', resource['id'], '--confirm', token, '--json')
+                pb('tunnel', 'delete', resource['id'], '--json', '--yes')
             cleanup.append(delete)
         else:
             created = good('preview', ORIGIN_PORT, '--background', '--ttl', '30m', timeout=200)
@@ -284,10 +281,7 @@ def main():
             eventually([], url, 200, 'A served again after --clear')
 
         def confirmed(*arguments):
-            code, preview = pb(*arguments, '--json')  # a destructive command first answers with its confirmation token (and a non-zero exit)
-            if not isinstance(preview, dict) or 'confirmation_token' not in preview:
-                raise Failure('%s gave no confirmation token: %s' % (' '.join(arguments), str(preview)[:200]))
-            good(*arguments, '--confirm', preview['confirmation_token'])
+            good(*arguments, '--yes')
 
         def raw_answer(observer, host, port, mode, ip):
             asked = time.time()
@@ -310,10 +304,7 @@ def main():
             tid = made['tunnel']['id']
 
             def remove():
-                code, value = pb(*ws, 'tunnel', 'delete', tid, '--json')
-                token = (value.get('confirmation_token') if isinstance(value, dict) else None)
-                if token:
-                    pb(*ws, 'tunnel', 'delete', tid, '--confirm', token, '--json')
+                pb(*ws, 'tunnel', 'delete', tid, '--json', '--yes')
             cleanup.append(remove)
             if mode == 'tls':
                 default = good('tunnel', 'route', 'list', tid)['items'][0]

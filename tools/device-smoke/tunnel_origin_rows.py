@@ -119,9 +119,7 @@ def move(name, route, origin, *flags):
 def delete_all():
     for name in TUNNELS:
         try:
-            preview = pb('tunnel', 'delete', name, check=False)
-            token = (preview.get('data') or preview)['confirmation_token']
-            pb('tunnel', 'delete', name, '--confirm', token, check=False)
+            pb('tunnel', 'delete', name, '--yes', check=False)
         except Exception as exc:
             print('cleanup: tunnel %s not deleted: %s' % (name, exc), file=sys.stderr)
 

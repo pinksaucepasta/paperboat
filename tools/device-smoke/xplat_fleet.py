@@ -326,8 +326,7 @@ def main():
         for dev in devices.values():
             if dev.name in known:
                 mid = known[dev.name]['id']
-                token = json.loads(controller_pb('machine', 'revoke', mid, '--json').text)['data']['confirmation_token']
-                controller_pb('machine', 'revoke', mid, '--json', '--confirm', token)
+                controller_pb('machine', 'revoke', mid, '--json', '--yes')
                 print('revoked', dev.name, mid)
     else:
         raise SystemExit('usage: xplat_fleet.py up|status|down')

@@ -149,12 +149,7 @@ def main():
                 open_terminal.close()
         if identifier is not None:
             for action in ('close', 'delete'):
-                code, out, _ = pb(args.owner_host, 'session', action, args.owner_target, identifier, '--json')
-                try:
-                    token = json.loads(out)['data']['confirmation_token']
-                    pb(args.owner_host, 'session', action, args.owner_target, identifier, '--confirm', token, '--json')
-                except Exception:
-                    pass
+                pb(args.owner_host, 'session', action, args.owner_target, identifier, '--json', '--yes')
                 time.sleep(2)
     if failure is not None:
         print(json.dumps({'check': 'session-share-cross', 'status': 'FAIL', 'stage': STAGE[0], 'error': str(failure)}), flush=True)

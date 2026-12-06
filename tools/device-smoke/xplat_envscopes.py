@@ -77,9 +77,7 @@ def unset(ctl, name, machine=None):
     base = ['env', 'unset', name] + (['--machine', machine] if machine else []) + ['--json']
     if 'locked' in ctl.pb(*base, timeout=120).text:
         unlock(ctl)
-    token = (json.loads(ctl.pb(*base, timeout=120).text or '{}').get('data') or {}).get('confirmation_token')
-    if token:
-        ctl.pb(*base, '--confirm', token, timeout=120)
+    ctl.pb(*base, '--yes', timeout=120)
 
 
 def t_override(ctl, devices, target):
@@ -183,8 +181,7 @@ def throwaway(prefix, container):
 
 
 def revoke(ctl, machine_id):
-    token = json.loads(ctl.pb('machine', 'revoke', machine_id, '--json').text)['data']['confirmation_token']
-    done = ctl.pb('machine', 'revoke', machine_id, '--json', '--confirm', token)
+    done = ctl.pb('machine', 'revoke', machine_id, '--json', '--yes')
     assert done.rc == 0, 'revoke failed: ' + (done.text + done.errtext)[-200:]
 
 

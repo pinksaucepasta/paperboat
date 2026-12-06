@@ -68,14 +68,7 @@ def endpoint(created):
 
 
 def confirm_delete(dev, name):
-    first = dev.pb('tunnel', 'delete', name, '--json', timeout=120)
-    try:
-        data = json.loads(first.text)
-        token = (data.get('data') or data).get('confirmation_token') or data.get('confirmation_token')
-    except ValueError:
-        token = None
-    if token:
-        dev.pb('tunnel', 'delete', name, '--confirm', token, '--json', timeout=120)
+    dev.pb('tunnel', 'delete', name, '--yes', '--json', timeout=120)
 
 
 # A cold `python -m`-style origin can listen without accepting for ~35 s on a fresh macOS runner (connects sit in SYN_SENT), so the

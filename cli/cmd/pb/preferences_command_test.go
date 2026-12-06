@@ -66,10 +66,10 @@ func TestCustomizationImportShowAndInvalidRecovery(t *testing.T) {
 		t.Fatalf("bypass: %d %s %s", code, out, errOut)
 	}
 	code, out, errOut = invoke("config", "customize", "reset", "--json")
-	if code != 2 || errOut != "" {
-		t.Fatalf("reset preview: %d %s %s", code, out, errOut)
+	if code != 2 || errOut != "" || !strings.Contains(out, `"code":"confirmation_required"`) {
+		t.Fatalf("reset confirmation: %d %s %s", code, out, errOut)
 	}
-	code, out, errOut = invoke("config", "customize", "reset", "--json", "--confirm", previewConfirmationCode(t, out))
+	code, out, errOut = invoke("config", "customize", "reset", "--json", "--yes")
 	if code != 0 || errOut != "" {
 		t.Fatalf("reset recovery: %d %s %s", code, out, errOut)
 	}

@@ -2586,9 +2586,10 @@ class ScriptedHookDevice:
         if arguments[:2] == ('env', 'set'):
             self.value = self.was_set = stdin
         elif arguments[:2] == ('env', 'unset'):
-            if '--confirm' in arguments:
-                self.value = None
-            return done(1, json.dumps({'data': {'confirmation_token': 'c-1'}}))
+            if '--yes' not in arguments:
+                return done(1, 'This changes resources and needs confirmation; run it again with --yes.\n', '')
+            self.value = None
+            return done(0, json.dumps({'ok': True}))
         elif arguments == ('env', 'hook', 'powershell', '--install'):
             for name in ('WindowsPowerShell', 'PowerShell'):
                 path = r'C:\Users\u\Documents\%s\profile.ps1' % name

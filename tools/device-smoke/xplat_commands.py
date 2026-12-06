@@ -127,8 +127,7 @@ def uninstall(dev, ctl):
         fleet.uninstall(dev)  # revokes the machine's own record too
     record = machine_record(ctl, dev.name)
     if record:
-        token = json.loads(ctl.pb('machine', 'revoke', record['id'], '--json').text)['data']['confirmation_token']
-        ctl.pb('machine', 'revoke', record['id'], '--json', '--confirm', token)
+        ctl.pb('machine', 'revoke', record['id'], '--json', '--yes')
 
 
 def signin(dev):

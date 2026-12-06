@@ -171,10 +171,7 @@ def main():
         tunnel_id, url = created['tunnel']['id'], created['tunnel']['stable_endpoint']
 
         def delete():
-            code, value = machine.pb('tunnel', 'delete', tunnel_id, '--json')
-            token = value.get('confirmation_token') if isinstance(value, dict) else None
-            if token:
-                machine.pb('tunnel', 'delete', tunnel_id, '--confirm', token, '--json')
+            machine.pb('tunnel', 'delete', tunnel_id, '--json', '--yes')
         cleanup.append(delete)
         deadline = time.time() + 120
         while time.time() < deadline and not (fetch([], url) == 200 and fetch(observer_b, url) == 200):

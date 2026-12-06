@@ -355,13 +355,10 @@ class Check:
             time.sleep(5)
 
     def revoke(self, machine_id):
-        """Exact id, the way a user does (preview, then the printed confirmation); then the record must be gone or revoked."""
+        """Exact id, the way a user does; then the record must be gone or revoked."""
         if self.machine_listed(machine_id) is None:
             return None  # pb uninstall already removed the record: nothing to revoke
-        code, out = self.ssh(f'{self.mint} machine revoke {machine_id} --json', timeout=120)
-        token = re.search(r'"confirmation_token":\s*"([A-Z0-9]+)"', out)
-        if token:
-            code, out = self.ssh(f'{self.mint} machine revoke {machine_id} --json --confirm {token.group(1)}', timeout=120)
+        code, out = self.ssh(f'{self.mint} machine revoke {machine_id} --json --yes', timeout=120)
         if code != 0:
             return 'revoke of %s failed: %s' % (machine_id, out[-200:])
         return self.record_problem(machine_id)

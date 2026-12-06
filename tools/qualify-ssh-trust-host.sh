@@ -30,8 +30,7 @@ owner_pb() { $owner_command "${OWNER_PB:-~/.local/bin/pb} $*"; }  # OWNER_PB: th
 cleanup() {
  rc=$?
  if [ -n "${machine_created:-}" ]; then
-  code=$(owner_pb machine revoke "$machine" --json 2>/dev/null | python3 -c 'import sys,json;d=json.load(sys.stdin);d=d.get("data",d);print(d.get("confirmation_token",""))' 2>/dev/null || true)
-  [ -z "$code" ] || owner_pb machine revoke "$machine" --confirm "$code" --json >/dev/null 2>&1 || true
+  owner_pb machine revoke "$machine" --json --yes >/dev/null 2>&1 || true
  fi
 
  fresh_host_finish "$rc"

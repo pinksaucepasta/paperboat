@@ -55,10 +55,7 @@ def sees(machine, name, value='rotation-value', check=True):
 
 
 def unset(name):
-    challenge = json.loads(run('env', 'unset', name, '--json')[1] or '{}')
-    token = challenge.get('data', {}).get('confirmation_token')
-    if token:
-        run('env', 'unset', name, '--json', '--confirm', token)
+    run('env', 'unset', name, '--json', '--yes')
 
 
 def main():

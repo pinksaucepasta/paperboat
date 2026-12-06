@@ -344,11 +344,7 @@ def t_session(team, o, m, oid):
                 term.close()
         if identifier:
             for action in ('close', 'delete'):
-                done = admin.pb('session', action, o.name, identifier, '--json')
-                try:
-                    admin.pb('session', action, o.name, identifier, '--confirm', json.loads(done.text)['data']['confirmation_token'], '--json')
-                except (ValueError, KeyError):
-                    pass
+                admin.pb('session', action, o.name, identifier, '--json', '--yes')
 
 
 def origin_start(dev, port):

@@ -70,10 +70,7 @@ def main():
         assert saved['tui']['theme'] == 'mono' and SHORTCUT in saved['shortcuts'], saved['tui']
         result['C229_editor_saves_theme'] = True
 
-        preview = run('config', 'customize', 'reset')[1]
-        code = re.search(r'--confirm ([A-Z0-9]{6})', preview)
-        assert code, 'reset printed no confirmation code'
-        data('config', 'customize', 'reset', '--confirm', code.group(1))
+        data('config', 'customize', 'reset', '--yes')
         assert data('config', 'customize', 'show')['preferences'] == default, 'reset did not restore defaults'
         result['reset_restores_defaults'] = True
     print(json.dumps(result), flush=True)

@@ -396,12 +396,7 @@ def check_availability(win, args):
         return 'paperboat' in powershell_on_device('powercfg /requests | Out-String')[1].lower()
 
     def set_mode(mode):
-        base = f'{PB_LINUX} machine availability {args.machine} --mode {mode} --json'
-        if mode == 'keep-awake':  # the CLI first asks for its confirmation code (exit 2), then takes it with --confirm
-            code, out = linux(base)
-            token = json.loads(out)['data']['confirmation_token']
-            base += f' --confirm {token}'
-        code, out = linux(base)
+        code, out = linux(f'{PB_LINUX} machine availability {args.machine} --mode {mode} --json')
         assert code == 0, f'availability {mode}: {out.strip()[:140]}'
     for mode, wanted in (('keep-awake', True), ('allow-sleep', False)):
         set_mode(mode)

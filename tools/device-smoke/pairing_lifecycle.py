@@ -99,12 +99,7 @@ def runtime_root():
 
 
 def confirmed_command(binary, *arguments, timeout=45):
-    preview = command_result(binary, *arguments, '--json', input='', timeout=timeout)
-    receipt = json.loads(preview.stdout)
-    if preview.returncode != 2 or receipt.get('error', {}).get('code') != 'confirmation_required':
-        raise RuntimeError('mutation did not request its confirmation preview')
-    return invoke(binary, *arguments, '--json', '--confirm',
-                  receipt['data']['confirmation_token'], timeout=timeout)
+    return invoke(binary, *arguments, '--json', '--yes', timeout=timeout)
 
 
 def denied_exec(binary, identifier, expected_codes):

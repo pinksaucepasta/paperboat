@@ -92,11 +92,7 @@ def pb_json(*args, stdin=None, ok=True):
 
 
 def confirmed(*args):
-    preview = pb_json(*args, ok=False)
-    token = preview.get('confirmation_token')
-    # A refusal (unreachable, forbidden, state) is not a preview: say which, so the cause is in the failure.
-    assert token, 'no confirmation preview for %s: %s' % (' '.join(args), {k: preview.get(k) for k in ('outcome', 'code', 'message', 'error') if preview.get(k)})
-    return pb_json(*args, '--confirm', token)
+    return pb_json(*args, '--yes')
 
 
 def wait(what, check, seconds=SYNC_WAIT, every=4):
@@ -337,8 +333,7 @@ def write_machine_file(repository_id, local, automatic='true'):
 
 
 def apply_configuration():
-    preview = pb_json('config', 'sync', 'apply', ok=False)
-    return pb_json('config', 'sync', 'apply', '--confirm', preview['confirmation_token'])
+    return pb_json('config', 'sync', 'apply', '--yes')
 
 
 def my_status(alias):
@@ -582,7 +577,7 @@ def main():
         check('F11-04 team default refusal for a custom repository', team_default)
     finally:
         try:
-            pb('config', 'unassign', alias, '--json', '--confirm', pb_json('config', 'unassign', alias, ok=False).get('confirmation_token', 'x'))
+            pb('config', 'unassign', alias, '--json', '--yes')
         except Exception:  # noqa: BLE001
             pass
         fixture.close()

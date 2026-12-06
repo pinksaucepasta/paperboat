@@ -189,9 +189,7 @@ class Context:
     def finish(self):
         for dev in self.devices.values():
             try:
-                preview = pbj(dev, 'config', 'unassign', dev.name, ok=False)
-                if isinstance(preview, dict) and preview.get('confirmation_token'):
-                    pbj(dev, 'config', 'unassign', dev.name, '--confirm', preview['confirmation_token'], ok=False)
+                pbj(dev, 'config', 'unassign', dev.name, '--yes', ok=False)
                 if self.repository_id:
                     pbj(dev, 'config', 'repository', 'credentials', 'remove', self.repository_id, ok=False)
             except Exception as error:  # noqa: BLE001
@@ -229,9 +227,7 @@ def outputs(dev):
 
 
 def apply(dev):
-    preview = pbj(dev, 'config', 'sync', 'apply', ok=False)
-    assert 'confirmation_token' in preview, '%s: apply preview: %s' % (dev.name, json.dumps(preview)[:400])
-    return pbj(dev, 'config', 'sync', 'apply', '--confirm', preview['confirmation_token'])
+    return pbj(dev, 'config', 'sync', 'apply', '--yes')
 
 
 def delete_repository(dev, repository_id):

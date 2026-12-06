@@ -110,9 +110,7 @@ def ssh_works(dev, target):
 
 
 def confirm_revoke(by, machine_id):
-    first = json.loads(by.pb('machine', 'revoke', machine_id, '--json').text)
-    token = first.get('data', first)['confirmation_token']
-    done = by.pb('machine', 'revoke', machine_id, '--json', '--confirm', token)
+    done = by.pb('machine', 'revoke', machine_id, '--json', '--yes')
     assert done.rc == 0, 'revoke failed: ' + (done.text + done.errtext)[-200:]
 
 

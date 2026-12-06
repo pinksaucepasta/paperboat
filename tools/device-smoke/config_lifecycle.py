@@ -87,11 +87,7 @@ def main():
     finally:
         if originals['port'] is not None:
             run('config', 'set', 'ssh-target-port', str(originals['port']))
-        # Reset is a two-step action: the first call only previews and prints a confirmation code.
-        preview = run('config', 'customize', 'reset')[1]
-        code = re.search(r'--confirm ([A-Z0-9]{6})', preview)
-        if code:
-            run('config', 'customize', 'reset', '--confirm', code.group(1))
+        run('config', 'customize', 'reset', '--yes')
     if preferences() != originals['preferences']:
         raise RuntimeError('reset did not restore the original preferences')
     state.unlink()

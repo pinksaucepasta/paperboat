@@ -64,10 +64,7 @@ def main():
         if code or '[ok-value]' not in out:
             raise RuntimeError('personal value was not delivered after the denied Team write')
     finally:
-        challenge = json.loads(run('env', 'unset', name, '--json')[1])
-        token = challenge.get('data', {}).get('confirmation_token')
-        if token:
-            run('env', 'unset', name, '--json', '--confirm', token)
+        run('env', 'unset', name, '--json', '--yes')
     if run('env', 'list', '--json')[1].count(name):
         raise RuntimeError('cleanup left the smoke variable behind')
     print(json.dumps({'check': 'env-messages', 'target': args.target, 'status': 'PASS',

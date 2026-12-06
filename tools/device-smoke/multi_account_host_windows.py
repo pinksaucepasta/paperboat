@@ -163,8 +163,8 @@ echo "B_ADD=$({mint_b} machine add --name {name}-hb --json | tr -d '\\n')"
             detail += '; the throwaway user %s was not removed' % USER_B
         cleaned = host(target, 'sudo -n docker rm -f %s %s >/dev/null 2>&1; rm -f /tmp/%s-pb\n' % (ta, tb, ta) + ''.join(
             # B's machines are revoked by exact id with the second account's own pb.
-            '%s machine revoke %s --json --confirm "$(%s machine revoke %s --json | python3 -c \'import json,sys;print(json.load(sys.stdin)["data"]["confirmation_token"])\')" >/dev/null 2>&1 || echo REVOKE_FAILED %s\n'
-            % (mint_b, mid, mint_b, mid, mid) for mid in ids_b), timeout=300)
+            '%s machine revoke %s --json --yes >/dev/null 2>&1 || echo REVOKE_FAILED %s\n'
+            % (mint_b, mid, mid) for mid in ids_b), timeout=300)
         detail += ''.join('; revoke of %s failed' % mid for mid in re.findall(r'REVOKE_FAILED (\S+)', cleaned))
         for mid in ids_a:
             done = subprocess.run([sys.executable, os.path.join(HERE, 'cleanup_test_account.py'), '--id', mid, '--stale', '0 seconds', '--apply'],

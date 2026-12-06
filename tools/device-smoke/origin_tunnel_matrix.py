@@ -384,13 +384,9 @@ class Lab:
         for name in self.tunnels:
             try:
                 if self.args.windows:
-                    preview = winhost.pb_path().run_remote(['tunnel', 'delete', name, '--json'], timeout=120)
-                    token = json.loads(preview.stdout)['data']['confirmation_token']
-                    winhost.pb_path().run_remote(['tunnel', 'delete', name, '--json', '--confirm', token], timeout=120)
+                    winhost.pb_path().run_remote(['tunnel', 'delete', name, '--yes', '--json'], timeout=120)
                     continue
-                preview = self.inside(self.args.pb, 'tunnel', 'delete', name, '--json', check=False)
-                token = json.loads(preview.stdout)['data']['confirmation_token']
-                self.inside(self.args.pb, 'tunnel', 'delete', name, '--json', '--confirm', token, check=False)
+                self.inside(self.args.pb, 'tunnel', 'delete', name, '--yes', '--json', check=False)
             except Exception as exc:
                 print('cleanup: tunnel %s not deleted: %s' % (name, exc), file=sys.stderr)
         for identity in self.previews:

@@ -58,8 +58,8 @@ class Host:
         if 'INBOX=${INBOX:?}' in command:
             return 0, ''.join('LEFT\t%s\t%s\n' % kv for kv in k.get('scan', []))
         if 'machine revoke' in command:
-            if '--confirm' not in command:
-                return 0, json.dumps({'ok': True, 'data': {'confirmation_token': 'AB12CD'}})
+            if '--yes' not in command:
+                return 2, json.dumps({'ok': False, 'error': {'code': 'confirmation_required'}})
             self.revoked.append(command.split('machine revoke ')[1].split()[0])
             return 0, json.dumps({'ok': True, 'data': {'revoked': True}})
         if 'machine list --all' in command:

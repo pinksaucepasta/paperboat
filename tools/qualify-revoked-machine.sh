@@ -28,8 +28,7 @@ cleanup() {
  rc=$?
  # Remove the throwaway's record by its exact name if the run stopped before revoking it.
  if [ -n "${machine_created:-}" ] && ! [ -n "${revoked:-}" ]; then
-  code=$(owner_pb machine revoke "$machine" --json 2>/dev/null | python3 -c 'import sys,json;d=json.load(sys.stdin);d=d.get("data",d);print(d.get("confirmation_token",""))' 2>/dev/null || true)
-  [ -z "$code" ] || owner_pb machine revoke "$machine" --confirm "$code" --json >/dev/null 2>&1 || true
+  owner_pb machine revoke "$machine" --json --yes >/dev/null 2>&1 || true
  fi
  fresh_host_finish "$rc"
 }
@@ -67,8 +66,7 @@ until inside_user '~/.local/bin/pb status' | grep -q 'Daemon: ready'; do
 done
 
 step "owner revokes $machine by exact name"
-code=$(owner_pb machine revoke "$machine" --json | python3 -c 'import sys,json;d=json.load(sys.stdin);d=d.get("data",d);print(d["confirmation_token"])')
-owner_pb machine revoke "$machine" --confirm "$code" --json > "$work/revoke" || fail "revoke failed"
+owner_pb machine revoke "$machine" --json --yes > "$work/revoke" || fail "revoke failed"
 revoked=1
 start=$(date +%s)
 

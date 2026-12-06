@@ -517,55 +517,16 @@ func deletePBSession(pb, target, session string) error {
 	if err := closePBSession(ctx, pb, target, session); err != nil {
 		return err
 	}
-	preview, err := exec.CommandContext(ctx, pb, "session", "delete", target, session, "--json").Output()
-	if err == nil {
-		return nil
-	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 2 {
-		return inputBenchmarkFailure{message: "temporary session cleanup could not be prepared", cause: err}
-	}
-	var confirmation struct {
-		Data struct {
-			Token string `json:"confirmation_token"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(preview, &confirmation); err != nil {
-		return inputBenchmarkFailure{message: "temporary session cleanup confirmation was invalid", cause: err}
-	}
-	if confirmation.Data.Token == "" {
-		return inputBenchmarkFailure{message: "temporary session cleanup confirmation was missing", cause: errors.New("confirmation token missing")}
-	}
-	if err := exec.CommandContext(ctx, pb, "session", "delete", target, session, "--confirm", confirmation.Data.Token, "--json").Run(); err != nil {
+	if err := exec.CommandContext(ctx, pb, "session", "delete", target, session, "--yes", "--json").Run(); err != nil {
 		return inputBenchmarkFailure{message: "temporary session cleanup failed", cause: err}
 	}
 	return nil
 }
 
 func closePBSession(ctx context.Context, pb, target, session string) error {
-	args := []string{"session", "close", target, session, "--json"}
-	output, err := exec.CommandContext(ctx, pb, args...).Output()
+	output, err := exec.CommandContext(ctx, pb, "session", "close", target, session, "--yes", "--json").Output()
 	if err != nil {
-		exit, ok := err.(*exec.ExitError)
-		if !ok || exit.ExitCode() != 2 {
-			return inputBenchmarkFailure{message: "temporary session cleanup could not be prepared", cause: err}
-		}
-		var confirmation struct {
-			Data struct {
-				Token string `json:"confirmation_token"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(output, &confirmation); err != nil {
-			return inputBenchmarkFailure{message: "temporary session close confirmation was invalid", cause: err}
-		}
-		if confirmation.Data.Token == "" {
-			return inputBenchmarkFailure{message: "temporary session close confirmation was missing", cause: errors.New("confirmation token missing")}
-		}
-		args = append(args, "--confirm", confirmation.Data.Token)
-		output, err = exec.CommandContext(ctx, pb, args...).Output()
-		if err != nil {
-			return inputBenchmarkFailure{message: "temporary session close failed", cause: err}
-		}
+		return inputBenchmarkFailure{message: "temporary session close failed", cause: err}
 	}
 	var result struct {
 		State          string `json:"state"`

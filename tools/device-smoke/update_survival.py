@@ -230,10 +230,7 @@ def main():
                         raise
             try:
                 if tunnel_id:
-                    token = json.loads(command_result(PB, 'tunnel', 'delete', tunnel_id, '--json', timeout=120).stdout)
-                    token = (token.get('data') or token).get('confirmation_token')
-                    if token:
-                        command_result(PB, 'tunnel', 'delete', tunnel_id, '--json', '--confirm', token, timeout=120)
+                    command_result(PB, 'tunnel', 'delete', tunnel_id, '--json', '--yes', timeout=120)
             except BaseException:
                 pass
             if held is not None:

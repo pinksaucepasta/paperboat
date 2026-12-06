@@ -193,10 +193,7 @@ def main():
             lookup_reference(reference)
     finally:
         if set_env:
-            challenge = json.loads(run('env', 'unset', 'PB_SMOKE_BUGREPORT', '--json')[1])
-            token = challenge.get('data', {}).get('confirmation_token')
-            if token:
-                run('env', 'unset', 'PB_SMOKE_BUGREPORT', '--json', '--confirm', token)
+            run('env', 'unset', 'PB_SMOKE_BUGREPORT', '--json', '--yes')
     print(json.dumps({'check': 'bugreport-lifecycle', 'target': args.target, 'status': 'PASS',
                       'bundle_secret_free': True, 'diagnostics_secret_free': True,
                       'secrets_checked': len(values), 'reference_resolves': not args.no_lookup}), flush=True)

@@ -580,7 +580,7 @@ recovery instructions before retrying an operation that may have created resourc
 	approveRun := approve.RunE
 	approve.RunE = func(command *cobra.Command, args []string) error {
 		if revoke, _ := command.Flags().GetBool("revoke"); revoke {
-			return localArgumentError("pb approve only approves a peer. To revoke a machine, run `pb machine revoke <machine>`; it asks for a confirmation code and ends that machine's enrollment.")
+			return localArgumentError("pb approve only approves a peer. To revoke a machine, run `pb machine revoke <machine>`; it asks for confirmation and ends that machine's enrollment.")
 		}
 		return rejectApprovalRefusal(rejectDaemonAccount(approveRun(command, args)))
 	}

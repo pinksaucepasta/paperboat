@@ -441,7 +441,7 @@ func TestMaskEmailHidesAddressUntilExplicitReveal(t *testing.T) {
 	}
 }
 
-func TestMachineAvailabilityRequiresConfirmationAndReturnsAppliedJSON(t *testing.T) {
+func TestMachineAvailabilityKeepAwakeNotesBatteryAndReturnsAppliedJSON(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -460,7 +460,7 @@ func TestMachineAvailabilityRequiresConfirmationAndReturnsAppliedJSON(t *testing
 	defer srv.Close()
 	writeTestProfile(t, dir, configPath, srv.URL)
 	var stdout, stderr bytes.Buffer
-	if code := runWithConfirmation(t, []string{"--config", configPath, "machine", "availability", "studio", "--mode", "keep-awake", "--json"}, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), []string{"--config", configPath, "machine", "availability", "studio", "--mode", "keep-awake", "--json"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	var output struct {
@@ -476,15 +476,15 @@ func TestMachineAvailabilityRequiresConfirmationAndReturnsAppliedJSON(t *testing
 	if err := json.Unmarshal(stdout.Bytes(), &output); err != nil || output.Version != "1" || output.Outcome != "applied" || output.Retry != "automatic" || output.Machine.ID != "um_1" || output.Machine.Alias != "studio" || output.Availability.DesiredVersion != 4 {
 		t.Fatalf("output=%q decoded=%+v err=%v", stdout.String(), output, err)
 	}
-	if stderr.Len() != 0 {
-		t.Fatalf("stderr=%q, want empty", stderr.String())
+	if lines := strings.Split(strings.TrimSpace(stderr.String()), "\n"); len(lines) != 1 || !strings.Contains(lines[0], "stays awake while idle") || !strings.Contains(lines[0], "battery") {
+		t.Fatalf("stderr=%q, want one battery note", stderr.String())
 	}
 }
 
 func TestMachineRevokeRequiresConfirmationBeforeBackend(t *testing.T) {
 	root := newRootCommand()
 	command, _, err := root.Find([]string{"machine", "revoke"})
-	if err != nil || command.Flags().Lookup("confirm") == nil || command.Flags().Lookup("yes") != nil {
+	if err != nil || command.Flags().Lookup("yes") == nil || command.Flags().Lookup("confirm") == nil || !command.Flags().Lookup("confirm").Hidden {
 		t.Fatalf("confirmation flags: command=%v err=%v", command, err)
 	}
 }
@@ -523,11 +523,13 @@ func TestSessionCloseRequiresConfirmationBeforeBackend(t *testing.T) {
 			args := []string{"--config", configPath, "session", "close", "demo", "ses_1", "--json"}
 			var preview, output, errorsOutput bytes.Buffer
 			if code := run(context.Background(), args, &preview, &errorsOutput); code != 2 || closes != 0 {
-				t.Fatalf("preview code=%d mutations=%d", code, closes)
+				t.Fatalf("confirmation code=%d mutations=%d", code, closes)
 			}
-			token := previewConfirmationCode(t, preview.String())
+			if !strings.Contains(preview.String(), `"code":"confirmation_required"`) {
+				t.Fatalf("preview=%q, want a confirmation error", preview.String())
+			}
 			errorsOutput.Reset()
-			code := run(context.Background(), append(args, "--confirm", token), &output, &errorsOutput)
+			code := run(context.Background(), append(args, "--yes"), &output, &errorsOutput)
 			if closes != 1 {
 				t.Fatalf("close requests=%d", closes)
 			}
@@ -566,7 +568,7 @@ func TestSessionCloseAllRequiresConfirmationAndRejectsSessionArgument(t *testing
 	defer srv.Close()
 	writeTestProfile(t, dir, configPath, srv.URL)
 	var output bytes.Buffer
-	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all"}, &output, &output); code != 2 || mutated || !strings.Contains(output.String(), "Environment: demo (um_1)") || !strings.Contains(output.String(), "Open sessions to close: 1") || !strings.Contains(output.String(), "To confirm within 5 minutes") {
+	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all"}, &output, &output); code != 2 || mutated || !strings.Contains(output.String(), "Environment: demo (um_1)") || !strings.Contains(output.String(), "Open sessions to close: 1") || !strings.Contains(output.String(), "run it again with --yes") {
 		t.Fatalf("code=%d mutated=%t output=%q", code, mutated, output.String())
 	}
 
@@ -577,40 +579,10 @@ func TestSessionCloseAllRequiresConfirmationAndRejectsSessionArgument(t *testing
 	}
 }
 
-func previewConfirmationCode(t *testing.T, output string) string {
+// runWithYes runs a destructive command on a test's non-terminal stdin, the way a script would.
+func runWithYes(t *testing.T, args []string, output, errorsOutput *bytes.Buffer) int {
 	t.Helper()
-	if strings.HasPrefix(output, "{") {
-		var result struct {
-			Data struct {
-				Token string `json:"confirmation_token"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal([]byte(output), &result); err != nil {
-			t.Fatal(err)
-		}
-		if validConfirmationCode(result.Data.Token) {
-			return result.Data.Token
-		}
-	}
-	fields := strings.Fields(output)
-	if len(fields) == 0 {
-		t.Fatal("missing confirmation command")
-	}
-	token := fields[len(fields)-1]
-	if !validConfirmationCode(token) {
-		t.Fatalf("invalid confirmation token in %q", output)
-	}
-	return token
-}
-
-func runWithConfirmation(t *testing.T, args []string, output, errorsOutput *bytes.Buffer) int {
-	t.Helper()
-	var preview, previewErrors bytes.Buffer
-	if code := run(context.Background(), args, &preview, &previewErrors); code != 2 {
-		t.Fatalf("preview code=%d stdout=%q stderr=%q", code, preview.String(), previewErrors.String())
-	}
-	token := previewConfirmationCode(t, preview.String())
-	return run(context.Background(), append(append([]string(nil), args...), "--confirm", token), output, errorsOutput)
+	return run(context.Background(), append(append([]string(nil), args...), "--yes"), output, errorsOutput)
 }
 
 func TestSessionCloseAllClosesEveryOpenSession(t *testing.T) {
@@ -638,12 +610,7 @@ func TestSessionCloseAllClosesEveryOpenSession(t *testing.T) {
 	writeTestProfile(t, dir, configPath, srv.URL)
 
 	var output bytes.Buffer
-	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all"}, &output, &output); code != 2 {
-		t.Fatalf("preview code=%d output=%q", code, output.String())
-	}
-	token := previewConfirmationCode(t, output.String())
-	output.Reset()
-	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all", "--confirm", token}, &output, &output); code != 0 {
+	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all", "--yes"}, &output, &output); code != 0 {
 		t.Fatalf("code=%d output=%q", code, output.String())
 	}
 	if len(closed) != 2 || !strings.Contains(closed[0], "ses_1") || !strings.Contains(closed[1], "ses_2") {
@@ -675,12 +642,7 @@ func TestSessionsCloseAllClosesEveryOpenSessionAndRetainsHistory(t *testing.T) {
 	writeTestProfile(t, dir, configPath, srv.URL)
 
 	var output bytes.Buffer
-	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all"}, &output, &output); code != 2 {
-		t.Fatalf("preview code=%d output=%q", code, output.String())
-	}
-	token := previewConfirmationCode(t, output.String())
-	output.Reset()
-	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all", "--confirm", token}, &output, &output); code != 0 {
+	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all", "--yes"}, &output, &output); code != 0 {
 		t.Fatalf("code=%d output=%q", code, output.String())
 	}
 	if len(closed) != 2 || !strings.Contains(output.String(), "Open sessions to close: 2") || !strings.Contains(output.String(), "Recent output was deleted") {
@@ -707,7 +669,7 @@ func TestSessionDeleteAllRequiresConfirmationAndRejectsSessionArgument(t *testin
 	writeTestProfile(t, dir, configPath, srv.URL)
 
 	var output bytes.Buffer
-	if code := run(context.Background(), []string{"--config", configPath, "session", "delete", "demo", "--all"}, &output, &output); code != 2 || mutated || !strings.Contains(output.String(), "Closed non-default sessions to delete: 1") || !strings.Contains(output.String(), "To confirm within 5 minutes") {
+	if code := run(context.Background(), []string{"--config", configPath, "session", "delete", "demo", "--all"}, &output, &output); code != 2 || mutated || !strings.Contains(output.String(), "Closed non-default sessions to delete: 1") || !strings.Contains(output.String(), "run it again with --yes") {
 		t.Fatalf("code=%d mutated=%t output=%q", code, mutated, output.String())
 	}
 
@@ -739,12 +701,7 @@ func TestSessionDeleteAllDeletesOnlyClosedNonDefaultSessions(t *testing.T) {
 	writeTestProfile(t, dir, configPath, srv.URL)
 
 	var output bytes.Buffer
-	if code := run(context.Background(), []string{"--config", configPath, "session", "delete", "demo", "--all"}, &output, &output); code != 2 {
-		t.Fatalf("preview code=%d output=%q", code, output.String())
-	}
-	token := previewConfirmationCode(t, output.String())
-	output.Reset()
-	if code := run(context.Background(), []string{"--config", configPath, "session", "delete", "demo", "--all", "--confirm", token, "--json"}, &output, &output); code != 0 {
+	if code := run(context.Background(), []string{"--config", configPath, "session", "delete", "demo", "--all", "--yes", "--json"}, &output, &output); code != 0 {
 		t.Fatalf("code=%d output=%q", code, output.String())
 	}
 	if len(deleted) != 1 || !strings.HasSuffix(deleted[0], "/ses_3") || !strings.Contains(output.String(), `"deleted":1`) {

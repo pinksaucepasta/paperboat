@@ -45,8 +45,7 @@ def revoke(names):
     known = machines()
     for name in names:
         if name in known:
-            token = json.loads(fleet.controller_pb('machine', 'revoke', known[name]['id'], '--json').text)['data']['confirmation_token']
-            fleet.controller_pb('machine', 'revoke', known[name]['id'], '--json', '--confirm', token)
+            fleet.controller_pb('machine', 'revoke', known[name]['id'], '--json', '--yes')
             print('revoked', name, known[name]['id'], flush=True)
 
 
@@ -68,8 +67,7 @@ def down():
     for dev in fleet.fleet().values():
         if dev.name in known:
             mid = known[dev.name]['id']
-            token = json.loads(fleet.controller_pb('machine', 'revoke', mid, '--json').text)['data']['confirmation_token']
-            fleet.controller_pb('machine', 'revoke', mid, '--json', '--confirm', token)
+            fleet.controller_pb('machine', 'revoke', mid, '--json', '--yes')
             print('revoked', dev.name, mid)
     for dev in fleet.fleet().values():
         fleet.uninstall(dev)
