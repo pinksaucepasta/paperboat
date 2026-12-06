@@ -135,6 +135,7 @@ func optInUserMachineKeepAwake(ctx context.Context, tx *db.Tx, userID string, ro
 
 func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (UserMachine, error) {
 	userID = strings.TrimSpace(userID)
+	in.Alias = sanitizeMachineAlias(in.Alias)
 	workspaceRoot, validWorkspace := canonicalWorkspaceRoot(in.Platform, in.WorkspaceRoot)
 	publicKey, keyErr := base64.RawURLEncoding.DecodeString(strings.TrimSpace(in.PublicIdentityKey))
 	if userID == "" || invalidMachineAlias(in.Alias) || !validMachineArchitecture(in.Architecture) ||
@@ -299,6 +300,7 @@ func (s *Service) completeAuthenticatedMachineInstallationTx(ctx context.Context
 }
 
 func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, error) {
+	in.Alias = sanitizeMachineAlias(in.Alias)
 	if err := s.validatePairing(in); err != nil {
 		return Pairing{}, err
 	}

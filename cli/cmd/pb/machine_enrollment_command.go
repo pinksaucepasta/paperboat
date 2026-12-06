@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -15,10 +16,8 @@ func machineEnrollmentCommand() *cobra.Command {
 	command := &cobra.Command{Use: "add", Short: "Print Linux/macOS and Windows machine enrollment commands", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		ctx := actionContext(command, args)
 		name, _ := command.Flags().GetString("name")
-		if name != "" {
-			if err := machinename.Validate(name); err != nil {
-				return localArgumentError("invalid machine name: " + err.Error()) // the rule only, never the typed value
-			}
+		if strings.TrimSpace(name) != "" {
+			name = machinename.Sanitize(name) // like Tailscale: "Zoë's Mac" becomes zoes-mac
 		}
 		// machine add is workspace-independent, so the flag is read here: the token is for the workspace the user named.
 		workspace := ""

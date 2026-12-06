@@ -3,7 +3,11 @@
 // derives a unique name from a base name and an ordinal.
 package machinealias
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/machinename"
+)
 
 var reserved = map[string]bool{
 	"api": true, "auth": true, "bugreport": true, "config": true, "connect": true,
@@ -14,8 +18,8 @@ var reserved = map[string]bool{
 }
 
 func Candidate(name string, ordinal int) string {
-	base := normalize(name)
-	if base == "" {
+	base := machinename.Sanitize(name)
+	if base == machinename.Fallback {
 		base = "paperboat-machine"
 	}
 	if reserved[base] {
@@ -41,25 +45,6 @@ func Valid(value string) bool {
 		}
 	}
 	return true
-}
-
-func normalize(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	var result strings.Builder
-	dash := false
-	for _, character := range value {
-		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' {
-			result.WriteRune(character)
-			dash = false
-		} else if result.Len() > 0 && !dash {
-			result.WriteByte('-')
-			dash = true
-		}
-		if result.Len() == 63 {
-			break
-		}
-	}
-	return strings.Trim(result.String(), "-")
 }
 
 func decimal(value int) string {

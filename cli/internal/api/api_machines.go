@@ -344,6 +344,7 @@ func (c *Client) RenameUserMachine(ctx context.Context, machineID, alias string)
 	if machineID == "" || alias == "" {
 		return UserMachine{}, errors.New("machine ID and alias are required")
 	}
+	alias = machinename.Sanitize(alias)
 	if err := machinename.Validate(alias); err != nil {
 		return UserMachine{}, err
 	}

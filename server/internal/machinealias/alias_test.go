@@ -4,10 +4,11 @@ import "testing"
 
 func TestCandidateProducesStableDNSLabels(t *testing.T) {
 	tests := map[string]string{
-		"Studio Mac":   "studio-mac",
-		"  API  ":      "api-machine",
-		"東京":           "paperboat-machine",
-		"Build___Host": "build-host",
+		"Studio Mac":        "studio-mac",
+		"  API  ":           "api-machine",
+		"東京":                "paperboat-machine",
+		"Build___Host":      "build-host",
+		"Zoë's_Build.local": "zoes-build-local",
 	}
 	for input, expected := range tests {
 		if got := Candidate(input, 0); got != expected || !Valid(got) {

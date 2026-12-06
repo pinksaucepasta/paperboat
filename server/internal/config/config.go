@@ -705,7 +705,7 @@ func Default() Config {
 			MachinesURL:                "http://localhost:3000/dashboard/machines",
 			ClientID:                   "paperboat",
 			AllowedScopes:              []string{"account:read", "clients:revoke", "machines:read", "machines:connect", "session:refresh", "diagnostics:upload", "previews:read", "previews:write", "tunnels:read", "tunnels:write", "operations:read", "operations:write"},
-			DeviceGrantLifetime:        10 * time.Minute,
+			DeviceGrantLifetime:        30 * time.Minute,
 			AccessTokenLifetime:        15 * time.Minute,
 			RefreshTokenLifetime:       peeridentity.MaxCertificateLifetime, // idle time a session survives: as long as a machine certificate lives
 			PollInterval:               5 * time.Second,

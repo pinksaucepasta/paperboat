@@ -9,7 +9,7 @@ import (
 
 func TestBrowserSessionsConfiguration(t *testing.T) {
 	defaults := DefaultBrowserSessions()
-	if defaults.LoginLifetime != 30*24*time.Hour || defaults.LoginRotateBefore != 7*24*time.Hour || defaults.ResourceAbsoluteLifetime != 12*time.Hour || defaults.ResourceIdleLifetime != 30*time.Minute {
+	if defaults.LoginLifetime != 30*24*time.Hour || defaults.LoginRotateBefore != 7*24*time.Hour || defaults.ResourceAbsoluteLifetime != 30*24*time.Hour || defaults.ResourceIdleLifetime != 24*time.Hour {
 		t.Fatal("existing session defaults changed")
 	}
 	cfg, err := Load(context.Background(), LoadOptions{FilePath: "config.json", ReadFile: func(string) ([]byte, error) {
@@ -23,7 +23,7 @@ func TestBrowserSessionsConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.BrowserSessions.LoginLifetime != 2*time.Hour || cfg.BrowserSessions.LoginRotateBefore != 30*time.Minute || cfg.BrowserSessions.ResourceIdleLifetime != 5*time.Minute || cfg.BrowserSessions.ResourceAbsoluteLifetime != 12*time.Hour {
+	if cfg.BrowserSessions.LoginLifetime != 2*time.Hour || cfg.BrowserSessions.LoginRotateBefore != 30*time.Minute || cfg.BrowserSessions.ResourceIdleLifetime != 5*time.Minute || cfg.BrowserSessions.ResourceAbsoluteLifetime != 30*24*time.Hour {
 		t.Fatal("session config did not overlay defaults")
 	}
 	if err = cfg.BrowserSessions.Validate(); err != nil {

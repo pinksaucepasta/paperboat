@@ -86,10 +86,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			*name = strings.TrimSpace(detected)
 		}
 	}
-	*name = strings.TrimSpace(*name)
-	if err := machinename.Validate(*name); err != nil {
-		return fmt.Errorf("invalid machine name: %w", err)
-	}
+	// Any hostname or typed name becomes a valid machine name (Tailscale rules).
+	*name = machinename.Sanitize(*name)
 	defaultStateRoot, err := helperconfig.DefaultStateRoot(os.Getenv)
 	if err != nil {
 		return err

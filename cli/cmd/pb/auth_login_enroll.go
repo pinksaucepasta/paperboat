@@ -57,11 +57,11 @@ func loginJoin(ctx context.Context, cfg *config.Config, workspace string) (api.D
 }
 
 func loginDeviceName() string {
-	name, _ := os.Hostname()
-	if machinename.Validate(name) != nil {
+	name, err := os.Hostname()
+	if err != nil || strings.TrimSpace(name) == "" {
 		return ""
 	}
-	return name
+	return machinename.Sanitize(name)
 }
 
 func workspaceLabel(id string) string {

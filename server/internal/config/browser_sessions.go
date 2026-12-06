@@ -14,7 +14,7 @@ type BrowserSessions struct {
 }
 
 func DefaultBrowserSessions() BrowserSessions {
-	return BrowserSessions{30 * 24 * time.Hour, 7 * 24 * time.Hour, 12 * time.Hour, 30 * time.Minute}
+	return BrowserSessions{30 * 24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour, 24 * time.Hour}
 }
 
 func (p BrowserSessions) Validate() error {

@@ -269,6 +269,11 @@ func (s *Service) validatePairingPlatform(token, platform, architecture string) 
 
 func invalidMachineAlias(value string) bool { return !machinealias.Valid(strings.TrimSpace(value)) }
 
+// sanitizeMachineAlias turns any typed name or hostname into a valid alias, like Tailscale:
+// "Zoë's_Build.local" becomes "zoes-build-local". Names reserved for commands get a
+// "-machine" suffix. The caller echoes the assigned name, never refuses the input.
+func sanitizeMachineAlias(value string) string { return machinealias.Candidate(value, 0) }
+
 func validPairingSSHUser(value string) bool {
 	if value == "" || len(value) > 128 || strings.TrimSpace(value) != value || strings.ContainsAny(value, "\x00\r\n@") {
 		return false

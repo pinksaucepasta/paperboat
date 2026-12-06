@@ -108,10 +108,7 @@ func machineListCommand() *cobra.Command {
 
 func machineRenameCommand() *cobra.Command {
 	rename := &cobra.Command{Use: "rename <machine> <name>", Short: "Rename a machine", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(command *cobra.Command, args []string) error {
-		newName := strings.TrimSpace(args[1])
-		if err := machinename.Validate(newName); err != nil {
-			return localArgumentError("invalid machine name: " + err.Error()) // the rule only, never the typed value
-		}
+		newName := machinename.Sanitize(args[1]) // like Tailscale: any name is accepted; the assigned name is echoed
 		ctx := actionContext(command, args)
 		client, err := backendClient(ctx)
 		if err != nil {

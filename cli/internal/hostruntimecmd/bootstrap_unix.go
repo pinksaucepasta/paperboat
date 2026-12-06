@@ -74,19 +74,12 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		// or fails on an empty stdin stream.
 		if detected, detectErr := os.Hostname(); detectErr == nil {
 			detected = strings.TrimSpace(detected)
-			// macOS commonly reports a fully-qualified local hostname (for
-			// example, macmini.lan), while machine names are single DNS labels.
-			// Keep the stable first label as the machine alias.
-			if dot := strings.IndexByte(detected, '.'); dot > 0 {
-				detected = detected[:dot]
-			}
 			*name = detected
 		}
 	}
-	*name = strings.TrimSpace(*name)
-	if err := machinename.Validate(strings.TrimSpace(*name)); err != nil {
-		return fmt.Errorf("invalid machine name: %w", err)
-	}
+	// Any hostname or typed name becomes a valid machine name (Tailscale rules):
+	// "Zoë's_Build.local" pairs as zoes-build-local. The server echoes the final name.
+	*name = machinename.Sanitize(*name)
 	account, err := currentUnixUser()
 	if err != nil || account.Username == "" {
 		return errors.New("could not resolve enrolled user")
