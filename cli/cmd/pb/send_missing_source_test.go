@@ -45,9 +45,9 @@ func TestSendTakesAFolderAndRefusesALinkNamingThePathAndWhatToDo(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skip("no symbolic links here: ", err)
 	}
-	_, err = filetransfer.Prepare([]string{link}, automaticTransferLimits)
-	got := missingSendSource(err, []string{link})
-	if !errors.Is(got, errUsage) || !strings.Contains(got.Error(), link+" is a symbolic link") || strings.Contains(got.Error(), "could not finish") {
-		t.Fatalf("%s: %v", link, got)
+	followed, err := filetransfer.Prepare([]string{link}, automaticTransferLimits)
+	if err != nil || followed.Sources[0].Basename != "link.txt" || followed.Sources[0].Size != 1 {
+		t.Fatalf("a link argument sends its target: %+v, %v", followed, err)
 	}
+	followed.Close()
 }

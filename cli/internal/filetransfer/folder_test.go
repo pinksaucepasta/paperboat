@@ -132,11 +132,12 @@ func TestFolderSkipsLinksAndNamesThemTheSameOnEveryOS(t *testing.T) {
 			t.Fatalf("a link was sent: %s", name)
 		}
 	}
-	// A link given as the thing to send is still refused, not followed.
-	var notRegular *NotRegularError
-	if _, err := Prepare([]string{filepath.Join(root, "link.txt")}, Limits{}); !errors.As(err, &notRegular) || !notRegular.Symlink {
-		t.Fatalf("a symbolic link argument = %v", err)
+	// A link given as the thing to send is followed: its target is sent.
+	followed, err := Prepare([]string{filepath.Join(root, "dirlink")}, Limits{})
+	if err != nil || followed.Sources[0].Folder == nil || followed.Sources[0].Basename != "dirlink" {
+		t.Fatalf("a folder link argument = %+v, %v", followed, err)
 	}
+	followed.Close()
 }
 
 func TestFolderSendsAnEmptyFolder(t *testing.T) {

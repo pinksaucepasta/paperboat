@@ -722,7 +722,7 @@ func Default() Config {
 			ConnectReadyTimeout:  2 * time.Second,
 			ConnectPollInterval:  100 * time.Millisecond,
 			FileTransfer: FileTransferPolicy{
-				Revision: "file-transfer-v1", MaxBatchFiles: 10, AutomaticMaxBatchBytes: 2_000_000_000,
+				Revision: "file-transfer-v1", MaxBatchFiles: 10_000, AutomaticMaxBatchBytes: 2_000_000_000,
 				MaxConcurrentTransfers: 2, Retention: 7 * 24 * time.Hour,
 				DeliveryTimeout: 10 * time.Minute, MaxPendingSpoolBytes: 2_000_000_000,
 			},
@@ -1009,7 +1009,7 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("access.connect_poll_interval must be positive and no greater than connect_ready_timeout"))
 	}
 	transfer := c.Access.FileTransfer
-	if strings.TrimSpace(transfer.Revision) == "" || transfer.AutomaticMaxBatchBytes < 1 || transfer.AutomaticMaxBatchBytes > 2_000_000_000 || transfer.MaxBatchFiles < 1 || transfer.MaxBatchFiles > 10 || transfer.MaxConcurrentTransfers < 1 || transfer.MaxConcurrentTransfers > 2 || transfer.Retention <= 0 || transfer.DeliveryTimeout <= 0 || transfer.MaxPendingSpoolBytes < transfer.AutomaticMaxBatchBytes {
+	if strings.TrimSpace(transfer.Revision) == "" || transfer.AutomaticMaxBatchBytes < 1 || transfer.AutomaticMaxBatchBytes > 2_000_000_000 || transfer.MaxBatchFiles < 1 || transfer.MaxBatchFiles > 10_000 || transfer.MaxConcurrentTransfers < 1 || transfer.MaxConcurrentTransfers > 2 || transfer.Retention <= 0 || transfer.DeliveryTimeout <= 0 || transfer.MaxPendingSpoolBytes < transfer.AutomaticMaxBatchBytes {
 		errs = append(errs, fmt.Errorf("access.file_transfer policy is invalid"))
 	}
 	diagnosticsConfigured := strings.TrimSpace(c.Diagnostics.ObjectEndpoint) != "" || strings.TrimSpace(c.Diagnostics.ObjectRegion) != "" || strings.TrimSpace(c.Diagnostics.ObjectBucket) != "" || strings.TrimSpace(c.Secrets.DiagnosticsAccessKey) != "" || strings.TrimSpace(c.Secrets.DiagnosticsSecretKey) != ""

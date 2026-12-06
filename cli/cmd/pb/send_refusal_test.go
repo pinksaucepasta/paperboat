@@ -35,7 +35,7 @@ func TestSendOverTheTransferLimitsIsACodedRefusal(t *testing.T) {
 	for i := range paths {
 		paths[i] = fmt.Sprintf("/tmp/paperboat-limit-%d", i)
 	}
-	_, tooMany := filetransfer.Prepare(paths, filetransfer.Limits{})
+	_, tooMany := filetransfer.Prepare(paths, filetransfer.Limits{MaxBatchFiles: 10})
 	cases := map[string]struct {
 		err  error
 		text string

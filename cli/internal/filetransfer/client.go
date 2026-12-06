@@ -52,12 +52,13 @@ type Policy struct {
 	MaxPendingSpoolBytes   int64  `json:"max_pending_spool_bytes"`
 }
 type Source struct {
-	Basename string
-	Size     int64
-	SHA256   [sha256.Size]byte
-	Reader   io.ReadSeeker
-	Folder   *Folder // set when the source is a folder: Reader streams its tar
-	guard    *sourceGuard
+	Basename     string
+	Size         int64
+	SHA256       [sha256.Size]byte
+	Reader       io.ReadSeeker
+	Folder       *Folder // set when the source is a folder: Reader streams its tar
+	OriginalName string  // the name on disk when Basename was changed for the receiver, else ""
+	guard        *sourceGuard
 }
 type Manifest struct {
 	TransferID           string    `json:"transfer_id"`
@@ -248,8 +249,8 @@ func (c *Client) VerifyPolicy(ctx context.Context, expected Policy) error {
 }
 
 func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID string, sources []Source) (Batch, error) {
-	if c.binding.SourceMachineID == "" || c.binding.DestinationMachineID == "" || c.binding.InitiatingUserID == "" || c.binding.SourceMachineID == c.binding.DestinationMachineID || len(sources) < 1 || len(sources) > 10 {
-		return Batch{}, errors.New("file transfer batch must contain one through ten files")
+	if c.binding.SourceMachineID == "" || c.binding.DestinationMachineID == "" || c.binding.InitiatingUserID == "" || c.binding.SourceMachineID == c.binding.DestinationMachineID || len(sources) < 1 || len(sources) > DefaultMaxBatchFiles {
+		return Batch{}, errors.New("file transfer batch must contain at least one file and at most the batch bound")
 	}
 	files := make([]map[string]any, len(sources))
 	for i, source := range sources {

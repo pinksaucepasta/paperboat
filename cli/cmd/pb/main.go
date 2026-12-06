@@ -908,7 +908,7 @@ func openNativeFileTransfer(ctx context.Context, local *localapi.Client, machine
 
 // automaticTransferLimits bounds an Automatic send before any network call (PLAN 3b, File transfer modes): one
 // send totals at most 2,000,000,000 bytes, every file of it included.
-var automaticTransferLimits = filetransfer.Limits{MaxFileBytes: api.AutomaticTransferLimit, MaxBatchFiles: 10, MaxBatchBytes: api.AutomaticTransferLimit}
+var automaticTransferLimits = filetransfer.Limits{MaxFileBytes: api.AutomaticTransferLimit, MaxBatchFiles: filetransfer.DefaultMaxBatchFiles, MaxBatchBytes: api.AutomaticTransferLimit}
 
 func fileTransferLimits(target *resolver.FileTransferTarget) filetransfer.Limits {
 	if target == nil {

@@ -1,19 +1,24 @@
 package main
 
 import (
+	"archive/tar"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 )
 
 // deliverToThisComputer is `pb send --to <this computer>`: the files are copied into this
@@ -28,7 +33,7 @@ func deliverToThisComputer(batchID, sourceMachineID, destinationMachineID, userI
 	batch := filetransfer.Batch{BatchID: batchID}
 	rollback := func(cause error) (filetransfer.Batch, error) {
 		for _, path := range batch.Paths {
-			if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+			if removeErr := os.RemoveAll(path); removeErr != nil && !os.IsNotExist(removeErr) {
 				cause = fmt.Errorf("%w (and %s could not be removed: %v)", cause, path, removeErr)
 			}
 		}
@@ -38,7 +43,12 @@ func deliverToThisComputer(batchID, sourceMachineID, destinationMachineID, userI
 		if _, err := source.Reader.Seek(0, io.SeekStart); err != nil {
 			return rollback(err)
 		}
-		path, err := inbox.Deliver(root, source.Basename, source.Size, source.SHA256, source.Reader)
+		var path string
+		if source.Folder != nil {
+			path, err = deliverFolderToThisComputer(root, source)
+		} else {
+			path, err = inbox.Deliver(root, source.Basename, source.Size, source.SHA256, source.Reader)
+		}
 		if err != nil {
 			return rollback(fmt.Errorf("copy %s into the Inbox: %w", source.Basename, err))
 		}
@@ -130,3 +140,83 @@ func (thisComputerTransfers) Cancel(context.Context, string) error {
 type noopCloser struct{}
 
 func (noopCloser) Close() error { return nil }
+
+// deliverFolderToThisComputer unpacks a folder source's own tar stream into a hidden folder of the Inbox, checks its
+// digest, and renames it into place under a free name ("name (2)" when taken), so the Inbox never shows half a folder.
+// Like a received folder: folders 0700, files 0600, entries checked as the receiver checks them.
+func deliverFolderToThisComputer(root string, source filetransfer.Source) (string, error) {
+	if err := inbox.ValidatePath(root); err != nil {
+		return "", err
+	}
+	if reason := transfername.Refusal(runtime.GOOS, source.Basename); reason != "" {
+		return "", fmt.Errorf("%q cannot be delivered to the Inbox: %s", source.Basename, reason)
+	}
+	var random [8]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", err
+	}
+	staging := filepath.Join(root, ".pb-folder-"+hex.EncodeToString(random[:]))
+	if err := os.Mkdir(staging, 0o700); err != nil {
+		return "", err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.RemoveAll(staging)
+		}
+	}()
+	hash := sha256.New()
+	archive := tar.NewReader(io.TeeReader(source.Reader, hash))
+	for {
+		header, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		rel := strings.TrimSuffix(header.Name, "/")
+		if reason := transfername.FolderPathRefusal(runtime.GOOS, rel); reason != "" {
+			return "", fmt.Errorf("%s/%s: %s", source.Basename, rel, reason)
+		}
+		path := filepath.Join(staging, filepath.FromSlash(rel))
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := os.Mkdir(path, 0o700); err != nil {
+				return "", err
+			}
+		case tar.TypeReg:
+			out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err != nil {
+				return "", err
+			}
+			_, copyErr := io.CopyN(out, archive, header.Size)
+			if err := errors.Join(copyErr, out.Close()); err != nil {
+				return "", err
+			}
+		default:
+			return "", fmt.Errorf("%s/%s: only folders and regular files are stored", source.Basename, rel)
+		}
+	}
+	// The tar writer pads its end; read the rest so the digest covers the whole stream.
+	if _, err := io.Copy(hash, source.Reader); err != nil {
+		return "", err
+	}
+	var digest [sha256.Size]byte
+	copy(digest[:], hash.Sum(nil))
+	if digest != source.SHA256 {
+		return "", inbox.ErrDeliveredDigest
+	}
+	for index := 1; index <= 1000; index++ {
+		candidate := filepath.Join(root, transfername.Numbered(source.Basename, index))
+		if _, err := os.Lstat(candidate); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err := os.Rename(staging, candidate); err != nil {
+			return "", err
+		}
+		keep = true
+		return candidate, nil
+	}
+	return "", fmt.Errorf("the Inbox already holds 1000 items named like %q", source.Basename)
+}

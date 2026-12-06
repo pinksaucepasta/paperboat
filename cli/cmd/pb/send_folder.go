@@ -23,19 +23,31 @@ func folderNotice(out io.Writer, sources []filetransfer.Source) {
 			}
 			fmt.Fprintf(out, "  not sent: %s/%s (%s; Paperboat sends files and folders only)\n", source.Basename, skipped.Path, skipped.Kind)
 		}
+		links := 0
+		for _, skipped := range source.Folder.Skipped {
+			if skipped.Kind == "symbolic link" {
+				links++
+			}
+		}
+		if links > 0 {
+			fmt.Fprintf(out, "Skipped %d %s inside %s (links inside a folder are not followed; name a link on the command line to send what it points to)\n", links, map[bool]string{true: "link", false: "links"}[links == 1], source.Basename)
+		}
 	}
 }
 
-// folderToThisComputer refuses a folder sent to the computer you are on: that send is a copy into its own Inbox, which
-// takes files. Nothing was sent.
-func folderToThisComputer(sources []filetransfer.Source) error {
+// renameNotice prints one line for every name sent under another name because the receiving OS cannot store it.
+func renameNotice(out io.Writer, alias string, sources []filetransfer.Source) {
 	for _, source := range sources {
-		if source.Folder != nil {
-			message := fmt.Sprintf("%s is a folder; sending to this computer copies files into its Inbox and has no folder form. Copy the folder yourself, or send it to another machine.", source.Basename)
-			return usageError{err: errors.New(message), publicMessage: message, refusal: true}
+		if source.OriginalName != "" {
+			fmt.Fprintf(out, "Renamed %q to %q: %s cannot store the original name\n", source.OriginalName, source.Basename, alias)
+		}
+		if source.Folder == nil {
+			continue
+		}
+		for _, renamed := range source.Folder.Renamed {
+			fmt.Fprintf(out, "Renamed %q to %q: %s cannot store the original name\n", source.Basename+"/"+renamed.From, source.Basename+"/"+renamed.To, alias)
 		}
 	}
-	return nil
 }
 
 // folderSuffix is the receipt line's note on a folder: how many files it holds.

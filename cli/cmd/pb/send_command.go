@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -34,6 +35,7 @@ func sendCommand() *cobra.Command {
 	command.Flags().String("to", "", "destination machine name or ID")
 	command.Flags().String("session", "", "terminal session ID for destination context")
 	command.Flags().Bool("json", false, "print a JSON result to stdout and progress events to stderr")
+	command.Flags().Bool("no-wait", false, "when the recipient approves sends by hand, ask and exit instead of waiting; send again once it is approved")
 	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)")
 	addSendManagementCommands(command)
 	return command
@@ -134,7 +136,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			return err
 		}
 	}
-	prepared, err := prepareSendSources(ctx.Context, cobraCommand, client, preparedPaths)
+	prepared, err := prepareSendSources(ctx.Context, cobraCommand, client, preparedPaths, destination.Platform)
 	if err != nil {
 		return missingSendSource(err, preparedPaths)
 	}
@@ -142,12 +144,8 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	if err := receiverNameRefusal(destination.Alias, destination.Platform, prepared.Sources); err != nil {
 		return err
 	}
-	if destination.ID == sourceMachineID {
-		if err := folderToThisComputer(prepared.Sources); err != nil {
-			return err
-		}
-	}
 	if !jsonOutput {
+		renameNotice(cobraCommand.ErrOrStderr(), destination.Alias, prepared.Sources)
 		folderNotice(cobraCommand.ErrOrStderr(), prepared.Sources)
 	}
 	batchID, err := filetransfer.NewBatchID()
@@ -192,6 +190,10 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	}
 	if acceptance.Stored {
 		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, destination.Alias, jsonOutput)
+	}
+	if noWait, _ := cobraCommand.Flags().GetBool("no-wait"); noWait && acceptance.Status == "pending" {
+		fmt.Fprintf(cobraCommand.ErrOrStderr(), "Asked %s to approve (%s). Nothing was sent yet: run the same pb send again once it is approved.\n", destination.Alias, acceptance.RequestID)
+		return nil
 	}
 	if acceptance.Status == "pending" {
 		endApproval := func(bool) {}
@@ -398,19 +400,23 @@ func fileTransferLeaseRequest(machineID, environmentID string, generation uint64
 }
 
 // unlimitedTransferLimits bound an Unlimited send only by file count: no Paperboat size limit applies.
-var unlimitedTransferLimits = filetransfer.Limits{MaxFileBytes: 1 << 40, MaxBatchFiles: 10, MaxBatchBytes: 1 << 40}
+var unlimitedTransferLimits = filetransfer.Limits{MaxFileBytes: 1 << 40, MaxBatchFiles: filetransfer.DefaultMaxBatchFiles, MaxBatchBytes: 1 << 40}
 
 // prepareSendSources prepares the files with the Automatic bound before any network call; only a send that
 // exceeds it asks for the account's mode, and an Unlimited send (the flag or the account's preference) is
 // prepared without a size bound.
-func prepareSendSources(ctx context.Context, command *cobra.Command, client *api.Client, paths []string) (*filetransfer.PreparedBatch, error) {
-	if unlimited, _ := command.Flags().GetBool("unlimited"); unlimited {
-		return filetransfer.Prepare(paths, unlimitedTransferLimits)
+// Names the receiving OS cannot store are sent under their portable form (renameNotice says which), as a browser saves them.
+func prepareSendSources(ctx context.Context, command *cobra.Command, client *api.Client, paths []string, platform string) (*filetransfer.PreparedBatch, error) {
+	rename := func(name string) string { return transfername.Receivable(platform, name) }
+	unlimited, automatic := unlimitedTransferLimits, automaticTransferLimits
+	unlimited.Rename, automatic.Rename = rename, rename
+	if flag, _ := command.Flags().GetBool("unlimited"); flag {
+		return filetransfer.Prepare(paths, unlimited)
 	}
-	prepared, err := filetransfer.Prepare(paths, automaticTransferLimits)
+	prepared, err := filetransfer.Prepare(paths, automatic)
 	var limit *filetransfer.LimitError
 	if errors.As(err, &limit) && sendTransferMode(ctx, command, client) == "unlimited" {
-		return filetransfer.Prepare(paths, unlimitedTransferLimits)
+		return filetransfer.Prepare(paths, unlimited)
 	}
 	return prepared, err
 }
@@ -439,10 +445,7 @@ func declaredTransferLimits(policy filetransfer.Limits, declared api.TransferDec
 func missingSendSource(err error, sources []string) error {
 	var notRegular *filetransfer.NotRegularError
 	if errors.As(err, &notRegular) && slices.Contains(sources, notRegular.Path) {
-		message := notRegular.Path + " is not a regular file or a folder. Paperboat sends files and folders only: send the file it points to."
-		if notRegular.Symlink {
-			message = notRegular.Path + " is a symbolic link, and Paperboat does not send links. Send the file or folder it points to instead."
-		}
+		message := notRegular.Path + " is not a regular file or a folder (a device, socket or pipe). Paperboat sends files and folders only."
 		return usageError{err: err, publicMessage: message, refusal: true}
 	}
 	var tooMany *filetransfer.FolderEntriesError

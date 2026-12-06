@@ -67,11 +67,13 @@ func TestSendFolderNoticeNamesWhatIsSentAndWhatIsNot(t *testing.T) {
 			t.Errorf("notice %q lacks %q", out.String(), want)
 		}
 	}
-	if err := folderToThisComputer([]filetransfer.Source{source}); err == nil || !strings.Contains(err.Error(), "proj is a folder") {
-		t.Fatalf("a folder to this computer = %v", err)
+	if !strings.Contains(out.String(), "Skipped 1 link inside proj") {
+		t.Errorf("notice %q lacks the skipped-links summary", out.String())
 	}
-	if err := folderToThisComputer([]filetransfer.Source{{Basename: "plain.txt"}}); err != nil {
-		t.Fatalf("a file to this computer = %v", err)
+	var renamed strings.Builder
+	renameNotice(&renamed, "winbox", []filetransfer.Source{{Basename: "_CON.txt", OriginalName: "CON.txt"}, {Basename: "proj", Folder: &filetransfer.Folder{Renamed: []filetransfer.RenamedEntry{{From: "a.", To: "a_"}}}}})
+	if got := renamed.String(); strings.Count(got, "\n") != 2 || !strings.Contains(got, `Renamed "CON.txt" to "_CON.txt"`) || !strings.Contains(got, `Renamed "proj/a." to "proj/a_"`) {
+		t.Fatalf("rename notice = %q", got)
 	}
 	if got := folderSuffix(source); got != " (folder, 2 files)" || folderSuffix(filetransfer.Source{}) != "" {
 		t.Fatalf("suffix = %q", got)

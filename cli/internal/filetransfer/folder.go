@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,11 +29,17 @@ type SkippedEntry struct {
 	Kind string // "symbolic link" or "special file"
 }
 
+// RenamedEntry is a file or folder inside a folder that is sent under another name the receiver can store.
+type RenamedEntry struct {
+	From, To string // slash-separated, relative to the folder
+}
+
 // Folder describes a folder source: what the receiver will be asked to store, and what was left out.
 type Folder struct {
 	Paths   []string // slash-separated path of every file and folder inside, in sending order
 	Files   int
 	Skipped []SkippedEntry
+	Renamed []RenamedEntry
 }
 
 // FolderEntriesError is a folder with more files and folders than one send carries. Nothing was sent.
@@ -55,14 +62,15 @@ type SourceChangedError struct{ Path string }
 func (e *SourceChangedError) Error() string { return e.Path + " changed while sending" }
 
 type folderEntry struct {
-	rel  string
+	rel  string // on disk
+	sent string // in the stream: rel with each part renamed for the receiver
 	dir  bool
 	size int64
 }
 
 // scanFolder lists what a folder holds in a fixed order (directories before their contents, names sorted), so the same
 // folder always streams the same bytes, which resume relies on.
-func scanFolder(root string) ([]folderEntry, *Folder, error) {
+func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder, error) {
 	var entries []folderEntry
 	folder := &Folder{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -77,15 +85,23 @@ func scanFolder(root string) ([]folderEntry, *Folder, error) {
 			return err
 		}
 		rel := filepath.ToSlash(relative)
+		sent := rel
+		if rename != nil {
+			parts := strings.Split(rel, "/")
+			for i := range parts {
+				parts[i] = rename(parts[i])
+			}
+			sent = strings.Join(parts, "/")
+		}
 		switch {
 		case d.IsDir():
-			entries = append(entries, folderEntry{rel: rel, dir: true})
+			entries = append(entries, folderEntry{rel: rel, sent: sent, dir: true})
 		case d.Type().IsRegular():
 			info, err := d.Info()
 			if err != nil {
 				return err
 			}
-			entries = append(entries, folderEntry{rel: rel, size: info.Size()})
+			entries = append(entries, folderEntry{rel: rel, sent: sent, size: info.Size()})
 			folder.Files++
 		case d.Type()&fs.ModeSymlink != 0:
 			folder.Skipped = append(folder.Skipped, SkippedEntry{Path: rel, Kind: "symbolic link"})
@@ -97,7 +113,10 @@ func scanFolder(root string) ([]folderEntry, *Folder, error) {
 		if len(entries) > folderEntryLimit {
 			return &FolderEntriesError{Path: root, Limit: folderEntryLimit}
 		}
-		folder.Paths = append(folder.Paths, rel)
+		folder.Paths = append(folder.Paths, sent)
+		if sent != rel && filepath.Base(sent) != filepath.Base(rel) {
+			folder.Renamed = append(folder.Renamed, RenamedEntry{From: rel, To: sent})
+		}
 		return nil
 	})
 	return entries, folder, err
@@ -175,9 +194,9 @@ var folderModTime = time.Unix(0, 0)
 func writeFolderTar(w io.Writer, root string, entries []folderEntry) error {
 	archive := tar.NewWriter(w)
 	for _, entry := range entries {
-		header := &tar.Header{Name: entry.rel, ModTime: folderModTime, Typeflag: tar.TypeReg, Mode: 0o644, Size: entry.size}
+		header := &tar.Header{Name: entry.sent, ModTime: folderModTime, Typeflag: tar.TypeReg, Mode: 0o644, Size: entry.size}
 		if entry.dir {
-			header.Name, header.Typeflag, header.Mode, header.Size = entry.rel+"/", tar.TypeDir, 0o755, 0
+			header.Name, header.Typeflag, header.Mode, header.Size = entry.sent+"/", tar.TypeDir, 0o755, 0
 		}
 		if err := archive.WriteHeader(header); err != nil {
 			return err
@@ -220,7 +239,7 @@ func prepareFolder(path string, limits Limits) (Source, error) {
 	if filepath.Dir(path) == path {
 		return Source{}, fmt.Errorf("%s is a drive or file system root; send a folder inside it", path)
 	}
-	entries, folder, err := scanFolder(path)
+	entries, folder, err := scanFolder(path, limits.Rename)
 	if err != nil {
 		var tooMany *FolderEntriesError
 		if errors.As(err, &tooMany) {

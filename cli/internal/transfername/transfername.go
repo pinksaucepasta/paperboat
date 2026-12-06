@@ -112,3 +112,24 @@ func Numbered(name string, index int) string {
 	}
 	return stem + suffix
 }
+
+// Receivable is the name a receiver on platform stores name under: name itself when it can (Refusal is ""), else its
+// Portable form with white space at either end and invalid UTF-8 replaced by "_", the way a browser saves a download.
+// Names no rename can make safe (empty, ".", "..", a "/" or NUL) come back unchanged, so Refusal still names them.
+func Receivable(platform, name string) string {
+	if Refusal(platform, name) == "" || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return name
+	}
+	out := strings.ToValidUTF8(name, "_")
+	if trimmed := strings.TrimLeftFunc(out, unicode.IsSpace); trimmed != out {
+		out = strings.Repeat("_", len(out)-len(trimmed)) + trimmed
+	}
+	if trimmed := strings.TrimRightFunc(out, unicode.IsSpace); trimmed != out {
+		out = trimmed + strings.Repeat("_", len(out)-len(trimmed))
+	}
+	out = Portable(out)
+	if Refusal(platform, out) != "" {
+		return name
+	}
+	return out
+}

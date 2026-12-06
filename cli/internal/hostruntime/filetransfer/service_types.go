@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	MaxBatchFiles = 10
+	MaxBatchFiles = 10_000 // sanity bound on one manifest; sizes are the real limit
 	Retention     = 7 * 24 * time.Hour
 
 	// cancellationDrainTimeout bounds a DELETE while an HTTP upload is

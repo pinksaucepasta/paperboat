@@ -10,10 +10,15 @@ import (
 	"path/filepath"
 )
 
+// DefaultMaxBatchFiles bounds the top-level entries of one send (a sanity bound; sizes are the real limit).
+const DefaultMaxBatchFiles = 10_000
+
 type Limits struct {
 	MaxFileBytes  int64
 	MaxBatchFiles int
 	MaxBatchBytes int64
+	// Rename, when set, gives the name each file and folder is sent under (the receiver's storable form); nil keeps names.
+	Rename func(name string) string
 }
 type PreparedBatch struct {
 	Sources []Source
@@ -58,7 +63,7 @@ func ValidateSources(sources []Source, limits Limits) error {
 		limits.MaxFileBytes = AutomaticLimit
 	}
 	if limits.MaxBatchFiles <= 0 {
-		limits.MaxBatchFiles = 10
+		limits.MaxBatchFiles = DefaultMaxBatchFiles
 	}
 	if limits.MaxBatchBytes <= 0 {
 		limits.MaxBatchBytes = AutomaticLimit
@@ -104,7 +109,7 @@ func Prepare(paths []string, limits Limits) (*PreparedBatch, error) {
 		limits.MaxFileBytes = AutomaticLimit
 	}
 	if limits.MaxBatchFiles <= 0 {
-		limits.MaxBatchFiles = 10
+		limits.MaxBatchFiles = DefaultMaxBatchFiles
 	}
 	if limits.MaxBatchBytes <= 0 {
 		limits.MaxBatchBytes = AutomaticLimit
@@ -128,11 +133,31 @@ func Prepare(paths []string, limits Limits) (*PreparedBatch, error) {
 		if err != nil {
 			return nil, fmt.Errorf("inspect file: %w", err)
 		}
+		basename := filepath.Base(path)
+		sentName := basename
+		if limits.Rename != nil {
+			sentName = limits.Rename(basename)
+		}
+		if before.Mode()&os.ModeSymlink != 0 {
+			// Like scp and cp, a link given on the command line sends what it points to, under the link's name.
+			target, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return nil, fmt.Errorf("follow link %s: %w", path, err)
+			}
+			if target, err = filepath.Abs(target); err != nil {
+				return nil, fmt.Errorf("follow link %s: %w", path, err)
+			}
+			path = filepath.Clean(target)
+			if before, err = os.Lstat(path); err != nil {
+				return nil, fmt.Errorf("inspect file: %w", err)
+			}
+		}
 		if before.IsDir() {
 			source, err := prepareFolder(path, limits)
 			if err != nil {
 				return nil, err
 			}
+			source.Basename, source.OriginalName = sentName, renamedFrom(basename, sentName)
 			batch.streams = append(batch.streams, source.Reader.(io.Closer))
 			total += source.Size
 			if total > limits.MaxBatchBytes {
@@ -180,7 +205,7 @@ func Prepare(paths []string, limits Limits) (*PreparedBatch, error) {
 		}
 		var digest [sha256.Size]byte
 		copy(digest[:], hash.Sum(nil))
-		batch.Sources = append(batch.Sources, Source{Basename: filepath.Base(path), Size: read, SHA256: digest, Reader: file, guard: &sourceGuard{reader: file}})
+		batch.Sources = append(batch.Sources, Source{Basename: sentName, OriginalName: renamedFrom(basename, sentName), Size: read, SHA256: digest, Reader: file, guard: &sourceGuard{reader: file}})
 	}
 	failed = false
 	return batch, nil
@@ -196,7 +221,7 @@ func PrepareDescriptors(paths []string, files []*os.File, limits Limits) ([]Sour
 		limits.MaxFileBytes = AutomaticLimit
 	}
 	if limits.MaxBatchFiles <= 0 {
-		limits.MaxBatchFiles = 10
+		limits.MaxBatchFiles = DefaultMaxBatchFiles
 	}
 	if limits.MaxBatchBytes <= 0 {
 		limits.MaxBatchBytes = AutomaticLimit
@@ -253,4 +278,12 @@ func NewBatchID() (string, error) {
 		return "", err
 	}
 	return "batch_" + id.String(), nil
+}
+
+// renamedFrom is the name on disk when a source is sent under another name, else "".
+func renamedFrom(original, sent string) string {
+	if original == sent {
+		return ""
+	}
+	return original
 }

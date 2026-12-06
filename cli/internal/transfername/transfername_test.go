@@ -73,3 +73,29 @@ func TestNumberedNameStaysWithinTheFileSystemLimit(t *testing.T) {
 		t.Error("a short name changed")
 	}
 }
+
+func TestReceivableRenamesWhatTheReceiverCannotStoreAndKeepsTheRest(t *testing.T) {
+	for _, tc := range []struct{ platform, in, want string }{
+		{"windows", "CON.txt", "_CON.txt"},
+		{"windows", "a:b?.txt", "a_b_.txt"},
+		{"windows", "trail.", "trail_"},
+		{"windows", "ok.txt", "ok.txt"},
+		{"linux", "CON.txt", "CON.txt"},
+		{"linux", " lead", "_lead"},
+		{"darwin", "tail ", "tail_"},
+		{"linux", "back\\slash", "back_slash"},
+		{"linux", "bad\xffname", "bad_name"},
+		// No rename makes these safe: they stay, so Refusal still names them.
+		{"linux", "..", ".."},
+		{"linux", "a/b", "a/b"},
+		{"linux", "nul\x00", "nul\x00"},
+	} {
+		got := Receivable(tc.platform, tc.in)
+		if got != tc.want {
+			t.Errorf("Receivable(%s, %q) = %q, want %q", tc.platform, tc.in, got, tc.want)
+		}
+		if got != tc.in && Refusal(tc.platform, got) != "" {
+			t.Errorf("Receivable(%s, %q) = %q is still refused", tc.platform, tc.in, got)
+		}
+	}
+}
