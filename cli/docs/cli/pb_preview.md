@@ -16,8 +16,8 @@ allow-list one (a bare name without a port). --domain attaches a verified custom
 and waits up to 15 minutes for its DNS and certificate.
 
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
-computer's background service and returns once it is ready; it runs until pb preview stop unless --ttl
-is set.
+computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
+restarts. Use a tunnel (pb tunnel) for something permanent.
 
 JSON output is supported with --json.
 
@@ -38,7 +38,7 @@ pb preview <port|url|path> [flags]
 
 ```
       --allow strings        let these people open the private preview too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
-      --background           hand the preview to this computer's background service and return once ready (runs until stopped unless --ttl is set)
+      --background           hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)
       --domain stringArray   attach a verified custom domain (repeatable)
   -h, --help                 help for preview
       --host-header string   send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)

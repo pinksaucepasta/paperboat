@@ -292,7 +292,7 @@ and waits up to 15 minutes for its DNS and certificate.
 
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
 computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
-restarts. Use a tunnel (pb tunnel create) for something permanent.`,
+restarts. Use a tunnel (pb tunnel) for something permanent.`,
 		Example: `
   pb preview 3000
   pb preview https://127.0.0.1:8443 --private --ttl 2h

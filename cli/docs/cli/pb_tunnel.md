@@ -31,7 +31,7 @@ pb tunnel [--ephemeral] [<port|url|path>] [flags]
 
 ```
       --allow strings        let these people open the private preview too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
-      --background           hand the preview to this computer's background service and return once ready (runs until stopped unless --ttl is set)
+      --background           hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)
       --domain stringArray   attach a verified custom domain (repeatable)
       --ephemeral            use the temporary preview lifecycle
   -h, --help                 help for tunnel

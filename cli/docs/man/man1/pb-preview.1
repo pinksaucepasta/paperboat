@@ -24,8 +24,8 @@ and waits up to 15 minutes for its DNS and certificate.
 
 .PP
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
-computer's background service and returns once it is ready; it runs until pb preview stop unless --ttl
-is set.
+computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
+restarts. Use a tunnel (pb tunnel) for something permanent.
 
 .PP
 JSON output is supported with --json.
@@ -37,7 +37,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--background\fP[=false]
-	hand the preview to this computer's background service and return once ready (runs until stopped unless --ttl is set)
+	hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)
 
 .PP
 \fB--domain\fP=[]
