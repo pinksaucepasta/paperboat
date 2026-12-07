@@ -2,10 +2,13 @@
 # One-time setup of a canary machine (R-06): a systemd container on HOST ('local' or an ssh target) paired as
 # machine NAME with the given pb build. With 'origin', the machine also gets the canary origin (a system service
 # running as pbt that serves ~/canary-www on CANARY_PORT) and the permanent canary tunnel to it; the tunnel's URL is printed last.
+# The tunnel it creates is named `canary`, one per account: a node's own is canary-<node> (anvit/README.md, with the after-recreate checklist).
 #   TOKEN_CMD  prints one fresh enrollment token for the name given as its last argument, on stdout only
 #              (it is piped into the container, never shown), e.g. 'ssh Linux test VM python3 laneh/gettoken.py'
 # usage: TOKEN_CMD='...' canary-setup.sh <host> <container> <machine-name> <pb-binary> [origin]
-# Updating pb later: copy the new binary to /home/pbt/pb in the container and run `./pb install` as pbt.
+# pb is installed once for the computer: /usr/local/bin/pb with systemd system services and the operator gate (pbt is the operator; only pbt
+# and root may use it). The /home/pbt/pb copied in below is only the installer's source; `./pb install` run by pbt elevates with sudo.
+# Updating pb later is the same two steps (deploy/release.py `clients`): put the new build at /home/pbt/pb, run `./pb install` as pbt.
 set -eu
 host=$1 ct=$2 name=$3 bin=$4 origin=${5:-} port=${CANARY_PORT:-18099}
 #   TOKEN_CMD empty: install the daemon only (the account probe's pair host adds itself by browser approval, tools/probe/account.py)

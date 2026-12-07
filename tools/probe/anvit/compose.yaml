@@ -5,7 +5,9 @@
 # Host layout (README.md): /etc/paperboat-probe (config and keys, mode 0400, owned by the uid of the container that reads them), /var/lib/paperboat-probe/browser-canary
 # (the browser canary's state; the access canary on the build host collects its history from ~/.local/state/paperboat-browser-canary,
 # a symlink to it). Canary machine B (container pb-canary-b, tools/probe/canary-setup.sh with CANARY_DOCKER_ARGS) is on the
-# external network pb-probe and shares its relay file through the external volume pb-canary-b-relays.
+# external network pb-probe and shares its relay file through the external volume pb-canary-b-relays, mounted on the machine at
+# <stateRoot>/peer-network (/home/pbt/.local/state/paperboat/runtime/peer-network), where its system daemon writes that file
+# (cli runtime/native_peer_unix.go:285, hostinstall/operator_services_unix.go:46-47). README.md "After recreating a canary".
 #   docker compose -f tools/probe/anvit/compose.yaml up -d --build
 name: pb-probe
 
@@ -33,7 +35,7 @@ services:
     cpus: 1
     pids_limit: 256
     tmpfs: ["/tmp:size=64m"]
-    env_file: /etc/paperboat-probe/canary.env   # RUN_B, CANARY_A/B, PROBE_STEPS, CANARY_ENV_NAME/VALUE
+    env_file: /etc/paperboat-probe/canary.env   # RUN_B (no XDG_RUNTIME_DIR), CANARY_A/B, PROBE_STEPS, CANARY_ENV_NAME/VALUE, CANARY_TUNNEL_URL (this node's canary-<node>)
     environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json, BROWSER_CANARY_STATE: /browser-state}
     volumes:
       - /var/lib/paperboat-probe/canary:/state
@@ -58,7 +60,7 @@ services:
     pids_limit: 1024
     shm_size: 512m
     tmpfs: ["/tmp:size=512m"]
-    env_file: /etc/paperboat-probe/account.env   # ACCOUNT_RUN (ssh prefix to the pair machine), ACCOUNT_SERVER, ACCOUNT_ORIGIN, ACCOUNT_PASSWORD_FILE, ACCOUNT_SLOT
+    env_file: /etc/paperboat-probe/account.env   # ACCOUNT_RUN (ssh prefix to the pair machine, no XDG_RUNTIME_DIR), ACCOUNT_SERVER, ACCOUNT_ORIGIN, ACCOUNT_PASSWORD_FILE, ACCOUNT_SLOT
     environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json}
     volumes:
       - /etc/paperboat-probe/browser-canary:/secret:ro
@@ -78,7 +80,7 @@ services:
     pids_limit: 1024
     shm_size: 256m
     tmpfs: ["/tmp:size=256m"]
-    env_file: /etc/paperboat-probe/browser-canary.env
+    env_file: /etc/paperboat-probe/browser-canary.env   # CANARY_TUNNEL_URL, CANARY_EDGES, BROWSER_CANARY_RUN (RUN_B's ssh prefix, no XDG_RUNTIME_DIR)
     environment: {STATUS_PROBE_CONFIG: /config/status.json}   # its alerts go to the status Worker (alert_url), like pb-canary's
     volumes:
       - /etc/paperboat-probe/browser-canary:/secret:ro

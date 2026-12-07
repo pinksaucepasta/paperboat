@@ -523,7 +523,7 @@ as a pass. `preview`, `edge_<address>` and `ws_<address>` alert on one failure; 
 `CANARY_ALERT_THREAD` in the mode-0600 `~/.config/paperboat-canary.env`) and its first pass sends one
 recovery line; both also go to `alerts.log`. Set the machines up with `tools/probe/canary-setup.sh`; keep
 all four canary containers (`canary-a`, `canary-b`, `canary-t` and the account probe's pair host `pb-canary-pair`) on the same `main` build, upgraded together (copy the binary to
-`/home/pbt/pb` in the container, `chmod 0755`, `./pb install` as `pbt`): there is no compatibility between builds, so a
+`/home/pbt/pb` in the container, `chmod 0755`, `./pb install` as `pbt`; that copy is only the installer's source, pb itself runs from `/usr/local/bin/pb` as system services behind the operator gate, and after recreating a machine follow `tools/probe/anvit/README.md`): there is no compatibility between builds, so a
 host left on an older build refuses the newer client's streams (canary-t on dev-6e1e23255 refused dev-65dddfdfe's
 workspace header, team_exec red 2026-11-16 18:36-18:50 UTC).
 **Every server ship upgrades the canary with it**: `deploy/release.py`'s `clients` step installs the release's pb on every
@@ -543,7 +543,7 @@ sign-in to the console, an enrollment token minted with that session, the pair h
 session, then the cleanup (CLI logout confirmed by the server, every `canary-pair-*` machine disconnected by exact id
 through the console session, which also removes what a killed run left) and the console sign-out (the WorkOS session ends;
 `/api/v1/me` answers 401). Steps `signin pair login cleanup signout` appear in `history.jsonl` and alert on their first
-failure. Unit environment: `ACCOUNT_RUN` (command prefix running its arguments as the pair host's pb user), `ACCOUNT_SERVER`,
+failure. Unit environment: `ACCOUNT_RUN` (command prefix running its arguments as the pair host's pb user; no `XDG_RUNTIME_DIR`), `ACCOUNT_SERVER`,
 `ACCOUNT_ORIGIN`, `ACCOUNT_EMAIL`, `ACCOUNT_PASSWORD_FILE` (read by the browser script, never printed), `PW_MODULE`, `PW_CHROMIUM`.
 
 **Browser canary** (`tools/probe/browser_canary.py`, CHECKLIST F9-10): the access canary fetches with curl, which the
@@ -560,7 +560,7 @@ Install on the browser host, under `~/paperboat-browser-canary`: `tools/probe/{b
 units in `~/.config/systemd/user/`; and, in `~/.config/paperboat-browser-canary/` (mode 700), the files `email` and
 `password` (mode 600: the canary account's, `ACCOUNT_EMAIL`/`ACCOUNT_PASSWORD_FILE` above) and `env` with
 `CANARY_TUNNEL_URL`, `CANARY_EDGES`, `CANARY_STATE`, `BROWSER_CANARY_CONSOLE` (the console links sign visitors in at),
-`BROWSER_CANARY_SECRETS`, `BROWSER_CANARY_RUN` (like `RUN_B`, without ssh) and `BROWSER_CANARY_PW`; then
+`BROWSER_CANARY_SECRETS`, `BROWSER_CANARY_RUN` (like `RUN_B`, without ssh; no `XDG_RUNTIME_DIR`) and `BROWSER_CANARY_PW`; then
 `systemctl --user enable --now paperboat-browser-canary.timer` (user lingering on). `pb-canary-b` is upgraded with the
 other canary containers; after a change to these files, copy them again.
 On the anvit host (the India edge and relay node) the browser canary and the status probe of vantage point B run as hardened
