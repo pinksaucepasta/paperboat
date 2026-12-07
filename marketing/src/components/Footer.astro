@@ -5,6 +5,10 @@ import { boatPath, linkTarget, socials } from "../site"
 ---
 
 <footer class="footer">
+  <!-- Cropped at the sail's right edge, so the bow runs off the page. -->
+  <svg class="footer-boat" viewBox="0 0 450 360" aria-hidden="true">
+    <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
+  </svg>
   <div class="wrap footer-inner">
     <div class="footer-brand">
       <Lockup />
@@ -44,13 +48,6 @@ import { boatPath, linkTarget, socials } from "../site"
   </div>
   <div class="wrap">
     <div class="footer-base">
-      <div class="lane">
-        <span class="sail" aria-hidden="true">
-          <svg viewBox="0 0 600 360">
-            <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
-          </svg>
-        </span>
-      </div>
       <p>© 2026 Paperboat</p>
       <nav aria-label="Legal">
         <ul class="legal">
@@ -71,6 +68,8 @@ import { boatPath, linkTarget, socials } from "../site"
 <style>
   /* The night sky of the closing section carries on to the bottom of the page. */
   .footer {
+    position: relative;
+    isolation: isolate;
     overflow: hidden;
     padding-block: clamp(56px, 7vw, 88px) var(--s6);
     background: #010106;
@@ -201,36 +200,16 @@ import { boatPath, linkTarget, socials } from "../site"
     transition: color 0.15s ease;
   }
 
-  /* The boat sails slowly along the line above the copyright, off the right edge and back in from the left. */
-  .footer-base {
-    position: relative;
-  }
-
-  .lane {
+  /* A large, faint boat in the bottom right corner: its bottom row and the sail's right edge sit on the edges. */
+  .footer-boat {
     position: absolute;
-    top: -22.5px;
-    left: 0;
     right: 0;
-    height: 22px;
-    overflow: hidden;
-    pointer-events: none;
-  }
-
-  .sail {
-    position: absolute;
     bottom: 0;
-    left: 0;
-    width: 24px;
-    height: 14px;
-    color: #7d9bff;
-    transform-origin: 25% 90%;
-    will-change: transform;
-  }
-
-  .sail svg {
-    display: block;
-    width: 100%;
-    height: 100%;
+    z-index: -1;
+    width: auto;
+    height: clamp(180px, 30vw, 400px);
+    color: rgb(255 255 255 / 0.035);
+    pointer-events: none;
   }
 
   @media (min-width: 720px) {
@@ -253,60 +232,3 @@ import { boatPath, linkTarget, socials } from "../site"
     }
   }
 </style>
-
-<script>
-  // Copies the console's brand bar (console/components/brand-bar.tsx): a pointer coming close opens the throttle, so
-  // the boat can't be touched; the bow lifts with speed and acceleration, then it eases back to its slow drift.
-  const drift = 90 // s to cross the lane at rest
-  const boost = 700 // px/s the boat speeds up by when a pointer comes close, fading out
-  const boostFade = 1100 // ms for the boost to fade to 37%
-  const scare = 64 // px: how close a pointer may get before the boat runs
-  const speedLag = 160 // ms: the hull takes time to pick up speed
-  const topSpeed = 700
-  const maxTilt = 8 // degrees of bow lift at top speed
-  const throttleTilt = 5 // extra degrees while accelerating
-  const fullThrottle = 2000 // px/s²
-  const brakeShare = 0.3
-  const tiltLag = 90 // ms
-
-  const boat = document.querySelector<HTMLElement>(".footer-base .sail")
-  if (boat && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const lane = boat.parentElement!
-    let x = -24
-    let v = 0
-    let extra = 0
-    let tilt = 0
-    let last = 0
-    let frame = 0
-    const tick = (now: number) => {
-      const dt = Math.min(100, last ? now - last : 16)
-      last = now
-      const width = lane.clientWidth
-      extra *= Math.exp(-dt / boostFade)
-      const target = (width + 24) / drift + extra
-      const before = v
-      v += (target - v) * (1 - Math.exp(-dt / speedLag))
-      const throttle = Math.max(-1, Math.min(1, ((v - before) / dt) * 1000 / fullThrottle))
-      const want = -maxTilt * Math.min(1, v / topSpeed) ** 1.2 - throttleTilt * (throttle < 0 ? throttle * brakeShare : throttle)
-      tilt += (want - tilt) * (1 - Math.exp(-dt / tiltLag))
-      x += (v * dt) / 1000
-      if (x > width) x = -24
-      boat.style.transform = `translateX(${x.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg)`
-      frame = requestAnimationFrame(tick)
-    }
-    // A mouse coming near, or a finger landing near it, sends it off; it never stacks past one boost.
-    const near = (event: PointerEvent) => {
-      const box = boat.getBoundingClientRect()
-      if (Math.hypot(event.clientX - (box.left + box.width / 2), event.clientY - (box.top + box.height / 2)) < scare) extra = boost
-    }
-    const footer = boat.closest("footer")!
-    footer.addEventListener("pointermove", near)
-    footer.addEventListener("pointerdown", near)
-    // Only animate while the footer is on screen.
-    new IntersectionObserver(([entry]) => {
-      cancelAnimationFrame(frame)
-      last = 0
-      if (entry.isIntersecting) frame = requestAnimationFrame(tick)
-    }).observe(lane)
-  }
-</script>
