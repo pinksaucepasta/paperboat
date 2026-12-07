@@ -108,16 +108,16 @@ workflows:
         - matches: {pattern: "^(main|ci/.*)$", value: << pipeline.git.branch >>}
     jobs:
       - ci: {name: shared, job: shared}
-      - ci: {name: cli, job: cli}
+      - ci: {name: cli, job: cli, size: xlarge}
       - ci: {name: relay, job: relay}
       - ci: {name: edge, job: edge}
       - ci: {name: helper, job: helper}
-      - ci: {name: server, job: server}
+      - ci: {name: server, job: server, size: xlarge}
       - ci: {name: console, job: console}
       - ci: {name: admin, job: admin}
       - ci: {name: smoke, job: smoke, size: medium}
       - ci: {name: policy, job: policy, size: medium}
-      - ci: {name: e2e, job: e2e}
+      - ci: {name: e2e, job: e2e, size: xlarge}
       - ci:
           name: skip-audit
           job: skip-audit
