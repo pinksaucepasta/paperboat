@@ -70,3 +70,25 @@ func TestUninstallLockFailsWhenHelperCannotBeStopped(t *testing.T) {
 		t.Fatalf("lock still held must fail bounded: %v", err)
 	}
 }
+
+// The queue path starts the helper while it still holds the activation lock: the helper waits for the lock instead
+// of failing its first run (main e2e S8_interrupted_P3, 2026-12-07).
+func TestActivationHelperWaitsForTheQueuePathLock(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("protected production state requires root; exercised by bounded root test executable")
+	}
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	queue, err := unixActivationLock(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(300 * time.Millisecond); queue.Close() }()
+	lock, err := waitUnixActivationLock(context.Background(), root, helperLockWait) // runActivationHelperOnce's first step
+	if err != nil {
+		t.Fatalf("helper started under the queue path's lock: %v", err)
+	}
+	lock.Close()
+}
