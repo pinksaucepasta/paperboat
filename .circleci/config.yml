@@ -121,19 +121,19 @@ workflows:
     jobs:
       - ci: {name: shared, job: shared}
       - ci: {name: cli-lint, job: lint, module: cli}
-      - ci: {name: cli-shard-1, job: cli, size: xlarge, shard: "1", shards: "5"}
-      - ci: {name: cli-shard-2, job: cli, size: xlarge, shard: "2", shards: "5"}
-      - ci: {name: cli-shard-3, job: cli, size: xlarge, shard: "3", shards: "5"}
-      - ci: {name: cli-shard-4, job: cli, size: xlarge, shard: "4", shards: "5"}
-      - ci: {name: cli-shard-5, job: cli, size: xlarge, shard: "5", shards: "5"}
+      - ci: {name: cli-shard-1, job: cli, shard: "1", shards: "5"}
+      - ci: {name: cli-shard-2, job: cli, shard: "2", shards: "5"}
+      - ci: {name: cli-shard-3, job: cli, shard: "3", shards: "5"}
+      - ci: {name: cli-shard-4, job: cli, shard: "4", shards: "5"}
+      - ci: {name: cli-shard-5, job: cli, shard: "5", shards: "5"}
       - ci: {name: relay, job: relay}
       - ci: {name: edge, job: edge}
       - ci: {name: helper, job: helper}
       - ci: {name: server-lint, job: lint, module: server}
-      - ci: {name: server-shard-1, job: server, size: xlarge, shard: "1", shards: "4"}
-      - ci: {name: server-shard-2, job: server, size: xlarge, shard: "2", shards: "4"}
-      - ci: {name: server-shard-3, job: server, size: xlarge, shard: "3", shards: "4"}
-      - ci: {name: server-shard-4, job: server, size: xlarge, shard: "4", shards: "4"}
+      - ci: {name: server-shard-1, job: server, shard: "1", shards: "4"}
+      - ci: {name: server-shard-2, job: server, shard: "2", shards: "4"}
+      - ci: {name: server-shard-3, job: server, shard: "3", shards: "4"}
+      - ci: {name: server-shard-4, job: server, shard: "4", shards: "4"}
       - ci: {name: console, job: console}
       - ci: {name: admin, job: admin}
       - ci: {name: smoke, job: smoke, size: medium}
