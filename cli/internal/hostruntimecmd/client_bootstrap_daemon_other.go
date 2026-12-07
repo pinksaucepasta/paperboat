@@ -27,14 +27,20 @@ func bootstrapLocalDaemonInstaller(cfg *config.Config) func(context.Context) err
 	}
 }
 
-// onceSystemInstalled runs the daemon check only where a system pb exists. A computer `pb install` never ran on has
+// onceSystemInstalled runs the daemon check only where a system pb exists, and lets a missing unit through. A computer `pb install` never ran on has
 // neither it nor a daemon unit: the runtime installation that follows writes both, as on Windows. Checking there
 // failed such a pairing before it began, on the account's own binary.
 func onceSystemInstalled(systemExecutable string, check func() error) error {
 	if _, err := os.Lstat(systemExecutable); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return check()
+	// A re-pair (or a pair after pb reset) keeps the system pb but its purge removed the daemon unit and the operator
+	// record: the runtime installation that follows rewrites both, and binding checks the unit again after it. Failing
+	// here stopped such a pair before that install ran (us-west-1 pair canary, 2026-12-07).
+	if err := check(); err != nil && !errors.Is(err, localdaemon.ErrSystemServiceMissing) {
+		return err
+	}
+	return nil
 }
 
 // daemonBindWindow is how long pairing waits for the installed daemon: its service cutover and start,
