@@ -117,7 +117,7 @@ workflows:
       - ci: {name: admin, job: admin}
       - ci: {name: smoke, job: smoke, size: medium}
       - ci: {name: policy, job: policy, size: medium}
-      - ci: {name: e2e, job: e2e, size: xlarge}
+      - ci: {name: e2e, job: e2e}
       - ci:
           name: skip-audit
           job: skip-audit
