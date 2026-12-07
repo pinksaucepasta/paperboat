@@ -359,8 +359,17 @@ func (c *peerStreamConn) CloseWrite() error {
 	return net.ErrClosed
 }
 
+// snapshotTimeoutFloor is the least time a snapshot request gets, whatever the client's (often 1-2 s dial) timeout:
+// the daemon answers from memory in milliseconds, so this only ends a daemon that accepted the request and never
+// answered, which used to hang pb status and the updater's probe for good (issue #141). Like Tailscale's
+// LocalClient, a caller's own shorter deadline still applies.
+var snapshotTimeoutFloor = 10 * time.Second // a variable for tests
+
+// ErrDaemonNotAnswering is a local daemon that accepted a request but did not answer in time.
+var ErrDaemonNotAnswering = errors.New("the Paperboat daemon did not answer in time; run `pb doctor`")
+
 func (c *Client) Snapshot(ctx context.Context) (Snapshot, error) {
-	requestCtx, cancel := context.WithCancel(ctx)
+	requestCtx, cancel := context.WithTimeout(ctx, max(c.timeout, snapshotTimeoutFloor))
 	defer cancel()
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, "http://paperboat.local/v1/snapshot", nil)
 	if err != nil {
@@ -369,6 +378,9 @@ func (c *Client) Snapshot(ctx context.Context) (Snapshot, error) {
 	request.Header.Set("X-Paperboat-Request-ID", localRequestID())
 	response, err := c.http.Do(request)
 	if err != nil {
+		if ctx.Err() == nil && errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
+			return Snapshot{}, errors.Join(ErrDaemonNotAnswering, err)
+		}
 		return Snapshot{}, err
 	}
 	defer response.Body.Close()
