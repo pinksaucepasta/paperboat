@@ -189,7 +189,8 @@ kind follows the cell's rows (`core/plan.py`): `plain` when every row has `box=.
 unit); else `systemd` (privileged, driven over ssh as a Linux host, 2 units; `boxpool.sh box`); a `real=...` row keeps
 whole hosts (G-47 reboot, G-32 region by egress address, G-48 sign-in burst from the shared address). A group's `box`
 rows run as a cell of their own (`<name>-box`). A host's units come from its memory (16 on 8 GB; `E2E_PACK_UNITS` overrides). The
-browser runner stays a host (slots, below); macOS and Windows machines are hosts.
+browser runner stays a host (slots, below); macOS and Windows machines are hosts. On circlepool
+(`E2E_LINUX_POOL=circlepool`, 60 minute hosts) a claim asks at most 30 minutes of lease (`E2E_LEASE_CAP` overrides).
 
 ## Linux hosts on Modal (`E2E_MODAL=1`)
 
