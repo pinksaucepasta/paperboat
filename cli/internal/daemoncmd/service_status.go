@@ -3,6 +3,8 @@ package daemoncmd
 import (
 	"fmt"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
 const (
@@ -56,7 +58,7 @@ func summarizeServices(daemon string, hostd *HostdHealth) serviceStatus {
 		}
 		if daemon == serviceNotInstalled {
 			// A restart cannot register a service that is not there.
-			result.Fix = "pb service install"
+			result.Fix = hostruntimecmd.ServiceInstallFix()
 			if hostd != nil && hostd.Installed {
 				result.Fix = repairFix
 			}

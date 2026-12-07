@@ -8,6 +8,7 @@ import (
 	"time"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/spf13/cobra"
 )
@@ -60,7 +61,8 @@ func doctorInstalledService(ctx context.Context, check doctorpkg.Check) doctorpk
 	ctx, cancel := context.WithTimeout(ctx, doctorSnapshotWait)
 	defer cancel()
 	if installed, err := doctorDependenciesOf(ctx).serviceInstalled(ctx); err == nil && !installed {
-		check.Summary, check.Recovery, check.Fix = doctorNotInstalledSummary, "Run `pb service install`.", "pb service install"
+		fix := hostruntimecmd.ServiceInstallFix()
+		check.Summary, check.Recovery, check.Fix = doctorNotInstalledSummary, "Run `"+fix+"`.", fix
 	}
 	return check
 }

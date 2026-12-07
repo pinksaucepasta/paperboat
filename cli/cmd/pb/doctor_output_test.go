@@ -22,6 +22,7 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
@@ -291,6 +292,9 @@ func TestDoctorNeverStartsAStoppedService(t *testing.T) {
 
 // A service that is not registered cannot be started: the command is the install.
 func TestDoctorNamesTheInstallForAServiceThatIsNotRegistered(t *testing.T) {
+	originalNoSystemd := hostruntimecmd.NoSystemd
+	t.Cleanup(func() { hostruntimecmd.NoSystemd = originalNoSystemd })
+	hostruntimecmd.NoSystemd = func() bool { return false }
 	ctx, configPath, installs := enrolledDoctorMachine(t)
 	ctx = withDoctorDependencies(ctx, func(d *doctorDependencies) {
 		d.serviceInstalled = func(context.Context) (bool, error) { return false, nil }
@@ -298,6 +302,21 @@ func TestDoctorNamesTheInstallForAServiceThatIsNotRegistered(t *testing.T) {
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
 	if code != 1 || *installs != 0 || !strings.Contains(stdout, "is not installed") || !strings.Contains(stdout, "→ fix: pb service install") {
 		t.Fatalf("code=%d installs=%d stdout=%q stderr=%q", code, *installs, stdout, stderr)
+	}
+}
+
+// Without systemd (a container) there is no service to install: doctor names pb daemon start.
+func TestDoctorNamesDaemonStartWithoutSystemd(t *testing.T) {
+	originalNoSystemd := hostruntimecmd.NoSystemd
+	t.Cleanup(func() { hostruntimecmd.NoSystemd = originalNoSystemd })
+	hostruntimecmd.NoSystemd = func() bool { return true }
+	ctx, configPath, _ := enrolledDoctorMachine(t)
+	ctx = withDoctorDependencies(ctx, func(d *doctorDependencies) {
+		d.serviceInstalled = func(context.Context) (bool, error) { return false, nil }
+	})
+	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
+	if code != 1 || !strings.Contains(stdout, "→ fix: pb daemon start") || strings.Contains(stdout, "pb service install") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 

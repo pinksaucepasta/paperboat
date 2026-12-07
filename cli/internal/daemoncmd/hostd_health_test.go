@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
@@ -78,6 +79,7 @@ func TestServiceStatusReportsTheHostService(t *testing.T) {
 		hostd             HostdHealth
 		unchecked         bool
 		status, fix, line string
+		noSystemd         bool
 	}{
 		{name: "both up", state: localdaemon.ServiceState{Installed: true, Running: true}, hostd: serving, status: "running", line: "Host service:       running, answering (2026.11.30.2)"},
 		{name: "host service dead", state: localdaemon.ServiceState{Installed: true, Running: true}, hostd: HostdHealth{Installed: true}, status: "degraded", fix: "pb doctor --repair", line: "Host service:       not running"},
@@ -88,12 +90,16 @@ func TestServiceStatusReportsTheHostService(t *testing.T) {
 		{name: "no host service here", state: localdaemon.ServiceState{Installed: true, Running: true}, status: "running", line: "Host service:       not installed on this computer"},
 		{name: "no host service, stopped", state: localdaemon.ServiceState{Installed: true}, status: "stopped", fix: "pb service restart"},
 		{name: "nothing installed", state: localdaemon.ServiceState{}, status: "not-installed", fix: "pb service install"},
+		{name: "nothing installed, no systemd", state: localdaemon.ServiceState{}, status: "not-installed", fix: "pb daemon start", noSystemd: true},
 		{name: "unchecked", state: localdaemon.ServiceState{Installed: true, Running: true}, unchecked: true, status: "unknown", fix: "pb doctor --repair", line: "Host service:       not checked"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var calls []string
 			stubServiceLifecycle(t, &calls)
 			stubDaemonStatus(t)
+			originalNoSystemd := hostruntimecmd.NoSystemd
+			t.Cleanup(func() { hostruntimecmd.NoSystemd = originalNoSystemd })
+			hostruntimecmd.NoSystemd = func() bool { return test.noSystemd }
 			inspectDaemonService = func(context.Context, string) (localdaemon.ServiceState, error) { return test.state, nil }
 			ownerStoppedNow = func(context.Context) bool { return false }
 			probeHostdNow = func(context.Context) (HostdHealth, error) {

@@ -95,7 +95,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	// Linux and macOS register the service again from any command that needs the daemon. Windows needs
 	// administrator rights for that, so its commands stop here and name the one that asks for them.
 	if boundedErrorWalk(err, func(e error) bool { return e == localdaemon.ErrServiceNotInstalled }) && failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
-		return "The Paperboat background service is not installed. Run `pb service install`, then retry."
+		return "The Paperboat background service is not installed. Run `" + hostruntimecmd.ServiceInstallFix() + "`, then retry."
 	}
 	if localDaemonStopped(err) && failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
 		return localDaemonStoppedSummary + " " + localDaemonStoppedRecovery

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
@@ -317,6 +318,9 @@ func TestLocalDaemonServiceArgumentsAreUnixOnly(t *testing.T) {
 // Windows cannot register the daemon service from an ordinary command (that needs administrator
 // rights), so a missing service must name the command that does instead of a generic failure.
 func TestMissingDaemonServiceNamesTheInstallCommand(t *testing.T) {
+	originalNoSystemd := hostruntimecmd.NoSystemd
+	t.Cleanup(func() { hostruntimecmd.NoSystemd = originalNoSystemd })
+	hostruntimecmd.NoSystemd = func() bool { return false }
 	cold := fmt.Errorf("connect local daemon at pipe: %w", os.ErrNotExist)
 	for _, err := range []error{
 		fmt.Errorf("read local Paperboat diagnostics: %w", errors.Join(cold, fmt.Errorf("%w: %w", localdaemon.ErrServiceNotInstalled, os.ErrNotExist))),
@@ -325,5 +329,10 @@ func TestMissingDaemonServiceNamesTheInstallCommand(t *testing.T) {
 		if got := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(got, "`pb service install`") {
 			t.Fatalf("message = %q", got)
 		}
+		hostruntimecmd.NoSystemd = func() bool { return true }
+		if got := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(got, "`pb daemon start`") {
+			t.Fatalf("without systemd: message = %q", got)
+		}
+		hostruntimecmd.NoSystemd = func() bool { return false }
 	}
 }
