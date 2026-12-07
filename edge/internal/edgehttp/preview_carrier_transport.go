@@ -103,6 +103,8 @@ type DataCarrierPreviewRegistry struct {
 	// id, oldest first: their open streams finish (a browser terminal held through two updates is on the
 	// one two back) and a failed request may retry on the newest.
 	standby map[string][]*dataCarrierPreviewRouteEntry
+	// lost records hosts whose only carrier just ended, so a request holds for the re-attach.
+	lost lostCarriers
 }
 
 type dataCarrierPreviewRouteEntry struct {
@@ -309,6 +311,9 @@ func (r *DataCarrierPreviewRegistry) detachEntry(entry *dataCarrierPreviewRouteE
 		delete(r.byHost, entry.host)
 		entry.close()
 		r.promoteStandbyLocked(entry.route.RouteID)
+		if _, kept := r.byRoute[entry.route.RouteID]; !kept {
+			r.lost.mark(entry.host)
+		}
 	}
 }
 
@@ -368,6 +373,7 @@ func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.Expec
 	delete(r.byRoute, admission.RouteID)
 	delete(r.byHost, entry.host)
 	entry.close()
+	r.lost.mark(entry.host) // the carrier connection released it; the machine re-dials
 	return nil
 }
 
@@ -679,6 +685,13 @@ func (t *DataCarrierPreviewTransport) RoundTrip(request *http.Request) (*http.Re
 		host = request.URL.Host
 	}
 	candidates := t.registry.candidates(host)
+	if len(candidates) == 0 && t.registry.lost.recent(normalizePreviewCarrierHost(host)) {
+		// The route's carrier just ended; hold for the machine's re-attach instead of an instant 503.
+		awaitCarrier(request.Context(), carrierReattachWait, func() bool {
+			candidates = t.registry.candidates(host)
+			return len(candidates) > 0
+		})
+	}
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("%w: route is not ready", ErrDataCarrierPreviewRegistryUnavailable)
 	}

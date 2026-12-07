@@ -59,6 +59,10 @@ type Service struct {
 	AdmissionLifetime time.Duration
 	// Events wakes held endpoint pulls; nil answers every pull at once.
 	Events *machineevents.Hub
+	// CarrierDown, when set, recomputes the summary of the tunnels whose edge routes a lost carrier just
+	// made not ready, in the same transaction, so the console stops showing Healthy within one report
+	// instead of waiting for the next route observation (tunnelv1.RefreshHealth; injected to avoid an import cycle).
+	CarrierDown func(ctx context.Context, tx *db.Tx, accountID string, tunnelIDs []string) error
 }
 
 func validRequest(p previewattachment.MachineProof, r runtimewire.Request) bool {
@@ -755,7 +759,7 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 			}
 			if !o.Ready {
 				// The carrier to this edge is down: no endpoint route rides on it until it is back.
-				if _, err = tx.Exec(ctx, `UPDATE endpoint_edge_assignments SET observed_ready=false,observed_at=now() WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND carrier_session_id=$3 AND observed_ready`, edge.NodeID, edge.ProcessEpoch, o.SessionID); err != nil {
+				if err = s.markCarrierDown(ctx, tx, edge, o.SessionID); err != nil {
 					return err
 				}
 			}
@@ -785,6 +789,43 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 		return ErrStale
 	}
 	return err
+}
+
+// markCarrierDown clears the edge readiness of every endpoint route riding on the lost carrier session
+// and, for tunnel routes, refreshes the tunnel's summary at once.
+func (s *Service) markCarrierDown(ctx context.Context, tx *db.Tx, edge previewattachment.PreviewEdgeIdentity, sessionID string) error {
+	rows, err := tx.Query(ctx, `WITH down AS (
+UPDATE endpoint_edge_assignments SET observed_ready=false,observed_at=now() WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND carrier_session_id=$3 AND observed_ready RETURNING endpoint_id
+) SELECT DISTINCT e.account_id,e.tunnel_id FROM down d JOIN endpoints e ON e.id=d.endpoint_id WHERE e.kind='tunnel' AND e.tunnel_id IS NOT NULL ORDER BY 1,2`, edge.NodeID, edge.ProcessEpoch, sessionID)
+	if err != nil {
+		return err
+	}
+	byAccount := map[string][]string{}
+	var accounts []string
+	for rows.Next() {
+		var account, tunnel string
+		if err := rows.Scan(&account, &tunnel); err != nil {
+			rows.Close()
+			return err
+		}
+		if _, seen := byAccount[account]; !seen {
+			accounts = append(accounts, account)
+		}
+		byAccount[account] = append(byAccount[account], tunnel)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if s.CarrierDown == nil {
+		return nil
+	}
+	for _, account := range accounts {
+		if err := s.CarrierDown(ctx, tx, account, byAccount[account]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type carrierState struct{ active, ready, set, current, everReady bool }

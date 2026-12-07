@@ -1,0 +1,97 @@
+package edgehttp
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+// A machine's carrier to this edge closes now and then (peer goaway, keepalive loss, a worker
+// handover) and the machine dials a new one within about a second (connector retrySlot/repair). A
+// request that lands in that gap used to get an instant 503/502 although the route comes back at
+// once. Like cloudflared, which keeps serving through one connection's loss, the edge now holds such
+// a request briefly for the re-attach. It waits only for a route that lost its carrier recently, so a
+// route that was never here (or is long gone) still answers at once.
+const (
+	// carrierReattachWindow is how long after a carrier loss a request may wait for its route.
+	carrierReattachWindow = 30 * time.Second
+	// carrierReattachWait bounds one request's wait; a re-dial plus admission normally takes 1-2 s.
+	carrierReattachWait = 5 * time.Second
+	carrierReattachPoll = 50 * time.Millisecond
+	// lostCarriersMax caps the remembered losses; the oldest window has always expired well before.
+	lostCarriersMax = 4096
+)
+
+// lostCarriers remembers when each route key last lost a carrier. Zero value is ready to use.
+type lostCarriers struct {
+	mu  sync.Mutex
+	at  map[string]time.Time
+	now func() time.Time
+}
+
+func (l *lostCarriers) clock() time.Time {
+	if l.now != nil {
+		return l.now()
+	}
+	return time.Now()
+}
+
+func (l *lostCarriers) mark(key string) {
+	if l == nil || key == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.clock()
+	if l.at == nil {
+		l.at = make(map[string]time.Time)
+	}
+	if len(l.at) >= lostCarriersMax {
+		for k, t := range l.at {
+			if now.Sub(t) > carrierReattachWindow {
+				delete(l.at, k)
+			}
+		}
+		if len(l.at) >= lostCarriersMax {
+			return // bounded: an unusual burst simply skips the wait for the overflow
+		}
+	}
+	l.at[key] = now
+}
+
+func (l *lostCarriers) recent(key string) bool {
+	if l == nil || key == "" {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t, ok := l.at[key]
+	if !ok {
+		return false
+	}
+	if l.clock().Sub(t) > carrierReattachWindow {
+		delete(l.at, key)
+		return false
+	}
+	return true
+}
+
+// awaitCarrier polls ready until it reports true, ctx ends or wait passes.
+func awaitCarrier(ctx context.Context, wait time.Duration, ready func() bool) bool {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	tick := time.NewTicker(carrierReattachPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-deadline.C:
+			return ready()
+		case <-tick.C:
+			if ready() {
+				return true
+			}
+		}
+	}
+}
