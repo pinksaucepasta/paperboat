@@ -226,9 +226,10 @@ func (s *PrivateAccessSource) registerEndpoint(lease Lease, hub *DataCarrierPrev
 	return func() { s.unregister(host, token) }, nil
 }
 
-// privateEndpointRouteLifetime bounds an owner-local private route between lease renewals; the
-// server's grant still checks the lease itself.
-const privateEndpointRouteLifetime = 24 * time.Hour
+// privateEndpointRouteLifetime bounds an owner-local private route. It is registered once per attach,
+// so it matches the background preview ceiling: a --background preview without --ttl keeps working
+// past 24h. The server's grant still checks the live lease on every request.
+const privateEndpointRouteLifetime = BackgroundPreviewMaximumTTL
 
 func (s *PrivateAccessSource) unregister(host string, token uint64) {
 	s.mu.Lock()
