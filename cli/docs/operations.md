@@ -236,8 +236,9 @@ stable host runtime. The host runtime owns the machine-wide authenticated carrie
 probe, owner-session heartbeat, recovery, and cleanup. CLI processes observe the lease and
 never create competing carriers or per-preview operating-system services.
 
-`--background` transfers owner lifetime to the daemon only after readiness; its `--ttl`
-defaults to 30 minutes, cannot exceed 24 hours, and never implies reboot restoration.
+`--background` transfers owner lifetime to the daemon only after readiness; without `--ttl`
+it runs until stopped or the computer restarts (`--ttl` cannot exceed 24 hours); a reboot
+always releases it. Tunnels are the permanent feature.
 `pb preview list` and `status` read canonical server resources. `stop` and `delete` revoke the
 lease and converges the route, carrier registration, and owner session. `--domain` attaches
 a verified custom domain. `--private` uses the hostd-owned narrow local proxy/PAC route so

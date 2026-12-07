@@ -40,8 +40,10 @@ pb preview 3000 --json
 ```
 
 Background mode transfers ownership to the running daemon before returning. It
-defaults to 30 minutes and is capped at 24 hours. It keeps the same URL through a restart of
-the daemon or the host service (an update restarts it), and is not restored after reboot.
+runs until `pb preview stop` (or its `--ttl`, at most 24 hours) or until the computer restarts.
+It keeps the same URL through a restart of the daemon or the host service (an update restarts
+it); after a reboot the preview is released. Use a tunnel (`pb tunnel create`) for something
+permanent.
 `--duration` remains a deprecated spelling of `--ttl`. `--domain` is repeatable.
 The managed Paperboat URL becomes usable as soon as
 the preview is ready; a custom alias must be under a verified workspace domain (`pb domain add`) and
