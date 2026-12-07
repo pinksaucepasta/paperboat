@@ -104,7 +104,21 @@ func pairCommand() *cobra.Command {
 			registration, err := identityStore.Registration()
 			if err == nil && registration.MachineID != "" && pairTokenGiven(command) {
 				// A new pairing token re-pairs an enrolled computer, as `tailscale up --authkey` (user decision 12-07): the old
-				// enrollment is replaced with no flag or prompt, and one line names what it leaves.
+				// enrollment is replaced with no flag or prompt, and one line names what it leaves. Nothing is wiped until the
+				// token can be read and the computer's server answers, and the re-pair keeps that server.
+				if err := pairTokenReadable(command); err != nil {
+					return err
+				}
+				if flag := command.Flags().Lookup("server"); flag != nil && strings.TrimSpace(flag.Value.String()) == "" {
+					if err := command.Flags().Set("server", registration.ServerURL); err != nil {
+						return err
+					}
+				}
+				if serverValue, _ := command.Flags().GetString("server"); strings.TrimSpace(serverValue) != "" {
+					if _, err := pairPreflightServerURL(strings.TrimSpace(serverValue)); err != nil {
+						return err
+					}
+				}
 				if err := repairOverEnrollment(command, registration); err != nil {
 					return err
 				}
@@ -664,6 +678,21 @@ func setupDoneBySignIn(command *cobra.Command, jsonOutput bool) error {
 	}
 	_, err := fmt.Fprintln(command.OutOrStdout(), message)
 	return err
+}
+
+// pairTokenReadable reads the token (file) a re-pair will use, so a mistyped or unreadable one never wipes a working
+// enrollment first.
+func pairTokenReadable(command *cobra.Command) error {
+	if tokenFile, _ := command.Flags().GetString("enrollment-token-file"); strings.TrimSpace(tokenFile) != "" {
+		token, err := bootstrap.ReadEnrollmentTokenFile(strings.TrimSpace(tokenFile))
+		if err != nil {
+			return fmt.Errorf("read the enrollment token file; this computer's current enrollment was left as it is: %w", err)
+		}
+		if strings.TrimSpace(token) == "" {
+			return localArgumentError("the enrollment token file is empty; this computer's current enrollment was left as it is")
+		}
+	}
+	return nil
 }
 
 func pairTokenGiven(command *cobra.Command) bool {

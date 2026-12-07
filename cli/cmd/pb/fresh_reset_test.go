@@ -484,3 +484,33 @@ func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
 		t.Fatalf("the re-pair was not named once:\n%s", stderr.String())
 	}
 }
+
+// A token file that cannot be read never wipes a working enrollment: the re-pair stops before any cleanup.
+func TestPairWithAnUnreadableTokenLeavesTheEnrollment(t *testing.T) {
+	isolatedReplacementNote(t)
+	stateRoot := t.TempDir()
+	store, err := identity.Open(identity.Config{StateRoot: stateRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Current()
+	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_old", EnvironmentID: "machine_old", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: stateRoot, InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	command := pairCommand()
+	ctx := withInstallDependencies(noServer(t, t.Context()), func(d *installDependencies) {
+		d.freshCleanup = func(*cobra.Command) error { t.Fatal("cleanup ran for an unreadable token"); return nil }
+	})
+	command.SetContext(ctx)
+	command.PersistentFlags().String("server", "", "")
+	command.PersistentFlags().String("config", "", "")
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&bytes.Buffer{})
+	command.SetArgs([]string{"--enrollment-token-file", filepath.Join(t.TempDir(), "missing"), "--state-root", stateRoot})
+	if err := command.Execute(); err == nil {
+		t.Fatal("a missing token file paired")
+	}
+	if left, err := store.Registration(); err != nil || left.MachineID != "machine_old" {
+		t.Fatalf("enrollment changed: %v %+v", err, left)
+	}
+}
