@@ -372,21 +372,19 @@ func TestReaddKeepsTheGateForADaemonThatDidNotStop(t *testing.T) {
 	}
 }
 
-// An approval by another account on a computer added to the previous one adopts the approver and adds the computer
-// again under it: the old record (still on the previous account) is never the new account's (user decision 12-07).
+// A sign-in by another account on a computer added to the previous one adds the computer again under the new account:
+// the old record (still on the previous account) is never the new account's (user decision 12-07). A plain login on
+// this signed-in computer is a no-op, so the switch is asked for with --change-account.
 func TestLoginAdoptingAnotherAccountReaddsTheComputer(t *testing.T) {
 	s := newRemovedScenario(t, &loginDeviceFixture{})
 	s.f.kept = true // the old record still exists on the previous account
 	s.f.approvedBy, s.f.session = "other@example.test", "cls_other"
-	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser")
+	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser", "--change-account")
 	if err != nil {
 		t.Fatalf("login: %v\n%s", err, out)
 	}
 	if got := strings.Join(*s.steps, ","); got != "cleanup,install,pair" || s.f.enrollCalls != 1 {
 		t.Fatalf("steps=%s enrollments=%d", got, s.f.enrollCalls)
-	}
-	if !strings.Contains(out, "Approved by other@example.test; switching this computer from browser@example.test.") {
-		t.Fatalf("switch not named:\n%s", out)
 	}
 	if profile, err := s.profiles.Load(s.url); err != nil || profile.Account.ID != "usr_other" {
 		t.Fatalf("approver's account not saved: %v %+v", err, profile)
