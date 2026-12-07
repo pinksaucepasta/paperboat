@@ -5,9 +5,9 @@ import { boatPath, linkTarget, socials } from "../site"
 ---
 
 <footer class="footer">
-  <!-- One boat that wraps around: what runs off the right and bottom edges comes back in on the left and top. -->
+  <!-- One boat in the bottom right corner; what runs off past that corner comes back in at the top left. -->
   {
-    ["", "wrap-x", "wrap-y", "wrap-x wrap-y"].map((wrap) => (
+    ["", "wrap"].map((wrap) => (
       <svg class={`footer-boat ${wrap}`} viewBox="0 0 600 360" aria-hidden="true">
         <path fill-rule="evenodd" fill="currentColor" d={boatPath} />
       </svg>
@@ -206,8 +206,8 @@ import { boatPath, linkTarget, socials } from "../site"
 
   /* A large, faint boat in the bottom right corner. The column right of the sail's widest row sits on the right
      edge (the sail one cell past it, the bow beyond), and its bottom row sits below the bottom edge. A cell is a
-     sixth of the boat's height. Copies shifted by the footer's width and height bring the cut-off parts back in on
-     the left and top, as if the footer wrapped around. */
+     sixth of the boat's height. A copy shifted by the footer's width and height brings the part cut off past the
+     corner back in at the top left. */
   .footer {
     --boat-h: clamp(180px, 30vw, 400px);
     --boat-past-right: calc(var(--boat-h) * 7 / 12);
@@ -225,11 +225,8 @@ import { boatPath, linkTarget, socials } from "../site"
     pointer-events: none;
   }
 
-  .footer-boat.wrap-x {
+  .footer-boat.wrap {
     right: calc(100% - var(--boat-past-right));
-  }
-
-  .footer-boat.wrap-y {
     bottom: calc(100% - var(--boat-past-bottom));
   }
 
