@@ -19,9 +19,9 @@ import (
 
 var (
 	winhttp                   = windows.NewLazySystemDLL("winhttp.dll")
-	procWinHttpOpen           = winhttp.NewProc("WinHttpOpen")
-	procWinHttpCloseHandle    = winhttp.NewProc("WinHttpCloseHandle")
-	procWinHttpGetProxyForUrl = winhttp.NewProc("WinHttpGetProxyForUrl")
+	procWinHTTPOpen           = winhttp.NewProc("WinHttpOpen")
+	procWinHTTPCloseHandle    = winhttp.NewProc("WinHttpCloseHandle")
+	procWinHTTPGetProxyForURL = winhttp.NewProc("WinHttpGetProxyForUrl")
 	procGlobalFree            = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalFree")
 )
 
@@ -72,11 +72,11 @@ func winHTTPEvaluate(ctx context.Context, snapshot ProxySnapshot, target *url.UR
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	agent, _ := windows.UTF16PtrFromString("Paperboat")
-	session, _, callErr := procWinHttpOpen.Call(uintptr(unsafe.Pointer(agent)), winHTTPAccessTypeNoProxy, 0, 0, 0)
+	session, _, callErr := procWinHTTPOpen.Call(uintptr(unsafe.Pointer(agent)), winHTTPAccessTypeNoProxy, 0, 0, 0)
 	if session == 0 {
 		return "", callErr
 	}
-	defer procWinHttpCloseHandle.Call(session)
+	defer procWinHTTPCloseHandle.Call(session)
 	options := winHTTPAutoProxyOptions{}
 	if snapshot.PACURL != "" {
 		configURL, err := windows.UTF16PtrFromString(snapshot.PACURL)
@@ -95,11 +95,11 @@ func winHTTPEvaluate(ctx context.Context, snapshot ProxySnapshot, target *url.UR
 		return "", err
 	}
 	var info winHTTPProxyInfo
-	ok, _, callErr := procWinHttpGetProxyForUrl.Call(session, uintptr(unsafe.Pointer(targetText)), uintptr(unsafe.Pointer(&options)), uintptr(unsafe.Pointer(&info)))
+	ok, _, callErr := procWinHTTPGetProxyForURL.Call(session, uintptr(unsafe.Pointer(targetText)), uintptr(unsafe.Pointer(&options)), uintptr(unsafe.Pointer(&info)))
 	if ok == 0 && errors.Is(callErr, syscall.Errno(errorWinHTTPLoginFailure)) {
 		// The PAC server asked for Windows sign-in: retry with the machine's credentials, as Microsoft documents.
 		options.AutoLogonIfChallenged = 1
-		ok, _, callErr = procWinHttpGetProxyForUrl.Call(session, uintptr(unsafe.Pointer(targetText)), uintptr(unsafe.Pointer(&options)), uintptr(unsafe.Pointer(&info)))
+		ok, _, callErr = procWinHTTPGetProxyForURL.Call(session, uintptr(unsafe.Pointer(targetText)), uintptr(unsafe.Pointer(&options)), uintptr(unsafe.Pointer(&info)))
 	}
 	if ok == 0 {
 		return "", callErr
