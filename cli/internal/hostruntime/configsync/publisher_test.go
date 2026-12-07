@@ -282,7 +282,10 @@ func TestPublisherCancelsSlowPublicationBeforeLeaseExpiry(t *testing.T) {
 	}
 	publisher, err := NewPublisher(PublisherConfig{
 		Authority: authority, Repository: repository, LeaseTTL: 15 * time.Second,
-		PublicationMargin: time.Second, Clock: func() time.Time { return time.Now().UTC() },
+		PublicationMargin: time.Second,
+		// A frozen clock keeps the pre-publication check independent of how long the earlier steps take
+		// (under -race they can exceed the 100 ms before the deadline); the publication context's real
+		// deadline still cancels the blocked publish. Clock: func() time.Time { return now },
 	})
 	if err != nil {
 		t.Fatal(err)
