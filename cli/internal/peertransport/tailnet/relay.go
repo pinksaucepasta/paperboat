@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/relay/nodetls"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
@@ -655,7 +656,7 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		var carrier magicsock.DERPCarrier = client
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
-			carrier = derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco}), 5*time.Second)
+			carrier = derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco}), 5*time.Second)
 		}
 		if a.options.TestOnlyDERPCarrier != nil {
 			carrier = a.options.TestOnlyDERPCarrier(carrier)
@@ -663,3 +664,7 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, namespace: namespace, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }}
 	}
 }
+
+// relayWSSProxy gives the relay's WebSocket fallback (the path that works when UDP is blocked) the client's own proxy
+// choice: administrator, environment, then the OS proxy including PAC.
+var relayWSSProxy = httptransport.ProxyFunc(httptransport.DefaultProxySource())

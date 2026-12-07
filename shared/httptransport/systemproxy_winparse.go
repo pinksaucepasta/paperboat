@@ -7,8 +7,8 @@ import (
 
 // snapshotFromWinINET turns the per-user WinINET settings (Internet Options: ProxyEnable, ProxyServer,
 // ProxyOverride, AutoConfigURL) into a snapshot. It is untagged so it is tested on every OS. Like macOS, a PAC
-// URL without an explicit proxy is PACOnly (pb never runs PAC scripts); WPAD auto-detect is not read because it is
-// on by default and would make every Windows machine refuse.
+// URL without an explicit proxy is PACOnly and WinHTTP runs it per request (systemproxy_pac_windows.go); WPAD
+// auto-detect is added by Snapshot.
 func snapshotFromWinINET(enabled bool, server, override, autoConfigURL string) ProxySnapshot {
 	result := ProxySnapshot{
 		NoProxy:            normalizeNativeExceptions(strings.ReplaceAll(override, ";", ",")),
@@ -18,6 +18,9 @@ func snapshotFromWinINET(enabled bool, server, override, autoConfigURL string) P
 		result.HTTPProxy, result.HTTPSProxy = winProxyServers(server)
 	}
 	result.PACOnly = result.HTTPProxy == "" && result.HTTPSProxy == "" && autoConfigURL != "" && !loopbackPAC(autoConfigURL)
+	if result.PACOnly {
+		result.PACURL = autoConfigURL
+	}
 	return withGeneration(result)
 }
 

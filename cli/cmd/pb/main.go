@@ -36,6 +36,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -44,6 +45,7 @@ import (
 )
 
 func main() {
+	httptransport.UseForDefaultTransport() // plain clients (sign-in among them) use the OS proxy and PAC too
 	startCPUProfile()
 	startProfileDumps()
 	code := mainExit()

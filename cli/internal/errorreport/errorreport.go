@@ -22,6 +22,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -146,9 +147,9 @@ func newSignalReporter(dsn, release string, transport sentry.Transport, logs, me
 			HTTPHeaders: &sentry.HeaderCollectionConfig{Request: &sentry.KeyValueCollectionBehavior{Mode: sentry.CollectionOff}, Response: &sentry.KeyValueCollectionBehavior{Mode: sentry.CollectionOff}},
 			QueryParams: &sentry.KeyValueCollectionBehavior{Mode: sentry.CollectionOff},
 		},
-		// Match the SDK's default HTTP transport/proxy behavior while observing
-		// only response status and network failure at its export boundary.
-		HTTPTransport: sdkHTTPObserver{next: &http.Transport{Proxy: http.ProxyFromEnvironment}, failures: &r.httpFailures},
+		// The client's proxy choice (administrator, environment, OS proxy including PAC), observing only response
+		// status and network failure at the SDK's export boundary.
+		HTTPTransport: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures},
 		Integrations:  func([]sentry.Integration) []sentry.Integration { return nil },
 	})
 	if err != nil {

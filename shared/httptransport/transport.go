@@ -58,7 +58,12 @@ type ProxySnapshot struct {
 	NoProxy            string
 	ExcludeSimpleHosts bool
 	PACOnly            bool
-	Generation         uint64
+	// PACURL is the proxy auto-config script the OS points at (not one served from this computer); AutoDetect asks
+	// the OS to discover one (WPAD, Windows only). Either one makes requests resolve their proxy per host through
+	// the OS PAC engine where pb has one (systemproxy_pac.go); elsewhere they go direct.
+	PACURL     string
+	AutoDetect bool
+	Generation uint64
 }
 
 type ProxySource interface {
@@ -239,7 +244,9 @@ func (t *Transport) transport(snapshot ProxySnapshot) (*http.Transport, *http.Tr
 		}
 	}
 	dialTLS := t.config.DialTLSContext
-	// Only with no proxy of any kind: net/http dials an https proxy itself through DialTLSContext.
+	// Only with no https proxy: net/http dials an https proxy itself through DialTLSContext. WPAD auto-detect (on by
+	// default on Windows) keeps the cache: a PAC answer is only ever an http proxy (parsePACAnswer), dialed through
+	// DialContext.
 	if t.config.CacheDNS && dialTLS == nil && t.config.TLSConfig != nil && t.config.Resolver == nil && snapshot.HTTPProxy == "" && snapshot.HTTPSProxy == "" && !snapshot.PACOnly {
 		dialTLS = cachedDialTLS(dialContext, t.config)
 	}
@@ -278,10 +285,10 @@ func (t *Transport) CloseIdleConnections() {
 }
 
 func proxyFunction(snapshot ProxySnapshot) (func(*http.Request) (*url.URL, error), string, error) {
-	if snapshot.PACOnly && snapshot.HTTPProxy == "" && snapshot.HTTPSProxy == "" {
-		// Paperboat never runs PAC JavaScript itself. Without an explicit proxy it connects directly, as Tailscale
-		// does when no proxy is found; a network that only allows its PAC-selected proxy then fails as unreachable.
-		return func(*http.Request) (*url.URL, error) { return nil, nil }, fmt.Sprintf("%d\x00pac-only", snapshot.Generation), nil
+	if (snapshot.PACOnly || snapshot.AutoDetect) && snapshot.HTTPProxy == "" && snapshot.HTTPSProxy == "" {
+		// The OS runs the PAC script (WinHTTP on Windows, CFNetwork on macOS), as Tailscale's tshttpproxy does on
+		// Windows. Without a PAC engine, or when it fails, the request goes direct, as Tailscale does.
+		return pacProxyFunc(snapshot), fmt.Sprintf("%d\x00pac\x00%s\x00%t", snapshot.Generation, snapshot.NoProxy, snapshot.ExcludeSimpleHosts), nil
 	}
 	for _, raw := range []string{snapshot.HTTPProxy, snapshot.HTTPSProxy} {
 		if raw == "" {
@@ -329,6 +336,35 @@ func ResolveProxy(ctx context.Context, source ProxySource, target *url.URL) (Pro
 	request := &http.Request{URL: target}
 	value, err := proxy(request)
 	return snapshot, value, err
+}
+
+// ProxyFunc is source's proxy choice as an http.Transport Proxy function, for a connection that cannot go through
+// Transport (the relay's WebSocket fallback, crash reports): the same administrator > environment > OS order and PAC.
+func ProxyFunc(source ProxySource) func(*http.Request) (*url.URL, error) {
+	return func(request *http.Request) (*url.URL, error) {
+		if request.URL != nil && loopbackHost(request.URL.Hostname()) {
+			return nil, nil // local services: never a proxy, and never an error from a malformed proxy setting
+		}
+		snapshot, err := source.Snapshot(request.Context())
+		if err != nil {
+			return nil, err
+		}
+		proxy, _, err := proxyFunction(snapshot)
+		if err != nil {
+			return nil, err
+		}
+		return proxy(request)
+	}
+}
+
+// UseForDefaultTransport makes net/http's DefaultTransport, used by every client without a transport of its own
+// (sign-in, update checks, bucket downloads), choose its proxy like Transport: administrator, environment, then the
+// OS proxy including PAC. Loopback targets stay direct. Call it once at process start, before any request.
+func UseForDefaultTransport() {
+	//paperboat:allow-source-policy default-http owner=httptransport reason=sets-the-standard-transport-proxy-once-at-start
+	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport.Proxy = ProxyFunc(DefaultProxySource())
+	}
 }
 
 type EnvironmentProxySource struct{ LookupEnv func(string) (string, bool) }

@@ -76,8 +76,9 @@ func TestValidateProxySnapshotUsesTransportPolicy(t *testing.T) {
 
 }
 
-// Paperboat never runs PAC scripts: with only a PAC setting it connects directly, as Tailscale does without a proxy.
+// A PAC setting whose script answers DIRECT (or no PAC engine) connects directly.
 func TestPACOnlyConnectsDirectly(t *testing.T) {
+	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) { return "DIRECT", nil })
 	proxy, _, err := proxyFunction(ProxySnapshot{PACOnly: true, NoProxy: "api.example.test", Generation: 7})
 	if err != nil {
 		t.Fatal(err)
@@ -300,6 +301,12 @@ func TestPriorityProxySourceAndBypassComposition(t *testing.T) {
 }
 
 func TestPriorityProxySourcePreservesAdministratorBypassWithSystemPAC(t *testing.T) {
+	withPACEvaluator(t, func(_ context.Context, _ ProxySnapshot, target *url.URL) (string, error) {
+		if strings.HasSuffix(target.Hostname(), "api.example.test") || strings.HasSuffix(target.Hostname(), "get.example.test") {
+			t.Errorf("administrator bypass %s reached the PAC script", target)
+		}
+		return "DIRECT", nil
+	})
 	source := PriorityProxySource{
 		Administrator: StaticProxySource{Value: ProxySnapshot{NoProxy: "api.example.test,get.example.test"}},
 		System:        StaticProxySource{Value: ProxySnapshot{PACOnly: true, Generation: 9}},
@@ -318,7 +325,7 @@ func TestPriorityProxySourcePreservesAdministratorBypassWithSystemPAC(t *testing
 			t.Fatalf("%s selected=%v err=%v", raw, selected, err)
 		}
 	}
-	// Paperboat never runs PAC: every other destination connects directly too.
+	// The script answers DIRECT for every other destination.
 	request, _ := http.NewRequest(http.MethodGet, "https://example.test/", nil)
 	if selected, err := selectProxy(request); err != nil || selected != nil {
 		t.Fatalf("selected=%v err=%v", selected, err)

@@ -84,8 +84,11 @@ func parseScutilProxy(output string) ProxySnapshot {
 	if values["HTTPSEnable"] == "1" {
 		result.HTTPSProxy = nativeProxyURL(values["HTTPSProxy"], values["HTTPSPort"])
 	}
+	if result.PACOnly && values["ProxyAutoConfigEnable"] == "1" && !loopbackPAC(values["ProxyAutoConfigURLString"]) {
+		result.PACURL = values["ProxyAutoConfigURLString"]
+	}
 	if result.HTTPProxy != "" || result.HTTPSProxy != "" {
-		result.PACOnly = false
+		result.PACOnly, result.PACURL = false, ""
 	}
 	return withGeneration(result)
 }
@@ -93,7 +96,7 @@ func parseScutilProxy(output string) ProxySnapshot {
 // withGeneration stamps the snapshot with a hash of its settings, so a changed setting rebuilds the transport.
 func withGeneration(result ProxySnapshot) ProxySnapshot {
 	hash := fnv.New64a()
-	_, _ = hash.Write([]byte(result.HTTPProxy + "\x00" + result.HTTPSProxy + "\x00" + result.NoProxy + "\x00" + strconv.FormatBool(result.ExcludeSimpleHosts) + "\x00" + strconv.FormatBool(result.PACOnly)))
+	_, _ = hash.Write([]byte(result.HTTPProxy + "\x00" + result.HTTPSProxy + "\x00" + result.NoProxy + "\x00" + strconv.FormatBool(result.ExcludeSimpleHosts) + "\x00" + strconv.FormatBool(result.PACOnly) + "\x00" + result.PACURL + "\x00" + strconv.FormatBool(result.AutoDetect)))
 	result.Generation = hash.Sum64()
 	return result
 }
