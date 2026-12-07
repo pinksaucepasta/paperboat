@@ -377,8 +377,10 @@ func (c *Client) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	request.Header.Set("X-Paperboat-Request-ID", localRequestID())
 	response, err := c.http.Do(request)
+	// Only this request's own deadline means the daemon stopped answering; a caller's deadline or cancellation stays itself.
+	notAnswering := func() bool { return ctx.Err() == nil && errors.Is(requestCtx.Err(), context.DeadlineExceeded) }
 	if err != nil {
-		if ctx.Err() == nil && errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
+		if notAnswering() {
 			return Snapshot{}, errors.Join(ErrDaemonNotAnswering, err)
 		}
 		return Snapshot{}, err
@@ -396,6 +398,9 @@ func (c *Client) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	var snapshot Snapshot
 	if err := decodeStrictJSON(limited, &snapshot); err != nil || snapshot.Validate() != nil {
+		if err != nil && notAnswering() { // headers came, the body stalled
+			return Snapshot{}, errors.Join(ErrDaemonNotAnswering, err)
+		}
 		return Snapshot{}, ErrInvalidResponse
 	}
 	return snapshot, nil
