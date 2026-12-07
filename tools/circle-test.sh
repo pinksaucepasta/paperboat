@@ -4,6 +4,7 @@
 #   tools/circle-test.sh cli -run TestX        # vet + go test -race for cli, narrowed
 #   tools/circle-test.sh server -run 'TestTeams'   # server incl. its PostgreSQL suites (a postgres:17 container on the machine)
 #   tools/circle-test.sh cli -p "./internal/auth ./internal/config"  # one shard of tools/ci-shard-circle.py (extras run only unsharded)
+#   tools/circle-test.sh cli --lint                         # gofmt, vet, policy checks and extras only (the shards run the tests)
 #   tools/circle-test.sh console               # bun run check
 #   tools/circle-test.sh                       # every Linux job (the full suite is tools/ci-test.sh with no argument)
 # Modules: shared cli relay edge helper server console admin smoke policy e2e e2e-multi, and release (tools/release-rehearsal.sh: the whole
@@ -18,12 +19,13 @@ set -euo pipefail
 
 usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-modules=() run="" count=1 packages=""
+modules=() run="" count=1 packages="" lint=""
 while [ $# -gt 0 ]; do
   case $1 in
     -run | --run) [ $# -ge 2 ] || usage; run=$2; shift 2 ;;
     -count | --count) [ $# -ge 2 ] || usage; count=$2; shift 2 ;;
     -p | --packages) [ $# -ge 2 ] || usage; packages=$2; shift 2 ;;
+    --lint) lint=1; shift ;;
     -h | --help) usage ;;
     shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | release | skew) modules+=("$1"); shift ;;
     *) echo "circle-test: unknown argument '$1'" >&2; usage ;;
@@ -63,12 +65,12 @@ push_err=$(git push -q --no-verify origin "$commit:refs/heads/$branch" 2>&1) ||
 declare -A pipeline job state started
 start_epoch=$SECONDS
 for m in "${modules[@]}"; do
-  body=$(jq -nc --arg d "$definition" --arg b "$branch" --arg m "$m" --arg r "$run" --arg c "$count" --arg p "$packages" \
-    '{definition_id:$d, config:{branch:$b}, checkout:{branch:$b}, parameters:{module:$m, run:$r, count:$c, ref:$b, packages:$p}}')
+  body=$(jq -nc --arg d "$definition" --arg b "$branch" --arg m "$m" --arg r "$run" --arg c "$count" --arg p "$packages" --arg l "$lint" \
+    '{definition_id:$d, config:{branch:$b}, checkout:{branch:$b}, parameters:{module:$m, run:$r, count:$c, ref:$b, packages:$p, lint:$l}}')
   pipeline[$m]=$(api "project/$project/pipeline/run" "$body" | jq -er .id) ||
     { echo "circle-test: could not start the $m pipeline" >&2; exit 1; }
 done
-echo "circle-test: ${modules[*]}${run:+ -run $run}${packages:+ -p $packages} at $sha on $branch" >&2
+echo "circle-test: ${modules[*]}${run:+ -run $run}${packages:+ -p $packages}${lint:+ --lint} at $sha on $branch" >&2
 
 # Poll until every module's workflow has ended (60 min of job time plus its queue; 90 min in all, like ci-test).
 pending=("${modules[@]}") deadline=$((SECONDS + 5400))

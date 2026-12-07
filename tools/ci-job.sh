@@ -6,7 +6,7 @@
 #                             PACKAGES (space-separated go packages; a shard of tools/ci-shard-circle.py, extras run only unsharded)
 # Jobs:
 #   shared cli relay edge helper server   one Go module: vet, policy and static analysis, go test -race, and the module's extra suites
-#   lint                                gofmt, vet, policy checks and extras for one module (MODULE=cli|server): the shards run the tests
+#                                         (LINT_ONLY=1: only gofmt, vet, policy checks and extras; the shards run the tests)
 #   console admin                         bun run check
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, migration numbers, domains, doc links)
@@ -24,7 +24,7 @@
 # Every check of a job runs even after one fails; the exit status is 1 when any failed.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
-root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1} PACKAGES=${PACKAGES:-} SHARD=${SHARD:-} SHARDS=${SHARDS:-}
+root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1} PACKAGES=${PACKAGES:-} SHARD=${SHARD:-} SHARDS=${SHARDS:-} LINT_ONLY=${LINT_ONLY:-}
 [ -n "$job" ] || { sed -n '2,3p;5,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 events=$root/gotest-events/${CIRCLE_JOB:-$job}; mkdir -p "$events" # one directory per job name, so shards never share one
 # tools/testwrapper.py records a test that failed and passed on retry here; tools/flaky_issues.py turns each into an issue.
@@ -80,11 +80,11 @@ go_module() {
     install_pwsh
   fi
   cd "$root/$module" || exit 2
-  if [ -n "${LINT_ONLY:-}" ]; then lint_steps; module_extras; clean_tree; return; fi
-  if [ -z "$PACKAGES" ]; then lint_steps; fi
   if [ "$module" = server ]; then # the packaged-helper enrollment tests run a real pbh
     (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh
   fi
+  if [ -n "${LINT_ONLY:-}" ]; then lint_steps; module_extras; clean_tree; return; fi
+  if [ -z "$PACKAGES" ]; then lint_steps; fi
   step "go test -race"
   if [ -n "$PACKAGES" ]; then
     # A package shard: only these packages; vet, policy and extras run in the lint job or not at all.
@@ -131,30 +131,6 @@ module_extras() {
 clean_tree() {
   step "tests left the tree clean"
   local status; status=$(git -C "$root" status --porcelain); [ -z "$status" ] || { echo "tests changed tracked files or left untracked files behind:"; echo "$status"; failed=1; }
-}
-
-# lint_job: gofmt, vet, policy checks and extras for one module (MODULE=cli|server): the shards run the tests.
-lint_job() {
-  local module=${MODULE:?} pg=false
-  [ "$module" = server ] || [ "$module" = edge ] && pg=true
-  install_go
-  if $pg; then
-    start_postgres pg 5432 lane_test || failed=1
-    apt_install postgresql-client
-    export PGPASSWORD=postgres
-    export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable&statement_timeout=600000'
-  fi
-  if [ "$module" = cli ]; then
-    apt_install zsh libnss3-tools
-    install_pwsh
-  fi
-  cd "$root/$module" || exit 2
-  lint_steps
-  if [ "$module" = server ]; then
-    (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh
-  fi
-  module_extras
-  clean_tree
 }
 
 # shard_plan: SHARD/SHARDS (a shard job of the test workflow) set PACKAGES (cli, server) or RUN (e2e)
@@ -350,7 +326,6 @@ platform_job() { # macOS and Windows: build, vet and test shared or cli; Go come
 
 case $job in
   shared | cli | relay | edge | helper | server) go_module ;;
-  lint) lint_job ;;
   console | admin) bun_module ;;
   smoke) smoke_job ;;
   policy) policy_job ;;
