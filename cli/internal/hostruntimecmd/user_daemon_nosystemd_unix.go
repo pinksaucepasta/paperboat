@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -22,7 +23,7 @@ func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) (err e
 	if err != nil {
 		return err
 	}
-	if err := bootstrapLocalDaemonInstaller(cfg)(ctx); err != nil {
+	if err := noSystemdDaemonInstaller(cfg)(ctx); err != nil {
 		return runtimeFailure("starting the Paperboat daemon for this user failed", err)
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, daemonBindWindow)
@@ -41,4 +42,21 @@ func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) (err e
 	fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so Paperboat runs as this user's own background service.")
 	fmt.Fprintln(stderr, pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate))
 	return nil
+}
+
+// installNoSystemdDaemon writes this account's daemon declaration and starts it detached; replaced in tests.
+var installNoSystemdDaemon = localdaemon.InstallSystemService
+
+// noSystemdDaemonInstaller installs and starts the daemon on a host without systemd. Unlike
+// bootstrapLocalDaemonInstaller it does not skip when the system release binary is missing: a container runs pb from
+// wherever it was copied (/usr/local/bin/pb) and never has /usr/local/libexec/paperboat, and no runtime installation
+// follows here to write it. Skipping left no daemon at all, so pairing waited out daemonBindWindow (2026.12.08.1).
+func noSystemdDaemonInstaller(cfg *config.Config) func(context.Context) error {
+	return func(ctx context.Context) error {
+		executable, err := liveExecutable(os.Executable, systemWorkerExecutable())
+		if err != nil {
+			return err
+		}
+		return installNoSystemdDaemon(ctx, executable, cfg.Path(), cfg.ServerURL)
+	}
 }
