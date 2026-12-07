@@ -39,8 +39,8 @@ const (
 	Schema       = "paperboat.preview-tunnel/v1"
 	Kind         = "preview_lease"
 	DefaultLease = 30 * time.Minute
-	// DefaultMaxLease matches the host runtime's BackgroundPreviewMaximumTTL: a background
-	// preview without a TTL runs until stopped; the ceiling only bounds the lease row.
+	// DefaultMaxLease is the host runtime's BackgroundPreviewMaximumTTL: a background
+	// preview without a TTL runs until stopped; the ceiling only bounds the lease row (+1h clock-skew headroom).
 	DefaultMaxLease   = 10*365*24*time.Hour + time.Hour
 	DefaultOwnerGrace = 30 * time.Second
 	// DefaultBackgroundOwnerGrace is how long a background preview (host-owned, with a user

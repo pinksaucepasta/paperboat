@@ -83,7 +83,7 @@ func configureEphemeralLaunchFlags(command *cobra.Command) {
 	addViewerAllowFlag(command, "preview")
 	command.MarkFlagsMutuallyExclusive(viewerAllowFlag, "team")
 	command.Flags().Duration("ttl", 0, "preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)")
-	command.Flags().Bool("background", false, "hand the preview to this computer's background service and return once ready (default lifetime 30m)")
+	command.Flags().Bool("background", false, "hand the preview to this computer's background service and return once ready (runs until stopped unless --ttl is set)")
 	command.Flags().StringArray("domain", nil, "attach a verified custom domain (repeatable)")
 	command.Flags().String("host-header", "", "send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)")
 	command.Flags().Bool("json", false, "print the canonical preview resource as JSON")

@@ -291,8 +291,8 @@ allow-list one (a bare name without a port). --domain attaches a verified custom
 and waits up to 15 minutes for its DNS and certificate.
 
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
-computer's background service and returns once it is ready, with a default lifetime of 30
-minutes.`,
+computer's background service and returns once it is ready; it runs until pb preview stop unless --ttl
+is set.`,
 		Example: `
   pb preview 3000
   pb preview https://127.0.0.1:8443 --private --ttl 2h

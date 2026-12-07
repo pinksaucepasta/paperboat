@@ -389,7 +389,7 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 			t.Fatalf("missing background deadline: %#v", body)
 		}
 		deadline, err := time.Parse(time.RFC3339Nano, expires)
-		if err != nil || time.Until(deadline) < 29*time.Minute || time.Until(deadline) > 31*time.Minute {
+		if err != nil || time.Until(deadline) < previewUntilStoppedTTL-time.Minute || time.Until(deadline) > previewUntilStoppedTTL+time.Minute {
 			t.Fatalf("default background deadline=%q err=%v", expires, err)
 		}
 		value := previewCommandLease("prv_background_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")
