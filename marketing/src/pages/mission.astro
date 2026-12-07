@@ -59,7 +59,6 @@ const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "N
 
 // What is being built next, from WHITEBOARD.md "After release: product gaps (user 12-07)".
 const next = [
-  { status: "In progress", title: "Company proxies, PAC included", body: "Paperboat follows the system's proxy settings, auto-config files too." },
   { status: "Planned", title: "LAN devices behind a machine", body: "Map a device on a machine's network to a 127.100.x.y address and a name, with no clash with your own LAN." },
   { status: "Planned", title: "pb proxy", body: "A local SOCKS5 and HTTP proxy for apps that need the real address." },
   { status: "Planned", title: "UDP", body: "Through the proxy and the loopback mapping." },
@@ -114,7 +113,8 @@ const next = [
       <div class="prose-block">
         <p>
           Paperboat runs as an ordinary program. It installs beside your VPN with no network adapter, so the two never fight over routes. The
-          same program runs where a VPN can't go: inside containers and CI jobs, and on laptops where you aren't the administrator.
+          same program runs where a VPN can't go: inside containers and CI jobs, and on laptops where you aren't the administrator. Behind a company proxy, it follows the system's proxy settings, PAC files
+          included.
         </p>
       </div>
     </section>
@@ -168,7 +168,7 @@ const next = [
         {
           next.map((item) => (
             <li class="cell">
-              <span class={`tag d-mono ${item.status === "In progress" ? "now" : ""}`}>{item.status.toUpperCase()}</span>
+              <span class="tag d-mono">{item.status.toUpperCase()}</span>
               <b>{item.title}</b>
               <p>{item.body}</p>
             </li>
@@ -296,10 +296,6 @@ const next = [
     font-size: var(--text-tiny);
     letter-spacing: 0.05em;
     color: var(--fog);
-  }
-
-  .tag.now {
-    color: var(--cobalt);
   }
 
   .src {
