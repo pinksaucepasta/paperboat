@@ -2,7 +2,7 @@
 /**
  * The mission: remote machines as simple as the one in front of you, without a TUN device, and as
  * close to what a TUN device gives you as userspace allows. Claims about TUN clients and userspace
- * limits cite Tailscale's and NetBird's own docs. Paperboat's side is what ships today; planned items
+ * limits cite neutral platform docs (kernel, Android, Docker), never a competitor's. Paperboat's side is what ships today; planned items
  * say what they do for the user, never how they will work (the designs aren't settled).
  */
 import Page from "../layouts/Page.astro"
@@ -10,29 +10,27 @@ import NightEnd from "../components/NightEnd.astro"
 import { breadcrumbSchema } from "../schema"
 
 const sources = {
-  kernelVsUser: "https://tailscale.com/docs/reference/kernel-vs-userspace-routers",
-  userspace: "https://tailscale.com/docs/concepts/userspace-networking",
-  otherVpns: "https://tailscale.com/docs/reference/faq/other-vpns",
-  macSysext: "https://tailscale.com/docs/concepts/macos-sysext",
-  netbirdDocker: "https://docs.netbird.io/get-started/install/docker",
+  tuntap: "https://docs.kernel.org/networking/tuntap.html",
+  oneVpn: "https://developer.android.com/reference/android/net/VpnService",
+  docker: "https://docs.docker.com/engine/containers/run/",
 }
 
 // What a network adapter costs, each with the page that says so.
 const costs = [
   {
-    title: "It needs an administrator",
-    body: "A TUN device lives in the kernel. Setting one up takes root on Linux, a kernel driver on Windows and an approved system extension on macOS.",
-    source: sources.macSysext,
+    title: "It lives in the kernel",
+    body: "A TUN device is a kernel network interface. It takes a driver on Windows and an approved system extension on macOS, and it becomes part of every route on the machine.",
+    source: sources.tuntap,
   },
   {
     title: "It clashes with other VPNs",
     body: "Company VPNs that take over all traffic, overlapping address ranges and phones that allow one VPN at a time all get in the way of a second adapter.",
-    source: sources.otherVpns,
+    source: sources.oneVpn,
   },
   {
-    title: "Containers won't allow it",
-    body: "A TUN client inside a container or CI job needs NET_ADMIN and /dev/net/tun, and most platforms grant neither.",
-    source: sources.netbirdDocker,
+    title: "Agent sandboxes can't run it",
+    body: "Sandboxes for AI agents, containers and CI jobs rarely get NET_ADMIN or /dev/net/tun, and a TUN client can't start without them.",
+    source: sources.docker,
   },
 ]
 
@@ -43,14 +41,14 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "Reach a TCP port on another machine", tun: "Yes", space: "Yes", us: "An HTTPS name per port, and a 127.100.x.y address for raw TCP", status: "yes" },
   { what: "Open a web app by name", tun: "Yes, with the VPN's DNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
   { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "With managed certificates", status: "yes" },
-  { what: "Run inside a container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.netbirdDocker },
-  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes (exclude *.pprbt.dev from TLS inspection)", status: "yes", source: sources.otherVpns },
+  { what: "Run inside an agent sandbox, container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.docker },
+  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes (exclude *.pprbt.dev from TLS inspection)", status: "yes" },
   { what: "Reach other devices on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Printers, NAS and servers, without pb on them", status: "planned" },
   { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "UDP to your machines", status: "planned" },
-  { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned", source: sources.userspace },
-  { what: "ping and other ICMP", tun: "Yes", space: "No, only the client's own ping", us: "No", status: "no", source: sources.kernelVsUser },
-  { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No, only TCP and UDP", us: "No", status: "no", source: sources.kernelVsUser },
-  { what: "Inbound on your own address", tun: "Yes", space: "No", us: "Tunnels and previews instead", status: "no", source: sources.userspace },
+  { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned" },
+  { what: "ping and other ICMP", tun: "Yes", space: "No, only the client's own ping", us: "No", status: "no" },
+  { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No, only TCP and UDP", us: "No", status: "no" },
+  { what: "Inbound on your own address", tun: "Yes", space: "No", us: "Tunnels and previews instead", status: "no" },
 ]
 const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "Not possible" }
 
@@ -108,8 +106,8 @@ const next = [
       </ul>
       <div class="prose-block">
         <p>
-          Paperboat is an ordinary program instead. It installs next to your VPN and leaves your routes alone. It also runs inside containers
-          and CI jobs, and on laptops where you don't have admin rights. Behind a company proxy, it uses the system's proxy settings, PAC files
+          Paperboat is an ordinary program instead. It installs next to your VPN and leaves your routes alone. It also runs inside agent
+          sandboxes, containers and CI jobs. Behind a company proxy, it uses the system's proxy settings, PAC files
           included.
         </p>
       </div>
@@ -147,8 +145,10 @@ const next = [
                     )}
                   </td>
                   <td class="us">
-                    <span class={`status ${row.status}`}>{label[row.status]}</span>
-                    <span class="us-text">{row.us}</span>
+                    <div class="us-row">
+                      <span class={`status ${row.status}`}>{label[row.status]}</span>
+                      <span class="us-text">{row.us}</span>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -352,9 +352,15 @@ const next = [
     width: 30%;
   }
 
+  /* Pill and text side by side, so a wrapped line stays under the text, not under the pill. */
+  .us-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s2);
+  }
+
   .status {
-    display: inline-block;
-    margin-right: var(--s2);
+    flex: none;
     padding: 1px 8px;
     border-radius: 999px;
     font-size: var(--text-small);

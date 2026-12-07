@@ -84,7 +84,7 @@ const principles = [
 
     <section class="wrap block" aria-labelledby="hold-title">
       <h2 class="d-title s-title" id="hold-title">Our principles</h2>
-      <ul class="cells">
+      <ul class="cells three">
         {
           principles.map((item) => (
             <li>
@@ -187,6 +187,13 @@ const principles = [
 
   .cells > li {
     flex: 1 1 280px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Six principles in two rows of three, not four and two. */
+  .cells.three > li {
+    flex-basis: 340px;
     display: flex;
     flex-direction: column;
   }
