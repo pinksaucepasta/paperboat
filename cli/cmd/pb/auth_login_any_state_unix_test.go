@@ -57,6 +57,7 @@ func TestLoginPrintsSignInLinkFromAnyLocalState(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		// Update matrix S5 follow_up: revoked and stopped, untouched since the revoke; the server rejects the session.
 		"revoked on the server": func(*testing.T, string, config.ProfileStore) {},
 	}
 	for name, breakState := range states {

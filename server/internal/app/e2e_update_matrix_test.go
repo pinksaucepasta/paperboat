@@ -54,10 +54,6 @@ const (
 // lands (the fix removes the entry).
 var matrixKnownFailures = func() map[string]bool {
 	known := map[string]bool{}
-	// A revoked machine its owner stopped, never updated since (P3 leaves it): pb login answers "Already signed in"
-	// instead of re-adding it (cli/cmd/pb/auth_login_enroll.go offerLoginChoices; U5 22c68f5598 covers it when an
-	// install or update touched the server since the revoke, as in P1/P2).
-	known["S5/P3/follow"] = true
 	return known
 }()
 
